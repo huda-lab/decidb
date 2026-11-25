@@ -243,7 +243,10 @@ under `highs`: `test_abs_linearization.py::test_abs_constraint_aggregate_hard_ge
 within the solver's tolerance), `test_per_interactions.py::test_when_per_multi_variable` (another optimum, of the same
 objective), and `test_parser_catalog_introspection.py::TestNoGlobalGrammarPollution::test_catalog_views_parse_and_run`
 (`duckdb_views()` prints catalog ids, which count the objects that the worker's long-lived session created before).
-So a query known to vary is any query of these 16 tests, in any mode.
+The capture of Phase 2's first commit saw one more, under `highs`: in
+`test_bilinear.py::test_bool_times_bool_constrained` any two of the three rows reach the optimum, and which two the
+binary picks follows the order in which its threads deliver the rows (with `SET threads=1` it picks the same two every
+time). So a query known to vary is any query of these 17 test functions, in any mode.
 
 **No arm lost.** Both runs instrument every DECIDE source, not only the default `COVERAGE_SOURCES`, and keep their
 reports in folders of their own:
