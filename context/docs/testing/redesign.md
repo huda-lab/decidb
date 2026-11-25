@@ -238,6 +238,13 @@ of the same query, or a query known to vary. Two captures of `42d142acb4` differ
   `test_qcqp_quadratic_objective_and_constraint` (serializer).
 - `test_var_real.py::test_real_fractional_readback` (off).
 
+The capture of Phase 1's result saw several of these tests vary in other modes too, and three more tests vary, all
+under `highs`: `test_abs_linearization.py::test_abs_constraint_aggregate_hard_ge_with_per` (45 against 44.999999,
+within the solver's tolerance), `test_per_interactions.py::test_when_per_multi_variable` (another optimum, of the same
+objective), and `test_parser_catalog_introspection.py::TestNoGlobalGrammarPollution::test_catalog_views_parse_and_run`
+(`duckdb_views()` prints catalog ids, which count the objects that the worker's long-lived session created before).
+So a query known to vary is any query of these 16 tests, in any mode.
+
 **No arm lost.** Both runs instrument every DECIDE source, not only the default `COVERAGE_SOURCES`, and keep their
 reports in folders of their own:
 
