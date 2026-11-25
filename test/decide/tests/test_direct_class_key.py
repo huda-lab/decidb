@@ -47,7 +47,6 @@ RELATION = (
 )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "name, sql, expected",
     [
@@ -88,7 +87,6 @@ def test_the_join_of_a_class_compares_each_key_column_by_what_a_null_means(decid
     assert _single_join_conditions(decidb_cli, sql) == expected, name
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "name, source, key, expected",
     [
@@ -109,8 +107,6 @@ def test_the_join_of_a_bound_compares_each_key_column_by_what_a_null_means(decid
 # Rows 1 and 2 have no `g` and name no class, so the clause `per g:` has no instance, and the groups of `by (h)` it
 # would have bounded are not bounded: no group is required to hold a total of 5, which two rows cannot reach. A group
 # that exists only because its key is not NULL has no bound, and no infeasibility, to show for it.
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("shape", ["bool", "real"])
 def test_a_clause_with_no_instance_bounds_none_of_its_groups(decidb_cli, oracle_solver, shape):
     values = "(VALUES (1, CAST(NULL AS VARCHAR), 'a', 1.0, 3.0), (2, NULL, 'a', 1.0, 2.0), (3, NULL, 'b', 1.0, 4.0))"

@@ -23,8 +23,6 @@ from ._scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is 
 from ._scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_per_basic(decidb_cli, duckdb_conn, oracle_solver):
     """`per` keyword should partition constraints by group."""
     sql = """
@@ -71,8 +69,6 @@ def test_per_basic(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_solver):
     """`per` with integer variables and a weighted constraint."""
     sql = """
@@ -121,9 +117,6 @@ def test_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.when_constraint
-@pytest.mark.correctness
 def test_per_combined_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """`per` and `when` used together — group-level constraint with row filter."""
     sql = """
@@ -187,9 +180,6 @@ def test_per_combined_with_when(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 def test_per_not_equal(decidb_cli, duckdb_conn, oracle_solver):
     """`per` with <> operator — Big-M disjunction generated per group."""
     sql = """
@@ -246,9 +236,6 @@ def test_per_not_equal(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 def test_per_not_equal_varying_bound_keeps_every_exclusion(decidb_cli, oracle_solver):
     """C3: a `<>` bound that varies within a `by` group excludes every value it takes,
     not just the tightest one (standing decision 3).
@@ -291,9 +278,6 @@ def test_per_not_equal_varying_bound_keeps_every_exclusion(decidb_cli, oracle_so
     assert actual_sum == 6, f"expected the optimum strictly between 3 and 7, got {actual_sum}"
 
 
-@pytest.mark.per_clause
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 def test_per_not_equal_varying_bound_under_per_key_is_two_exclusions(decidb_cli):
     """The `per grp:` spelling of the clause above is one instance per variant of the class
     (D70): the class's total excludes 3 and 7 alike, so the optimum is 6 again."""
@@ -322,9 +306,6 @@ _NULL_KEY_ROWS = [
 ]
 
 
-@pytest.mark.per_clause
-@pytest.mark.edge_case
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "scope, when",
     [
@@ -363,8 +344,6 @@ def test_per_null_group_key(decidb_cli, scope_solver, scope, when):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_per_different_grouping_columns(decidb_cli, duckdb_conn, oracle_solver):
     """Two `per` constraints on different columns — overlapping group structures."""
     sql = """
@@ -423,11 +402,6 @@ def test_per_different_grouping_columns(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.var_real
-@pytest.mark.cons_between
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_real_between_per_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """`per` grouping combined with BETWEEN on a REAL variable.
 
@@ -485,9 +459,6 @@ def test_real_between_per_oracle(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.when_row
-@pytest.mark.correctness
 def test_a_when_leaves_rows_out_of_the_one_row_per_class(decidb_cli, oracle_solver):
     """`when f = 1 per depot: r <= cap` is one bound per depot, read on the depot's kept row: D1's kept row (cap 5) and
     D2's (cap 7). The rows `when` drops (ids 2 and 4, with other caps) are in no class of the clause, and `cap` is

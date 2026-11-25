@@ -66,13 +66,11 @@ def _ship_sum(by=(), when=None):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_omitted_by_is_by_empty(decidb_cli, tmp_path):
     omitted = decidb_cli.dump_model(_ship_query("per (): sum(ship) <= 50"), tmp_path / "omitted.dump")
     assert omitted == decidb_cli.dump_model(_ship_query("per (): sum(ship) by () <= 50"), tmp_path / "empty.dump")
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "by, key, groups",
     [
@@ -93,7 +91,6 @@ def test_by_key(decidb_cli, scope_solver, tmp_path, by, key, groups):
     _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
-@pytest.mark.correctness
 def test_a_reducer_reads_rows_outside_its_class(decidb_cli, scope_solver):
     """`per D.depotID: ... by (D.region)`: D1 and D2 each read every East shipment, under
     their own capacity -- the tightest, D1's 25, binds the East total."""
@@ -107,7 +104,6 @@ def test_a_reducer_reads_rows_outside_its_class(decidb_cli, scope_solver):
     assert sum(ships[:4]) == 25 and ships[4] == 20
 
 
-@pytest.mark.correctness
 def test_reducers_that_differ_only_in_by_are_two_terms(decidb_cli, scope_solver):
     """`sum(ship)` reads every kept row and `sum(ship) by (D.region)` the class's region: the two are not like terms,
     so a depot's row is the total plus its region's sum, not twice either."""
@@ -122,7 +118,6 @@ def test_reducers_that_differ_only_in_by_are_two_terms(decidb_cli, scope_solver)
     )
 
 
-@pytest.mark.correctness
 def test_a_data_only_reducer_with_by_on_the_bound_side(decidb_cli, scope_solver):
     """Each shipment is bounded by a fifth of its region's demand (East 75, West 25)."""
     sql = _ship_query("ship <= 0.2 * sum(S.demand) by (D.region)")
@@ -138,7 +133,6 @@ def test_a_data_only_reducer_with_by_on_the_bound_side(decidb_cli, scope_solver)
     assert _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP) == [10, 15, 15, 15, 5]
 
 
-@pytest.mark.correctness
 def test_bound_side_reducers_each_read_their_own_group(decidb_cli, scope_solver):
     """Two bound-side reducers with different `by` keys beside a decision reducer grouped
     by a third: each is evaluated over its own groups of kept rows."""
@@ -157,7 +151,6 @@ def test_bound_side_reducers_each_read_their_own_group(decidb_cli, scope_solver)
     _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
-@pytest.mark.correctness
 def test_a_null_by_key_is_no_group(decidb_cli, scope_solver):
     """Rows 4 and 5 have no region: they are in no group, so no limit binds them."""
     rows = ((1, "a", 10), (2, "a", 20), (3, "b", 30), (4, None, 15), (5, None, 25))
@@ -178,7 +171,6 @@ def test_a_null_by_key_is_no_group(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("key", ["1", "'all'", "1 + 1"])
 def test_a_constant_by_key_is_one_group(decidb_cli, scope_solver, key):
     """A literal or folded key holds one value on every row: one group, as `by ()`."""
@@ -188,7 +180,6 @@ def test_a_constant_by_key_is_one_group(decidb_cli, scope_solver, key):
     assert sum(_judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)) == 30
 
 
-@pytest.mark.correctness
 def test_a_nan_on_a_row_in_no_group_is_never_read(decidb_cli):
     """Row 2's `g` is NULL, so no group of `max(t.v) by (t.g)` reads its NaN: no error, and
     its bound is NULL, so only `x <= 20` holds there."""
@@ -199,7 +190,6 @@ def test_a_nan_on_a_row_in_no_group_is_never_read(decidb_cli):
     assert [row[1] for row in rows] == [5, 20]
 
 
-@pytest.mark.correctness
 def test_a_null_constant_by_key_is_no_group(decidb_cli, scope_solver):
     """`by (NULL)` puts no row in a group: the reducer has no value, so the clause holds nowhere."""
     sql = _ship_query("sum(ship) by (NULL) <= 30")
@@ -210,7 +200,6 @@ def test_a_null_constant_by_key_is_no_group(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.correctness
 def test_a_constant_by_key_beside_a_when_and_on_the_bound_side(decidb_cli, scope_solver):
     """The priority shipments share 12, and every shipment is bounded by a tenth of the
     total demand, 10."""
@@ -230,7 +219,6 @@ def test_a_constant_by_key_beside_a_when_and_on_the_bound_side(decidb_cli, scope
     assert ships[1] == ships[3] == 10 and ships[0] + ships[2] + ships[4] == 12
 
 
-@pytest.mark.correctness
 def test_a_key_that_is_null_on_every_row_is_no_group(decidb_cli, scope_solver):
     """`g` holds only NULL, so `g || h` is NULL on every row: no row is in a group, and the
     bound is NULL on both rows, so only `x <= 20` holds."""
@@ -263,7 +251,6 @@ def test_a_key_that_is_null_on_every_row_is_no_group(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.correctness
 def test_a_by_key_is_computed_only_on_rows_its_clauses_keep(decidb_cli, scope_solver):
     """Two clauses keep different rows and group by one key; neither keeps row 5, whose
     key does not cast, so the key is never computed there."""
@@ -291,7 +278,6 @@ def test_a_by_key_is_computed_only_on_rows_its_clauses_keep(decidb_cli, scope_so
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "key, oracle_key",
     [
@@ -318,7 +304,6 @@ def test_a_by_key_with_a_subquery(decidb_cli, scope_solver, key, oracle_key):
     _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
-@pytest.mark.correctness
 def test_tightest_bound_per_group_without_per(decidb_cli, scope_solver):
     """With no `per`, a varying bound is one constraint per row, which is the group's
     tightest bound (§6.2); `=` cannot hold two values, and `<>` excludes every one."""
@@ -348,8 +333,6 @@ def test_tightest_bound_per_group_without_per(decidb_cli, scope_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 @pytest.mark.parametrize(
     "clause, sense, oracle_clause",
     [
@@ -438,8 +421,6 @@ def test_min_and_max(decidb_cli, scope_solver, clause, sense, oracle_clause):
     _judged(decidb_cli, scope_solver, sql, model, [SHIP_BOUND, oracle_clause], objective)
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 @pytest.mark.parametrize(
     "clause, oracle_clause, xs",
     [
@@ -492,8 +473,6 @@ def test_a_hard_min_or_max_counts_a_keyed_decision_once(decidb_cli, scope_solver
     assert [row["x"] for row in result] == xs
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 def test_easy_max_reduces_the_bound_over_every_kept_row(decidb_cli, scope_solver):
     """The reducer's own `when` picks the members, S1 and S3 of D1 (capacity 40); the
     bound is still the tightest over every kept row of the group -- D2's 25, on the
@@ -533,8 +512,6 @@ def _cap(scale=1):
     return lambda r: {CONSTANT: scale * r["cap"]}
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 @pytest.mark.parametrize(
     "clause, sense, oracle_clause, optimum",
     [
@@ -678,8 +655,6 @@ def test_a_min_or_max_under_a_factor_or_a_strict_bound(decidb_cli, scope_solver,
     )
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 @pytest.mark.parametrize(
     "clause, sense, lhs, cmp, bound, optimum",
     [
@@ -737,7 +712,6 @@ def test_a_strict_bound_on_a_composed_clause(decidb_cli, scope_solver, clause, s
     )
 
 
-@pytest.mark.query_diagnostics
 @pytest.mark.parametrize(
     "clause, written, suggested",
     [
@@ -768,8 +742,6 @@ def test_diagnose_quotes_a_strict_min_or_max_bound_as_written(decidb_cli, clause
     assert any(row["clause"] == written and row["suggested_change"] == suggested for row in findings), findings
 
 
-@pytest.mark.correctness
-@pytest.mark.avg_rewrite
 @pytest.mark.parametrize(
     "clause, oracle_clause, priority_east",
     [
@@ -815,8 +787,6 @@ def test_avg_divides_by_the_rows_its_when_keeps(decidb_cli, scope_solver, clause
     assert ships[1] == 20 and ships[3] == 15
 
 
-@pytest.mark.correctness
-@pytest.mark.avg_rewrite
 def test_avg_by_group(decidb_cli, scope_solver):
     sql = _ship_query("per D.region: avg(ship) by (D.region) <= 12")
     model = ScopedModel(joined(), SHIP)
@@ -830,8 +800,6 @@ def test_avg_by_group(decidb_cli, scope_solver):
     assert sum(ships[:4]) == 48 and ships[4] == 12
 
 
-@pytest.mark.correctness
-@pytest.mark.avg_rewrite
 def test_avg_not_equal(decidb_cli):
     """`<>` over a plain AVG excludes the value from each group's average. The scope
     oracle steps a whole-numbered side, which an average is not, so every assignment is
@@ -850,8 +818,6 @@ def test_avg_not_equal(decidb_cli):
     judge_rows(answer(decidb_cli, sql), domains, feasible, lambda a: sum(a.values()))
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 def test_a_square_in_a_grouped_reducer(decidb_cli_gurobi):
     """`POWER(…, 2)` inside reducers sharing one `by` key is the aggregate shape (§10.2).
     A quadratic constraint needs Gurobi, and the scope oracle is linear, so every
@@ -880,8 +846,6 @@ def test_a_square_in_a_grouped_reducer(decidb_cli_gurobi):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.error
-@pytest.mark.error_binder
 @pytest.mark.parametrize(
     "clause, expected",
     [
@@ -945,7 +909,6 @@ def test_refused_shapes(decidb_cli, clause, expected):
     assert_no_internal_leak(result, "a refused by shape")
 
 
-@pytest.mark.correctness
 def test_a_nested_reducer_reads_its_by_group(decidb_cli, scope_solver):
     """`sum(max(ship) by (D.region)) <= 5`: every shipment reads its region's largest
     shipment, so the five shipments' readings sum to at most 5. Judged by `_anr_oracle`,
@@ -963,8 +926,6 @@ def test_a_nested_reducer_reads_its_by_group(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.error
-@pytest.mark.error_binder
 @pytest.mark.parametrize(
     "decide, clause, objective, at",
     [
@@ -990,8 +951,6 @@ def test_refused_shapes_beside_other_decisions(decidb_cli, decide, clause, objec
     )
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
 def test_a_decision_beside_max_in_the_objective_counts_once(request, cli_fixture, scope_solver):
     """`MAXIMIZE when S.priority: sum(ship) - max(ship) - s` counts `s` once beside the
@@ -1024,8 +983,6 @@ def test_a_decision_beside_max_in_the_objective_counts_once(request, cli_fixture
     assert {row["s"] for row in result} == {7}
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 def test_a_composed_clause_reads_the_kept_rows(decidb_cli, scope_solver):
     """`when S.priority: sum(ship) + max(ship) <= 30` sums and maxes the priority rows."""
     sql = _ship_query("when S.priority: sum(ship) + max(ship) <= 30")
@@ -1039,7 +996,6 @@ def test_a_composed_clause_reads_the_kept_rows(decidb_cli, scope_solver):
     assert ships[1] == 20 and ships[3] == 15
 
 
-@pytest.mark.correctness
 def test_real_bound_side_values(decidb_cli, scope_solver):
     """A REAL decision against reducers that read only part of the rows."""
     sql = f"""
@@ -1069,7 +1025,6 @@ _KEY_COLUMNS = ("id", "cap", "w")
 _KEY_ROWS = ((1, 5, 1), (2, 4, -1), (3, 6, 1), (4, 2, 2), (5, 3, 1), (6, 9, -2))
 
 
-@pytest.mark.correctness
 def test_by_keys_are_one_list_however_they_are_written(decidb_cli, scope_solver):
     """A key's elements are one set in one order: two expressions (ordered by their text), two subqueries (each a key of
     its own, recognised by its text), and a column followed by the relation that stores it (the written column wins,

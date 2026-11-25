@@ -8,17 +8,10 @@ Covers:
   - Constant coefficient in SUM with WHEN
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.when_constraint
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_aggregate_string_equality(decidb_cli, duckdb_conn, oracle_solver):
     """Capacity limit on returned items only: when returnflag='R': sum(x*qty) <= 100."""
     sql = """
@@ -71,12 +64,6 @@ def test_when_aggregate_string_equality(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when_constraint
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.cons_multi
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_multiple_categories(decidb_cli, duckdb_conn, oracle_solver):
     """Different capacity limits per category using multiple WHEN constraints."""
     sql = """
@@ -136,11 +123,6 @@ def test_when_multiple_categories(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when_constraint
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_all_rows_match(decidb_cli, duckdb_conn, oracle_solver):
     """WHEN condition matches all rows — equivalent to no WHEN."""
     sql = """
@@ -191,12 +173,6 @@ def test_when_all_rows_match(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when_constraint
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.cons_multi
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_mixed_conditional_and_unconditional(decidb_cli, duckdb_conn, oracle_solver):
     """One WHEN-filtered constraint + one unconditional constraint."""
     sql = """
@@ -257,11 +233,6 @@ def test_when_mixed_conditional_and_unconditional(decidb_cli, duckdb_conn, oracl
     )
 
 
-@pytest.mark.when_constraint
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_aggregate_constant_coeff(decidb_cli, duckdb_conn, oracle_solver):
     """Constant coefficient in SUM with when: when mktsegment='AUTOMOBILE': sum(x*10) <= 200."""
     sql = """
@@ -311,10 +282,6 @@ def test_when_aggregate_constant_coeff(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when_constraint
-@pytest.mark.cons_multi
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_constraint_ordering_invariance(decidb_cli):
     """WHEN must apply only to its constraint regardless of AND ordering.
 
@@ -364,8 +331,6 @@ def test_when_constraint_ordering_invariance(decidb_cli):
                 assert rb[i] == ra[i], f"Ordering changed results: before={rb} vs after={ra}"
 
 
-@pytest.mark.when_constraint
-@pytest.mark.edge_case
 def test_when_null_condition_column(decidb_cli, duckdb_conn, oracle_solver):
     """WHEN condition on column with NULL values — NULLs treated as false.
 
@@ -408,11 +373,6 @@ def test_when_null_condition_column(decidb_cli, duckdb_conn, oracle_solver):
     assert len(null_rows) == 2, f"Expected 2 NULL-flag rows in result, got {len(null_rows)}"
 
 
-@pytest.mark.when_constraint
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_is_not_null_predicate(decidb_cli, oracle_solver):
     """when (col IS NOT NULL): — explicit IS NOT NULL predicate in a `when`.
 

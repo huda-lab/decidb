@@ -1,0 +1,9 @@
+import pytest
+
+
+@pytest.mark.var_boolean
+class TestA:
+    pytestmark = (pytest.mark.cons_in, pytest.mark.skipif(False, reason="x"))
+
+    def test_one(self):
+        assert True

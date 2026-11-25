@@ -71,9 +71,6 @@ def _single_int_oracle(oracle, name, ub):
     return oracle.solve()
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_integer
-@pytest.mark.correctness
 def test_a_declared_bound_beyond_int32_returns_the_optimum(decidb_cli, oracle_solver):
     """`x <= 5000000000` written as a literal — the case the bug was reported on.
 
@@ -87,9 +84,6 @@ def test_a_declared_bound_beyond_int32_returns_the_optimum(decidb_cli, oracle_so
     assert rows[0][1] == result.objective_value == _LIMIT
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_integer
-@pytest.mark.correctness
 def test_a_bound_read_from_data_beyond_int32_returns_the_optimum(decidb_cli, oracle_solver):
     """`x <= cap` takes its limit from a column, so there is no literal to inspect.
 
@@ -104,9 +98,6 @@ def test_a_bound_read_from_data_beyond_int32_returns_the_optimum(decidb_cli, ora
     assert rows[0][1] == result.objective_value == _LIMIT
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
 def test_an_aggregate_row_beyond_int32_returns_the_optimum(decidb_cli, oracle_solver):
     """`SUM(x) <= 5000000000` bounds the total, and no single decision at all.
 
@@ -122,8 +113,6 @@ def test_an_aggregate_row_beyond_int32_returns_the_optimum(decidb_cli, oracle_so
     assert rows[0][1] == result.objective_value == _LIMIT
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_integer
 def test_a_large_bound_with_a_small_answer_still_answers(decidb_cli, oracle_solver):
     """A bound out of int32 range with an answer well inside it.
 
@@ -149,8 +138,6 @@ def test_a_large_bound_with_a_small_answer_still_answers(decidb_cli, oracle_solv
     assert rows[0][1] == result.objective_value == 10
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_integer
 def test_the_int32_boundary_reads_back_exactly(decidb_cli, oracle_solver):
     """2147483647 was the value every oversized answer used to collapse onto.
 
@@ -170,8 +157,6 @@ def test_the_int32_boundary_reads_back_exactly(decidb_cli, oracle_solver):
     assert rows[0][1] == result.objective_value == boundary
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_integer
 def test_an_int_decision_is_a_bigint_column(decidb_cli):
     """The widening as the user meets it: `DECIDE x(INT)` yields a BIGINT column."""
     rows, _ = decidb_cli.execute(
@@ -184,8 +169,6 @@ def test_an_int_decision_is_a_bigint_column(decidb_cli):
     assert rows[0][1] == "BIGINT"
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_boolean
 def test_a_bool_decision_is_unaffected(decidb_cli):
     """`BOOL` did not widen, and did not need to.
 
@@ -209,9 +192,6 @@ def test_a_bool_decision_is_unaffected(decidb_cli):
     assert rows[0][3] + rows[0][4] == 5
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_integer
-@pytest.mark.error
 def test_a_value_past_exact_integer_range_is_refused_in_sql_terms(decidb_cli):
     """Past 2^53 a double no longer counts consecutively, so the value is not there.
 
@@ -231,8 +211,6 @@ def test_a_value_past_exact_integer_range_is_refused_in_sql_terms(decidb_cli):
     )
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_integer
 @pytest.mark.parametrize(
     "sql",
     [
@@ -251,9 +229,6 @@ def test_the_backends_agree_beyond_int32(decidb_cli_highs, decidb_cli_gurobi, sq
     assert highs_rows[0][1] == _LIMIT
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_integer
-@pytest.mark.correctness
 def test_a_helper_beyond_int32_is_not_read_back(decidb_cli):
     """The value rewrite's helper for `sum(x * 1000000000)` reaches 3e9, past int32, but
     no one reads it: the answer comes back, and no error names `__value_0__`."""

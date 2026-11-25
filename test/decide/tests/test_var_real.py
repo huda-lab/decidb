@@ -9,16 +9,10 @@ Covers:
   - test_real_minimize: REAL variable with MINIMIZE (coefficient-sign path)
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense, SolverStatus
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_real_basic(decidb_cli, duckdb_conn, oracle_solver):
     """Continuous variable: maximize weighted sum with aggregate constraint."""
     sql = """
@@ -68,10 +62,6 @@ def test_real_basic(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_real_with_bounds(decidb_cli, duckdb_conn, oracle_solver):
     """REAL variable with explicit upper bound constraint x <= 5."""
     sql = """
@@ -121,11 +111,6 @@ def test_real_with_bounds(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_real_mixed(decidb_cli, duckdb_conn, oracle_solver):
     """Mixed BOOLEAN + REAL variables in same query."""
     sql = """
@@ -183,10 +168,6 @@ def test_real_mixed(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.when_constraint
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_real_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """REAL variable with WHEN conditional on constraint."""
     sql = """
@@ -237,10 +218,6 @@ def test_real_with_when(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_real_minimize(decidb_cli, duckdb_conn, oracle_solver):
     """REAL variable with MINIMIZE — exercises the coefficient-sign path distinct
     from MAXIMIZE (negation happens at the solver boundary or in the objective
@@ -293,10 +270,6 @@ def test_real_minimize(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_real_fractional_readback(decidb_cli, oracle_solver):
     """Force a genuinely non-integer REAL optimum and confirm the readback
     path preserves the fractional value.
@@ -348,10 +321,6 @@ def test_real_fractional_readback(decidb_cli, oracle_solver):
     assert has_fractional, f"No fractional value in readback; got x={[r[x_idx] for r in decidb_rows]}"
 
 
-@pytest.mark.var_real
-@pytest.mark.per_clause
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_real_with_per(decidb_cli, duckdb_conn, oracle_solver):
     """REAL variable with `per` grouping constraint."""
     sql = """

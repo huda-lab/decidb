@@ -81,9 +81,6 @@ def _qp_simple_obj(decidb_rows, decidb_cols, *, x_col="x", scale=1.0):
 # ===========================================================================
 
 
-@pytest.mark.obj_minimize
-@pytest.mark.quadratic
-@pytest.mark.correctness
 class TestQuadraticBasic:
     """Inline-data QP smoke tests, each oracle-compared."""
 
@@ -438,9 +435,6 @@ class TestQuadraticBasic:
 # ===========================================================================
 
 
-@pytest.mark.quadratic
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 class TestQuadraticMaximize:
     """MAXIMIZE with quadratic: Case A (negated, concave) and Case B (non-convex)."""
 
@@ -743,8 +737,6 @@ class TestQuadraticMaximize:
 # ===========================================================================
 
 
-@pytest.mark.error
-@pytest.mark.quadratic
 class TestQuadraticErrors:
     """Queries rejected by the binder or physical operator."""
 
@@ -901,9 +893,6 @@ class TestQuadraticErrors:
 # ===========================================================================
 
 
-@pytest.mark.quadratic
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_qp_minimize_squared_deviation_tpch(decidb_cli, duckdb_conn, oracle_solver):
     """Minimize squared deviation from ps_supplycost on partsupp (ps_partkey<=10)."""
     sql = """
@@ -941,9 +930,6 @@ def test_qp_minimize_squared_deviation_tpch(decidb_cli, duckdb_conn, oracle_solv
     _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
 
 
-@pytest.mark.quadratic
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_qp_with_sum_constraint_tpch(decidb_cli, duckdb_conn, oracle_solver):
     """Inflate total cost by 10% via SUM(x) >= 1.1 * total_cost."""
     total_cost = duckdb_conn.execute(
@@ -1004,9 +990,6 @@ def test_qp_with_sum_constraint_tpch(decidb_cli, duckdb_conn, oracle_solver):
 # The oracle mirrors this via ``set_quadratic_objective(linear, quadratic)``.
 
 
-@pytest.mark.quadratic
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_qp_mixed_linear_quadratic(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE SUM(POWER(x - target, 2) + penalty * x) — mixed inside one SUM."""
     sql = """
@@ -1054,9 +1037,6 @@ def test_qp_mixed_linear_quadratic(decidb_cli, duckdb_conn, oracle_solver):
     _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
 
 
-@pytest.mark.quadratic
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_qp_mixed_separate_sums(decidb_cli, duckdb_conn, oracle_solver):
     """Same as test_qp_mixed_linear_quadratic but split across sibling SUMs."""
     sql = """
@@ -1104,9 +1084,6 @@ def test_qp_mixed_separate_sums(decidb_cli, duckdb_conn, oracle_solver):
     _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
 
 
-@pytest.mark.quadratic
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_qp_mixed_negated_quadratic(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE SUM(-POWER(x - target, 2) + penalty * x) — concave mixed."""
     sql = """
@@ -1169,10 +1146,6 @@ def test_qp_mixed_negated_quadratic(decidb_cli, duckdb_conn, oracle_solver):
 # which a MIN or MAX takes natively.
 
 
-@pytest.mark.quadratic
-@pytest.mark.per_clause
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_qp_nested_sum_sum_per_binding(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE sum(per grp: sum(power(x - target, 2)) by (grp)) with a binding
     per-group upper bound that forces x below each row's target.
@@ -1233,10 +1206,6 @@ def test_qp_nested_sum_sum_per_binding(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.quadratic
-@pytest.mark.per_clause
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_qp_nested_sum_sum_per_unconstrained(decidb_cli, duckdb_conn, oracle_solver):
     """Unconstrained nested-`per` QP: each x_i = target_i, objective = -Σ t²
     (after DeciDB's constant-stripping convention). Sanity test confirming
@@ -1280,10 +1249,6 @@ def test_qp_nested_sum_sum_per_unconstrained(decidb_cli, duckdb_conn, oracle_sol
     )
 
 
-@pytest.mark.quadratic
-@pytest.mark.per_clause
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_qp_nested_sum_avg_per_binding(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE sum(per grp: avg(power(x - target, 2)) by (grp)) with unequal group
     sizes (A: 2 rows, B: 3 rows). Inner AVG scales each row's contribution
@@ -1358,10 +1323,6 @@ def test_qp_nested_sum_avg_per_binding(decidb_cli, duckdb_conn, oracle_solver):
     _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
 
 
-@pytest.mark.quadratic
-@pytest.mark.per_clause
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_qp_nested_sum_sum_per_constant_free_regression(decidb_cli, duckdb_conn, oracle_solver):
     """Regression: MINIMIZE sum(per grp: sum(power(x, 2)) by (grp)) — no constant term
     in POWER. This form accidentally passed validation pre-fix (the factoring
@@ -1423,9 +1384,6 @@ def test_qp_nested_sum_sum_per_constant_free_regression(decidb_cli, duckdb_conn,
 # ===========================================================================
 
 
-@pytest.mark.obj_minimize
-@pytest.mark.quadratic
-@pytest.mark.correctness
 def test_qp_entity_scoped_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE SUM(POWER(x - target, 2)) with ``x`` declared ``per items.item``
     and a cross-entity resource cap.
@@ -1513,9 +1471,6 @@ def test_qp_entity_scoped_objective(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.quadratic
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_qp_objective_over_a_data_reducer(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE SUM(POWER(x - avg(score) by (grp), 2)): the data reducer is a constant per row, so the
     objective is the flat QP over each row's group average. A SUM(x) cap forces a trade-off."""
@@ -1565,8 +1520,6 @@ def test_qp_objective_over_a_data_reducer(decidb_cli, duckdb_conn, oracle_solver
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 class TestHighsRejection:
     """Model-class refusals when the solver is pinned to HiGHS.
 
@@ -1918,8 +1871,6 @@ class TestHighsRejection:
         _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
 
 
-@pytest.mark.quadratic
-@pytest.mark.error
 def test_highs_qp_it_cannot_finish_is_an_ordinary_error(decidb_cli_highs):
     """A solve HiGHS gives up on is the ordinary solve-failed error, not an INTERNAL one.
 
@@ -1951,9 +1902,6 @@ def test_highs_qp_it_cannot_finish_is_an_ordinary_error(decidb_cli_highs):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
-@pytest.mark.obj_minimize
 class TestHighsQuadratic:
     """Convex continuous QPs solved on HiGHS, oracle-compared.
 
@@ -2055,8 +2003,6 @@ class TestHighsQuadratic:
 _OPPOSITE_FORMS = "(x - score) * (score - x)"
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 def test_highs_square_of_opposite_forms_matches_oracle(decidb_cli_highs, duckdb_conn, oracle_solver):
     """MAXIMIZE SUM((x - score) * (score - x)) is the concave square -(x - score)^2, so HiGHS solves it. The two
     factors are one form with every sign reversed, which the product reads as one factor squared; a SUM(x) cap
@@ -2084,8 +2030,6 @@ def test_highs_square_of_opposite_forms_matches_oracle(decidb_cli_highs, duckdb_
     _solve_and_compare(oracle_solver, rows, cols, lambda rs, cs: _qp_target_obj(rs, cs, target_col="score"))
 
 
-@pytest.mark.quadratic
-@pytest.mark.error
 def test_highs_square_of_opposite_forms_over_integers_is_a_miqp_refusal(decidb_cli_highs):
     """The same objective over integer decisions is a MIQP, which HiGHS does not solve: the MIQP gap is raised at plan
     time, not the product-of-two-decisions one the unrecognised square used to give."""
@@ -2110,9 +2054,6 @@ def test_highs_square_of_opposite_forms_over_integers_is_a_miqp_refusal(decidb_c
 _SOLVERS = ["decidb_cli_gurobi", "decidb_cli_highs"]
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
-@pytest.mark.obj_minimize
 @pytest.mark.parametrize("cli_fixture", _SOLVERS)
 def test_a_square_of_a_reducer_in_the_objective_matches_oracle(request, oracle_solver, cli_fixture):
     """MINIMIZE power(sum(x) - 3, 2): the reducer is a helper decision (the value route, as in a constraint) and the
@@ -2142,9 +2083,6 @@ def test_a_square_of_a_reducer_in_the_objective_matches_oracle(request, oracle_s
     _solve_and_compare(oracle_solver, rows, cols, lambda rs, cs: (sum(float(r[xi]) for r in rs) - 3.0) ** 2)
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
-@pytest.mark.obj_minimize
 @pytest.mark.parametrize("cli_fixture", _SOLVERS)
 @pytest.mark.parametrize("square", ["(y - 3) * (y - 3)", "power(y - 3, 2)"])
 def test_a_square_of_a_query_wide_decision_in_the_objective_matches_oracle(request, oracle_solver, cli_fixture, square):
@@ -2165,9 +2103,6 @@ def test_a_square_of_a_query_wide_decision_in_the_objective_matches_oracle(reque
     _solve_and_compare(oracle_solver, rows, cols, lambda rs, cs: (float(rs[0][yi]) - 3.0) ** 2)
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
-@pytest.mark.obj_maximize
 @pytest.mark.parametrize(
     "objective, optimum",
     [
@@ -2190,8 +2125,6 @@ def test_maximizing_a_square_is_answered_on_gurobi(decidb_cli_gurobi, objective,
     assert value == pytest.approx(optimum, abs=1e-3)
 
 
-@pytest.mark.quadratic
-@pytest.mark.error
 @pytest.mark.parametrize("objective", ["power(sum(x) - 3, 2)", "sum(power(x - 3, 2))"])
 def test_maximizing_a_square_is_refused_on_highs(decidb_cli_highs, objective):
     """The two spellings of the maximized square get the one refusal on HiGHS, which solves only a convex one."""
@@ -2209,8 +2142,6 @@ def test_maximizing_a_square_is_refused_on_highs(decidb_cli_highs, objective):
     )
 
 
-@pytest.mark.quadratic
-@pytest.mark.error
 @pytest.mark.parametrize(
     "decide, objective",
     [

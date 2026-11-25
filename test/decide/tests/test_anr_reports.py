@@ -53,7 +53,6 @@ def _plain(cli, sql):
     return "".join(line.strip().strip("│").strip() for line in out.splitlines()).replace(" ", "")
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause_sql, warning",
     [
@@ -87,7 +86,6 @@ def test_a_clause_left_with_no_instance_warns(decidb_cli, clause_sql, warning):
     assert warnings == [warning] and not rest.strip(), result.stderr
 
 
-@pytest.mark.correctness
 def test_a_clause_that_skips_some_instances_counts_them(decidb_cli):
     """A, B and C each start with a period that has no previous one: 3 of 6 instances are
     skipped, which EXPLAIN ANALYZE says under the clause. The clause still constrains,
@@ -98,7 +96,6 @@ def test_a_clause_that_skips_some_instances_counts_them(decidb_cli):
     assert "skipped" not in _plain(decidb_cli, sql)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause_sql",
     [
@@ -115,7 +112,6 @@ def test_a_when_that_keeps_no_row_is_no_warning(decidb_cli, clause_sql):
     assert "skipped" not in _profile(decidb_cli, sql)
 
 
-@pytest.mark.correctness
 def test_a_per_key_null_on_every_row_is_no_warning(decidb_cli):
     """A row whose `per` key is NULL is in no class (D5): with every key NULL the clause holds
     no instance to skip."""
@@ -127,7 +123,6 @@ def test_a_per_key_null_on_every_row_is_no_warning(decidb_cli):
 
 # `per t.k: sum(x) by (t.g) >= t.cap`: one class (k = 1), whose rows' `by` key g is NULL where it reaches no group. The
 # class holds one instance, which has no value (guide §7.4), as one whose bound is NULL does.
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "rows",
     [
@@ -150,7 +145,6 @@ def test_a_class_whose_by_key_is_null_holds_one_instance_with_no_value(decidb_cl
     assert "↳itsoneinstancehasnovalueandisskipped" in _profile(decidb_cli, sql)
 
 
-@pytest.mark.correctness
 def test_a_folded_bound_counts_its_skipped_instances_as_any_clause_does(decidb_cli):
     """`c <= 5` is folded into the box and never reaches the row evaluation, `c + d <= 5` is not: where a row has no
     class of the `per` key, both read no value there, so both say the same under the clause and neither warns, a class
@@ -184,7 +178,6 @@ def _between_query(clause_sql):
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("mode", ["off", "auto"])
 @pytest.mark.parametrize(
     "clause_sql, written",
@@ -217,7 +210,6 @@ def test_a_between_that_constrains_nothing_warns_once(decidb_cli, mode, clause_s
     assert profile.count("↳itsoneinstancehasnovalueandisskipped") == len(written), profile
 
 
-@pytest.mark.correctness
 def test_an_objective_that_is_zero_warns(decidb_cli):
     """Every term of the objective has no value, so it is 0 whatever the decisions: any
     feasible answer is optimal, which stderr and EXPLAIN ANALYZE say."""
@@ -235,7 +227,6 @@ def test_an_objective_that_is_zero_warns(decidb_cli):
     assert "↳is0whateverthedecisions" in _profile(decidb_cli, sql)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "cli_fixture, decide, objective_sql",
     [
@@ -253,14 +244,12 @@ def test_an_objective_that_reads_a_column_is_no_warning(request, cli_fixture, de
     assert not _run(cli, sql).stderr.strip()
 
 
-@pytest.mark.correctness
 def test_a_query_with_no_objective_is_no_warning(decidb_cli):
     """With no objective there is none to be 0."""
     sql = f"SELECT id, x {table('t', EDGE, EDGE_ROWS)} DECIDE x(INT) SUCH THAT x <= 9 AND x >= 1"
     assert not _run(decidb_cli, sql).stderr.strip()
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause_sql, line, planned",
     [

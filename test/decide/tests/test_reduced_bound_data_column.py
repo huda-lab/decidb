@@ -17,8 +17,6 @@ import pytest
 from solver.types import ObjSense, SolverStatus, VarType
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_column_bound_reduces_to_tightest_per_group(decidb_cli, oracle_solver):
     """`sum(x) by (grp) <= cap`: each group takes the tightest of its own rows' caps.
 
@@ -58,8 +56,6 @@ def test_column_bound_reduces_to_tightest_per_group(decidb_cli, oracle_solver):
     assert sum(by_group.values()) == pytest.approx(result.objective_value)
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_column_bound_varying_within_a_per_class_is_one_instance_per_cap(decidb_cli):
     """The `per grp:` spelling of the clause above is one instance per variant of the class
     (D70): 'a' is bounded by 10 and by 15, so its tightest cap, 10, holds, as above."""
@@ -80,9 +76,6 @@ def test_column_bound_varying_within_a_per_class_is_one_instance_per_cap(decidb_
     assert by_group == {"a": 10, "b": 7}
 
 
-@pytest.mark.per_clause
-@pytest.mark.cons_subquery
-@pytest.mark.correctness
 def test_figure1_paper_query_matches_published_output(decidb_cli, oracle_solver):
     """The paper's own running example (Figure 1), verbatim data and both constraints.
 

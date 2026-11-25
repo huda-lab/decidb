@@ -95,10 +95,6 @@ def _per_group_extreme(rows, cols, pick):
 # ===========================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_flat_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE MAX((l_quantity + 1) * x) — coefficient distributes into two terms.
 
@@ -157,10 +153,6 @@ def test_flat_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_solve
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_flat_min_max_repeated_variable(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE MAX(l_quantity * x + x) — the same variable in two written terms.
 
@@ -218,10 +210,6 @@ def test_flat_min_max_repeated_variable(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_flat_min_max_constant_term(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE MAX(l_quantity * x + 5) — a bare constant inside the aggregate.
 
@@ -286,10 +274,6 @@ def test_flat_min_max_constant_term(decidb_cli, duckdb_conn, oracle_solver):
 # ===========================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_flat_max_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE MAX((l_quantity + 1) * x) — hard direction, multi-term row expr.
 
@@ -345,10 +329,6 @@ def test_flat_max_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solv
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_flat_min_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE MIN((l_quantity + 1) * x) — the other hard direction.
 
@@ -409,10 +389,6 @@ def test_flat_min_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solv
 # ===========================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_composed_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE MAX((l_quantity + 1) * x) + SUM(x) — composed additive objective.
 
@@ -478,11 +454,6 @@ def test_composed_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_s
 # ===========================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.per_clause
-@pytest.mark.var_boolean
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_per_outer_min_entity_scoped(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE min(per c_mktsegment: sum(keepN * c_acctbal) by (c_mktsegment)), keepN per nation.
 
@@ -581,11 +552,6 @@ def test_per_outer_min_entity_scoped(decidb_cli, duckdb_conn, oracle_solver):
 # ===========================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.per_clause
-@pytest.mark.var_boolean
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_per_sum_outer_min_inner_additive_coefficient(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE sum(per l_returnflag: min((l_quantity + 1) * x) by (l_returnflag)).
 
@@ -644,11 +610,6 @@ def test_per_sum_outer_min_inner_additive_coefficient(decidb_cli, duckdb_conn, o
     assert cmp.status in ("identical", "optimal")
 
 
-@pytest.mark.min_max
-@pytest.mark.per_clause
-@pytest.mark.var_boolean
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_per_sum_outer_min_inner_repeated_variable(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE sum(per l_returnflag: min(l_quantity * x + x) by (l_returnflag)).
 
@@ -705,11 +666,6 @@ def test_per_sum_outer_min_inner_repeated_variable(decidb_cli, duckdb_conn, orac
     assert cmp.status in ("identical", "optimal")
 
 
-@pytest.mark.min_max
-@pytest.mark.per_clause
-@pytest.mark.var_boolean
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_per_sum_outer_max_inner_additive_coefficient(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE sum(per l_returnflag: max((l_quantity + 1) * x) by (l_returnflag)).
 
@@ -766,8 +722,6 @@ def test_per_sum_outer_max_inner_additive_coefficient(decidb_cli, duckdb_conn, o
     assert cmp.status in ("identical", "optimal")
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_a_composed_clause_reads_each_tuple_of_a_qualified_reducer_once(decidb_cli, oracle_solver):
     """`sum(per d: x) + max(per d: x) <= 25` over a join that repeats depot `a` on two rows: the depots' x, one per depot, is
     read once each by both reducers (the join's duplicate row of `a` is dropped from the max as from the sum)."""
@@ -793,8 +747,6 @@ def test_a_composed_clause_reads_each_tuple_of_a_qualified_reducer_once(decidb_c
     assert by_id[1] + by_id[3] == pytest.approx(result.objective_value)
 
 
-@pytest.mark.min_max
-@pytest.mark.error
 @pytest.mark.parametrize(
     "decide, at, word",
     [

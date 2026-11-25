@@ -72,8 +72,6 @@ def _weighted_sum_oracle(oracle, name, weight, box, sense, rhs, obj):
     return oracle.solve()
 
 
-@pytest.mark.edge_case
-@pytest.mark.correctness
 def test_a_tiny_coefficient_is_not_dropped(decidb_cli_highs, oracle_solver):
     """`SUM(w * x) <= 1` with `w = 1e-9` is an ordinary query with an ordinary answer.
 
@@ -87,8 +85,6 @@ def test_a_tiny_coefficient_is_not_dropped(decidb_cli_highs, oracle_solver):
     assert sum(r[1] for r in rows) == pytest.approx(result.objective_value, rel=1e-9)
 
 
-@pytest.mark.edge_case
-@pytest.mark.correctness
 def test_a_tiny_coefficient_on_a_floor_is_not_rounded_away(decidb_cli_highs, oracle_solver):
     """The case that rules out rounding a sub-tolerance entry to zero.
 
@@ -107,8 +103,6 @@ def test_a_tiny_coefficient_on_a_floor_is_not_rounded_away(decidb_cli_highs, ora
     assert sum(r[1] for r in rows) == pytest.approx(result.objective_value, rel=1e-6)
 
 
-@pytest.mark.edge_case
-@pytest.mark.correctness
 def test_a_large_data_coefficient_loads(decidb_cli_highs, oracle_solver):
     """`w = 1e16` is above HiGHS's ceiling, and is still just a number in a column."""
     rows, _ = decidb_cli_highs.execute(_weighted_sum_sql("1e16", 5, "<=", "1e20", "MAXIMIZE"), expect_number_range=True)
@@ -130,8 +124,6 @@ _BIG_M_SQL = """
 """
 
 
-@pytest.mark.edge_case
-@pytest.mark.min_max
 def test_a_generated_big_m_above_the_ceiling_loads(decidb_cli_highs):
     """A Big-M over the ceiling is DeciDB's number, not the user's, and must load.
 
@@ -145,8 +137,6 @@ def test_a_generated_big_m_above_the_ceiling_loads(decidb_cli_highs):
     assert [r[1] for r in above] == pytest.approx([4e15, 4e15], rel=1e-9)
 
 
-@pytest.mark.edge_case
-@pytest.mark.correctness
 # The three weighted-sum queries (tiny cap, tiny floor, large cap) are the SQL of the three tests above, which hold
 # HiGHS to the Gurobi oracle on them; row scaling is in the HiGHS loader alone. Only the Big-M query has no oracle.
 @pytest.mark.parametrize(
@@ -168,8 +158,6 @@ def test_the_backends_agree_across_the_window(decidb_cli_highs, decidb_cli_gurob
     assert sum(r[1] for r in highs_rows) == pytest.approx(sum(r[1] for r in gurobi_rows), rel=1e-6)
 
 
-@pytest.mark.edge_case
-@pytest.mark.query_diagnostics
 def test_a_heavy_row_diagnosis_names_a_repair(decidb_cli_highs):
     """A 1e9-scale row makes the engine weight a repair knob at 1e-9.
 
@@ -208,8 +196,6 @@ _BOUND_SQL = """
 """
 
 
-@pytest.mark.edge_case
-@pytest.mark.error_infeasible
 @pytest.mark.parametrize("clause", ["SUM(x) >= 1e25", "SUM(x) <= -1e25", "SUM(x) = 1e25"])
 def test_a_bound_past_the_solvers_infinity_is_answered(decidb_cli_highs, decidb_cli_gurobi, clause):
     """A finite limit no assignment can reach is an infeasible query, not a load failure.
@@ -224,8 +210,6 @@ def test_a_bound_past_the_solvers_infinity_is_answered(decidb_cli_highs, decidb_
     decidb_cli_gurobi.assert_error(sql, match=r"(?i)infeasible", expect_number_range=True)
 
 
-@pytest.mark.edge_case
-@pytest.mark.correctness
 @pytest.mark.parametrize("clause", ["SUM(x) <= 1e25", "SUM(x) >= -1e25"])
 def test_a_bound_past_infinity_on_the_open_side_still_solves(decidb_cli_highs, decidb_cli_gurobi, clause):
     """The same magnitude pointing the other way is satisfiable, and still solves.
@@ -241,8 +225,6 @@ def test_a_bound_past_infinity_on_the_open_side_still_solves(decidb_cli_highs, d
     assert sum(r[1] for r in highs_rows) == pytest.approx(sum(r[1] for r in gurobi_rows), rel=1e-9)
 
 
-@pytest.mark.edge_case
-@pytest.mark.error
 @pytest.mark.parametrize("clause", ["SUM(x) >= 1e40", "SUM(x) <= -1e40", "SUM(x) >= 1e30"])
 def test_a_bound_no_scaling_can_reach_is_refused(decidb_cli_highs, clause):
     """A limit so far out that scaling it back drags the coefficients under the floor.
@@ -268,8 +250,6 @@ def test_a_bound_no_scaling_can_reach_is_refused(decidb_cli_highs, clause):
     )
 
 
-@pytest.mark.edge_case
-@pytest.mark.error
 def test_a_row_spanning_the_window_is_refused_in_sql_terms(decidb_cli_highs):
     """No single factor holds both ends of a row spanning more than the window.
 
@@ -290,8 +270,6 @@ def test_a_row_spanning_the_window_is_refused_in_sql_terms(decidb_cli_highs):
     )
 
 
-@pytest.mark.edge_case
-@pytest.mark.error
 def test_a_bound_too_large_to_scale_is_refused_in_sql_terms(decidb_cli_highs):
     """The bound rides along with the row, and has a ceiling of its own.
 
@@ -346,8 +324,6 @@ def _cost_pair_oracle(oracle):
     return oracle.solve(), [[f"x_{i}" for i in range(2)], [f"y_{i}" for i in range(2)]]
 
 
-@pytest.mark.edge_case
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "decide, build, large",
     [
@@ -396,8 +372,6 @@ def test_a_column_or_objective_outside_the_window_is_solved(decidb_cli_highs, or
         assert [r[1 + c] for r in rows] == pytest.approx(expected, rel=1e-6, abs=1e-6), rows
 
 
-@pytest.mark.edge_case
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clauses, lb, ub, sense",
     [
@@ -424,8 +398,6 @@ def test_a_scaled_columns_open_side_stays_open(decidb_cli_highs, oracle_solver, 
     )
 
 
-@pytest.mark.edge_case
-@pytest.mark.error
 def test_an_objective_spanning_the_window_is_refused_in_sql_terms(decidb_cli_highs):
     """No single factor holds an objective whose own coefficients span more than the window.
 
@@ -448,8 +420,6 @@ def test_an_objective_spanning_the_window_is_refused_in_sql_terms(decidb_cli_hig
     )
 
 
-@pytest.mark.edge_case
-@pytest.mark.query_diagnostics
 def test_a_repair_model_outside_the_window_names_the_repair(decidb_cli_highs):
     """A repair model whose objective is outside HiGHS's window is scaled into it as the query's own is.
 
@@ -471,8 +441,6 @@ def test_a_repair_model_outside_the_window_names_the_repair(decidb_cli_highs):
     assert any(r[clause] == "x >= 8" and r[change] == "x >= 5" for r in rows), rows
 
 
-@pytest.mark.edge_case
-@pytest.mark.query_diagnostics
 def test_a_repair_model_highs_refuses_is_reported_as_such(decidb_cli_highs):
     """A repair model HiGHS refuses is no answer about the repair: the diagnosis says the solver could not analyse it.
 
@@ -499,8 +467,6 @@ def test_a_repair_model_highs_refuses_is_reported_as_such(decidb_cli_highs):
 # A column scaled for a limit past `infinite_bound` multiplies its entries, so a row or objective that fits the window
 # as written can fail once scaled. The message is one whatever the cause (a decision's limit, or the row's own numbers),
 # and it points at the row's clause or the objective.
-@pytest.mark.edge_case
-@pytest.mark.error
 @pytest.mark.parametrize(
     "sql, at, word",
     [
@@ -537,8 +503,6 @@ def test_a_refusal_a_decision_limit_causes_says_so(decidb_cli_highs, sql, at, wo
     assert "1.07374" not in stderr and "2.30584" not in stderr, stderr
 
 
-@pytest.mark.edge_case
-@pytest.mark.error
 @pytest.mark.parametrize(
     "clauses, at, scaled",
     [

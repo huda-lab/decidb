@@ -31,7 +31,6 @@ def test_every_benchmark_query_has_one_comparator_and_no_comparator_is_left_over
     assert sorted(path.stem for path in (BENCHMARK / "hand").glob("*.sql")) == QUERIES
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", QUERIES)
 def test_the_comparator_gives_the_answer_of_the_direct_plan(decidb_cli, name):
     body, decision, objective = RUNNER.load_query(name)

@@ -91,7 +91,6 @@ def _shows(out: str, *fragments: str) -> bool:
 # ===================================================================
 
 
-@pytest.mark.explain
 def test_explain_basic_knapsack(decidb_cli):
     """EXPLAIN on a basic knapsack query shows DECIDE, Variables, Objective, Constraints."""
     sql = """
@@ -108,7 +107,6 @@ def test_explain_basic_knapsack(decidb_cli):
     assert _shows(out, "Constraints:", "SUM(", "l_quantity", "<=", "100"), _plan_text(out)
 
 
-@pytest.mark.explain
 def test_explain_minimize(decidb_cli):
     """EXPLAIN shows MINIMIZE for a minimize objective."""
     sql = """
@@ -123,7 +121,6 @@ def test_explain_minimize(decidb_cli):
     assert _shows(out, "Constraints:", "l_extendedprice", ">=", "5000"), _plan_text(out)
 
 
-@pytest.mark.explain
 def test_explain_multi_variable(decidb_cli):
     """EXPLAIN with multiple decision variables shows all of them."""
     sql = """
@@ -150,8 +147,6 @@ def test_explain_multi_variable(decidb_cli):
 # ===================================================================
 
 
-@pytest.mark.explain
-@pytest.mark.when_constraint
 def test_explain_when_string_filter(decidb_cli):
     """EXPLAIN shows the when scope in front of a conditional constraint on TPC-H data."""
     sql = """
@@ -169,8 +164,6 @@ def test_explain_when_string_filter(decidb_cli):
     ), f"when scope missing or incomplete in EXPLAIN:\n{_plan_text(out)}"
 
 
-@pytest.mark.explain
-@pytest.mark.when_constraint
 def test_explain_when_mixed_constraints(decidb_cli):
     """EXPLAIN with one when-scoped + one unconditional constraint."""
     sql = """
@@ -194,8 +187,6 @@ def test_explain_when_mixed_constraints(decidb_cli):
 # ===================================================================
 
 
-@pytest.mark.explain
-@pytest.mark.per_clause
 def test_explain_per_basic(decidb_cli):
     """EXPLAIN shows the per scope and by key of a group-partitioned constraint."""
     sql = """
@@ -210,8 +201,6 @@ def test_explain_per_basic(decidb_cli):
     ), f"per scope missing or incomplete in EXPLAIN:\n{_plan_text(out)}"
 
 
-@pytest.mark.explain
-@pytest.mark.per_clause
 def test_explain_multi_column_per_parenthesized(decidb_cli):
     """EXPLAIN prints a multi-column key as written: bare after per, parenthesized in by."""
     sql = """
@@ -230,7 +219,6 @@ def test_explain_multi_column_per_parenthesized(decidb_cli):
 # ===================================================================
 
 
-@pytest.mark.explain
 def test_explain_constraints_render_sql_not_internal_tags(decidb_cli):
     """Every constraint row shows the constraint, not a tag DECIDE stamped on it.
 
@@ -257,8 +245,6 @@ def test_explain_constraints_render_sql_not_internal_tags(decidb_cli):
     assert "x" in text
 
 
-@pytest.mark.explain
-@pytest.mark.per_clause
 def test_explain_per_key_renders_column_name_not_binding(decidb_cli):
     """A per key prints its column name, not a binding index.
 
@@ -280,7 +266,6 @@ def test_explain_per_key_renders_column_name_not_binding(decidb_cli):
     assert "#[" not in text, f"per key rendered as a binding index:\n{text}"
 
 
-@pytest.mark.explain
 def test_explain_renders_user_casts_only(decidb_cli):
     """EXPLAIN shows the casts the user typed, and none the binder inserted.
 
@@ -322,7 +307,6 @@ def test_explain_renders_user_casts_only(decidb_cli):
     ), f"the user's own cast was dropped from EXPLAIN:\n{with_cast}"
 
 
-@pytest.mark.explain
 def test_explain_json_constraints_render_sql_not_internal_tags(decidb_cli):
     """The JSON renderer reads the same walker, so it leaked the same tags."""
     sql = """
@@ -346,9 +330,6 @@ def test_explain_json_constraints_render_sql_not_internal_tags(decidb_cli):
 # ===================================================================
 
 
-@pytest.mark.explain
-@pytest.mark.when_constraint
-@pytest.mark.per_clause
 def test_explain_when_and_per(decidb_cli):
     """EXPLAIN shows a per constraint and a when objective together."""
     sql = """
@@ -379,8 +360,6 @@ def test_explain_when_and_per(decidb_cli):
 # ===================================================================
 
 
-@pytest.mark.explain
-@pytest.mark.when_constraint
 def test_explain_objective_when_postfix(decidb_cli):
     """An objective when renders as the scope in front of the objective, not
     the generic conjunction form "(<obj> AND <cond>)".
@@ -417,7 +396,6 @@ _GROUP_BOUND_SQL = "SELECT id, x FROM {} DECIDE x(INT) SUCH THAT x <= 5 AND {} M
 
 # The shape of the bound is the branch (a guarded column, a guarded expression, an unguarded relation column); the
 # format is not: both formats print the one `ParamsToString` map, so the JSON format runs on the first shape only.
-@pytest.mark.explain
 @pytest.mark.parametrize(
     "explain, rows, clause",
     [
@@ -445,7 +423,6 @@ def test_explain_group_bound_from_data_reads_as_written(decidb_cli, explain, row
 # ===================================================================
 
 
-@pytest.mark.explain
 def test_explain_json_structure(decidb_cli):
     """EXPLAIN (FORMAT JSON) contains expected keys for DECIDE node."""
     sql = """
@@ -462,7 +439,6 @@ def test_explain_json_structure(decidb_cli):
     assert _shows(out, '"Constraints"', "SUM(", "l_quantity", "<=", "100"), out
 
 
-@pytest.mark.explain
 def test_explain_json_logical_plan(decidb_cli):
     """JSON EXPLAIN of logical plan contains DECIDE node."""
     sql = """
@@ -481,7 +457,6 @@ def test_explain_json_logical_plan(decidb_cli):
 # ===================================================================
 
 
-@pytest.mark.explain
 def test_explain_analyze_basic(decidb_cli):
     """EXPLAIN ANALYZE executes the query and shows DECIDE with timing info."""
     sql = """
@@ -501,7 +476,6 @@ def test_explain_analyze_basic(decidb_cli):
 # ===================================================================
 
 
-@pytest.mark.explain
 def test_explain_logical_plan(decidb_cli):
     """Logical plan output (optimized_only) shows DECIDE node with all sections."""
     decidb_cli.execute_raw("pragma explain_output='optimized_only'")
@@ -546,7 +520,6 @@ def _packed(out: str) -> str:
     return "".join(_unbox(out).split())
 
 
-@pytest.mark.explain
 def test_untouched_clause_stays_one_line(decidb_cli):
     """Nothing moved and nothing was rewritten, so there is nothing to subordinate."""
     sql = """
@@ -562,7 +535,6 @@ def test_untouched_clause_stays_one_line(decidb_cli):
     assert _REWRITTEN_MARK not in packed, _plan_text(out)
 
 
-@pytest.mark.explain
 def test_a_respelled_product_prints_its_canonical_line(decidb_cli):
     """A product's coefficient goes first, so a clause written decision-first shows the spelling it took."""
     sql = """
@@ -577,8 +549,6 @@ def test_a_respelled_product_prints_its_canonical_line(decidb_cli):
     assert _REWRITTEN_MARK not in packed, _plan_text(out)
 
 
-@pytest.mark.explain
-@pytest.mark.cons_aggregate
 def test_abs_clause_shows_its_source_and_account(decidb_cli):
     """One written clause, an account line and its solver rows, all grouped under it.
 
@@ -611,7 +581,6 @@ def test_abs_clause_shows_its_source_and_account(decidb_cli):
 _REGION_SOURCE = "FROM (VALUES (1, 'n', 2), (2, 'n', 3), (3, 's', 1)) s(id, region, v)"
 
 
-@pytest.mark.explain
 @pytest.mark.parametrize(
     "such_that, objective, clause, rows",
     [
@@ -659,7 +628,6 @@ def test_a_rewrite_row_prints_the_scope_and_bound_the_query_wrote(decidb_cli, su
 _L0_SOURCE = "FROM (VALUES (1), (2)) t(id)"
 
 
-@pytest.mark.explain
 @pytest.mark.parametrize(
     "norm, bound",
     [
@@ -682,7 +650,6 @@ def test_an_l0_link_prints_its_bound_and_tolerance_by_name(decidb_cli, norm, bou
     assert links in packed, _plan_text(out)
 
 
-@pytest.mark.explain
 def test_a_parenthesized_and_is_one_constraint_per_comparison(decidb_cli):
     """The binder reads the rows of a parenthesized AND, with a scope in front or without one: each comparison is a
     constraint, and a scope stands on each of its clause's."""
@@ -694,7 +661,6 @@ def test_a_parenthesized_and_is_one_constraint_per_comparison(decidb_cli):
     assert "Constraints:x<=5x>=1whenid>1:x<=3whenid>1:x>=2sum(x)<=7" in _packed(out), _plan_text(out)
 
 
-@pytest.mark.explain
 def test_a_physical_plan_prints_a_frame_column_and_a_child_result_as_written(decidb_cli):
     """A physical plan's clause reads a frame over data and a reducer over data as columns the tree computes
     (RenderSource's BOUND_REF past the source's columns): each prints as written, with no quotes around it, where a
@@ -710,7 +676,6 @@ def test_a_physical_plan_prints_a_frame_column_and_a_child_result_as_written(dec
     assert "PhysicalPlan" in packed and '"at(' not in packed and '"sum(' not in packed, _plan_text(out)
 
 
-@pytest.mark.explain
 def test_helper_rows_print_in_the_order_their_helpers_are_made(decidb_cli):
     """One loop reads the helper table (R30): under one clause, the indicator's three rows come before the rows of
     the ABS its tolerance row reads, which is made later; a product's helper states no row of its own."""
@@ -730,7 +695,6 @@ def test_helper_rows_print_in_the_order_their_helpers_are_made(decidb_cli):
     assert rows in packed, _plan_text(out)
 
 
-@pytest.mark.explain
 def test_an_l0_tolerance_of_one_is_still_printed(decidb_cli):
     """A coefficient of 1 is left out, as a user writes no factor of 1, except the tolerance of an L0 link."""
     sql = f"SELECT id, x {_L0_SOURCE} DECIDE x(REAL) SUCH THAT x <= 5 AND x >= -5 AND norm(x, 0) <= 1 MAXIMIZE sum(x)"
@@ -738,8 +702,6 @@ def test_an_l0_tolerance_of_one_is_still_printed(decidb_cli):
     assert "↳abs(x)-decide_l0_tolerance*(x<>0)>=0" in _packed(out), _plan_text(out)
 
 
-@pytest.mark.explain
-@pytest.mark.avg_rewrite
 def test_avg_rewrite_is_shown_not_substituted(decidb_cli):
     """AVG becomes SUM with scaled coefficients — a different-looking constraint.
 
@@ -759,8 +721,6 @@ def test_avg_rewrite_is_shown_not_substituted(decidb_cli):
     assert "sum(x)>=10" not in packed, _plan_text(out)
 
 
-@pytest.mark.explain
-@pytest.mark.min_max
 def test_composed_minmax_clause_does_not_vanish(decidb_cli):
     """The optimizer lifts this clause out of the tree entirely.
 
@@ -781,7 +741,6 @@ def test_composed_minmax_clause_does_not_vanish(decidb_cli):
     assert "max(x)becomesahelperdecision" in packed, _plan_text(out)
 
 
-@pytest.mark.explain
 def test_objective_layers_render_too(decidb_cli):
     """The objective shares the renderer, so it gets the same account."""
     sql = """
@@ -796,7 +755,6 @@ def test_objective_layers_render_too(decidb_cli):
     assert _REWRITTEN_MARK in packed, _plan_text(out)
 
 
-@pytest.mark.explain
 def test_a_product_respelled_as_one_decision_prints_its_name(decidb_cli):
     """`POWER(x, 1)` respells to `x`, which carries the written text's tag: the canonical layer prints the decision,
     in a clause and in the objective, and never the tag."""
@@ -813,7 +771,6 @@ def test_a_product_respelled_as_one_decision_prints_its_name(decidb_cli):
     assert "MAXIMIZESUM(POWER(x,1))≡sum(x)" in packed, _plan_text(out)
 
 
-@pytest.mark.explain
 def test_layers_survive_a_prepared_statement(decidb_cli):
     """The written and canonical layers are hand-serialized, so replay is the risk.
 
@@ -834,8 +791,6 @@ def test_layers_survive_a_prepared_statement(decidb_cli):
     assert "sum(x)>=10" not in packed, _plan_text(out)
 
 
-@pytest.mark.explain
-@pytest.mark.cons_in
 def test_in_clause_renders_without_binder_casts(decidb_cli):
     """An `IN` is an opaque marker, not a comparison — but it renders like everything else.
 
@@ -856,8 +811,6 @@ def test_in_clause_renders_without_binder_casts(decidb_cli):
     assert "BIGINT" not in packed, _plan_text(out)
 
 
-@pytest.mark.explain
-@pytest.mark.cons_multi
 def test_a_lifted_clause_keeps_its_written_position(decidb_cli):
     """Clause order is written order, including for clauses lifted out of the tree.
 
@@ -887,8 +840,6 @@ def _objective_block(out: str) -> str:
     return _packed(out).split("Objective:")[1].split("Constraints:")[0]
 
 
-@pytest.mark.explain
-@pytest.mark.obj_maximize
 @pytest.mark.parametrize(
     "objective, shown",
     [
@@ -912,8 +863,6 @@ def test_a_maximize_objective_has_no_canonical_line_for_the_flip(decidb_cli, obj
     assert block.startswith(shown), block
 
 
-@pytest.mark.explain
-@pytest.mark.obj_maximize
 @pytest.mark.parametrize(
     "objective, shown",
     [
@@ -933,8 +882,6 @@ def test_a_maximize_objective_canonical_layer_reads_in_the_written_sense(decidb_
     assert _objective_block(_explain(decidb_cli, sql)).startswith(shown), _plan_text(_explain(decidb_cli, sql))
 
 
-@pytest.mark.explain
-@pytest.mark.obj_maximize
 def test_a_maximize_objective_whose_like_terms_merge_reads_as_written(decidb_cli):
     """Like terms merge as they are written and the flip is applied after: `SUM(x) + SUM(x) - 3*SUM(x)` merges to
     `-1 * SUM(x)`, minimized as `-(-1 * SUM(x))`, and the written-sense layer reads it back as `-1 * sum(x)`."""

@@ -39,8 +39,6 @@ def _optimum(oracle_solver, name, variables, build):
     return oracle_solver.solve().objective_value
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_a_null_factor_on_an_aggregate_skips_that_rows_instance(decidb_cli, oracle_solver):
     """`c * SUM(x) <= 4` is one constraint per row; row 2's is NULL and skipped."""
     answer = _answer(decidb_cli, "x", "DECIDE x(INT) SUCH THAT x <= 3 AND c * SUM(x) <= 4 MAXIMIZE SUM(p*x)")
@@ -59,8 +57,6 @@ def test_a_null_factor_on_an_aggregate_skips_that_rows_instance(decidb_cli, orac
     assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(optimum)
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_a_null_coefficient_of_a_product_of_decisions_skips_its_instance(decidb_cli, oracle_solver):
     """`c * x * y <= 0.5` on row 2 is NULL and skipped, so row 2 takes both."""
     answer = _answer(decidb_cli, "x, y", "DECIDE x(BOOL), y(BOOL) SUCH THAT c * x * y <= 0.5 MAXIMIZE SUM(p*x + p*y)")
@@ -76,8 +72,6 @@ def test_a_null_coefficient_of_a_product_of_decisions_skips_its_instance(decidb_
     assert sum(p * (answer[i]["x"] + answer[i]["y"]) for i, _, p in ROWS) == pytest.approx(optimum)
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_a_null_coefficient_in_a_square_skips_its_instance(decidb_cli_gurobi, oracle_solver):
     """`POWER(c*x, 2) <= 4` on row 2 is NULL and skipped, so row 2 takes its cap. A quadratic row needs Gurobi."""
     answer = _answer(decidb_cli_gurobi, "x", "DECIDE x(REAL) SUCH THAT x <= 5 AND POWER(c*x, 2) <= 4 MAXIMIZE SUM(p*x)")
@@ -94,8 +88,6 @@ def test_a_null_coefficient_in_a_square_skips_its_instance(decidb_cli_gurobi, or
     assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(optimum, rel=1e-5)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_a_null_factor_on_a_squared_sum_skips_the_clause(decidb_cli_gurobi, oracle_solver):
     """The clause's one instance is NULL, so only the boxes hold, and the clause constrains
     nothing, which stderr says. A quadratic row needs Gurobi."""
@@ -115,8 +107,6 @@ def test_a_null_factor_on_a_squared_sum_skips_the_clause(decidb_cli_gurobi, orac
     assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(optimum)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_avg_divides_by_the_rows_it_keeps(decidb_cli, oracle_solver):
     """Row 2's `c*x` is NULL, so AVG reads rows 1 and 3 and divides by 2."""
     answer = _answer(decidb_cli, "x", "DECIDE x(REAL) SUCH THAT x <= 5 AND AVG(c*x) <= 1.5 MAXIMIZE SUM(p*x)")
@@ -132,8 +122,6 @@ def test_avg_divides_by_the_rows_it_keeps(decidb_cli, oracle_solver):
     assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(optimum)
 
 
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 # The two shapes of objective term a NULL factor can sit on: linear and bilinear.
 @pytest.mark.parametrize(
     "term",
@@ -161,8 +149,6 @@ def test_a_null_factor_on_an_objective_term_drops_the_term(decidb_cli, oracle_so
     assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(optimum)
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_a_null_factor_on_a_composed_extremum_skips_the_clause(decidb_cli, oracle_solver):
     """`NULL * MAX(x) + MIN(x) <= 3` is NULL, so only the boxes hold, and the clause constrains
     nothing, which stderr says."""
@@ -182,9 +168,6 @@ def test_a_null_factor_on_a_composed_extremum_skips_the_clause(decidb_cli, oracl
     assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(optimum)
 
 
-@pytest.mark.min_max
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_a_null_factor_on_a_composed_objective_term_drops_the_term(decidb_cli, oracle_solver):
     """`MINIMIZE NULL * MAX(x) - SUM(x)` minimizes `-SUM(x)` alone."""
     answer = _answer(decidb_cli, "x", "DECIDE x(INT) SUCH THAT x <= 5 MINIMIZE (SELECT NULL::DOUBLE) * MAX(x) - SUM(x)")
@@ -198,8 +181,6 @@ def test_a_null_factor_on_a_composed_objective_term_drops_the_term(decidb_cli, o
     assert -sum(answer[i]["x"] for i, _, _ in ROWS) == pytest.approx(optimum)
 
 
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_a_null_factor_on_an_unreduced_objective_term_drops_only_that_term(decidb_cli, oracle_solver):
     """`NULL*u + 2*u` keeps `2*u`: the NULL term is dropped before like terms merge."""
     rows, _ = decidb_cli.execute(
@@ -215,8 +196,6 @@ def test_a_null_factor_on_an_unreduced_objective_term_drops_only_that_term(decid
     assert 2.0 * rows[0][1] == pytest.approx(optimum)
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_a_null_bound_in_a_later_window_skips_only_its_own_row(decidb_cli, oracle_solver):
     """Row 2,500's NULL bound is read in the second window of 2,048 entries, which marks the entry at its place in the
     node, not in the window: row 2,500 has no bound of its own and takes 9, and row 452 (2,500 less 2,048) keeps its 5.
@@ -244,8 +223,6 @@ def test_a_null_bound_in_a_later_window_skips_only_its_own_row(decidb_cli, oracl
     assert sum((i + 1) * answer[i] for i in range(rows)) == pytest.approx(optimum)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 # The two sides of one decision: statistics prove `c` never NULL (the test is not read), or a NULL is there (it is).
 @pytest.mark.parametrize("c_on_row_2, reads_the_test", [(4.0, False), (None, True)], ids=["never_null", "null"])
 def test_a_null_test_the_statistics_decide_is_not_read(decidb_cli, oracle_solver, c_on_row_2, reads_the_test):

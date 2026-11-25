@@ -26,7 +26,6 @@ def _column_upper_bounds(dump: str) -> list[float]:
     return [float(m) for m in re.findall(r"^col \d+: .*?\bub=(\S+)", dump, re.M)]
 
 
-@pytest.mark.correctness
 def test_repeated_variable_bound_uses_the_combined_coefficient(decidb_cli, tmp_path):
     """`2*ship + 3*ship <= 10` implies ship <= 2, not 10/3.
 
@@ -52,7 +51,6 @@ def test_repeated_variable_bound_uses_the_combined_coefficient(decidb_cli, tmp_p
         assert _column_upper_bounds(dump) == [2.0], f"`{lhs} <= 10` did not combine its coefficients:\n{dump}"
 
 
-@pytest.mark.correctness
 def test_single_term_bounds_are_unchanged(decidb_cli, tmp_path):
     """The combining loop must not disturb the ordinary one-term-per-variable case.
 
@@ -80,7 +78,6 @@ def test_single_term_bounds_are_unchanged(decidb_cli, tmp_path):
     assert _column_upper_bounds(two_vars) == pytest.approx([5.0, 2.0])
 
 
-@pytest.mark.correctness
 def test_easy_max_over_a_data_scaled_member_caps_each_column_at_what_duckdb_admits(decidb_cli, tmp_path):
     """`MAX(c * x) <= 0.3` bounds each member: with c = 0.1 the row admits 3 (`0.1 * 3` is
     the DECIMAL 0.3), with c = 0.2 it admits 1. The quotient 0.3 / 0.1 is just below 3 in
@@ -97,7 +94,6 @@ def test_easy_max_over_a_data_scaled_member_caps_each_column_at_what_duckdb_admi
     assert "num_rows: 0" in dump, dump
 
 
-@pytest.mark.correctness
 def test_propagation_multivar_knapsack(decidb_cli):
     """SUM(2x + 3y) <= 12 implies x<=6 and y<=4 (both declared-unbounded). The
     inferred bounds feed the `<>` Big-M; the optimum must be the true ILP optimum.
@@ -115,7 +111,6 @@ def test_propagation_multivar_knapsack(decidb_cli):
     assert abs(obj - 7.0) <= 1e-6, f"expected 7, got {obj}"
 
 
-@pytest.mark.correctness
 def test_propagation_skips_zero_coefficient_row(decidb_cli):
     """A per-row constraint `x*w <= 10` with w=0 on one row leaves that row's x
     unconstrained, so propagation must NOT derive a shared bound from the w>0 row
@@ -134,7 +129,6 @@ def test_propagation_skips_zero_coefficient_row(decidb_cli):
     assert abs(total - 105.0) <= 1e-6, f"expected 105, got {total}"
 
 
-@pytest.mark.correctness
 def test_propagation_enables_mccormick_bilinear(decidb_cli):
     """Bool x Int bilinear needs a finite bound on the integer factor. With no
     explicit bound but SUM(x) <= 10, propagation infers x<=10, so the McCormick
@@ -153,7 +147,6 @@ def test_propagation_enables_mccormick_bilinear(decidb_cli):
     assert abs(obj - 10.0) <= 1e-6, f"expected 10, got {obj}"
 
 
-@pytest.mark.correctness
 def test_propagation_skips_negative_coefficient(decidb_cli):
     """A constraint with a negative coefficient (`2x - y <= 4`) must be skipped:
     dropping the `-y` term to derive `x <= K/2` is invalid (it ignores that y
@@ -174,7 +167,6 @@ def test_propagation_skips_negative_coefficient(decidb_cli):
     assert abs(obj - 7.0) <= 1e-6, f"expected 7, got {obj}"
 
 
-@pytest.mark.correctness
 def test_propagation_skips_when_excluded_constraint(decidb_cli):
     """A when-scoped aggregate `when g = 'A': sum(x) <= 5` only constrains the
     group-A rows; group-B rows carry no such bound. Since the derived bound is
@@ -195,7 +187,6 @@ def test_propagation_skips_when_excluded_constraint(decidb_cli):
     assert abs(total - 105.0) <= 1e-6, f"expected 105, got {total}"
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
 def test_query_wide_decision_beside_a_reducer_is_bounded_by_the_row_it_counts_once_in(request, cli_fixture, tmp_path):
     """`SUM(x) + s <= 8` implies s <= 8. Execution keeps a query-wide decision's coefficient
@@ -219,7 +210,6 @@ def test_query_wide_decision_beside_a_reducer_is_bounded_by_the_row_it_counts_on
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
 def test_keyed_decision_is_bounded_by_its_coefficient_summed_over_its_rows(request, cli_fixture, tmp_path):
     """`SUM(w * y) <= 12` with `per g: y` emits 3*y_A + 6*y_B <= 12: each instance stands in

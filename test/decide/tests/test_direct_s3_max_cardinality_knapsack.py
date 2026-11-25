@@ -676,9 +676,6 @@ def _agree(decidb_cli, oracle_solver, case, wrap="plain"):
     agree_with_oracle(decidb_cli, sql, oracle, check_assignment, number_range=writes_number_out_of_range(sql))
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_s3_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, CASES[name])
@@ -687,19 +684,11 @@ def test_s3_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
 # The same problem inside a parent query. A join in the source, which the rule reads through, is checked against the
 # oracle. A parent that counts, filters or limits the result still gets the answer of the whole problem: its rows share
 # one budget, so a row's answer depends on rows the parent drops.
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.sql_subquery
-@pytest.mark.correctness
 def test_s3_agrees_with_the_oracle_over_a_joined_source(decidb_cli, oracle_solver):
     _agree(decidb_cli, oracle_solver, CASES["worked_example_reversed"], wrap="joined_source")
 
 
 # The `when` of the budget and of the objective is read through the join's columns too.
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.sql_subquery
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", ["when_in_front_of_the_budget", "objective_when_equal_to_the_budgets"])
 def test_s3_agrees_with_the_oracle_when_a_when_drops_rows_over_a_joined_source(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, CASES[name], wrap="joined_source")
@@ -707,10 +696,6 @@ def test_s3_agrees_with_the_oracle_when_a_when_drops_rows_over_a_joined_source(d
 
 # Nothing is computed on a row a `when` drops: a NaN weight there raises on neither path, wherever the `when` is and
 # whether or not the objective drops the row too. The kept rows (1 and 3, weights 2 and 4) both fit under 9.
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "budget, objective, dropped_row_selected",
     [
@@ -736,10 +721,6 @@ def test_s3_a_nan_weight_on_a_dropped_row_raises_on_neither_path(decidb_cli, bud
     assert dict(_run(decidb_cli, sql, "require")[0])[2] == (dropped_row_selected or 0)
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.sql_subquery
-@pytest.mark.correctness
 def test_s3_a_parent_count_reads_the_whole_problem(decidb_cli, oracle_solver):
     case = CASES["worked_example_reversed"]
     sql = _sql(case, "counted")
@@ -751,10 +732,6 @@ def test_s3_a_parent_count_reads_the_whole_problem(decidb_cli, oracle_solver):
         assert spend <= 9.0, mode
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.sql_subquery
-@pytest.mark.correctness
 def test_s3_a_parent_limit_or_filter_still_solves_the_whole_problem(decidb_cli):
     # The first row is the heaviest and is the one the budget leaves out; a plan that solved only the rows the parent
     # keeps would select it. The unique optimum makes the rows of the two paths equal.
@@ -779,9 +756,6 @@ TIE_ROWS = 250_000
 TIE_BUDGET = 150_001
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_s3_a_budget_that_ends_inside_a_run_of_ties_holds_when_the_sort_runs_in_parallel(decidb_cli):
     sql = (
         f"SET threads=4; CREATE TEMP TABLE s3_ties AS SELECT i AS id, (1.0 + (i % 3))::DOUBLE AS w FROM range({TIE_ROWS}) t(i); "
@@ -795,8 +769,6 @@ def test_s3_a_budget_that_ends_inside_a_run_of_ties_holds_when_the_sort_runs_in_
     assert require_count == off_count
 
 
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 @pytest.mark.parametrize("limit", ["-1", "9"])
 def test_s3_empty_source_returns_no_rows_whatever_the_budget_says(decidb_cli, limit):
     # The solver answers an empty source with no rows, even under a budget no prefix meets (the empty one included).
@@ -810,9 +782,6 @@ def test_s3_empty_source_returns_no_rows_whatever_the_budget_says(decidb_cli, li
 
 # A weight of exactly 1 or -1 makes the budget a count, which is S1's. S3 declines it, so the rule driver sees one
 # applicable rule (two would raise an internal error), and `require` answers with S1.
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "budget",
     ["SUM(x) <= 2", "SUM(0.5*x + 0.5*x) <= 2", "SUM(-x) <= -1"],
@@ -909,10 +878,6 @@ S3_ERROR_CASES.update(
 )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(S3_ERROR_CASES))
 def test_s3_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = S3_ERROR_CASES[name]
@@ -930,10 +895,6 @@ def test_s3_error_cases_fail_on_both_paths(decidb_cli, name):
 
 # A bound or a coefficient of a fixed row that raises (300 does not fit a TINYINT) on a row its clause keeps raises on
 # both paths, with DuckDB's own error.
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "fixes", ["x >= CAST(w AS TINYINT) - 2", "CAST(w AS TINYINT) * x <= 1"], ids=["bound", "coefficient"]
 )
@@ -947,10 +908,6 @@ def test_s3_a_fixed_value_that_raises_on_a_kept_row_raises_the_solvers_error(dec
     assert str(direct_error.value) == str(solver_error.value)
 
 
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_s3_constant_weights_that_add_up_past_a_double_raise_the_solvers_error(decidb_cli):
     # Each weight is finite and the like terms make one that is not. DeciDB made the sum, which has no place of its own:
     # the solver path quotes it, and both paths raise an Invalid Input Error.
@@ -962,10 +919,6 @@ def test_s3_constant_weights_that_add_up_past_a_double_raise_the_solvers_error(d
     assert "Invalid Input Error:" in str(direct_error.value), str(direct_error.value)
 
 
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_s3_a_running_total_past_a_double_raises_where_the_solver_answers(decidb_cli):
     # Known difference. The weights are finite and sorted, -1e308 first, and their running total reaches -infinity at the
     # second one, a number the plan computes and cannot compare with the budget; direct solve names the budget, as R1 does
@@ -989,10 +942,6 @@ def test_s3_a_running_total_past_a_double_raises_where_the_solver_answers(decidb
 # The rows fixed to 1 are summed too. Like the running total of the prefix, a sum past a DOUBLE is a number the plan
 # computes: direct solve raises and names the budget, where the solver warns and answers. The first case has no free
 # row, so only the fixed rows' own total overflows; in the second each total is finite and their sum is not.
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "rows",
     ["(1, -1e308::DOUBLE, true), (2, -1e308::DOUBLE, true)", "(1, -1e308::DOUBLE, true), (2, -1e308::DOUBLE, false)"],
@@ -1029,9 +978,6 @@ ROUNDING_PROBLEM = (
 )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_s3_direct_compares_a_prefix_total_with_the_budget_exactly_in_a_double(decidb_cli):
     both_fit = "SELECT SUM(w) <= 0.3 FROM (VALUES (CAST('0.1' AS DOUBLE)), (CAST('0.2' AS DOUBLE))) t(w)"
     assert _run(decidb_cli, both_fit, "off")[0] == [(False,)], "the premise: DuckDB finds the two weights over 0.3"

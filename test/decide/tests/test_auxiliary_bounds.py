@@ -75,8 +75,6 @@ _ROWS = "(VALUES (1,3),(2,5)) t(id,c)"
 _GROUPED_ROWS = "(VALUES (1,'a',3),(2,'a',5),(3,'b',2)) t(id,g,c)"
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "sense,extra,box",
     [
@@ -113,9 +111,6 @@ def _helper_columns(dump: str, decisions: int) -> list[tuple[float, float]]:
     return out
 
 
-@pytest.mark.min_max
-@pytest.mark.per_clause
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective, boxes",
     [
@@ -148,8 +143,6 @@ def test_a_nested_objectives_helpers_are_boxed(decidb_cli, tmp_path, objective, 
     assert _helper_columns(dump, 3) == boxes, dump
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_composed_minmax_term_auxiliaries_are_boxed(decidb_cli, tmp_path):
     """Each MIN/MAX term's helper is boxed by that term's own reach, not a shared range.
 
@@ -171,8 +164,6 @@ def test_composed_minmax_term_auxiliaries_are_boxed(decidb_cli, tmp_path):
     ], f"the MIN/MAX helpers are not boxed by their own terms:\n{dump}"
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "name,rows,sense,expected",
     [
@@ -227,8 +218,6 @@ def test_unbounded_variable_keeps_whichever_end_it_can(decidb_cli_gurobi, tmp_pa
     assert (lb, ub) == expected, f"{name}: auxiliary boxed [{lb}, {ub}], expected {expected}:\n{dump}"
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_native_auxiliaries_are_boxed_too(decidb_cli, tmp_path):
     """A native formulation builds different columns — but no freer ones.
 
@@ -251,8 +240,6 @@ def test_native_auxiliaries_are_boxed_too(decidb_cli, tmp_path):
         assert lb > -1e20 and ub < 1e20, f"auxiliary left free at [{lb}, {ub}]:\n{dump}"
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_half_open_range_keeps_its_closed_side(decidb_cli_gurobi, tmp_path):
     """An end that could not be derived does not cost the end that could.
 
@@ -283,8 +270,6 @@ def test_half_open_range_keeps_its_closed_side(decidb_cli_gurobi, tmp_path):
         assert ub >= 1e20, f"auxiliary was given a ceiling nothing derived: [{lb}, {ub}]\n{dump}"
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "rows,expected",
     [
@@ -316,8 +301,6 @@ def test_composed_minmax_term_keeps_the_end_its_decision_can_derive(decidb_cli, 
 
 # A family's range is the cover of its members, not the cover of its members and 0. The two differ exactly when every
 # member lies on one side of 0, and the span (the Big-M of a hard MIN/MAX) is the part of that gap that is dead weight.
-@pytest.mark.min_max
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "decide, box, big_m",
     [
@@ -340,8 +323,6 @@ def test_a_family_on_one_side_of_zero_is_not_stretched_to_zero(decidb_cli, tmp_p
     assert abs(float(closing[1])) == big_m, dump
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "sense, box",
     [("MAXIMIZE MIN", (10.0, 20.0)), ("MINIMIZE MAX", (10.0, 20.0))],

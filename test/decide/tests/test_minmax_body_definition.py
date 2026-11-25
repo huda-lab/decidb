@@ -221,9 +221,6 @@ def _oracle_abs_at_least(o, xs, z, center, gap):
     o.add_constraint({z: 1.0, b: big}, "<=", center - gap + big)
 
 
-@pytest.mark.min_max
-@pytest.mark.quadratic
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "name,clause,sense,oracle_clause,holds", _CONSTRAINT_CASES, ids=[c[0] for c in _CONSTRAINT_CASES]
 )
@@ -317,11 +314,6 @@ def _sum_of_squares_answer(oracle, xs, data, budget_relation, budget, sense):
     return [result.variable_values[x] for x in xs]
 
 
-@pytest.mark.min_max
-@pytest.mark.quadratic
-@pytest.mark.per_clause
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_maximize_sum_max_power_per_is_not_a_sum_of_squares(decidb_cli_gurobi, oracle_solver):
     """`MAXIMIZE sum(per g: max(power(x - t, 2)) by (g))`: 149. The sum-of-squares model's answer scores 109 here, so
     a formulation that sums the squares fails."""
@@ -350,11 +342,6 @@ _UNIT_TARGETS_SQL = "(VALUES (1, 'A', 1.0), (2, 'A', 1.0), (3, 'B', 1.0)) v(id, 
 _UNIT_TARGETS = [(1, "A", 1.0), (2, "A", 1.0), (3, "B", 1.0)]
 
 
-@pytest.mark.min_max
-@pytest.mark.quadratic
-@pytest.mark.per_clause
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_minimize_sum_min_power_per_is_not_a_sum_of_squares(decidb_cli_gurobi, oracle_solver):
     """`MINIMIZE sum(per g: min(power(x - t, 2)) by (g))` with `sum(x) >= 15`: 4.5. The sum-of-squares model's answer
     scores 32 here."""
@@ -451,9 +438,6 @@ _OBJECTIVE_CASES = [
 ]
 
 
-@pytest.mark.min_max
-@pytest.mark.quadratic
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "name,budget,objective,oracle_objective,true_objective", _OBJECTIVE_CASES, ids=[c[0] for c in _OBJECTIVE_CASES]
 )
@@ -497,8 +481,6 @@ _PUSH_CASES = [
 ]
 
 
-@pytest.mark.min_max
-@pytest.mark.quadratic
 @pytest.mark.parametrize("name,clause,relation", _PUSH_CASES, ids=[c[0] for c in _PUSH_CASES])
 def test_member_row_follows_the_push(decidb_cli_gurobi, name, clause, relation):
     dump = _dump(decidb_cli_gurobi, f"SELECT id, x FROM {_TWO_ROWS} DECIDE x(INT) SUCH THAT x <= 7 AND {clause}")
@@ -515,8 +497,6 @@ _SHARED_CASES = [
 ]
 
 
-@pytest.mark.min_max
-@pytest.mark.quadratic
 @pytest.mark.parametrize("name,clause", _SHARED_CASES, ids=[c[0] for c in _SHARED_CASES])
 def test_readers_of_one_reducer_share_one_helper(decidb_cli_gurobi, name, clause):
     """One helper per row, defined on both sides, whoever reads it."""
@@ -532,8 +512,6 @@ _SCOPE_CASES = [
 ]
 
 
-@pytest.mark.min_max
-@pytest.mark.quadratic
 @pytest.mark.parametrize("name,clause", _SCOPE_CASES, ids=[c[0] for c in _SCOPE_CASES])
 def test_helper_is_defined_on_the_rows_the_reducer_reads(decidb_cli_gurobi, name, clause):
     """Of two rows the MAX reads row 2 only, so one defining row."""
@@ -551,8 +529,6 @@ _EXPLAIN_CASES = [
 ]
 
 
-@pytest.mark.min_max
-@pytest.mark.quadratic
 @pytest.mark.parametrize("side,clause", [c[:2] for c in _EXPLAIN_CASES], ids=[c[2] for c in _EXPLAIN_CASES])
 def test_explain_states_the_side_and_hides_the_row(decidb_cli_gurobi, side, clause):
     """The account line says how the helper holds the body; the defining row, which restates the body, is left out."""
@@ -564,8 +540,6 @@ def test_explain_states_the_side_and_hides_the_row(decidb_cli_gurobi, side, clau
     assert "power(x,2)-power(x,2)" not in text, text
 
 
-@pytest.mark.min_max
-@pytest.mark.quadratic
 def test_cheap_lone_extremum_is_not_defined(decidb_cli_gurobi):
     """`max(q) <= K` is one quadratic row per member already, so no helper column is added."""
     dump = _dump(
@@ -616,9 +590,6 @@ _REFUSAL_CASES = [
 ]
 
 
-@pytest.mark.min_max
-@pytest.mark.quadratic
-@pytest.mark.error
 @pytest.mark.parametrize(
     "name,env,decision,constraints,objective,at", _REFUSAL_CASES, ids=[c[0] for c in _REFUSAL_CASES]
 )
@@ -641,9 +612,6 @@ _SCOPE_ROWS = "(VALUES (1, 'a', 2), (2, 'a', 3), (3, 'b', 4)) t(id, k, w)"
 _SCOPE_W = (2, 3, 4)
 
 
-@pytest.mark.min_max
-@pytest.mark.quadratic
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "declare, clause, objective, domains, holds, value, num_vars, num_qrows",
     [

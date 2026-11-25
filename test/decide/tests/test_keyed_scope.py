@@ -28,7 +28,6 @@ from ._scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, Scop
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_keyed_nation_selection(decidb_cli, duckdb_conn, oracle_solver):
     """Entity-scoped variable on nation table: pick nations to maximize customer acctbal.
 
@@ -112,7 +111,6 @@ def test_keyed_nation_selection(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_keyed_consistency(decidb_cli, duckdb_conn, oracle_solver):
     """Verify rows from the same entity always have the same variable value.
     Use tight constraint to ensure some nations are excluded."""
@@ -194,7 +192,6 @@ def test_keyed_consistency(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_keyed_integer(decidb_cli, duckdb_conn, oracle_solver):
     """Entity-scoped(INT) variable — tests the INTEGER readback path with VarIndexer."""
     sql = """
@@ -267,7 +264,6 @@ def test_keyed_integer(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_keyed_mixed_with_row_scoped(decidb_cli, duckdb_conn, oracle_solver):
     """Mixed query: entity-scoped keepN (per nation) + row-scoped x (per customer row).
     This exercises the VarIndexer three-block layout where row-scoped and entity-scoped
@@ -360,7 +356,6 @@ def test_keyed_mixed_with_row_scoped(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_keyed_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """Entity-scoped variable with WHEN condition on constraint."""
     sql = """
@@ -429,7 +424,6 @@ def test_keyed_with_when(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_keyed_nonexistent_table(decidb_cli):
     """Scoping to a nonexistent table should produce a clear error."""
     sql = """
@@ -447,8 +441,6 @@ def test_keyed_nonexistent_table(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.per_clause
 def test_keyed_with_per(decidb_cli, duckdb_conn, oracle_solver):
     """Entity-scoped variable with `per` constraint on region.
 
@@ -543,8 +535,6 @@ def test_keyed_with_per(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 def test_keyed_with_max(decidb_cli, duckdb_conn, oracle_solver):
     """Entity-scoped variable with MAX(expr) <= K constraint (easy case).
 
@@ -618,8 +608,6 @@ def test_keyed_with_max(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.avg_rewrite
 def test_keyed_with_avg(decidb_cli, duckdb_conn, oracle_solver):
     """Entity-scoped variable with AVG constraint.
 
@@ -700,9 +688,6 @@ def test_keyed_with_avg(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.per_clause
-@pytest.mark.when_constraint
 def test_keyed_when_per_triple(decidb_cli, duckdb_conn, oracle_solver):
     """Triple interaction: entity-scoped variable + `when` + `per`.
 
@@ -798,8 +783,6 @@ def test_keyed_when_per_triple(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.cons_comparison
 def test_keyed_ne_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """SUM(keepN) <> K with entity-scoped variable — oracle-compared.
 
@@ -849,8 +832,6 @@ def test_keyed_ne_constraint(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 def test_keyed_max_hard_case(decidb_cli, duckdb_conn, oracle_solver):
     """MAX(keepN * c.c_acctbal) >= K with entity-scoped variable (hard case).
 
@@ -932,9 +913,6 @@ def test_keyed_max_hard_case(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.per_clause
-@pytest.mark.when_constraint
 def test_keyed_mixed_when_per(
     decidb_cli,
     duckdb_conn,
@@ -1055,8 +1033,6 @@ def test_keyed_mixed_when_per(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.when_objective
 def test_keyed_when_on_objective(decidb_cli, duckdb_conn, oracle_solver):
     """WHEN modifier on objective with entity-scoped variable.
 
@@ -1137,8 +1113,6 @@ def test_keyed_when_on_objective(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.per_clause
 def test_keyed_multi_column_per(decidb_cli, duckdb_conn, oracle_solver):
     """Entity-scoped variable with multi-column `per` (region × market segment).
 
@@ -1236,8 +1210,6 @@ def test_keyed_multi_column_per(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 def test_keyed_min_easy_case(decidb_cli, duckdb_conn, oracle_solver):
     """MIN(keepN * c.c_acctbal) >= K with entity-scoped variable (easy case).
 
@@ -1319,9 +1291,6 @@ def test_keyed_min_easy_case(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.per_clause
-@pytest.mark.avg_rewrite
 def test_keyed_avg_per(decidb_cli, duckdb_conn, oracle_solver):
     """AVG constraint + `per` grouping with entity-scoped variable.
 
@@ -1400,9 +1369,6 @@ def test_keyed_avg_per(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.per_clause
-@pytest.mark.cons_comparison
 def test_keyed_ne_per(decidb_cli, duckdb_conn, oracle_solver):
     """NE constraint + `per` grouping with entity-scoped variable — oracle-compared.
 
@@ -1462,8 +1428,6 @@ def test_keyed_ne_per(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.cons_between
 def test_keyed_between_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """BETWEEN constraint with entity-scoped variable — oracle-compared.
 
@@ -1510,7 +1474,6 @@ def test_keyed_between_constraint(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_keyed_two_tables(decidb_cli, duckdb_conn, oracle_solver):
     """Two entity-scoped variables from different source tables.
 
@@ -1618,7 +1581,6 @@ def test_keyed_two_tables(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.error_binder
 def test_keyed_var_in_when_condition_error(decidb_cli):
     """WHEN condition must not reference DECIDE variables (including entity-scoped)."""
     decidb_cli.assert_error_at(
@@ -1644,7 +1606,6 @@ def test_keyed_var_in_when_condition_error(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_keyed_equality_constraint(
     decidb_cli,
     duckdb_conn,
@@ -1702,8 +1663,6 @@ def test_keyed_equality_constraint(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.var_real
 def test_keyed_is_real(decidb_cli, duckdb_conn, oracle_solver):
     """REAL entity-scoped variable — DOUBLE readback via VarIndexer.
 
@@ -1762,8 +1721,6 @@ def test_keyed_is_real(decidb_cli, duckdb_conn, oracle_solver):
     ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 def test_keyed_hard_min_max(decidb_cli, duckdb_conn, oracle_solver):
     """MIN(qty) <= K hard case with entity-scoped INTEGER.
 
@@ -1851,7 +1808,6 @@ def test_keyed_hard_min_max(decidb_cli, duckdb_conn, oracle_solver):
     ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
-@pytest.mark.correctness
 def test_keyed_abs(decidb_cli, duckdb_conn, oracle_solver):
     """ABS linearization with entity-scoped coefficient aggregation.
 
@@ -1946,7 +1902,6 @@ def test_keyed_abs(decidb_cli, duckdb_conn, oracle_solver):
     ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
-@pytest.mark.correctness
 def test_keyed_abs_over_a_distinct_source(decidb_cli, duckdb_conn, oracle_solver):
     """The ABS operand's columns follow the optimizer when it rewrites the source.
 
@@ -2006,9 +1961,6 @@ def test_keyed_abs_over_a_distinct_source(decidb_cli, duckdb_conn, oracle_solver
     ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
-@pytest.mark.when_constraint
 def test_keyed_when_min_max_triple(decidb_cli, duckdb_conn, oracle_solver):
     """Entity-scoped + WHEN + hard MAX: all three features interacting.
 
@@ -2083,8 +2035,6 @@ def test_keyed_when_min_max_triple(decidb_cli, duckdb_conn, oracle_solver):
     ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
-@pytest.mark.correctness
-@pytest.mark.var_integer
 def test_keyed_ne_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """Entity-scoped + NE (<>) with oracle verification.
 
@@ -2163,8 +2113,6 @@ def test_keyed_ne_oracle(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.sql_joins
 def test_row_scoped_vars_on_fanout_join(decidb_cli, duckdb_conn, oracle_solver):
     """Row-scoped `x(BOOL)` on a 1-to-many orders×lineitem JOIN.
 
@@ -2231,9 +2179,6 @@ def test_row_scoped_vars_on_fanout_join(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.cons_subquery
-@pytest.mark.per_clause
 def test_keyed_subquery_per_three_way(decidb_cli, duckdb_conn, oracle_solver):
     """Uncorrelated scalar subquery RHS shared across `per` groups on an
     entity-scoped variable.
@@ -2310,7 +2255,6 @@ def test_keyed_subquery_per_three_way(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_keyed_null_key(decidb_cli, oracle_solver):
     """NULL-keyed rows have no decision.
 
@@ -2360,7 +2304,6 @@ def test_keyed_null_key(decidb_cli, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_keyed_three_way_join_per_region(decidb_cli, duckdb_conn, oracle_solver):
     """Three-table fan-out with entity variable on the middle table and
     `per` on the outer table.
@@ -2464,7 +2407,6 @@ def test_keyed_three_way_join_per_region(decidb_cli, duckdb_conn, oracle_solver)
 # Fix: capture child_bindings before CreatePlan.
 
 
-@pytest.mark.correctness
 def test_keyed_over_subquery_of_base_table(decidb_cli, duckdb_conn, oracle_solver):
     """Entity-scoped variable sourced from a subquery that wraps a base table.
 
@@ -2521,7 +2463,6 @@ def test_keyed_over_subquery_of_base_table(decidb_cli, duckdb_conn, oracle_solve
             per_rk[rk] = keep
 
 
-@pytest.mark.correctness
 def test_keyed_over_cte_of_base_table(decidb_cli, duckdb_conn, oracle_solver):
     """Same regression shape as the subquery form, but via a WITH-CTE."""
     sql = """
@@ -2569,8 +2510,6 @@ def test_keyed_over_cte_of_base_table(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.per_clause
 def test_keyed_vs_per_null_semantics(decidb_cli, duckdb_conn, oracle_solver, scope_solver):
     """Side-by-side: a NULL key is in no class, of a declaration or of a `per`.
 
@@ -2698,7 +2637,6 @@ def test_keyed_vs_per_null_semantics(decidb_cli, duckdb_conn, oracle_solver, sco
 # share the same underlying var.
 
 
-@pytest.mark.correctness
 def test_keyed_perrow_linear_lhs(decidb_cli, duckdb_conn, oracle_solver):
     """Entity-scoped var with per-row `x + 3 <= 10`. Each entity gets constrained
     once per join row; all copies agree on the same upper bound (7), so the
@@ -2756,7 +2694,6 @@ def test_keyed_perrow_linear_lhs(decidb_cli, duckdb_conn, oracle_solver):
     ), f"Entity-scoped per-row linear LHS: DeciDB={decidb_obj}, oracle={result.objective_value}"
 
 
-@pytest.mark.correctness
 def test_a_row_in_no_class_of_a_keyed_decision_is_not_compared(decidb_cli, oracle_solver):
     """The second row's depot is NULL, so it has no decision (`r` is NULL there) and `sum(per t.cap: r)` reads nothing
     there. The other two rows stand alone: r takes each row's cap."""

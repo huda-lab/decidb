@@ -128,7 +128,6 @@ VARIANTS = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("clause_sql, clause, fixed, varying, optima", VARIANTS)
 def test_a_value_the_key_does_not_fix_is_a_variant(
     decidb_cli, scope_solver, clause_sql, clause, fixed, varying, optima
@@ -139,7 +138,6 @@ def test_a_value_the_key_does_not_fix_is_a_variant(
     assert _answers(decidb_cli, scope_solver, clause_sql, [clause], varying) == optima[1]
 
 
-@pytest.mark.correctness
 def test_only_kept_rows_are_compared(decidb_cli):
     """D2's capacity differs from D1's, but `when` keeps only D1 and D3 in their regions."""
     rows, _ = decidb_cli.execute(
@@ -149,7 +147,6 @@ def test_only_kept_rows_are_compared(decidb_cli):
     assert sum(ships[:2]) == 25 and ships[2:] == [30, 15, 20]
 
 
-@pytest.mark.correctness
 def test_a_null_variant_skips_its_instance(decidb_cli, scope_solver):
     """NULL is one value of a field, and the variant holding it reads a NULL bound, which skips
     that instance (D67): with both East capacities NULL East has no instance and only its demands
@@ -162,7 +159,6 @@ def test_a_null_variant_skips_its_instance(decidb_cli, scope_solver):
     assert _answers(decidb_cli, scope_solver, sql, [clause], one_null) == 40 + 20
 
 
-@pytest.mark.correctness
 def test_per_and_no_per_give_the_tightest_bound_alike(decidb_cli, scope_solver):
     """S3 and D70: with no `per` the clause is one instance per row, each under its own
     capacity; under `per D.region` East's two capacities are two instances. Both bound
@@ -176,7 +172,6 @@ def test_per_and_no_per_give_the_tightest_bound_alike(decidb_cli, scope_solver):
         )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause",
     [
@@ -198,7 +193,6 @@ def test_empty_sets_under_diagnose_are_no_instance(decidb_cli, clause):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.error
 @pytest.mark.parametrize(
     "factor",
     [pytest.param("D.capacity + (SELECT 1)", id="a-subquery"), pytest.param("CAST(D.capacity AS DOUBLE)", id="a-cast")],
@@ -215,7 +209,6 @@ def test_objective_messages_quote_the_sql_only(decidb_cli, factor):
     )
 
 
-@pytest.mark.error
 def test_the_objective_error_is_raised_under_diagnose(decidb_cli):
     """Nothing was solved, so there is nothing to diagnose (§10.1)."""
     _stops(

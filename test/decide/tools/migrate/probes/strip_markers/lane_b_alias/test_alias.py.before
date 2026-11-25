@@ -1,0 +1,8 @@
+import pytest
+
+SLOW = pytest.mark.correctness
+
+
+@SLOW
+def test_alias():
+    pass

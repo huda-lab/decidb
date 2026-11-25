@@ -81,9 +81,6 @@ def _oracle_objective(oracle_solver, trailing_when: bool) -> float:
     return oracle_solver.solve().objective_value
 
 
-@pytest.mark.correctness
-@pytest.mark.sql_subquery
-@pytest.mark.when
 def test_nested_decide_then_outer_when_oracle(decidb_cli, oracle_solver):
     """The regression: a constraint using ``WHEN`` *after* a nested DECIDE subquery.
 
@@ -96,9 +93,6 @@ def test_nested_decide_then_outer_when_oracle(decidb_cli, oracle_solver):
     assert abs(_objective(rows) - expected) < 1e-6, f"DeciDB={_objective(rows)}, Oracle={expected}"
 
 
-@pytest.mark.correctness
-@pytest.mark.sql_subquery
-@pytest.mark.when
 def test_nested_split_order_inner_then_outer_when(decidb_cli, oracle_solver):
     """The inner clause in the paper's split order restores the outer state too.
 
@@ -111,8 +105,6 @@ def test_nested_split_order_inner_then_outer_when(decidb_cli, oracle_solver):
     assert abs(_objective(rows) - expected) < 1e-6, f"DeciDB={_objective(rows)}, Oracle={expected}"
 
 
-@pytest.mark.correctness
-@pytest.mark.sql_subquery
 def test_nested_decide_without_outer_when(decidb_cli, oracle_solver):
     """Nesting with no trailing ``WHEN`` worked before the fix and still does."""
     rows, _ = decidb_cli.execute(_outer(_INNER, trailing_when=False))
@@ -121,7 +113,6 @@ def test_nested_decide_without_outer_when(decidb_cli, oracle_solver):
     assert abs(_objective(rows) - expected) < 1e-6, f"DeciDB={_objective(rows)}, Oracle={expected}"
 
 
-@pytest.mark.sql_subquery
 def test_case_when_after_a_nested_clause_lexes_as_sql(decidb_cli):
     """Restoring the outer state must not leave ``WHEN`` armed once the whole clause
     closes: an ordinary ``CASE WHEN`` in ``ORDER BY`` still has to parse."""
@@ -140,8 +131,6 @@ def test_case_when_after_a_nested_clause_lexes_as_sql(decidb_cli):
     assert [row[2] for row in rows] == ["first", "rest"]
 
 
-@pytest.mark.error_parser
-@pytest.mark.error
 def test_a_real_duplicate_decide_is_still_rejected(decidb_cli):
     """The "DECIDE appears twice" guard reads a flag a nested clause also sets, so
     it is now saved and restored with the rest of the state.
@@ -213,8 +202,6 @@ def _oracle_chain(oracle_solver, levels) -> float:
     return carried
 
 
-@pytest.mark.correctness
-@pytest.mark.sql_subquery
 def test_three_levels_of_decide_nesting(decidb_cli, oracle_solver):
     """A DECIDE subquery inside a DECIDE subquery. Two levels always planned; the
     third is the level whose subquery was still unplanned at canonicalization."""
@@ -229,8 +216,6 @@ def test_three_levels_of_decide_nesting(decidb_cli, oracle_solver):
     assert abs(_objective(rows) - expected) < 1e-6, f"DeciDB={_objective(rows)}, Oracle={expected}"
 
 
-@pytest.mark.correctness
-@pytest.mark.sql_subquery
 def test_plain_subquery_inside_a_nested_decide_constraint(decidb_cli, oracle_solver):
     """The same failure without a third DECIDE: an ordinary scalar subquery used as
     a bound inside the *inner* clause is enough to trigger it."""
@@ -244,8 +229,6 @@ def test_plain_subquery_inside_a_nested_decide_constraint(decidb_cli, oracle_sol
     assert abs(_objective(rows) - expected) < 1e-6, f"DeciDB={_objective(rows)}, Oracle={expected}"
 
 
-@pytest.mark.correctness
-@pytest.mark.sql_subquery
 def test_plain_subquery_inside_a_nested_decide_objective(decidb_cli, oracle_solver):
     """The objective passes through the same canonicalization boundary, so a
     subquery scaling the inner objective has to be flattened there too."""
@@ -264,8 +247,6 @@ def test_plain_subquery_inside_a_nested_decide_objective(decidb_cli, oracle_solv
 # A refusal of the inner clause used to reach the user as the outer query's error: DuckDB
 # retries a failed expression in each outer query, in case it refers to one, and reported
 # the retry's *"Referenced column "y" not found"*. Only a missing name is retried now.
-@pytest.mark.error_binder
-@pytest.mark.error
 @pytest.mark.parametrize(
     "inner_clauses,kind,at",
     [
@@ -289,8 +270,6 @@ def test_a_nested_refusal_reaches_the_user(decidb_cli, inner_clauses, kind, at):
 # error. Each case reaches the outer column a different way: from WHERE, which binds as
 # ordinary SQL; from a clause by its bare name, which DuckDB retries as a missing column;
 # and qualified, which it retries as a missing table.
-@pytest.mark.error_binder
-@pytest.mark.error
 @pytest.mark.parametrize(
     "inner,name",
     [
@@ -324,8 +303,6 @@ def _lateral_decide(declaration, clauses):
     )
 
 
-@pytest.mark.error_binder
-@pytest.mark.error
 @pytest.mark.parametrize(
     "declaration,clauses,name",
     [
@@ -359,8 +336,6 @@ def test_a_decide_construct_cannot_read_an_outer_query(decidb_cli, declaration, 
 
 # A reducer over an outer column in a scalar subquery of the outer select list: SQL used to
 # bind the whole aggregate in the outer query and the refusal quoted it; it names the column.
-@pytest.mark.error_binder
-@pytest.mark.error
 def test_a_reducer_over_an_outer_column_names_the_column(decidb_cli):
     decidb_cli.assert_error_at(
         f"SELECT o.cap, (SELECT MAX(x) FROM (FROM {_INNER_T} DECIDE x(REAL) "
@@ -372,8 +347,6 @@ def test_a_reducer_over_an_outer_column_names_the_column(decidb_cli):
 
 # A missing name inside a construct is the clause's own error. It used to be retried in the
 # outer query, which reported the construct as an unknown function.
-@pytest.mark.error_binder
-@pytest.mark.error
 def test_a_missing_column_in_a_construct_is_reported_as_written(decidb_cli):
     decidb_cli.assert_error(
         _lateral_decide("x(REAL)", "x BETWEEN 0 AND 3 AND when typo > 1: x <= 2 MAXIMIZE SUM(v * x)"),
@@ -383,7 +356,6 @@ def test_a_missing_column_in_a_construct_is_reported_as_written(decidb_cli):
 
 # A subquery in a clause that correlates to the DECIDE's own rows is not a read of an outer
 # query: its own binder resolves the column, and the refusal leaves it alone.
-@pytest.mark.sql_subquery
 def test_a_subquery_correlated_to_the_decide_rows_still_solves(decidb_cli):
     rows, _ = decidb_cli.execute(
         f"SELECT id, x FROM {_INNER_T} DECIDE x(REAL) SUCH THAT x BETWEEN 0 AND 3 AND "
@@ -400,8 +372,6 @@ _STAGE_TABLE = "(VALUES (1, 3), (2, 5), (3, 7)) t(id, cap)"
 _STAGE_1 = f"SELECT id, y FROM {_STAGE_TABLE} DECIDE y(INT) SUCH THAT y <= cap AND SUM(y) <= 8 MAXIMIZE SUM(y * cap)"
 
 
-@pytest.mark.correctness
-@pytest.mark.sql_subquery
 @pytest.mark.parametrize(
     "sql",
     [
@@ -438,7 +408,6 @@ _FILTER_L = "(VALUES (1, 1.0), (2, 4.0), (3, 10.0)) l(lid, lpos)"
 _FILTER_R = "(VALUES (1, 2.0), (2, 6.0), (3, 11.0)) r(rid, rpos)"
 
 
-@pytest.mark.sql_subquery
 @pytest.mark.parametrize(
     "source",
     [f"{_FILTER_L} CROSS JOIN {_FILTER_R}", f"{_FILTER_L} JOIN {_FILTER_R} ON lpos <= rpos"],

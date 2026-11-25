@@ -1,0 +1,6 @@
+import pytest
+
+
+@pytest.mark.large_scale
+def test_frozen():
+    assert True

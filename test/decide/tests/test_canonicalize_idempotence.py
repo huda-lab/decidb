@@ -111,7 +111,6 @@ _PAIRS = [
 
 
 @pytest.mark.parametrize(("written", "canonical"), _PAIRS)
-@pytest.mark.correctness
 def test_canonical_spelling_is_model_fixed_point(decidb_cli, tmp_path, written, canonical):
     written_dump = decidb_cli.dump_model(written, tmp_path / "written.dump")
     canonical_dump = decidb_cli.dump_model(canonical, tmp_path / "canonical.dump")

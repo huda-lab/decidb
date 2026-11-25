@@ -98,7 +98,6 @@ def _cells():
                     yield pytest.param(declaration, front, body, agg, inner, id=label)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("declaration, front, body, agg, inner", list(_cells()))
 def test_grid_cell(decidb_cli, scope_solver, declaration, front, body, agg, inner):
     sql_of, parts_of = BODIES[body]

@@ -20,8 +20,6 @@ import pytest
 from decidb_cli import DeciDBCliError
 
 
-@pytest.mark.error_parser
-@pytest.mark.error
 class TestNoGlobalGrammarPollution:
     """The DECIDE grammar must stay confined; global SQL parsing is untouched."""
 

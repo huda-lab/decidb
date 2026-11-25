@@ -1,0 +1,9 @@
+{
+  "exit": 1,
+  "stdout": [
+    "--- a/test_frozen.py\n+++ b/test_frozen.py\n",
+    "-@pytest.mark.var_boolean\n",
+    "Dry run: 1 files would change"
+  ],
+  "stderr": []
+}

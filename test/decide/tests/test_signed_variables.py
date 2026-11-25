@@ -31,10 +31,6 @@ from ._scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is 
 from ._scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_signed_linear(decidb_cli, duckdb_conn, oracle_solver):
     """Signed continuous variable: x in [-3, 3], minimize weighted sum with a
     sign-mixing aggregate constraint that keeps the problem bounded."""
@@ -85,10 +81,6 @@ def test_signed_linear(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.var_boolean
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_signed_mccormick(decidb_cli, duckdb_conn, oracle_solver):
     """Bool x signed-Real product. x in [-8, 8] is negative-capable, so the
     McCormick lower corner (w >= L*b) and the widened aux bound are exercised.
@@ -149,10 +141,6 @@ def test_signed_mccormick(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_signed_lower_bound_only(decidb_cli, duckdb_conn, oracle_solver):
     """One-sided lower bound `x >= -4` (no upper bound). Distinct from BETWEEN:
     only the lower bound is set; the upper stays +inf. MINIMIZE keeps it bounded."""
@@ -201,10 +189,6 @@ def test_signed_lower_bound_only(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_signed_integer(decidb_cli, duckdb_conn, oracle_solver):
     """Plain INTEGER signed variable: d >= -5 (negative integer domain)."""
     sql = """
@@ -252,10 +236,6 @@ def test_signed_integer(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_signed_default_preserved(decidb_cli, duckdb_conn, oracle_solver):
     """Regression guard: a signed var `x >= -5` next to a default var `y` (no
     explicit bound). The default var must stay non-negative even though negative
@@ -317,10 +297,6 @@ def test_signed_default_preserved(decidb_cli, duckdb_conn, oracle_solver):
     ), "default variable y went negative — the non-negative default was not preserved"
 
 
-@pytest.mark.var_real
-@pytest.mark.var_boolean
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_signed_mccormick_asymmetric(decidb_cli, duckdb_conn, oracle_solver):
     """McCormick with an asymmetric negative range x in [-100, 5]. Stresses the
     lower corner / aux-bound widening and the max(|lb|,|ub|) magnitude."""
@@ -374,9 +350,6 @@ def test_signed_mccormick_asymmetric(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_signed_abs_objective(decidb_cli, duckdb_conn, oracle_solver):
     """ABS over a signed variable (audit: ABS is already sign-safe). x in [-5, 5]
     with SUM(x) = -3; MINIMIZE SUM(ABS(x))."""
@@ -419,10 +392,6 @@ def test_signed_abs_objective(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_signed_strict_integer(decidb_cli, duckdb_conn, oracle_solver):
     """Strict `>` on a signed-integer aggregate. `SUM(d) > -8` with integer d is
     rewritten to `SUM(d) >= -7`; validates the integer-step + Big-M path on a
@@ -473,9 +442,6 @@ def test_signed_strict_integer(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_signed_norm_l1_parity(decidb_cli):
     """norm(x, 1) desugars to SUM(ABS(x)); on a signed variable the two forms
     must reach the same realized L1 value (audit: norm/ABS are sign-safe)."""
@@ -495,8 +461,6 @@ def test_signed_norm_l1_parity(decidb_cli):
     assert v1 == pytest.approx(3.0, abs=1e-4)  # min L1 with sum fixed at -3
 
 
-@pytest.mark.var_integer
-@pytest.mark.correctness
 @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
 @pytest.mark.parametrize("bound", [-2.5, -0.5])
 def test_signed_integer_fractional_lower_bound(request, scope_solver, cli_fixture, bound):
@@ -522,8 +486,6 @@ def test_signed_integer_fractional_lower_bound(request, scope_solver, cli_fixtur
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.correctness
 @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
 def test_integer_bounds_without_a_whole_number(request, cli_fixture):
     """`2.3 <= x <= 2.7` holds no integer: infeasible on both solvers, and DIAGNOSE still
@@ -537,8 +499,6 @@ def test_integer_bounds_without_a_whole_number(request, cli_fixture):
     assert diagnosis.stdout.count("infeasible") >= 1, diagnosis.stdout + diagnosis.stderr
 
 
-@pytest.mark.var_integer
-@pytest.mark.correctness
 @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
 @pytest.mark.parametrize("shift", [0, 4])
 def test_signed_extremum_bounded_by_a_column(request, scope_solver, cli_fixture, shift):
@@ -810,10 +770,6 @@ _LIFT_RUNS = [(name, "decidb_cli_gurobi") for name in sorted(_LIFT_CASES)] + [
 ]
 
 
-@pytest.mark.var_real
-@pytest.mark.var_integer
-@pytest.mark.when
-@pytest.mark.correctness
 @pytest.mark.parametrize("name, cli_fixture", _LIFT_RUNS, ids=[f"{name}-{cli}" for name, cli in _LIFT_RUNS])
 def test_negative_lower_bound_under_a_when_lowers_the_floor_on_the_rows_it_keeps(
     request, scope_solver, cli_fixture, name
@@ -822,9 +778,6 @@ def test_negative_lower_bound_under_a_when_lowers_the_floor_on_the_rows_it_keeps
 
 
 @_LIFT_BACKENDS
-@pytest.mark.var_real
-@pytest.mark.when
-@pytest.mark.correctness
 def test_upper_bound_below_zero_with_an_unkept_row_is_left_to_the_solve(request, cli_fixture):
     """The early check that an upper bound below 0 contradicts the default floor counts a floor under a `when` as
     lowering it, so it leaves the query to the solve and the message is the solve's."""
@@ -834,9 +787,6 @@ def test_upper_bound_below_zero_with_an_unkept_row_is_left_to_the_solve(request,
     assert "never negative" not in cli.execute_raw(sql).stderr
 
 
-@pytest.mark.var_integer
-@pytest.mark.when
-@pytest.mark.correctness
 def test_diagnose_quotes_the_conditional_floor_and_not_the_default_of_other_rows(decidb_cli):
     """`SUM(x) = -11` over two kept rows needs more than the floors give (-5 each). The one repair is the clause
     `when p: x >= -5` (to -6); the unkept row 2 keeps its default floor of 0, which no clause states, so it is neither
@@ -852,9 +802,6 @@ def test_diagnose_quotes_the_conditional_floor_and_not_the_default_of_other_rows
     assert [(f[1], f[2]) for f in clauses] == [("when p: x >= -5", "when p: x >= -6")], proc.stdout + proc.stderr
 
 
-@pytest.mark.var_integer
-@pytest.mark.when
-@pytest.mark.correctness
 @pytest.mark.parametrize("floor_clause", ["x >= 3", "when p: x >= 3"])
 def test_diagnose_repairs_a_conditional_floor_as_it_repairs_an_unconditional_one(decidb_cli, floor_clause):
     """`SUM(x) <= -2` over two rows holding a floor of 3 is repaired by the one edit that lowers the floor, with or
@@ -872,9 +819,6 @@ def test_diagnose_repairs_a_conditional_floor_as_it_repairs_an_unconditional_one
     assert [(f[1], f[2]) for f in clauses] == [(floor_clause, repaired)], proc.stdout + proc.stderr
 
 
-@pytest.mark.var_real
-@pytest.mark.when
-@pytest.mark.correctness
 def test_upper_bound_below_zero_beside_a_non_negative_conditional_floor_is_the_domain_error(decidb_cli):
     """A floor of 0 or more under a `when` cannot make `x <= -2` feasible, so the early domain check still refuses it."""
     decidb_cli.assert_error_at(

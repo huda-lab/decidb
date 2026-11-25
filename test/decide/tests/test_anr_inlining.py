@@ -68,7 +68,6 @@ def _model(cli, sql, tmp_path):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 class TestRangeIntoRows:
     @pytest.mark.parametrize(
         "clause_sql, body, counts",
@@ -154,7 +153,6 @@ class TestRangeIntoRows:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 class TestIntoMembers:
     @pytest.mark.parametrize(
         "inner, objective_coefficients",
@@ -326,7 +324,6 @@ class TestIntoMembers:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 class TestSingleton:
     def test_a_window_of_one_position_is_its_member(self, decidb_cli, scope_solver, tmp_path):
         """`max(from previous to previous else 0: x)` reads one position or its `else`: every
@@ -360,7 +357,6 @@ _WINDOW_SQL = f"sum(from previous to previous else 0: x) {TL}"
 _WINDOW = Range("sum", previous(), previous(), X, TIMELINE, fallback=Const(0))
 
 
-@pytest.mark.correctness
 class TestKept:
     @pytest.mark.parametrize(
         "clause_sql, body, objective_sql, objective",
@@ -455,7 +451,6 @@ class TestKept:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.diagnose
 @pytest.mark.parametrize("scope", ["query", "expanded"])
 def test_a_diagnosis_reads_the_rows_as_written(decidb_cli, scope):
     """`x >= 3` beside `x + sum(from previous to previous else 0: x) <= 4`: every row with a
@@ -477,7 +472,6 @@ def test_a_diagnosis_reads_the_rows_as_written(decidb_cli, scope):
     assert written == findings(point)
 
 
-@pytest.mark.diagnose
 @BOTH_SOLVERS
 def test_the_achievable_objective_counts_an_inlined_helpers_constants(request, cli_fixture, scope_solver):
     """The objective sums each window's previous `x`, or its `else 2.5` at a timeline's first
@@ -510,7 +504,6 @@ def test_the_achievable_objective_counts_an_inlined_helpers_constants(request, c
     assert achieved == pytest.approx(12.5, abs=1e-6)  # 7.5 of it the windows' constants
 
 
-@pytest.mark.correctness
 @BOTH_SOLVERS
 def test_a_written_in_group_keeps_its_own_bound(request, cli_fixture):
     """`per t.g: max(t.w * max(max(x) by (t.k))) by (t.g) <= t.cap`: group a reads 2 * max(x0,

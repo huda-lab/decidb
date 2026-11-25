@@ -773,9 +773,6 @@ D(
 D("minimum_open_row_without_objective_none", LONE, "uncapped", "{sum} >= 4", (4.0, INF), "none")
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(R1_CASES))
 def test_r1_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, R1_CASES[name])
@@ -787,14 +784,11 @@ def test_r1_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
 CONTEXT_CASES = [("improving_pair_max", "joined_source")]
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("base,wrap", CONTEXT_CASES)
 def test_r1_agrees_inside_a_parent_context(decidb_cli, oracle_solver, base, wrap):
     _agree(decidb_cli, oracle_solver, R1_CASES[base], wrap=wrap)
 
 
-@pytest.mark.correctness
 def test_r1_empty_source_returns_no_rows_whatever_the_budget_says(decidb_cli):
     for limit in ("-1", "14"):
         for objective_sql in ("MAXIMIZE SUM(v*amount)", "MINIMIZE SUM(v*amount)", ""):
@@ -806,7 +800,6 @@ def test_r1_empty_source_returns_no_rows_whatever_the_budget_says(decidb_cli):
                 assert _run(decidb_cli, sql, mode)[0] == []
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "budget",
     [
@@ -1185,9 +1178,6 @@ scoped(
 )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(SCOPED_CASES))
 def test_r1_scoped_budget_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     case_ = SCOPED_CASES[name]
@@ -1205,8 +1195,6 @@ def test_r1_scoped_budget_oracle_solver_and_direct_agree(decidb_cli, oracle_solv
     agree_with_oracle(decidb_cli, sql, oracle, check_assignment, warnings=warnings)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_reads_one_key_written_in_two_orders_as_one_budget(decidb_cli):
     # A key lists the same columns in one order however it is written, so two clauses that write them in another order
     # share a scope, and R1 reads them as one budget.
@@ -1590,9 +1578,6 @@ data_budget(
 )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(DATA_BUDGET_CASES))
 def test_r1_data_budget_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     case_ = DATA_BUDGET_CASES[name]
@@ -1836,9 +1821,6 @@ R1_ERROR_CASES.update(
 )
 
 
-@pytest.mark.error
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective", ["MAXIMIZE when f: SUM(v*amount)", "MAXIMIZE SUM(when f: v*amount)"], ids=["front", "inside"]
 )
@@ -1859,9 +1841,6 @@ def test_r1_objective_when_raises_the_solver_error_on_a_row_it_keeps(decidb_cli,
     assert str(direct_error.value) == str(solver_error.value)
 
 
-@pytest.mark.error
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(R1_ERROR_CASES))
 def test_r1_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = R1_ERROR_CASES[name]
@@ -1874,8 +1853,6 @@ def test_r1_error_cases_fail_on_both_paths(decidb_cli, name):
     assert error_class(str(direct_error.value)) == expected, str(direct_error.value)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_an_equality_limit_that_differs_only_among_rows_outside_the_when_is_not_an_error(decidb_cli):
     # The limit of a clause with a `when` is read over the rows it keeps, so the two rows left out, whose limits
     # differ, are not a second required spend.
@@ -1921,9 +1898,6 @@ def _huge_limit_problem(comparison, limit, objective, bounds="amount BETWEEN 0 A
 BOUNDARY_CASES["data_budget_equal_1e19"] = _huge_limit_problem("=", 1e19, "MINIMIZE")
 
 
-@pytest.mark.error
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_an_upper_limit_of_minus_infinity_is_infeasible_though_a_row_has_no_floor(decidb_cli):
     # No assignment meets `SUM <= -infinity`, whatever a floorless row would allow. Direct solve says so; the solver
     # path stops with a status error of its own (it cannot tell this from an unbounded problem), so the two are not
@@ -1933,8 +1907,6 @@ def test_r1_an_upper_limit_of_minus_infinity_is_infeasible_though_a_row_has_no_f
     assert _run_all(decidb_cli, sql, "off")[0] == "error"
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(BOUNDARY_CASES))
 def test_r1_boundary_values_read_like_the_solver(decidb_cli, name):
     sql = BOUNDARY_CASES[name]
@@ -2039,8 +2011,6 @@ def _profiled_unpivots(decidb_cli, tmp_path, query, setup=WIDE_SETUP):
     return unpivots
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_plan_has_one_sort_and_no_solver_operator(decidb_cli):
     # A VALUES source is not a table scan, so it is materialized once and read through four CTE scans.
     sql = _sql(R1_CASES["mixed_binding_max"]).replace(" ORDER BY id", "")
@@ -2052,8 +2022,6 @@ def test_r1_plan_has_one_sort_and_no_solver_operator(decidb_cli):
     assert _count(plan, "WINDOW") == 1 and len(_ordered_windows(plan)) == 1, plan
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_plan_reads_a_stored_table_four_times_and_sorts_narrow_columns(decidb_cli, tmp_path):
     # One budget: the aggregates have no GROUP BY and each stage meets the group's one row in a cross product.
     query = _wide_query("SUM(w*x) <= 2000")
@@ -2070,8 +2038,6 @@ def test_r1_plan_reads_a_stored_table_four_times_and_sorts_narrow_columns(decidb
 
 # A reducer computes its argument on the rows it reads alone: row 2 would overflow `n * 2`, and the reducer's own `when`,
 # or the budget's, leaves it out.
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "budget",
     [
@@ -2092,9 +2058,6 @@ def test_r1_a_reducer_computes_its_argument_on_the_rows_it_reads_alone(decidb_cl
 # A limit of the group's own reducers is NaN when they give it (infinity less infinity, or 0.0 / 0 over no row) or when
 # what they read is. The solver checks the limit on the rows the budget covers, so a group the `when` drops raises
 # nothing, and R1 raises the solver's own message where it raises.
-@pytest.mark.cons_aggregate
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "budget, cap, raises",
     [
@@ -2134,8 +2097,6 @@ def test_r1_a_nan_limit_of_reducers_raises_the_solver_error(decidb_cli, budget, 
 # by the key with a SINGLE join (a scalar subquery's form). The source stays a chain the plan re-scans once per stage,
 # and the checks' verdict is a one-row CTE that gates each read. The plan is read as JSON, which prints each operator
 # whole: a wide box plan cuts the rule's name.
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "budget, tables",
     [
@@ -2171,8 +2132,6 @@ SOURCE_ANSWER = (
 )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_source_is_one_copy_read_four_times_when_the_copy_fits(decidb_cli):
     query = _wide_query("SUM(w*x) by (g) <= 500")
     plan = decidb_cli.execute_raw(f"SET decide_direct_solve='require'; {WIDE_SETUP} EXPLAIN {query}").stdout
@@ -2199,8 +2158,6 @@ def _cte_scans(nodes, index):
     )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_the_row_stage_is_one_cte_read_four_times_when_the_copy_fits(decidb_cli):
     # The item algebra of the four reads is one stage. When the plan copies the source it is the definition of a CTE
     # (DirectSourceReader::SetRowStage), read four times, and it reads the stored table as itself because no other read
@@ -2218,8 +2175,6 @@ def test_r1_the_row_stage_is_one_cte_read_four_times_when_the_copy_fits(decidb_c
     assert "CTE" not in names and "CTE_SCAN" not in names and names.count("SEQ_SCAN") == 4, names
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_the_row_stage_reads_the_source_through_the_verdict_and_the_side_tables(decidb_cli):
     # A bound over other rows is a side table and its NaN check a verdict, which gate and join every read of the source,
     # the stage's among them: the stage is the innermost CTE, and its definition scans the copy of the source, the side
@@ -2263,8 +2218,6 @@ VARCHAR_WIDE_SETUP = (
 )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_copy_leaves_out_the_stored_strings_it_reads_back_by_row_id(decidb_cli):
     query = (
         "SELECT id, x, v, pad_0 FROM (FROM r1_wide DECIDE x(REAL) SUCH THAT x BETWEEN 0 AND cap AND "
@@ -2291,8 +2244,6 @@ def test_r1_copy_leaves_out_the_stored_strings_it_reads_back_by_row_id(decidb_cl
     )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_source_is_rescanned_when_the_copy_does_not_fit(decidb_cli):
     query = _wide_query("SUM(w*x) by (g) <= 500")
     plan = decidb_cli.execute_raw(f"{REQUIRE_RESCAN}{WIDE_SETUP} EXPLAIN {query}").stdout
@@ -2303,8 +2254,6 @@ def test_r1_source_is_rescanned_when_the_copy_does_not_fit(decidb_cli):
     assert copy == rescan, (copy, rescan)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_source_with_no_rows_is_rescanned(decidb_cli):
     empty = WIDE_SETUP.replace("FROM range(2000) t(i);", "FROM range(2000) t(i) WHERE false;")
     plan = decidb_cli.execute_raw(
@@ -2313,8 +2262,6 @@ def test_r1_source_with_no_rows_is_rescanned(decidb_cli):
     assert _count(plan, "SEQ_SCAN") == 4 and _count(plan, "CTE_SCAN") == 0, plan
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_scoped_plan_groups_with_hash_aggregates_and_joins_on_the_key(decidb_cli, tmp_path):
     # A by key and a when: the group key is (in the budget, g). Each group-level stage is a hash aggregate, and the stages meet
     # the items in hash joins on that key. The one window is the sort of the items.
@@ -2328,8 +2275,6 @@ def test_r1_scoped_plan_groups_with_hash_aggregates_and_joins_on_the_key(decidb_
     assert ordered and rows == 2000 and width <= 6 * 8, (rows, width)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "budget, groups",
     [
@@ -2362,8 +2307,6 @@ def test_r1_hash_joins_build_on_the_group_rows(decidb_cli, tmp_path, budget, gro
     assert len(builds) == 3 and max(builds) <= groups, builds
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_plan_materializes_a_source_that_is_not_a_table_scan(decidb_cli):
     # A join is read once, as a materialized CTE, and each stage reads the copy.
     setup = (
@@ -2398,8 +2341,6 @@ STORED_SOURCES = {
 }
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(STORED_SOURCES))
 @pytest.mark.parametrize(
     "budget",
@@ -2423,8 +2364,6 @@ def test_r1_sources_over_a_stored_table_agree_with_the_solver(decidb_cli, name, 
     assert direct[3] == pytest.approx(solver[3], rel=1e-9)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_a_source_with_a_correlated_subquery_agrees_with_the_solver(decidb_cli):
     # The subquery in the bound makes the source a delim join, whose output order the optimizer may change after the plan
     # is built. The materialized copy must keep the order the reads expect.
@@ -2440,8 +2379,6 @@ def test_r1_a_source_with_a_correlated_subquery_agrees_with_the_solver(decidb_cl
     assert direct[3] == pytest.approx(solver[3], rel=1e-9)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_a_volatile_source_is_read_once(decidb_cli):
     # random() changes on every evaluation, so the plan must not evaluate it once per stage: the rows it returns are one
     # set of rows, and the answer is an optimum for them. The check is independent of the solver: a greedy fill of the
@@ -2469,8 +2406,6 @@ def test_r1_a_volatile_source_is_read_once(decidb_cli):
 TIED_ROWS = "(1, 3.0, 1.0, 1.0), (2, 4.0, 2.0, 2.0), (3, 2.0, 0.5, 0.5)"
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("limit", [3.0, 9.0])
 def test_r1_tied_items_share_in_proportion_to_their_room(decidb_cli, limit):
     sql = (
@@ -2488,8 +2423,6 @@ def test_r1_tied_items_share_in_proportion_to_their_room(decidb_cli, limit):
     assert sum(weights[id] * x for id, x in direct) == pytest.approx(sum(weights[id] * x for id, x in solver))
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_tied_items_with_infinite_rooms_share_what_the_finite_rooms_leave_evenly(decidb_cli):
     # Price 1 for all. Row 1 has a room of 2; rows 2 and 3 have no cap (weights 1 and 2). The budget of 10 fills row 1
     # (2) and leaves 8, which the two open rows share evenly in units of budget: 4 each.
@@ -2501,8 +2434,6 @@ def test_r1_tied_items_with_infinite_rooms_share_what_the_finite_rooms_leave_eve
     assert [row[1] for row in direct] == pytest.approx([2.0, 4.0, 2.0])
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_nested_decisions_agree(decidb_cli):
     # The outer DECIDE reads the inner decision's answer as data, so the inner plan's types and bindings must be exact.
     sql = """
@@ -2519,8 +2450,6 @@ def test_r1_nested_decisions_agree(decidb_cli):
     assert plan.count("R1_CONTINUOUS_KNAPSACK") >= 2, plan
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_a_parent_filter_or_limit_still_solves_the_whole_problem(decidb_cli):
     # Rows share one budget, so a row's answer depends on rows the parent drops.
     inner = _sql(R1_CASES["worked_example"]).replace(" ORDER BY id", "")
@@ -2540,8 +2469,6 @@ DUPLICATE_ROWS = (
 )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_duplicate_rows_stay_separate_rows(decidb_cli):
     sql = DUPLICATE_ROWS
     rows, _ = _run(decidb_cli, sql, "require")
@@ -2901,9 +2828,6 @@ pieces(
 )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(PIECE_CASES))
 def test_r1_several_decisions_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree_pieces(decidb_cli, oracle_solver, PIECE_CASES[name])
@@ -2938,9 +2862,6 @@ PIECE_ERROR_CASES = {
 }
 
 
-@pytest.mark.error
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(PIECE_ERROR_CASES))
 def test_r1_several_decisions_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = PIECE_ERROR_CASES[name]
@@ -2953,9 +2874,6 @@ def test_r1_several_decisions_error_cases_fail_on_both_paths(decidb_cli, name):
     assert error_class(str(direct_error.value)) == expected, str(direct_error.value)
 
 
-@pytest.mark.error
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_several_decisions_unread_decisions_still_raise(decidb_cli):
     # A parent that reads no decision (or one) leaves the others unevaluated, but the solver reads the whole problem: the
     # verdict column that rides into the output keeps the check alive. The first row's second decision has an empty box.
@@ -2971,8 +2889,6 @@ def test_r1_several_decisions_unread_decisions_still_raise(decidb_cli):
                 _run(decidb_cli, f"{select} FROM ({source} {decide}) q", mode)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_several_decisions_a_parent_reads_one_decision_and_a_stored_payload(decidb_cli):
     # A stored table with a wide column read by the parent: the payload is read once more by the last stage, not carried
     # through the sort. A parent that reads only one of the two decisions gets that decision's answers.
@@ -3003,8 +2919,6 @@ def _wide_pair_query(budget):
     )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "limit, scoped",
     [
@@ -3040,8 +2954,6 @@ def test_r1_several_decisions_plan_has_one_sort_one_unpivot_and_one_aggregate(de
     assert [(rows, len(inputs)) for rows, inputs in unpivots] == [(4000, 5 if scoped else 4)], unpivots
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_tied_items_of_several_decisions_share_in_proportion_to_their_room(decidb_cli):
     # Both decisions of every row have the price 1 (v = w), so the six items tie; their rooms are 3, 6, 8, 4, 1 and 2
     # units of budget. A budget of 12 of the 24 moves every item half of its own room.
@@ -3055,8 +2967,6 @@ def test_r1_tied_items_of_several_decisions_share_in_proportion_to_their_room(de
     assert [row[2] for row in direct] == pytest.approx([3.0, 1.0, 2.0])
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "budget",
     [
@@ -3086,9 +2996,6 @@ _PER_CLASS_ROWS = (
 )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "budget",
     [
@@ -3109,9 +3016,6 @@ def test_r1_a_budget_per_class_answers_as_the_solver_does(decidb_cli, budget):
     assert direct == _run_all(decidb_cli, sql, "off")
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "rows",
     [
@@ -3137,9 +3041,6 @@ def test_r1_a_budget_per_class_has_no_instance_without_a_class(decidb_cli, rows)
     assert direct == _run_all(decidb_cli, sql, "off")
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_r1_leaves_clauses_of_different_scope_to_the_solver(decidb_cli):
     # `per g: A AND B` scopes A alone: the two limits do not cover the same instances.
     sql = (
@@ -3151,8 +3052,6 @@ def test_r1_leaves_clauses_of_different_scope_to_the_solver(decidb_cli):
     assert _run_all(decidb_cli, sql, "auto") == _run_all(decidb_cli, sql, "off")
 
 
-@pytest.mark.var_real
-@pytest.mark.correctness
 def test_r1_a_limit_that_varies_in_a_class_is_its_tightest_on_both_paths(decidb_cli):
     # Classes a and c read several caps: one instance per variant (D70), each over the whole budget, so the budget is
     # the tightest cap of all, 3, on both paths: 2 of the best value and 1 of the next.
@@ -3183,22 +3082,16 @@ def _two_items(v1, w1, v2, w2, budget):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.correctness
 def test_r1_prices_in_the_normal_range_are_silent(decidb_cli):
     # The prices are 2.5e-299 and 3.3e-300.
     scaled = _run(decidb_cli, _two_items("5e-280", "2e19", "1e-280", "3e19", "3e19"), "require")[0]
     assert scaled == _run(decidb_cli, _two_items("5", "2", "1", "3", "3"), "require")[0]
 
 
-@pytest.mark.var_real
-@pytest.mark.correctness
 def test_r1_warns_when_a_price_leaves_the_normal_range(decidb_cli):
     _run(decidb_cli, _two_items("5e-310", "2e19", "1e-310", "3e19", "3e19"), "require", expect_number_range=True)
 
 
-@pytest.mark.var_real
-@pytest.mark.correctness
 def test_r1_a_value_of_zero_has_no_price_to_lose_and_is_silent(decidb_cli):
     # Item 1's price is 0, below the normal range, but computed from no value.
     sql = _two_items("0", "2", "1", "3", "3")

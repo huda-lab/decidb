@@ -36,7 +36,6 @@ def _judged(cli, solver, sql, decisions, clauses, objective):
     return result
 
 
-@pytest.mark.correctness
 def test_a_by_group_groups_its_key_under_the_collation(decidb_cli, scope_solver):
     """`sum(x) by (g) <= 1`: 'a' and 'A' are one group, so one of rows 1 and 2 is picked, and one of rows 3-5."""
     sql = f"SELECT id, x {_source()} DECIDE x(BOOL) SUCH THAT sum(x) by (t.g) <= 1 MAXIMIZE SUM(t.p * x) ORDER BY id"
@@ -45,7 +44,6 @@ def test_a_by_group_groups_its_key_under_the_collation(decidb_cli, scope_solver)
     assert sum(row["x"] for row in result) == 2
 
 
-@pytest.mark.correctness
 def test_a_collated_per_key_determines_its_own_by_group(decidb_cli, scope_solver):
     """`per g: sum(x) by (g) <= 1`: the class and the `by` group both group under NOCASE, so the key holds its own
     `by` element by construction (KeyHoldsField); 'a' and 'A' are still one class."""
@@ -57,7 +55,6 @@ def test_a_collated_per_key_determines_its_own_by_group(decidb_cli, scope_solver
     assert sum(row["x"] for row in result) == 2
 
 
-@pytest.mark.correctness
 def test_a_by_key_under_another_collation_is_another_key(decidb_cli, scope_solver):
     """`per g: sum(x) by (g COLLATE noaccent) <= 1` over a NOCASE g: the two collations group differently, so they are
     two keys (DecideGroupsAlike: the collations differ) and the class {a, A} holds two `by` groups, one variant each
@@ -70,7 +67,6 @@ def test_a_by_key_under_another_collation_is_another_key(decidb_cli, scope_solve
     assert [row["x"] for row in sorted(result, key=lambda row: row["id"])] == [1, 1, 1, 1, 0]
 
 
-@pytest.mark.correctness
 def test_a_by_key_written_under_the_columns_collation_is_the_same_key(decidb_cli, scope_solver):
     """`per g: sum(x) by (g COLLATE nocase) <= 1` over a NOCASE g: one collation, so one key (DecideGroupsAlike: the
     collations are equal), which holds the `by` key."""
@@ -81,7 +77,6 @@ def test_a_by_key_written_under_the_columns_collation_is_the_same_key(decidb_cli
     _judged(decidb_cli, scope_solver, sql, [X], clauses, MAXIMIZE_PX)
 
 
-@pytest.mark.correctness
 def test_the_default_collation_and_the_same_written_collation_are_one_key(decidb_cli, scope_solver):
     """Under `default_collation='nocase'`, a plain g and `g COLLATE NOCASE` group under one collation function, though
     their types name different collations, so they are one key (Grouping: equal), which holds the `by` key."""
@@ -93,7 +88,6 @@ def test_the_default_collation_and_the_same_written_collation_are_one_key(decidb
     _judged(decidb_cli, scope_solver, sql, [X], clauses, MAXIMIZE_PX)
 
 
-@pytest.mark.correctness
 def test_a_bound_side_reducer_reads_its_group_under_the_collation(decidb_cli, scope_solver):
     """`sum(x) by (g) <= min(cap) by (g)`: the bound is read over 'a' and 'A' together, as the sum is."""
     sql = f"""
@@ -109,7 +103,6 @@ def test_a_bound_side_reducer_reads_its_group_under_the_collation(decidb_cli, sc
     _judged(decidb_cli, scope_solver, sql, [X], clauses, MAXIMIZE_PX)
 
 
-@pytest.mark.correctness
 def test_a_keyed_decision_has_one_value_per_collated_key(decidb_cli, scope_solver):
     """`per g: y` with `y <= cap`: rows 1 ('a', cap 1) and 2 ('A', cap 2) share one decision, so both hold 1."""
     sql = f"""
@@ -121,7 +114,6 @@ def test_a_keyed_decision_has_one_value_per_collated_key(decidb_cli, scope_solve
     assert [row["y"] for row in result[:2]] == [1, 1]
 
 
-@pytest.mark.diagnose
 @pytest.mark.parametrize("order", [(0, 1), (1, 0)], ids=["a-first", "A-first"])
 def test_a_variant_is_named_by_its_class_s_least_spelling(decidb_cli, order):
     """'a' (cap 1) and 'A' (cap 3) are one class with two variants of `t.cap`, the column `t.cap - 2` reads (D83); the
@@ -151,7 +143,6 @@ def _keyed_judged(cli, solver, sql, clauses, objective, rows=KEYED_ROWS):
     )
 
 
-@pytest.mark.correctness
 def test_an_inner_per_counts_each_collated_class_once(decidb_cli, scope_solver):
     """`sum(x) <= sum(per g: cap)`: the classes are {a, A} and {b, B}, so the bound is 1 + 2 = 3, not 6."""
     sql = f"""
@@ -168,7 +159,6 @@ def test_an_inner_per_counts_each_collated_class_once(decidb_cli, scope_solver):
     _keyed_judged(decidb_cli, scope_solver, sql, clauses, MAXIMIZE_PX)
 
 
-@pytest.mark.correctness
 def test_a_per_key_determines_a_collated_by_group(decidb_cli, scope_solver):
     """`per k: sum(x) by (g) <= 1`: class k = 1 holds 'a' and 'A', which are one `by` group, so `k` determines it."""
     sql = f"""
@@ -178,7 +168,6 @@ def test_a_per_key_determines_a_collated_by_group(decidb_cli, scope_solver):
     _keyed_judged(decidb_cli, scope_solver, sql, clauses, MAXIMIZE_PX)
 
 
-@pytest.mark.correctness
 def test_an_objective_reads_one_collated_by_group(decidb_cli, scope_solver):
     """`MAXIMIZE sum(p * x) by (g)` over rows 'a' and 'A' alone: one `by` group, so the objective is produced once."""
     rows = KEYED_ROWS[:2]
@@ -190,7 +179,6 @@ def test_an_objective_reads_one_collated_by_group(decidb_cli, scope_solver):
     _keyed_judged(decidb_cli, scope_solver, sql, clauses, objective, rows)
 
 
-@pytest.mark.correctness
 def test_a_key_of_a_collated_and_a_plain_column_groups_each_as_its_column_does(decidb_cli, scope_solver):
     """`sum(x) by (g, k) <= 1`: 'a' and 'A' are one value of the collated g, and k (not collated) tells groups apart
     that g alone would join: (a, 1) holds rows 1 and 3, (a, 2) rows 2 and 4. Only the collated column is spelled by its
@@ -218,7 +206,6 @@ def _assert_every_finding_names_b(cli, clauses):
     assert groups == sorted([(NARROW, "t.g = 'B'"), (WIDE, "t.g = 'B'")]), rows
 
 
-@pytest.mark.diagnose
 @pytest.mark.parametrize("clauses", [(NARROW, WIDE), (WIDE, NARROW)], ids=["narrow-first", "wide-first"])
 def test_every_finding_spells_a_group_by_its_least_spelling_over_the_rows_read(decidb_cli, clauses):
     """The `when` clause alone reads only 'b'; the other clause reads 'B' too. Each finding on the group names it 'B',
@@ -226,7 +213,6 @@ def test_every_finding_spells_a_group_by_its_least_spelling_over_the_rows_read(d
     _assert_every_finding_names_b(decidb_cli, clauses)
 
 
-@pytest.mark.diagnose
 def test_a_finding_spells_a_group_by_its_least_spelling_when_a_later_row_holds_it(decidb_cli):
     """The group's first row spells it 'b', a later row 'B': the finding names 'B', whatever the first row reads."""
     rows = ((1, "b"), (2, "B"), (3, "b"))
@@ -237,7 +223,6 @@ def test_a_finding_spells_a_group_by_its_least_spelling_when_a_later_row_holds_i
     assert [row["group"] for row in found if row["edit_source"] == "expanded_group"] == ["t.g = 'B'"], found
 
 
-@pytest.mark.correctness
 def test_an_inner_per_within_a_collated_by_group(decidb_cli, scope_solver):
     """`sum(x) by (g) <= sum(per g: cap) by (g)`: the bound reducer's `per` key and `by` key are one collated key, whose
     elements the reducer's scope check copies (WithinGroups). Each collated group is bounded by its own cap."""
@@ -267,7 +252,6 @@ def _bounded(cli, mode, clause):
     return [row["x"] for row in answer(cli, sql)]
 
 
-@pytest.mark.correctness
 class TestACollatedReducerOverData:
     """A collated MIN or MAX reads two arguments, its value and the key it compares (BindMinMax), and every reducer
     route keeps both: the value is the spelling the collation picks. Each bound is worked out by hand from TEXT_ROWS."""
@@ -340,7 +324,6 @@ def _ordered(clause, rows=ORDER_ROWS, over="t.k", collation="COLLATE NOCASE"):
         SUCH THAT x <= 50 AND x <= {clause.format(over=f"over ({over})")} MAXIMIZE sum(x) ORDER BY id"""
 
 
-@pytest.mark.correctness
 class TestACollatedOrderKey:
     """A frame's order key compares as ORDER BY does (D74): under NOCASE 'a' and 'A' are one position, so `dense_rank`
     and a range count 2 positions, and neither reads the other as its `previous`."""

@@ -17,10 +17,6 @@ _CONSTRAINT_ROWS = [
 ]
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_coalesce_inside_constraint_reducer_matches_oracle(decidb_cli, oracle_solver):
     """A NULL weight explicitly imputed to zero participates with coefficient 0."""
     rows, cols = decidb_cli.execute(
@@ -60,10 +56,6 @@ def test_coalesce_inside_constraint_reducer_matches_oracle(decidb_cli, oracle_so
 
 
 @pytest.mark.parametrize("imputer", ["COALESCE", "IFNULL"])
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_imputation_inside_objective_reducer_matches_oracle(decidb_cli, oracle_solver, imputer):
     """Both spellings bind to a data-only operator coefficient inside SUM."""
     source_rows = [(1, None), (2, 4.0), (3, 9.0)]
@@ -111,7 +103,6 @@ def test_imputation_inside_objective_reducer_matches_oracle(decidb_cli, oracle_s
         "SUCH THAT SUM(COALESCE(keep, 0)) <= 1 MAXIMIZE SUM(keep)",
     ],
 )
-@pytest.mark.error
 def test_coalesce_over_decide_variable_inside_reducer_is_rejected(decidb_cli, clauses):
     """Imputation may wrap data, never a value controlled by the solver."""
     decidb_cli.assert_error_at(
@@ -128,7 +119,6 @@ def test_coalesce_over_decide_variable_inside_reducer_is_rejected(decidb_cli, cl
 
 
 @pytest.mark.parametrize("clause", ["SUM(keep + NULL) <= 1", "keep + NULL <= 1"])
-@pytest.mark.error
 def test_null_beside_a_decision_is_refused(decidb_cli, clause):
     """`keep + NULL` is NULL whatever `keep` is: refused where it is written, not
     reported as an internal error once the decision has been folded away."""

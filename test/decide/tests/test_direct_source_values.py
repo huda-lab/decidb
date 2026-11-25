@@ -180,7 +180,6 @@ def _same(first, second, abs_tol=1e-6):
     )
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("slot,value", CASES)
 def test_both_paths_read_a_bad_source_value_the_same_way(decidb_cli, decidb_cli_highs, slot, value):
     column, decl, constraints, objective, _, source = SLOTS[slot]
@@ -195,7 +194,6 @@ def test_both_paths_read_a_bad_source_value_the_same_way(decidb_cli, decidb_cli_
     assert _same(solver, solver_highs), f"solver {solver} but forced HiGHS {solver_highs}"
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("slot,value", N1_CASES)
 def test_n1_reads_a_bad_source_value_as_the_solver_does(decidb_cli, slot, value):
     column, decl, constraints, objective, _, source = N1_SLOTS[slot]
@@ -234,7 +232,6 @@ RAISING_CASES = {
 }
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("kept", [False, True], ids=["dropped", "kept"])
 @pytest.mark.parametrize("name", sorted(RAISING_CASES))
 def test_both_paths_compute_nothing_on_a_row_a_when_drops(decidb_cli, name, kept):

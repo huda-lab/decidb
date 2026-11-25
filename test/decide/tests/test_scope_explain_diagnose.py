@@ -43,7 +43,6 @@ def _ship_query(decide: str, clause: str, objective: str = "MAXIMIZE SUM(ship)")
 
 
 # One case per rewrite (each leaves its own account line); `row` and `absent` pin the solver rows that rewrite emits.
-@pytest.mark.explain
 @pytest.mark.parametrize(
     "decide, clause, account, row, absent",
     [
@@ -209,15 +208,12 @@ def test_explain_accounts_for_each_rewrite(decidb_cli, decide, clause, account, 
         assert absent not in text, text
 
 
-@pytest.mark.explain
-@pytest.mark.quadratic
 def test_explain_accounts_for_a_sum_of_squares(decidb_cli_gurobi):
     """`norm(e, 2)` lowers to a sum of squares, a quadratic row only Gurobi takes."""
     text = _plan(decidb_cli_gurobi, _ship_query("ship(INT)", "per (): norm(ship - 5, 2) <= 9"))
     assert "norm(ship-5,2)becomesasumofsquares↳per():sum(power(ship-5,2))<=9" in text, text
 
 
-@pytest.mark.explain
 def test_explain_names_functions_as_the_scope_spellings_write_them(decidb_cli):
     """A function prints lower-case, as the docs write it; the
     written layer and the solver rows agree."""
@@ -226,7 +222,6 @@ def test_explain_names_functions_as_the_scope_spellings_write_them(decidb_cli):
     assert "ABS(" not in text, text
 
 
-@pytest.mark.explain
 def test_explain_a_nested_objective_accounts_for_each_helper(decidb_cli):
     """A nested objective (D81) prints as written, with no upper-case `PER`, and each of its
     reducers has its account: the inner sum, a member of the MAX, is written into it, and the
@@ -274,7 +269,6 @@ def _classes_query(clause: str, objective: str = "MAXIMIZE sum(t.v * x)") -> str
         DECIDE x(INT) SUCH THAT x <= 10 AND {clause} {objective}"""
 
 
-@pytest.mark.explain
 def test_explain_analyze_states_a_helper_written_where_it_is_read_once(decidb_cli):
     """A helper the run wrote where it is read has no column, so its line replaces the plan's, which says it becomes
     one; the variants line names the reducer as written, with its `by`."""
@@ -287,7 +281,6 @@ def test_explain_analyze_states_a_helper_written_where_it_is_read_once(decidb_cl
     assert "↳max(x)by(t.g,t.h)becomesahelperdecisionpergroup" in text, text
 
 
-@pytest.mark.explain
 @pytest.mark.parametrize(
     "clause, line",
     [
@@ -316,7 +309,6 @@ def test_explain_analyze_counts_the_variants_of_every_per_clause(decidb_cli, cla
         assert "withinaclass" not in text, text
 
 
-@pytest.mark.explain
 def test_explain_prints_a_frame_in_an_abs_row_as_its_selector(decidb_cli):
     """The rows of an ABS over a frame read the frame once, `else` included, not its indicator columns."""
     frame = "at(previous else 0: x) over (t.period within t.product)"
@@ -329,7 +321,6 @@ def test_explain_prints_a_frame_in_an_abs_row_as_its_selector(decidb_cli):
     assert ">=0.0" not in text, text
 
 
-@pytest.mark.explain
 def test_explain_parenthesizes_an_or_under_an_and_in_a_reducers_when(decidb_cli):
     """AND binds tighter than OR, so the canonical reading of a clause keeps the parentheses the OR was written in."""
     text = _plan(
@@ -341,14 +332,12 @@ def test_explain_parenthesizes_an_or_under_an_and_in_a_reducers_when(decidb_cli)
     assert "≡sum(when(D.country='US'ORD.region='East')ANDS.status='active':ship)>=2" in text, text
 
 
-@pytest.mark.explain
 def test_explain_prints_a_unary_plus_as_a_call(decidb_cli):
     """A unary plus is the function `+` over one operand; its canonical reading drops it."""
     text = _plan(decidb_cli, _ship_query("ship(INT)", "+ship <= 8"))
     assert "+ship<=8≡ship<=8" in text, text
 
 
-@pytest.mark.explain
 def test_explain_accounts_for_the_objectives_rewrites_too(decidb_cli):
     """An ABS, a product or an AVG in the objective gets its account under the objective,
     and the rows a rewrite added for it are printed there too, not as rows no clause owns."""
@@ -368,7 +357,6 @@ def test_explain_accounts_for_the_objectives_rewrites_too(decidb_cli):
     assert "↳avg(ship)by(D.region)becomesasumdividedbyitsrowcount" in text, text
 
 
-@pytest.mark.explain
 def test_explain_prints_no_row_that_repeats_a_per_row_clause(decidb_cli):
     """A `per row:` kept in front of a clause that shows no scope word is on no wrapper of
     the tree, so the clause's own solver row reads without it -- and repeats the clause."""
@@ -384,7 +372,6 @@ def test_explain_prints_no_row_that_repeats_a_per_row_clause(decidb_cli):
     assert "↳" not in text, text
 
 
-@pytest.mark.explain
 @pytest.mark.parametrize("key", ["t.region, t.depot", "t"])
 def test_explain_prints_a_nested_objective_key_as_written(decidb_cli, key):
     """A nested objective's key prints as written -- not its columns in binding order, nor a
@@ -432,7 +419,6 @@ def _findings(rows):
     )
 
 
-@pytest.mark.diagnose
 def test_a_per_key_finer_than_the_by_key_reports_once_per_class(decidb_cli):
     """`per t.depot: sum(x) by (t.region) >= 100`: region E (D1, D2) is 40 short, W (D3)
     85. The group's finding is reported once per depot, labelled with the depot."""
@@ -445,7 +431,6 @@ def test_a_per_key_finer_than_the_by_key_reports_once_per_class(decidb_cli):
     ]
 
 
-@pytest.mark.diagnose
 def test_a_hard_min_or_max_reports_once_per_class_too(decidb_cli):
     """The hard half of `per t.depot: max(x) by (t.region) >= 50` is an extremum column
     with the clause's own bound on it; that row carries the group's classes like a sum's."""
@@ -458,7 +443,6 @@ def test_a_hard_min_or_max_reports_once_per_class_too(decidb_cli):
     ]
 
 
-@pytest.mark.diagnose
 @pytest.mark.parametrize(
     "clause, expected",
     [
@@ -523,7 +507,6 @@ def test_every_grouped_clause_kind_reports_once_per_class(decidb_cli, clause, ex
     assert len(folded) == 1 and folded[0][0] == "NULL" and folded[0][1] == "NULL", folded
 
 
-@pytest.mark.diagnose
 def test_an_infinity_norm_echo_pastes_back(decidb_cli):
     """`norm(e, 'inf')` echoes with its order quoted -- `inf` alone names a column -- so
     the suggested change binds when pasted back."""
@@ -541,7 +524,6 @@ def test_an_infinity_norm_echo_pastes_back(decidb_cli):
     assert pasted.returncode == 0 and not pasted.stderr.strip(), pasted.stderr
 
 
-@pytest.mark.diagnose
 def test_a_per_key_equal_to_the_by_key_reports_once_per_group(decidb_cli):
     """`per t.region: ... by (t.region)`: the class is the group."""
     findings = _findings(_diagnose(decidb_cli, "per t.region: sum(x) by (t.region) >= 100"))
@@ -552,7 +534,6 @@ def test_a_per_key_equal_to_the_by_key_reports_once_per_group(decidb_cli):
     ]
 
 
-@pytest.mark.diagnose
 def test_no_per_key_reports_once_per_kept_row(decidb_cli):
     """`sum(x) by (t.region) >= 100` with no `per` is `per row`: every kept row is a class
     of its own (ANR deck p. 17, 110), so the region's shortfall is reported on each of
@@ -567,7 +548,6 @@ def test_no_per_key_reports_once_per_kept_row(decidb_cli):
     ]
 
 
-@pytest.mark.diagnose
 def test_a_when_in_front_limits_the_classes_to_the_kept_rows(decidb_cli):
     """`when t.id <> 2 per t.depot: ...`: row 2 is dropped, D1 still stands for region E
     through row 1; the shortfall counts the kept rows only (E: 10 + 30 = 40 reach)."""
@@ -590,7 +570,6 @@ def _diagnose_over(cli, clause: str, rows):
     return _diagnose_relation.rows(_diagnose_relation.run(cli, sql, scope="expanded"))
 
 
-@pytest.mark.diagnose
 def test_a_row_with_a_null_class_key_stands_for_no_class(decidb_cli):
     """Row 2's depot is NULL: it is in no class of `per t.depot`, though its region still bounds the group. The group's
     classes are the depots of the rows that have one, and the shortfall is the same as with a depot on row 2."""
@@ -610,7 +589,6 @@ def test_a_row_with_a_null_class_key_stands_for_no_class(decidb_cli):
     ]
 
 
-@pytest.mark.diagnose
 def test_a_per_key_that_is_null_on_every_kept_row_has_no_instance_to_diagnose(decidb_cli):
     """With every depot NULL there is no class, so the clause holds for none and the query is feasible."""
     rows = tuple((row[0], None) + row[2:] for row in T_ROWS)
@@ -618,7 +596,6 @@ def test_a_per_key_that_is_null_on_every_kept_row_has_no_instance_to_diagnose(de
     assert [row["state"] for row in found] == ["feasible"], found
 
 
-@pytest.mark.diagnose
 def test_a_group_keeps_its_name_when_a_later_clause_reads_its_key_on_more_rows(decidb_cli):
     """The first clause reads t.region on row 4 alone, where W is its first group; the second reads it on every row,
     which renumbers the key's groups and puts E first. The first clause's finding still names W: a name holds a row of
@@ -634,14 +611,12 @@ def test_a_group_keeps_its_name_when_a_later_clause_reads_its_key_on_more_rows(d
     assert findings == [("t.region = 'W'", "NULL", 85, "expanded_group", change.format(15))]
 
 
-@pytest.mark.diagnose
 def test_the_query_scope_still_folds_a_clause_into_one_edit(decidb_cli):
     """The default scope reports one clause-level edit with no group, as before."""
     findings = _findings(_diagnose(decidb_cli, "per t.depot: sum(x) by (t.region) >= 100", scope="query"))
     assert len(findings) == 1 and findings[0][0] == "NULL" and findings[0][3] == "source_literal", findings
 
 
-@pytest.mark.diagnose
 def test_per_global_is_one_class(decidb_cli):
     """`per (): sum(x) by () >= 100` has one class and no key value: one finding, no group.
     The echo is the clause as written, `by ()` included."""
@@ -649,7 +624,6 @@ def test_per_global_is_one_class(decidb_cli):
     assert findings == [("NULL", "NULL", 25, "source_literal", "per (): sum(x) by () >= 75")]
 
 
-@pytest.mark.diagnose
 def test_per_global_equality_reports_once(decidb_cli):
     """`per (): max(t.cap * x) = -10`: its `<=` half bounds every member, and `per ()` is one
     class with no key value, so it reports once with no group or row, as `<= -10` alone
@@ -660,7 +634,6 @@ def test_per_global_equality_reports_once(decidb_cli):
     ], rows
 
 
-@pytest.mark.diagnose
 @pytest.mark.parametrize(
     "clause",
     [
@@ -696,7 +669,6 @@ def test_an_easy_max_with_its_own_when_is_refused_only_through_its_members(decid
     assert result.stdout.count("│     5 │") == 2, result.stdout
 
 
-@pytest.mark.diagnose
 @pytest.mark.parametrize(
     "clause, expected",
     [
@@ -724,7 +696,6 @@ def test_a_bound_folded_into_a_column_box_reports_per_class(decidb_cli, clause, 
     assert len(folded) == 1 and folded[0][0] == "NULL" and folded[0][1] == "NULL", folded
 
 
-@pytest.mark.diagnose
 def test_a_keyed_decision_bound_reports_per_class(decidb_cli):
     """`per t.region: y >= 0` on `y` declared per region is folded into y's column box too;
     its classes are still the regions, each held below its caps' sum less 100."""
@@ -743,7 +714,6 @@ def test_a_keyed_decision_bound_reports_per_class(decidb_cli):
     ]
 
 
-@pytest.mark.diagnose
 @pytest.mark.parametrize(
     "decide_first",
     [
@@ -770,7 +740,6 @@ def test_a_declaration_key_is_quoted_as_written_in_a_group(decidb_cli, decide_fi
     ], result.stdout
 
 
-@pytest.mark.diagnose
 def test_a_kept_row_finding_offsets_the_bound_as_written(decidb_cli):
     """`x >= 0.5 * sum(x) by (t.region) + 20` is canonicalized with its reducer on the
     left, so a row's own bound (20) is not in the query: each kept row's finding offsets
@@ -785,7 +754,6 @@ def test_a_kept_row_finding_offsets_the_bound_as_written(decidb_cli):
     ]
 
 
-@pytest.mark.diagnose
 @pytest.mark.parametrize(
     "clause, query, expanded",
     [
@@ -815,7 +783,6 @@ def test_an_unreachable_bound_names_its_classes(decidb_cli_gurobi, decidb_cli_hi
             assert sorted((row["group"], row["row"]) for row in rows) == expected, (scope, rows)
 
 
-@pytest.mark.diagnose
 def test_an_absorbed_bound_shares_no_slack_with_a_composed_clause(decidb_cli):
     """`per row: w <= 5` is folded into w's column box and reaches the repair model as its
     own rows, numbered among the clauses; the composed clause's row is numbered after all
@@ -836,7 +803,6 @@ def test_an_absorbed_bound_shares_no_slack_with_a_composed_clause(decidb_cli):
     ], rows
 
 
-@pytest.mark.diagnose
 @pytest.mark.parametrize("clause", ["min(x) <= 12", "per (): min(x) <= 12"])
 def test_a_min_bound_over_a_keyed_decision_is_diagnosed(decidb_cli, clause):
     """`x >= 15` floors every keyed `x`, so `min(x) <= 12` must rise to 15; it once went undiagnosed."""
@@ -850,7 +816,6 @@ def test_a_min_bound_over_a_keyed_decision_is_diagnosed(decidb_cli, clause):
     assert [(row["clause"], row["suggested_change"]) for row in rows] == [(clause, clause.replace("12", "15"))], rows
 
 
-@pytest.mark.diagnose
 def test_a_dropped_ne_leaves_the_composed_clause_its_own_slack(decidb_cli):
     """The five `x <> -k` hold for every x >= 0, so formulation drops them without a row;
     the composed clause's repair id used to land on `per row: x >= 18`'s then, and the bound
@@ -867,7 +832,6 @@ def test_a_dropped_ne_leaves_the_composed_clause_its_own_slack(decidb_cli):
     ], rows
 
 
-@pytest.mark.diagnose
 def test_a_slack_a_hair_above_a_whole_number_reads_as_it(decidb_cli):
     """BUG-11: HiGHS returns the composed clause's slack as 5.0000000000000853, and rounding it up a tick
     reported `<= 1e-05` (amount 5.00001). Noise within the solver's feasibility tolerance is the clean number."""
@@ -883,7 +847,6 @@ def test_a_slack_a_hair_above_a_whole_number_reads_as_it(decidb_cli):
     ], rows
 
 
-@pytest.mark.diagnose
 @pytest.mark.parametrize(
     "clause, suggestions",
     [
@@ -915,7 +878,6 @@ def test_an_offset_bound_keeps_its_operator_and_moves_the_right_way(decidb_cli, 
     assert pasted.returncode == 0 and not pasted.stderr.strip(), pasted.stderr
 
 
-@pytest.mark.diagnose
 def test_the_unbounded_remedy_names_a_key_column_as_written(decidb_cli):
     """The cap DIAGNOSE prescribes for an unbounded slice names the column as the clause
     does -- `t.depot`, a key column, already SQL -- so it pastes back and binds."""
@@ -933,8 +895,6 @@ def test_the_unbounded_remedy_names_a_key_column_as_written(decidb_cli):
     assert pasted.returncode == 0 and not pasted.stderr.strip(), pasted.stderr
 
 
-@pytest.mark.diagnose
-@pytest.mark.quadratic
 @pytest.mark.parametrize(
     "clause, expected",
     [
@@ -967,8 +927,6 @@ def test_a_quadratic_clause_reports_per_class(decidb_cli_gurobi, clause, expecte
     assert sorted(finding[:4] for finding in _findings(rows)) == sorted(expected), rows
 
 
-@pytest.mark.diagnose
-@pytest.mark.quadratic
 def test_a_quadratic_edit_over_every_group_names_none(decidb_cli_gurobi):
     """In the query scope `sum(power(x - 20, 2)) by (t.region) <= 4` is one edit over regions E and W, so it names no
     group, as a linear clause's edit does (ReadElasticEdits, the quadratic query-scope branch)."""
@@ -976,8 +934,6 @@ def test_a_quadratic_edit_over_every_group_names_none(decidb_cli_gurobi):
     assert [(group, source) for group, _, _, source, _ in findings] == [("NULL", "source_literal")], findings
 
 
-@pytest.mark.diagnose
-@pytest.mark.quadratic
 def test_a_per_row_quadratic_clause_names_each_class(decidb_cli_gurobi):
     """`per t.depot: power(y - 20, 2) <= 4` over a decision keyed by depot is one quadratic row per depot (the
     per-row quadratic site of SolverModel::Build). In the expanded scope D1 (y <= 10) and D3 (y <= 15) each fall
@@ -992,7 +948,6 @@ def test_a_per_row_quadratic_clause_names_each_class(decidb_cli_gurobi):
     assert groups == [("t.depot = 'D1'", "expanded_group"), ("t.depot = 'D3'", "expanded_group")], rows
 
 
-@pytest.mark.diagnose
 def test_diagnose_echo_of_a_decision_beside_its_reducer_pastes_back(decidb_cli):
     """`per row: x >= 0.5 * sum(x) by () + 1` echoes as the bare clause it means (D32),
     and the suggested change pastes back: a bare clause follows the scope rules (D30)."""
@@ -1008,7 +963,6 @@ def test_diagnose_echo_of_a_decision_beside_its_reducer_pastes_back(decidb_cli):
     assert pasted.returncode == 0 and not pasted.stderr.strip(), pasted.stderr
 
 
-@pytest.mark.diagnose
 def test_diagnose_names_functions_as_the_scope_spellings_write_them(decidb_cli):
     """A clause's echo prints its functions lower-case."""
     rows = _diagnose(decidb_cli, "when t.id = 1: abs(x - 50) <= 3", scope="query")
@@ -1031,7 +985,6 @@ def test_an_unreachable_bound_quotes_the_scope_in_front(decidb_cli_highs, clause
     assert [(row["clause"], row["edit_source"]) for row in rows] == [(quoted, "unreachable_bound")], rows
 
 
-@pytest.mark.diagnose
 def test_a_finding_names_a_class_by_its_value_wherever_its_row_lies(decidb_cli):
     """2500 classes of two rows each, past the first chunk of the data: every class is named by its own value, so a
     value read at the wrong row of the data names the wrong class."""

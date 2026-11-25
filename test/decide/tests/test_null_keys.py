@@ -44,7 +44,6 @@ def _judged(cli, solver, sql, model, clauses, objective):
     return result
 
 
-@pytest.mark.correctness
 def test_a_null_by_key_leaves_only_that_reducer(decidb_cli, scope_solver):
     """`sum(x) by (g) <= 0.5 * sum(x)`: a NULL-`g` row has no limit of its own, and the total still counts it."""
     sql = f"""
@@ -61,7 +60,6 @@ def test_a_null_by_key_leaves_only_that_reducer(decidb_cli, scope_solver):
     _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_PX)
 
 
-@pytest.mark.correctness
 def test_a_per_key_that_is_null_on_every_row_has_no_instance(decidb_cli, scope_solver):
     """`per g: sum(x) <= 1` with every `g` NULL has no class, so no instance: every row is picked."""
     rows = tuple((i, None, p) for i, _, p in ROWS)
@@ -74,7 +72,6 @@ def test_a_per_key_that_is_null_on_every_row_has_no_instance(decidb_cli, scope_s
     assert [row["x"] for row in result] == [1] * len(rows)
 
 
-@pytest.mark.correctness
 def test_a_keyed_decision_with_a_null_key_is_null_and_skips_its_instance(decidb_cli, scope_solver):
     """`per g: y` has no value on a NULL-`g` row: the row shows NULL and its `y >= 1` is skipped."""
     sql = f"""
@@ -90,7 +87,6 @@ def test_a_keyed_decision_with_a_null_key_is_null_and_skips_its_instance(decidb_
     assert [row["y"] for row in result if row["id"] in (3, 5)] == [None, None]
 
 
-@pytest.mark.correctness
 def test_avg_over_a_keyed_decision_divides_by_the_rows_with_a_decision(decidb_cli, scope_solver):
     """`avg(y) <= 2` reads rows 1, 2 and 4: the NULL-`g` rows have no decision, so AVG skips them."""
     sql = f"""
@@ -117,7 +113,6 @@ SHIP_ROWS = (
 )
 
 
-@pytest.mark.correctness
 def test_a_relation_key_compares_null_as_a_value_beside_a_written_column(decidb_cli, scope_solver):
     """`per D, S.g: y`: D2's NULL region is a value of `D`, so row 3 is a class of its own; a NULL `S.g` is no class,
     so rows 4 and 5 have no decision."""
@@ -173,7 +168,6 @@ def _judge_bound(cli, solver, clause, clauses, sense, sign):
 
 
 @_BOUND_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize("clause, clauses", _BOUND_CASES)
 def test_a_null_key_row_takes_no_constant_bound_under_per(request, scope_solver, cli_fixture, clause, clauses):
     result = _judge_bound(request.getfixturevalue(cli_fixture), scope_solver, clause, clauses, "MAXIMIZE", 1)
@@ -182,7 +176,6 @@ def test_a_null_key_row_takes_no_constant_bound_under_per(request, scope_solver,
 
 
 @_BOUND_SOLVERS
-@pytest.mark.correctness
 def test_a_null_key_row_takes_no_constant_bound_under_per_minimized(request, scope_solver, cli_fixture):
     """The MINIMIZE twin: `MINIMIZE SUM(-v * x)` is the same optimum, reached from the other sense."""
     result = _judge_bound(
@@ -210,7 +203,6 @@ _IN_CASES = [
 
 
 @_BOUND_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize("domain, clauses", _IN_CASES)
 def test_a_null_key_row_is_outside_the_domain_of_a_per_in(request, scope_solver, cli_fixture, domain, clauses):
     """The row with a NULL `g` is in no class, so only `x <= 10` bounds it."""
@@ -220,7 +212,6 @@ def test_a_null_key_row_is_outside_the_domain_of_a_per_in(request, scope_solver,
 
 
 @_BOUND_SOLVERS
-@pytest.mark.correctness
 def test_a_relation_null_key_keeps_its_constant_bound_in_the_box(request, scope_solver, cli_fixture):
     """`per D: x <= 2` with D2's region NULL: D2 is a class (a relation's columns compare NULL as a value), so every
     row has the bound and it still folds into the column's box, which a written column's NULL does not allow."""

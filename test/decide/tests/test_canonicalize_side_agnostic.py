@@ -49,9 +49,6 @@ from ._scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is 
 from ._scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.var_multi
-@pytest.mark.correctness
 def test_aggregate_vs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     """``SUM(x * val) <= SUM(y * val)`` — a reducer on both sides.
 
@@ -109,8 +106,6 @@ def test_aggregate_vs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     ), f"Objective mismatch: DeciDB={lhs}, Oracle={result.objective_value}"
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_scalar_decision_as_reversed_bound(decidb_cli):
     """``cap >= SUM(x)`` and ``SUM(x) <= cap`` are the same constraint.
 
@@ -141,8 +136,6 @@ def test_scalar_decision_as_reversed_bound(decidb_cli):
     assert f_obj == 12, f"expected the interior optimum 12, got {f_obj}"
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_data_term_left_of_reducer(decidb_cli, duckdb_conn, oracle_solver):
     """The paper's §3.1 shape: ``demand - SUM(x) <= cap`` with a query-wide cap.
 
@@ -199,9 +192,6 @@ def test_data_term_left_of_reducer(decidb_cli, duckdb_conn, oracle_solver):
     ), f"Objective mismatch: DeciDB={cap_value}, Oracle={result.objective_value}"
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_composed_reducer_as_bound(decidb_cli, duckdb_conn, oracle_solver):
     """``SUM(x * v) <= MAX(x * w) + K`` — a decision-bearing MAX as the bound.
 
@@ -258,8 +248,6 @@ def test_composed_reducer_as_bound(decidb_cli, duckdb_conn, oracle_solver):
     ), f"Objective mismatch: DeciDB={total}, Oracle={result.objective_value}"
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_reversed_per_row_bound(decidb_cli):
     """``5 >= x`` still binds, and now does so without a parsed-level rewrite.
 
@@ -279,9 +267,6 @@ def test_reversed_per_row_bound(decidb_cli):
     assert all(int(r[xi]) == 5 for r in rows), rows
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.cons_subquery
-@pytest.mark.correctness
 def test_correlated_subquery_bound_on_either_side(decidb_cli):
     """A correlated scalar subquery remains row-varying in both orientations.
 
@@ -305,8 +290,6 @@ def test_correlated_subquery_bound_on_either_side(decidb_cli):
     assert f_values == r_values == [(1, 2, 2), (2, 4, 4)]
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_row_varying_bound_collapses_to_tightest_on_either_side(decidb_cli, oracle_solver):
     """C1: a bare data column is now a legal bound of a reduced constraint.
 
@@ -346,7 +329,6 @@ def test_row_varying_bound_collapses_to_tightest_on_either_side(decidb_cli, orac
         assert actual_sum == pytest.approx(result.objective_value)
 
 
-@pytest.mark.correctness
 def test_row_scoped_decision_as_aggregate_bound_answers(decidb_cli, scope_solver):
     """``SUM(x) <= y`` with a row-scoped ``y`` is generated once per row (D30): the total
     stays under every row's y."""

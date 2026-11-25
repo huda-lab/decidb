@@ -16,18 +16,12 @@ Contract pinned here:
     with a single-line, actionable error — never a C++ stack trace / INTERNAL.
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
 from ._output_helpers import assert_no_internal_leak
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_modulo_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """`((id * 7) % 97)` is a data-only coefficient. Maximizing over it with a
     cardinality cap must match an oracle fed the same per-row coefficients."""
@@ -75,7 +69,6 @@ def test_modulo_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, oracle_
     )
 
 
-@pytest.mark.correctness
 def test_modulo_data_coefficient_in_constraint_runs(decidb_cli):
     """A data-only `%` coefficient in a constraint LHS binds cleanly (no crash).
     Every coefficient `((id*7)%97)` exceeds the RHS of 3, so the constraint
@@ -95,10 +88,6 @@ def test_modulo_data_coefficient_in_constraint_runs(decidb_cli):
     assert lhs <= 3
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_mod_function_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """`mod(id, 5)` is a data-only coefficient in *function* form (not the `%`
     operator). Same contract as the operator case: it folds to a per-row
@@ -147,7 +136,6 @@ def test_mod_function_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, o
     )
 
 
-@pytest.mark.correctness
 def test_floor_function_data_coefficient_in_constraint(decidb_cli):
     """`floor(v)` (data-only named function) as a constraint coefficient binds
     cleanly and the returned assignment satisfies the stated bound."""
@@ -166,7 +154,6 @@ def test_floor_function_data_coefficient_in_constraint(decidb_cli):
     assert lhs <= 16, f"constraint violated: floor-weighted LHS = {lhs}"
 
 
-@pytest.mark.error
 class TestUnsupportedOperatorOverVariableRejection:
     """An unsupported operator that touches a DECIDE variable is still rejected
     with a friendly, single-line error — never a crash."""

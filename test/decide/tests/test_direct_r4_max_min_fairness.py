@@ -578,9 +578,6 @@ def _agree(decidb_cli, oracle_solver, case_, wrap="plain"):
     agree_with_oracle(decidb_cli, sql, oracle, check_assignment, warnings=_warnings(case_))
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(R4_CASES))
 def test_r4_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, R4_CASES[name])
@@ -595,13 +592,11 @@ CONTEXT_CASES = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("base,wrap", CONTEXT_CASES)
 def test_r4_agrees_inside_a_parent_query(decidb_cli, oracle_solver, base, wrap):
     _agree(decidb_cli, oracle_solver, R4_CASES[base], wrap=wrap)
 
 
-@pytest.mark.correctness
 def test_r4_the_worked_example_gives_three_and_six(decidb_cli):
     sql = _sql(R4_CASES["worked_example_the_budget_binds"])
     for mode in ("off", "require"):
@@ -609,7 +604,6 @@ def test_r4_the_worked_example_gives_three_and_six(decidb_cli):
         assert [row[1] for row in rows] == pytest.approx([3.0, 6.0]), mode
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", ["min_that_reads_no_row_null_demands", "min_that_reads_no_row_when_drops_all"])
 def test_r4_a_min_that_reads_no_row_gives_zero_to_every_row(decidb_cli, name):
     # The solver has no objective then and returns 0; so does the plan, whose rows take the end of their range that
@@ -620,7 +614,6 @@ def test_r4_a_min_that_reads_no_row_gives_zero_to_every_row(decidb_cli, name):
         assert [row[1] for row in rows] == [0.0, 0.0], mode
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("budget", ["-1", "25"])
 @pytest.mark.parametrize("weight", ["amount", "w * amount"])
 def test_r4_empty_source_returns_no_rows_whatever_the_budget_says(decidb_cli, budget, weight):
@@ -674,7 +667,6 @@ def _error_sql(demand, capacity, rate, weight, decide, limit="9.0"):
     return f"SELECT id, amount FROM ({source}) DECIDE amount(REAL) SUCH THAT {decide}"
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("name", sorted(ERROR_CASES))
 def test_r4_both_paths_raise_the_same_error(decidb_cli, name):
     error_class, text, *arguments = ERROR_CASES[name]

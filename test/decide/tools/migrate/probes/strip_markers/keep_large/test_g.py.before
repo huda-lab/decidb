@@ -1,0 +1,7 @@
+import pytest
+
+
+@pytest.mark.large_scale
+@pytest.mark.performance
+def test_g():
+    assert True

@@ -587,10 +587,6 @@ def _agree(decidb_cli, oracle_solver, case_, wrap="plain"):
     agree_with_oracle(decidb_cli, sql, oracle, check_assignment, warnings=warnings)
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.quadratic
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(N1_CASES))
 def test_n1_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, N1_CASES[name])
@@ -607,14 +603,11 @@ CONTEXT_CASES = [
 ]
 
 
-@pytest.mark.quadratic
-@pytest.mark.correctness
 @pytest.mark.parametrize("base,wrap", CONTEXT_CASES)
 def test_n1_agrees_inside_a_parent_query(decidb_cli, oracle_solver, base, wrap):
     _agree(decidb_cli, oracle_solver, N1_CASES[base], wrap=wrap)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("limit", ["-1", "25", "l"])
 @pytest.mark.parametrize("objective", ["MAXIMIZE SUM(s*x)", "MINIMIZE SUM(POWER(x - s, 2))", ""])
 def test_n1_empty_source_returns_no_rows_whatever_the_limit_says(decidb_cli, limit, objective):
@@ -680,7 +673,6 @@ def _error_sql(score, target, limit, key, decide, weight="1.0"):
     return f"SELECT id, x FROM ({source}) DECIDE x(REAL) SUCH THAT {decide}"
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("name", sorted(ERROR_CASES))
 def test_n1_both_paths_raise_the_same_error(decidb_cli, name):
     expected, *arguments = ERROR_CASES[name]
@@ -695,7 +687,6 @@ def test_n1_both_paths_raise_the_same_error(decidb_cli, name):
     assert expected in direct[1], direct
 
 
-@pytest.mark.error
 def test_n1_a_factor_past_a_double_raises_the_solvers_error(decidb_cli):
     # The check of q in P3: w = 1e200 squares to 1e400, a number the solver names too. The row's own slope is a finite
     # number, so only the factor q = w^2 is past a DOUBLE.
@@ -714,7 +705,6 @@ def test_n1_a_factor_past_a_double_raises_the_solvers_error(decidb_cli):
     assert direct == solver, (direct, solver)
 
 
-@pytest.mark.error
 def test_n1_a_huge_constant_factor_on_a_square_objective_raises_the_too_large_error(decidb_cli):
     # The share of h is the limit's term q * y^2 at the target y: 1e200 * (3e60)^2 passes a DOUBLE, so the direct path
     # raises, naming the objective. The solver path answers 0 here, so the two are not compared.
@@ -764,7 +754,6 @@ def _max_25(factor):
     return f"SUM({factor}POWER(x, 2)) <= 25 MAXIMIZE SUM(s * x)"
 
 
-@pytest.mark.correctness
 @FACTORS
 @pytest.mark.parametrize("scale", ["1e153", "1e-150"])
 def test_n1_formula_stays_in_range_where_the_squares_do(decidb_cli, scale, factor, q):
@@ -775,7 +764,6 @@ def test_n1_formula_stays_in_range_where_the_squares_do(decidb_cli, scale, facto
     assert _direct_values(decidb_cli, sql) == pytest.approx([3.0 / math.sqrt(q), 4.0 / math.sqrt(q)], rel=1e-12)
 
 
-@pytest.mark.correctness
 @FACTORS
 def test_n1_scores_past_the_range_of_their_squares_raise_rather_than_answer_zero(decidb_cli, factor, q):
     # h is past a DOUBLE from finite inputs: the direct path raises, where Gurobi returns x = 0 with a warning.
@@ -794,7 +782,6 @@ def test_n1_scores_past_the_range_of_their_squares_raise_rather_than_answer_zero
 _SHARES_IN_RANGE = [pytest.param("", "1.2e154", id="q1"), pytest.param("2 * ", "1.7e154", id="q2")]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("factor,score", _SHARES_IN_RANGE)
 def test_n1_a_sum_of_squares_past_a_double_raises_though_each_square_is_in_range(decidb_cli, factor, score):
     # Each share is in range; only h is past a DOUBLE, a check above the window.
@@ -818,7 +805,6 @@ def _one_group_overflows(factor, score):
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("factor,score", _SHARES_IN_RANGE)
 @pytest.mark.parametrize("read", ["SELECT count(*) FROM (", "SELECT x FROM ("])
 @pytest.mark.parametrize("tail", ["", " LIMIT 1"])
@@ -836,7 +822,6 @@ def test_n1_a_group_whose_h_passes_a_double_raises_though_no_streamed_row_reads_
     )
 
 
-@pytest.mark.correctness
 def test_n1_a_target_past_a_double_raises_on_a_row_outside_every_ball(decidb_cli):
     # Nothing squares the target of a row no ball holds, so only the check of the target itself reads it.
     sql = (
@@ -851,7 +836,6 @@ def test_n1_a_target_past_a_double_raises_on_a_row_outside_every_ball(decidb_cli
     )
 
 
-@pytest.mark.correctness
 @FACTORS
 def test_n1_a_zero_answer_has_no_sign(decidb_cli, factor, q):
     # A free domain keeps the direction as it is, and -0 is what `MINIMIZE` makes of a score of 0. DeciDB's solver path
@@ -868,7 +852,6 @@ def _on_the_ball(values, q, limit):
     return math.sqrt(q) * math.hypot(*values) == pytest.approx(math.sqrt(limit), rel=1e-12)
 
 
-@pytest.mark.correctness
 def test_n1_a_data_limit_over_a_small_factor_has_a_ball_though_b_over_q_passes_a_double(decidb_cli):
     # The oracle's Gurobi reads a right side of 1e20 or more as infinite (status INF_OR_UNBD at B = 1e100), so this
     # case is checked as a property: the maximum of positive scores lies on the ball. B / q = 1e310 is infinite.
@@ -880,7 +863,6 @@ def test_n1_a_data_limit_over_a_small_factor_has_a_ball_though_b_over_q_passes_a
     assert _on_the_ball(values, 1e-10, 1e300), values
 
 
-@pytest.mark.correctness
 def test_n1_a_subnormal_h_under_a_huge_limit_stays_inside_the_ball(decidb_cli):
     # Scores 2^-537 and 2^-536 square to 2^-1074 and 2^-1072, so h = 5 * 2^-1074 is subnormal and exact: only the
     # scale is under test. sqrt(B) / sqrt(h) passes a DOUBLE for B = 1e300, but (value / sqrt(h)) * sqrt(B) does not.
@@ -898,8 +880,6 @@ def _objective(scores, values):
     return sum(score * value for score, value in zip(scores, values))
 
 
-@pytest.mark.quadratic
-@pytest.mark.correctness
 def test_n1_a_huge_limit_over_a_small_factor_is_the_unit_ball_scaled(decidb_cli, oracle_solver):
     # The oracle solves the same scores on the unit ball (B = 1, q = 1). Scaling every x by sqrt(B / q) maps its answer
     # onto the ball of limit 1e300 and factor 1e-10, so the direct objective divided by that radius equals the oracle's.
@@ -917,8 +897,6 @@ def test_n1_a_huge_limit_over_a_small_factor_is_the_unit_ball_scaled(decidb_cli,
     assert _on_the_ball(values, 1e-10, 1e300), values
 
 
-@pytest.mark.quadratic
-@pytest.mark.correctness
 def test_n1_a_subnormal_h_under_a_huge_limit_is_the_unit_ball_scaled(decidb_cli, oracle_solver):
     # The oracle solves scores 1 and 2 on the unit ball. Scores 2^-537 and 2^-536 are those times 2^-537, and their
     # squares sum to the subnormal h = 5 * 2^-1074. The answer on B = 1e300 is the oracle's times sqrt(B), so the direct
@@ -936,8 +914,6 @@ def test_n1_a_subnormal_h_under_a_huge_limit_is_the_unit_ball_scaled(decidb_cli,
     assert abs(objective - oracle.objective_value) <= _OBJECTIVE_TOLERANCE * max(1.0, abs(oracle.objective_value))
 
 
-@pytest.mark.quadratic
-@pytest.mark.correctness
 def test_n1_a_square_factor_of_1e308_has_the_target_of_the_factor_one_problem(decidb_cli, oracle_solver):
     # Multiplying the objective by a positive constant leaves its minimizer where it was, so the oracle solves the
     # factor-1 problem. Targets stay under 0.89 so that b = -2 * 1e308 * y is finite; 2 * 1e308 passes a DOUBLE.
@@ -972,8 +948,6 @@ def _weighted_pair(scale, ratio, limit):
     )
 
 
-@pytest.mark.quadratic
-@pytest.mark.correctness
 @pytest.mark.parametrize("spelling", sorted(_WEIGHT_SPELLINGS))
 @pytest.mark.parametrize("scale", _WEIGHT_SCALES)
 def test_n1_weights_from_1e_150_to_1e150_are_the_unit_problem_scaled(decidb_cli, oracle_solver, spelling, scale):
@@ -992,7 +966,6 @@ def test_n1_weights_from_1e_150_to_1e150_are_the_unit_problem_scaled(decidb_cli,
     ), values
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "spelling,scale",
     # A weight the solver answers to 1e-3 and without a warning, as it does from 1e-3 to 1e3 (to 1 for the slope). Past
@@ -1005,7 +978,6 @@ def test_n1_weights_the_solver_answers_agree_with_it(decidb_cli, spelling, scale
     assert _direct_values(decidb_cli, sql) == pytest.approx(_solver_values(decidb_cli, sql), rel=1e-3)
 
 
-@pytest.mark.correctness
 @FACTORS
 def test_n1_scores_whose_squares_vanish_stay_at_zero(decidb_cli, factor, q):
     # h underflows to 0 from nonzero scores: the formula's case h = 0 is x = 0, the point the solver also returns. Both
@@ -1021,27 +993,23 @@ def _tiny_limit(factor):
     return f"SUM({factor}POWER(x, 2)) <= 1e-320 MINIMIZE SUM(POWER(x - s, 2))"
 
 
-@pytest.mark.correctness
 @FACTORS
 @pytest.mark.parametrize("scale,warns", [("1e-153", False), ("1e-155", True)])
 def test_n1_warns_when_h_leaves_the_normal_range(decidb_cli, scale, warns, factor, q):
     _direct_values(decidb_cli, _two_rows(f"3 * {scale}", f"4 * {scale}", _max_25(factor)), number_range=warns)
 
 
-@pytest.mark.correctness
 @FACTORS
 def test_n1_scores_of_zero_read_no_h_and_are_silent(decidb_cli, factor, q):
     assert _direct_values(decidb_cli, _two_rows("0", "0", _max_25(factor))) == [0.0, 0.0]
 
 
-@pytest.mark.correctness
 @FACTORS
 def test_n1_a_target_inside_the_ball_reads_no_scale_and_is_silent(decidb_cli, factor, q):
     sql = _two_rows("3e-162", "4e-162", f"SUM({factor}POWER(x, 2)) <= 25 MINIMIZE SUM(POWER(x - s, 2))")
     assert _direct_values(decidb_cli, sql) == [3e-162, 4e-162]
 
 
-@pytest.mark.correctness
 @FACTORS
 def test_n1_a_target_outside_a_tiny_ball_reads_the_scale_and_warns(decidb_cli, factor, q):
     _direct_values(decidb_cli, _two_rows("3e-160", "4e-160", _tiny_limit(factor)), number_range=True)
@@ -1052,7 +1020,6 @@ def test_n1_a_target_outside_a_tiny_ball_reads_the_scale_and_warns(decidb_cli, f
 # is never read: the warning is the target's alone.
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective,warns",
     [
@@ -1071,7 +1038,6 @@ def test_n1_a_tiny_square_factor_warns(decidb_cli, objective, warns):
     run(decidb_cli, sql, "require", expect_number_range=warns)
 
 
-@pytest.mark.correctness
 def test_n1_the_target_warning_reads_every_row_though_a_limit_releases_one(decidb_cli):
     # Row 2's linear coefficient -2e-310 is below the normal range; row 1's is not. The warning reads every row before
     # the window releases one, as the checks of a row's values do, so `LIMIT 1` does not hide it.
@@ -1082,7 +1048,6 @@ def test_n1_the_target_warning_reads_every_row_though_a_limit_releases_one(decid
     run(decidb_cli, sql, "require", expect_number_range=True)
 
 
-@pytest.mark.correctness
 def test_n1_a_row_outside_every_ball_reads_no_h_and_is_silent(decidb_cli):
     # h reads 0 and is greater than the limit, but no ball holds the row, so its answer is its own target.
     sql = (
@@ -1092,7 +1057,6 @@ def test_n1_a_row_outside_every_ball_reads_no_h_and_is_silent(decidb_cli):
     assert _direct_values(decidb_cli, sql) == [1e-170]
 
 
-@pytest.mark.correctness
 def test_n1_warns_once_however_many_rows_read_h(decidb_cli):
     sql = (
         "SELECT count(*) FROM (FROM (SELECT i, 1e-170::DOUBLE AS s FROM range(200000) t(i)) "
@@ -1101,7 +1065,6 @@ def test_n1_warns_once_however_many_rows_read_h(decidb_cli):
     assert run(decidb_cli, sql, "require", expect_number_range=True)[0] == [(200000,)]
 
 
-@pytest.mark.correctness
 def test_n1_warns_again_on_each_query(decidb_exe_path):
     # One process and session, so the second query finds the first's state: QueryBegin must clear it.
     sql = _two_rows("3e-162", "4e-162", _max_25(""))
@@ -1110,7 +1073,6 @@ def test_n1_warns_again_on_each_query(decidb_exe_path):
     assert done.stderr.count("a very large or very small number may make this answer inaccurate") == 4, done.stderr
 
 
-@pytest.mark.correctness
 @FACTORS
 @pytest.mark.parametrize("limit", ["1e6", "1e18", "1e19"])
 def test_n1_large_limit_answers_as_the_solver_does(decidb_cli, limit, factor, q):
@@ -1120,7 +1082,6 @@ def test_n1_large_limit_answers_as_the_solver_does(decidb_cli, limit, factor, q)
     assert sum(q * value**2 for value in direct) == pytest.approx(float(limit), rel=1e-12)
 
 
-@pytest.mark.correctness
 @FACTORS
 def test_n1_scale_stays_in_range_where_the_limit_over_h_does_not(decidb_cli, factor, q):
     # B / h is 1e319 here: the scale is computed as sqrt(B) / sqrt(h), which is 3e159.
@@ -1128,7 +1089,6 @@ def test_n1_scale_stays_in_range_where_the_limit_over_h_does_not(decidb_cli, fac
     assert sum(q * value**2 for value in _direct_values(decidb_cli, sql)) == pytest.approx(1e19, rel=1e-12)
 
 
-@pytest.mark.correctness
 @FACTORS
 def test_n1_data_limit_past_the_solvers_infinity_is_a_number_to_both_paths(decidb_cli, factor, q):
     # A limit read from the data is not folded into an "effective infinity" on either path.
@@ -1145,14 +1105,12 @@ _INFINITE_LIMIT = (
 )
 
 
-@pytest.mark.correctness
 def test_n1_infinite_limit_on_a_square_keeps_the_target(decidb_cli):
     sql = _INFINITE_LIMIT.format(objective="MINIMIZE SUM(POWER(x - s, 2))")
     assert _direct_values(decidb_cli, sql) == [3.0, 4.0]
     assert _solver_values(decidb_cli, sql) == pytest.approx([3.0, 4.0], abs=1e-3)
 
 
-@pytest.mark.error
 def test_n1_infinite_limit_with_an_improving_row_is_unbounded(decidb_cli):
     # The solver stops on this model with numerical trouble, a limitation of its own; the problem is unbounded.
     sql = _INFINITE_LIMIT.format(objective="MAXIMIZE SUM(s * x)")
@@ -1164,7 +1122,6 @@ def test_n1_infinite_limit_with_an_improving_row_is_unbounded(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_n1_answers_on_a_machine_with_no_gurobi(decidb_exe_path, tmp_path):
     # The refusal of a quadratic limit is raised when the solver plan is built, after a rule applied and replaced it. The
     # solver's refusal is what `off` still raises, which shows Gurobi really is unavailable to this process.
@@ -1184,7 +1141,6 @@ def test_n1_answers_on_a_machine_with_no_gurobi(decidb_exe_path, tmp_path):
     )
 
 
-@pytest.mark.error
 def test_a_refusal_with_no_gurobi_quotes_the_quadratic_clause(decidb_exe_path, tmp_path):
     # An extra clause makes N1 decline, so the solver plan is built and refuses the quadratic limit. The refusal points
     # at that limit, and not the linear clause beside it.

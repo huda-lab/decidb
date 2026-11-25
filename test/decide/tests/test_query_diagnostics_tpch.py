@@ -70,7 +70,6 @@ def _scalar(cli, sql):
 # --------------------------------------------------------------------------- #
 # solid branches — asserted directly
 # --------------------------------------------------------------------------- #
-@pytest.mark.query_diagnostics
 class TestSolidBranches:
     @pytest.mark.parametrize("cli_fixture", _BACKENDS)
     def test_A_unbounded_partial_row_escape_names_real_column(self, request, cli_fixture):

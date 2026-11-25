@@ -21,8 +21,6 @@ def _total(a):
     return sum(_x(a))
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, holds",
     [

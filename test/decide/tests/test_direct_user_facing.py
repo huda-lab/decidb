@@ -70,7 +70,6 @@ def _has_decide_operator(plan):
     return re.search(r"│\s+DECIDE(_DIAGNOSE)?\s+│", plan) is not None
 
 
-@pytest.mark.correctness
 def test_s1_direct_reads_bounds_exactly_near_an_integer(decidb_cli):
     # Decided 2026-10-05 (S1-09): direct solve reads a bound exactly and does not copy the solver's feasibility
     # tolerance, which differs between backends. This pins that choice so a change is deliberate. The solver would
@@ -84,7 +83,6 @@ def test_s1_direct_reads_bounds_exactly_near_an_integer(decidb_cli):
     assert [row[1] for row in _run(decidb_cli, sql)[0]] == [1, 0, 0]
 
 
-@pytest.mark.correctness
 def test_direct_solve_is_on_by_default(decidb_cli):
     # No SET anywhere in this test: it exercises what a user gets out of the box, so it opts out of the
     # suite-wide DECIDB_TEST_DIRECT_SOLVE override.
@@ -121,7 +119,6 @@ def test_direct_solve_is_on_by_default(decidb_cli):
     assert _has_decide_operator(off) and "Direct solve" not in off
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("score", ["'NaN'::DOUBLE", "'Infinity'::DOUBLE"])
 def test_invalid_score_error_matches_solver_wording(decidb_cli, score):
     # This message is a fixed string, so direct solve keeps the solver's. The solver also reports the row number; the
@@ -138,7 +135,6 @@ def test_invalid_score_error_matches_solver_wording(decidb_cli, score):
     assert solver == direct
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "name,bounds,objective",
     [
@@ -190,7 +186,6 @@ _TAGGED_BOUNDS = {
 }
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("shape", sorted(_TAGGED_BOUNDS))
 def test_explain_of_a_direct_plan_shows_no_pipeline_tag(decidb_cli, shape):
     sql = "SELECT id, x FROM (VALUES (1, 2.0, 1.0), (2, 3.0, 2.0)) t(id, c, s) " f"DECIDE {_TAGGED_BOUNDS[shape]}"
@@ -211,7 +206,6 @@ def _wide_decide(shape, width):
     return f"{source} DECIDE x(REAL) SUCH THAT x <= {total} MAXIMIZE SUM(score * x)"
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("shape", ["s1", "a1"])
 def test_wide_value_is_proved_by_direct_solve_and_answers_like_the_solver(decidb_cli, shape):
     decide = _wide_decide(shape, 8)
@@ -223,7 +217,6 @@ def test_wide_value_is_proved_by_direct_solve_and_answers_like_the_solver(decidb
     assert direct == solver
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("bad", ["'NaN'::DOUBLE", "'Infinity'::DOUBLE"])
 def test_a1_invalid_coefficient_names_the_value_the_user_wrote(decidb_cli, bad):
     # A bad number is pointed at where the user wrote it, in both modes.
@@ -253,7 +246,6 @@ def _a1_plan_text(cli, objective):
     return "".join(plan.replace("│", "").split())
 
 
-@pytest.mark.correctness
 def test_a1_a_number_made_of_finite_literals_has_no_invalid_value_check(decidb_cli):
     # A literal is finite on every row (a row the data skips reads 0), so the plan checks only the numbers a column
     # makes: `p / 100` and not the `1` that multiplies `s` (BUG-41, which named it as a value NaN on some rows).
@@ -262,7 +254,6 @@ def test_a1_a_number_made_of_finite_literals_has_no_invalid_value_check(decidb_c
     assert "__internal_decide_invalid_value(0,'1'" not in plan
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective,messages",
     [
@@ -288,7 +279,6 @@ def test_a1_a_finite_literal_adds_no_too_large_check(decidb_cli, objective, mess
     assert _checked_numbers(plan) == messages, plan
 
 
-@pytest.mark.correctness
 def test_a1_a_plan_over_not_null_columns_has_no_check_the_statistics_prove_false(decidb_cli):
     # `x IS NULL` over a NOT NULL column is false by the table's statistics, which statistics propagation folds into
     # the CASE that holds it (propagate_case.cpp); before that fold the plan evaluated `CASE WHEN false ...` per row.
@@ -302,7 +292,6 @@ def test_a1_a_plan_over_not_null_columns_has_no_check_the_statistics_prove_false
     assert "WHEN(false)" not in "".join(plan.replace("│", "").split()), plan
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "bounds,kept,left_out",
     [
@@ -336,8 +325,6 @@ def test_a1_a_box_clamps_only_to_a_finite_static_end(decidb_cli, bounds, kept, l
         assert kept in plan, plan
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 def test_a1_a_nan_upper_end_raises_though_no_static_end_clamps_it(decidb_cli):
     # A NaN bound raises in the plan's checks before the box is read, so the open static upper end can drop out of the
     # box's LEAST: the text is the solver path's, and the message names the column.
@@ -371,7 +358,6 @@ def _r1_too_large_checks(cli, decisions, constraint, objective):
     return _checked_numbers(plan)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "literal,column",
     [
@@ -390,7 +376,6 @@ def test_r1_a_finite_literal_adds_no_too_large_check(decidb_cli, literal, column
     assert _r1_too_large_checks(decidb_cli, *literal) < _r1_too_large_checks(decidb_cli, *column)
 
 
-@pytest.mark.correctness
 def test_s1_a_finite_literal_score_adds_no_too_large_check(decidb_cli):
     # A reducer whose score is a literal (`2 * x`) cannot fail, so the plan has no message for it; `q * x` has one.
     def checks(objective):
@@ -405,7 +390,6 @@ def test_s1_a_finite_literal_score_adds_no_too_large_check(decidb_cli):
     assert checks("2 * x") < checks("q * x")
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "rule,decide",
     [
@@ -434,7 +418,6 @@ def test_a_quadratic_sum_of_columns_has_no_zero_seed(decidb_cli, rule, decide):
     assert '"+"(0.0,' not in plan, plan
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "column_type,objective,message",
     [
@@ -466,7 +449,6 @@ def test_s1_a_score_that_cannot_fail_has_no_message_to_take_the_minimum_of(decid
     assert ("isfinite(" in plan) == message, plan
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "column_type,checked",
     [
@@ -503,7 +485,6 @@ def _invalid_value_checks(cli, column_type, decide):
     return plan.count("__internal_decide_invalid_value(0,") + plan.count("__internal_decide_invalid_value(3,")
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "column_type,value,checked",
     [
@@ -528,7 +509,6 @@ def test_a1_a_value_of_an_exact_type_has_no_invalid_value_check(decidb_cli, colu
     assert (_invalid_value_checks(decidb_cli, column_type, decide) > 0) == checked
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective,checked",
     [
@@ -545,7 +525,6 @@ def test_a1_a_part_factor_that_overflows_an_exact_value_keeps_the_check(decidb_c
     assert (_invalid_value_checks(decidb_cli, "HUGEINT", decide) > 0) == checked
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "name,decide",
     [
@@ -560,8 +539,6 @@ def test_r1_and_s1_a_value_of_an_exact_type_has_fewer_invalid_value_checks_than_
     assert _invalid_value_checks(decidb_cli, "INTEGER", decide) < _invalid_value_checks(decidb_cli, "DOUBLE", decide)
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("budget", [False, True])
 def test_r1_a_non_finite_literal_under_a_guard_raises_what_the_solver_raises(decidb_cli, budget):
     # `'NaN'::DOUBLE` beside a column the data may leave NULL is a literal: it is named as a constant, not as a column's
@@ -578,8 +555,6 @@ def test_r1_a_non_finite_literal_under_a_guard_raises_what_the_solver_raises(dec
     assert direct == _raw(decidb_cli, sql, mode="off").stderr
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "coefficient,literal,direct_at",
     [
@@ -605,7 +580,6 @@ def test_a1_a_non_finite_literal_raises_what_the_solver_raises(decidb_cli, coeff
         assert direct == _raw(decidb_cli, sql, mode="off").stderr
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("bad", ["'NaN'::DOUBLE", "'Infinity'::DOUBLE"])
 def test_r1_invalid_number_names_the_value_the_user_wrote(decidb_cli, bad):
     # The weight of the budget and the value in the objective are named as written, on both paths, and the two messages
@@ -625,7 +599,6 @@ def test_r1_invalid_number_names_the_value_the_user_wrote(decidb_cli, bad):
     assert _raw(decidb_cli, query("b", "a"), mode="off").stderr == direct
 
 
-@pytest.mark.correctness
 def test_r1_objective_factor_that_overflows_names_the_objective_like_the_solvers(decidb_cli):
     # Every value is finite: the factor DeciDB applies leaves the DOUBLE range. Both paths raise an Invalid Input Error;
     # the plan names the objective.
@@ -641,7 +614,6 @@ def test_r1_objective_factor_that_overflows_names_the_objective_like_the_solvers
     assert error_kind(solver) == error_kind(direct)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "name,rows,decide",
     [
@@ -665,7 +637,6 @@ def test_r1_infeasible_and_unbounded_errors_are_the_solvers_error_word_for_word(
     assert direct == solver
 
 
-@pytest.mark.correctness
 def test_o1_monge_infeasible_error_is_the_solvers_error_word_for_word(decidb_cli):
     # Three left classes against two right classes: no assignment gives each class a pair. The error has no row
     # position, so one function builds its text for both paths.
@@ -686,7 +657,6 @@ def test_o1_monge_infeasible_error_is_the_solvers_error_word_for_word(decidb_cli
     assert direct == _raw(decidb_cli, sql, mode="off").stderr
 
 
-@pytest.mark.correctness
 def test_s3_infeasible_error_is_the_solvers_error_word_for_word(decidb_cli):
     # No prefix of the weights meets the budget, the empty one included. The error has no row position, so one function
     # builds its text for both paths.
@@ -705,7 +675,6 @@ _N1_ROWS = "(1, 3.0::DOUBLE, 1.0::DOUBLE, 9.0::DOUBLE, 'a'), (2, {s}::DOUBLE, {y
 _N1_MAX = "SUM(POWER(x, 2)) <= l MAXIMIZE SUM(s * x)"
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "s,y,l,k,decide,message",
     [
@@ -730,7 +699,6 @@ def test_n1_errors_are_the_solvers_word_for_word(decidb_cli, s, y, l, k, decide,
 _N1_WEIGHT_ROWS = "(1, 3.0::DOUBLE, 1.0::DOUBLE), (2, 4.0::DOUBLE, {w}::DOUBLE)"
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "w,limit,message",
     [
@@ -756,7 +724,6 @@ def test_n1_a_weight_errors_are_the_solvers_word_for_word(decidb_cli, w, limit, 
     assert _raw(decidb_cli, sql, mode="require").stderr == _raw(decidb_cli, sql, mode="off").stderr
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "v,decide,message",
     [
@@ -799,7 +766,6 @@ def test_a2_errors_are_the_solvers_word_for_word(decidb_cli, v, decide, message)
     assert _raw(decidb_cli, sql, mode="require").stderr == _raw(decidb_cli, sql, mode="off").stderr
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "rows,message",
     [
@@ -830,7 +796,6 @@ def test_a2_keyed_errors_are_the_solvers_word_for_word(decidb_cli, rows, message
         assert direct.stderr == solver.stderr
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "declaration,rows",
     [
@@ -850,7 +815,6 @@ def test_a2_a_nan_data_bound_is_the_solvers_word_for_word(decidb_cli, declaratio
     assert direct == _raw(decidb_cli, sql, mode="off").stderr
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "declaration,objective,rows,message",
     [
@@ -901,7 +865,6 @@ def test_a2_a_data_weight_is_the_solvers_word_for_word(decidb_cli, declaration, 
         assert direct.stderr == solver.stderr
 
 
-@pytest.mark.correctness
 def test_n1_a_number_past_a_double_names_the_objective_as_the_other_rules_do(decidb_cli):
     # The solver has no such number: it computes no sum of squares. The text is the one every rule raises for a number
     # computed past a DOUBLE, pointing at the objective.
@@ -912,7 +875,6 @@ def test_n1_a_number_past_a_double_names_the_objective_as_the_other_rules_do(dec
     _points_at(decidb_cli, sql, TooLarge("SUM(s * x)"))
 
 
-@pytest.mark.correctness
 def test_s1_a_score_past_a_double_from_parts_that_each_fit_names_the_objective(decidb_cli):
     # Each reducer's score is a literal inside the range of a DOUBLE, so no part has a message of its own; the three
     # together pass the range, and the plan names the objective.
@@ -934,14 +896,12 @@ def _s1_source_bound_error(decidb_cli, cap_type, cap):
     return _raw(decidb_cli, sql, mode="require").stderr, _raw(decidb_cli, sql, mode="off").stderr
 
 
-@pytest.mark.correctness
 def test_s1_source_bound_error_for_a_column_is_the_solvers(decidb_cli):
     """A bound that is one column raises the solver's NaN error."""
     direct, solver = _s1_source_bound_error(decidb_cli, "DOUBLE", "'NaN'")
     assert solver == direct
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("cap_type", ["INTEGER", "DOUBLE"])
 def test_s1_null_source_bound_is_no_bound_on_both_paths(decidb_cli, cap_type):
     """A NULL bound skips its instance (B1): S1 applies and answers like the solver, which
@@ -956,7 +916,6 @@ def test_s1_null_source_bound_is_no_bound_on_both_paths(decidb_cli, cap_type):
     assert _run(decidb_cli, sql, mode="require") == solver
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("bound", ["TRY_CAST(c AS INTEGER)", "b"], ids=["computed", "column"])
 def test_s1_null_per_row_bound_is_no_bound_on_both_paths(decidb_cli, bound):
     """A per-row bound that is NULL skips its instance (B1): S1 applies and answers like the
@@ -971,7 +930,6 @@ def test_s1_null_per_row_bound_is_no_bound_on_both_paths(decidb_cli, bound):
     assert _run(decidb_cli, sql, mode="require") == solver
 
 
-@pytest.mark.correctness
 def test_r1_budget_limit_error_is_the_solvers(decidb_cli):
     """A budget limit raises the solver's NaN error. A NULL one skips its instance (the R1 data-budget cases)."""
 
@@ -990,7 +948,6 @@ def test_r1_budget_limit_error_is_the_solvers(decidb_cli):
         assert solver == direct
 
 
-@pytest.mark.correctness
 def test_unused_wide_output_is_pruned_without_losing_rank_or_bindings(decidb_cli):
     setup = """
         CREATE TEMP TABLE pruning_source AS
@@ -1042,7 +999,6 @@ def test_unused_wide_output_is_pruned_without_losing_rank_or_bindings(decidb_cli
         assert "payload boom" in _raw(decidb_cli, throwing, mode=mode).stderr
 
 
-@pytest.mark.correctness
 def test_a1_unused_wide_columns_stay_out_of_the_barrier_and_computed_errors_stay_in(decidb_cli):
     setup = """
         CREATE TEMP TABLE a1_pruning_source AS
@@ -1082,7 +1038,6 @@ def test_a1_unused_wide_columns_stay_out_of_the_barrier_and_computed_errors_stay
         assert "payload boom" in _raw(decidb_cli, throwing, mode=mode).stderr
 
 
-@pytest.mark.correctness
 def test_inner_join_passthrough_prunes_stored_payload_but_keeps_computed_errors(decidb_cli):
     setup = """
         CREATE TEMP TABLE join_source AS
@@ -1125,7 +1080,6 @@ def test_inner_join_passthrough_prunes_stored_payload_but_keeps_computed_errors(
         assert "joined payload boom" in _raw(decidb_cli, setup + throwing, mode=mode).stderr
 
 
-@pytest.mark.correctness
 def test_left_join_source_keeps_the_payload_in_the_plan_and_answers_like_the_solver(decidb_cli):
     # Only an inner join passes a column through untouched, so the payload of a left join is read even when no parent
     # does, while the inner join of the test above drops it.
@@ -1157,7 +1111,6 @@ def test_left_join_source_keeps_the_payload_in_the_plan_and_answers_like_the_sol
     assert math.isclose(direct[0][2], solver[0][2], rel_tol=0, abs_tol=1e-7)
 
 
-@pytest.mark.correctness
 def test_a_filter_over_a_computed_column_keeps_the_computed_error(decidb_cli):
     # A filter passes its child's columns through, so whether a column may be dropped is the child's answer: a
     # computed column that can raise is read on every row, as the solver reads it.
@@ -1174,7 +1127,6 @@ def test_a_filter_over_a_computed_column_keeps_the_computed_error(decidb_cli):
         assert "filtered payload boom" in _raw(decidb_cli, throwing, mode=mode).stderr
 
 
-@pytest.mark.correctness
 def test_invalid_forced_solver_and_disabled_optimizer_policy(decidb_cli):
     # DIAGNOSE and a valid forced backend are checked for every rule in the conformance suite
     # (test_direct_rule_conformance.py).
@@ -1204,7 +1156,6 @@ def test_invalid_forced_solver_and_disabled_optimizer_policy(decidb_cli):
     )
 
 
-@pytest.mark.correctness
 def test_a_forced_solver_the_installation_lacks_is_refused(decidb_exe_path, tmp_path):
     # Gurobi is a solver DeciDB knows; with no licence this installation does not have it, which is not the unknown
     # name above.
@@ -1218,13 +1169,11 @@ def test_a_forced_solver_the_installation_lacks_is_refused(decidb_exe_path, tmp_
     )
 
 
-@pytest.mark.correctness
 def test_an_unknown_direct_solve_mode_is_rejected(decidb_cli):
     result = decidb_cli.execute_raw("SET decide_direct_solve='sometimes'")
     assert "decide_direct_solve must be off, auto, or require" in result.stderr, result.stderr
 
 
-@pytest.mark.correctness
 def test_an_empty_forced_solver_name_forces_nothing(decidb_cli):
     # DECIDB_FORCE_SOLVER set to the empty string is no forced backend: direct solve applies under `require`.
     sql = _source_query((2.0, 9.0, -1.0), 1)
@@ -1233,7 +1182,6 @@ def test_an_empty_forced_solver_name_forces_nothing(decidb_cli):
     assert _run(unforced, sql)[0] == _run(decidb_cli, sql, mode="off")[0]
 
 
-@pytest.mark.correctness
 def test_an_empty_forced_solver_name_is_no_solver_override_on_the_solver_path_too(decidb_cli):
     # One reader of DECIDB_FORCE_SOLVER (ForcedSolverName): the solver path picks its backend as it does without the
     # variable, where it once refused the empty name as "not a solver DeciDB knows".
@@ -1244,7 +1192,6 @@ def test_an_empty_forced_solver_name_is_no_solver_override_on_the_solver_path_to
     assert _run(unforced, sql, mode="off")[0] == _run(decidb_cli, sql, mode="off")[0]
 
 
-@pytest.mark.correctness
 def test_require_reports_the_conflict_before_it_looks_at_the_forced_backend(decidb_cli):
     # The solver is chosen lazily, after the policy: `require` beside a backend no solver answers to is the conflict,
     # not the unknown name, and a query a rule answers never asks for a backend.
@@ -1255,7 +1202,6 @@ def test_require_reports_the_conflict_before_it_looks_at_the_forced_backend(deci
     assert "names no solver" not in error, error
 
 
-@pytest.mark.correctness
 def test_a_query_a_rule_answers_loads_no_solver(decidb_cli):
     # A query a rule answers picks no backend. A pick probes Gurobi (loads its library and starts a licensed
     # environment, a span of its own), which would then cost every query a rule answers.
@@ -1265,7 +1211,6 @@ def test_a_query_a_rule_answers_loads_no_solver(decidb_cli):
     assert "gurobi.availability_probe" not in profiled.stderr, profiled.stderr
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("mode", ["require", "off"])
 def test_the_optimizer_timer_covers_the_stage_on_both_paths(decidb_cli, mode):
     # A direct query prints the stage's span as a solver query does (DECIDB_PROFILE).
@@ -1276,7 +1221,6 @@ def test_the_optimizer_timer_covers_the_stage_on_both_paths(decidb_cli, mode):
     assert ended, stderr
 
 
-@pytest.mark.correctness
 def test_extension_registration_preserves_binder_errors(decidb_cli):
     sql = """
         SELECT x FROM (
@@ -1348,7 +1292,6 @@ def _same_answers(left, right):
         assert math.isclose(a[-1], b[-1], rel_tol=0, abs_tol=1e-7), (a, b)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("rule", ["s1"])
 def test_second_read_returns_the_solvers_answers_and_the_plan_reads_the_table_twice(decidb_cli, rule):
     setup = _late_materialization_setup(rule)
@@ -1378,7 +1321,6 @@ def test_second_read_returns_the_solvers_answers_and_the_plan_reads_the_table_tw
     _same_answers(held, solver)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("rule", ["s1"])
 def test_second_read_still_raises_on_a_bad_value_in_the_last_row_under_limit(decidb_cli, rule):
     setup = _late_materialization_setup(rule, bad_last=True)
@@ -1393,7 +1335,6 @@ def test_second_read_still_raises_on_a_bad_value_in_the_last_row_under_limit(dec
     assert direct == solver
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("rule", ["s1"])
 def test_second_read_only_for_a_stored_table_and_a_column_the_rule_does_not_use(decidb_cli, rule):
     setup = _late_materialization_setup(rule)
@@ -1435,7 +1376,6 @@ def test_second_read_only_for_a_stored_table_and_a_column_the_rule_does_not_use(
     _same_answers(kept, solver)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("rule", ["s1"])
 def test_second_read_moves_only_variable_width_columns(decidb_cli, rule):
     setup = _late_materialization_setup(rule)
@@ -1487,7 +1427,6 @@ _LATE_MATERIALIZATION_AROUND_CTES = {
 }
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("shape", sorted(_LATE_MATERIALIZATION_AROUND_CTES))
 def test_second_read_reaches_the_row_id_through_the_ctes_around_the_plan(decidb_cli, shape):
     decide, cte, scans = _LATE_MATERIALIZATION_AROUND_CTES[shape]
@@ -1510,7 +1449,6 @@ def test_second_read_reaches_the_row_id_through_the_ctes_around_the_plan(decidb_
     assert direct[0][0] == solver[0][0] and math.isclose(direct[0][1], solver[0][1], rel_tol=1e-9)
 
 
-@pytest.mark.correctness
 def test_second_read_leaves_a_column_the_rule_reads_in_the_single_read(decidb_cli):
     # The key is a VARCHAR the rule groups by, so the rule reads it: a parent that reads it too does not get a second
     # scan for it. The payload next to it does.
@@ -1527,7 +1465,6 @@ def test_second_read_leaves_a_column_the_rule_reads_in_the_single_read(decidb_cl
     assert _scans_and_solver_answers(decidb_cli, setup, both, 2)
 
 
-@pytest.mark.correctness
 def test_a1_verifies_then_streams_without_holding_rows(decidb_cli):
     setup = _late_materialization_setup("a1")
     decide = _late_materialization_decide("a1")
@@ -1543,7 +1480,6 @@ def test_a1_verifies_then_streams_without_holding_rows(decidb_cli):
     _same_answers(rows, solver)
 
 
-@pytest.mark.correctness
 def test_a_scan_below_a_row_check_reads_only_the_columns_the_plan_needs(decidb_cli):
     # The NaN check of the bound's side table (a sum of a DOUBLE by another key) gates every read of the source. A
     # parent that reads no source column still leaves the payload out of the scans.
@@ -1563,7 +1499,6 @@ def test_a_scan_below_a_row_check_reads_only_the_columns_the_plan_needs(decidb_c
     assert rows == solver
 
 
-@pytest.mark.correctness
 def test_a_copy_of_a_joined_source_holds_only_the_columns_the_plan_reads(decidb_cli):
     # A join cannot be re-scanned, so the source is materialized once and every read scans the copy. The copy is a
     # materialized CTE: it keeps the columns its reads use, and the payload only when the parent reads it.
@@ -1590,7 +1525,6 @@ def test_a_copy_of_a_joined_source_holds_only_the_columns_the_plan_reads(decidb_
         assert rows == solver
 
 
-@pytest.mark.correctness
 def test_a1_pipelined_plan_does_not_read_twice(decidb_cli):
     setup = _late_materialization_setup("a1")
     # Every row sees the same bounds and coefficients, so the plan holds nothing and a late materialization would only add a join.
@@ -1603,7 +1537,6 @@ def test_a1_pipelined_plan_does_not_read_twice(decidb_cli):
     _same_answers(rows, solver)
 
 
-@pytest.mark.correctness
 def test_n1_pipelined_plan_reads_the_table_twice_whatever_the_parent_reads(decidb_cli, decidb_cli_gurobi):
     # N1 reads the table once for the sum of squares of each ball and once for the rows, and holds no row (the rows are
     # probed against the sums), so a payload column the parent reads travels with the second read: a late
@@ -1619,7 +1552,6 @@ def test_n1_pipelined_plan_reads_the_table_twice_whatever_the_parent_reads(decid
     assert math.isclose(direct[0][1], solver[0][1], rel_tol=5e-6)
 
 
-@pytest.mark.correctness
 def test_a2_pipelined_plan_reads_the_table_twice_whatever_the_parent_reads(decidb_cli):
     # A2 reads the table once for each class's answer and once for the rows, and holds no row (the rows are probed
     # against the answers), so a payload column the parent reads travels with the second read: a late materialization
@@ -1646,7 +1578,6 @@ def _scans_and_solver_answers(cli, setup, query, scans):
     return plan
 
 
-@pytest.mark.correctness
 def test_second_read_is_skipped_when_the_source_already_reads_the_row_id(decidb_cli):
     # A source that selects `rowid` has its own use of the row id, so direct solve leaves its scan alone.
     setup = _late_materialization_setup("s1")
@@ -1655,7 +1586,6 @@ def test_second_read_is_skipped_when_the_source_already_reads_the_row_id(decidb_
     _scans_and_solver_answers(decidb_cli, setup, query, 1)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "column",
     [
@@ -1672,7 +1602,6 @@ def test_second_read_serves_the_outputs_that_forward_a_stored_column_another_col
     _scans_and_solver_answers(decidb_cli, setup, query, 2)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "relation,query_columns",
     [

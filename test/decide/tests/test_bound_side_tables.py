@@ -230,7 +230,6 @@ def _sql(source, constraints):
     return f"SELECT id, x FROM {source} DECIDE x(BOOL) SUCH THAT {constraints} MAXIMIZE SUM(p * x) ORDER BY id"
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_a_bound_read_from_the_data_is_the_oracles(decidb_cli, scope_solver, name):
     source, constraints, clauses, direct = CASES[name]
@@ -242,7 +241,6 @@ def test_a_bound_read_from_the_data_is_the_oracles(decidb_cli, scope_solver, nam
         assert model.judge_scoped(result, clauses, MAXIMIZE_P) == pytest.approx(optimum), mode
 
 
-@pytest.mark.correctness
 def test_a_bound_over_a_stored_table_is_the_oracles(decidb_cli, scope_solver):
     """A stored source carries its row id past the plan (late materialization): the bound's column is dropped from the
     adapter's outputs as the row id is, and the answer is the oracle's."""
@@ -258,7 +256,6 @@ def test_a_bound_over_a_stored_table_is_the_oracles(decidb_cli, scope_solver):
 
 # The side table's aggregate is a copy of the reducer, whose alias carries its tags; the plan shows none
 # (execute_raw fails on an internal tag). The solver path keeps the side table in its plan.
-@pytest.mark.explain
 @pytest.mark.parametrize("explain", ["EXPLAIN", "EXPLAIN (FORMAT JSON)"])
 def test_a_side_table_shows_no_internal_tag(decidb_cli, explain):
     decidb_cli.execute_raw(
@@ -285,7 +282,6 @@ KEYED_CLAUSES = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("key_type", ["INT", "VARCHAR", "HUGEINT"])
 @pytest.mark.parametrize("clause, expected", KEYED_CLAUSES)
 def test_a_side_tables_value_is_read_past_its_key(decidb_cli, key_type, clause, expected):
@@ -306,7 +302,6 @@ NORM_BODIES = {
 }
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("plus", ["", " + 1"], ids=["bare", "under-a-sum"])
 @pytest.mark.parametrize(
     "body, norm, value",
@@ -504,7 +499,6 @@ def test_an_equal_bound_is_checked_before_a_rule_runs(decidb_cli, decide, values
         )
 
 
-@pytest.mark.correctness
 def test_an_equal_bound_of_one_value_in_each_class_is_the_oracles(decidb_cli, scope_solver):
     """`per g: sum(x) = cap` with the one cap of each class holds in every class at once: the oracle's optimum."""
     records = [

@@ -17,9 +17,6 @@ from ._scope_oracle import CONSTANT, GLOBAL, Decision, Reduce, Scoped, ScopedMod
 from solver.types import ObjSense
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_query_wide_decision_beside_data_reducer(decidb_cli):
     """A scalar decision is row-invariant and may sit beside a data reducer."""
     rows, cols = decidb_cli.execute(
@@ -35,10 +32,6 @@ def test_query_wide_decision_beside_data_reducer(decidb_cli):
     assert {int(r[si]) for r in rows} == {4}, rows
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_query_wide_decision_beside_per_data_reducer(decidb_cli):
     """The same query-wide decision participates in every per class's reduced bound."""
     rows, cols = decidb_cli.execute(
@@ -54,9 +47,6 @@ def test_query_wide_decision_beside_per_data_reducer(decidb_cli):
     assert {int(r[si]) for r in rows} == {7}, rows
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_row_scoped_decision_inside_reducer_remains_legal(decidb_cli):
     """Row scope is legal when the reducer owns the row-to-one collapse."""
     rows, cols = decidb_cli.execute(
@@ -72,9 +62,6 @@ def test_row_scoped_decision_inside_reducer_remains_legal(decidb_cli):
     assert sum(int(r[xi]) * int(r[cols.index("p")]) for r in rows) <= 6
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_row_scoped_decision_beside_data_reducer_answers(decidb_cli, scope_solver):
     """``SUM(p) + x <= 10`` is generated once per row (D30): each row's x is bounded by
     10 less the total of p."""
@@ -100,10 +87,6 @@ def test_row_scoped_decision_beside_data_reducer_answers(decidb_cli, scope_solve
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.sql_joins
-@pytest.mark.correctness
 def test_keyed_decision_beside_global_reducer_answers(decidb_cli, duckdb_conn, scope_solver):
     """``SUM(c.c_acctbal) + y <= 1e9`` with a decision per nation is generated once per row
     (D30): each row bounds its nation's y."""
@@ -142,9 +125,6 @@ def test_keyed_decision_beside_global_reducer_answers(decidb_cli, duckdb_conn, s
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_row_varying_coefficient_on_query_wide_decision_beside_reducer_answers(decidb_cli, scope_solver):
     """``SUM(p) + p * s <= 100`` is generated once per row (D30): each row scales the one
     query-wide s by its own p, so the largest p binds."""
@@ -172,9 +152,6 @@ def test_row_varying_coefficient_on_query_wide_decision_beside_reducer_answers(d
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_scalar_subquery_beside_a_grouped_reducer_is_one_value(decidb_cli):
     """`per id: SUM(x) by (id) + m * (SELECT 2) <= 7`: the subquery is one value for the whole query, so it does not
     make the clause finer than its `by` key. Each id's class holds its own x plus twice the query-wide m."""

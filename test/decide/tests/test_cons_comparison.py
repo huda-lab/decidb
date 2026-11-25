@@ -30,11 +30,6 @@ from ._oracle_helpers import add_ne_indicator
 _NOT_IMPLEMENTED = "Not implemented Error"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_sum_equality_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """SUM(x) = exact_value — fix the total count of selected items."""
     sql = """
@@ -83,11 +78,6 @@ def test_sum_equality_constraint(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_sum_strict_less_than(decidb_cli, duckdb_conn, oracle_solver):
     """SUM(x * qty) < 100 — strict less-than on aggregate.
 
@@ -143,11 +133,6 @@ def test_sum_strict_less_than(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_sum_strict_greater_than(decidb_cli, duckdb_conn, oracle_solver):
     """SUM(x) > 5 — strict greater-than on aggregate."""
     sql = """
@@ -204,11 +189,6 @@ def test_sum_strict_greater_than(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_sum_negative_constant_multiplier(decidb_cli, duckdb_conn, oracle_solver):
     """``SUM(x * (-10.0)) <= -50`` — negative constant literal as the coefficient.
 
@@ -267,11 +247,6 @@ def test_sum_negative_constant_multiplier(decidb_cli, duckdb_conn, oracle_solver
     )
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_sum_negative_coeffs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     """Aggregate constraint ``SUM(x * cost) >= 0`` with mixed-sign cost column.
 
@@ -326,9 +301,6 @@ def test_sum_negative_coeffs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_integer
-@pytest.mark.obj_maximize
 def test_perrow_not_equal(decidb_cli):
     """x <> 3 — per-row not-equal constraint."""
     result, _ = decidb_cli.execute(
@@ -348,12 +320,6 @@ def test_perrow_not_equal(decidb_cli):
         assert row[x_idx] != 3, f"x={row[x_idx]}, expected <> 3"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.when
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_sum_not_equal_with_when_binding(decidb_cli, oracle_solver):
     """when cond: sum(x) <> K — a WHEN-scoped constraint where NE is binding.
     Oracle emits an NE indicator over the active-row sum only."""
@@ -400,11 +366,6 @@ def test_sum_not_equal_with_when_binding(decidb_cli, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_sum_not_equal_no_when_binding(decidb_cli, oracle_solver):
     """SUM(x) <> K without WHEN where NE is the binding constraint.
     Regression test: aggregate NE without WHEN after the global-z refactor."""
@@ -461,9 +422,6 @@ def test_sum_not_equal_no_when_binding(decidb_cli, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
 def test_real_sum_strict_gt_rejected(decidb_cli):
     """SUM(x) > K with(REAL) — integer-step rewrite is unsafe, must reject."""
     sql = """
@@ -477,8 +435,6 @@ def test_real_sum_strict_gt_rejected(decidb_cli):
     decidb_cli.assert_error_at(sql, kind=_NOT_IMPLEMENTED, at="SUM(x) > 1", word="'>' compares 'x'")
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_real
 def test_real_strict_rejection_names_variable_and_clause(decidb_cli):
     """The REAL refusal is structural, so it can quote what the user wrote.
 
@@ -497,9 +453,6 @@ def test_real_strict_rejection_names_variable_and_clause(decidb_cli):
     decidb_cli.assert_error_at(sql, kind=_NOT_IMPLEMENTED, at="qty < 5", word="'<' compares 'qty'")
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
 def test_real_strict_accepted_when_l0_count_is_integral(decidb_cli):
     """A REAL decision under norm(..., 0, M) is ACCEPTED: the count is what is compared.
 
@@ -535,9 +488,6 @@ def test_real_strict_accepted_when_l0_count_is_integral(decidb_cli):
     assert ne_rows, "norm(..., 0, M) <> 3 over a REAL decision should solve"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
 def test_real_strict_rejected_when_term_stays_continuous(decidb_cli):
     """The L0 exemption is narrow: only p=0 is a count.
 
@@ -561,9 +511,6 @@ def test_real_strict_rejected_when_term_stays_continuous(decidb_cli):
     )
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
 def test_integer_fractional_coeff_strict_rejected(decidb_cli):
     """SUM(0.5 * x) < K on INTEGER x — the multiplier makes the LHS half-integer; reject.
 
@@ -582,8 +529,6 @@ def test_integer_fractional_coeff_strict_rejected(decidb_cli):
     decidb_cli.assert_error_at(sql, kind=_NOT_IMPLEMENTED, at="SUM(0.5 * x) < 5", word="'<' compares ")
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_integer
 @pytest.mark.parametrize("clause", ["SUM(x * (w + 0.5)) > 2", "SUM(x * (w + 0.5)) + x > 2"])
 def test_a_constant_in_a_data_factor_takes_no_strict_step(decidb_cli, clause):
     """DecideSideIsWholeNumbered, the decision-free factor of a product: its addends count, so `x * (w + 0.5)` is
@@ -592,8 +537,6 @@ def test_a_constant_in_a_data_factor_takes_no_strict_step(decidb_cli, clause):
     decidb_cli.assert_error_at(sql, kind=_NOT_IMPLEMENTED, at=clause, word="'>' compares 'x * (w + 0.5)'")
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_integer
 def test_a_whole_data_factor_with_a_constant_takes_the_strict_step(decidb_cli):
     """The same branch, taken the other way: `wi + 1` is whole, so `x * (wi + 1)` is and `>` steps."""
     sql = "SELECT id, x FROM (VALUES (1, 2), (2, 3)) t(id, wi) DECIDE x(INT) SUCH THAT x <= 5 AND SUM(x * (wi + 1)) > 2 MINIMIZE SUM(x)"
@@ -603,8 +546,6 @@ def test_a_whole_data_factor_with_a_constant_takes_the_strict_step(decidb_cli):
 _SMALL = "SELECT id, x, y FROM (VALUES (1), (2), (3)) t(id) DECIDE x(INT), y(INT) SUCH THAT x <= 3 AND y <= 3 AND {}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_integer
 @pytest.mark.parametrize(
     "clause, operand, op",
     [
@@ -628,9 +569,6 @@ def test_offset_under_a_nonlinear_term_is_refused(decidb_cli, clause, operand, o
     )
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_integer
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, holds",
     [
@@ -650,9 +588,6 @@ def test_offset_beside_a_nonlinear_term_still_steps(decidb_cli_gurobi, clause, h
     assert sum(r[xi] + r[yi] for r in rows) == 3 * best, rows
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
 def test_strict_rejected_on_fractional_column_type(decidb_cli):
     """A DECIMAL column with a nonzero scale is refused even when its rows are whole.
 
@@ -680,9 +615,6 @@ def test_strict_rejected_on_fractional_column_type(decidb_cli):
     assert rows, "the cast should solve"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
 def test_decimal_scale_zero_needs_no_cast(decidb_cli):
     """`DECIMAL(p, 0)` carries its scale in the type, so it is provably whole.
 
@@ -700,10 +632,6 @@ def test_decimal_scale_zero_needs_no_cast(decidb_cli):
     assert rows, "a scale-0 DECIMAL coefficient should need no cast"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_boolean
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
 def test_mixed_bool_real_strict_rejected(decidb_cli):
     """Mixed BOOLEAN + REAL in the LHS of SUM(...) < K — reject due to REAL term."""
     sql = """
@@ -716,12 +644,6 @@ def test_mixed_bool_real_strict_rejected(decidb_cli):
     decidb_cli.assert_error_at(sql, kind=_NOT_IMPLEMENTED, at="SUM(x + y) < 20", word="'<' compares 'y'")
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_boolean
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.bilinear
-@pytest.mark.correctness
 def test_bilinear_bool_int_strict_oracle(decidb_cli, oracle_solver):
     """SUM(b * n) < K with BOOLEAN × INTEGER LHS is integer-valued and must solve.
 
@@ -772,11 +694,6 @@ def test_bilinear_bool_int_strict_oracle(decidb_cli, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.bilinear
-@pytest.mark.correctness
 def test_bilinear_int_int_strict_oracle(decidb_cli, oracle_solver):
     """SUM(x * y) < K with INTEGER × INTEGER LHS — integer-valued, must solve.
 
@@ -835,10 +752,6 @@ def test_bilinear_int_int_strict_oracle(decidb_cli, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_integer_sum_strict_lt_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """SUM(x) < K on pure(INT) vars — the canonical integer-step rewrite case.
 
@@ -888,10 +801,6 @@ def test_integer_sum_strict_lt_oracle(decidb_cli, duckdb_conn, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_abs_integer_strict_oracle(decidb_cli, oracle_solver):
     """SUM(ABS(x - t)) < K on INTEGER x — ABS preserves integer-valuedness.
 
@@ -936,9 +845,6 @@ def test_abs_integer_strict_oracle(decidb_cli, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_integer
-@pytest.mark.correctness
 def test_integer_perrow_strict_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """Per-row `x < K` on(INT) — confirms per-row rewrite path works end-to-end."""
     sql = """
@@ -995,11 +901,6 @@ def test_integer_perrow_strict_oracle(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_real_sum_le_still_works(decidb_cli, duckdb_conn, oracle_solver):
     """SUM(x) <= K on REAL x still succeeds and matches oracle."""
     sql = """
@@ -1047,9 +948,6 @@ def test_real_sum_le_still_works(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
 def test_real_sum_not_equal_rejected(decidb_cli):
     """SUM(x) <> K with(REAL) — integer-step (±1) rewrite is unsafe, must reject.
 
@@ -1084,9 +982,6 @@ def test_real_sum_not_equal_rejected(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
 def test_strict_lt_rejection_quadratic_real(decidb_cli):
     """SUM(POWER(x, 2)) < K with(REAL) — rejected by the quadratic-path guard.
 
@@ -1103,11 +998,6 @@ def test_strict_lt_rejection_quadratic_real(decidb_cli):
     decidb_cli.assert_error_at(sql, kind=_NOT_IMPLEMENTED, at="SUM(POWER(x, 2)) < 5", word="'<' compares 'x'")
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_boolean
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.bilinear
 def test_strict_lt_rejection_bilinear_bool_real(decidb_cli):
     """SUM(b * y) < K with BOOLEAN × REAL — rejected by the bilinear/quadratic guard.
 
@@ -1124,11 +1014,6 @@ def test_strict_lt_rejection_bilinear_bool_real(decidb_cli):
     decidb_cli.assert_error_at(sql, kind=_NOT_IMPLEMENTED, at="SUM(b * y) < 5", word="'<' compares 'y'")
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_sum_not_equal_mixed_sign_coeffs(decidb_cli, oracle_solver):
     """SUM(x * cost) <> 0 with mixed-sign cost — NE disjunction must cover both
     sides of zero.
@@ -1205,8 +1090,6 @@ def _gate_objective(rows, cols):
     return sum(w * by_id[i] for i, _, w in _GATE_ROWS)
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 @pytest.mark.parametrize("narrow", ["TINYINT", "SMALLINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT"])
 def test_strict_over_a_widened_whole_type(decidb_cli, oracle_solver, narrow):
     """A whole-numbered type widened to DOUBLE stays on the lattice, so `< 30` is `<= 29`. The cast to DOUBLE is not a
@@ -1222,8 +1105,6 @@ def test_strict_over_a_widened_whole_type(decidb_cli, oracle_solver, narrow):
     assert _gate_objective(rows, cols) == pytest.approx(expected)
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 def test_strict_over_a_power(decidb_cli, oracle_solver):
     """A BOOL decision squared is itself, so `SUM(x ^ 2) < 3` is `SUM(x) <= 2`; the gate reads the function's name, which
     every spelling of the power binds to."""
@@ -1238,8 +1119,6 @@ def test_strict_over_a_power(decidb_cli, oracle_solver):
     assert _gate_objective(rows, cols) == pytest.approx(expected)
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.error_binder
 @pytest.mark.parametrize(
     "clause, operand",
     [

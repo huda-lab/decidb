@@ -1,0 +1,6 @@
+import pytest
+
+
+@pytest.mark.parametrize("n", [pytest.param(1), pytest.param(2)])
+def test_j(n):
+    assert n

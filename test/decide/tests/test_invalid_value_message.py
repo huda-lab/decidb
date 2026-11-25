@@ -155,7 +155,6 @@ COEFFICIENT_CASES = [
 ]
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("name,decide,value,bad", COEFFICIENT_CASES)
 def test_a_coefficient_that_is_not_finite_is_named_as_written_on_both_paths(decidb_cli, name, decide, value, bad):
     direct = _stderr(decidb_cli, _query(decide, bad), "require")
@@ -175,7 +174,6 @@ SERIALIZED_CARET_CASES = [
 ]
 
 
-@pytest.mark.error
 @pytest.mark.parametrize(
     "mode,decide,at", [c[1:] for c in SERIALIZED_CARET_CASES], ids=[c[0] for c in SERIALIZED_CARET_CASES]
 )
@@ -237,7 +235,6 @@ DIRECT_OVERFLOW = [
 ]
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("name,decide,message,big", DIRECT_OVERFLOW, ids=[case[0] for case in DIRECT_OVERFLOW])
 def test_a_sum_the_plan_computes_that_overflows_is_named_as_written(decidb_cli, name, decide, message, big):
     direct = _stderr(decidb_cli, _query(decide, big), "require")
@@ -257,7 +254,6 @@ BOTH_PATHS_CONSTANT = [
 ]
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("name,decide,value", BOTH_PATHS_CONSTANT, ids=[case[0] for case in BOTH_PATHS_CONSTANT])
 def test_a_constant_coefficient_that_is_not_finite_is_named_on_both_paths(decidb_cli, name, decide, value):
     direct = _stderr(decidb_cli, _query(decide, "1.0"), "require")
@@ -281,7 +277,6 @@ DIVISIONS_BY_ZERO = [
 ]
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off", "auto"])
 @pytest.mark.parametrize("name,decide,d", DIVISIONS_BY_ZERO, ids=[case[0] for case in DIVISIONS_BY_ZERO])
 def test_a_division_by_zero_is_refused(decidb_cli, name, decide, d, mode):
@@ -382,7 +377,6 @@ TOO_LARGE = [
 ]
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off"])
 @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
 @pytest.mark.parametrize("name,decide,written,big", TOO_LARGE, ids=[case[0] for case in TOO_LARGE])
@@ -411,13 +405,11 @@ TREE_WRITTEN = [
 ]
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("name,decide,written,big", TREE_WRITTEN, ids=[case[0] for case in TREE_WRITTEN])
 def test_the_tree_names_a_root_as_flat_names_its_row(decidb_cli, name, decide, written, big):
     _refused(decidb_cli, _big_query(decide, big), "off", written)
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off"])
 def test_a_square_past_a_double_in_a_constraint_names_its_clause(decidb_cli_gurobi, mode):
     # Gurobi only: HiGHS refuses a quadratic constraint when the query is planned, whatever its numbers.
@@ -502,7 +494,6 @@ DERIVED_TOO_LARGE = [
 ]
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off"])
 @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
 @pytest.mark.parametrize("name,decide,written", DERIVED_TOO_LARGE, ids=[case[0] for case in DERIVED_TOO_LARGE])
@@ -511,7 +502,6 @@ def test_a_number_derived_past_a_double_names_its_clause(request, cli_fixture, m
     _refused(cli, _huge_query(decide), mode, written)
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("name", ["literal_on_one_decision", "like_literals_on_one_decision"])
 def test_a_literal_past_a_double_on_one_decision_names_its_clause_on_both_paths(decidb_cli, name):
     # Direct solve reads the clause as a bound on the decision; its coefficient has no column in it.
@@ -521,14 +511,12 @@ def test_a_literal_past_a_double_on_one_decision_names_its_clause_on_both_paths(
     assert error_kind(direct) == error_kind(_stderr(decidb_cli, _huge_query(decide), "off"))
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off"])
 def test_a_literal_past_a_double_in_the_objective_names_it_on_the_solver_path(decidb_cli_highs, mode):
     # HiGHS: the solver path either way.
     _refused(decidb_cli_highs, _huge_query("y(REAL) SUCH THAT y <= 5 MAXIMIZE SUM(2e308 * y)"), mode, At("2e308"))
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off"])
 def test_a_helper_reach_past_a_double_is_not_refused_where_a_clause_bounds_it(decidb_cli_gurobi, mode):
     # Gurobi only: HiGHS refuses to load the range. The clause bounds the group sums at 5, so their reach past a
@@ -542,7 +530,6 @@ def test_a_helper_reach_past_a_double_is_not_refused_where_a_clause_bounds_it(de
 # HiGHS only: Gurobi states the closing side of a MIN/MAX natively, so it has no Big-M to overflow. The helper's members
 # span `-1e308` to `1e308 + 5`, so its Big-M (EmitExtremumLink) is past a DOUBLE while its own reach is not: the
 # refusal names the clause as the user wrote it, not the helper's plan label.
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off"])
 def test_a_helper_big_m_past_a_double_names_the_clause_as_written(decidb_cli_highs, mode):
     decide = "y(REAL) SUCH THAT y <= 5 AND MAX(per id: SUM(y + c) BY (id)) >= 0 MAXIMIZE SUM(y)"
@@ -551,7 +538,6 @@ def test_a_helper_big_m_past_a_double_names_the_clause_as_written(decidb_cli_hig
 
 # HiGHS only: a row whose numbers are too far apart for its load window. The row defining the MAX helper belongs to the
 # clause that reads the helper, so the refusal points at that clause, not at the objective.
-@pytest.mark.error
 def test_a_helper_row_too_far_apart_names_the_clause_that_reads_it(decidb_cli_highs):
     rows = "(1, 1e308::DOUBLE), (2, 1e308::DOUBLE)"
     decide = "x(REAL), y(REAL) SUCH THAT x <= 5 AND y <= 5 AND SUM(x) + MAX(b * y) <= 10 MAXIMIZE SUM(x)"
@@ -615,7 +601,6 @@ HELPER_SUMS = [
 ]
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off"])
 @pytest.mark.parametrize("name,decide,written,backends", HELPER_SUMS, ids=[case[0] for case in HELPER_SUMS])
 def test_a_helper_sum_past_a_double_names_the_clause_as_written(request, mode, name, decide, written, backends):
@@ -624,7 +609,6 @@ def test_a_helper_sum_past_a_double_names_the_clause_as_written(request, mode, n
 
 
 # HiGHS only: Gurobi states MIN/MAX natively and needs no bound on `y`. An open end asks for its bound, not the clause.
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off"])
 def test_a_big_m_over_an_open_decision_still_asks_for_its_bound(decidb_cli_highs, mode):
     _points_at(
@@ -636,7 +620,6 @@ def test_a_big_m_over_an_open_decision_still_asks_for_its_bound(decidb_cli_highs
     )
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off"])
 def test_a_reciprocal_past_a_double_on_a_squared_sum_names_its_clause(decidb_cli_gurobi, mode):
     # Gurobi only: HiGHS has no quadratic constraints. A query-wide factor is read when the query runs; its
@@ -653,7 +636,6 @@ R1_TOO_LARGE = [
 ]
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["require"])
 @pytest.mark.parametrize("name,decide,written", R1_TOO_LARGE, ids=[case[0] for case in R1_TOO_LARGE])
 def test_a_number_the_knapsack_plan_computes_past_a_double_names_the_budget(decidb_cli, mode, name, decide, written):
@@ -752,7 +734,6 @@ SOLVER_PATHS = [("decidb_cli_gurobi", "off"), ("decidb_cli_highs", "off"), ("dec
 EVERY_PATH = SOLVER_PATHS[:2] + [("decidb_cli", "require")]
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("outcome", ["too_large", "infinite_value"])
 @pytest.mark.parametrize("cli_fixture,mode", EVERY_PATH)
 @pytest.mark.parametrize("name,decide", DERIVED_BOTH_PATHS, ids=[case[0] for case in DERIVED_BOTH_PATHS])
@@ -760,7 +741,6 @@ def test_a_derived_coefficient_is_refused_on_every_path(request, cli_fixture, mo
     _fails(request.getfixturevalue(cli_fixture), _derived_query(decide, outcome), mode)
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("outcome", ["too_large", "infinite_value"])
 @pytest.mark.parametrize("cli_fixture,mode", SOLVER_PATHS)
 @pytest.mark.parametrize("name,decide", DERIVED_SOLVER, ids=[case[0] for case in DERIVED_SOLVER])
@@ -768,7 +748,6 @@ def test_a_coefficient_the_solver_derives_is_refused(request, cli_fixture, mode,
     _fails(request.getfixturevalue(cli_fixture), _derived_query(decide, outcome), mode)
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("outcome", ["too_large", "infinite_value"])
 @pytest.mark.parametrize("mode", ["off"])
 @pytest.mark.parametrize("name,decide", DERIVED_PRODUCT, ids=[case[0] for case in DERIVED_PRODUCT])
@@ -793,7 +772,6 @@ SQUARES = [
 ]
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("outcome", ["too_large", "infinite_value"])
 @pytest.mark.parametrize("name,decide,clause", SQUARES, ids=[case[0] for case in SQUARES])
 def test_a_square_of_a_sum_is_refused_where_each_path_reads_it(
@@ -808,7 +786,6 @@ def test_a_square_of_a_sum_is_refused_where_each_path_reads_it(
             _points_at(cli, sql, "off", "b")
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("cli_fixture,mode", EVERY_PATH)
 def test_the_constant_terms_of_the_objective_are_never_summed(request, cli_fixture, mode):
     # Each `b` is finite and `b + b` is not. A constant adds nothing to the answer, so every path reads each term on
@@ -822,7 +799,6 @@ def test_the_constant_terms_of_the_objective_are_never_summed(request, cli_fixtu
 
 # A model whose numbers are each finite, which the solver then reads its own way: the warning stays (the CLI wrapper
 # checks it is printed), and so does the solver's verdict. Gurobi answers; HiGHS refuses to load the range.
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off"])
 def test_a_model_of_finite_huge_numbers_keeps_the_solvers_verdict(decidb_cli_gurobi, decidb_cli_highs, mode):
     sql = f"SET decide_direct_solve='{mode}'; {_huge_query('y(REAL) SUCH THAT y <= 5 MINIMIZE SUM(ABS(b * y))')}"
@@ -837,7 +813,6 @@ def test_a_model_of_finite_huge_numbers_keeps_the_solvers_verdict(decidb_cli_gur
     )
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("name,decide,value", SOLVER_COEFFICIENT, ids=[case[0] for case in SOLVER_COEFFICIENT])
 def test_a_coefficient_only_the_solver_reads_is_named_as_written(decidb_cli, name, decide, value):
     _points_at(decidb_cli, _query(decide, NAN), "off", value)
@@ -846,7 +821,6 @@ def test_a_coefficient_only_the_solver_reads_is_named_as_written(decidb_cli, nam
 # `ABS` is lowered to bounds on a helper, which would word its argument's value as a bound the user never wrote ("the
 # bound -v is NaN", or "infeasible" for an infinity). The value is refused where the term is read, as written, on
 # each backend (the direct-solve plans word it the same, in test_direct_a2_single_facility_location.py).
-@pytest.mark.error
 @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
 @pytest.mark.parametrize("bad", [NAN, INFINITY], ids=["nan", "infinity"])
 def test_a_value_under_abs_is_named_as_written_not_as_a_bound(request, cli_fixture, bad):
@@ -870,7 +844,6 @@ FRAME_UNDER_ABS = [
 ]
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("name,frame,objective,clauses", FRAME_UNDER_ABS, ids=[case[0] for case in FRAME_UNDER_ABS])
 def test_a_frame_under_abs_is_named_as_written(decidb_cli, name, frame, objective, clauses):
     rows = "(1, 1.0), (2, 2.0), (3, 'Infinity'::DOUBLE), (4, 1.0)"
@@ -881,7 +854,6 @@ def test_a_frame_under_abs_is_named_as_written(decidb_cli, name, frame, objectiv
     _points_at(decidb_cli, sql, "off", frame)
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("name,decide,value", BOTH_PATHS_BOUND, ids=[case[0] for case in BOTH_PATHS_BOUND])
 def test_a_bound_that_is_nan_is_named_as_written_on_both_paths(decidb_cli, name, decide, value):
     sql = _query(decide, NAN, every_row=name in _BOUND_NAN_ON_EVERY_ROW)
@@ -908,7 +880,6 @@ FACTORS = [
 ]
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("bad,written", [(NAN, "NaN"), (INFINITY, "Infinity")], ids=["nan", "infinity"])
 @pytest.mark.parametrize("name,decide,at", FACTORS, ids=[case[0] for case in FACTORS])
 def test_a_factor_that_is_not_finite_is_named_as_written(decidb_cli, name, decide, at, bad, written):
@@ -917,7 +888,6 @@ def test_a_factor_that_is_not_finite_is_named_as_written(decidb_cli, name, decid
 
 
 # A NULL at the places the refusals above read a value (a coefficient and a bound, in A1, R1 and S1): skipped in each.
-@pytest.mark.error
 @pytest.mark.parametrize(
     "decide",
     [
@@ -936,7 +906,6 @@ def test_a_null_value_is_still_skipped_not_refused(decidb_cli, decide):
         assert _stderr(decidb_cli, sql, mode) == "", mode
 
 
-@pytest.mark.error
 def test_a_rewrite_that_needs_a_finite_bound_names_the_infinite_one_as_written(decidb_cli):
     # `norm(e, 0)` states its links with a Big-M, which no infinite bound can dominate: the value is refused where the
     # norm's `ABS` is read, as written, whether it is infinite or NaN.
@@ -946,7 +915,6 @@ def test_a_rewrite_that_needs_a_finite_bound_names_the_infinite_one_as_written(d
 
 
 # A constant bound as a literal, as an expression that is NaN, and with a factor on the decision.
-@pytest.mark.error
 @pytest.mark.parametrize(
     "decide",
     [
@@ -967,7 +935,6 @@ def test_a_constant_bound_that_is_nan_is_named(decidb_cli, decide):
 
 # Like terms of opposite signs merge to a difference of the user's literals, each finite and the difference not. Both
 # paths refuse it.
-@pytest.mark.error
 def test_a_difference_of_finite_literals_past_a_double_is_refused(decidb_cli):
     objective = "SUM(1e308 * x) - SUM(-1e308 * x)"
     sql = f"SELECT id, x FROM (VALUES (1), (2), (3)) t(id) DECIDE x(BOOL) SUCH THAT SUM(x) <= 1 MAXIMIZE {objective}"

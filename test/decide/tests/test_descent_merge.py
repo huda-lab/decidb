@@ -218,7 +218,6 @@ def _answer(cli, sql):
     return [dict(zip(table[0], values)) for values in table[1:]]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", list(THREAD_CASES))
 def test_descents_merged_from_real_threads_reach_the_optimum(decidb_cli, scope_solver, tmp_path, name):
     """The rows of five row groups are read by threads of their own and routed through one descent, each numbered by

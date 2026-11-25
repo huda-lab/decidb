@@ -64,10 +64,6 @@ import pytest
 from solver.types import VarType, ObjSense, SolverStatus
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.cons_comparison
-@pytest.mark.edge_case
-@pytest.mark.correctness
 def test_infinite_bound_survives_the_rebuilt_rhs(decidb_cli, duckdb_conn, oracle_solver):
     """``x + l_linenumber <= 1e1000`` is the same non-constraint as ``x <= 1e1000``.
 
@@ -109,9 +105,6 @@ def test_infinite_bound_survives_the_rebuilt_rhs(decidb_cli, duckdb_conn, oracle
     ), f"Objective mismatch: DeciDB={rebuilt_obj}, Oracle={result.objective_value}"
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.error_infeasible
-@pytest.mark.error
 def test_infinite_bound_wrong_direction_is_infeasible(decidb_cli):
     """``>= +inf`` is not an invalid query, it is one with no solution.
 
@@ -135,9 +128,6 @@ def test_infinite_bound_wrong_direction_is_infeasible(decidb_cli):
         )
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.cons_comparison
-@pytest.mark.edge_case
 def test_infinite_bound_is_a_tautology_for_ne(decidb_cli):
     """``<> +inf`` is satisfied by every value, so no Big-M is ever needed.
 
@@ -161,9 +151,6 @@ def test_infinite_bound_is_a_tautology_for_ne(decidb_cli):
         assert all(int(r[xi]) == 6 for r in rows), f"a vacuous <> bound restricted the model: {constraint}"
 
 
-@pytest.mark.min_max
-@pytest.mark.edge_case
-@pytest.mark.correctness
 def test_vacuous_minmax_bound_drops(decidb_cli, oracle_solver):
     """``MIN(x) <= +inf`` and ``MAX(x) >= -inf`` hold for every assignment.
 
@@ -213,9 +200,6 @@ def test_vacuous_minmax_bound_drops(decidb_cli, oracle_solver):
     ), f"Objective mismatch: DeciDB={unconstrained}, Oracle={result.objective_value}"
 
 
-@pytest.mark.min_max
-@pytest.mark.error_infeasible
-@pytest.mark.error
 def test_unreachable_minmax_bound_is_infeasible(decidb_cli):
     """``MAX(x) >= +inf`` is the mirror image: no assignment reaches it.
 
@@ -239,9 +223,6 @@ def test_unreachable_minmax_bound_is_infeasible(decidb_cli):
         )
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.edge_case
-@pytest.mark.error
 def test_nan_bound_is_still_rejected(decidb_cli):
     """``inf - inf`` is NaN, which is not a bound in either direction.
 
@@ -263,9 +244,6 @@ def test_nan_bound_is_still_rejected(decidb_cli):
     )
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.edge_case
-@pytest.mark.error
 def test_infinite_value_inside_abs_is_named(decidb_cli):
     """ABS needs a finite range, and the refusal points at the data, not at M.
 
@@ -324,9 +302,6 @@ def _by_group(rows, cols):
     return {g: sorted(v) for g, v in out.items()}
 
 
-@pytest.mark.min_max
-@pytest.mark.per_clause
-@pytest.mark.edge_case
 def test_data_reducer_bound_agrees_with_the_literal_spelling(decidb_cli):
     """``max(cap) by (g)`` folding to +inf is the same bound as a typed ``1e1000``.
 
@@ -355,10 +330,6 @@ def test_data_reducer_bound_agrees_with_the_literal_spelling(decidb_cli):
     assert reduced == {0: [6, 6], 1: [6, 6]}
 
 
-@pytest.mark.min_max
-@pytest.mark.per_clause
-@pytest.mark.edge_case
-@pytest.mark.correctness
 def test_data_reducer_bound_is_classified_per_group(decidb_cli, oracle_solver):
     """One group's bound folds to +inf, the other's to a finite 3.0.
 
@@ -400,10 +371,6 @@ def test_data_reducer_bound_is_classified_per_group(decidb_cli, oracle_solver):
     ), f"Objective mismatch: DeciDB={total}, Oracle={result.objective_value}"
 
 
-@pytest.mark.min_max
-@pytest.mark.per_clause
-@pytest.mark.when_constraint
-@pytest.mark.edge_case
 def test_data_reducer_ignores_an_infinity_it_never_reads(decidb_cli):
     """A row the reducer's own ``when`` excludes cannot poison the bound.
 
@@ -430,10 +397,6 @@ def test_data_reducer_ignores_an_infinity_it_never_reads(decidb_cli):
     assert _by_group(rows, cols) == {0: [2, 6], 1: [3, 6]}
 
 
-@pytest.mark.min_max
-@pytest.mark.per_clause
-@pytest.mark.error_infeasible
-@pytest.mark.error
 def test_data_reducer_unreachable_bound_is_infeasible(decidb_cli):
     """A reduced bound pointing out of reach is the solver's verdict to give.
 
@@ -461,10 +424,6 @@ def test_data_reducer_unreachable_bound_is_infeasible(decidb_cli):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.per_clause
-@pytest.mark.edge_case
-@pytest.mark.error
 def test_nan_from_reducer_arithmetic_is_still_rejected(decidb_cli):
     """Relaxing the reducer's guard must not let NaN through with the infinities.
 
@@ -490,10 +449,6 @@ def test_nan_from_reducer_arithmetic_is_still_rejected(decidb_cli):
     )
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.min_max
-@pytest.mark.edge_case
-@pytest.mark.error
 @pytest.mark.parametrize(
     "constraint",
     [
@@ -523,8 +478,6 @@ def test_highs_answers_an_unreachable_bound_as_infeasible(decidb_cli_highs, cons
     )
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.edge_case
 def test_highs_still_solves_a_vacuous_infinity(decidb_cli_highs):
     """`x <= +inf` points the other way and must keep solving under HiGHS.
 
@@ -544,9 +497,6 @@ def test_highs_still_solves_a_vacuous_infinity(decidb_cli_highs):
     assert sum(int(r[xi]) for r in rows) == 7
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.edge_case
-@pytest.mark.error
 @pytest.mark.parametrize(
     "declare,clause,objective",
     [

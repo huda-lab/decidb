@@ -5,16 +5,10 @@ Covers:
   - min_cost_supplier: minimize supply cost to meet demand
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_q09_minimize_cost(decidb_cli, duckdb_conn, oracle_solver):
     """Minimize cost: select >= 10 suppliers, minimize total acctbal."""
     # Uses nationkey <= 5 to ensure enough suppliers (20) for the >= 10 constraint.
@@ -66,10 +60,6 @@ def test_q09_minimize_cost(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_min_cost_supplier(decidb_cli, duckdb_conn, oracle_solver):
     """Minimize supply cost: need >= 1000 total availqty."""
     sql = """
@@ -121,10 +111,6 @@ def test_min_cost_supplier(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_minimize_count(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE SUM(x) — select fewest items meeting a threshold."""
     sql = """

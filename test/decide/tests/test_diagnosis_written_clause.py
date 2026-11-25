@@ -46,8 +46,6 @@ def _diagnostics(cli, sql):
     return out, result.stdout + result.stderr
 
 
-@pytest.mark.error
-@pytest.mark.cons_between
 def test_decision_bearing_bound_is_quoted_as_written(decidb_cli):
     """Figure 1's line 7. The clause and its repair both name what the user typed."""
     attrs, message = _diagnostics(
@@ -73,8 +71,6 @@ def test_decision_bearing_bound_is_quoted_as_written(decidb_cli):
     assert clause["edit_source"] == "virtual_offset", clause
 
 
-@pytest.mark.error
-@pytest.mark.cons_comparison
 def test_written_form_is_used_for_a_plain_comparison_too(decidb_cli):
     """Not BETWEEN-specific — the trigger is a decision in the bound."""
     _, message = _diagnostics(
@@ -91,8 +87,6 @@ def test_written_form_is_used_for_a_plain_comparison_too(decidb_cli):
     assert "ship - capacity * open" not in message, message
 
 
-@pytest.mark.error
-@pytest.mark.cons_comparison
 def test_a_data_only_bound_is_untouched(decidb_cli):
     """Nothing moved, so there is no written form to prefer — and none is invented."""
     attrs, message = _diagnostics(
@@ -110,8 +104,6 @@ def test_a_data_only_bound_is_untouched(decidb_cli):
     assert clause["suggested_change"].startswith("SUM(ship) >= "), clause
 
 
-@pytest.mark.explain
-@pytest.mark.cons_between
 def test_explain_leads_with_the_written_clause(decidb_cli):
     """EXPLAIN reads the same registry, so the written clause is what it leads with.
 
@@ -147,8 +139,6 @@ _ONE_ROW = "(VALUES (1, 60)) t(id, cap)"
 _MIXED = "SELECT id, x, o FROM {} DECIDE x(INT), o(BOOL) SUCH THAT {} MINIMIZE SUM(x)"
 
 
-@pytest.mark.error
-@pytest.mark.cons_comparison
 @pytest.mark.parametrize(
     "bound",
     [
@@ -163,8 +153,6 @@ def test_a_written_bound_that_reads_data_repairs_after_a_literal(decidb_cli, bou
     assert attrs["SUM(x) >= 100"]["edit_source"] == "source_literal", attrs
 
 
-@pytest.mark.error
-@pytest.mark.cons_comparison
 @pytest.mark.parametrize(
     "clause",
     [
@@ -180,8 +168,6 @@ def test_a_written_bound_with_no_data_repairs_before_a_data_floor(decidb_cli, cl
     assert "sum(x) >= cap + 40" not in attrs, attrs
 
 
-@pytest.mark.error
-@pytest.mark.cons_comparison
 def test_a_data_bound_with_a_decision_reports_per_row_when_expanded(decidb_cli):
     """A data bound is a profile over its rows, as `x <= cap` is, not one knob the rows share.
 
@@ -197,8 +183,6 @@ def test_a_data_bound_with_a_decision_reports_per_row_when_expanded(decidb_cli):
     assert all(r["row"] != "NULL" for r in rows), rows
 
 
-@pytest.mark.error
-@pytest.mark.cons_between
 def test_paper_figure_3_keeps_its_repair(decidb_cli):
     """Capacity and demand both read data, so the tier ties and 25 on capacity beats 50 on demand."""
     attrs, _ = _diagnostics(

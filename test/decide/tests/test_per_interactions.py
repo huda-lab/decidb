@@ -35,12 +35,6 @@ from ._scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, Scop
 # ============================================================================
 
 
-@pytest.mark.per_clause
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_per_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """per l_returnflag: max(x * l_quantity) by (l_returnflag) >= 30 — Big-M indicators must be
     partitioned per group. A global-scoping bug would let one row's indicator
@@ -130,12 +124,6 @@ def test_per_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-@pytest.mark.per_clause
-@pytest.mark.min_max
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_per_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """per l_returnflag: min(x * l_quantity) by (l_returnflag) <= 20 with INTEGER x in [1,5].
     The lower bound x>=1 prevents the trivial x=0 escape, so the MIN constraint
@@ -231,12 +219,6 @@ def test_per_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-@pytest.mark.per_clause
-@pytest.mark.min_max
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_per_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """per l_returnflag: max(x * l_quantity) by (l_returnflag) = 30 with INTEGER x in [0,5].
     Combines easy direction (per-row x*qty <= 30) with hard direction
@@ -340,11 +322,6 @@ def test_per_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-@pytest.mark.per_clause
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_per_abs_aggregate(decidb_cli, oracle_solver):
     """per grp: sum(abs(x - target)) by (grp) <= 5 — ABS auxiliary variables must be
     partitioned by `per` group. A global-scoping bug would let cross-group
@@ -442,13 +419,6 @@ def test_per_abs_aggregate(decidb_cli, oracle_solver):
 # ============================================================================
 
 
-@pytest.mark.per_clause
-@pytest.mark.var_multi
-@pytest.mark.var_boolean
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_per_multi_variable(decidb_cli, oracle_solver):
     """Two decision variables (BOOLEAN x, INTEGER y) under `per` grouping.
     The variable-indexing layer must produce the right column mapping for
@@ -542,14 +512,6 @@ def test_per_multi_variable(decidb_cli, oracle_solver):
 # ============================================================================
 
 
-@pytest.mark.per_clause
-@pytest.mark.when_constraint
-@pytest.mark.var_multi
-@pytest.mark.var_boolean
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_per_multi_variable(decidb_cli, oracle_solver):
     """`when` + `per` + two decision variables (BOOLEAN x, INTEGER y).
 
@@ -644,12 +606,6 @@ def test_when_per_multi_variable(decidb_cli, oracle_solver):
 # ============================================================================
 
 
-@pytest.mark.per_clause
-@pytest.mark.quadratic
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_qp_objective_per_constraint(
     decidb_cli,
     oracle_solver,
@@ -734,11 +690,6 @@ def test_qp_objective_per_constraint(
 # ============================================================================
 
 
-@pytest.mark.per_clause
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_per_single_row_groups(decidb_cli, oracle_solver):
     """Every `per` group has exactly one row — |group| = 1 degenerate case.
 
@@ -790,11 +741,6 @@ def test_per_single_row_groups(decidb_cli, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
 
 
-@pytest.mark.per_clause
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_per_zero_coefficient_group(decidb_cli, oracle_solver):
     """One `per` group has all-zero coefficients — its aggregate constraint is
     vacuously satisfied regardless of the decision.
@@ -855,12 +801,6 @@ def test_per_zero_coefficient_group(decidb_cli, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
 
 
-@pytest.mark.per_clause
-@pytest.mark.when_constraint
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_per_null_group_with_when(decidb_cli, scope_solver):
     """A NULL per key is in no class, also under a when.
 

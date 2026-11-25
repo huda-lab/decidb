@@ -4,19 +4,10 @@ Covers:
   - q02_integer_procurement: per-row x <= ps_availqty + global budget
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.cons_aggregate
-@pytest.mark.cons_mixed
-@pytest.mark.cons_multi
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_q02_integer_procurement(decidb_cli, duckdb_conn, oracle_solver):
     """Integer procurement: x <= availqty per row, budget SUM(x*cost) <= 10000."""
     sql = """

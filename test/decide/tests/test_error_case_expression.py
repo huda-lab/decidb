@@ -58,7 +58,6 @@ def _all(coefficient=lambda row: 1.0):
     return {n: float(coefficient(row)) for n, row in zip(_names(), _ROWS)}
 
 
-@pytest.mark.correctness
 class TestCaseOverDataIsACoefficient:
     """A CASE over data answers as the per-row value it computes."""
 
@@ -204,7 +203,6 @@ class TestCaseOverDataIsACoefficient:
         assert _dot([r[2] for r in _ROWS], _x(rows, cols)) == pytest.approx(expected)
 
 
-@pytest.mark.error
 class TestCaseOverADecisionIsRefused:
     """A CASE that reads a decision is refused by the shape check, pointing at the CASE."""
 
@@ -258,7 +256,6 @@ def _per_row_upper(bound_of):
     return [(_all(), "<=", bound_of(r)) for r in _ROWS]
 
 
-@pytest.mark.correctness
 class TestCaseAnswersEverywhere:
     """A CASE over data answers wherever the clause reads data (BUG-42's positions)."""
 

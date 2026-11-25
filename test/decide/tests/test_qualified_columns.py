@@ -12,8 +12,6 @@ TPC-H prefixes every column with its table, so the collision is produced here by
 self-joining `nation`: `n1` and `n2` both expose `n_nationkey`.
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
@@ -30,11 +28,6 @@ _ROWS_SQL = """
 """
 
 
-@pytest.mark.var_boolean
-@pytest.mark.sql_joins
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_qualified_column_distinguishes_self_join_sides(decidb_cli, duckdb_conn, oracle_solver):
     """Qualified coefficients bind, and each clause uses its own side of the join.
 
@@ -84,10 +77,6 @@ def test_qualified_column_distinguishes_self_join_sides(decidb_cli, duckdb_conn,
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.sql_joins
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
 def test_qualified_column_in_objective_only(decidb_cli, duckdb_conn):
     """A qualified coefficient in the objective alone still binds.
 
@@ -114,9 +103,6 @@ def test_qualified_column_in_objective_only(decidb_cli, duckdb_conn):
     assert chosen == expected, f"expected {expected}, got {chosen}"
 
 
-@pytest.mark.var_boolean
-@pytest.mark.sql_joins
-@pytest.mark.cons_aggregate
 def test_qualified_decide_variable_with_qualified_column(decidb_cli, duckdb_conn):
     """A keyed (`per n1:`) DECIDE variable and a qualified coefficient in one query.
 

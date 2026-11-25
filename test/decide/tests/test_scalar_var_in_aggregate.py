@@ -18,15 +18,9 @@ The paper's `max_shortfall` shape (§3.1) is the motivating example: a query-wid
 slack variable that absorbs whatever an aggregate constraint cannot meet.
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense, SolverStatus
 
 
-@pytest.mark.var_multi
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_scalar_slack_absorbs_aggregate_shortfall(decidb_cli):
     """``SUM(x) - s <= 4`` with ``MINIMIZE s`` — the paper's max_shortfall shape.
 
@@ -48,10 +42,6 @@ def test_scalar_slack_absorbs_aggregate_shortfall(decidb_cli):
     assert svals == {8}, f"expected s = 8 (SUM(x)=12, 12 - s <= 4), got {svals}"
 
 
-@pytest.mark.var_multi
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_scalar_var_added_to_aggregate(decidb_cli):
     """``SUM(x) + s <= 10`` with ``s`` forced to 4 — leaves SUM(x) <= 6.
 
@@ -71,10 +61,6 @@ def test_scalar_var_added_to_aggregate(decidb_cli):
     assert total == 6, f"expected SUM(x) = 6, got {total}"
 
 
-@pytest.mark.var_multi
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_scalar_slack_oracle_verified(decidb_cli, oracle_solver):
     """The same shape with a real trade-off, checked against an independent model.
 
@@ -117,11 +103,6 @@ def test_scalar_slack_oracle_verified(decidb_cli, oracle_solver):
     assert len({int(r[ci["s"]]) for r in rows}) == 1
 
 
-@pytest.mark.var_multi
-@pytest.mark.cons_aggregate
-@pytest.mark.per_clause
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_scalar_var_in_per_aggregate(decidb_cli):
     """``per g: sum(x) by (g) + s <= 8`` — the `per` accumulator fans out separately from the
     ungrouped one, so it needs the same rule and would otherwise be wrong only for

@@ -55,8 +55,6 @@ def _uses_y(term):
     return "y" in term
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 class TestEverySpellingIsOnePolynomial:
     """Each spelling of a square answers as the oracle's model of the polynomial it denotes."""
 
@@ -255,7 +253,6 @@ def _canonical(decidb_cli, constraint):
     return "".join("".join(" " if ch in "│┌┐└┘├┤┬┴┼─" else ch for ch in out).split())
 
 
-@pytest.mark.explain
 class TestOneSpellingOfAWholeExponent:
     """A whole exponent is written as its number however it was spelled, so `POWER(x, CAST(2 AS INTEGER))` and
     `POWER(x, 2)` are one term and merge as like terms do. A square in a limit needs Gurobi."""
@@ -275,7 +272,6 @@ class TestOneSpellingOfAWholeExponent:
         assert canonical in packed, packed
 
 
-@pytest.mark.correctness
 class TestBooleanProducts:
     """A product of BOOL decisions takes the general path: a square of b is b * b, linearized like b * d."""
 
@@ -314,7 +310,6 @@ class TestBooleanProducts:
         assert actual == pytest.approx(result.objective_value, abs=1e-6)
 
 
-@pytest.mark.error
 class TestShapeCheckRefusals:
     """One refusal per kind the shape check judges, each pointing at the term."""
 
@@ -438,8 +433,6 @@ _PAIR_ROWS = "(VALUES (1, 2.0), (2, 3.0)) t(id, w)"
 _PAIR_DOMAINS = {name: range(4) for name in ("x0", "x1", "y0", "y1")}
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 def test_a_product_and_its_reversal_are_one_term(decidb_cli_gurobi):
     """`x*y + y*x` is `2 * (x*y)`: the merge compares the two factor lists in either order."""
     rows = answer(
@@ -461,7 +454,6 @@ def test_a_product_and_its_reversal_are_one_term(decidb_cli_gurobi):
 
 # A factor raised to 0 is 1 and keeps its decisions at coefficient 0, whatever it holds: data, two decisions, one twice,
 # a negated decision, or a reducer.
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective, constant",
     [
@@ -489,7 +481,6 @@ def test_a_factor_raised_to_zero_is_one(decidb_cli, objective, constant):
     judge_rows(rows, _PAIR_DOMAINS, lambda a: True, lambda a: constant + a["x0"] + a["x1"])
 
 
-@pytest.mark.correctness
 def test_a_factor_raised_to_zero_leaves_a_bound_on_the_product_as_written(decidb_cli):
     """`x * POWER(x, 0) * POWER(x, 0) <= 2` is `x <= 2` on each row."""
     rows = answer(
@@ -506,7 +497,6 @@ def test_a_factor_raised_to_zero_leaves_a_bound_on_the_product_as_written(decidb
     )
 
 
-@pytest.mark.correctness
 def test_a_coefficient_over_a_sum_of_terms(decidb_cli):
     """`3 * (2 * b + w)` is `6 * b + 3 * w`: the 3 reaches both terms and the 2 stays on b. A BOOL decision is an
     INTEGER, so the 2 is a literal of its own type and not a cast of one."""
@@ -528,8 +518,6 @@ def test_a_coefficient_over_a_sum_of_terms(decidb_cli):
     )
 
 
-@pytest.mark.correctness
-@pytest.mark.cons_aggregate
 def test_like_terms_over_reducers_with_different_by_keys_stay_apart(decidb_cli):
     """`abs(sum(x) by (id) - 2) + abs(sum(x) by (g) - 2)` holds two ABS terms that look alike until their reducers'
     `by` keys are read: merging them as `2 * abs(...)` would read one key twice."""

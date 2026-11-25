@@ -78,7 +78,6 @@ def _assert_friendly_error(cli, sql: str, required: str) -> None:
     )
 
 
-@pytest.mark.query_diagnostics
 class TestStructuredSolverResult:
     @pytest.mark.parametrize("cli_fixture", ["decidb_cli_highs", "decidb_cli_gurobi"])
     def test_optimal_status_still_returns_solution(self, request, cli_fixture):
@@ -92,7 +91,6 @@ class TestStructuredSolverResult:
         selected_ids = [int(row[id_idx]) for row in rows if int(row[x_idx]) == 1]
         assert selected_ids == [3]
 
-    @pytest.mark.error
     @pytest.mark.parametrize(
         ("sql", "required"),
         [
@@ -118,7 +116,6 @@ class TestStructuredSolverResult:
         rows, _ = decidb_cli_highs.execute(sql, expect_warnings=("constrains nothing", "is 0 whatever"))
         assert [int(r[0]) for r in rows] == [1, 2]
 
-    @pytest.mark.error
     @pytest.mark.parametrize("sql", [_UNBOUNDED_MILP_SQL, _UNBOUNDED_MILP_MIN_SQL])
     def test_highs_inf_or_unbd_status_9_is_disambiguated(self, decidb_cli_highs, sql):
         """HiGHS MILP-unbounded can report kUnboundedOrInfeasible (raw 9).
@@ -142,7 +139,6 @@ class TestStructuredSolverResult:
             f"error:\n{combined[:700]}"
         )
 
-    @pytest.mark.error
     @pytest.mark.parametrize(
         ("sql", "required"),
         [

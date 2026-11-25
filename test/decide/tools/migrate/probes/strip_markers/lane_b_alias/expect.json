@@ -1,0 +1,7 @@
+{
+  "exit": 2,
+  "stdout": [],
+  "stderr": [
+    "test_alias.py:3: pytest.mark.correctness is not a decorator, a pytestmark entry or a marks= entry; edit it by hand"
+  ]
+}

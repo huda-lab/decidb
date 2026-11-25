@@ -74,7 +74,6 @@ def _bare(text: str) -> str:
     return re.sub(r"\s+", "", text)
 
 
-@pytest.mark.error
 class TestSyntax:
     @pytest.mark.parametrize(
         "clause, frame",
@@ -154,13 +153,11 @@ class TestSyntax:
         sql = _query("x >= 0", "MINIMIZE sum(abs(x - at(previous else 0: x) over (t.period within t.product)))")
         assert _bare("at(previous else 0: x) over (t.period within t.product)") in _explained(decidb_cli, sql)
 
-    @pytest.mark.error_parser
     def test_a_within_expression_is_refused_at_the_element(self, decidb_cli):
         """The caret is at the expression, not at `over`: the first element of the key that is no column or relation."""
         sql = _query("at(first: t.demand) over (t.period within t.product, t.id + 1) <= 3")
         decidb_cli.assert_error_at(sql, kind="Parser Error", at="t.id + 1")
 
-    @pytest.mark.error_binder
     @pytest.mark.parametrize(
         "clause, kind, at",
         [
@@ -269,7 +266,6 @@ class TestSyntax:
             word="'avg(from first to last: x) over (t.period)'",
         )
 
-    @pytest.mark.correctness
     def test_ordinary_sql_in_a_clause_keeps_its_meaning(self, decidb_cli):
         """A subquery that starts with FROM or VALUES keeps OVER, WITHIN and a named window
         as SQL's, and a decision may be called `at`."""
@@ -279,7 +275,6 @@ class TestSyntax:
         )
         assert sorted(rows) == [(1, 5.0), (2, 5.0), (3, 5.0)]
 
-    @pytest.mark.correctness
     def test_a_window_in_a_subquery_of_the_clause_still_answers(self, decidb_cli):
         """The lexer reads a frame's tokens at the clause's own level only, so a SQL window
         inside a subquery written in the clause keeps its OVER."""
@@ -299,7 +294,6 @@ class TestSyntax:
 POINT_CASES = [pytest.param(case, id=case.name) for case in CASES if case.phase == 4]
 
 
-@pytest.mark.correctness
 class TestPoint:
     @pytest.mark.parametrize("case", POINT_CASES)
     def test_the_engine_answers_each_fixture(self, decidb_cli, scope_solver, case):
@@ -379,7 +373,6 @@ def _deck_rows():
     return [dict(zip(DECK_T, row)) | policy[row[1]] for row in DECK_T_ROWS]
 
 
-@pytest.mark.correctness
 class TestPointDeck:
     def test_example_1_previous_position(self, decidb_cli, scope_solver):
         """Deck p. 44: the inventory balance, its first period falling back to the opening
@@ -516,7 +509,6 @@ TIMELINE = Over("period", within=("product",))
 CAP = clause(le(X, 9))
 
 
-@pytest.mark.correctness
 class TestPointShapes:
     @pytest.mark.parametrize(
         "clause_sql, body",
@@ -999,7 +991,6 @@ class TestPointShapes:
         assert reached == 0
 
 
-@pytest.mark.error
 class TestPointErrors:
     @pytest.mark.parametrize(
         "objective, at, message",
@@ -1054,7 +1045,6 @@ class TestPointErrors:
             "so the objective would be produced more than once",
         )
 
-    @pytest.mark.correctness
     def test_a_missing_position_drops_the_objective_term(self, decidb_cli, scope_solver):
         """D84: a frame at the objective's root that selects no position has no value, so its
         term is dropped, as a NULL objective term is; `sum(x)` beside it still counts."""
@@ -1069,7 +1059,6 @@ class TestPointErrors:
             Objective(ObjSense.MAXIMIZE, reduce("sum", X) + At(previous(), X, Over("period"))),
         )
 
-    @pytest.mark.correctness
     @pytest.mark.parametrize(
         "clause_sql, body, sense, optimum",
         [
@@ -1112,7 +1101,6 @@ class TestPointErrors:
             word="(4 and 6) in the group t.product = 'A'",
         )
 
-    @pytest.mark.correctness
     @pytest.mark.parametrize(
         "clause_sql, body, optimum",
         [
@@ -1179,7 +1167,6 @@ class TestPointErrors:
         )
         assert reached == optimum
 
-    @pytest.mark.correctness
     @pytest.mark.parametrize(
         "clause_sql, bound",
         [
@@ -1210,7 +1197,6 @@ class TestPointErrors:
             MAXIMIZE_X,
         )
 
-    @pytest.mark.correctness
     @pytest.mark.parametrize(
         "objective_sql, objective",
         [
@@ -1239,7 +1225,6 @@ class TestPointErrors:
             objective,
         )
 
-    @pytest.mark.correctness
     def test_a_present_null_payload_is_no_value(self, decidb_cli, scope_solver):
         """D84: a NULL read at the selected row is a NULL bound, as a NULL read at the row is,
         so that instance is skipped."""
@@ -1254,7 +1239,6 @@ class TestPointErrors:
             MAXIMIZE_X,
         )
 
-    @pytest.mark.correctness
     def test_a_null_no_anchor_selects_is_never_read(self, decidb_cli, scope_solver):
         """Only selected rows are read: the last period's NULL is no anchor's previous one."""
         rows = ((1, "A", 1, 4, 2), (2, "A", 2, None, 1))
@@ -1308,7 +1292,6 @@ def _range(reducer, start, end, every, policy, payload, cyclic=False):
     )
 
 
-@pytest.mark.correctness
 class TestRange:
     @pytest.mark.parametrize("case", RANGE_CASES)
     def test_the_engine_answers_each_fixture(self, decidb_cli, scope_solver, case):
@@ -1695,7 +1678,6 @@ class TestRange:
         assert [int(row["x"]) for row in answer(decidb_cli, sql)] == expected
 
 
-@pytest.mark.correctness
 class TestRangeDeck:
     def test_example_2_rolling_range(self, decidb_cli, scope_solver):
         """Deck p. 45: demand over the previous, current and next period of the same product,
@@ -1742,7 +1724,6 @@ class TestRangeDeck:
         )
 
 
-@pytest.mark.error
 class TestRangeErrors:
     def test_count_over_decisions_is_refused(self, decidb_cli):
         decidb_cli.assert_error_at(
@@ -1751,7 +1732,6 @@ class TestRangeErrors:
             at="count(from first to last: x) over (t.period)",
         )
 
-    @pytest.mark.correctness
     def test_an_objective_range_that_reads_nothing(self, decidb_cli, scope_solver):
         """D84: a reversed range in the objective reads nothing, so its term is dropped."""
         _judged(
@@ -1825,7 +1805,6 @@ class TestRangeErrors:
         cli.assert_error_at(sql, kind="Invalid Input Error", word="infeasible")
 
 
-@pytest.mark.correctness
 class TestRangeReview:
     """Found by the architecture review of the range selectors."""
 
@@ -2089,7 +2068,6 @@ class TestAbsenceAndTies:
         rows = ((1, "A", 1, None), (2, "A", 2, 5), (3, "A", 3, 6))
         assert [row["x"] for row in answer(decidb_cli, self._sql(rows, f"x <= {bound}"))] == expected
 
-    @pytest.mark.quadratic
     def test_a_square_over_a_frame_reads_two_columns(self, decidb_cli_gurobi, decidb_cli_highs):
         """`x - at(previous: x)` reads `x` at two rows, two columns: squared, it couples them,
         which only Gurobi takes. HiGHS is refused by name, where the gate had counted one
@@ -2106,8 +2084,6 @@ class TestAbsenceAndTies:
         assert_no_internal_leak(decidb_cli_highs.execute_raw(sql), "a square over a frame on HiGHS")
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 @pytest.mark.parametrize(
     "decide, clause_sql, objective, expected, objective_value, refused_at",
     [
@@ -2166,7 +2142,6 @@ def test_a_frame_over_decisions_in_a_quadratic_term(
     assert_no_internal_leak(decidb_cli_highs.execute_raw(sql), clause_sql)
 
 
-@pytest.mark.correctness
 def test_a_range_under_a_max_takes_its_push(scope_solver, decidb_cli):
     """D79: a MAX passes its push on to a range over decisions it reads, as a SUM does.
     Minimizing the largest three-period maximum pushes each window's MAX down, which its
@@ -2184,7 +2159,6 @@ def test_a_range_under_a_max_takes_its_push(scope_solver, decidb_cli):
     assert model.judge(answer(decidb_cli, sql), clauses, objective) == pytest.approx(6, abs=1e-6)
 
 
-@pytest.mark.correctness
 class TestFieldsByKeys:
     """A frame is a signature field by its keys, as the deck's annotated tree holds it (D82,
     deck p. 99): its timeline and the anchor's position there, not the value it reads."""
@@ -2259,7 +2233,6 @@ NAN_READERS = (
 )
 
 
-@pytest.mark.correctness
 class TestFrameReducerFold:
     """A reducer over data that reads a frame is SQL's aggregate over the rows it reads, in the type it binds to
     (ReduceDecideGroups), as a side table's is."""
@@ -2339,7 +2312,6 @@ TIGHT_ROWS = ((1, "a", 1, 3.0), (2, "a", 2, 4.0), (3, "a", 3, 9.0), (4, "b", 1, 
 OVER_S = "over (t.s within t.g)"
 
 
-@pytest.mark.correctness
 class TestATightestFrameBound:
     """A frame bound that differs within a group takes the group's tightest value (D85). The comparison carries the
     tag (`tightest_frame_bound`), so a cast around the frame reads the same. The answers are worked out by hand."""
@@ -2447,7 +2419,6 @@ class TestATightestFrameBound:
 CLASSED = ("id", "g", "k", "s", "c")
 
 
-@pytest.mark.correctness
 class TestAFrameBoundReadsOnlyInstances:
     """A frame bound reads the kept rows of the groups its clause holds an instance of (D68), and of those the rows in
     a class of its `per` key (D5), as a column's does. The answers are worked out by hand."""
@@ -2757,7 +2728,6 @@ NON_FINITE_EDITS = [
 ]
 
 
-@pytest.mark.correctness
 class TestNonFiniteEdit:
     """A NaN or an infinite value is refused where it stands. Writing it again as `CASE WHEN <test> THEN <value> END`,
     whatever kind of value it is, makes it NULL on the rows it fails, as the oracle's `Finite` does, and the query

@@ -125,7 +125,6 @@ def scope_solver(_raw_oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_column_key_is_one_decision_per_value(decidb_cli, scope_solver, tmp_path):
     """`per D.depotID`: one reserve per depot, shared by the depot's shipments, and each
     of the depot's rows bounds it."""
@@ -148,7 +147,6 @@ def test_column_key_is_one_decision_per_value(decidb_cli, scope_solver, tmp_path
     assert model.judge(answer, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
-@pytest.mark.correctness
 def test_relation_key_is_all_its_stored_columns(decidb_cli, scope_solver, tmp_path):
     """`per D` is `per D.depotID, D.region, D.country, D.capacity`: the same model."""
 
@@ -172,7 +170,6 @@ def test_relation_key_is_all_its_stored_columns(decidb_cli, scope_solver, tmp_pa
     assert model.judge(answer, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
-@pytest.mark.correctness
 def test_relation_key_on_a_base_table(decidb_cli, duckdb_conn, tmp_path):
     """A base table registers its key columns through the scan; `per n` still equals
     listing every column of nation."""
@@ -197,7 +194,6 @@ def test_relation_key_on_a_base_table(decidb_cli, duckdb_conn, tmp_path):
     assert _num_vars(relation) == nations
 
 
-@pytest.mark.correctness
 def test_key_across_two_relations(decidb_cli, scope_solver, tmp_path):
     """`per D.region, S.customerID`: one stock per (region, customer) pair among the rows."""
     sql = f"""
@@ -216,7 +212,6 @@ def test_key_across_two_relations(decidb_cli, scope_solver, tmp_path):
     assert model.judge(answer, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
-@pytest.mark.correctness
 def test_per_empty_is_one_decision_and_no_per_is_one_per_row(decidb_cli, scope_solver, tmp_path):
     """`per (): cap` is one decision for the query, with its objective coefficient
     counted once, while `ship` stays one per row."""
@@ -248,7 +243,6 @@ def test_per_empty_is_one_decision_and_no_per_is_one_per_row(decidb_cli, scope_s
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_key_column_survives_pruning_on_a_base_table(decidb_cli, duckdb_conn, scope_solver, tmp_path):
     """n_regionkey appears only in the key -- not in SELECT, WHERE or the clause -- yet
     keeps one decision per region."""
@@ -279,7 +273,6 @@ def test_key_column_survives_pruning_on_a_base_table(decidb_cli, duckdb_conn, sc
     assert model.judge(answer, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
-@pytest.mark.correctness
 def test_key_column_survives_pruning_on_values(decidb_cli, scope_solver, tmp_path):
     """The same on VALUES, whose columns are registered by their position: D.region is
     read only by the key."""
@@ -298,7 +291,6 @@ def test_key_column_survives_pruning_on_values(decidb_cli, scope_solver, tmp_pat
     assert model.judge(answer, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
-@pytest.mark.correctness
 def test_keyed_plan_survives_a_serialization_round_trip(decidb_cli, tmp_path):
     """Key scopes and keyed variables survive the plan round trip: the copy builds the
     same model and gives the same answer."""
@@ -318,7 +310,6 @@ def test_keyed_plan_survives_a_serialization_round_trip(decidb_cli, tmp_path):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_key_is_a_set(decidb_cli, tmp_path):
     """Order and repetition do not change a key."""
 
@@ -334,7 +325,6 @@ def test_key_is_a_set(decidb_cli, tmp_path):
     assert written == reordered
 
 
-@pytest.mark.correctness
 def test_a_null_key_value_has_no_decision(decidb_cli, scope_solver):
     """Two depots with no region have no decision: their rows show NULL, and their
     `r <= D.capacity` instances are skipped."""
@@ -354,7 +344,6 @@ def test_a_null_key_value_has_no_decision(decidb_cli, scope_solver):
     assert model.judge(answer, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
-@pytest.mark.correctness
 def test_both_clause_orders(decidb_cli, tmp_path):
     """The declaration may come after WHERE or before FROM."""
     after_where = f"""
@@ -381,7 +370,6 @@ def test_both_clause_orders(decidb_cli, tmp_path):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_four_keys_in_one_clause(decidb_cli, scope_solver, tmp_path):
     """Per row, per depot, per region and per query in one DECIDE list."""
     sql = f"""
@@ -413,7 +401,6 @@ def test_four_keys_in_one_clause(decidb_cli, scope_solver, tmp_path):
     assert model.judge(answer, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
-@pytest.mark.correctness
 def test_a_key_does_not_carry_over(decidb_cli, tmp_path):
     """`per D: open(BOOL), ship(INT)`: the key belongs to `open` alone; `ship` is per row."""
     sql = f"""
@@ -424,7 +411,6 @@ def test_a_key_does_not_carry_over(decidb_cli, tmp_path):
     assert _num_vars(decidb_cli.dump_model(sql, tmp_path / "model.dump")) == len(DEPOTS) + len(SHIPMENTS)
 
 
-@pytest.mark.correctness
 def test_two_declarators_with_one_key(decidb_cli, scope_solver, tmp_path):
     """Writing the same key twice gives each name its own decision per depot."""
     sql = f"""
@@ -449,7 +435,6 @@ def test_two_declarators_with_one_key(decidb_cli, scope_solver, tmp_path):
 TRIM = "(VALUES (1, 'a', 5), (1, 'a', 7), (2, 'b', 3)) T(k, name, cost)"
 
 
-@pytest.mark.correctness
 def test_a_relation_key_is_every_column_of_the_relation(decidb_cli, tmp_path):
     """`per T` keys on every stored column of T, the columns a clause reads as data
     included (cost here); `per T.k` keys on the one column."""
@@ -466,7 +451,6 @@ def test_a_relation_key_is_every_column_of_the_relation(decidb_cli, tmp_path):
     assert count("per T.k: x(INT)", "column") == 2
 
 
-@pytest.mark.correctness
 def test_qualified_key_names(decidb_cli, tmp_path):
     """A key element is spelled as SQL spells a column or a relation, schema-qualified
     included."""
@@ -489,7 +473,6 @@ def test_qualified_key_names(decidb_cli, tmp_path):
     assert dump("main.nation", "schema_relation") == relation
 
 
-@pytest.mark.correctness
 def test_unqualified_using_column_is_the_kept_side(decidb_cli, tmp_path):
     """After an outer join, an unqualified USING column in a key means the column of the
     side that keeps every row -- the right one after RIGHT JOIN, the left one after LEFT
@@ -524,7 +507,6 @@ def test_unqualified_using_column_is_the_kept_side(decidb_cli, tmp_path):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_result_types(decidb_cli):
     """A keyed decision returns the type of its declaration: INT as BIGINT, BOOL as
     INTEGER, REAL as DOUBLE."""
@@ -538,7 +520,6 @@ def test_result_types(decidb_cli):
     assert rows == [("BIGINT", "INTEGER", "DOUBLE")]
 
 
-@pytest.mark.explain
 def test_explain_a_keyed_query(decidb_cli):
     result = decidb_cli.execute_raw(
         f"""
@@ -566,7 +547,7 @@ def _decide(declarations: str, source: str = None) -> str:
 
 def _binder_error(sql, at, id):
     """A Binder Error that points at `at` (a piece of the query); with `at` None, DuckDB's own ambiguity error."""
-    return pytest.param(sql, at, id=id, marks=pytest.mark.error_binder)
+    return pytest.param(sql, at, id=id)
 
 
 KEY_ERRORS = [
@@ -613,7 +594,6 @@ KEY_ERRORS = [
 ]
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("sql, at", KEY_ERRORS)
 def test_key_errors(decidb_cli, sql, at):
     if at is None:
@@ -625,15 +605,11 @@ def test_key_errors(decidb_cli, sql, at):
     decidb_cli.assert_error_at(sql, kind="Binder Error", at=at)
 
 
-@pytest.mark.error
-@pytest.mark.error_parser
 def test_a_key_expression_is_refused_at_the_element(decidb_cli):
     """The caret is at the expression, not at `per`: the first of two elements that is no column or relation."""
     decidb_cli.assert_error_at(_decide("per D.region, S.demand + 1: x(INT)"), kind="Parser Error", at="S.demand + 1")
 
 
-@pytest.mark.error
-@pytest.mark.error_binder
 def test_generated_column_is_not_a_key_column(decidb_cli, tmp_path):
     """A generated column only repeats the stored columns it is computed from: a key may
     not name one, and `per g` leaves it out."""
@@ -663,7 +639,6 @@ def test_generated_column_is_not_a_key_column(decidb_cli, tmp_path):
     assert _num_vars(dump) == 2
 
 
-@pytest.mark.correctness
 def test_per_decision_in_a_qualified_reducer_answers(decidb_cli, scope_solver):
     """``SUM(per D: capacity * open)`` with `open` per D is ``sum(per D: ...)`` (S4): each
     depot's capacity counts once, so D2 and D3 fit under 50 together."""
@@ -688,7 +663,6 @@ def test_per_decision_in_a_qualified_reducer_answers(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.correctness
 def test_keyed_decision_beside_a_reducer_answers(decidb_cli, scope_solver):
     """``SUM(x) + open <= 5`` with `open` per depot is generated once per row (D30): each
     row bounds the total plus its depot's `open`."""

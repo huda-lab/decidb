@@ -9,19 +9,11 @@ Covers:
   - Verifies decorrelation into JOIN and per-row RHS evaluation.
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from ._oracle_helpers import group_indices
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.cons_aggregate
-@pytest.mark.cons_subquery
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_correlated_subquery_perrow_bound(decidb_cli, duckdb_conn, oracle_solver):
     """Correlated subquery provides per-row upper bound from another table.
 
@@ -79,11 +71,6 @@ def test_correlated_subquery_perrow_bound(decidb_cli, duckdb_conn, oracle_solver
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.cons_subquery
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_correlated_subquery_boolean_filter(decidb_cli, duckdb_conn, oracle_solver):
     """Correlated subquery as a boolean gate: only select items whose supplier has positive balance.
 
@@ -140,11 +127,6 @@ def test_correlated_subquery_boolean_filter(decidb_cli, duckdb_conn, oracle_solv
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.cons_subquery
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_correlated_subquery_objective(decidb_cli, duckdb_conn, oracle_solver):
     """Correlated subquery provides per-row objective coefficients.
 
@@ -204,13 +186,6 @@ def test_correlated_subquery_objective(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.cons_aggregate
-@pytest.mark.cons_subquery
-@pytest.mark.when_constraint
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_correlated_subquery_when_composition(decidb_cli, duckdb_conn, oracle_solver):
     """WHEN filter combined with correlated subquery on per-row bound.
 
@@ -275,12 +250,6 @@ def test_correlated_subquery_when_composition(decidb_cli, duckdb_conn, oracle_so
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.cons_aggregate
-@pytest.mark.cons_subquery
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_correlated_subquery_null_coalesce(decidb_cli, duckdb_conn, oracle_solver):
     """Correlated subquery returning NULL for some rows, handled via COALESCE.
 
@@ -340,12 +309,6 @@ def test_correlated_subquery_null_coalesce(decidb_cli, duckdb_conn, oracle_solve
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.cons_aggregate
-@pytest.mark.cons_subquery
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_correlated_subquery_is_real(decidb_cli, duckdb_conn, oracle_solver):
     """Correlated subquery providing a fractional per-row upper bound on(REAL).
 
@@ -424,11 +387,6 @@ def test_correlated_subquery_is_real(decidb_cli, duckdb_conn, oracle_solver):
 # "Without per"). These two used to be rejection tests in test_error_binder.py.
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.cons_subquery
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_correlated_subquery_aggregate_rhs_tightest_bound(decidb_cli, duckdb_conn, oracle_solver):
     """`SUM(x * cost) <= (correlated subquery)` binds against the MIN of the column.
 
@@ -485,12 +443,6 @@ def test_correlated_subquery_aggregate_rhs_tightest_bound(decidb_cli, duckdb_con
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.cons_subquery
-@pytest.mark.per_clause
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_correlated_subquery_aggregate_per_rhs_tightest_per_group(decidb_cli, duckdb_conn, oracle_solver):
     """Under `per ps_suppkey:`, the bound is read within each class, not globally.
 
@@ -549,12 +501,6 @@ def test_correlated_subquery_aggregate_per_rhs_tightest_per_group(decidb_cli, du
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.cons_subquery
-@pytest.mark.when_constraint
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_correlated_subquery_rhs_ignores_aggregate_local_when(decidb_cli, duckdb_conn, oracle_solver):
     """A reducer's own `when` scopes that reducer, never the bound's row set.
 

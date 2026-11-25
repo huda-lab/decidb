@@ -11,12 +11,7 @@ Positive ``x(INT)`` coverage lives in the constraint/objective suites
 and others), so it is not duplicated here.
 """
 
-import pytest
 
-
-@pytest.mark.var_integer
-@pytest.mark.error_parser
-@pytest.mark.error
 def test_simple_test(decidb_cli):
     """Omitted type: ``DECIDE x`` is rejected, at the name.
 

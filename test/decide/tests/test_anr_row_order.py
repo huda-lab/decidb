@@ -203,7 +203,6 @@ ARRIVAL_FROM = table("t", ("id", "g", "v"), ((1, "a", 5), (2, "b", 6), (3, "a", 
 ARRIVAL_JOIN = f"{ARRIVAL_FROM} JOIN {values((('a', 9), ('b', 9)), 'd', ('g', 'cap'))} USING (g)"
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "from_sql, clause_sql",
     [
@@ -221,7 +220,6 @@ def test_rows_reach_the_operator_in_the_order_written(solver_path, tmp_path, fro
         assert [ub for _, ub in dump_bounds(dump)] == [i + 1 for i in order[0]], name
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "control, failure",
     [
@@ -243,7 +241,6 @@ def test_the_judgment_fails_an_answer_that_follows_row_order(solver_path, scope_
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "case, order",
     [
@@ -274,13 +271,11 @@ A_HELPER_FEW_ROWS_READ = Case(
 )
 
 
-@pytest.mark.correctness
 def test_a_helper_few_rows_read_is_read_at_each(solver_path, scope_solver):
     """The helper has its instance at the two rows that read it and none at the other 38."""
     _judge(solver_path, scope_solver, A_HELPER_FEW_ROWS_READ, A_HELPER_FEW_ROWS_READ.sql)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("case", _named(ANSWERED))
 def test_the_model_keeps_its_size_in_every_order(solver_path, tmp_path, case):
     """A clause lost on some order, or one generated twice, may not move the optimum when it does not bind. The model's
@@ -298,7 +293,6 @@ def test_the_model_keeps_its_size_in_every_order(solver_path, tmp_path, case):
     assert not moved, f"written {written}, moved {moved}"
 
 
-@pytest.mark.diagnose
 @pytest.mark.parametrize("order", _each_order(F17))
 def test_a_diagnosis_finds_one_repair_in_every_order(solver_path, scope_solver, order):
     """F17: the cheapest repair loosens `ship >= 1`, and the objective it reaches is the oracle's over the repaired

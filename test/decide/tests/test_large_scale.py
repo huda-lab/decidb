@@ -1,7 +1,8 @@
-"""Large-scale performance tests.
+"""Correctness tests on larger ranges, selected with ``-m large_scale``.
 
-These tests exercise DECIDE on bigger datasets to measure scaling behavior.
-They use wider WHERE ranges to increase the number of decision variables.
+Both tests check DECIDE against the oracle. They use wider WHERE ranges to
+increase the number of decision variables: l_orderkey < 500 (a few hundred
+lineitem rows) and all of 1995 (a few thousand orders).
 """
 
 import pytest
@@ -11,11 +12,6 @@ from comparison.compare import compare_solutions
 
 
 @pytest.mark.large_scale
-@pytest.mark.performance
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_knapsack_large(decidb_cli, duckdb_conn, oracle_solver):
     """Knapsack on a larger range (l_orderkey < 500)."""
     sql = """
@@ -66,11 +62,6 @@ def test_knapsack_large(decidb_cli, duckdb_conn, oracle_solver):
 
 
 @pytest.mark.large_scale
-@pytest.mark.performance
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_order_selection_large(decidb_cli, duckdb_conn, oracle_solver):
     """Order selection on a wider date range (full year 1995)."""
     sql = """

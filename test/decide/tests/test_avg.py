@@ -26,8 +26,6 @@ def _fetch(duckdb_conn, sql):
     return duckdb_conn.execute(sql).fetchall()
 
 
-@pytest.mark.avg_rewrite
-@pytest.mark.correctness
 def test_avg_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE AVG(x * col) should give the same argmax as MAXIMIZE SUM(x * col)."""
     base = """
@@ -80,8 +78,6 @@ def test_avg_objective(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.avg_rewrite
-@pytest.mark.correctness
 def test_avg_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """AVG(x*value) <= 5 with N=4 rows ⇒ SUM(x*value) <= 20."""
     sql = f"""
@@ -122,8 +118,6 @@ def test_avg_constraint(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.avg_rewrite
-@pytest.mark.correctness
 def test_avg_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """when tier='high': avg(x*value) <= 6 uses N_when (number of high rows)."""
     values = "VALUES ('a', 10, 'high'), ('b', 5, 'low'), " "('c', 8, 'high'), ('d', 3, 'low')"
@@ -168,8 +162,6 @@ def test_avg_with_when(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.avg_rewrite
-@pytest.mark.correctness
 def test_avg_with_per(decidb_cli, duckdb_conn, oracle_solver):
     """per grp: avg(x*value) by (grp) <= 4 uses N_g per group."""
     values = "VALUES ('a', 10, 'A'), ('b', 5, 'B'), ('c', 8, 'A'), ('d', 3, 'B')"
@@ -214,8 +206,6 @@ def test_avg_with_per(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.avg_rewrite
-@pytest.mark.correctness
 def test_avg_with_when_per(decidb_cli, duckdb_conn, oracle_solver):
     """AVG with both when and per: the when filters first, then per/by groups."""
     values = (
@@ -268,8 +258,6 @@ def test_avg_with_when_per(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.avg_rewrite
-@pytest.mark.correctness
 def test_avg_boolean(decidb_cli, duckdb_conn, oracle_solver):
     """AVG(x) <= 0.5 with 4 BOOLEAN rows ⇒ SUM(x) <= 2."""
     sql = f"""
@@ -311,8 +299,6 @@ def test_avg_boolean(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.avg_rewrite
-@pytest.mark.correctness
 def test_avg_integer(decidb_cli, duckdb_conn, oracle_solver):
     """AVG(x) <= 3 with 3 INTEGER rows (x <= 5) ⇒ SUM(x) <= 9."""
     values = "VALUES ('a', 10), ('b', 5), ('c', 8)"
@@ -356,8 +342,6 @@ def test_avg_integer(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.avg_rewrite
-@pytest.mark.correctness
 def test_avg_bilinear_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """AVG(x*y) <= 0.5 with 3 rows, both x,y BOOLEAN. AND-linearize the product."""
     data_sql = "SELECT * FROM (VALUES (1), (2), (3)) t(value)"
@@ -403,8 +387,6 @@ def test_avg_bilinear_constraint(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.avg_rewrite
-@pytest.mark.correctness
 def test_avg_not_equal_boolean(decidb_cli, duckdb_conn, oracle_solver):
     """AVG(x) <> 0.5 with 4 BOOLEAN rows ⇒ SUM(x) <> 2 (Big-M disjunction).
 
@@ -464,8 +446,6 @@ def test_avg_not_equal_boolean(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.avg_rewrite
-@pytest.mark.correctness
 def test_avg_not_equal_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """when tier='high': avg(x) <> 0.5 — N scales with the rows the when keeps.
 
@@ -530,8 +510,6 @@ def test_avg_not_equal_with_when(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.avg_rewrite
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, factor, op, bound, sense, extra",
     [
@@ -592,7 +570,6 @@ def test_avg_scaled_constraint(decidb_cli, duckdb_conn, oracle_solver, clause, f
     )
 
 
-@pytest.mark.avg_rewrite
 def test_avg_no_decide_var(decidb_cli):
     """AVG(col) without decide variables must pass through to normal DuckDB.
 
@@ -610,8 +587,6 @@ def test_avg_no_decide_var(decidb_cli):
     assert abs(rows[0][ci["avg_val"]] - 6.5) < 1e-6, f"Expected AVG=6.5, got {rows[0][ci['avg_val']]}"
 
 
-@pytest.mark.avg_rewrite
-@pytest.mark.correctness
 def test_an_avg_that_reads_no_row_is_dropped_from_the_objective(decidb_cli, oracle_solver):
     """`AVG(when value > 100: value * x)` reads no row, so it is NULL and its term is dropped (deck p. 56): the
     objective is `SUM(x)` alone, which every x at its cap maximizes. No division by the empty count is made."""
@@ -632,8 +607,6 @@ def test_an_avg_that_reads_no_row_is_dropped_from_the_objective(decidb_cli, orac
     assert [row[1] for row in rows] == pytest.approx([result.variable_values[name] for name in names])
 
 
-@pytest.mark.avg_rewrite
-@pytest.mark.correctness
 def test_avg_of_squares_in_a_constraint_divides_by_the_row_count(decidb_cli_gurobi, oracle_solver):
     """`AVG(POWER(x - value, 2)) <= 4` is `SUM((x - value)^2) <= 16`: the squares are one product group, scaled by the
     count. Maximizing SUM(x) moves every x two above its value."""
@@ -662,8 +635,6 @@ def test_avg_of_squares_in_a_constraint_divides_by_the_row_count(decidb_cli_guro
     assert [row[1] for row in rows] == pytest.approx([result.variable_values[name] for name in names], abs=1e-4)
 
 
-@pytest.mark.avg_rewrite
-@pytest.mark.correctness
 def test_avg_of_squares_in_the_objective_divides_by_the_row_count(decidb_cli, oracle_solver):
     """`MINIMIZE AVG(POWER(x - value, 2))` is the sum of squares over the row count; with `x <= 6` each x is its value
     where it fits and 6 where it does not."""

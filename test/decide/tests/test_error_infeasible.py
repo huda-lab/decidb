@@ -11,8 +11,6 @@ import pytest
 from solver.types import ObjSense, SolverStatus, VarType
 
 
-@pytest.mark.error_infeasible
-@pytest.mark.error
 class TestInfeasibleModels:
     """DeciDB should raise InvalidInputException for infeasible problems,
     and the oracle should independently report INFEASIBLE."""
@@ -259,9 +257,6 @@ class TestInfeasibleModels:
         assert rows and rows[0][0] == pytest.approx(-1.0)
 
 
-@pytest.mark.error_infeasible
-@pytest.mark.error
-@pytest.mark.edge_case
 class TestDegenerateConstraintRows:
     """A constraint whose left-hand side keeps no decision term at all — every
     coefficient is literally zero, or they cancel — still has to be answered as an
@@ -337,8 +332,6 @@ class TestDegenerateConstraintRows:
         assert oracle_solver.solve().status == SolverStatus.INFEASIBLE
 
 
-@pytest.mark.error_infeasible
-@pytest.mark.error
 class TestUnboundedModels:
     """DeciDB should detect unbounded models (as opposed to infeasible ones).
     The oracle cross-verifies by independently returning UNBOUNDED. Gurobi's

@@ -61,8 +61,6 @@ from ._scope_cases import answer, scope_solver, table, table_rows  # noqa: F401 
 from .test_scope_combinations import BODIES, COLUMNS, DECISIONS, FRONTS, MAXIMIZE_X, ROWS, X_BOUND, _cells
 from solver.types import ObjSense, SolverStatus
 
-pytestmark = pytest.mark.correctness
-
 X = Var("x")
 
 

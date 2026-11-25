@@ -41,20 +41,17 @@ def _query(objective: str, clause: str = "ship <= S.demand", decide: str = "ship
         ORDER BY shipmentID"""
 
 
-@pytest.mark.correctness
 def test_omitted_per_is_per_empty(decidb_cli, tmp_path):
     omitted = decidb_cli.dump_model(_query("MAXIMIZE SUM(ship)"), tmp_path / "omitted.dump")
     assert omitted == decidb_cli.dump_model(_query("MAXIMIZE per (): sum(ship)"), tmp_path / "written.dump")
 
 
-@pytest.mark.correctness
 def test_when_in_front_is_the_reducer_when(decidb_cli, tmp_path):
     front = decidb_cli.dump_model(_query("MAXIMIZE when S.priority: sum(S.demand * ship)"), tmp_path / "front.dump")
     inside = decidb_cli.dump_model(_query("MAXIMIZE sum(when S.priority: S.demand * ship)"), tmp_path / "inside.dump")
     assert front == inside
 
 
-@pytest.mark.correctness
 def test_when_in_front_reads_kept_rows_only(decidb_cli, scope_solver):
     """S2 and S4 carry a NULL weight; the `when` drops them, so it is never read."""
     columns = ("id", "w", "cap")
@@ -84,7 +81,6 @@ def test_when_in_front_reads_kept_rows_only(decidb_cli, scope_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_a_query_wide_decision_beside_a_reducer_counts_once(decidb_cli, scope_solver):
     """`D.networkCapacity` is one value over the kept rows, and `s` counts once -- even
     though the `when` drops the first row."""
@@ -113,7 +109,6 @@ def test_a_query_wide_decision_beside_a_reducer_counts_once(decidb_cli, scope_so
     )
 
 
-@pytest.mark.correctness
 def test_a_keyed_decision_with_one_instance_counts_once(decidb_cli, scope_solver):
     """`r` is keyed by depot; over D1's two shipments it has one instance, counted once."""
     sql = f"""
@@ -141,7 +136,6 @@ def test_a_keyed_decision_with_one_instance_counts_once(decidb_cli, scope_solver
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective, value, maximize",
     [
@@ -172,7 +166,6 @@ def test_a_square_outside_a_reducer_is_read_once_in_the_objective(decidb_cli_gur
     judge_rows(answer(decidb_cli_gurobi, sql), domains, lambda a: True, value, maximize)
 
 
-@pytest.mark.error
 @pytest.mark.parametrize(
     "objective, kind, at, word",
     [
@@ -274,7 +267,6 @@ def _two_level_cells():
             yield pytest.param(outer, inner, sense, id=f"{sense}-{outer}-{inner}")
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("outer, inner, sense", list(_two_level_cells()))
 def test_two_level_form(decidb_cli, scope_solver, outer, inner, sense):
     """The nine combinations in both directions, less the cells above; the NULL-key rows are in no group."""
@@ -291,7 +283,6 @@ def test_two_level_form(decidb_cli, scope_solver, outer, inner, sense):
     )
 
 
-@pytest.mark.correctness
 def test_two_level_form_over_nullable_data(decidb_cli, scope_solver):
     """A NULL weight makes its row's term NULL, so the row is read by no term: it is in no group (`c` holds only such a
     row, so it has no group), and a group keeps its other rows. Every term of the objective carries that filter."""
@@ -313,7 +304,6 @@ def test_two_level_form_over_nullable_data(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.correctness
 def test_two_level_form_under_when(decidb_cli, scope_solver):
     """The `when` drops row 2, group a's heaviest weight: the best group is then b, at 8;
     without the `when` it is a, at 21 through row 2."""
@@ -374,7 +364,6 @@ FORMER_REFUSALS = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("objective_sql, objective", FORMER_REFUSALS)
 def test_a_former_two_level_refusal_answers(decidb_cli, scope_solver, objective_sql, objective):
     """A `when` in either reducer, a `by` other than the `per` key, an outer `avg` and a
@@ -394,8 +383,6 @@ def test_a_former_two_level_refusal_answers(decidb_cli, scope_solver, objective_
     )
 
 
-@pytest.mark.error
-@pytest.mark.error_binder
 def test_a_keyed_objective_is_refused(decidb_cli):
     decidb_cli.assert_error_at(
         f"""
@@ -408,7 +395,6 @@ def test_a_keyed_objective_is_refused(decidb_cli):
     )
 
 
-@pytest.mark.correctness
 def test_a_nested_reducer_in_a_constraint(decidb_cli, scope_solver):
     """A nest in a constraint, refused before ANR phase 2: each depot's largest shipment,
     once per depot, sums to at most 50."""
@@ -430,7 +416,6 @@ _NO_ROW_COLUMNS = ("id", "g", "cap", "w", "c")
 _NO_ROW_ROWS = ((1, "a", 5, 1, True), (2, "a", 4, 5, False), (3, "b", 3, 2, True), (4, "b", 6, 1, True))
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective_sql, objective, warnings",
     [
@@ -476,8 +461,6 @@ def test_an_objective_part_that_reads_no_row_is_dropped(decidb_cli, scope_solver
     )
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 def test_an_inner_min_counts_every_member_of_its_group(decidb_cli, scope_solver):
     """Row 1's weight is 0, which caps group a's minimum at 0 whatever x1 is: the budget
     belongs to group b. A member is a row the reducer reads, not a row with a nonzero
@@ -504,8 +487,6 @@ def test_an_inner_min_counts_every_member_of_its_group(decidb_cli, scope_solver)
     )
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 def test_a_composed_objective_reads_the_kept_rows(decidb_cli, scope_solver):
     """`when S.priority: min(S.demand * ship) + sum(ship)`: S2, a priority shipment with
     no demand, holds the minimum at 0, so the objective is the priority total."""
@@ -534,7 +515,6 @@ def test_a_composed_objective_reads_the_kept_rows(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "inner, tail",
     [
@@ -562,8 +542,6 @@ def test_two_level_form_spellings(decidb_cli, scope_solver, inner, tail):
     )
 
 
-@pytest.mark.correctness
-@pytest.mark.explain
 def test_two_level_form_plan_prints_its_key_as_written(decidb_cli, scope_solver):
     """The plan names the per key as the user wrote it (`t.g,t.id`), not as the key's columns are listed (`t.g, t.id`):
     BindTwoLevelObjective reads the written fragment before it moves the `per` marker that holds it."""

@@ -58,9 +58,6 @@ _DATA_OFFSET = 14.0
 _CAP = 18.0
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_nested_product_matches_expanded_spelling(decidb_cli):
     """``SUM(q*(price+x))`` and ``SUM(q*price + q*x)`` are the same constraint.
 
@@ -87,9 +84,6 @@ def test_nested_product_matches_expanded_spelling(decidb_cli):
     assert nested == expanded, f"same constraint, different answers: nested={nested}, expanded={expanded}"
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_nested_product_oracle(decidb_cli, oracle_solver):
     """``SUM(q*(price+x)) <= 18`` maximizing ``SUM(x*q)``.
 
@@ -131,9 +125,6 @@ def test_nested_product_oracle(decidb_cli, oracle_solver):
     assert lhs <= _CAP + 1e-6, f"user-written constraint violated: {lhs} > {_CAP}"
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_nested_product_subtraction(decidb_cli, oracle_solver):
     """``SUM(q*(price-x)) >= 11`` — the ``-`` arm of the same distribution.
 
@@ -176,9 +167,6 @@ def test_nested_product_subtraction(decidb_cli, oracle_solver):
     assert lhs >= bound - 1e-6, f"user-written constraint violated: {lhs} < {bound}"
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_nested_product_scaled_reducer(decidb_cli):
     """``2 * SUM(q*(price+x)) <= 36`` — a scaled reducer over the same body.
 
@@ -205,9 +193,6 @@ def test_nested_product_scaled_reducer(decidb_cli):
     assert abs(obj - 4.0) <= 1e-6, f"expected objective 4, got {obj}"
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 # One case per physical storage of the operand: int32 (DECIMAL(9,2)), int64 (DECIMAL(18,2)) and double. The table's own
 # DECIMAL(2,1) (int16) is the query of `test_nested_product_oracle`: a cast to the type a column has is no cast.
 @pytest.mark.parametrize("decl", ["DECIMAL(9,2)", "DECIMAL(18,2)", "DOUBLE"])

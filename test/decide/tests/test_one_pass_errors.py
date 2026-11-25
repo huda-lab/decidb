@@ -65,7 +65,6 @@ def _query(frame, cells, failed_anchor, consumed):
         MAXIMIZE sum(x) ORDER BY id"""
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("frame,cells,failed_anchor,total,error", FRAME_ERRORS)
 def test_a_frame_failure_without_a_consuming_instance_is_deferred(
     decidb_cli, frame, cells, failed_anchor, total, error
@@ -75,7 +74,6 @@ def test_a_frame_failure_without_a_consuming_instance_is_deferred(
     assert sum(row["x"] for row in rows) == pytest.approx(total)
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("frame,cells,failed_anchor,total,error", FRAME_ERRORS)
 def test_a_frame_failure_is_raised_when_an_instance_consumes_it(decidb_cli, frame, cells, failed_anchor, total, error):
     """The same anchor now has a class: deferral must preserve and report its original failure."""

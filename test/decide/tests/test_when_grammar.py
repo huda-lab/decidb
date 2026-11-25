@@ -12,8 +12,6 @@ This file pins:
 See `context/docs/language/guide.md` §6.
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
@@ -62,10 +60,6 @@ def _run_oracle_test(
 # ===========================================================================
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_when_paren_not_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """`sum(when (NOT w): ...)` — parenthesized NOT in a constraint.
 
@@ -119,10 +113,6 @@ def test_when_paren_not_constraint(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_when_paren_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """`sum(when (tier = 'high'): ...)` — parenthesized comparison in a constraint.
 
@@ -176,10 +166,6 @@ def test_when_paren_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_when_paren_arith_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """`sum(when (a + b > 5): ...)` — parenthesized arithmetic+comparison in a constraint.
 
@@ -238,9 +224,6 @@ def test_when_paren_arith_constraint(decidb_cli, duckdb_conn, oracle_solver):
 # ===========================================================================
 
 
-@pytest.mark.when
-@pytest.mark.when_objective
-@pytest.mark.correctness
 def test_when_paren_not_objective(decidb_cli, duckdb_conn, oracle_solver):
     """`MAXIMIZE when (NOT w): ...` — parenthesized NOT on the objective.
 
@@ -296,9 +279,6 @@ def test_when_paren_not_objective(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_objective
-@pytest.mark.correctness
 def test_when_paren_eq_objective(decidb_cli, duckdb_conn, oracle_solver):
     """`MAXIMIZE when (tier = 'high'): ...` — parenthesized comparison on the objective.
 
@@ -354,9 +334,6 @@ def test_when_paren_eq_objective(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_objective
-@pytest.mark.correctness
 def test_when_unparen_eq_objective_matches_parenthesized(decidb_cli):
     """A simple objective comparison belongs inside WHEN without a repair pass."""
     template = """
@@ -374,9 +351,6 @@ def test_when_unparen_eq_objective_matches_parenthesized(decidb_cli):
     assert unparenthesized == parenthesized
 
 
-@pytest.mark.when
-@pytest.mark.when_objective
-@pytest.mark.correctness
 def test_when_paren_arith_objective(decidb_cli, duckdb_conn, oracle_solver):
     """`MAXIMIZE when (a + b > 5): ...` — parenthesized arithmetic+comparison on the objective."""
     data_sql = """

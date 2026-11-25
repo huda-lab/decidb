@@ -34,10 +34,6 @@ def _compute_abs_objective(decidb_rows, decidb_cols, var_name, ref_col):
     return sum(abs(float(row[ci[var_name]]) - float(row[ci[ref_col]])) for row in decidb_rows)
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_abs_objective_basic(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE SUM(ABS(new_qty - l_quantity)) with aggregate constraint."""
     sql = """
@@ -103,10 +99,6 @@ def test_abs_objective_basic(decidb_cli, duckdb_conn, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
 
-@pytest.mark.var_real
-@pytest.mark.when_constraint
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_abs_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE when l_returnflag = 'R': sum(abs(new_qty - l_quantity))."""
     sql = """
@@ -179,10 +171,6 @@ def test_abs_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
 
-@pytest.mark.var_real
-@pytest.mark.per_clause
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_abs_objective_with_per(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE SUM(ABS(new_qty - l_quantity)) with a per l_orderkey constraint."""
     sql = """
@@ -253,10 +241,6 @@ def test_abs_objective_with_per(decidb_cli, duckdb_conn, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_abs_constraint_per_row(decidb_cli, duckdb_conn, oracle_solver):
     """Per-row constraint: ABS(new_qty - l_quantity) <= 5."""
     sql = """
@@ -330,10 +314,6 @@ def test_abs_constraint_per_row(decidb_cli, duckdb_conn, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_abs_constraint_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     """Aggregate constraint: SUM(ABS(new_qty - l_quantity)) <= 50."""
     sql = """
@@ -405,11 +385,6 @@ def test_abs_constraint_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.when_constraint
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_abs_constraint_aggregate_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """when l_returnflag = 'R': sum(abs(new_qty - l_quantity)) <= 30.
 
@@ -495,10 +470,6 @@ def test_abs_constraint_aggregate_with_when(decidb_cli, duckdb_conn, oracle_solv
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_abs_multiple_terms(decidb_cli, duckdb_conn, oracle_solver):
     """Two ABS terms: MINIMIZE SUM(ABS(x - a) + ABS(y - b))."""
     sql = """
@@ -596,7 +567,6 @@ def test_abs_multiple_terms(decidb_cli, duckdb_conn, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
 
-@pytest.mark.correctness
 def test_abs_no_decide_var(decidb_cli, duckdb_conn):
     """ABS without DECIDE variable is regular SQL — should not be rewritten."""
     sql = """
@@ -622,11 +592,6 @@ def test_abs_no_decide_var(decidb_cli, duckdb_conn):
         assert abs(float(pr[1]) - float(er[1])) <= 1e-6
 
 
-@pytest.mark.var_boolean
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_abs_mixed_vars(decidb_cli, duckdb_conn, oracle_solver):
     """Mixed BOOLEAN + REAL with ABS on REAL variable only."""
     sql = """
@@ -705,10 +670,6 @@ def test_abs_mixed_vars(decidb_cli, duckdb_conn, oracle_solver):
     assert s_sum >= 5, f"Boolean constraint violated: SUM(s) = {s_sum}"
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_real_abs_fractional_target_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """``SUM(ABS(x - 2.5)) <= K`` with(REAL) and a non-integer target constant.
 
@@ -783,10 +744,6 @@ def test_real_abs_fractional_target_oracle(decidb_cli, duckdb_conn, oracle_solve
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_abs_maximize_objective_basic(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE SUM(ABS(x - l_quantity)): Big-M reformulation must return correct optimum.
 
@@ -881,10 +838,6 @@ def test_abs_maximize_objective_basic(decidb_cli, duckdb_conn, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_abs_maximize_bound_inferred_from_sum(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE SUM(ABS(x - l_quantity)) with no explicit bound but SUM(x) = 100.
 
@@ -943,10 +896,6 @@ def test_abs_maximize_bound_inferred_from_sum(decidb_cli, duckdb_conn, oracle_so
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_abs_constraint_per_row_hard_ge(decidb_cli, duckdb_conn):
     """Per-row hard direction ``ABS(x - l_quantity) >= K`` (Big-M sign-indicator path).
 
@@ -979,10 +928,6 @@ def test_abs_constraint_per_row_hard_ge(decidb_cli, duckdb_conn):
         assert abs(x - qty) >= k - 1e-4, f"hard ABS constraint violated: |{x}-{qty}| < {k}"
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_abs_constraint_per_row_hard_eq(decidb_cli, duckdb_conn):
     """Per-row ``ABS(x - l_quantity) = K`` exactly (both Big-M bounds active).
 
@@ -1015,10 +960,6 @@ def test_abs_constraint_per_row_hard_eq(decidb_cli, duckdb_conn):
         assert abs(abs(x - qty) - k) <= 1e-4, f"ABS equality violated: ||{x}-{qty}| - {k}|"
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_abs_constraint_aggregate_hard_ge(decidb_cli, duckdb_conn, oracle_solver):
     """Aggregate hard direction ``SUM(ABS(x - l_quantity)) >= K``.
 
@@ -1115,10 +1056,6 @@ def test_abs_constraint_aggregate_hard_ge(decidb_cli, duckdb_conn, oracle_solver
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_abs_min_geq_per_row_hard(decidb_cli):
     """``MIN(ABS(x - 5)) >= K`` — easy-MIN strip to per-row hard ABS.
 
@@ -1143,10 +1080,6 @@ def test_abs_min_geq_per_row_hard(decidb_cli):
         assert abs(xv - 5.0) >= 3.0 - 1e-4
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_abs_max_geq_aggregate_hard(decidb_cli):
     """``MAX(ABS(x - 5)) >= K`` — aggregate hard MAX layered over ABS Big-M.
 
@@ -1172,10 +1105,6 @@ def test_abs_max_geq_aggregate_hard(decidb_cli):
     assert max(abs(xv - 5.0) for xv in xs) >= 3.0 - 1e-4
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_abs_between_both_bounds(decidb_cli):
     """``ABS(x - 5) BETWEEN 2 AND 8`` — both bounds at once.
 
@@ -1201,10 +1130,6 @@ def test_abs_between_both_bounds(decidb_cli):
         assert 2.0 - 1e-4 <= dev <= 8.0 + 1e-4
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_abs_on_both_sides(decidb_cli):
     """``ABS(x - 3) <= ABS(x - 9)`` — ABS on both sides of the comparison.
 
@@ -1228,10 +1153,6 @@ def test_abs_on_both_sides(decidb_cli):
         assert abs(xv - 3.0) <= abs(xv - 9.0) + 1e-4
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_abs_data_column_coefficient_may_be_negative(decidb_cli, oracle_solver):
     """SUM(w * ABS(x - t)) <= K where w is a column that goes negative.
 
@@ -1327,11 +1248,6 @@ def _pin_abs_aux(oracle_solver, xname, dname, yname, target, two_m, tag):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.when_constraint
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_abs_constraint_aggregate_hard_ge_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """`when l_linenumber <= 2: sum(abs(x - l_quantity)) >= K`.
 
@@ -1398,11 +1314,6 @@ def test_abs_constraint_aggregate_hard_ge_with_when(decidb_cli, duckdb_conn, ora
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.per_clause
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_abs_constraint_aggregate_hard_ge_with_per(decidb_cli, oracle_solver):
     """`per grp: sum(abs(x - target)) by (grp) >= 50`.
 
@@ -1505,12 +1416,10 @@ def _judge_grouped_nested(cli):
 
 
 @_NESTED_SOLVERS
-@pytest.mark.correctness
 def test_nested_abs_over_a_grouped_reducer(request, cli_fixture):
     _judge_grouped_nested(request.getfixturevalue(cli_fixture))
 
 
-@pytest.mark.correctness
 def test_nested_abs_over_a_grouped_reducer_lowered(decidb_cli_gurobi):
     """The same on Gurobi with every construct lowered: the sign-indicator envelope
     rather than the native ABS."""
@@ -1518,7 +1427,6 @@ def test_nested_abs_over_a_grouped_reducer_lowered(decidb_cli_gurobi):
 
 
 @_NESTED_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, holds",
     [
@@ -1559,7 +1467,6 @@ def test_nested_abs_inner_auxiliary_cannot_float(request, cli_fixture, clause):
 
 
 @_NESTED_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize("sense, maximize", [("MINIMIZE", False), ("MAXIMIZE", True)])
 def test_nested_abs_in_the_objective(request, cli_fixture, sense, maximize):
     """`sum(abs(abs(x) - 2))` over x in [-3, 3]: 0 at |x| = 2 when minimized, 2 per row at
@@ -1607,7 +1514,6 @@ def _signed_objective(objective):
 
 
 @_NESTED_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective, value, maximize",
     [
@@ -1659,7 +1565,6 @@ def test_abs_objective_sign_under_sense(request, cli_fixture, objective, value, 
 # were aggregate rows the model builder read row by row, and the optimum, a total of 8, answered 0. A reducer a
 # function reads is a helper decision of its own (RewriteScopedReducers, `under_function`).
 @_NESTED_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "sense, objective, maximize",
     [
@@ -1682,7 +1587,6 @@ def test_abs_of_a_total_in_the_objective(request, cli_fixture, sense, objective,
 # The same total grouped by a key: `by (k)` over one group, and over two groups under a `when` that keeps one, so
 # the other group's row stays free and no group's total is read for the whole table.
 @_NESTED_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "keys, objective, kept",
     [
@@ -1710,7 +1614,6 @@ def test_abs_of_a_keyed_total_in_the_objective(request, cli_fixture, keys, objec
 # decide_optimizer.cpp) and every case gets the one exact envelope; the cases differ in the data only: one negative
 # weight (the query once called unbounded) and a zero weight beside a negative one.
 @_NESTED_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "weights",
     [(-1, 1, 1), (0, 1, -1)],
@@ -1772,7 +1675,6 @@ _HARD_SOLVERS = pytest.mark.parametrize(
 
 
 @_HARD_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective, value, maximize",
     [
@@ -1794,7 +1696,6 @@ def test_abs_under_an_extremum_objective(request, cli_fixture, extra_env, object
 
 
 @_HARD_SOLVERS
-@pytest.mark.correctness
 def test_abs_under_a_hard_min_constraint(request, cli_fixture, extra_env):
     """`min(abs(x - 1)) <= 1` is the hard direction of a MIN: some member must reach 1."""
     cli = request.getfixturevalue(cli_fixture).with_env(extra_env)
@@ -1834,7 +1735,6 @@ def _abs_sign_rows(dump: str, aux_col: int) -> tuple[float, float, float]:
     return ceiling, a1, -a2
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "decide, ceiling, a1, a2",
     [
@@ -1872,7 +1772,6 @@ def test_abs_sign_rows_are_sized_by_the_signed_interval(decidb_cli_highs, tmp_pa
     assert _abs_sign_rows(dump, 2) == (ceiling, a1, a2), dump
 
 
-@pytest.mark.correctness
 def test_abs_sign_rows_cover_a_demand_beyond_the_box(decidb_cli_highs, tmp_path):
     """`ABS(x) >= 5` over x in [-1, 1] cannot be met, and the interval grows to [-5, 5] so that widening x stays representable."""
     path = tmp_path / "demand.dump"
@@ -1885,7 +1784,6 @@ def test_abs_sign_rows_cover_a_demand_beyond_the_box(decidb_cli_highs, tmp_path)
 
 
 @_HARD_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "bounds, objective, feasible, value",
     [
@@ -1930,7 +1828,6 @@ _SCOPE_ROWS = "(VALUES (1, 'a', 2), (2, 'a', 3), (3, 'b', 4)) t(id, k, w)"
 _SCOPE_W = (2, 3, 4)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
 @pytest.mark.parametrize(
     "declare, clause, domains, holds, objective, sizes",
@@ -2013,7 +1910,6 @@ def _group_sum_abs_model(oracle_solver, name):
 
 
 @_NESTED_SOLVERS
-@pytest.mark.correctness
 def test_abs_of_a_sum_of_group_sums_beside_a_total_minimized(request, cli_fixture, oracle_solver):
     """`MINIMIZE -sum(x) + 3 * abs(S - 4)`: the optimum totals 4 and scores -4."""
     cli = request.getfixturevalue(cli_fixture)
@@ -2030,7 +1926,6 @@ def test_abs_of_a_sum_of_group_sums_beside_a_total_minimized(request, cli_fixtur
 
 
 @_NESTED_SOLVERS
-@pytest.mark.correctness
 def test_abs_of_a_sum_of_group_sums_beside_a_total_maximized(request, cli_fixture, oracle_solver):
     """`MAXIMIZE 0 * sum(x) + abs(S - 2)`: the total of 8 is farthest from 2."""
     cli = request.getfixturevalue(cli_fixture)
@@ -2057,7 +1952,6 @@ def test_abs_of_a_sum_of_group_sums_beside_a_total_maximized(request, cli_fixtur
 # whose maximum by g is 2, 2, 3 and whose minimum by g is 1, 1, 3.
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "cli_fixture, extra_env",
     [
@@ -2101,7 +1995,6 @@ def test_a_reducer_over_data_under_abs_is_read_as_data(
 _AVERAGED_IDS = (1, 2, 3)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "cli_fixture, extra_env",
     [("decidb_cli_gurobi", {}), ("decidb_cli_gurobi", {"DECIDB_TEST_DIRECT_SOLVE": "off"})],
@@ -2124,7 +2017,6 @@ def test_a_double_bound_over_an_int_abs_is_read_on_every_row(request, cli_fixtur
     )
 
 
-@pytest.mark.error
 def test_a_boolean_times_an_unbounded_abs_names_the_abs_as_written(decidb_cli):
     """The refusal states its kind and quotes the ABS the user wrote, spacing and case included, not the helper
     column that holds its value."""
@@ -2210,7 +2102,6 @@ def _squared_total(a):
 
 
 @_SHARED_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize("swapped", [False, True], ids=["upper-first", "lower-first"])
 def test_a_shared_abs_in_a_sum_is_pinned_whichever_clause_reads_it_first(request, cli_fixture, extra_env, swapped):
     """`x + sum(abs(x - 3))` is read by a clause that pushes it down and one that pushes it up. The helper holding the
@@ -2223,7 +2114,6 @@ def test_a_shared_abs_in_a_sum_is_pinned_whichever_clause_reads_it_first(request
 
 
 @_SHARED_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, sub, bound",
     [
@@ -2240,7 +2130,6 @@ def test_an_abs_in_a_helper_pushed_up_is_pinned_exactly(request, cli_fixture, ex
     _judge_shared(cli, clause, _shared_between(sub, low=bound))
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("swapped", [False, True], ids=["upper-first", "lower-first"])
 def test_a_shared_abs_in_a_definition_is_pinned_whichever_clause_reads_it_first(decidb_cli_gurobi, swapped):
     """The same pair over `sum(abs(x - 3) + power(x, 2))`, a body a definition holds (`t = q` when two readers push it
@@ -2269,7 +2158,6 @@ _SHARED_BINARIES = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("clause, binaries", _SHARED_BINARIES)
 def test_a_shared_abs_pays_for_the_exact_encoding_only_where_a_reader_needs_it(
     decidb_cli_gurobi, tmp_path, clause, binaries
@@ -2288,7 +2176,6 @@ def test_a_shared_abs_pays_for_the_exact_encoding_only_where_a_reader_needs_it(
 
 
 @_NESTED_SOLVERS
-@pytest.mark.correctness
 def test_abs_in_a_helper_a_hard_min_reads_is_boxed(request, cli_fixture):
     """`min(sum(abs(x - 3)) by (g)) <= 2`: the MIN is pushed down, its hard way, so the sum it reads needs a box, and
     the ABS under the sum is pinned exactly to give it one."""
@@ -2315,7 +2202,6 @@ def test_abs_in_a_definition_a_hard_min_reads_is_boxed(decidb_cli_gurobi, tmp_pa
 # the model keeps it as a quadratic row.
 
 
-@pytest.mark.correctness
 def test_a_boolean_times_an_abs_is_linearized_once_the_abs_has_its_helper(decidb_cli, tmp_path):
     """`sum(b * abs(x - 2)) >= 5` over three rows, two of which `b` may pick: the answer is judged against every
     assignment, and the model holds no quadratic row, the product's helper standing for it. The ABS is exact (the
@@ -2338,7 +2224,6 @@ def test_a_boolean_times_an_abs_is_linearized_once_the_abs_has_its_helper(decidb
     )
 
 
-@pytest.mark.correctness
 def test_a_boolean_times_an_abs_the_objective_pushes_down_is_boxed(decidb_cli, tmp_path):
     """`MINIMIZE sum(b * abs(x - 2))`: the objective pushes the ABS down, so it is not exact and needs no Big-M, but
     the product's rows read its top, which `x`'s box gives (4). The answer is judged against every assignment."""
@@ -2393,7 +2278,6 @@ _ABS_PRODUCT_CASES = [
 ]
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off", "auto"])
 @pytest.mark.parametrize("body, abs_call", _ABS_PRODUCT_CASES)
 def test_abs_over_a_product_or_power_is_refused_at_the_abs(decidb_cli, mode, body, abs_call):
@@ -2401,7 +2285,6 @@ def test_abs_over_a_product_or_power_is_refused_at_the_abs(decidb_cli, mode, bod
     decidb_cli.assert_error_at(sql, kind="Not implemented Error", at=abs_call, word=_ABS_PRODUCT_REFUSAL)
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off", "auto"])
 def test_abs_over_a_product_with_nullable_data_is_refused_not_crashed(decidb_cli, mode):
     """A SUM over a nullable column reads each of its terms as 0 on a NULL row (the direct front end's
@@ -2418,7 +2301,6 @@ def test_abs_over_a_product_with_nullable_data_is_refused_not_crashed(decidb_cli
 _BOOL_PRODUCT_DOMAINS = {**{f"b{i}": range(2) for i in range(2)}, **{f"x{i}": range(4) for i in range(2)}}
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("mode", ["off", "auto"])
 @pytest.mark.parametrize(
     "operand, value",

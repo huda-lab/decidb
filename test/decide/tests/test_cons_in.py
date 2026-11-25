@@ -49,10 +49,6 @@ def _build_in_domain_model(oracle, test_id, data, domain, big_M, when_mask=None,
     return vnames
 
 
-@pytest.mark.cons_in
-@pytest.mark.var_integer
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_in_domain_restriction(decidb_cli, duckdb_conn, oracle_solver):
     """x IN (0, 1, 3) — restrict integer variable to a sparse domain."""
     sql = """
@@ -101,10 +97,6 @@ def test_in_domain_restriction(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.cons_in
-@pytest.mark.var_integer
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_in_single_value(decidb_cli, duckdb_conn, oracle_solver):
     """x IN (3) — single-value IN, equivalent to x = 3."""
     sql = """
@@ -146,10 +138,6 @@ def test_in_single_value(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.cons_in
-@pytest.mark.var_integer
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_in_negative_domain_lowers_floor(decidb_cli, duckdb_conn, oracle_solver):
     """x IN (-5, 3, 7) MINIMIZE — a negative domain value must stay reachable.
 
@@ -203,10 +191,6 @@ def test_in_negative_domain_lowers_floor(decidb_cli, duckdb_conn, oracle_solver)
     )
 
 
-@pytest.mark.cons_in
-@pytest.mark.var_integer
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_in_arithmetic_domain_lowers_floor(decidb_cli, duckdb_conn, oracle_solver):
     """x IN (0 - 5, 3, 7) — a domain value written as arithmetic still lowers the floor.
 
@@ -259,10 +243,6 @@ def test_in_arithmetic_domain_lowers_floor(decidb_cli, duckdb_conn, oracle_solve
     )
 
 
-@pytest.mark.cons_in
-@pytest.mark.var_integer
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_in_cast_domain_floor_uses_cast_value(decidb_cli, duckdb_conn, oracle_solver):
     """x IN (CAST(-5.6 AS INTEGER), 3) — the floor must use the post-cast value.
 
@@ -312,11 +292,6 @@ def test_in_cast_domain_floor_uses_cast_value(decidb_cli, duckdb_conn, oracle_so
     )
 
 
-@pytest.mark.cons_in
-@pytest.mark.var_integer
-@pytest.mark.when
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_in_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """when condition: x IN (0, 2, 4) — IN restriction gated by a row filter."""
     sql = """
@@ -369,10 +344,6 @@ def test_in_with_when(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.cons_in
-@pytest.mark.var_boolean
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_in_boolean_explicit(decidb_cli, duckdb_conn, oracle_solver):
     """x(BOOL) with x IN (0, 1) — trivially satisfied, no auxiliary vars needed."""
     sql = """
@@ -422,10 +393,6 @@ def test_in_boolean_explicit(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.cons_in
-@pytest.mark.var_real
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_real_in_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """x IN (non-integer values) on a REAL variable.
 
@@ -487,10 +454,6 @@ def test_real_in_oracle(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.cons_in
-@pytest.mark.var_integer
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_in_negative_value_with_negative_upper_bound(decidb_cli, duckdb_conn, oracle_solver):
     """x IN (-5, 0, 5) AND x <= -3 — the IN's negative value signs x down, so -5 is the answer.
 
@@ -536,10 +499,6 @@ def test_in_negative_value_with_negative_upper_bound(decidb_cli, duckdb_conn, or
     )
 
 
-@pytest.mark.cons_in
-@pytest.mark.var_integer
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_in_negative_value_with_per_row_upper_bound(decidb_cli, duckdb_conn, oracle_solver):
     """x IN (-5, 0, 5) AND x <= l_linenumber - 4 — the upper bound varies per row.
 
@@ -601,8 +560,6 @@ def _keyed_objective(a):
     return sum(w * a[f"x{i}"] for i, w in enumerate(_IN_W))
 
 
-@pytest.mark.cons_in
-@pytest.mark.correctness
 @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
 @pytest.mark.parametrize(
     "declare, clause, domains, holds, objective, columns, rows",
@@ -664,8 +621,6 @@ def test_in_emits_one_indicator_set_per_instance_of_the_decision_and_its_domain(
     judge_rows(answer(cli, sql), domains, holds, objective)
 
 
-@pytest.mark.cons_in
-@pytest.mark.correctness
 def test_in_per_class_keeps_the_diagnosis_of_the_clause_beside_it(decidb_cli):
     """With the IN's rows one per class, DIAGNOSE still names the bound that conflicts with
     the domain and the edit that restores it."""

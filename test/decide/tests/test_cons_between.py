@@ -16,11 +16,6 @@ from solver.types import VarType, ObjSense, SolverStatus
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_between
-@pytest.mark.cons_multi
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_q10_logic_dependency(decidb_cli, duckdb_conn, oracle_solver):
     """BETWEEN constraint: x BETWEEN 0 AND 5, maximize count."""
     sql = """
@@ -72,11 +67,6 @@ def test_q10_logic_dependency(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_between
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_aggregate_between_standalone(decidb_cli, duckdb_conn, oracle_solver):
     """Standalone aggregate BETWEEN: ``SUM(x * weight) BETWEEN lo AND hi``.
 
@@ -134,11 +124,6 @@ def test_aggregate_between_standalone(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_between
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_real_between_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """Per-row BETWEEN with non-integer bounds on a REAL variable.
 
@@ -278,10 +263,6 @@ def _check_wrapped_between(decidb_cli, oracle_solver, data, sense, query_tail, b
             raise AssertionError(f"[{mode}] {error}") from None
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_between
-@pytest.mark.when_row
-@pytest.mark.correctness
 @pytest.mark.parametrize("form, sense", _FORM_SENSES, ids=[f"{f}-{s}" for f, s in _FORM_SENSES])
 def test_between_when_row_matches_some_rows(decidb_cli, duckdb_conn, oracle_solver, form, sense):
     """The bounds hold on the rows where the `when` holds and nowhere else.
@@ -306,11 +287,6 @@ def test_between_when_row_matches_some_rows(decidb_cli, duckdb_conn, oracle_solv
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_between
-@pytest.mark.cons_aggregate
-@pytest.mark.when_constraint
-@pytest.mark.correctness
 @pytest.mark.parametrize("form, sense", _FORM_SENSES, ids=[f"{f}-{s}" for f, s in _FORM_SENSES])
 def test_between_when_aggregate(decidb_cli, duckdb_conn, oracle_solver, form, sense):
     """`when flag: SUM(x) BETWEEN 2 AND 4` sums the flagged rows only, for both its bounds."""
@@ -328,12 +304,6 @@ def test_between_when_aggregate(decidb_cli, duckdb_conn, oracle_solver, form, se
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_between
-@pytest.mark.cons_aggregate
-@pytest.mark.when_constraint
-@pytest.mark.per_clause
-@pytest.mark.correctness
 @pytest.mark.parametrize("form, when, sense", _FORM_WHEN_SENSES, ids=[f"{f}-{w}-{s}" for f, w, s in _FORM_WHEN_SENSES])
 def test_between_by_aggregate(decidb_cli, duckdb_conn, oracle_solver, form, when, sense):
     """`[when flag:] SUM(x) by (g) BETWEEN 1 AND 2` bounds each group's sum, over the flagged rows under a `when`."""

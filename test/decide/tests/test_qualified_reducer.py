@@ -119,7 +119,6 @@ def _customer_order_chain_data(duckdb_conn, nation_key):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_qualified_and_unqualified_diverge(decidb_cli, duckdb_conn, oracle_solver):
     """Same query, qualifier removed: the unqualified reducer weights each nation by
     its customer count, and each form matches its own oracle."""
@@ -181,7 +180,6 @@ def test_qualified_and_unqualified_diverge(decidb_cli, duckdb_conn, oracle_solve
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_three_relation_composite_qualifier_differs_from_single_and_unqualified(decidb_cli, duckdb_conn, oracle_solver):
     """`sum(per c,o: ...)` over a customer/orders/lineitem chain. The composite
     qualifier's tuple identity is (customer, order): it collapses only the fan-out
@@ -261,7 +259,6 @@ def test_three_relation_composite_qualifier_differs_from_single_and_unqualified(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_qualified_avg_denominator_is_distinct_entities(decidb_cli, duckdb_conn, oracle_solver):
     """`AVG(per n: cost * keepN)` averages over nations; the unqualified form averages
     over join rows, so the two scale differently."""
@@ -306,7 +303,6 @@ def test_qualified_avg_denominator_is_distinct_entities(decidb_cli, duckdb_conn,
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("agg,sense", [("MIN", "MAXIMIZE"), ("MAX", "MINIMIZE")])
 def test_qualified_minmax(decidb_cli, duckdb_conn, agg, sense):
     """MIN/MAX accept a qualifier. De-duplication cannot change an extremum — every
@@ -353,7 +349,6 @@ def test_qualified_minmax(decidb_cli, duckdb_conn, agg, sense):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_qualified_reducer_in_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """A budget stated once per nation. Under row semantics the same budget would
     be exceeded by a nation's customer count, so the two forms admit different
@@ -402,7 +397,6 @@ def test_qualified_reducer_in_constraint(decidb_cli, duckdb_conn, oracle_solver)
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_qualified_reducer_with_per(decidb_cli, duckdb_conn):
     """A per-nation budget stated once per nation. Each `per` class holds exactly one
     nation, so every group's charge is that nation's cost — feasible only for the
@@ -432,7 +426,6 @@ def test_qualified_reducer_with_per(decidb_cli, duckdb_conn):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_mixed_qualified_and_unqualified_objective(decidb_cli, duckdb_conn, oracle_solver):
     """Only the qualified term de-duplicates; the unqualified term beside it keeps
     row semantics."""
@@ -480,7 +473,6 @@ def test_mixed_qualified_and_unqualified_objective(decidb_cli, duckdb_conn, orac
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_qualified_reducer_scalar_times_entity_data_is_weighted_and_deduplicated(
     decidb_cli, duckdb_conn, oracle_solver
 ):
@@ -527,7 +519,6 @@ _REJECT_BASE = """
 """
 
 
-@pytest.mark.correctness
 def test_two_relation_composite_qualifier_equals_unqualified_when_query_has_only_those_two_relations(decidb_cli):
     """`sum(per n,c: ...)` is now legal (batch E). Its composite tuple identity is the
     concatenation of n's and c's own keys — which, in a query joining only n and c,
@@ -552,7 +543,6 @@ def test_two_relation_composite_qualifier_equals_unqualified_when_query_has_only
     assert sorted(composite) == sorted(unqualified)
 
 
-@pytest.mark.error_binder
 def test_unknown_relation_in_multi_relation_qualifier_rejected(decidb_cli):
     """`sum(per n,bogus: ...)`: the same rejection as the single-relation case, pointing at the unresolvable
     relation."""
@@ -565,7 +555,6 @@ def test_unknown_relation_in_multi_relation_qualifier_rejected(decidb_cli):
     )
 
 
-@pytest.mark.correctness
 def test_foreign_column_inside_qualified_reducer_is_one_value_per_variant(decidb_cli, duckdb_conn):
     """D71: a customer's balance varies within a nation, so `SUM(per n: c.c_acctbal * keepN)`
     reads one value per distinct balance of each nation -- `SUM(DISTINCT c_acctbal)`, as
@@ -587,7 +576,6 @@ def test_foreign_column_inside_qualified_reducer_is_one_value_per_variant(decidb
     assert reached == pytest.approx(sum(min(0.0, weight) for weight in weights.values()), abs=1e-6)
 
 
-@pytest.mark.correctness
 def test_row_scoped_decision_inside_qualified_reducer_is_one_value_per_row(decidb_cli):
     """A row-scoped decision is one instance per joined row, so each row of a nation is a
     variant of its own (D71) and `SUM(per n: ...)` reads what the unqualified form reads."""
@@ -603,7 +591,6 @@ def test_row_scoped_decision_inside_qualified_reducer_is_one_value_per_row(decid
     assert all(int(row[3]) == 5 for row in qualified)
 
 
-@pytest.mark.error_binder
 def test_query_wide_decision_alone_inside_qualified_reducer_rejected(decidb_cli):
     """A query-wide (`per ()`) decision standing *alone* inside a qualified reducer is still
     rejected: the body is row-invariant, so there is nothing for the reducer to
@@ -616,7 +603,6 @@ def test_query_wide_decision_alone_inside_qualified_reducer_rejected(decidb_cli)
         )
 
 
-@pytest.mark.error_binder
 def test_unknown_relation_qualifier_rejected(decidb_cli):
     decidb_cli.assert_error_at(
         _REJECT_BASE.format(
@@ -637,8 +623,6 @@ def test_unknown_relation_qualifier_rejected(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_qualified_hard_max_objective(decidb_cli, duckdb_conn):
     """`MAXIMIZE MAX(per n: ...)` — the Big-M direction.
 
@@ -680,8 +664,6 @@ def test_qualified_hard_max_objective(decidb_cli, duckdb_conn):
     assert sum(q_keep.values()) <= 2, "qualified budget violated"
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_qualified_hard_min_constraint(decidb_cli, duckdb_conn):
     """`MIN(per n: ...) <= K` — the hard direction on the constraint side."""
     sql = """
@@ -720,7 +702,6 @@ def test_qualified_hard_min_constraint(decidb_cli, duckdb_conn):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_qualified_reducer_with_aggregate_local_when_in_objective(decidb_cli, duckdb_conn):
     """Both masks apply, and the qualifier survives the composition.
 
@@ -764,7 +745,6 @@ def test_qualified_reducer_with_aggregate_local_when_in_objective(decidb_cli, du
     ), f"unqualified form should be row-weighted and pick 5, got {u_keep}"
 
 
-@pytest.mark.correctness
 def test_aggregate_local_when_filters_inside_a_qualified_reducer(decidb_cli):
     """The WHEN mask still excludes rows once the qualifier is in play.
 
@@ -786,7 +766,6 @@ def test_aggregate_local_when_filters_inside_a_qualified_reducer(decidb_cli):
     assert keep.get(5) == 1, f"nation 14 is filtered out of the objective, so 5 is the only gain: {keep}"
 
 
-@pytest.mark.correctness
 def test_qualified_reducer_with_aggregate_local_when_in_constraint(decidb_cli):
     """The same composition (WHEN before the comparison) now works on the
     *constraint* side too, matching the objective case above.
@@ -824,7 +803,6 @@ def test_qualified_reducer_with_aggregate_local_when_in_constraint(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_composed_minmax_preserves_the_qualifier(decidb_cli):
     """Adding `+ MAX(keepN)` to a qualified reducer must not change what the
     qualifier means.
@@ -861,7 +839,6 @@ def test_composed_minmax_preserves_the_qualifier(decidb_cli):
     )
 
 
-@pytest.mark.correctness
 def test_composed_minmax_preserves_the_qualifier_in_a_constraint(decidb_cli):
     """The composed *constraint* path is separate code from the objective path,
     so it needs its own pin.
@@ -896,7 +873,6 @@ def test_composed_minmax_preserves_the_qualifier_in_a_constraint(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_qualified_reducer_as_a_bound(decidb_cli, duckdb_conn, oracle_solver):
     """``SUM(per n: keepN) <= SUM(per n: n_nationkey) / 25`` — the qualifier de-duplicates the
     right-hand side too.

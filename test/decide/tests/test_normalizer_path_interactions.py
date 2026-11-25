@@ -25,8 +25,6 @@ wrong answer in a user query.
 import functools
 import re
 
-import pytest
-
 from decidb_cli import DeciDBCliError
 from solver.types import ObjSense, SolverStatus, VarType
 
@@ -74,11 +72,6 @@ def _solve_and_compare(oracle_solver, decidb_obj, tol=5e-2):
 # matrix.
 
 
-@pytest.mark.quadratic
-@pytest.mark.when
-@pytest.mark.when_objective
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_quadratic_objective_with_when(decidb_cli, oracle_solver):
     """`MINIMIZE sum(when w: power(x - t, 2))` — quadratic objective with
     a reducer's own `when`. Only w-true rows contribute to Q and linear
@@ -115,12 +108,6 @@ def test_quadratic_objective_with_when(decidb_cli, oracle_solver):
     _solve_and_compare(oracle_solver, decidb_obj)
 
 
-@pytest.mark.quadratic
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 @_expect_gurobi
 def test_quadratic_constraint_with_when_and_constant_offset(decidb_cli, oracle_solver):
     """`sum(when w: power(x, 2)) + 3 <= K` — quadratic constraint with
@@ -164,11 +151,6 @@ def test_quadratic_constraint_with_when_and_constant_offset(decidb_cli, oracle_s
 # `Bool * Real` shape inside the WHEN-tagged SUM.
 
 
-@pytest.mark.bilinear
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_bilinear_constraint_with_when(decidb_cli, oracle_solver):
     """`sum(when w: x * y) <= K` — bilinear (Bool * Real) constraint with
     a reducer's own `when`. McCormick reformulation must apply only to
@@ -219,11 +201,6 @@ def test_bilinear_constraint_with_when(decidb_cli, oracle_solver):
     _solve_and_compare(oracle_solver, decidb_obj, tol=1e-3)
 
 
-@pytest.mark.bilinear
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_bilinear_constraint_with_when_and_constant_offset(decidb_cli, oracle_solver):
     """`sum(when w: x * y) + 3 <= K` — bilinear + WHEN + constant offset.
     Verifies the WHEN-path additive walk peels the `+3` cleanly without
@@ -284,11 +261,6 @@ def test_bilinear_constraint_with_when_and_constant_offset(decidb_cli, oracle_so
 # then runs as usual on the (effectively unchanged) expression.
 
 
-@pytest.mark.min_max
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_composed_sum_plus_min_with_when(decidb_cli, oracle_solver):
     """`sum(x*v) + min(when w: x*v) >= K` — composed MIN with the MIN
     term WHEN-filtered. The MIN here is in the easy direction (MIN >= K

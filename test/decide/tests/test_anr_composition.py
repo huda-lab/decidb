@@ -100,7 +100,6 @@ NEXT_X = At(next_(), X, TIMELINE)
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 class TestMembersDropped:
     @pytest.mark.parametrize(
         "cli_fixture, clause_sql, body, objective",
@@ -359,7 +358,6 @@ def _single(clause_sql, objective="MAXIMIZE sum(x)", rows=SINGLE_ROWS):
         SUCH THAT x <= 9 AND {clause_sql} {objective} ORDER BY id"""
 
 
-@pytest.mark.correctness
 class TestUnderAbs:
     @pytest.mark.parametrize(
         "cli_fixture, clause_sql, objective_sql, body, objective",
@@ -557,7 +555,6 @@ class TestUnderAbs:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 class TestObjective:
     @pytest.mark.parametrize(
         "clause_sql, objective_sql, extra, objective",
@@ -654,7 +651,6 @@ class TestObjective:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 class TestComposition:
     @pytest.mark.parametrize(
         "clause_sql, body, objective",
@@ -795,7 +791,6 @@ class TestComposition:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 class TestDefects:
     @pytest.mark.parametrize("objective", [MAXIMIZE_X, MINIMIZE_X], ids=["maximize", "minimize"])
     def test_a_skipped_instance_keeps_a_reducers_members(self, scope_solver, decidb_cli, objective):
@@ -942,7 +937,6 @@ class TestDefects:
         )
 
 
-@pytest.mark.explain
 def test_explain_prints_the_clause_as_written(decidb_cli):
     """A dropped member is a NULL test, no rewrite: EXPLAIN prints the clause as written."""
     result = decidb_cli.execute_raw("EXPLAIN " + _edge(f"sum(at(previous: x) {TL}) by (t.product) <= 4"))
@@ -958,7 +952,6 @@ WHEN_ROWS = ((1, False, "a"), (2, True, "a"), (3, False, "b"), (4, True, "b"))
 KEPT_FIRST = WHEN_ROWS[1:] + WHEN_ROWS[:1]
 
 
-@pytest.mark.correctness
 class TestAnAbsUnderAWhen:
     """`abs` of a reducer inside another reducer's `when`: the auxiliary has no value on a row the `when` rejects (D88),
     so its definition stands on a row where it has one, whichever comes first. The sums are worked out by hand."""

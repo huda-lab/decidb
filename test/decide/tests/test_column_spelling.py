@@ -9,8 +9,6 @@ import csv
 import io
 import re
 
-import pytest
-
 _OFF = "SET decide_direct_solve='off'; "
 _JOIN = (
     "(VALUES (1, 'a', 20, true), (2, 'b', 25, true)) S(id, k, cap, priority) "
@@ -33,7 +31,6 @@ def _answer(cli, sql):
     return list(csv.DictReader(io.StringIO(result.stdout)))
 
 
-@pytest.mark.explain
 def test_two_relations_sharing_a_column_name_print_as_written(decidb_cli):
     """`cap` is in both relations; the clause echoes with the relation the user wrote on each, not `cap` twice."""
     sql = f"SELECT S.id, x FROM {_JOIN} DECIDE x(BOOL) SUCH THAT when S.cap > 12: x * D.cap >= S.cap MAXIMIZE sum(x)"
@@ -49,7 +46,6 @@ def test_two_relations_sharing_a_column_name_print_as_written(decidb_cli):
     assert [row["x"] for row in _answer(decidb_cli, repaired)] == ["1", "1"]
 
 
-@pytest.mark.explain
 def test_a_bare_column_stays_bare_and_a_quoted_one_stays_quoted(decidb_cli):
     sql = (
         "SELECT id, x FROM (VALUES (1, 5, 'a'), (2, 6, 'b')) t(id, \"my cap\", g) "
@@ -59,7 +55,6 @@ def test_a_bare_column_stays_bare_and_a_quoted_one_stays_quoted(decidb_cli):
     assert 'x<=t."mycap"' in plan and 'perg:sum(x)by(g)<="mycap"' in plan, plan
 
 
-@pytest.mark.explain
 def test_each_clause_keeps_its_own_spelling_of_a_key(decidb_cli):
     """Two keys over the same columns share one key table entry, which holds one text; each clause echoes its own."""
     sql = (
@@ -72,7 +67,6 @@ def test_each_clause_keeps_its_own_spelling_of_a_key(decidb_cli):
         assert text in plan, plan
 
 
-@pytest.mark.error
 def test_a_product_refusal_over_a_join_quotes_the_column_as_written(decidb_cli):
     """`decide_linear_form.cpp` refuses a product of decisions in the objective; over a join the data column reads as
     the user wrote it (it was `capacity * ship * q` with its relation lost)."""

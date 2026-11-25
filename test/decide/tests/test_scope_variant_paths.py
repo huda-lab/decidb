@@ -65,7 +65,6 @@ CASES = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("sql, expected", CASES)
 def test_both_paths_answer_the_variants_alike(decidb_cli, sql, expected):
     answers = [[tuple(row) for row in run(decidb_cli, sql, mode)[0]] for mode in MODES]

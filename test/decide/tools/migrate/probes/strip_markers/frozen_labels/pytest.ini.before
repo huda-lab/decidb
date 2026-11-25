@@ -1,0 +1,4 @@
+[pytest]
+addopts = --strict-markers
+markers =
+    large_scale: the scale tests

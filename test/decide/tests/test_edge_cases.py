@@ -17,11 +17,6 @@ from solver.types import VarType, ObjSense, SolverStatus
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_single_row(decidb_cli, duckdb_conn, oracle_solver):
     """Degenerate case: only 1 input row. Trivial knapsack."""
     sql = """
@@ -72,11 +67,6 @@ def test_single_row(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_trivial_all_selected(decidb_cli, duckdb_conn, oracle_solver):
     """Constraint so loose every x=1 is feasible. Optimal is all-ones."""
     sql = """
@@ -127,11 +117,6 @@ def test_trivial_all_selected(decidb_cli, duckdb_conn, oracle_solver):
     assert all(v == 1.0 for v in cmp.decidb_vector), "Expected all x=1"
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_rhs_zero_forces_all_zero(decidb_cli, duckdb_conn, oracle_solver):
     """SUM(x) <= 0 forces all boolean variables to 0."""
     sql = """
@@ -182,11 +167,6 @@ def test_rhs_zero_forces_all_zero(decidb_cli, duckdb_conn, oracle_solver):
     assert cmp.decidb_objective == 0.0
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_negative_objective_coefficients(decidb_cli, duckdb_conn, oracle_solver):
     """Negative account balances as coefficients — solver must pick most negative."""
     sql = """
@@ -234,7 +214,6 @@ def test_negative_objective_coefficients(decidb_cli, duckdb_conn, oracle_solver)
     )
 
 
-@pytest.mark.edge_case
 def test_zero_rows_empty_input(decidb_cli, duckdb_conn, oracle_solver):
     """DECIDE on empty result set should return empty results, like standard SQL."""
     sql = """
@@ -249,12 +228,6 @@ def test_zero_rows_empty_input(decidb_cli, duckdb_conn, oracle_solver):
     assert len(result) == 0
 
 
-@pytest.mark.edge_case
-@pytest.mark.per_clause
-@pytest.mark.when_constraint
-@pytest.mark.min_max
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_maximize_sum_max_per_with_empty_when_group(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE when flag: sum(per grp: max(x*v) by (grp)) where one group
     has no ``flag`` rows — hard-case inner-MAX with an empty group.
@@ -356,11 +329,6 @@ def test_maximize_sum_max_per_with_empty_when_group(decidb_cli, duckdb_conn, ora
     )
 
 
-@pytest.mark.edge_case
-@pytest.mark.avg_rewrite
-@pytest.mark.per_clause
-@pytest.mark.when_constraint
-@pytest.mark.correctness
 def test_avg_per_constraint_with_empty_group(decidb_cli, duckdb_conn, oracle_solver):
     """when flag per grp: avg(...) by (grp) <= K where one group has no
     matching rows.
@@ -397,7 +365,6 @@ def test_avg_per_constraint_with_empty_group(decidb_cli, duckdb_conn, oracle_sol
     assert a_when_sum <= 24.0 + 1e-6, f"Group A AVG cap violated: SUM={a_when_sum} > 24"
 
 
-@pytest.mark.edge_case
 def test_feasibility_no_objective(decidb_cli, duckdb_conn, oracle_solver):
     """Feasibility problem (no MAXIMIZE/MINIMIZE) — should find any feasible solution."""
     sql = """
@@ -426,11 +393,6 @@ def test_feasibility_no_objective(decidb_cli, duckdb_conn, oracle_solver):
     assert weighted_sum <= 50 + 1e-4, f"SUM(x*val) = {weighted_sum} > 50"
 
 
-@pytest.mark.edge_case
-@pytest.mark.per_clause
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_feasibility_per(decidb_cli, duckdb_conn, oracle_solver):
     """Feasibility problem (no objective) combined with `per` constraints.
 
@@ -522,11 +484,6 @@ def test_feasibility_per(decidb_cli, duckdb_conn, oracle_solver):
     assert weighted <= 35 + 1e-4, f"DeciDB violates global budget: SUM(x*val)={weighted} > 35"
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_null_coefficients(decidb_cli, oracle_solver):
     """A NULL coefficient is skipped where a reducer reads it, as SQL's SUM skips a NULL: row 2's weight leaves it out
     of the budget, and row 4's value leaves it out of the objective."""
@@ -569,11 +526,6 @@ def test_null_coefficients(decidb_cli, oracle_solver):
     assert abs(decidb_obj - result.objective_value) <= 1e-6, (decidb_obj, result.objective_value)
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_all_zero_objective(decidb_cli, oracle_solver):
     """``MAXIMIZE SUM(x * 0)`` — objective is identically zero.
 
@@ -632,11 +584,6 @@ def test_all_zero_objective(decidb_cli, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_many_terms_objective(decidb_cli, duckdb_conn, oracle_solver):
     """10-column linear combination in both constraint and objective.
 
@@ -709,14 +656,6 @@ def test_many_terms_objective(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.cons_perrow
-@pytest.mark.when_constraint
-@pytest.mark.per_clause
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_five_plus_heterogeneous_constraints(decidb_cli, duckdb_conn, oracle_solver):
     """Six mixed constraints in one query: per-row, aggregate, `when`, `per`, NE, BETWEEN.
 
@@ -812,12 +751,6 @@ def test_five_plus_heterogeneous_constraints(decidb_cli, duckdb_conn, oracle_sol
     )
 
 
-@pytest.mark.edge_case
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.cons_comparison
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_large_coefficient_numeric_stability(decidb_cli, duckdb_conn, oracle_solver):
     """1e9 coefficients combined with `<>` Big-M expansion.
 
@@ -882,8 +815,6 @@ def test_large_coefficient_numeric_stability(decidb_cli, duckdb_conn, oracle_sol
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.edge_case
 def test_gurobi_highs_agree_on_objective(decidb_cli_highs, decidb_cli_gurobi):
     """Run a linear ILP through both backends; objectives must agree.
 
@@ -930,9 +861,6 @@ _ROUNDED_BOX = {
 }
 
 
-@pytest.mark.edge_case
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 @pytest.mark.parametrize("case", list(_ROUNDED_BOX))
 def test_rounded_box_is_one_point(decidb_cli, oracle_solver, case):
     """A bound divided by its coefficient can land one ulp below the floor beside it.
@@ -983,9 +911,6 @@ def test_rounded_box_is_one_point(decidb_cli, oracle_solver, case):
     ), f"Objective mismatch: DeciDB={obj}, Oracle={result.objective_value}"
 
 
-@pytest.mark.edge_case
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 @pytest.mark.parametrize("case", [name for name, spec in _ROUNDED_BOX.items() if "MAX(x)" not in spec[3]])
 def test_rounded_box_is_one_point_on_the_direct_plan(decidb_cli, oracle_solver, monkeypatch, case):
     """The direct plan reads the box as the model builder does (`DirectRowBox`): the same table of cases, with direct

@@ -884,9 +884,6 @@ def _agree(decidb_cli, oracle_solver, case, wrap="plain", modes=("off", "require
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(S1_CASES))
 def test_s1_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, S1_CASES[name])
@@ -895,9 +892,6 @@ def test_s1_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
 # A constant count limit of magnitude 1e20 or more stays with the solver, which reads it as infinite (DirectReadLimit,
 # DECIDE_EFFECTIVE_INFINITY): S1 declines it under `require`, and `auto` runs the solver and answers as the oracle does
 # (no bound for `>= -1e30`, infeasible for `<= -1e30`), which the test checks through `off`.
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("op", [">=", "<="])
 def test_s1_leaves_a_constant_count_limit_beyond_1e20_to_the_solver(decidb_cli, oracle_solver, op):
     case = {"bounds": [(op, -1e30)]}
@@ -915,9 +909,6 @@ def test_s1_leaves_a_constant_count_limit_beyond_1e20_to_the_solver(decidb_cli, 
 # A strict bound against a fraction, with no `when`, is a bound on the variable that the solver shifts to a whole number
 # (`x > 0.5` is `x >= 1`, `x < 1.5` is `x <= 1`, `x < 0.5` is `x <= 0`, `x > -0.5` is `x >= 0`). S1 shifts it the
 # same way, so the oracle, `off`, `require` and `auto` all give the same answer, and `auto` takes the direct path.
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("op,constant", [("<", 1.5), (">", -0.5)])
 @pytest.mark.parametrize("sense", ["MAXIMIZE", "MINIMIZE"])
 @pytest.mark.parametrize("limit", [4, 50])
@@ -943,9 +934,6 @@ def test_s1_strict_bound_against_a_fraction_agrees_under_every_mode(
 # A bound on x with no `when` that always holds changes nothing: the solver seeds a Boolean's box at [0, 1] and a written
 # bound only narrows it, so `x >= -3` leaves both values allowed. S1 reads it that way, so S1 applies to the query
 # (`require` would fail if it did not) and gives the oracle's answer.
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("op,constant", [(">=", "-3"), (">", "-3"), (">=", "-1"), (">=", "-0.5")])
 @pytest.mark.parametrize("sense", ["MAXIMIZE", "MINIMIZE"])
 def test_s1_applies_when_a_bound_always_holds_in_require_mode(decidb_cli, oracle_solver, op, constant, sense):
@@ -984,17 +972,11 @@ CONTEXT_CASES = [
 ]
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.sql_subquery
-@pytest.mark.correctness
 @pytest.mark.parametrize("base,wrap", CONTEXT_CASES, ids=[f"{base}-{wrap}" for base, wrap in CONTEXT_CASES])
 def test_s1_agrees_inside_a_parent_context(decidb_cli, oracle_solver, base, wrap):
     _agree(decidb_cli, oracle_solver, S1_CASES[base], wrap)
 
 
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 def test_s1_nested_decisions_agree(decidb_cli, oracle_solver):
     """A second DECIDE reads the first one's x. The first problem has a unique optimum (distinct
     scores, top 2), so the oracle's x can feed the second problem's coefficients."""
@@ -1038,8 +1020,6 @@ def test_s1_nested_decisions_agree(decidb_cli, oracle_solver):
         )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "constraint",
     ["SUM(x) <= 1", "SUM(x) <= -0.5", "SUM(x) = 1.5", "SUM(x) < 0", "x = 1 AND SUM(x) >= 2", "SUM(x) <= COUNT(*) / 2"],
@@ -1116,9 +1096,6 @@ S1_ERROR_CASES = {
 }
 
 
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "rows",
     [
@@ -1141,9 +1118,6 @@ def test_s1_column_coefficient_raises_the_solver_error(decidb_cli, rows):
 # A bound or a coefficient of a fixed row that raises (300 does not fit a TINYINT) on a row its clause keeps raises on both
 # paths, with DuckDB's own error. The Boolean bound beside `x >= 1`, which fixes every row first, is still read on the
 # row that raises.
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "fixes",
     [
@@ -1163,9 +1137,6 @@ def test_s1_a_fixed_value_that_raises_on_a_kept_row_raises_the_solvers_error(dec
     assert str(direct_error.value) == str(solver_error.value)
 
 
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("objective", ["when flag: SUM(score*x)", "SUM(when flag: score*x)"], ids=["front", "inside"])
 def test_s1_objective_when_raises_the_solver_error_on_a_row_it_keeps(decidb_cli, objective):
     sql = _problem("(1, 'NaN'::DOUBLE, TRUE), (2, 5.0, FALSE)", "id, score, flag", "SUM(x) <= 1", objective=objective)
@@ -1177,9 +1148,6 @@ def test_s1_objective_when_raises_the_solver_error_on_a_row_it_keeps(decidb_cli,
     assert str(direct_error.value) == str(solver_error.value)
 
 
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(S1_ERROR_CASES))
 def test_s1_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = S1_ERROR_CASES[name]
@@ -1193,9 +1161,6 @@ def test_s1_error_cases_fail_on_both_paths(decidb_cli, name):
     assert error_class(message) == expected, message
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_s1_without_an_objective_reads_no_score_column(decidb_cli):
     """With no objective nothing is a score, so a bad value in a column the query never uses raises on neither path."""
     sql = (
@@ -1262,8 +1227,6 @@ BOUNDARY_CASES = {
 }
 
 
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(BOUNDARY_CASES))
 def test_s1_boundary_values_read_like_the_solver(decidb_cli, name):
     sql = BOUNDARY_CASES[name]
@@ -1301,8 +1264,6 @@ COUNT_OVERFLOW_CASES = {
 }
 
 
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(COUNT_OVERFLOW_CASES))
 def test_s1_count_bound_raises_only_where_the_solver_does(decidb_cli, name):
     constraint, expected = COUNT_OVERFLOW_CASES[name]
@@ -1323,8 +1284,6 @@ def test_s1_count_bound_raises_only_where_the_solver_does(decidb_cli, name):
 TINY_SCORES = [(5e-324, -5e-324, 0.0), (1e-6, 9e-7, 1e-9), (2e-300, 1e-300, 0.0), (1e-12, 5e-13, 0.0)]
 
 
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 @pytest.mark.parametrize("scores", TINY_SCORES, ids=[str(s[0]) for s in TINY_SCORES])
 @pytest.mark.parametrize("sense", ["MAXIMIZE", "MINIMIZE"])
 def test_s1_tiny_scores_pick_the_exact_best(decidb_cli, scores, sense):
@@ -1385,9 +1344,6 @@ S1_OFFSET_CASES.update(
 )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(S1_OFFSET_CASES))
 def test_s1_offset_count_body_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, S1_OFFSET_CASES[name])
@@ -1396,10 +1352,6 @@ def test_s1_offset_count_body_oracle_solver_and_direct_agree(decidb_cli, oracle_
 OFFSET_CONTEXT_CASES = [("offset_negation_only_per_lower", "parent_join")]
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.sql_subquery
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "base,wrap", OFFSET_CONTEXT_CASES, ids=[f"{base}-{wrap}" for base, wrap in OFFSET_CONTEXT_CASES]
 )
@@ -1528,9 +1480,6 @@ S1_REDUCER_CASES.update(
 )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(S1_REDUCER_CASES))
 def test_s1_reducer_bound_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, S1_REDUCER_CASES[name])
@@ -1543,10 +1492,6 @@ REDUCER_CONTEXT_CASES = [
 ]
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.sql_subquery
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "base,wrap", REDUCER_CONTEXT_CASES, ids=[f"{base}-{wrap}" for base, wrap in REDUCER_CONTEXT_CASES]
 )
@@ -1565,9 +1510,6 @@ S1_REDUCER_ERROR_CASES = {
 }
 
 
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(S1_REDUCER_ERROR_CASES))
 def test_s1_reducer_bound_errors_fail_on_both_paths(decidb_cli, name):
     column_type, values, constraint = S1_REDUCER_ERROR_CASES[name]
@@ -1633,9 +1575,6 @@ REDUCER_INFINITY_CASES = {
 }
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(REDUCER_INFINITY_CASES))
 def test_s1_reducer_bound_reads_infinity_like_the_solver(decidb_cli, name):
     aggregate, op, values = REDUCER_INFINITY_CASES[name]
@@ -1658,9 +1597,6 @@ S1_REDUCER_DECLINED = {
 }
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(S1_REDUCER_DECLINED))
 def test_s1_reducer_bound_declines_what_it_cannot_read_exactly(decidb_cli, name):
     column_type, values, reducer = S1_REDUCER_DECLINED[name]
@@ -1713,9 +1649,6 @@ S1_REDUCER_NOW_APPLIED = {
 }
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(S1_REDUCER_NOW_APPLIED))
 def test_s1_reducer_bound_over_a_window_agrees_with_the_solver_and_oracle(decidb_cli, oracle_solver, name):
     column_type, values, reducer, exact = S1_REDUCER_NOW_APPLIED[name]
@@ -1766,8 +1699,6 @@ WINDOW_OVERFLOW_CASES = {
 }
 
 
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(WINDOW_OVERFLOW_CASES))
 def test_s1_bound_over_a_column_raises_only_where_the_solver_does(decidb_cli, name):
     constraint, expected = WINDOW_OVERFLOW_CASES[name]
@@ -1783,9 +1714,6 @@ def test_s1_bound_over_a_column_raises_only_where_the_solver_does(decidb_cli, na
     assert direct == solver
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "constraint",
     [
@@ -1845,9 +1773,6 @@ def _group_stage_count(decidb_cli, constraint):
 _GROUP_STAGE = 1
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "constraint",
     [
@@ -1882,9 +1807,6 @@ GROUP_BOUND_CASES = {
 }
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(GROUP_BOUND_CASES))
 def test_s1_a_bound_of_reducers_is_answered_as_the_solver_answers_it(decidb_cli, name):
     sql = _group_bound_sql(GROUP_BOUND_CASES[name])
@@ -1896,9 +1818,6 @@ def test_s1_a_bound_of_reducers_is_answered_as_the_solver_answers_it(decidb_cli,
 
 # A reducer computes its argument on the rows it reads alone: row 2 would overflow `n * 2`, and the reducer's own `when`,
 # or the clause's, leaves it out.
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "constraint",
     [
@@ -1922,10 +1841,6 @@ def test_s1_a_reducer_computes_its_argument_on_the_rows_it_reads_alone(decidb_cl
 _NAN_BOUND_ROWS = "(1,'a',1.0,9.0,true),(2,'a',{cap},8.0,true),(3,'b',1.0,7.0,true),(4,'b',2.0,6.0,true)"
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "constraint, cap, raises",
     [
@@ -1962,9 +1877,6 @@ def test_s1_a_nan_bound_of_reducers_raises_the_solver_error(decidb_cli, constrai
 _PER_CLASS_ROWS = "(1, 'a', 9.0, 4), (2, 'a', 8.0, 4), (3, 'b', 7.0, 2), (4, 'b', 6.0, 2), (5, 'c', 5.0, 3)"
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "constraint",
     [
@@ -1986,9 +1898,6 @@ def test_s1_a_count_per_class_answers_as_the_solver_does(decidb_cli, constraint)
     assert direct == _outcome(decidb_cli, sql, "off")
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "rows",
     [
@@ -2013,9 +1922,6 @@ def test_s1_a_clause_per_class_has_no_instance_without_a_class(decidb_cli, rows)
     assert direct == _outcome(decidb_cli, sql, "off")
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_s1_a_relation_in_a_class_key_keeps_a_row_whose_column_is_null(decidb_cli):
     # Every row has a NULL `cap`, and a NULL in a column a relation stands for is a value (D5): each row is in a class,
     # so the clause has an instance and bounds the total. Only a NULL in a column the user wrote (`g`) leaves a row in
@@ -2030,9 +1936,6 @@ def test_s1_a_relation_in_a_class_key_keeps_a_row_whose_column_is_null(decidb_cl
     assert direct[0] == "ok" and sum(row[1] for row in direct[1]) == 1, direct
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_s1_a_prepared_parameter_bound_answers_as_the_solver_does(decidb_cli):
     # A count bound that is a prepared parameter answers as the solver does, and the prepared query is the solver's.
     prepared = (
@@ -2045,9 +1948,6 @@ def test_s1_a_prepared_parameter_bound_answers_as_the_solver_does(decidb_cli):
     assert _outcome(decidb_cli, prepared, "require") == ("error", "direct_not_applied")
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_s1_leaves_clauses_of_different_scope_to_the_solver(decidb_cli):
     # `per g: A AND B` scopes A alone: the two bounds do not cover the same instances.
     sql = (
@@ -2058,8 +1958,6 @@ def test_s1_leaves_clauses_of_different_scope_to_the_solver(decidb_cli):
     assert _outcome(decidb_cli, sql, "auto") == _outcome(decidb_cli, sql, "off")
 
 
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 def test_s1_a_bound_that_varies_in_a_class_is_its_tightest_on_both_paths(decidb_cli):
     # Classes a and c read several caps: one instance per variant (D70), each over the whole total, so the total is
     # held by the tightest cap of all, 3, on both paths: the three best scores.

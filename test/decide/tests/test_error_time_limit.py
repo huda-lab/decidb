@@ -149,7 +149,6 @@ def _run_decidb(cli, sql, *, time_limit=None, subprocess_timeout=30):
     return cli.execute_raw(sql, timeout=subprocess_timeout)
 
 
-@pytest.mark.error
 class TestTimeLimit:
     """DECIDB_TIME_LIMIT env-var contract."""
 

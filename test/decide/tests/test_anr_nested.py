@@ -59,7 +59,6 @@ def _judged(cli, solver, sql, rows, decisions, clauses, objective=MAXIMIZE_X):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("case", _named(c for c in CASES if c.phase == 2))
 def test_the_engine_answers_each_fixture(scope_solver, decidb_cli, case):
     """F1 (both inner reducers), F14, F16, F16_small, count(e) over a NULL, and an empty
@@ -78,7 +77,6 @@ def test_the_engine_answers_each_fixture(scope_solver, decidb_cli, case):
     assert reached == pytest.approx(expected, abs=1e-6)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("case", _named([F1_MAX, F1_SUM]))
 def test_the_answer_does_not_depend_on_how_many_rows_the_descent_reads_at_once(scope_solver, decidb_cli, case):
     """The descent reads the input in chunks; read one row at a time, F1's rows that its `when` drops reach none of the
@@ -90,7 +88,6 @@ def test_the_answer_does_not_depend_on_how_many_rows_the_descent_reads_at_once(s
     assert reached == pytest.approx(expected, abs=1e-6)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "case, counts, rows",
     [
@@ -136,7 +133,6 @@ def test_the_running_example_is_a_helper_per_path_group(decidb_cli, tmp_path, ca
     assert "bin=1" not in dump, dump
 
 
-@pytest.mark.correctness
 def test_a_nested_extremum_under_a_max_takes_its_push(scope_solver, tmp_path, decidb_cli):
     """D79: a MIN or MAX does not decrease when a member grows, so it passes its push on, as
     a SUM does. Minimizing the largest region total pushes each customer's MAX down, which
@@ -269,7 +265,6 @@ def _cells():
         yield pytest.param("x(INT)", _depth3(outer, outer_scope, middle, middle_scope, inner, inner_scope), id=label)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("declaration, nest", list(_cells()))
 def test_grid_cell(decidb_cli, scope_solver, declaration, nest):
     """`per t.g: <nest> <= t.cap`: the oracle's optimum, or the error the data raises, with
@@ -320,7 +315,6 @@ def _data_cells():
         yield pytest.param(nest, id=f"{outer}:{outer_scope}|{inner}:{inner_scope}".replace(" ", "_"))
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("nest", list(_data_cells()))
 def test_a_data_reducer_inside_a_nest(decidb_cli, scope_solver, nest):
     """A reducer over data alone inside one over decisions is a value of its path's group,
@@ -346,7 +340,6 @@ ROW_CLAUSE_COLUMNS = ("id", "h", "wv", "cap")
 ROW_CLAUSE_ROWS = ((1, "q", 3, 7), (2, "p", 6, 12), (3, "p", 5, 5), (4, "p", 5, 5))
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("spelling, per", [("per row: ", PER_ROW), ("per (): ", GLOBAL)])
 def test_a_bound_that_reads_the_rows_holds_on_each_under_a_whole_table_nest(decidb_cli, scope_solver, spelling, per):
     """`sum(per (): max(x) by (t.h, t.wv)) >= t.cap - 1` is one value against a bound each row
@@ -371,7 +364,6 @@ SCALE_COLUMNS = ("id", "p")
 SCALE_ROWS = ((1, 10), (2, 30))
 
 
-@pytest.mark.correctness
 # `per row:` binds as the clause with no `per`, so the two spellings below are the two scopes.
 @pytest.mark.parametrize("spelling", ["", "per (): "])
 @pytest.mark.parametrize(
@@ -425,7 +417,6 @@ FACTOR_COLUMNS = ("id", "g", "h", "v", "w")
 FACTOR_ROWS = ((1, "a", "u", 2, 1), (2, "a", "v", 3, 2), (3, "b", "u", 5, 3))
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause_sql, body, optimum",
     [
@@ -476,7 +467,6 @@ NULL_COLUMNS = ("id", "g", "h", "v")
 NULL_ROWS = ((1, "a", None, 3), (2, "a", "q", 4), (3, "b", "p", 5), (4, "b", "q", None))
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause_sql, body",
     [
@@ -521,7 +511,6 @@ MEAN_ROWS = ((1, "a", True, 2), (2, "a", True, 4), (3, "a", False, 30), (4, "b",
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective_sql, objective",
     [
@@ -551,7 +540,6 @@ def test_a_data_reducer_inside_the_objective(request, scope_solver, cli_fixture,
     _judged(cli, scope_solver, sql, table_rows(MEAN_COLUMNS, MEAN_ROWS), [Decision("x")], [clause(le(X, 9))], objective)
 
 
-@pytest.mark.error
 def test_a_data_reducer_read_as_a_coefficient_must_be_finite(decidb_cli):
     """Inside a reducer over decisions a data reducer's value is a coefficient, so what it
     reads must be finite, and the message names what it reads; on a bound, infinity is a
@@ -579,7 +567,6 @@ CONSTANT_BOUNDS = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("outer, inner, sense", CONSTANT_BOUNDS)
 def test_a_constant_bound_on_a_nest(decidb_cli, scope_solver, sense, outer, inner):
     """`per t.g: outer(inner(x) by (t.g, t.h)) by (t.g) <sense> 4`: rewritten, the clause
@@ -613,7 +600,6 @@ def test_a_constant_bound_on_a_nest(decidb_cli, scope_solver, sense, outer, inne
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "cli_fixture, native",
     [
@@ -649,7 +635,6 @@ def test_a_nest_no_value_can_meet_is_infeasible(request, cli_fixture, native, ne
     assert diagnosis.returncode == 0 and "infeasible" in diagnosis.stdout, diagnosis.stderr
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "cli_fixture, outer, inner, sense, bound",
     on_highs_too(
@@ -689,7 +674,6 @@ def test_a_negative_bound_on_a_nest_over_negative_terms(request, scope_solver, c
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 def test_a_max_objective_over_group_averages(request, scope_solver, cli_fixture):
     """`MAXIMIZE max(avg(t.w * x) by (t.g))`: a helper per group average and one over them,
     whose Big-M closing rows (1/3 coefficients) left HiGHS's optimum 1e-6 off a row: HiGHS
@@ -714,7 +698,6 @@ def test_a_max_objective_over_group_averages(request, scope_solver, cli_fixture)
     assert model.judge(answer(cli, sql), clauses, goal) == pytest.approx(35 / 3, abs=1e-6)
 
 
-@pytest.mark.correctness
 def test_an_inner_avg_divides_by_its_members(decidb_cli, scope_solver):
     """`avg(per t.h: sum(x) by (t.g, t.h)) by (t.g)`: group 'a' holds two h classes, so the
     average is half the two sums, whatever the rows; 'b' one class, its sum."""
@@ -731,7 +714,6 @@ def test_an_inner_avg_divides_by_its_members(decidb_cli, scope_solver):
     assert _judged(decidb_cli, scope_solver, sql, table_rows(columns, rows), [Decision("x")], clauses) == 12 + 6
 
 
-@pytest.mark.correctness
 def test_an_inner_count_counts_members(decidb_cli, scope_solver):
     """`sum(per t.g: count(*) by (t.g))` on the bound side: one member per class of g, each
     its group's row count -- the three rows, once."""
@@ -747,7 +729,6 @@ def test_an_inner_count_counts_members(decidb_cli, scope_solver):
     assert _judged(decidb_cli, scope_solver, sql, table_rows(columns, rows), [Decision("x")], clauses) == 3 * 3
 
 
-@pytest.mark.correctness
 def test_an_inner_by_reads_the_outer_group_only(decidb_cli, scope_solver):
     """`sum(max(x) by (t.g)) by (t.h)`: the inner maximum is per (h, g) pair -- the path
     key -- not per g across the h groups (the path rule). Row 1 and row 3 share h = 'p' but not g, so
@@ -781,8 +762,6 @@ def _bound_query(clause_sql):
         ORDER BY id"""
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 @pytest.mark.parametrize(
     "nest_sql, nest, bound, optimum",
     [
@@ -823,8 +802,6 @@ def test_a_root_bound_reaches_a_nested_closing_link(decidb_cli_highs, scope_solv
     assert model.judge(answer(cli, _bound_query(clause_sql)), clauses, MAXIMIZE_X) == pytest.approx(optimum)
 
 
-@pytest.mark.error
-@pytest.mark.error_binder
 def test_a_reducer_over_decisions_multiplied_inside_a_nest_is_refused_at_the_inner_reducer(decidb_cli):
     """`avg(sum(x * y) by (t.g))`: a nested reducer whose body multiplies decisions is refused (D80), at the inner
     reducer as the user wrote it (`DecideRewriteScoped`, the nested-reducer refusal)."""
@@ -838,8 +815,6 @@ def test_a_reducer_over_decisions_multiplied_inside_a_nest_is_refused_at_the_inn
     )
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 def test_a_maximum_of_group_sums_of_products_is_bounded_like_every_assignment(decidb_cli_gurobi):
     """`max(sum(x * y) by (t.g)) <= 6` bounds each group's sum of products. It is judged against every assignment."""
     from ._brute_force import judge_rows
@@ -866,8 +841,6 @@ def test_a_maximum_of_group_sums_of_products_is_bounded_like_every_assignment(de
     )
 
 
-@pytest.mark.error
-@pytest.mark.min_max
 def test_a_minimum_with_no_bound_above_is_refused_by_name(decidb_cli_highs):
     """`min(sum(x) by (t.g, t.h)) by (t.g) = 10` caps the smallest group sum only: the
     others reach any value, so the MIN's closing side has no Big-M, and the lowering names
@@ -883,8 +856,6 @@ def test_a_minimum_with_no_bound_above_is_refused_by_name(decidb_cli_highs):
     assert_no_internal_leak(cli.execute_raw(sql), "an underivable nested closing link")
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 def test_a_bound_through_two_helper_levels(scope_solver, decidb_cli):
     """`max(max(x) by (t.g, t.h)) by (t.g) <= 10`: both MAX levels pushed down take their
     envelopes alone, which bound every x by 10 through two helpers."""
@@ -896,7 +867,6 @@ def test_a_bound_through_two_helper_levels(scope_solver, decidb_cli):
     )
 
 
-@pytest.mark.correctness
 def test_abs_around_a_reducer_on_a_trivial_path_answers(decidb_cli, scope_solver):
     """`sum(abs(x - avg(x)))`: no enclosing `when`, `per` or `by` chooses the inner AVG's
     rows, so the ABS rewrite reads them as the path rule does, and it answers."""
@@ -915,7 +885,6 @@ def test_abs_around_a_reducer_on_a_trivial_path_answers(decidb_cli, scope_solver
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 def test_a_weighted_sum_of_one_helper_settles(request, scope_solver, cli_fixture):
     """`sum(t.w * max(x)) = 9` over weights 2 and 1 reads one helper twice: the backward pass
     sums its occurrences (3m = 9) rather than bounding each by the other's ends, which
@@ -933,7 +902,6 @@ def test_a_weighted_sum_of_one_helper_settles(request, scope_solver, cli_fixture
     assert _judged(cli, scope_solver, sql, table_rows(columns, rows), [Decision("x")], clauses) == 6
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective_sql, objective, optimum",
     [
@@ -974,8 +942,6 @@ def test_an_inlined_group_average_stays_apart_from_another(scope_solver, decidb_
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.error
-@pytest.mark.error_binder
 @pytest.mark.parametrize(
     "clause_sql, at",
     [
@@ -992,7 +958,6 @@ def test_refused_nests(decidb_cli, clause_sql, at):
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause_sql, body, optimum",
     [
@@ -1039,7 +1004,6 @@ CLASS_ROWS = (
 S, Y = Var("s"), Var("y")
 
 
-@pytest.mark.correctness
 def test_abs_over_a_nested_reducer_is_one_value_per_class(scope_solver, decidb_cli):
     """`sum(per t.g: abs(e))` adds one value per class of g (deck p. 30): the ABS of a nested reducer's helper is one
     instance per group of the helper (decide_optimizer.cpp, ScopeOf), so it splits no class into its rows. Worked by
@@ -1063,7 +1027,6 @@ def test_abs_over_a_nested_reducer_is_one_value_per_class(scope_solver, decidb_c
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 def test_abs_over_a_nested_mean_inside_a_grouped_value(request, scope_solver, cli_fixture):
     """fuzz nests seed 5261: a helper's members `per t.g: abs(avg(...))` inside `by (t.h)` read each class once. The
     mean ranges over the one h group (deck p. 30): k = 0 sums y_a + y_b = 3 and k = 1 sums y_b = 2, so it is 2.5, read
@@ -1097,8 +1060,6 @@ def _largest(x, ids):
     return max(x[i] for i in ids)
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 @pytest.mark.parametrize(
     "clause_sql, holds, optimum",
     [
@@ -1135,8 +1096,6 @@ def test_a_product_or_square_over_a_nested_reducer(decidb_cli_gurobi, decidb_cli
     assert_no_internal_leak(decidb_cli_highs.execute_raw(sql), clause_sql)
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 def test_a_square_inside_a_nest_is_defined_where_a_max_reads_it(decidb_cli_gurobi, decidb_cli_highs):
     """`sum(max(x * x) by (t.g)) <= 5`: each row reads its group's largest square, so
     3 * max_a + max_b <= 5 holds every x at 1. The square is a helper at least its value per
@@ -1158,8 +1117,6 @@ SWAP_ROWS = ((1, "a", "p", 2), (2, "a", "p", 4), (3, "a", "q", 3), (4, "b", "p",
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
-@pytest.mark.quadratic
 @pytest.mark.parametrize(
     "objective, expected",
     [
@@ -1206,7 +1163,6 @@ def _review_query(columns, rows, decide, clause_sql, objective="MAXIMIZE SUM(x)"
         ORDER BY id"""
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "columns, rows, decide, clause_sql, expected",
     [
@@ -1249,7 +1205,6 @@ def test_an_outer_null_drops_the_outer_member_only(decidb_cli, columns, rows, de
         assert [row["x"] for row in result] == expected
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "cli_fixture, clause_sql, objective, expected",
     on_highs_too(
@@ -1271,7 +1226,6 @@ def test_a_group_of_no_class_has_no_value(request, cli_fixture, clause_sql, obje
     assert [row["x"] for row in answer(request.getfixturevalue(cli_fixture), sql)] == expected
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "columns, rows, objective",
     [
@@ -1297,7 +1251,6 @@ def test_a_sum_of_group_sums_skips_a_row_in_no_group(decidb_cli, columns, rows, 
     assert [row["x"] for row in answer(decidb_cli, sql)] == [0, 0, 10]
 
 
-@pytest.mark.correctness
 def test_groups_holding_one_value_are_two_variants(decidb_cli):
     """`sum(per (): max(t.v) by (t.g))` over data: groups a and b are two variants -- a
     reducer's `by` key is a signature field (D70, deck p. 37) -- although their maxima are
@@ -1311,7 +1264,6 @@ def test_groups_holding_one_value_are_two_variants(decidb_cli):
     assert [row["x"] for row in answer(decidb_cli, sql)] == [8, 8]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "cli_fixture, clause_sql",
     on_highs_too(
@@ -1334,7 +1286,6 @@ def test_a_reducer_left_with_no_member_skips_its_instance(request, cli_fixture, 
     assert [row["x"] for row in answer(request.getfixturevalue(cli_fixture), sql, warnings)] == [0, 0]
 
 
-@pytest.mark.correctness
 def test_a_product_with_a_factor_of_no_value_has_none(decidb_cli):
     """Group b keeps no row for `sum(when t.c: x)`, so it has no value, and nor has the
     product `b * sum(...)` on row 2 (D88): row 2's comparison is skipped and x2 keeps its cap
@@ -1349,7 +1300,6 @@ def test_a_product_with_a_factor_of_no_value_has_none(decidb_cli):
     assert [row["x"] for row in answer(decidb_cli, sql)] == [5, 9]
 
 
-@pytest.mark.correctness
 def test_an_objective_average_counts_the_members_with_a_value(decidb_cli):
     """Rows 3 and 4 read group b's empty `max(when t.c: x)`, so their `abs` has no value and
     the objective's average drops them (D67, D88): it is |x1 - x2| / 2, which pays 2.5 for
@@ -1363,7 +1313,6 @@ def test_an_objective_average_counts_the_members_with_a_value(decidb_cli):
     assert sum(row["x"] for row in answer(decidb_cli, sql)) == pytest.approx(5)
 
 
-@pytest.mark.correctness
 def test_a_bound_reads_each_column_as_a_field(decidb_cli):
     """`sum(per (): t.a + t.b)` over data reads the fields `t.a` and `t.b` (D83, deck pp. 81,
     110): (1, 2) and (2, 1) are two instances, 3 + 3, although their sums agree. The bound
@@ -1377,7 +1326,6 @@ def test_a_bound_reads_each_column_as_a_field(decidb_cli):
     assert [row["x"] for row in answer(decidb_cli, sql)] == [6, 6]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "columns, rows, clause_sql, expected",
     [

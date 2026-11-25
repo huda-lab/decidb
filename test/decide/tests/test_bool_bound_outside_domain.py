@@ -97,11 +97,6 @@ def _solve_oracle(oracle_solver, model_name, bound, aggregate, *, rows=_ROWS):
     return oracle_solver.solve(), names
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.cons_mixed
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("bound, aggregate", _RUNS, ids=[f"{b[0]}-{a[0] or 'alone'}" for b, a in _RUNS])
 def test_bool_bound_outside_domain_matches_oracle(decidb_cli, oracle_solver, bound, aggregate):
     constraints = bound[0] if aggregate[0] is None else f"{bound[0]} AND {aggregate[0]}"
@@ -129,10 +124,6 @@ def test_bool_bound_outside_domain_matches_oracle(decidb_cli, oracle_solver, bou
     assert sum(_ROWS[i][1] * values[i] for i in range(len(_ROWS))) == pytest.approx(result.objective_value)
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.when_row
-@pytest.mark.correctness
 @pytest.mark.parametrize("bound", _BOUNDS, ids=[b[0] for b in _BOUNDS])
 def test_bool_bound_outside_domain_with_when_matches_oracle(decidb_cli, oracle_solver, bound):
     # The same bound under a `when` that holds on every row is plain arithmetic, and its refusal points at the clause
@@ -158,18 +149,12 @@ def test_bool_bound_outside_domain_with_when_matches_oracle(decidb_cli, oracle_s
     assert values == [round(result.variable_values[name]) for name in names], (values, result.variable_values)
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.error
 def test_bool_bound_outside_domain_diagnose_raises_the_same_error(decidb_cli):
     # A bound against the type's own range is not a clause to loosen: DIAGNOSE raises it as the plain query does.
     sql = f"DIAGNOSE SELECT id, x FROM {_SOURCE} DECIDE x(BOOL) SUCH THAT x >= 2 MINIMIZE SUM(v * x)"
     decidb_cli.assert_error_at(sql, kind=_KIND, at="x >= 2", word=_BOOL_WORD)
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.error
 @pytest.mark.parametrize("bound", ["x <= -1", "x >= 2"])
 def test_bool_bound_outside_domain_over_empty_source_raises(decidb_cli, bound):
     # The solver rejects the bound before it reads a row, so an empty source raises too, with the same text in
@@ -190,9 +175,6 @@ def test_bool_bound_outside_domain_over_empty_source_raises(decidb_cli, bound):
     assert messages["off"] == messages["auto"]
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.error
 def test_bool_bound_outside_domain_explain_raises(decidb_cli):
     # The check reads only the plan, so it is raised where the plan is made: EXPLAIN, which runs nothing, raises the
     # error a run raises instead of printing a plan.
@@ -208,9 +190,6 @@ def test_bool_bound_outside_domain_explain_raises(decidb_cli):
     assert str(planned.value).splitlines()[0] == str(run.value).splitlines()[0]
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.error
 @pytest.mark.parametrize("bound", ["x >= (SELECT 2)"])
 def test_bool_bound_outside_domain_unfolded_spelling_is_read_per_row(decidb_cli, monkeypatch, bound):
     # A bound is folded into the variable's box by value (D41), so arithmetic no longer keeps it out; a scalar subquery
@@ -233,9 +212,6 @@ def test_bool_bound_outside_domain_unfolded_spelling_is_read_per_row(decidb_cli,
     assert messages["off"] == messages["require"]
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.error
 @pytest.mark.parametrize(
     "decide, at, word",
     [

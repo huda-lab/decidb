@@ -1,0 +1,8 @@
+[pytest]
+markers =
+    # Labels to drop
+    correctness: oracle-compared
+    error: error tests
+
+    # Kept
+    large_scale: the scale tests

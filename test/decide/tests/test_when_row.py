@@ -8,18 +8,10 @@ Covers:
     per-row — continuous skip-constraint path
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.when_row
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_row_force_zero(decidb_cli, duckdb_conn, oracle_solver):
     """Block non-returned items: when returnflag='N': x <= 0, plus capacity."""
     sql = """
@@ -77,12 +69,6 @@ def test_when_row_force_zero(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when_row
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_row_force_select(decidb_cli, duckdb_conn, oracle_solver):
     """Force selection of high-discount items: when discount >= 0.09: x = 1."""
     sql = """
@@ -139,12 +125,6 @@ def test_when_row_force_select(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when_row
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_row_all_match(decidb_cli, duckdb_conn, oracle_solver):
     """WHEN matches all rows — equivalent to unconditional per-row bound."""
     sql = """
@@ -197,12 +177,6 @@ def test_when_row_all_match(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when_row
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_row_real(decidb_cli, duckdb_conn, oracle_solver):
     """Per-row WHEN bound with(REAL) — continuous skip-constraint path.
 

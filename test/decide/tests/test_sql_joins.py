@@ -5,17 +5,10 @@ Covers:
   - q06 also uses joins — see test_cons_multi.py
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.var_boolean
-@pytest.mark.sql_joins
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_q05_join_decide(decidb_cli, duckdb_conn, oracle_solver):
     """Join: select orders from BUILDING segment, maximize total price."""
     sql = """
@@ -71,11 +64,6 @@ def test_q05_join_decide(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.sql_joins
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_three_way_join(decidb_cli, duckdb_conn, oracle_solver):
     """Three-table join: lineitem + orders + customer."""
     sql = """

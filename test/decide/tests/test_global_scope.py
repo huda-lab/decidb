@@ -17,7 +17,6 @@ Covers:
 import csv
 import io
 
-import pytest
 from solver.types import VarType, ObjSense
 
 
@@ -26,7 +25,6 @@ from solver.types import VarType, ObjSense
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_scalar_shared_bound(decidb_cli, duckdb_conn, oracle_solver):
     """One query-wide cap constrains every row's ship, and is penalised in the
     objective. This is the paper's §3.1 shape: `demand - sum(ship) <= cap`
@@ -84,7 +82,6 @@ def test_scalar_shared_bound(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_scalar_objective_coefficient_applied_once(decidb_cli, oracle_solver):
     """`MINIMIZE 2*cap - SUM(x)` discriminates the coefficient.
 
@@ -130,7 +127,6 @@ def test_scalar_objective_coefficient_applied_once(decidb_cli, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_scalar_is_one_column_regardless_of_cardinality(decidb_cli):
     """The same scalar problem over two very different row counts must give the
     same answer. A row-scoped variable would decouple per row and let each row
@@ -163,7 +159,6 @@ def test_scalar_is_one_column_regardless_of_cardinality(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_scalar_value_repeated_on_every_row(decidb_cli):
     """ "A scalar assignment is repeated on every output row" (paper §3.1)."""
     sql = """
@@ -185,7 +180,6 @@ def test_scalar_value_repeated_on_every_row(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.error
 class TestScalarReducerRejected:
     """A query-wide decision has nothing to aggregate over, so a reducer around
     it is rejected rather than silently given a row-count coefficient."""
@@ -250,7 +244,6 @@ class TestScalarReducerRejected:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_scalar_times_data_inside_reducer_is_weighted_by_row_data(decidb_cli, duckdb_conn, oracle_solver):
     """`SUM(l_linenumber * cap) <= K` must use the coefficient `SUM(l_linenumber)`
     over the counted rows -- not 1 (bare scalar misreading) and not the row count
@@ -288,7 +281,6 @@ def test_scalar_times_data_inside_reducer_is_weighted_by_row_data(decidb_cli, du
     assert abs(cap_value - oracle_cap) < 1e-4, f"cap mismatch: DeciDB={cap_value}, Oracle={oracle_cap}"
 
 
-@pytest.mark.correctness
 def test_scalar_plus_row_scoped_term_inside_reducer_is_legal(decidb_cli):
     """`SUM(x + cap)` is not row-invariant -- `x` varies per row -- so it means
     `SUM(x) + n*cap`, not a rejection. Discriminates the row-count weighting from
@@ -319,7 +311,6 @@ def test_scalar_plus_row_scoped_term_inside_reducer_is_legal(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_scalar_still_usable_as_identifier(decidb_cli):
     """SCALAR is an unreserved keyword, so existing queries that use it as a
     column alias or CTE name keep working."""
@@ -332,7 +323,6 @@ def test_scalar_still_usable_as_identifier(decidb_cli):
     assert len(rows) > 0, "SCALAR should still lex as an identifier"
 
 
-@pytest.mark.correctness
 def test_query_wide_decision_beside_a_column_named_scalar(decidb_cli):
     """A query-wide decision (`per (): cap(INT)`) beside an output column named
     `scalar`, an ordinary identifier (language/guide.md §1.2)."""
@@ -356,7 +346,6 @@ def test_query_wide_decision_beside_a_column_named_scalar(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_scalar_empty_input(decidb_cli):
     """An empty selection returns an empty relation, exactly as it would for a
     row-scoped decision — the scalar gets no special case."""
@@ -385,7 +374,6 @@ def test_scalar_empty_input(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_scalar_with_abs_per_row_constraint(decidb_cli, oracle_solver):
     """`ABS(x - cap) <= 2` couples every row's `x` to the one shared `cap`.
 
@@ -431,7 +419,6 @@ def test_scalar_with_abs_per_row_constraint(decidb_cli, oracle_solver):
     assert abs(decidb_obj - oracle_obj) < 1e-4, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
 
 
-@pytest.mark.correctness
 def test_scalar_with_quadratic_constraint(decidb_cli_gurobi, oracle_solver):
     """`POWER(x - cap, 2) <= 4` is the QCQP form of the ABS case above.
 
@@ -472,8 +459,6 @@ def test_scalar_with_quadratic_constraint(decidb_cli_gurobi, oracle_solver):
     assert abs(decidb_obj - oracle_obj) < 1e-4, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
 
 
-@pytest.mark.bilinear
-@pytest.mark.correctness
 def test_scalar_with_bilinear_per_row_constraint(decidb_cli, oracle_solver):
     """`b * cap <= 4` is a Boolean x scalar product, McCormick-linearized.
 
@@ -521,7 +506,6 @@ def test_scalar_with_bilinear_per_row_constraint(decidb_cli, oracle_solver):
     assert abs(decidb_obj - oracle_obj) < 1e-4, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
 
 
-@pytest.mark.correctness
 def test_scalar_with_not_equal(decidb_cli):
     """`cap <> 8` on a query-wide decision goes through the Big-M disjunction,
     which adds a global auxiliary binary — the block immediately above the
@@ -553,8 +537,6 @@ def test_scalar_with_not_equal(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_scalar_as_aggregate_rhs(decidb_cli, oracle_solver):
     """`SUM(x) <= cap` — the paper's §3.1 shape, with the decision on the *bound*.
 
@@ -607,9 +589,6 @@ def test_scalar_as_aggregate_rhs(decidb_cli, oracle_solver):
     assert abs(decidb_obj - oracle_obj) < 1e-4, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_scalar_as_aggregate_rhs_with_per(decidb_cli, duckdb_conn, oracle_solver):
     """The same shape under `per c_nationkey:`, which is exactly the paper's §3.1 constraint.
 
@@ -665,7 +644,6 @@ def test_scalar_as_aggregate_rhs_with_per(decidb_cli, duckdb_conn, oracle_solver
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.query_diagnostics
 def test_unbounded_scalar_reports_a_single_instance(decidb_cli):
     """An unbounded scalar has one instance, so the finding names the decision and its
     direction and stops — no count and no categorical slice, because there is no subset
@@ -700,7 +678,6 @@ def test_unbounded_scalar_reports_a_single_instance(decidb_cli):
 # makes that plausible; these two tests make it checked.
 
 
-@pytest.mark.correctness
 def test_scalar_inside_norm_is_weighted_per_row(decidb_cli, duckdb_conn, oracle_solver):
     """`norm(l_linenumber * cap - 3, 1) <= 85` means `SUM_i |d_i*cap - 3| <= 85`.
 
@@ -763,8 +740,6 @@ def test_scalar_inside_norm_is_weighted_per_row(decidb_cli, duckdb_conn, oracle_
     assert sum(abs(d * cap_value - 3) for d in data) <= 85, "L1 norm bound violated"
 
 
-@pytest.mark.quadratic
-@pytest.mark.correctness
 def test_scalar_inside_quadratic_objective_is_weighted_per_row(decidb_cli, duckdb_conn, oracle_solver):
     """`MINIMIZE SUM(POWER(l_linenumber * cap - 4, 2))` weights cap^2 by SUM(d^2)
     and cap by SUM(d), not by the row count.

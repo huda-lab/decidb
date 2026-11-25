@@ -1,0 +1,10 @@
+import pytest
+
+
+@pytest.mark.xdist_group("solver")
+@pytest.mark.skipif(False, reason="x")
+@pytest.mark.usefixtures("tmp_path")
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.xfail(strict=True)
+def test_o():
+    assert False

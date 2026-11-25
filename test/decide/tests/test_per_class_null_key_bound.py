@@ -84,16 +84,12 @@ def _agree(cli, oracle_solver, rows, shape, bound="cap"):
     agree_with_oracle(cli, _sql(rows, shape, bound), oracle, check_assignment)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("shape", ["bool", "real"])
 def test_a_null_key_rows_bound_limits_no_class(decidb_cli, oracle_solver, shape):
     """The BUG-12 shape: rows 2 and 6 are in no class, so only class a's and b's bounds limit the total."""
     _agree(decidb_cli, oracle_solver, ROWS, shape)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("shape", ["bool", "real"])
 def test_a_nan_bound_on_a_null_key_row_is_never_read(decidb_cli, oracle_solver, shape):
     """A row in no class has no instance, so its NaN bound raises nothing, as nothing is computed on a row a `when`
@@ -102,8 +98,6 @@ def test_a_nan_bound_on_a_null_key_row_is_never_read(decidb_cli, oracle_solver, 
     _agree(decidb_cli, oracle_solver, rows, shape)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("shape", ["bool", "real"])
 def test_no_class_when_every_key_is_null(decidb_cli, oracle_solver, shape):
     """Every row's key is NULL: `per g:` names no class, so the clause has no instance and its bound limits nothing."""
@@ -111,8 +105,6 @@ def test_no_class_when_every_key_is_null(decidb_cli, oracle_solver, shape):
 
 
 # shape: the BOOL rule (S1) and the REAL rule (R1); mode: the solver path and the direct rule, which raise one message.
-@pytest.mark.cons_aggregate
-@pytest.mark.error
 @pytest.mark.parametrize("shape", ["bool", "real"])
 @pytest.mark.parametrize("mode", ["off", "require"])
 def test_a_nan_bound_on_a_class_row_still_raises(decidb_cli, shape, mode):
@@ -131,8 +123,6 @@ SHIPS = (
 )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_a_relation_key_with_a_null_column_still_forms_its_class(decidb_cli, oracle_solver):
     sql = (
         f"SELECT id, x FROM (FROM {DEPOTS} JOIN {SHIPS} ON D.dk = S.dk "

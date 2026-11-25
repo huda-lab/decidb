@@ -83,13 +83,6 @@ def _solve_cast_relation_case(decidb_cli, duckdb_conn, value_sql, relation, limi
     return actual, int(expected)
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.cons_mixed
-@pytest.mark.when_constraint
-@pytest.mark.cons_subquery
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver):
     """``(sum(when q > 25: x)) + (scalar subquery) <= 60``.
 
@@ -150,12 +143,6 @@ def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver):
     assert filtered + bound <= 60.0 + 1e-4, f"constraint violated: {filtered} + {bound} > 60"
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.cons_mixed
-@pytest.mark.when_constraint
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_cast_lid_negated_reducer(decidb_cli, duckdb_conn, oracle_solver):
     """``(sum(when c: x)) - (sum(when c: x * q)) + 2 <= 8`` under a cast lid.
 
@@ -215,9 +202,6 @@ def test_cast_lid_negated_reducer(decidb_cli, duckdb_conn, oracle_solver):
         ),
     ],
 )
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_bigint_to_double_cast_lid_preserves_sql_semantics(decidb_cli, duckdb_conn, value_sql, limit_sql):
     """Implicit ``BIGINT -> DOUBLE`` must agree with SQL inside the model domain.
 
@@ -250,9 +234,6 @@ def test_bigint_to_double_cast_lid_preserves_sql_semantics(decidb_cli, duckdb_co
         ),
     ],
 )
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_decimal_mixed_types_match_sql_in_domain(decidb_cli, duckdb_conn, value_sql, limit_sql):
     """DECIMAL widening and DECIMAL -> DOUBLE both agree with SQL in-domain.
 
@@ -274,18 +255,12 @@ def test_decimal_mixed_types_match_sql_in_domain(decidb_cli, duckdb_conn, value_
         pytest.param("1000003.50::DECIMAL(20,2)", "1000005.50::DOUBLE", id="decimal_scale"),
     ],
 )
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_cast_agrees_with_sql_for_every_relation(decidb_cli, duckdb_conn, value_sql, limit_sql, relation):
     """Every relation agrees after internal casts enter the DOUBLE model domain."""
     actual, expected = _solve_cast_relation_case(decidb_cli, duckdb_conn, value_sql, relation, limit_sql)
     assert actual == expected, f"wrong {relation} result for {value_sql}: " f"DeciDB={actual}, direct DuckDB={expected}"
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_cast_row_varying_bounds(decidb_cli, duckdb_conn):
     rows, cols = decidb_cli.execute(
         """
@@ -315,10 +290,6 @@ def test_cast_row_varying_bounds(decidb_cli, duckdb_conn):
     assert actual == dict(expected_rows)
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_cast_aggregate_per_bounds(decidb_cli, duckdb_conn):
     rows, cols = decidb_cli.execute(
         """
@@ -358,9 +329,6 @@ def test_cast_aggregate_per_bounds(decidb_cli, duckdb_conn):
     assert actual == expected
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_explicit_decision_cast_is_rejected_before_model_build(decidb_cli):
     """A cast around any decision-bearing subtree is unsupported solver algebra."""
     decidb_cli.assert_error_at(
@@ -378,9 +346,6 @@ def test_explicit_decision_cast_is_rejected_before_model_build(decidb_cli):
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_decision_free_lossy_cast_uses_duckdb_evaluation(decidb_cli, duckdb_conn):
     sql_bound = "CAST(1.6 AS INTEGER)"
     rows, cols = decidb_cli.execute(
@@ -398,10 +363,6 @@ def test_decision_free_lossy_cast_uses_duckdb_evaluation(decidb_cli, duckdb_conn
 
 
 @pytest.mark.parametrize("cli_fixture", ["decidb_cli_highs", "decidb_cli_gurobi"])
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.query_diagnostics
-@pytest.mark.correctness
 def test_mixed_numeric_equality_keeps_one_diagnostic_clause(request, cli_fixture):
     """A mixed-numeric equality remains one editable user clause."""
     cli = request.getfixturevalue(cli_fixture)
@@ -423,9 +384,6 @@ def test_mixed_numeric_equality_keeps_one_diagnostic_clause(request, cli_fixture
     assert all("structural" not in row["clause"].lower() for row in rows)
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_mixed_numeric_highs_and_gurobi_match(decidb_cli_highs, decidb_cli_gurobi, duckdb_conn):
     sql = """
         SELECT id, value, lim, x
@@ -459,9 +417,6 @@ def test_mixed_numeric_highs_and_gurobi_match(decidb_cli_highs, decidb_cli_gurob
     assert decisions(gurobi_rows, gurobi_cols) == expected
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_magnitudes_beyond_double_domain_are_a_documented_limit(decidb_cli, duckdb_conn):
     """Past 2^53 a DECIDE model and row-wise SQL may disagree, by design.
 
@@ -517,9 +472,6 @@ def test_magnitudes_beyond_double_domain_are_a_documented_limit(decidb_cli, duck
         pytest.param("CAST(x AS DOUBLE)", "objective", id="cast_objective"),
     ],
 )
-@pytest.mark.var_integer
-@pytest.mark.error_binder
-@pytest.mark.error
 def test_all_explicit_decision_cast_syntax_is_rejected(decidb_cli, cast_expression, location):
     constraint = f"{cast_expression} <= 4" if location == "constraint" else "x <= 4"
     objective = f"SUM({cast_expression})" if location == "objective" else "SUM(x)"
@@ -536,10 +488,6 @@ def test_all_explicit_decision_cast_syntax_is_rejected(decidb_cli, cast_expressi
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_data_cast_in_objective_is_evaluated_before_double_ingress(decidb_cli):
     """Erasing the INTEGER cast would choose id=2; preserving it chooses id=1."""
     rows, cols = decidb_cli.execute(
@@ -556,10 +504,6 @@ def test_data_cast_in_objective_is_evaluated_before_double_ingress(decidb_cli):
     assert chosen == {1: 1, 2: 0}, chosen
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_data_cast_in_constraint_coefficient_is_preserved(decidb_cli):
     """Erasing the INTEGER cast would admit both rows instead of only id=2."""
     rows, cols = decidb_cli.execute(
@@ -576,9 +520,6 @@ def test_data_cast_in_constraint_coefficient_is_preserved(decidb_cli):
     assert chosen == {1: 0, 2: 1}, chosen
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_select_projection_cast_over_solved_decision_is_allowed(decidb_cli):
     """SELECT is post-solve SQL and is intentionally outside the algebra rule."""
     rows, cols = decidb_cli.execute(
@@ -620,7 +561,6 @@ def test_try_cast_of_data_leaves_a_decision_free_gap_for_a_row_it_cannot_cast(de
     assert xs[1] + xs[3] == best, xs
 
 
-@pytest.mark.error
 def test_a_bound_that_cannot_be_evaluated_reports_the_conversion(decidb_cli):
     """The bound is not NULL and not a number: its own error is the one the query reports."""
     decidb_cli.assert_error(

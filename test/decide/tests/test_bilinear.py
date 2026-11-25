@@ -39,7 +39,6 @@ from ._oracle_helpers import add_bool_and
 # ===================================================================
 
 
-@pytest.mark.correctness
 class TestBilinearBooleanObjectives:
     """Bilinear objectives where at least one factor is Boolean (linearizable)."""
 
@@ -225,7 +224,6 @@ class TestBilinearBooleanObjectives:
 # ===================================================================
 
 
-@pytest.mark.correctness
 class TestBilinearNonConvexObjectives:
     """Non-convex bilinear objectives (Real×Real, Int×Int) — Gurobi only."""
 
@@ -342,7 +340,6 @@ class TestBilinearNonConvexObjectives:
 # ===================================================================
 
 
-@pytest.mark.correctness
 class TestBilinearMixedObjectives:
     """Mixed linear + bilinear and bilinear + POWER objectives."""
 
@@ -395,7 +392,6 @@ class TestBilinearMixedObjectives:
 # ===================================================================
 
 
-@pytest.mark.correctness
 class TestBilinearFeatureInteractions:
     """Bilinear with `when`, `per`, and other features."""
 
@@ -455,7 +451,6 @@ class TestBilinearFeatureInteractions:
 # ===================================================================
 
 
-@pytest.mark.correctness
 class TestBilinearConstraints:
     """Bilinear terms in SUCH THAT constraints."""
 
@@ -477,9 +472,6 @@ class TestBilinearConstraints:
         """
         return decidb_cli_gurobi.execute(sql)
 
-    @pytest.mark.bilinear
-    @pytest.mark.var_integer
-    @pytest.mark.cons_perrow
     def test_bilinear_constraint_coeff_split_shape_matches_flat_product(self, decidb_cli_gurobi):
         split_result, split_cols = self._run_coeff_constraint(
             decidb_cli_gurobi,
@@ -495,9 +487,6 @@ class TestBilinearConstraints:
         assert split_result[0][split_cols.index("x")] == flat_result[0][flat_cols.index("x")]
         assert split_result[0][split_cols.index("y")] == flat_result[0][flat_cols.index("y")]
 
-    @pytest.mark.bilinear
-    @pytest.mark.var_integer
-    @pytest.mark.cons_perrow
     # The coefficient sits on the left factor, then on the right one: each side is read apart.
     @pytest.mark.parametrize(
         "constraint_expr",
@@ -511,9 +500,6 @@ class TestBilinearConstraints:
 
         self._assert_single_xy_one(result, cols)
 
-    @pytest.mark.bilinear
-    @pytest.mark.var_integer
-    @pytest.mark.cons_perrow
     def test_bilinear_constraint_coeff_multiplies_data_columns(self, decidb_cli_gurobi):
         result, cols = self._run_coeff_constraint(
             decidb_cli_gurobi,
@@ -524,9 +510,6 @@ class TestBilinearConstraints:
 
         self._assert_single_xy_one(result, cols)
 
-    @pytest.mark.bilinear
-    @pytest.mark.var_integer
-    @pytest.mark.cons_perrow
     def test_bilinear_constraint_coeff_preserves_negative_sign(self, decidb_cli_gurobi):
         result, cols = self._run_coeff_constraint(
             decidb_cli_gurobi,
@@ -549,10 +532,6 @@ class TestBilinearConstraints:
         """
         return decidb_cli_gurobi.execute(sql)
 
-    @pytest.mark.bilinear
-    @pytest.mark.var_integer
-    @pytest.mark.cons_aggregate
-    @pytest.mark.obj_minimize
     def test_bilinear_aggregate_constraint_grouped_product_forces_y(self, decidb_cli_gurobi):
         result, cols = self._run_grouped_product_minimize_y(
             decidb_cli_gurobi,
@@ -561,10 +540,6 @@ class TestBilinearConstraints:
 
         self._assert_single_xy_one(result, cols)
 
-    @pytest.mark.bilinear
-    @pytest.mark.var_integer
-    @pytest.mark.cons_perrow
-    @pytest.mark.obj_minimize
     def test_bilinear_per_row_constraint_grouped_product_forces_y(self, decidb_cli_gurobi):
         result, cols = self._run_grouped_product_minimize_y(
             decidb_cli_gurobi,
@@ -680,9 +655,6 @@ class TestBilinearConstraints:
 # ===================================================================
 
 
-@pytest.mark.correctness
-@pytest.mark.bilinear
-@pytest.mark.var_integer
 class TestFactoredProductDegree:
     """A product whose factors are sums is degree 2, not degree 3.
 
@@ -719,7 +691,6 @@ class TestFactoredProductDegree:
         """
         return cli.execute(sql)
 
-    @pytest.mark.cons_aggregate
     # Each case is a different factor shape of the degree count (DecideDegreeOf: `+` takes the maximum, `*` adds): a
     # sum beside one decision, a sum beside a sum, a data coefficient, and one decision on both sides.
     @pytest.mark.parametrize(
@@ -747,7 +718,6 @@ class TestFactoredProductDegree:
         assert factored_cols == expanded_cols
         assert factored_rows == expanded_rows
 
-    @pytest.mark.cons_perrow
     def test_factored_per_row_constraint_matches_expanded(self, decidb_cli_gurobi):
         """The per-row path (no reducer) must accept the factored form too."""
         factored_rows, factored_cols = self._run_constraint(
@@ -762,7 +732,6 @@ class TestFactoredProductDegree:
         assert factored_cols == expanded_cols
         assert factored_rows == expanded_rows
 
-    @pytest.mark.cons_aggregate
     @pytest.mark.parametrize(
         "constraint_expr",
         [
@@ -797,7 +766,6 @@ class TestFactoredProductDegree:
 # ===================================================================
 
 
-@pytest.mark.correctness
 class TestBilinearErrors:
     """Error cases that should be rejected."""
 
@@ -820,7 +788,6 @@ class TestBilinearErrors:
 # ===================================================================
 
 
-@pytest.mark.correctness
 class TestBilinearBackwardCompat:
     """Ensure an existing linear objective still works; the QP spellings are tested in `test_quadratic.py`."""
 
@@ -890,12 +857,6 @@ def _mccormick_link(oracle, w, b, x, U, prefix):
     oracle.add_constraint({w: 1.0, x: -1.0, b: -U}, ">=", -U, name=f"{prefix}_wlow")
 
 
-@pytest.mark.per_clause
-@pytest.mark.var_boolean
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_bilinear_per_group(decidb_cli, duckdb_conn, oracle_solver):
     """per l_returnflag: sum(b*x) by (l_returnflag) <= 100 with bilinear MAXIMIZE objective.
     McCormick aux variables w_i = b_i*x_i must be partitioned per group; a
@@ -969,14 +930,6 @@ def test_bilinear_per_group(decidb_cli, duckdb_conn, oracle_solver):
         assert total <= K + 1e-6, f"Group {g}: SUM(b*x)={total} > {K}"
 
 
-@pytest.mark.per_clause
-@pytest.mark.when_constraint
-@pytest.mark.when_objective
-@pytest.mark.var_boolean
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_bilinear_when_per_triple(decidb_cli, duckdb_conn, oracle_solver):
     """when filter + per groups + bilinear McCormick — all three must compose.
     Only AIR/RAIL rows contribute to the per-group SUM and the objective."""
@@ -1059,11 +1012,6 @@ def test_bilinear_when_per_triple(decidb_cli, duckdb_conn, oracle_solver):
         assert total <= K + 1e-6, f"Group {g} (AIR/RAIL only): SUM(b*x)={total} > {K}"
 
 
-@pytest.mark.var_boolean
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_bilinear_keyed(decidb_cli, duckdb_conn, oracle_solver):
     """Boolean keepN declared per n (one per nation) × row-scoped Real x.
     McCormick aux per join row must use the entity-keyed Boolean — multiple
@@ -1139,11 +1087,6 @@ def test_bilinear_keyed(decidb_cli, duckdb_conn, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj:.2f}, Oracle={result.objective_value:.2f}"
 
 
-@pytest.mark.var_boolean
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_bilinear_minimize_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE SUM(cost * b * x) with x ∈ [2, 10] and SUM(b) >= 2.
     Regression for left-associative parse `(coeff*b)*x`: previously the
@@ -1263,11 +1206,6 @@ def _selected_ids_xy(decidb_rows, decidb_cols):
     return {int(row[ci["id"]]) for row in decidb_rows if int(row[ci["x"]]) == 1 and int(row[ci["y"]]) == 1}
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.bilinear
-@pytest.mark.correctness
 def test_bilinear_objective_split_shape_matches_flat_product(decidb_cli_gurobi, oracle_solver):
     """(a*x)*(b*y) and a*b*x*y should produce the same optimal objective."""
     split_rows, split_cols = _run_split_coefficient_bilinear_query(
@@ -1293,11 +1231,6 @@ def test_bilinear_objective_split_shape_matches_flat_product(decidb_cli_gurobi, 
     assert _selected_ids_xy(flat_rows, flat_cols) == {1}
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.bilinear
-@pytest.mark.correctness
 def test_bilinear_objective_grouped_data_product_matches_flat_product(decidb_cli_gurobi):
     grouped_rows, grouped_cols = _run_split_coefficient_bilinear_query(
         decidb_cli_gurobi,
@@ -1330,11 +1263,6 @@ def _run_single_row_bilinear_objective(decidb_cli, objective_expr):
     return decidb_cli.execute(sql)
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.bilinear
-@pytest.mark.correctness
 def test_bilinear_objective_expands_linear_plus_constant_factor(decidb_cli_gurobi):
     factored_rows, factored_cols = _run_single_row_bilinear_objective(
         decidb_cli_gurobi,
@@ -1351,11 +1279,6 @@ def test_bilinear_objective_expands_linear_plus_constant_factor(decidb_cli_gurob
     assert int(factored_rows[0][factored_cols.index("y")]) == 1
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.bilinear
-@pytest.mark.correctness
 def test_bilinear_objective_expands_sum_factor(decidb_cli_gurobi):
     factored_rows, factored_cols = _run_single_row_bilinear_objective(
         decidb_cli_gurobi,
@@ -1373,11 +1296,6 @@ def test_bilinear_objective_expands_sum_factor(decidb_cli_gurobi):
     assert int(factored_rows[0][factored_cols.index("z")]) == 1
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.bilinear
-@pytest.mark.correctness
 def test_bilinear_bool_bool_coeff_minimize(decidb_cli, oracle_solver):
     """MINIMIZE SUM(cost * b1 * b2) with both factors BOOLEAN.
 
@@ -1451,11 +1369,6 @@ def test_bilinear_bool_bool_coeff_minimize(decidb_cli, oracle_solver):
     assert n_b2 == 2, f"SUM(b2)={n_b2} != 2"
 
 
-@pytest.mark.var_boolean
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_bilinear_bool_real_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """Bool×Real bilinear in a SUCH THAT constraint (not an objective).
     McCormick must produce the correct feasible region for the constraint
@@ -1511,8 +1424,6 @@ def test_bilinear_bool_real_constraint(decidb_cli, duckdb_conn, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_x_sum:.4f}, Oracle={result.objective_value:.4f}"
 
 
-@pytest.mark.correctness
-@pytest.mark.bilinear
 # A sign in front of the Boolean, of a scaled Boolean, and of the other factor: each is read from a different factor.
 @pytest.mark.parametrize(
     "constraint, holds",
@@ -1574,8 +1485,6 @@ AFFINE_FACTOR_CASES = [
 ]
 
 
-@pytest.mark.correctness
-@pytest.mark.bilinear
 @pytest.mark.parametrize("constraint, holds, sense", AFFINE_FACTOR_CASES)
 def test_boolean_times_an_affine_factor(decidb_cli_gurobi, decidb_cli_highs, constraint, holds, sense):
     """`b * (x - 1)` is `b * x - b`: the rewrite once linearized it as `b * x` and dropped the `- 1`, so `b * (x - 1)
@@ -1603,8 +1512,6 @@ def test_boolean_times_an_affine_factor(decidb_cli_gurobi, decidb_cli_highs, con
         judge_rows([dict(zip(columns, row)) for row in rows], domains, feasible, value, sense == "MAXIMIZE")
 
 
-@pytest.mark.correctness
-@pytest.mark.bilinear
 def test_a_product_of_booleans_is_one_column_however_it_is_spelled(decidb_cli_gurobi, decidb_cli_highs, tmp_path):
     """`(b + d) * (d + b)` holds `b * d` twice, once from each order of its factors: one AND column per row, not two."""
     sql = """
@@ -1711,8 +1618,6 @@ SCOPE_CASES = [
 ]
 
 
-@pytest.mark.correctness
-@pytest.mark.bilinear
 @pytest.mark.parametrize("decide, objective, clause, domains, feasible, value, num_vars, blocks", SCOPE_CASES)
 def test_the_auxiliary_of_a_product_takes_the_join_of_its_factors_scopes(
     decidb_cli_gurobi, decidb_cli_highs, tmp_path, decide, objective, clause, domains, feasible, value, num_vars, blocks
@@ -1772,8 +1677,6 @@ AND_CASES = [
 ]
 
 
-@pytest.mark.correctness
-@pytest.mark.bilinear
 @pytest.mark.parametrize("decide, clause, objective, domains, feasible, value, num_vars, blocks", AND_CASES)
 def test_the_and_of_two_booleans_is_one_block_per_instance(
     decidb_cli_gurobi, decidb_cli_highs, tmp_path, decide, clause, objective, domains, feasible, value, num_vars, blocks
@@ -1797,8 +1700,6 @@ def test_the_and_of_two_booleans_is_one_block_per_instance(
 _GROUPED_ROWS = "(VALUES (1, 'a'), (2, 'a'), (3, 'b')) t(id, g)"
 
 
-@pytest.mark.correctness
-@pytest.mark.bilinear
 def test_a_product_with_a_reducer_per_group_is_boxed_by_each_groups_reach(
     decidb_cli_gurobi, decidb_cli_highs, tmp_path
 ):
@@ -1827,8 +1728,6 @@ def test_a_product_with_a_reducer_per_group_is_boxed_by_each_groups_reach(
         )
 
 
-@pytest.mark.correctness
-@pytest.mark.bilinear
 def test_a_product_in_a_helpers_scope_links_only_the_groups_it_has(decidb_cli_gurobi, decidb_cli_highs, tmp_path):
     """`when t.id > 1: b * SUM(x) by (t.g) <= 3`: the row the `when` drops reads no group, so the product's scope has
     an instance for it that is fixed at 0 and links nothing: two McCormick blocks (a row of three entries each), one
@@ -1853,8 +1752,6 @@ def test_a_product_in_a_helpers_scope_links_only_the_groups_it_has(decidb_cli_gu
         )
 
 
-@pytest.mark.bilinear
-@pytest.mark.correctness
 def test_bilinear_objective_of_a_qualified_reducer_counts_each_tuple_once(decidb_cli_gurobi, oracle_solver):
     """`sum(per d: x * y)` over a join that repeats depot `a` on two rows reads the product of each depot once: x and y at
     their cap 4 for both depots, 16 + 16. A repeated `a` would count its product twice."""
@@ -1881,9 +1778,6 @@ def test_bilinear_objective_of_a_qualified_reducer_counts_each_tuple_once(decidb
 
 # A reducer beside a product takes the value rewrite, which reads the sign of every factor it scales: a decision that
 # is not Boolean has none, and a negative literal times a Boolean is negative.
-@pytest.mark.cons_aggregate
-@pytest.mark.quadratic
-@pytest.mark.correctness
 def test_a_product_of_integer_decisions_beside_a_reducer(decidb_cli_gurobi):
     answers = answer(
         decidb_cli_gurobi,
@@ -1903,9 +1797,6 @@ def test_a_product_of_integer_decisions_beside_a_reducer(decidb_cli_gurobi):
     )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.quadratic
-@pytest.mark.correctness
 def test_a_negated_boolean_on_a_reducer(decidb_cli_gurobi):
     """`(-2 * b) * SUM(y) >= -6` bounds b * SUM(y) by 3: b = 1 only while the sum of y stays at 3."""
     answers = answer(
@@ -1941,8 +1832,6 @@ PRODUCT_FLOOR_CASES = [
 ]
 
 
-@pytest.mark.correctness
-@pytest.mark.bilinear
 @pytest.mark.parametrize("constraint, holds", PRODUCT_FLOOR_CASES)
 def test_a_product_takes_the_floor_of_its_factor(decidb_cli_gurobi, decidb_cli_highs, constraint, holds):
     """With x >= -5, `b * x` reaches -5. The product took a decision's default floor of 0, which formulation then
@@ -1968,8 +1857,6 @@ def test_a_product_takes_the_floor_of_its_factor(decidb_cli_gurobi, decidb_cli_h
         judge_rows([dict(zip(columns, row)) for row in rows], domains, feasible, value, maximize=False)
 
 
-@pytest.mark.correctness
-@pytest.mark.bilinear
 def test_a_product_takes_the_lowest_floor_of_its_rows(decidb_cli_gurobi, decidb_cli_highs):
     """x >= -5 on row 1 only, so the product's column is floored at -5 for both rows, and row 2's product (x >= 0
     there) still needs its lower corner: without it `b * x` took -3 at b = 0 on row 2, and y = 0 looked feasible."""
@@ -1992,8 +1879,6 @@ def test_a_product_takes_the_lowest_floor_of_its_rows(decidb_cli_gurobi, decidb_
         judge_rows([dict(zip(columns, row)) for row in rows], domains, feasible, value, maximize=False)
 
 
-@pytest.mark.correctness
-@pytest.mark.bilinear
 def test_a_product_of_a_reducer_takes_the_reducers_floor(decidb_cli_gurobi, decidb_cli_highs):
     """`sum(x)` over x >= -5 reaches -10, so `b * sum(x) + 3 <= 1` can hold: the bound check before solving read the
     product as never negative."""

@@ -187,7 +187,6 @@ WARNINGS = {
 }
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_an_empty_group_skips_its_constraint(decidb_cli, scope_solver, name):
     decisions, constraints, objective_sql, clauses, objective, direct = CASES[name]

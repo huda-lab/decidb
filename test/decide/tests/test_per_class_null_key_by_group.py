@@ -79,8 +79,6 @@ def _agree(cli, oracle_solver, rows, shape):
     agree_with_oracle(cli, _sql(rows, shape), oracle, check_assignment)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("shape", ["bool", "real"])
 def test_a_group_no_class_reaches_is_free(decidb_cli, oracle_solver, shape):
     """Group a's rows all have a NULL k, so it has no row; group c's NULL-k row still counts in c's sum."""
@@ -91,8 +89,6 @@ def test_a_group_no_class_reaches_is_free(decidb_cli, oracle_solver, shape):
 COMPOSED_ROWS = [(1, 9.0), (2, 8.0), (3, 7.0), (4, 6.0)]
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("class_row", [None, 3], ids=["every_k_null", "one_class"])
 def test_a_composed_min_max_holds_only_with_a_class(decidb_cli, oracle_solver, class_row):
     """`per k: max(x) + min(x) <= 1` over x in 0..3: with every k NULL there is no class and no constraint, so every x
@@ -140,8 +136,6 @@ NAN_SHAPES = {
 }
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("shape", list(NAN_SHAPES))
 def test_a_nan_on_a_row_in_no_class_is_read_by_no_reducer(decidb_cli, oracle_solver, shape):
     """A row whose k is NULL is in no class of `per k`, so no reducer below it reads its NaN: an objective's `sum` and

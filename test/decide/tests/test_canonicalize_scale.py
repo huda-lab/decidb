@@ -83,9 +83,6 @@ IDS = [{"id": 1}, {"id": 2}]
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.min_max
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_negative_scale_on_max_objective(decidb_cli, scope_solver):
     """``MINIMIZE -1 * MAX(x)`` with ``SUM(x) <= 4``, ``x in [0,5]``.
 
@@ -110,9 +107,6 @@ def test_negative_scale_on_max_objective(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_negative_scale_on_min_objective(decidb_cli, scope_solver):
     """``MAXIMIZE -1 * MIN(x)`` with ``SUM(x) >= 4``, ``x in [0,5]``.
 
@@ -144,10 +138,6 @@ def test_negative_scale_on_min_objective(decidb_cli, scope_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_scaled_max_constraint(decidb_cli, oracle_solver):
     """``2 * MAX(x * v) <= 10`` — rejected before B.3 with "non-aggregate term".
 
@@ -185,10 +175,6 @@ def test_scaled_max_constraint(decidb_cli, oracle_solver):
         assert 2.0 * int(r[ci["x"]]) * float(r[ci["v"]]) <= 10.0 + 1e-6
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_scaled_max_in_composed_constraint(decidb_cli, oracle_solver):
     """``SUM(x) + 2 * MAX(x * v) <= 12`` — rejected before B.3 by the composed
     walker ("does not support scalar multiplication ... of aggregate terms").
@@ -233,10 +219,6 @@ def test_scaled_max_in_composed_constraint(decidb_cli, oracle_solver):
     assert lhs <= 12.0 + 1e-6, f"constraint violated: {lhs} > 12"
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_negative_scale_on_max_constraint(decidb_cli, scope_solver):
     """``-2 * MAX(x) >= -8`` — the negative factor flips which direction is easy.
 
@@ -272,8 +254,6 @@ def test_negative_scale_on_max_constraint(decidb_cli, scope_solver):
 # same-shape-different-outcome asymmetry this work exists to remove.
 
 
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_objective_factor_on_the_right(decidb_cli, scope_solver):
     """``MAXIMIZE SUM(x*p) * 2`` — factor on the right of the reducer.
 
@@ -297,9 +277,6 @@ def test_objective_factor_on_the_right(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_objective_negative_factor_on_the_right(decidb_cli, scope_solver):
     """``MINIMIZE MAX(x) * -1`` — the swap has to fire for this spelling too.
 
@@ -327,9 +304,6 @@ def test_objective_negative_factor_on_the_right(decidb_cli, scope_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_reducer_divided_by_constant(decidb_cli, scope_solver):
     """``SUM(x) / 2 <= 3`` — division is a scale too, and stays a division rather
     than being reciprocated (``SUM(x)/3`` has no exact decimal reciprocal)."""
@@ -348,9 +322,6 @@ def test_reducer_divided_by_constant(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_scalar_subquery_scale(decidb_cli, scope_solver):
     """``(SELECT max(w) FROM t) * SUM(x) <= 12`` — an uncorrelated scalar subquery
     is one value for the whole query, so it is a legal factor even though its
@@ -387,8 +358,6 @@ def _judged_per_row_factor(cli, solver, sql, rows, clauses):
     _agrees_with_oracle(cli, solver, sql, rows, clauses)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_correlated_subquery_factor_is_read_per_row(decidb_cli, scope_solver):
     """A correlated subquery is row-varying, and a clause with no `per` is generated once
     per row (D30): each row scales `SUM(x)` by its own k, so the tightest row binds."""
@@ -414,8 +383,6 @@ def test_correlated_subquery_factor_is_read_per_row(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_correlated_subquery_factor_moved_inside(decidb_cli, scope_solver):
     """Moving the factor inside the reducer works and reads it per row.
 
@@ -440,8 +407,6 @@ def test_correlated_subquery_factor_moved_inside(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_row_varying_factor_is_read_per_row(decidb_cli, scope_solver):
     """``w * SUM(x) <= 4`` is generated once per row (D30): each row's w scales the one
     total, so the largest w binds."""
@@ -462,9 +427,6 @@ def test_row_varying_factor_is_read_per_row(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_row_varying_factor_on_minmax_is_read_per_row(decidb_cli, scope_solver):
     """The same for MAX: ``w * MAX(x) <= 4`` once per row (D30)."""
     rows = [{"id": 1, "w": 2.0}, {"id": 2, "w": 3.0}]
@@ -487,8 +449,6 @@ def test_row_varying_factor_on_minmax_is_read_per_row(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.error_binder
 def test_decision_factor_rejected(decidb_cli):
     """``s * SUM(x)`` where ``s`` is a query-wide decision — a product of two
     decisions is bilinear, not a scale. Before B.3 this produced the unrelated
@@ -679,8 +639,6 @@ BOOL_FACTOR_CASES = [
 ]
 
 
-@pytest.mark.correctness
-@pytest.mark.cons_aggregate
 @pytest.mark.parametrize("decision, clause, objective, feasible, value, maximize", BOOL_FACTOR_CASES)
 def test_bool_decision_factor_on_a_reducer(
     decidb_cli_gurobi, decidb_cli_highs, decision, clause, objective, feasible, value, maximize
@@ -692,8 +650,6 @@ def test_bool_decision_factor_on_a_reducer(
         judge_rows(answer(cli, sql), domains, feasible, value, maximize)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.error_binder
 @pytest.mark.parametrize(
     "clause, word",
     [
@@ -774,8 +730,6 @@ BOOL_FACTOR_OBJECTIVES = [
 ]
 
 
-@pytest.mark.correctness
-@pytest.mark.obj_maximize
 @pytest.mark.parametrize("objective, value, maximize", BOOL_FACTOR_OBJECTIVES)
 def test_bool_decision_factor_on_a_reducer_in_the_objective(
     decidb_cli_gurobi, decidb_cli_highs, objective, value, maximize
@@ -792,8 +746,6 @@ def test_bool_decision_factor_on_a_reducer_in_the_objective(
         judge_rows(answer(cli, sql), domains, lambda a: 2 <= sum(_xs(a)) <= 7, value, maximize)
 
 
-@pytest.mark.correctness
-@pytest.mark.obj_maximize
 def test_only_the_reducer_under_a_boolean_gets_a_helper_in_the_objective(decidb_cli_highs, tmp_path):
     """`b * SUM(x) + SUM(x)`: the reducer under `b` is held by a helper (and the product with it is one column, read
     once by the objective); the plain `SUM(x)` is still the objective's own sum over `x`."""
@@ -827,7 +779,6 @@ BOOL_FACTOR_SIDES = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("clause, objective, sense", BOOL_FACTOR_SIDES)
 def test_a_bool_factor_leaves_the_helper_one_sided(decidb_cli_highs, tmp_path, clause, objective, sense):
     """The definition row of the helper (the one with the three `x` and the helper, four entries) is `>=`, `<=` or `=`
@@ -841,8 +792,6 @@ def test_a_bool_factor_leaves_the_helper_one_sided(decidb_cli_highs, tmp_path, c
     assert re.findall(r"^row \d+: sense=(.) rhs=\S+ nnz=4 ", dump, re.M) == [sense], dump
 
 
-@pytest.mark.obj_maximize
-@pytest.mark.error_binder
 def test_bool_decision_factor_per_row_in_the_objective_is_refused(decidb_cli):
     """The objective is produced once, so a decision outside a reducer needs one instance over the kept rows: a
     Boolean declared per row multiplying a reducer is refused as it is beside one, not counted once."""
@@ -858,8 +807,6 @@ def test_bool_decision_factor_per_row_in_the_objective_is_refused(decidb_cli):
     )
 
 
-@pytest.mark.obj_maximize
-@pytest.mark.error_binder
 def test_int_decision_factor_in_the_objective_stays_refused(decidb_cli):
     """Only a Boolean factor is lifted in the objective: an INT one is not convex."""
     decidb_cli.assert_error_at(
@@ -875,8 +822,6 @@ def test_int_decision_factor_in_the_objective_stays_refused(decidb_cli):
     )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.error_binder
 def test_bool_decision_factor_names_the_member_without_a_bound(decidb_cli):
     """`b * SUM(x)` needs the reducer's value bounded above, which its members give: with no bound on `x` the
     refusal names `x`, the decision with no bound, and not the helper that holds the sum, and points at the clause."""
@@ -914,10 +859,6 @@ def test_bool_decision_factor_names_the_member_without_a_bound(decidb_cli):
 # actually holds, not merely that the query ran.
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_unknown_sign_factor_on_max_constraint(decidb_cli, scope_solver):
     """``(SELECT max(k)) * MAX(x) <= 12`` with k = 3, so ``MAX(x) <= 4``.
 
@@ -942,10 +883,6 @@ def test_unknown_sign_factor_on_max_constraint(decidb_cli, scope_solver):
     assert max(xs) <= 4, f"constraint violated: 3 * MAX({xs}) > 12"
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_unknown_sign_factor_on_min_constraint(decidb_cli, scope_solver):
     """``(SELECT max(k)) * MIN(x) >= 3`` with k = 3, so ``MIN(x) >= 1``."""
     rows = _agrees_with_oracle(
@@ -965,10 +902,6 @@ def test_unknown_sign_factor_on_min_constraint(decidb_cli, scope_solver):
     assert min(xs) >= 1, f"constraint violated: 3 * MIN({xs}) < 3"
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_unknown_sign_factor_in_composed_constraint(decidb_cli, scope_solver):
     """``SUM(x) + (SELECT max(k)) * MAX(x) <= 12`` with k = 3.
 
@@ -999,9 +932,6 @@ def test_unknown_sign_factor_in_composed_constraint(decidb_cli, scope_solver):
     assert sum(xs) + 3 * max(xs) <= 12 + 1e-6, f"constraint violated: {xs}"
 
 
-@pytest.mark.min_max
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_unknown_sign_factor_on_minmax_objective(decidb_cli, scope_solver):
     """``MINIMIZE (SELECT max(k)) * MAX(x)`` with k = 3 — minimize 3*MAX(x).
 
@@ -1026,10 +956,6 @@ def test_unknown_sign_factor_on_minmax_objective(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_scaled_composed_minmax_over_a_join(decidb_cli, scope_solver):
     """The same composed scaled MIN/MAX, but over a JOIN.
 
@@ -1074,8 +1000,6 @@ def test_scaled_composed_minmax_over_a_join(decidb_cli, scope_solver):
     assert lhs <= 12 + 1e-6, f"constraint violated: {pairs} gives {lhs}"
 
 
-@pytest.mark.obj_maximize
-@pytest.mark.error_binder
 def test_decision_factor_in_objective_rejected(decidb_cli):
     """``MAXIMIZE s * SUM(x)`` — a decision on both sides of the `*`.
 
@@ -1100,10 +1024,6 @@ def test_decision_factor_in_objective_rejected(decidb_cli):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_composed_minmax_term_divided_by_constant(decidb_cli, scope_solver):
     """``SUM(x) + MAX(x*w) / 2 <= 12`` — division on a COMPOSED MIN/MAX term.
 
@@ -1144,9 +1064,6 @@ def test_composed_minmax_term_divided_by_constant(decidb_cli, scope_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_nested_multiplier_scale(decidb_cli, scope_solver):
     """``2 * (3 * SUM(x)) <= 12`` is the composed scale ``6 * SUM(x)``.
 
@@ -1169,9 +1086,6 @@ def test_nested_multiplier_scale(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_nested_divisor_scale(decidb_cli, scope_solver):
     """``(SUM(x) / 2) / 3 <= 1`` composes without reassociating division.
 
@@ -1254,8 +1168,6 @@ NESTED_SCALE_CASES = [
 ]
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("clause, holds", NESTED_SCALE_CASES)
 def test_a_factor_distributes_over_a_spine_nested_in_a_spine(decidb_cli, clause, holds):
     """`2 * (3 * (SUM(x) - 1))` is `6 * SUM(x) - 6`, and each pairing of products and quotients composes the same
@@ -1281,8 +1193,6 @@ UNARY_SPINE_CASES = [
 ]
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 @pytest.mark.parametrize("clause, holds", UNARY_SPINE_CASES)
 def test_a_unary_sign_on_a_spine_reads_as_the_sign(decidb_cli, clause, holds):
     rows = answer(
@@ -1308,8 +1218,6 @@ def test_a_unary_sign_on_a_spine_reads_as_the_sign(decidb_cli, clause, holds):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, holds",
     [
@@ -1338,8 +1246,6 @@ def test_like_terms_over_constant_divisors(decidb_cli, clause, holds):
     )
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.error_binder
 @pytest.mark.parametrize(
     "clause, constant",
     [
@@ -1374,8 +1280,6 @@ def test_a_constant_coefficient_that_is_not_finite_is_refused(decidb_cli, clause
 _OBJECTIVE_ROWS = "(VALUES (1, 2.0), (2, 3.0)) t(id, w)"
 
 
-@pytest.mark.obj_maximize
-@pytest.mark.error_binder
 @pytest.mark.parametrize(
     "objective, at",
     [
@@ -1408,9 +1312,6 @@ def test_the_objective_refuses_a_factor_that_varies_per_row(decidb_cli, objectiv
     )
 
 
-@pytest.mark.obj_maximize
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 def test_a_zero_times_a_column_varies_per_row_as_the_column_does(decidb_cli):
     """`0 * w` is a factor that varies per row as `w` does, zero being a number like any other. In the objective it is
     refused at the factor with the message `w` gets. In a constraint a row where `w` is NULL reads NULL, as SQL
@@ -1464,8 +1365,6 @@ OBJECTIVE_CONSTANT_CASES = [
 ]
 
 
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 @pytest.mark.parametrize("objective, value", OBJECTIVE_CONSTANT_CASES)
 def test_a_factor_over_the_objectives_constant_term(decidb_cli, objective, value):
     rows = answer(
@@ -1488,8 +1387,6 @@ def test_a_factor_over_the_objectives_constant_term(decidb_cli, objective, value
 _DECISION_ROWS = "(VALUES (1, 2.0), (2, 3.0)) t(id, w)"
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.error_binder
 @pytest.mark.parametrize(
     "clause, kind, at, word",
     [
@@ -1551,8 +1448,6 @@ def test_a_decision_factor_on_a_reducer_is_refused(decidb_cli, clause, kind, at,
     )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.error_binder
 @pytest.mark.parametrize(
     "norm, written",
     [
@@ -1592,7 +1487,6 @@ def _canonical_reading(cli, clause):
     return "".join("".join(" " if ch in "│┌┐└┘├┤┬┴┼─" else ch for ch in out.stdout).split())
 
 
-@pytest.mark.explain
 @pytest.mark.parametrize(
     "clause, canonical",
     [

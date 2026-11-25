@@ -15,8 +15,6 @@ from decidb_cli import DeciDBCliError
 from ._output_helpers import assert_no_internal_leak
 
 
-@pytest.mark.error_binder
-@pytest.mark.error
 class TestBinderErrors:
     """DECIDE binder should reject semantically invalid queries."""
 
@@ -692,7 +690,6 @@ class TestBinderErrors:
 
     # --- WHEN error cases ---
 
-    @pytest.mark.when_constraint
     def test_when_decide_variable_in_condition(self, decidb_cli):
         """WHEN condition must not reference DECIDE variables."""
         decidb_cli.assert_error_at(
@@ -706,7 +703,6 @@ class TestBinderErrors:
             at="x",
         )
 
-    @pytest.mark.when_compound
     def test_when_decide_variable_in_compound_condition(self, decidb_cli):
         """WHEN compound condition must not hide a DECIDE variable."""
         decidb_cli.assert_error_at(
@@ -727,8 +723,6 @@ class TestBinderErrors:
     # oracle-verified tests. Only `=` still has no single bound, and that is a
     # data-dependent rejection — it fires when the values really do differ.
 
-    @pytest.mark.cons_subquery
-    @pytest.mark.cons_aggregate
     def test_correlated_subquery_aggregate_equality_rhs_rejected(self, decidb_cli):
         """`SUM(x) = <per-row value>` is N contradictory constraints, not a bound.
 
@@ -835,8 +829,6 @@ def _refusal(decidb_cli, sql, match, context):
     assert_no_internal_leak(result, context)
 
 
-@pytest.mark.error_binder
-@pytest.mark.error
 class TestRefusalsInEverySpelling:
 
     # Where the OR hides: at the top, under an AND, nested, between reducers, and under each scope wrapper.
@@ -1000,8 +992,6 @@ class TestRefusalsInEverySpelling:
 _REFUSAL_ROWS = "SELECT id, x FROM (VALUES (1, 3), (2, 4)) t(id, cap) "
 
 
-@pytest.mark.error_binder
-@pytest.mark.error
 class TestRefusalsSpeakSql:
     """A refusal quotes the clause as the user wrote it and names no engine enum."""
 
@@ -1110,8 +1100,6 @@ def _branch_refusal(decidb_cli, tail, message, rows=_BRANCH_ROWS):
     assert_no_internal_leak(result, "a refused clause")
 
 
-@pytest.mark.error_binder
-@pytest.mark.error
 class TestBinderRefusalBranches:
     """One refusal per binder branch that no other refusal reaches; the comment on each case names its branch."""
 

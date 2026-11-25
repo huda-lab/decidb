@@ -4,18 +4,10 @@ Covers:
   - q04_subquery_rhs: SUM(x * price) <= (SELECT AVG(c_acctbal) ...)
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_subquery
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.sql_subquery
-@pytest.mark.correctness
 def test_q04_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver):
     """Subquery RHS: total price <= avg customer acctbal for nation 10."""
     sql = """
@@ -70,13 +62,6 @@ def test_q04_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_subquery
-@pytest.mark.cons_aggregate
-@pytest.mark.per_clause
-@pytest.mark.obj_maximize
-@pytest.mark.sql_subquery
-@pytest.mark.correctness
 def test_per_constraint_with_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver):
     """Uncorrelated scalar subquery as the RHS of a `per` constraint.
 

@@ -107,7 +107,6 @@ STRICT = [
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize("clauses_sql, objective_sql, clauses, objective, lb", STRICT)
 def test_strict_bound_steps_onto_whole_numbers(
     request, scope_solver, cli_fixture, clauses_sql, objective_sql, clauses, objective, lb
@@ -117,7 +116,6 @@ def test_strict_bound_steps_onto_whole_numbers(
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 def test_negative_factor_on_a_hard_max(request, scope_solver, cli_fixture):
     """`-2 * MAX(x) <= -5` is `MAX(x) >= 2.5`: the negative factor reverses the clause, so
     an answer of all zeros violates it."""
@@ -133,7 +131,6 @@ def _group_max(a, body, rows=range(len(CAPS))):
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause_sql, objective_sql, holds, maximize",
     [
@@ -210,7 +207,6 @@ def test_a_constant_addend_leaves_a_min_or_max_for_the_bound(
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 def test_a_constant_addend_leaves_a_min_or_max_under_not_equal(request, cli_fixture):
     """`MAX(x + 0.5) + y <> 0.5` is `MAX(x) + y <> 0` on each row: the helper holds `MAX(x)`,
     whole, so `<>` splits it exactly."""
@@ -231,7 +227,6 @@ def test_a_constant_addend_leaves_a_min_or_max_under_not_equal(request, cli_fixt
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 def test_a_constant_addend_leaves_a_min_or_max_in_the_objective(request, cli_fixture):
     """`MINIMIZE MAX(x + 0.5) + SUM(x)` minimizes `MAX(x) + SUM(x)`, shifted by 0.5."""
     cli = request.getfixturevalue(cli_fixture)
@@ -246,7 +241,6 @@ def test_a_constant_addend_leaves_a_min_or_max_in_the_objective(request, cli_fix
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 def test_a_query_wide_decision_inside_a_composed_objective_sum_counts_on_every_row(request, cli_fixture):
     """`MAXIMIZE MAX(x) + SUM(s * w)` sums `s * w` over every row, `7 * s`: the optimum takes
     `s = 2`. Counted once, with one row's `w`, it would take `s = 0`."""
@@ -262,7 +256,6 @@ def test_a_query_wide_decision_inside_a_composed_objective_sum_counts_on_every_r
 
 
 @BOTH_SOLVERS
-@pytest.mark.error
 def test_a_column_addend_keeps_a_min_or_max_fractional(request, cli_fixture):
     """`MAX(x + w)` is not `MAX(x)` plus one number: `w` varies by row, so it stays inside and
     a strict bound cannot step."""
@@ -281,7 +274,6 @@ def test_a_column_addend_keeps_a_min_or_max_fractional(request, cli_fixture):
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause_sql, clause",
     [
@@ -314,7 +306,6 @@ def test_old_refusal_now_answers(request, scope_solver, cli_fixture, clause_sql,
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 def test_max_of_a_decision_bounded_by_max_of_data(request, scope_solver, cli_fixture):
     """`MAX(x) <= MAX(v)` bounds the decision by a data reducer: it once raised an INTERNAL
     error at term extraction."""
@@ -414,7 +405,6 @@ def test_reducer_in_a_when_or_a_by_key_is_refused_at_bind_time(decidb_cli, claus
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 def test_data_reducer_on_a_bound_side_still_answers(request, scope_solver, cli_fixture):
     """A reducer over data on a bound side is not a reducer in a `when` or a `by` key."""
     cli = request.getfixturevalue(cli_fixture)
@@ -434,7 +424,6 @@ def test_data_reducer_on_a_bound_side_still_answers(request, scope_solver, cli_f
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "bound",
     [
@@ -527,7 +516,6 @@ NEGATIVE_FLOOR_SPELLINGS = [
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize("bound, clause", NEGATIVE_FLOOR_SPELLINGS)
 def test_negative_floor_is_read_by_value(request, scope_solver, cli_fixture, bound, clause):
     """Every spelling of the bound `x >= -2` -- shifted, scaled, negated, divided, on `x` or
@@ -597,7 +585,6 @@ def _xs(a):
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, holds",
     [
@@ -621,7 +608,6 @@ def test_query_wide_decision_beside_a_reducer_under_not_equal(request, cli_fixtu
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 def test_query_wide_decision_beside_a_boolean_product(request, cli_fixture):
     """`s + SUM(b * x) <= 20` counts `s` once beside the linearized products; the
     objective rewards `b`, so the products bind."""
@@ -641,7 +627,6 @@ def test_query_wide_decision_beside_a_boolean_product(request, cli_fixture):
     )
 
 
-@pytest.mark.correctness
 def test_product_of_query_wide_decisions_in_the_objective(decidb_cli_gurobi, decidb_cli_highs):
     """`MAXIMIZE SUM(x) + s * u` (language/guide.md §4: products of decisions in an
     objective). HiGHS cannot load the product and says so."""
@@ -691,7 +676,6 @@ def test_product_of_query_wide_decisions_in_the_objective(decidb_cli_gurobi, dec
     )
 
 
-@pytest.mark.correctness
 def test_product_of_query_wide_decisions_inside_a_reducer(decidb_cli_gurobi):
     """`SUM(w * s * u)` weights the product by every row's `w` (Σw = 7): only a product
     outside the reducers counts once. Read off one row it would weigh 2, and `s * u`
@@ -713,7 +697,6 @@ def test_product_of_query_wide_decisions_inside_a_reducer(decidb_cli_gurobi):
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 def test_not_equal_on_an_average_of_boolean_products(request, cli_fixture):
     """`AVG(b * x) <> 5`: the all-in answer averages exactly 5, so one unit or one row
     must give way."""
@@ -728,7 +711,6 @@ def test_not_equal_on_an_average_of_boolean_products(request, cli_fixture):
     )
 
 
-@pytest.mark.correctness
 def test_query_wide_decision_beside_a_squared_reducer(decidb_cli_gurobi, decidb_cli_highs):
     """`SUM(POWER(x, 2)) + s <= 30` counts `s` once, not once per row (language/guide.md
     §10.2). HiGHS cannot load a quadratic constraint and says so."""
@@ -752,7 +734,6 @@ def test_query_wide_decision_beside_a_squared_reducer(decidb_cli_gurobi, decidb_
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 def test_norm_zero_by_group(request, cli_fixture):
     """`per g: norm(x, 0) by (g) <= 1`: at most one non-zero shipment per group (D35)."""
     cli = request.getfixturevalue(cli_fixture)
@@ -767,7 +748,6 @@ def test_norm_zero_by_group(request, cli_fixture):
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 def test_count_star_by_group(request, scope_solver, cli_fixture):
     """`count(*) by (g)` counts the group's kept rows, as `sum(1) by (g)` does."""
     cli = request.getfixturevalue(cli_fixture)
@@ -811,7 +791,6 @@ def test_not_equal_over_a_product_or_power_is_refused(decidb_cli_gurobi, decidb_
 
 
 @BOTH_SOLVERS
-@pytest.mark.correctness
 def test_not_equal_over_a_boolean_product_still_answers(request, cli_fixture):
     """A product with a BOOL decision is linear before `<>` is formulated, so it answers."""
     cli = request.getfixturevalue(cli_fixture)
@@ -836,7 +815,6 @@ def test_a_negative_bound_on_an_absolute_value_names_it(decidb_cli):
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "cli_fixture, bound",
     on_highs_too([pytest.param(b, id=b) for b in ("x >= -1", "min(x) >= -1", "x BETWEEN -1 AND 5")], {"x >= -1"}),

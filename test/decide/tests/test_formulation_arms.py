@@ -51,8 +51,6 @@ def _refused(cli, sql, message, at=None, kind="Invalid Input Error"):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 def test_product_of_two_forms_that_each_carry_a_constant(decidb_cli_gurobi, oracle_solver):
     """`(x + 1) * (y + 2)`: AddProductRow moves the cross terms of both constants (`right.constant != 0`) to the
     linear part."""
@@ -81,8 +79,6 @@ def test_product_of_two_forms_that_each_carry_a_constant(decidb_cli_gurobi, orac
     assert actual == pytest.approx(result.objective_value, rel=1e-4, abs=1e-4)
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 def test_strict_greater_than_over_a_quadratic_clause(decidb_cli_gurobi, decidb_cli_highs, oracle_solver):
     """`SUM(x * x) > 20` over whole numbers: BuildQuadraticConstraint steps `> K` to `>= K + 1` (the
     COMPARE_GREATERTHAN case). HiGHS refuses a quadratic clause."""
@@ -111,8 +107,6 @@ def test_strict_greater_than_over_a_quadratic_clause(decidb_cli_gurobi, decidb_c
     )
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 def test_quadratic_clause_whose_linear_terms_cancel_across_rows(decidb_cli_gurobi, oracle_solver):
     """`SUM(c * z + z * z)` with `c` summing to 0 over the rows: the linear coefficient of the one query-wide `z` is
     0 after the sum, and BuildQuadraticConstraint leaves it out (`pair.second != 0.0`).
@@ -135,8 +129,6 @@ def test_quadratic_clause_whose_linear_terms_cancel_across_rows(decidb_cli_gurob
     assert rows[0]["z"] == pytest.approx(result.objective_value, abs=1e-4)
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 def test_quadratic_clause_whose_square_terms_cancel_across_rows(decidb_cli_gurobi, oracle_solver):
     """`SUM(c * z * z)` with `c` summing to 0: the Q entry of `z * z` is 0 after the sum, and
     BuildQuadraticConstraint leaves it out (`entry.second != 0.0`), so the clause holds for every `z`.
@@ -159,7 +151,6 @@ def test_quadratic_clause_whose_square_terms_cancel_across_rows(decidb_cli_gurob
     assert rows[0]["z"] == pytest.approx(result.objective_value, abs=1e-4)
 
 
-@pytest.mark.correctness
 def test_aggregate_over_a_query_wide_decision_and_a_data_term(decidb_cli_gurobi, decidb_cli_highs):
     """`SUM(x + c)` over a query-wide `x`: the clause's columns are shared, so the row sums its terms per column,
     and the data-only term has no decision to read (`v == INVALID_INDEX`).
@@ -180,7 +171,6 @@ def test_aggregate_over_a_query_wide_decision_and_a_data_term(decidb_cli_gurobi,
         )
 
 
-@pytest.mark.correctness
 def test_aggregate_over_more_columns_than_the_dense_accumulator_holds(
     decidb_cli_gurobi, decidb_cli_highs, oracle_solver
 ):

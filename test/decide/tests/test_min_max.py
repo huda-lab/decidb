@@ -54,10 +54,6 @@ from ._scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, Scop
 # ============================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_max_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """MAX(x) <= 0 forces all x=0; MAX(x) <= 1 is trivially satisfied for BOOLEAN."""
     # MAX(x) <= 0 → each row: x <= 0 → all x = 0
@@ -77,10 +73,6 @@ def test_max_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
         assert int(row[ci["x"]]) == 0, f"Expected x=0, got {row[ci['x']]}"
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_min_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """MIN(x) >= 1 forces all x=1 for BOOLEAN."""
     sql = """
@@ -98,11 +90,6 @@ def test_min_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
         assert int(row[ci["x"]]) == 1, f"Expected x=1, got {row[ci['x']]}"
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_max_leq_with_expr(decidb_cli, duckdb_conn, oracle_solver):
     """MAX(x * l_quantity) <= threshold: per-row x * l_quantity <= threshold."""
     threshold = 25.0
@@ -160,11 +147,6 @@ def test_max_leq_with_expr(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """MAX(x) >= 1 means at least one x must be 1. MINIMIZE SUM(x)."""
     sql = """
@@ -183,11 +165,6 @@ def test_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     assert decidb_count == 1, f"Expected exactly 1 selected, got {decidb_count}"
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """MIN(x) <= 0 means at least one x must be 0. MAXIMIZE SUM(x)."""
     sql = """
@@ -205,11 +182,6 @@ def test_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     assert zero_count >= 1, "MIN(x) <= 0 requires at least one x=0"
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """MAX(x) = 1 means at least one x=1 AND all x<=1 (trivial for BOOLEAN)."""
     sql = """
@@ -229,11 +201,6 @@ def test_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     assert selected == 1, f"Expected 1 selected (minimize), got {selected}"
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_min_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """MIN(x) = 0 means at least one x=0 AND all x>=0 (trivial for BOOLEAN)."""
     sql = """
@@ -256,10 +223,6 @@ def test_min_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_minimize_max_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE MAX(x * l_quantity): minimize worst-case quantity."""
     sql = """
@@ -318,10 +281,6 @@ def test_minimize_max_objective(decidb_cli, duckdb_conn, oracle_solver):
     ), f"Objective mismatch: DeciDB MAX={decidb_max:.2f}, Oracle={result.objective_value:.2f}"
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_maximize_min_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE MIN(x * l_quantity): maximize worst-case, all must be selected."""
     sql = """
@@ -382,10 +341,6 @@ def test_maximize_min_objective(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_maximize_max_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE MAX(x * l_extendedprice) with SUM(x) <= 3."""
     sql = """
@@ -459,10 +414,6 @@ def test_maximize_max_objective(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.when_constraint
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 def test_max_constraint_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """`when l_quantity > 30: max(x) <= 0` -- only rows with qty>30 must have x=0."""
     sql = """
@@ -488,9 +439,6 @@ def test_max_constraint_with_when(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_maximize_max_mixed_sign_coefficient(decidb_cli):
     """MAXIMIZE MAX(c*x) where c flips sign across rows — exercises the objective
     Big-M GLOBAL spread, the gap a per-row magnitude would miss.
@@ -595,9 +543,6 @@ def _oracle_max_x_plus_c(oracle_solver, name, extra_obj):
     return result
 
 
-@pytest.mark.min_max
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_maximize_max_row_varying_constant(decidb_cli, oracle_solver):
     """MAXIMIZE MAX(x + c) with c differing across rows — the objective-path Big-M.
 
@@ -615,9 +560,6 @@ def test_maximize_max_row_varying_constant(decidb_cli, oracle_solver):
     ), f"objective mismatch: DeciDB MAX(x+c)={obj}, oracle={expected.objective_value}"
 
 
-@pytest.mark.min_max
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_maximize_composed_max_row_varying_constant(decidb_cli, oracle_solver):
     """MAXIMIZE MAX(x + c) + 0.001*SUM(x) — the same Big-M on the COMPOSED path.
 
@@ -635,9 +577,6 @@ def test_maximize_composed_max_row_varying_constant(decidb_cli, oracle_solver):
     ), f"objective mismatch: DeciDB={obj}, oracle={expected.objective_value}"
 
 
-@pytest.mark.min_max
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_maximize_max_max_per_mixed_sign(decidb_cli):
     """Nested MAXIMIZE max(per g: max(c*x) by (g)) with c flipping sign across rows —
     drives the nested inner + outer hard Big-M paths (not just the flat path)
@@ -663,11 +602,6 @@ def test_maximize_max_max_per_mixed_sign(decidb_cli):
     assert abs(obj - 10.0) <= 1e-6, f"expected MAX(MAX(c*x))=10, got {obj}"
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.obj_maximize
-@pytest.mark.when_objective
-@pytest.mark.correctness
 def test_min_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE when l_quantity <= 30: min(x * l_quantity) — easy-case flat MIN objective.
 
@@ -745,11 +679,6 @@ def test_min_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.obj_minimize
-@pytest.mark.when_objective
-@pytest.mark.correctness
 def test_max_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE when l_quantity <= 30: max(x * l_quantity) — easy-case flat MAX objective.
 
@@ -828,10 +757,6 @@ def test_max_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.var_integer
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_minimize_min_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE MIN(x) with INTEGER vars, x >= 1, SUM(x) >= 10: hard objective, spread values low."""
     sql = """
@@ -904,10 +829,6 @@ def test_minimize_min_objective(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.per_clause
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 def test_max_constraint_with_per(decidb_cli, duckdb_conn, oracle_solver):
     """`per l_orderkey: max(x) by (l_orderkey) <= 0`: within each order, no item selected.
     Easy case with a per scope (redundant since the easy MAX is per-row already)."""
@@ -932,11 +853,6 @@ def test_max_constraint_with_per(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.when_constraint
-@pytest.mark.per_clause
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 def test_min_max_when_per_composition(decidb_cli, duckdb_conn, oracle_solver):
     """`when l_quantity > 40 per l_orderkey: max(x) by (l_orderkey) <= 0`: zero out high-qty
     items per order."""
@@ -963,10 +879,6 @@ def test_min_max_when_per_composition(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_max_leq_integer(decidb_cli, duckdb_conn, oracle_solver):
     """MAX(x) <= 3 with INTEGER variables: each x is bounded to [0, 3]."""
     sql = """
@@ -987,10 +899,6 @@ def test_max_leq_integer(decidb_cli, duckdb_conn, oracle_solver):
         assert x_val == 3, f"Expected x=3 (maximize), got {x_val}"
 
 
-@pytest.mark.min_max
-@pytest.mark.var_integer
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_minimize_max_integer(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE MAX(x) with INTEGER: minimize the largest x value, with sum constraint."""
     sql = """
@@ -1051,10 +959,6 @@ def test_minimize_max_integer(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.cons_multi
-@pytest.mark.correctness
 def test_multiple_minmax_constraints(decidb_cli, duckdb_conn, oracle_solver):
     """Multiple MIN/MAX constraints in same query: when ...: max(x) <= 0 AND when ...: min(x) >= 1"""
     sql = """
@@ -1078,11 +982,6 @@ def test_multiple_minmax_constraints(decidb_cli, duckdb_conn, oracle_solver):
             assert x_val == 1, f"qty={qty}<5 should force x=1, got {x_val}"
 
 
-@pytest.mark.min_max
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_minmax_constraint_and_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MIN/MAX in both constraint and objective: MAX(x) >= 1 with MINIMIZE MAX(x * price)."""
     sql = """
@@ -1120,9 +1019,6 @@ def test_minmax_constraint_and_objective(decidb_cli, duckdb_conn, oracle_solver)
 # ============================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.when_constraint
-@pytest.mark.correctness
 def test_sum_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver):
     """sum(x*v) + max(when w: x*v) <= K — minimum repro for the composed MIN/MAX bug.
 
@@ -1176,9 +1072,6 @@ def test_sum_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.when_constraint
-@pytest.mark.correctness
 def test_max_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver):
     """max(when w1: x*v) + max(when w2: x*v) <= K — two easy-direction MAX terms."""
     sql = """
@@ -1225,9 +1118,6 @@ def test_max_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.when_constraint
-@pytest.mark.correctness
 def test_min_plus_min_geq_composed(decidb_cli, duckdb_conn, oracle_solver):
     """min(when w1: x*v) + min(when w2: x*v) >= K — two easy-direction MIN terms.
 
@@ -1281,8 +1171,6 @@ def test_min_plus_min_geq_composed(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_composed_minmax_hard_max_constraint(decidb_cli):
     """Hard-direction composed MAX constraint: SUM(x*v) + MAX(x*v) >= K.
 
@@ -1306,9 +1194,6 @@ def test_composed_minmax_hard_max_constraint(decidb_cli):
     assert sum(chosen) + max(chosen) >= 40 - 1e-6
 
 
-@pytest.mark.min_max
-@pytest.mark.when_constraint
-@pytest.mark.correctness
 def test_composed_minmax_subtraction(decidb_cli):
     """`max(when w: x*v) - min(when w: x*v) <= 3` — subtraction in a composed LHS.
 
@@ -1335,9 +1220,6 @@ def test_composed_minmax_subtraction(decidb_cli):
     assert sorted(chosen) == [10.0, 12.0], f"expected both rows, got {chosen}"
 
 
-@pytest.mark.min_max
-@pytest.mark.when_constraint
-@pytest.mark.correctness
 def test_composed_minmax_scalar_mult_hard_min(decidb_cli):
     """`(2 * min(when w: x*v)) + sum(x*v) <= K` — hard-direction composed MIN with
     a scalar multiplier.
@@ -1368,8 +1250,6 @@ def test_composed_minmax_scalar_mult_hard_min(decidb_cli):
     assert abs(obj - 10.0) <= 1e-6, f"expected obj 10 (row1 only), got {obj}"
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_composed_minmax_scalar_mult_hard_max(decidb_cli):
     """`SUM(x*v) + MAX(2 * x * v) >= K` — hard-direction composed MAX with a scalar
     factor inside the inner expression. Discriminates the ExtractCoefficient fix:
@@ -1396,9 +1276,6 @@ def test_composed_minmax_scalar_mult_hard_max(decidb_cli):
     assert sum(sel_v) + 2 * max(sel_v) >= 25 - 1e-6
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "sense, objective",
     [("<=", ObjSense.MAXIMIZE), (">=", ObjSense.MINIMIZE)],
@@ -1433,8 +1310,6 @@ def test_max_against_a_reducer_bound(decidb_cli, scope_solver, sense, objective)
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_composed_minmax_per_scope_answers(decidb_cli, scope_solver):
     """A composed MIN/MAX under `per g:` is generated once per class, both reducers
     reading the class's rows."""
@@ -1471,8 +1346,6 @@ def test_composed_minmax_per_scope_answers(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_composed_minmax_subquery_rhs_answers(decidb_cli, scope_solver):
     """A composed MIN/MAX with a scalar-subquery bound takes the value rewrite: the
     subquery is one value, and no message names an internal column."""
@@ -1496,8 +1369,6 @@ def test_composed_minmax_subquery_rhs_answers(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_composed_minmax_column_rhs_answers(decidb_cli, scope_solver):
     """A composed MIN/MAX with a column bound is generated once per row, each row
     bounding the composed sum by its own `cap`."""
@@ -1527,8 +1398,6 @@ def test_composed_minmax_column_rhs_answers(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_composed_minmax_front_when_answers(decidb_cli, scope_solver):
     """A front `when` on a composed MIN/MAX applies first: both reducers read only the
     kept rows, and the reducer's own `when` filters those."""
@@ -1565,8 +1434,6 @@ def test_composed_minmax_front_when_answers(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_composed_minmax_outer_equality_max(decidb_cli, oracle_solver):
     """`SUM(x*v) + MAX(x*v) = K` solves, checked against an independently built
     oracle model.
@@ -1641,8 +1508,6 @@ def test_composed_minmax_outer_equality_max(decidb_cli, oracle_solver):
     assert abs(sum(picked) + max(picked) - 19.0) < 1e-6
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_composed_minmax_outer_equality_min(decidb_cli):
     """`SUM(x*v) + MIN(x*v) = K` — the MIN arm of the same exact pin.
 
@@ -1670,9 +1535,6 @@ def test_composed_minmax_outer_equality_min(decidb_cli):
     assert abs(total + min(float(r[ci["v"]]) * got[int(r[ci["id"]])] for r in rows) - 37.0) < 1e-6
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_between
-@pytest.mark.correctness
 def test_composed_minmax_between_is_supported(decidb_cli):
     """`(SUM(x*v) + MAX(x*v)) BETWEEN 5 AND 12` solves.
 
@@ -1698,9 +1560,6 @@ def test_composed_minmax_between_is_supported(decidb_cli):
     assert 5 - 1e-6 <= total <= 12 + 1e-6, f"BETWEEN bound violated: {total}"
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_between
-@pytest.mark.correctness
 def test_composed_minmax_equality_via_degenerate_between(decidb_cli):
     """Equal BETWEEN endpoints agree with the `= K` spelling.
 
@@ -1729,10 +1588,6 @@ def test_composed_minmax_equality_via_degenerate_between(decidb_cli):
 # ----- Composed MIN/MAX in objectives -----
 
 
-@pytest.mark.min_max
-@pytest.mark.obj_minimize
-@pytest.mark.when_objective
-@pytest.mark.correctness
 def test_minimize_sum_plus_max_composed_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE sum(x*v) + max(when w: x*v) — both terms pushed down (easy)."""
     sql = """
@@ -1789,10 +1644,6 @@ def test_minimize_sum_plus_max_composed_objective(decidb_cli, duckdb_conn, oracl
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.obj_maximize
-@pytest.mark.when_objective
-@pytest.mark.correctness
 def test_maximize_min_plus_sum_composed_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE min(when w: x*v) + sum(x*v) — MIN pushed up (easy) + SUM pushed up."""
     sql = """
@@ -1849,10 +1700,6 @@ def test_maximize_min_plus_sum_composed_objective(decidb_cli, duckdb_conn, oracl
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.obj_maximize
-@pytest.mark.when_objective
-@pytest.mark.error_binder
 def test_composed_minmax_objective_hard_max(decidb_cli):
     """MAXIMIZE max(when w: x*v) + sum(x*v) — MAX pushed UP is the hard objective
     direction. Without the indicator layer z_k floats up and the objective is
@@ -1875,9 +1722,6 @@ def test_composed_minmax_objective_hard_max(decidb_cli):
     assert abs((sum(chosen) + max(chosen)) - 25.0) <= 1e-6
 
 
-@pytest.mark.min_max
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_composed_minmax_objective_hard_min(decidb_cli):
     """MINIMIZE SUM(x*v) + MIN(x*v) — MIN pushed DOWN is the hard objective
     direction. If z_k were not pinned below the objective would be unbounded
@@ -1905,8 +1749,6 @@ def test_composed_minmax_objective_hard_min(decidb_cli):
 # ============================================================================
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_composed_minmax_entity_scoped_multi_row(decidb_cli):
     """`MINIMIZE SUM(c*open) + MAX(c*open)` over a decision declared per D on a join.
 
@@ -1968,8 +1810,6 @@ def test_composed_minmax_entity_scoped_multi_row(decidb_cli):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "cli_fixture, native",
     [
@@ -2009,8 +1849,6 @@ def _brute_force_best(domain, rows, feasible, objective, maximize):
     return max(values) if maximize else min(values)
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 @pytest.mark.parametrize("sense", ["MAXIMIZE", "MINIMIZE"])
 def test_an_equality_on_an_extremum_is_both_of_its_relations(decidb_cli, sense):
     """`max(x) = 3` is `max(x) <= 3` (every member, RewriteMinMax) and `max(x) >= 3` (the helper): dropping the first
@@ -2022,8 +1860,6 @@ def test_an_equality_on_an_extremum_is_both_of_its_relations(decidb_cli, sense):
     assert sum(int(r[1]) for r in rows) == best
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 @pytest.mark.parametrize("bound", ["9", "(SELECT 9)"])
 def test_a_max_beside_a_sum_is_a_helper_whatever_its_bound(decidb_cli, bound):
     """A MAX beside a SUM takes a helper in the aggregate row, for a literal bound and a subquery's alike."""
@@ -2035,7 +1871,6 @@ def test_a_max_beside_a_sum_is_a_helper_whatever_its_bound(decidb_cli, bound):
     assert sum(int(r[1]) for r in rows) == best
 
 
-@pytest.mark.min_max
 def test_a_helpers_definition_rows_precede_the_clause_that_reads_it(decidb_cli, tmp_path):
     """`sum(x) + max(x * c) <= K` reads the MAX's helper: its envelope rows come first, then the clause's row. The same
     model with the clause's row first solves far slower on a large input, so the order is part of the model."""

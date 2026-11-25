@@ -401,15 +401,11 @@ A2_CASES["bad_values_on_dropped_rows"] = case("interior", "sq_when", DROPPED_BAD
 A2_CASES["bad_values_on_rows_a_part_filter_drops"] = case("interior", "sq_filter", DROPPED_BAD_ROWS)
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(A2_CASES))
 def test_a2_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, A2_CASES[name])
 
 
-@pytest.mark.correctness
 def test_a2_the_worked_example_returns_the_mean(decidb_cli):
     # 2, 4 and 9 have the mean 5, and `center BETWEEN 0 AND 10` holds it.
     sql = (
@@ -480,9 +476,6 @@ KEYED_CASES = {
 }
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(KEYED_CASES))
 def test_a2_keyed_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, KEYED_CASES[name])
@@ -495,13 +488,11 @@ KEYED_CONTEXT_CASES = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("base,wrap", KEYED_CONTEXT_CASES)
 def test_a2_keyed_agrees_inside_a_parent_context(decidb_cli, oracle_solver, base, wrap):
     _agree(decidb_cli, oracle_solver, KEYED_CASES[base], wrap=wrap)
 
 
-@pytest.mark.correctness
 def test_a2_keyed_every_row_with_no_class_has_no_instance(decidb_cli):
     # No row has a class, so there is no decision: every row shows NULL, and the empty interval raises nothing because
     # there is no instance for it to empty.
@@ -520,7 +511,6 @@ def test_a2_keyed_every_row_with_no_class_has_no_instance(decidb_cli):
             assert shown == [(1, None), (2, None), (3, None)], mode
 
 
-@pytest.mark.correctness
 def test_a2_keyed_empty_source_returns_no_rows_whatever_the_bounds_say(decidb_cli):
     for bounds in ("c BETWEEN 0 AND 10", "c >= 5 AND c <= 3"):
         sql = (
@@ -531,8 +521,6 @@ def test_a2_keyed_empty_source_returns_no_rows_whatever_the_bounds_say(decidb_cl
             assert _run(decidb_cli, sql, mode)[0] == []
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 def test_a2_keyed_an_empty_interval_raises_the_solvers_infeasible_error(decidb_cli, decidb_cli_highs):
     sql = (
         f"SELECT id, c FROM (FROM (VALUES {_values(KEYED_ROWS)}) t({', '.join(_names(KEYED_ROWS))}) "
@@ -664,9 +652,6 @@ DATA_CASES["keyed_no_kept_row_under_a_lifted_floor"] = tight(
 )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(DATA_CASES))
 def test_a2_data_bounds_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, DATA_CASES[name])
@@ -679,7 +664,6 @@ DATA_CONTEXT_CASES = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("base,wrap", DATA_CONTEXT_CASES)
 def test_a2_data_bounds_agree_inside_a_parent_context(decidb_cli, oracle_solver, base, wrap):
     _agree(decidb_cli, oracle_solver, DATA_CASES[base], wrap=wrap)
@@ -696,13 +680,11 @@ CONTEXTS = (
 CONTEXT_CASES = [(base, wrap) for base in ("objective_sq_when",) for wrap in CONTEXTS]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("base,wrap", CONTEXT_CASES)
 def test_a2_agrees_inside_a_parent_context(decidb_cli, oracle_solver, base, wrap):
     _agree(decidb_cli, oracle_solver, A2_CASES[base], wrap=wrap)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("value", ["0.0", "-0.0"])
 @pytest.mark.parametrize("objective", ["MINIMIZE SUM(POWER(c - v, 2))", "MINIMIZE when v > 1: SUM(POWER(c - v, 2))"])
 def test_a2_an_answer_of_zero_is_positive_zero(decidb_cli, value, objective):
@@ -716,7 +698,6 @@ def test_a2_an_answer_of_zero_is_positive_zero(decidb_cli, value, objective):
     assert all(math.copysign(1.0, row[1]) == 1.0 for row in rows), rows
 
 
-@pytest.mark.correctness
 def test_a2_a_filter_on_the_result_does_not_shrink_the_problem(decidb_cli):
     # The center is the mean of every row; a parent that keeps two rows still reads the mean of all five.
     case_ = A2_CASES["box_interior"]
@@ -730,7 +711,6 @@ def test_a2_a_filter_on_the_result_does_not_shrink_the_problem(decidb_cli):
     assert abs(full[0][1] - sum(row["v"] for row in case_.rows) / len(case_.rows)) < 1e-9
 
 
-@pytest.mark.correctness
 def test_a2_empty_source_returns_no_rows_whatever_the_bounds_say(decidb_cli):
     for bounds in ("c BETWEEN 0 AND 10", "c >= 0", "c >= -1e30 AND c <= 4"):
         for objective_sql in ("MINIMIZE SUM(POWER(c - v, 2))", "MINIMIZE when v > 0: SUM(POWER(c - v, 2))"):
@@ -742,8 +722,6 @@ def test_a2_empty_source_returns_no_rows_whatever_the_bounds_say(decidb_cli):
                 assert _run(decidb_cli, sql, mode)[0] == []
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("bounds", ["c >= 5 AND c <= 3", "c >= 1.5 AND c <= 1"])
 def test_a2_an_empty_interval_raises_the_solvers_infeasible_error(decidb_cli, decidb_cli_highs, bounds):
     # The plan raises on any row. The full text is compared with the solver's on both backends, never with a
@@ -769,9 +747,6 @@ def test_a2_an_empty_interval_raises_the_solvers_infeasible_error(decidb_cli, de
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 @pytest.mark.parametrize("seed", [11, 12, 13, 14])
 def test_a2_random_problems_agree_with_the_oracle(decidb_cli, oracle_solver, seed):
     rng = random.Random(seed)
@@ -835,8 +810,6 @@ A2_ERROR_CASES = {
 }
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(A2_ERROR_CASES))
 def test_a2_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = A2_ERROR_CASES[name]
@@ -849,8 +822,6 @@ def test_a2_error_cases_fail_on_both_paths(decidb_cli, name):
     assert expected in str(direct_error.value) or error_class(str(direct_error.value)) == expected
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 def test_a2_a_bad_value_on_the_last_row_raises_under_count_and_where(decidb_cli):
     inner = (
         "SELECT i, c FROM (SELECT i, CASE WHEN i = 4999 THEN 'NaN'::DOUBLE ELSE 1.0 END AS v FROM range(5000) r(i)) "
@@ -964,7 +935,6 @@ def _all_close(left, right):
     return True
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(BOUNDARY_CASES))
 def test_a2_boundary_values_read_like_the_solver(decidb_cli, name):
     sql = BOUNDARY_CASES[name]
@@ -987,8 +957,6 @@ def _one_row(objective):
     return f"SELECT c FROM (FROM (VALUES (1, 0.3333333333333333)) t(id, v) DECIDE per (): c(REAL) SUCH THAT c BETWEEN 0 AND 10 {objective}) q"
 
 
-@pytest.mark.var_real
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective, unscaled",
     [
@@ -1001,8 +969,6 @@ def test_a2_coefficients_that_keep_their_precision_are_silent(decidb_cli, object
     assert direct == pytest.approx(_run(decidb_cli, _one_row(unscaled), "require")[0][0][0], abs=1e-12)
 
 
-@pytest.mark.var_real
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective",
     [
@@ -1177,9 +1143,6 @@ for _label, _by_id in (("mixed", _WEIGHT_BY_ID), ("negative", _WEIGHT_NEGATIVE_B
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(W_CASES))
 def test_a2_weighted_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, W_CASES[name])
@@ -1192,14 +1155,11 @@ W_CONTEXT_CASES = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("base,wrap", W_CONTEXT_CASES)
 def test_a2_weighted_agrees_inside_a_parent_context(decidb_cli, oracle_solver, base, wrap):
     _agree(decidb_cli, oracle_solver, W_CASES[base], wrap=wrap)
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 def test_a2_highs_refuses_a_square_whose_weight_is_read_from_the_data(decidb_cli_highs):
     # Recorded, not required of A2: on HiGHS the solver path cannot answer these queries (Gurobi does), so the
     # weighted forms are compared with Gurobi above. The refusal names the cause.
@@ -1262,8 +1222,6 @@ W_ERROR_CASES = {
 }
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(W_ERROR_CASES))
 def test_a2_weighted_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = W_ERROR_CASES[name]
@@ -1281,7 +1239,6 @@ def test_a2_weighted_error_cases_fail_on_both_paths(decidb_cli, name):
 CANCELLING_WEIGHT = -0.9999999999999998
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("sign", [1.0, -1.0])
 def test_a2_a_turning_point_past_a_double_answers_the_finite_end(decidb_cli, sign):
     triples = ((sign * 1e300, 1.0), (-sign * 1e300, CANCELLING_WEIGHT))
@@ -1299,8 +1256,6 @@ def test_a2_a_turning_point_past_a_double_answers_the_finite_end(decidb_cli, sig
     )
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("bounds", ["c >= 0", "c >= -1e30 AND c <= 1e30"])
 def test_a2_a_turning_point_past_a_double_with_an_open_end_is_too_large(decidb_cli, bounds):
     sql = _problem(
@@ -1558,25 +1513,16 @@ for _objective in ("abs", "max"):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(ABS_CASES))
 def test_a2_absolute_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree_abs(decidb_cli, oracle_solver, ABS_CASES[name])
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(ABS_KEYED_CASES))
 def test_a2_absolute_keyed_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree_abs(decidb_cli, oracle_solver, ABS_KEYED_CASES[name])
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(ABS_DATA_CASES))
 def test_a2_absolute_data_bounds_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree_abs(decidb_cli, oracle_solver, ABS_DATA_CASES[name])
@@ -1589,14 +1535,11 @@ ABS_CONTEXT_CASES = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("base,wrap", ABS_CONTEXT_CASES)
 def test_a2_absolute_agrees_inside_a_parent_context(decidb_cli, oracle_solver, base, wrap):
     _agree_abs(decidb_cli, oracle_solver, {**ABS_CASES, **ABS_KEYED_CASES}[base], wrap=wrap)
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 def test_a2_a_class_weight_past_a_double_raises_too_large(decidb_cli):
     # Each term weighs 1e308, which is a number; the class's total weight does not fit a DOUBLE.
     sql = _problem(ROWS[:3], obj="MINIMIZE SUM(1e308 * ABS(c - v))")
@@ -1608,8 +1551,6 @@ def test_a2_a_class_weight_past_a_double_raises_too_large(decidb_cli):
     )
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("objective", ["MINIMIZE SUM(ABS(c - v - v))", "MINIMIZE MAX(ABS(c - v - v))"])
 def test_a2_values_that_sum_past_a_double_raise_too_large_on_both_paths(decidb_cli, objective):
     # Each v is finite; the negated constant of the argument, -v - v, is not. Neither path names a bound: both quote
@@ -1619,8 +1560,6 @@ def test_a2_values_that_sum_past_a_double_raise_too_large_on_both_paths(decidb_c
         decidb_cli.assert_error_at(f"SET decide_direct_solve='{mode}'; {sql}", kind="Invalid Input Error", at="v - v")
 
 
-@pytest.mark.var_real
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective",
     [
@@ -1635,8 +1574,6 @@ def test_a2_centers_that_keep_their_precision_are_silent(decidb_cli, objective):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective",
     [
@@ -1652,7 +1589,6 @@ def test_a2_warns_when_a_center_leaves_the_normal_range(decidb_cli, objective):
     _run(decidb_cli, _one_row(objective), "require", expect_number_range=True)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("objective", ["MINIMIZE MAX(ABS(c - v))", "MINIMIZE SUM(ABS(c - v))"])
 def test_a2_centers_near_the_double_limit_have_no_overflow(decidb_cli, objective):
     # The sum of the extreme centers passes a DOUBLE, so the midpoint takes each half first; the solver path builds a
@@ -1718,8 +1654,6 @@ ABS_ERROR_CASES = {
 }
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(ABS_ERROR_CASES))
 def test_a2_absolute_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, direct_class, solver_class = ABS_ERROR_CASES[name]
@@ -1732,8 +1666,6 @@ def test_a2_absolute_error_cases_fail_on_both_paths(decidb_cli, name):
     assert error_class(str(solver_error.value)) == solver_class
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 def test_a2_a_bad_value_on_the_last_row_raises_under_an_absolute_loss(decidb_cli):
     for objective in ("SUM(ABS(c - v))", "MAX(ABS(c - v))"):
         inner = (

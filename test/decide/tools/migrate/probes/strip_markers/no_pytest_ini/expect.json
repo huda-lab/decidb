@@ -1,0 +1,7 @@
+{
+  "exit": 2,
+  "stdout": [],
+  "stderr": [
+    "pytest.ini not found; ROOT must be the folder that holds pytest.ini"
+  ]
+}

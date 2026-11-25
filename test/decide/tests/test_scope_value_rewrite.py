@@ -94,7 +94,6 @@ def _ship_reduce(agg="sum", by=(), when=None, per=None, factor=1.0):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_a_decision_beside_a_reducer(decidb_cli, scope_solver, tmp_path):
     """Deck example 1: no shipment above a fifth of the network total. One helper for the
     total, one definition row, one row per shipment -- `per row:` and `by ()` alike."""
@@ -110,7 +109,6 @@ def test_a_decision_beside_a_reducer(decidb_cli, scope_solver, tmp_path):
     assert _judged(decidb_cli, scope_solver, written, model, clauses) == [10, 10, 10, 10, 10]
 
 
-@pytest.mark.correctness
 def test_two_clauses_share_one_helper(decidb_cli, scope_solver, tmp_path):
     """Two clauses holding the same reducer read one helper with one definition row: one row
     per shipment for each clause and one more for the definition."""
@@ -128,7 +126,6 @@ def test_two_clauses_share_one_helper(decidb_cli, scope_solver, tmp_path):
     _judged(decidb_cli, scope_solver, sql, model, clauses)
 
 
-@pytest.mark.correctness
 def test_a_row_varying_factor_on_a_reducer(decidb_cli, scope_solver, tmp_path):
     """Deck example 5: each shipment within its depot's share of the depot's total. The
     factor is read on the shipment's row; the helper is one per depot, which every shipment of
@@ -146,7 +143,6 @@ def test_a_row_varying_factor_on_a_reducer(decidb_cli, scope_solver, tmp_path):
     assert _judged(decidb_cli, scope_solver, sql, model, clauses) == [10, 10, 22, 15, 0]
 
 
-@pytest.mark.correctness
 def test_an_expression_key(decidb_cli, scope_solver):
     """Deck example 8: a shipment against those arriving at its depot on the same day. On
     the deck's data every shipment arrives alone, so a quarter of its group is a quarter
@@ -165,7 +161,6 @@ def test_an_expression_key(decidb_cli, scope_solver):
     assert _judged(decidb_cli, scope_solver, sql, model, clauses) == [10, 15, 0, 0, 0]
 
 
-@pytest.mark.correctness
 def test_a_keyed_decision_beside_a_reducer(decidb_cli, scope_solver):
     """The facility-location link: a depot ships only when open, and two may open. `open`
     is the depot's own decision, so the link is one row per depot (the aggregate shape)."""
@@ -195,7 +190,6 @@ def test_a_keyed_decision_beside_a_reducer(decidb_cli, scope_solver):
 
 # cli_fixture: both backends load the helper and the plain row; link: the six ways the term beside the reducer is,
 # or is not, one value per `by` group (`helpers` is how many helper decisions the model holds).
-@pytest.mark.correctness
 @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
 @pytest.mark.parametrize(
     "link, by, factor, per, helpers",
@@ -268,7 +262,6 @@ def test_a_term_beside_a_reducer_is_one_row_per_group_when_the_by_key_determines
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, reducers, bound, counts",
     [
@@ -455,8 +448,6 @@ MINMAX_CASES = [
 ]
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 @pytest.mark.parametrize("decide, clause, decisions, clauses, sense, ships", MINMAX_CASES)
 def test_min_max_helpers(decidb_cli, scope_solver, decide, clause, decisions, clauses, sense, ships):
     """A MIN/MAX helper is pinned on the side the clause would let it escape through
@@ -470,8 +461,6 @@ def test_min_max_helpers(decidb_cli, scope_solver, decide, clause, decisions, cl
         assert result == ships
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 def test_an_unbounded_member_under_a_closing_link(decidb_cli_highs, decidb_cli_gurobi):
     """`ship <= 0.5 * max(ship) by (D.region) + 8` with no bound on `ship`: the closing side
     needs a Big-M, which the lowering refuses naming the column to bound; the native
@@ -509,8 +498,6 @@ def _helper_dump(cli, sql, tmp_path, helpers=len(DEPOTS)):
     return dump, dump_bounds(dump)[len(SHIPMENTS) : len(SHIPMENTS) + helpers]
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 def test_a_max_helper_instance_is_boxed_and_closed_by_its_own_group(
     decidb_cli_highs, decidb_cli_gurobi, scope_solver, tmp_path
 ):
@@ -535,7 +522,6 @@ def test_a_max_helper_instance_is_boxed_and_closed_by_its_own_group(
         assert _judged(cli, scope_solver, sql, model, clauses) == [10, 10, 10, 10, 2]
 
 
-@pytest.mark.correctness
 def test_a_not_equal_over_a_sum_helper_is_sized_by_each_groups_reach(
     decidb_cli_highs, decidb_cli_gurobi, scope_solver, tmp_path
 ):
@@ -564,7 +550,6 @@ def test_a_not_equal_over_a_sum_helper_is_sized_by_each_groups_reach(
         _judged(cli, scope_solver, sql, model, clauses)
 
 
-@pytest.mark.correctness
 def test_a_not_equal_range_collapse_never_reads_a_helpers_reach(
     decidb_cli_highs, decidb_cli_gurobi, scope_solver, tmp_path
 ):
@@ -590,7 +575,6 @@ def test_a_not_equal_range_collapse_never_reads_a_helpers_reach(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_strict_and_not_equal_over_whole_numbered_helpers(decidb_cli, scope_solver):
     """The helper of a SUM over INT is INT: `<` steps the row, `<>` excludes one value."""
     model = ScopedModel(joined(), SHIP)
@@ -606,7 +590,6 @@ def test_strict_and_not_equal_over_whole_numbered_helpers(decidb_cli, scope_solv
     assert _judged(decidb_cli, scope_solver, sql, model, clauses) == [9, 20, 30, 15, 25]
 
 
-@pytest.mark.correctness
 def test_an_avg_helper(decidb_cli, scope_solver):
     """`ship <= 1.5 * avg(ship) by (D.region)`: East's four shipments average their total
     over four, so a shipment may take 3/8 of the total -- 27 for the 30-unit one."""
@@ -616,7 +599,6 @@ def test_an_avg_helper(decidb_cli, scope_solver):
     assert _judged(decidb_cli, scope_solver, sql, model, clauses) == [10, 20, 27, 15, 25]
 
 
-@pytest.mark.correctness
 def test_a_when_in_front_keeps_rows_for_the_helper_too(decidb_cli, scope_solver):
     """`when S.priority:` the helper sums the priority rows alone, and only they are
     bounded: the lone West priority shipment cannot be half of itself."""
@@ -626,7 +608,6 @@ def test_a_when_in_front_keeps_rows_for_the_helper_too(decidb_cli, scope_solver)
     assert _judged(decidb_cli, scope_solver, sql, model, clauses) == [10, 20, 10, 15, 0]
 
 
-@pytest.mark.correctness
 def test_a_helper_over_a_reducer_with_its_own_per(decidb_cli, scope_solver):
     """`sum(per D.depotID: open * D.capacity)` counts each depot once; with one depot open,
     every shipment is bounded by half that depot's capacity -- D2's 40 is the best."""
@@ -653,7 +634,6 @@ def test_a_helper_over_a_reducer_with_its_own_per(decidb_cli, scope_solver):
     assert [row["open"] for row in result] == [False, False, True, True, False]
 
 
-@pytest.mark.correctness
 def test_a_null_helper_key_is_no_group(decidb_cli, scope_solver):
     """Rows without a region are in no group: their bound is NULL, so they take their
     demand; the lone 'b' row cannot be 60% of itself."""
@@ -674,7 +654,6 @@ def test_a_null_helper_key_is_no_group(decidb_cli, scope_solver):
     assert [row["ship"] for row in result] == [10, 15, 0, 15, 25]
 
 
-@pytest.mark.correctness
 def test_a_query_wide_decision_beside_a_reducer_in_a_product_row(decidb_cli):
     """`sum(ship) + b * s <= 50` under `when S.priority:`: the product beside the reducer
     is a term of each row (McCormick), the helper holds the priority total. The scope
@@ -699,7 +678,6 @@ def test_a_query_wide_decision_beside_a_reducer_in_a_product_row(decidb_cli):
     judge_rows([rows[i] for i in others], free, lambda a: True, lambda a: sum(a.values()))
 
 
-@pytest.mark.correctness
 def test_a_row_varying_factor_on_a_decision_beside_a_reducer(decidb_cli, scope_solver):
     """`sum(ship) + D.capacity * s <= 100`: the capacity multiplies the query-wide `s` on
     each priority row; `s` stays 0 and the priority shipments ship in full."""
@@ -722,7 +700,6 @@ def test_a_row_varying_factor_on_a_decision_beside_a_reducer(decidb_cli, scope_s
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_a_reducer_inside_abs(decidb_cli):
     """`abs(sum(ship) by (D.region) - 20) <= 5`: each region's total within 5 of 20. The
     scope oracle states no `abs`, so every assignment is enumerated, a region at a time;
@@ -739,8 +716,6 @@ def test_a_reducer_inside_abs(decidb_cli):
     )
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 @pytest.mark.parametrize(
     "clause, holds",
     [
@@ -766,8 +741,6 @@ def test_a_reducer_inside_a_square(decidb_cli_gurobi, clause, holds):
     _judge_apart(rows, lambda row: row["region"], holds)
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 def test_a_square_of_a_helper_with_an_inner_when(decidb_cli_gurobi):
     """`power(sum(when S.priority: ship), 2) <= 50` bounds the priority shipments only. The
     scope oracle is linear, so every assignment is enumerated, priority and other shipments
@@ -776,7 +749,6 @@ def test_a_square_of_a_helper_with_an_inner_when(decidb_cli_gurobi):
     _judge_apart(rows, lambda row: row["priority"], lambda priority, ships: not priority or sum(ships) ** 2 <= 50)
 
 
-@pytest.mark.correctness
 def test_abs_of_a_helper_bounds_the_total(decidb_cli):
     """`abs(sum(ship) by (D.region)) <= 5`. The scope oracle states no `abs`, so every
     assignment is enumerated, a region at a time."""
@@ -836,8 +808,6 @@ ABS_AROUND_A_HELPER = [
 ]
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 @pytest.mark.parametrize("clause, holds", ABS_AROUND_A_HELPER)
 def test_abs_around_a_helper_in_the_hard_direction(decidb_cli_gurobi, decidb_cli_highs, clause, holds):
     """An ABS splits its clause into an envelope pair, each row holding a copy of the
@@ -856,7 +826,6 @@ def test_abs_around_a_helper_in_the_hard_direction(decidb_cli_gurobi, decidb_cli
         assert sum(row["x"] for row in answer(cli, _t_query(clause))) == expected
 
 
-@pytest.mark.correctness
 def test_a_helper_inside_a_hard_abs_is_boxed_with_it(decidb_cli_highs, decidb_cli_gurobi):
     """`abs(sum(x) by (t.i % 2) - 7) >= 3`: the ABS Big-M needs the helper's box and the
     helper's box its members', so the two are derived together; the lowering arm used to
@@ -878,7 +847,6 @@ def test_a_helper_inside_a_hard_abs_is_boxed_with_it(decidb_cli_highs, decidb_cl
         judge_rows(answer(cli, sql), domains, feasible, lambda a: sum(a.values()))
 
 
-@pytest.mark.correctness
 def test_abs_around_a_sum_helper_boxes_each_row_by_its_groups_reach(decidb_cli_highs, decidb_cli_gurobi, tmp_path):
     """`x <= abs(t.w * sum(x) by (t.g) - 70) + 1` with `x <= 30`: group a's three members (weight 1) reach 90 and
     group b's two (weight 3) reach 60. Each row's ABS argument is read at its own group's reach: native on Gurobi
@@ -907,7 +875,6 @@ def test_abs_around_a_sum_helper_boxes_each_row_by_its_groups_reach(decidb_cli_h
         assert sum(row["x"] for row in answer(cli, sql)) == expected
 
 
-@pytest.mark.correctness
 def test_the_helper_key_is_read_on_the_kept_rows_only(decidb_cli, scope_solver):
     """`when t.i > 0:` drops the row whose key would not cast: the helper's instances are
     the groups among the kept rows, and the key is never read on any other row."""
@@ -934,8 +901,6 @@ def test_the_helper_key_is_read_on_the_kept_rows_only(decidb_cli, scope_solver):
     assert [row["x"] for row in result] == [9, 10, 20, 30]
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 def test_a_min_helper_counts_a_keyed_decision_once(decidb_cli, scope_solver):
     """`min(per t.g: x) by ()` over `per t.g: x`: the reducer reads one row per class, and a
     row it does not read is no member -- left in, it would be a member pinned at 0 and the
@@ -958,7 +923,6 @@ def test_a_min_helper_counts_a_keyed_decision_once(decidb_cli, scope_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_the_model_grows_linearly(decidb_cli, tmp_path):
     """Deck example 1 on N rows: N rows of two entries and one definition row of N + 1,
     not N rows of N + 1 entries."""
@@ -973,8 +937,6 @@ def test_the_model_grows_linearly(decidb_cli, tmp_path):
     assert sum(int(nnz) for nnz in re.findall(r"nnz=(\d+)", dump)) == 3 * n + 1
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 def test_a_product_of_decisions_inside_a_rewritten_reducer(decidb_cli_gurobi, decidb_cli_highs):
     """A product of decisions inside a reducer the value rewrite holds in a helper: the helper is defined over a
     column per row that holds each product (the body definition), so the clause is a quadratic row per shipment.
@@ -994,8 +956,6 @@ def test_a_product_of_decisions_inside_a_rewritten_reducer(decidb_cli_gurobi, de
     assert_no_internal_leak(decidb_cli_highs.execute_raw(sql), "a product inside a rewritten reducer on HiGHS")
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 def test_a_quadratic_sum_beside_a_row_varying_factor_on_a_query_wide_decision(decidb_cli_gurobi, decidb_cli_highs):
     """`sum(power(x, 2)) + gcap * s <= 30` with `s` query-wide and `gcap` varying by row: one row per `gcap`, each
     holding the helper of the sum of squares. The sum is pushed down, so the helper is `v >= sum` over one column
@@ -1077,7 +1037,6 @@ EPIGRAPH_CASES = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("clause, clauses, sense", EPIGRAPH_CASES)
 def test_a_sum_helper_is_defined_on_the_side_the_clauses_push_it(
     decidb_cli_highs, decidb_cli_gurobi, scope_solver, tmp_path, clause, clauses, sense
@@ -1094,7 +1053,6 @@ def test_a_sum_helper_is_defined_on_the_side_the_clauses_push_it(
         _judged(cli, scope_solver, sql, model, [SHIP_BOUND] + clauses)
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("op", [">", "<>"])
 def test_a_helper_that_can_be_fractional_takes_no_step(decidb_cli, op):
     """The helper holds the reducer's whole value, `sum(ship + 0.5)` included, so `<`, `>`
@@ -1109,7 +1067,6 @@ def test_a_helper_that_can_be_fractional_takes_no_step(decidb_cli, op):
     assert decidb_cli.execute(_ship_query("ship + sum(ship + 0.5) by (D.region) >= 40"))[0]
 
 
-@pytest.mark.correctness
 def test_the_rewritten_clause_keeps_its_variants(decidb_cli, scope_solver):
     """The signature is read on the clause as written (D70): `ship` is per row, and the `by`
     key varies inside a region, so `per D.region` is one instance per row, each bounded by
@@ -1121,7 +1078,6 @@ def test_the_rewritten_clause_keeps_its_variants(decidb_cli, scope_solver):
     assert ships[0] == ships[1] and ships[2] == ships[3] and ships[4] == 0
 
 
-@pytest.mark.diagnose
 def test_diagnose_names_the_clause_not_the_helper(decidb_cli):
     """An infeasible query with a helper: the diagnosis offers the user's own clause and
     never names the helper or its definition rows. `ship` is bounded above so the
@@ -1137,7 +1093,6 @@ def test_diagnose_names_the_clause_not_the_helper(decidb_cli):
     assert_no_internal_leak(result, "DIAGNOSE over a value helper")
 
 
-@pytest.mark.diagnose
 def test_diagnose_relaxes_one_of_two_clauses_sharing_a_helper(decidb_cli):
     """The shared definition belongs to no clause: the diagnosis relaxes a clause that reads
     the helper, as written, and never offers the helper. Each of three rows takes at most 10
@@ -1153,7 +1108,6 @@ def test_diagnose_relaxes_one_of_two_clauses_sharing_a_helper(decidb_cli):
     assert_no_internal_leak(result, "DIAGNOSE over a shared value helper")
 
 
-@pytest.mark.diagnose
 def test_a_shared_helper_row_joins_no_removal_group(decidb_cli_gurobi):
     """Every `<>` clause reads the helper of `SUM(x * x)`, and the first one is written first. The helper's defining
     row names that clause for a message, but it is shared, so dropping that clause leaves the row in place. Each value
@@ -1197,7 +1151,6 @@ def _best_single_drop(maximize):
     return best
 
 
-@pytest.mark.diagnose
 @pytest.mark.parametrize("sense", ["MAXIMIZE", "MINIMIZE"])
 def test_dropping_one_reader_keeps_the_shared_definition(decidb_cli, sense):
     """Two `<>` clauses read one helper and no assignment meets both. The definition belongs to
@@ -1216,7 +1169,6 @@ def test_dropping_one_reader_keeps_the_shared_definition(decidb_cli, sense):
     assert_no_internal_leak(result, "DIAGNOSE dropping a reader of a shared helper")
 
 
-@pytest.mark.explain
 def test_each_clause_reading_a_shared_helper_accounts_for_it(decidb_cli):
     """Both clauses say in their own plan that `sum(ship)` is a helper decision."""
     out = decidb_cli.execute_raw(f"EXPLAIN {_ship_query('ship <= 0.25 * sum(ship) AND ship >= 0.1 * sum(ship)')}")
@@ -1224,7 +1176,6 @@ def test_each_clause_reading_a_shared_helper_accounts_for_it(decidb_cli):
     assert text.count("sum(ship)becomesahelperdecision") == 2, out.stdout
 
 
-@pytest.mark.explain
 def test_explain_echoes_the_clause_as_written(decidb_cli):
     """EXPLAIN shows the clause as written, its canonical reading with the reducer, and
     the rewrite's account; the helper prints as its reducer, never as `__value_0__`."""
@@ -1238,7 +1189,6 @@ def test_explain_echoes_the_clause_as_written(decidb_cli):
     assert out.returncode == 0 and not out.stderr.strip(), out.stderr
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, clauses, ships",
     [
@@ -1281,7 +1231,6 @@ def test_highs_builds_the_same_answers(decidb_cli_highs, scope_solver, clause, c
 # (RewriteScopedReducers): without it the model keeps a quadratic row.
 
 
-@pytest.mark.correctness
 def test_an_objective_product_a_nested_reducer_exposes_is_linearized(decidb_cli, tmp_path):
     """`abs(b * sum(x) - 2.5)` with a query-wide `b`: the sum is read by the ABS, so it is a helper, and `b * helper`
     is a product the model states without a quadratic row. Judged against every assignment."""

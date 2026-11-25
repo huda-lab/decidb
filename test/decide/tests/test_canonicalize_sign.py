@@ -54,11 +54,6 @@ def _add_exact_abs(oracle, d_name, x_name, offset, big_m, tag):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.var_multi
-@pytest.mark.cons_perrow
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_abs_negated_term_needs_bigm(decidb_cli, duckdb_conn, oracle_solver):
     """``ABS(a - 3) - ABS(b - l_quantity) <= 0`` — the subtracted ABS needs Big-M.
 
@@ -120,12 +115,6 @@ def test_abs_negated_term_needs_bigm(decidb_cli, duckdb_conn, oracle_solver):
         assert abs(av - 3.0) <= abs(bv - qv) + 1e-4, f"constraint violated: |{av}-3| > |{bv}-{qv}|"
 
 
-@pytest.mark.var_real
-@pytest.mark.var_multi
-@pytest.mark.cons_aggregate
-@pytest.mark.min_max
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_composed_minmax_negated_reducer(decidb_cli, duckdb_conn, oracle_solver):
     """``SUM(x) - MAX(y) <= 0`` — MAX arrives with sign -1, flipping easy to hard.
 
@@ -175,11 +164,6 @@ def test_composed_minmax_negated_reducer(decidb_cli, duckdb_conn, oracle_solver)
     assert sum_x <= max_y + 1e-4, f"constraint violated: SUM(x)={sum_x} > MAX(y)={max_y}"
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.min_max
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_leading_negative_reducer(decidb_cli, duckdb_conn, oracle_solver):
     """``3 - MAX(x) <= 0`` — the reducer is the only LHS term and it is negated.
 
@@ -226,10 +210,6 @@ def test_leading_negative_reducer(decidb_cli, duckdb_conn, oracle_solver):
     assert max_x >= 3.0 - 1e-4, f"constraint violated: MAX(x)={max_x} < 3"
 
 
-@pytest.mark.var_boolean
-@pytest.mark.min_max
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_composed_minmax_objective_subtraction(decidb_cli, oracle_solver):
     """``MAXIMIZE MAX(x*v) - MIN(x*v)`` — the spread of the selected values.
 
@@ -313,9 +293,6 @@ _NEGATED_EXTREMUM_CASES = [
 ]
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("clause, agg, multiplier, relation, bound, sense", _NEGATED_EXTREMUM_CASES)
 def test_negated_extremum_answers(decidb_cli, scope_solver, clause, agg, multiplier, relation, bound, sense):
     """A negated MIN/MAX answers as the oracle does, in every direction its sign, its factor's sign and the relation
@@ -334,9 +311,6 @@ def test_negated_extremum_answers(decidb_cli, scope_solver, clause, agg, multipl
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_negated_extremum_per_group(decidb_cli, scope_solver):
     """`per g: -max(x) by (g) <= -3`: some member of each group reaches 3. The sign rides with the group key."""
     model = ScopedModel(
@@ -360,9 +334,6 @@ _SAME_MODEL_CASES = [
 ]
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("negated, factored", _SAME_MODEL_CASES)
 def test_negated_extremum_builds_the_model_of_its_factor(decidb_cli, tmp_path, negated, factored):
     """One problem, two spellings, one model: a sign and a factor of -1 give the same rows."""
@@ -380,10 +351,6 @@ def test_negated_extremum_builds_the_model_of_its_factor(decidb_cli, tmp_path, n
     assert dump(negated, "negated.txt") == dump(factored, "factored.txt")
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_aggregate
-@pytest.mark.quadratic
-@pytest.mark.correctness
 def test_negated_extremum_member_is_bounded_per_row(decidb_cli_gurobi, tmp_path):
     """`-MAX(POWER(x - w, 2)) >= -4` is the cheap direction (every squared deviation at most 4), so each member is a
     quadratic row and no definition of the body is needed: the model has one column per row. Read with the sign
@@ -418,9 +385,6 @@ _SAME_OBJECTIVE_CASES = [
 ]
 
 
-@pytest.mark.min_max
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 @pytest.mark.parametrize("maximized, negated, agg", _SAME_OBJECTIVE_CASES)
 def test_maximize_an_extremum_and_minimize_its_negation_are_one_problem(
     decidb_cli, scope_solver, tmp_path, maximized, negated, agg
@@ -475,9 +439,6 @@ def _bool_factor_sum(a):
     return a["x0"] + a["x1"] + a["x2"]
 
 
-@pytest.mark.min_max
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "maximized, minimized, scale",
     [
@@ -504,9 +465,6 @@ def test_maximize_a_negated_boolean_factor_and_minimize_the_factor_are_one_probl
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_a_constraint_with_a_negated_boolean_factor_answers_as_the_oracle(decidb_cli_highs):
     """`-b * SUM(x) >= -4` bounds b * SUM(x) by 4: b = 1 only while the sum stays at 4 or below."""
     sql = _bool_factor_sql("SUM(x) >= 2 AND -b * SUM(x) >= -4", "MAXIMIZE SUM(x) + 6 * b")
@@ -518,8 +476,6 @@ def test_a_constraint_with_a_negated_boolean_factor_answers_as_the_oracle(decidb
     )
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 def test_a_minus_over_data_stays_in_the_data(decidb_cli_highs):
     """`-c * SUM(x)` with c the INT minimum: DuckDB evaluates `-c` and raises, as it does for the query written alone.
     Moving that minus onto the term's sign would drop the error."""

@@ -138,7 +138,6 @@ _CASES = (
 )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("source,read,rule", _CASES, ids=["-".join(case) for case in _CASES])
 def test_a_pass_that_moves_bindings_above_a_source_keeps_the_parents_reads_bound(decidb_cli, source, read, rule):
     setup, optimizer, build = _SOURCES[source]

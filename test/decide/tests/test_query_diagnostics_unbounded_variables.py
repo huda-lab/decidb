@@ -41,7 +41,6 @@ def _attrs(rows, subject):
     return {r["attribute"]: r["value"] for r in rows if r["subject_kind"] == "variable" and r["subject"] == subject}
 
 
-@pytest.mark.query_diagnostics
 class TestUnboundedVariableDiagnostics:
     @pytest.mark.parametrize("cli_fixture", _BACKENDS)
     def test_unbounded_real_var_named(self, request, cli_fixture):
@@ -192,7 +191,6 @@ _REAL = VarType.CONTINUOUS
 _FREE = float("-inf")
 
 
-@pytest.mark.query_diagnostics
 class TestUnboundedWithNonLinearParts:
     """UNB-1: every column of a non-linear part stays still along the ray, so a runaway that sits only in linear terms
     is named even when squares, native MIN/MAX or indicator constraints appear elsewhere. Gurobi only: HiGHS takes
@@ -407,7 +405,6 @@ _NONCONVEX_UNBOUNDED_SQL = (
 )
 
 
-@pytest.mark.query_diagnostics
 class TestNonConvexInfOrUnbd:
     """BUG-49: the Gurobi adapter does not retry an INF_OR_UNBD with dual reductions off. On a non-convex model that
     retry switched Gurobi to spatial branching, where it ended SUBOPTIMAL with an arbitrary incumbent and the query

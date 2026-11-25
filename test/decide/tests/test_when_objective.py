@@ -9,17 +9,10 @@ Covers:
   - Unconditional constraint + WHEN objective
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.when_objective
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_objective_maximize(decidb_cli, duckdb_conn, oracle_solver):
     """Only returned items contribute to profit: MAXIMIZE when flag='R': sum(x*price)."""
     sql = """
@@ -77,11 +70,6 @@ def test_when_objective_maximize(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when_objective
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_when_objective_minimize(decidb_cli, duckdb_conn, oracle_solver):
     """Minimize accepted-item quantity: MINIMIZE when flag='A': sum(x*qty)."""
     sql = """
@@ -139,11 +127,6 @@ def test_when_objective_minimize(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when_objective
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_objective_all_match(decidb_cli, duckdb_conn, oracle_solver):
     """WHEN matches all rows on objective — equivalent to no WHEN."""
     sql = """
@@ -194,12 +177,6 @@ def test_when_objective_all_match(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when_objective
-@pytest.mark.when_constraint
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_constraint_and_objective_same_condition(
     decidb_cli,
     duckdb_conn,
@@ -260,12 +237,6 @@ def test_when_constraint_and_objective_same_condition(
     )
 
 
-@pytest.mark.when_objective
-@pytest.mark.when_constraint
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_constraint_and_objective_different_conditions(
     decidb_cli,
     duckdb_conn,
@@ -327,12 +298,6 @@ def test_when_constraint_and_objective_different_conditions(
     )
 
 
-@pytest.mark.when_objective
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.cons_perrow
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_objective_with_unconditional_constraint(
     decidb_cli,
     duckdb_conn,

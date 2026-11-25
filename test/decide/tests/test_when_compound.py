@@ -8,18 +8,10 @@ Covers:
   - OR compound on per-row constraint
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.when_compound
-@pytest.mark.when_constraint
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_compound_and_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     """AND compound: when (returnflag='R' AND linestatus='F'): sum(x*qty) <= 50."""
     sql = """
@@ -73,12 +65,6 @@ def test_when_compound_and_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when_compound
-@pytest.mark.when_constraint
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_compound_or_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     """OR compound: when (returnflag='R' OR returnflag='A'): sum(x*qty) <= 100."""
     sql = """
@@ -131,13 +117,6 @@ def test_when_compound_or_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when_compound
-@pytest.mark.when_row
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_compound_and_perrow(decidb_cli, duckdb_conn, oracle_solver):
     """AND compound on per-row: when (returnflag='N' AND quantity > 30): x <= 0."""
     sql = """
@@ -193,12 +172,6 @@ def test_when_compound_and_perrow(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when_compound
-@pytest.mark.when_objective
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_compound_and_objective(decidb_cli, duckdb_conn, oracle_solver):
     """AND compound on objective: MAXIMIZE when (returnflag='R' AND discount >= 0.06): sum(...)."""
     sql = """
@@ -257,13 +230,6 @@ def test_when_compound_and_objective(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when_compound
-@pytest.mark.when_row
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_when_compound_or_perrow(decidb_cli, duckdb_conn, oracle_solver):
     """OR compound on per-row: when (discount >= 0.09 OR quantity < 3): x = 1."""
     sql = """

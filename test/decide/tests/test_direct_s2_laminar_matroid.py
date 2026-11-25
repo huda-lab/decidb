@@ -567,9 +567,6 @@ def _agree(decidb_cli, oracle_solver, case, wrap="plain", modes=("off", "require
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(S2_CASES))
 def test_s2_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, S2_CASES[name])
@@ -588,10 +585,6 @@ CONTEXT_CASES = [
 ]
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.sql_subquery
-@pytest.mark.correctness
 @pytest.mark.parametrize("base,wrap", CONTEXT_CASES, ids=[f"{base}-{wrap}" for base, wrap in CONTEXT_CASES])
 def test_s2_agrees_inside_a_parent_context(decidb_cli, oracle_solver, base, wrap):
     _agree(decidb_cli, oracle_solver, S2_CASES[base], wrap)
@@ -607,9 +600,6 @@ def _selected(decidb_cli, case):
     return {row[0] for row in rows if row[5] == 1}
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_s2_applies_to_the_definitions_example_and_the_counter_example(decidb_cli):
     """The cases below the oracle checks apply S2 itself, not the solver, and give the answers the definition names."""
     for name in ("definition_example", "definition_example_as_written", "independent_ranks_are_wrong"):
@@ -633,9 +623,6 @@ INFEASIBLE_CASES = [
 ]
 
 
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", INFEASIBLE_CASES)
 def test_s2_a_negative_remaining_cap_raises_the_same_error_on_both_paths(decidb_cli, name):
     sql = _wrapped_sql(S2_CASES[name])
@@ -656,8 +643,6 @@ def test_s2_a_negative_remaining_cap_raises_the_same_error_on_both_paths(decidb_
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "quotas",
     [
@@ -703,9 +688,6 @@ S2_ERROR_CASES = {
 }
 
 
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(S2_ERROR_CASES))
 def test_s2_error_cases_fail_on_both_paths(decidb_cli, name):
     sql = S2_ERROR_CASES[name]
@@ -730,8 +712,6 @@ DECLINED = {
 }
 
 
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(DECLINED))
 def test_s2_leaves_what_it_cannot_prove_to_the_solver(decidb_cli, name):
     source = (
@@ -751,25 +731,16 @@ def test_s2_leaves_what_it_cannot_prove_to_the_solver(decidb_cli, name):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(S2_DATA_CAP_CASES))
 def test_s2_data_cap_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, S2_DATA_CAP_CASES[name])
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", ["per_row_cap_at_every_level", "aggregate_cap_at_every_level"])
 def test_s2_data_cap_agrees_inside_a_parent_context(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, S2_DATA_CAP_CASES[name], "parent_join")
 
 
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", INFEASIBLE_DATA_CAP_CASES)
 def test_s2_a_data_cap_that_cannot_be_met_raises_the_same_error_on_both_paths(decidb_cli, name):
     sql = _wrapped_sql(S2_DATA_CAP_CASES[name])
@@ -810,10 +781,6 @@ NAN_CAP_QUOTAS = {
 NAN_INPUT_OF_AN_AGGREGATE = ("aggregate_cap_at_the_finer_level", "aggregate_cap_at_the_coarser_level")
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(NAN_CAP_QUOTAS))
 def test_s2_a_nan_cap_raises_the_solver_error_before_the_first_row_leaves(decidb_cli, name):
     rows = (

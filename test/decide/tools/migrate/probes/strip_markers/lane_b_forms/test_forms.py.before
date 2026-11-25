@@ -1,0 +1,40 @@
+"""Every form strip_markers.py handles, in one file: three spellings of pytest, all removal kinds."""
+
+import os, pytest as pt
+from pytest import fixture, mark, param as p
+
+import pytest
+
+pytestmark = [
+    mark.correctness,
+    pytest.mark.large_scale,
+]
+
+
+@mark.correctness
+@pt.mark.error(
+    "with arguments",
+)
+@pytest.mark.parametrize("x", [p(1, marks=[mark.error, pytest.mark.large_scale]), p(2, marks=(mark.correctness, mark.error))])
+def test_values(x):
+    assert x
+
+
+@pt.mark.correctness
+class TestGroup:
+    pytestmark = pt.mark.error
+
+    @mark.correctness
+    async def test_async(self):
+        pass
+
+    def test_param(self):
+        assert p(
+            3,
+            id="three",
+            marks=mark.correctness,
+        )
+
+
+def test_untouched():
+    assert os.sep

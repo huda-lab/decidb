@@ -5,16 +5,10 @@ Covers:
   - order_selection: SUM(x) <= count_limit
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_q08_marketing_campaign(decidb_cli, duckdb_conn, oracle_solver):
     """Marketing: select customers, cost=10/customer, budget=500."""
     sql = """
@@ -64,10 +58,6 @@ def test_q08_marketing_campaign(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_order_selection(decidb_cli, duckdb_conn, oracle_solver):
     """Select orders: SUM(x) <= 300, maximize total price."""
     sql = """
@@ -117,10 +107,6 @@ def test_order_selection(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_sum_gte_with_maximize(decidb_cli, duckdb_conn, oracle_solver):
     """Set-covering pattern: SUM(x) >= 10 with MAXIMIZE objective."""
     sql = """
@@ -185,10 +171,6 @@ def test_sum_gte_with_maximize(decidb_cli, duckdb_conn, oracle_solver):
 # aggregate path (where it would still be silently dropped by line 405-411).
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_aggregate_lhs_with_constant_offset(decidb_cli, duckdb_conn, oracle_solver):
     """`SUM(x) + 3 <= 10` must give `SUM(x) <= 7`. If the `+3` silently drops
     instead of moving to RHS, decidb would solve `SUM(x) <= 10` and produce
@@ -249,10 +231,6 @@ def _picked_pair_ids(rows, cols, left, right):
     return {int(row[id_idx]) for row in rows if float(row[left_idx]) > 0.5 and float(row[right_idx]) > 0.5}
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_aggregate_bound_may_subtract(decidb_cli):
     """A bound may subtract, not only add.
 
@@ -280,10 +258,6 @@ def test_aggregate_bound_may_subtract(decidb_cli):
         ), f"bound `{bound}` did not behave like `{same_as}`"
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_sum_body_data_only_offset_plain(decidb_cli):
     """`SUM(x + cost) <= K` subtracts SUM(cost), not just the scalar literals."""
     rows, cols = decidb_cli.execute(
@@ -300,10 +274,6 @@ def test_sum_body_data_only_offset_plain(decidb_cli):
     assert _picked_ids(rows, cols) == {2}
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_sum_body_data_only_offset_weighted_repro_shape(decidb_cli):
     """`SUM(q * (price + x))` keeps the data-only `q*price` aggregate offset."""
     rows, cols = decidb_cli.execute(
@@ -320,11 +290,6 @@ def test_sum_body_data_only_offset_weighted_repro_shape(decidb_cli):
     assert _picked_ids(rows, cols) == {1, 3}
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.bilinear
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_sum_body_data_only_offset_bilinear_constraint(decidb_cli):
     """Bilinear aggregate constraints subtract fixed LHS offsets before model build."""
     rows, cols = decidb_cli.execute(
@@ -341,11 +306,6 @@ def test_sum_body_data_only_offset_bilinear_constraint(decidb_cli):
     assert _picked_pair_ids(rows, cols, "x", "y") == {2, 3}
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.when
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_sum_body_data_only_offset_outer_when(decidb_cli):
     """Outer WHEN filters both decision and data-only aggregate contributions."""
     rows, cols = decidb_cli.execute(
@@ -364,11 +324,6 @@ def test_sum_body_data_only_offset_outer_when(decidb_cli):
     assert _picked_ids(rows, cols) == {2, 3}
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.per_clause
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_sum_body_data_only_offset_per_group(decidb_cli):
     """`per` subtracts the data-only aggregate offset separately for each group."""
     rows, cols = decidb_cli.execute(
@@ -388,10 +343,6 @@ def test_sum_body_data_only_offset_per_group(decidb_cli):
     assert _picked_ids(rows, cols) == {2, 3, 4}
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_avg_body_data_only_offset(decidb_cli):
     """AVG applies the denominator to data-only terms before moving them to RHS."""
     rows, cols = decidb_cli.execute(
@@ -417,10 +368,6 @@ def test_avg_body_data_only_offset(decidb_cli):
 # `x / w`).
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_aggregate_sum_divided_by_constant(decidb_cli, duckdb_conn, oracle_solver):
     """`SUM(x / 2) <= 5` is equivalent to `SUM(x) <= 10` (constant divisor)."""
     sql = """
@@ -466,10 +413,6 @@ def test_aggregate_sum_divided_by_constant(decidb_cli, duckdb_conn, oracle_solve
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_aggregate_sum_divided_by_data_column(decidb_cli, duckdb_conn, oracle_solver):
     """`SUM(x / w) <= K` with per-row divisor w. The coefficient on each
     x_i is 1/w_i; the symbolic normalizer must reconstruct the division

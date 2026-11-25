@@ -1,0 +1,8 @@
+import pytest
+
+
+class TestA:
+    pytestmark = (pytest.mark.skipif(False, reason="x"),)
+
+    def test_one(self):
+        assert True

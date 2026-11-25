@@ -68,10 +68,6 @@ def _run_constraint_test(
 # ===========================================================================
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_aggregate_local_when_constraint_independent_masks(decidb_cli, duckdb_conn, oracle_solver):
     """sum(when w1: x*v) + sum(when w2: x*v) <= 6: row c (neither flag) is free."""
     data_sql = """
@@ -125,10 +121,6 @@ def test_aggregate_local_when_constraint_independent_masks(decidb_cli, duckdb_co
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_aggregate_local_when_constraint_parenthesized_condition(decidb_cli, duckdb_conn, oracle_solver):
     """Parenthesized comparison in WHEN condition."""
     data_sql = """
@@ -177,9 +169,6 @@ def test_aggregate_local_when_constraint_parenthesized_condition(decidb_cli, duc
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_objective
-@pytest.mark.correctness
 def test_aggregate_local_when_objective_independent_masks(decidb_cli, duckdb_conn, oracle_solver):
     """Objective: sum(when w1: x*value) + sum(when w2: x*bonus)."""
     data_sql = """
@@ -238,9 +227,6 @@ def test_aggregate_local_when_objective_independent_masks(decidb_cli, duckdb_con
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.correctness
 def test_expression_level_when_still_works(decidb_cli, duckdb_conn, oracle_solver):
     """A `when` in front of the whole constraint."""
     data_sql = """
@@ -291,10 +277,6 @@ def test_expression_level_when_still_works(decidb_cli, duckdb_conn, oracle_solve
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.avg_rewrite
-@pytest.mark.correctness
 def test_aggregate_local_when_with_avg_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """AVG with its own `when`: N = number of `when`-matching rows."""
     data_sql = """
@@ -345,10 +327,6 @@ def test_aggregate_local_when_with_avg_constraint(decidb_cli, duckdb_conn, oracl
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_aggregate_local_when_with_per_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """An inner `when` composes with `per ... by` for per-group filtered constraints."""
     data_sql = """
@@ -405,11 +383,6 @@ def test_aggregate_local_when_with_per_constraint(decidb_cli, duckdb_conn, oracl
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.avg_rewrite
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_aggregate_local_when_with_avg_and_per(decidb_cli, duckdb_conn, oracle_solver):
     """AVG + `when` + `per`: N_g = per-group count of `when`-qualifying rows."""
     data_sql = """
@@ -468,10 +441,6 @@ def test_aggregate_local_when_with_avg_and_per(decidb_cli, duckdb_conn, oracle_s
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_aggregate_local_when_with_max(decidb_cli, duckdb_conn, oracle_solver):
     """max(when eligible: x*value) <= 7 (easy-case MAX strips to per-row)."""
     data_sql = """
@@ -523,10 +492,6 @@ def test_aggregate_local_when_with_max(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_aggregate_local_when_with_hard_max(decidb_cli, duckdb_conn, oracle_solver):
     """max(when active: x*value) >= 6 (hard-case MAX with its own `when`).
 
@@ -616,9 +581,6 @@ def test_aggregate_local_when_with_hard_max(decidb_cli, duckdb_conn, oracle_solv
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.correctness
 def test_aggregate_local_when_mixed_filtered_unfiltered_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """sum(when premium: x*v) + sum(x) <= 12."""
     data_sql = """
@@ -667,9 +629,6 @@ def test_aggregate_local_when_mixed_filtered_unfiltered_constraint(decidb_cli, d
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_objective
-@pytest.mark.correctness
 def test_aggregate_local_when_objective_mixed_filtered_unfiltered(decidb_cli, duckdb_conn, oracle_solver):
     """Objective: sum(when vip: x*value) + sum(x*bonus)."""
     data_sql = """
@@ -730,9 +689,6 @@ def test_aggregate_local_when_objective_mixed_filtered_unfiltered(decidb_cli, du
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.correctness
 def test_aggregate_local_when_overlapping_filters(decidb_cli, duckdb_conn, oracle_solver):
     """Row matching both WHEN conditions contributes to both terms."""
     data_sql = """
@@ -784,10 +740,6 @@ def test_aggregate_local_when_overlapping_filters(decidb_cli, duckdb_conn, oracl
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.edge_case
-@pytest.mark.correctness
 def test_aggregate_local_when_single_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     """Single aggregate with its own `when` — degenerate case equivalent to a `when` in front."""
     data_sql = """
@@ -833,9 +785,6 @@ def test_aggregate_local_when_single_aggregate(decidb_cli, duckdb_conn, oracle_s
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.correctness
 def test_aggregate_local_when_three_terms(decidb_cli, duckdb_conn, oracle_solver):
     """Three additive aggregate terms with different WHEN conditions."""
     data_sql = """
@@ -891,10 +840,6 @@ def test_aggregate_local_when_three_terms(decidb_cli, duckdb_conn, oracle_solver
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.error
-@pytest.mark.error_binder
 def test_aggregate_local_when_decide_var_in_condition_error(decidb_cli):
     """A decision in a reducer's `when` is refused at the decision."""
     decidb_cli.assert_error_at(
@@ -911,10 +856,6 @@ def test_aggregate_local_when_decide_var_in_condition_error(decidb_cli):
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_objective
-@pytest.mark.error
-@pytest.mark.error_binder
 def test_aggregate_local_when_decide_var_in_objective_condition_error(decidb_cli):
     """A decision in the objective's `when` is refused at the decision."""
     decidb_cli.assert_error_at(
@@ -936,9 +877,6 @@ def test_aggregate_local_when_decide_var_in_objective_condition_error(decidb_cli
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.when
-@pytest.mark.when_objective
-@pytest.mark.correctness
 def test_expression_level_when_objective_still_works(decidb_cli, duckdb_conn, oracle_solver):
     """Expression-level WHEN on objective."""
     data_sql = """
@@ -984,10 +922,6 @@ def test_expression_level_when_objective_still_works(decidb_cli, duckdb_conn, or
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_expression_level_when_per_still_works(decidb_cli, duckdb_conn, oracle_solver):
     """A `when` in front of the clause, with `per`."""
     data_sql = """
@@ -1049,10 +983,6 @@ def test_expression_level_when_per_still_works(decidb_cli, duckdb_conn, oracle_s
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_bilinear_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """Bilinear b*x with WHEN — AND-linearize the bool product, then mask."""
     data_sql = """
@@ -1107,9 +1037,6 @@ def test_bilinear_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracl
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_objective
-@pytest.mark.correctness
 def test_bilinear_aggregate_local_when_objective(decidb_cli, duckdb_conn, oracle_solver):
     """Triple bilinear sum(when premium: b*x*value) — AND-linearize b∧x then scale by value."""
     data_sql = """
@@ -1160,11 +1087,6 @@ def test_bilinear_aggregate_local_when_objective(decidb_cli, duckdb_conn, oracle
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_comparison
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_ne_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """sum(when active: x) <> 2 — the active-only count cannot equal 2."""
     data_sql = """
@@ -1217,11 +1139,6 @@ def test_ne_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle_solv
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_comparison
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_ne_with_per_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """per dept: sum(x) by (dept) <> 2 — each dept's count cannot equal 2."""
     data_sql = """
@@ -1276,11 +1193,6 @@ def test_ne_with_per_constraint(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_between
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_between_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """BETWEEN on aggregate with its own `when`."""
     data_sql = """
@@ -1327,10 +1239,6 @@ def test_between_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_keyed_aggregate_local_when(decidb_cli, duckdb_conn, oracle_solver):
     """Keyed ``per n: keepN`` with an inner ``when`` on a row-scoped column."""
     sql = """
@@ -1384,9 +1292,6 @@ def test_keyed_aggregate_local_when(decidb_cli, duckdb_conn, oracle_solver):
     assert abs(oracle_obj - decidb_obj_val) < 1e-4, f"Objective mismatch: oracle={oracle_obj}, decidb={decidb_obj_val}"
 
 
-@pytest.mark.when
-@pytest.mark.when_objective
-@pytest.mark.correctness
 def test_aggregate_local_when_objective_atomic_comparison(decidb_cli, duckdb_conn, oracle_solver):
     """An atomic comparison needs no parentheses in the objective's `when`."""
     data_sql = """
@@ -1453,10 +1358,6 @@ def test_aggregate_local_when_objective_atomic_comparison(decidb_cli, duckdb_con
 # These tests cover each shape with oracle-verified correctness.
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_when_with_constant_offset_paren_condition(decidb_cli, duckdb_conn, oracle_solver):
     """`sum(when (w > 1): x) + 3 <= K` — additive constant peeled to RHS."""
     data_sql = """
@@ -1503,10 +1404,6 @@ def test_when_with_constant_offset_paren_condition(decidb_cli, duckdb_conn, orac
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_when_with_scalar_multiplier(decidb_cli, duckdb_conn, oracle_solver):
     """`2 * sum(when cond: x) <= K` — constant scalar folded into the SUM
     body so the extractor sees `WHEN(SUM(2*x), cond)` instead of
@@ -1555,10 +1452,6 @@ def test_when_with_scalar_multiplier(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_when_with_parallel_sum_and_offset(decidb_cli, duckdb_conn, oracle_solver):
     """`sum(when w: x) + (sum(y) + 3) <= K` — additive walker peels the
     constant offset out of a deeper parenthesized parallel sum, leaving
@@ -1611,10 +1504,6 @@ def test_when_with_parallel_sum_and_offset(decidb_cli, duckdb_conn, oracle_solve
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_objective
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_when_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_solver):
     """`MAXIMIZE sum(when cond: x) + 3` — the additive `+3` is peeled from
     the objective body by NormalizeDecideObjective. The constant doesn't
@@ -1668,10 +1557,6 @@ def test_when_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_sol
 # ===========================================================================
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_outer_when_with_arithmetic_offset_works(decidb_cli, duckdb_conn, oracle_solver):
     """`when cond: sum(x) + 3 <= K` — outer-when form. Same semantics as
     the reducer's own `when`, `sum(when cond: x) + 3 <= K`
@@ -1766,40 +1651,24 @@ def _judge_row_varying_factor(cli, solver, clause_sql, factor, rhs):
     )
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_when_with_data_column_scalar_left_answers(decidb_cli, scope_solver):
     """`col * sum(when w: x) <= K` — data column on the left of the `*`, read on
     each row."""
     _judge_row_varying_factor(decidb_cli, scope_solver, "col * sum(when w: x) <= 20", lambda r: r["col"], 20.0)
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_when_with_data_column_scalar_right_answers(decidb_cli, scope_solver):
     """`sum(when w: x) * col <= K` — data column on the right of the `*`; the same
     per-row reading as the left."""
     _judge_row_varying_factor(decidb_cli, scope_solver, "sum(when w: x) * col <= 20", lambda r: r["col"], 20.0)
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_when_divided_by_data_column_answers(decidb_cli, scope_solver):
     """`sum(when w: x) / col <= K` — division reads as a scale by `1 / col` on each
     row."""
     _judge_row_varying_factor(decidb_cli, scope_solver, "sum(when w: x) / col <= 5", lambda r: 1.0 / r["col"], 5.0)
 
 
-@pytest.mark.when
-@pytest.mark.when_constraint
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_when_with_data_column_moved_inside(decidb_cli, duckdb_conn, oracle_solver):
     """The edit the rejection message asks for actually works, and gives the
     per-row-coefficient reading: `sum(when w: col * x) <= 20`."""
@@ -1888,9 +1757,6 @@ def _judged_members(cli, solver, sql, rows, clauses, sense):
 
 
 @_BOTH_SOLVERS
-@pytest.mark.when
-@pytest.mark.min_max
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause_sql, clauses, sense",
     [
@@ -1963,9 +1829,6 @@ def test_easy_extremum_own_when_binds_only_its_members(request, scope_solver, cl
 
 
 @_BOTH_SOLVERS
-@pytest.mark.when
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_easy_extremum_own_when_never_reads_a_dropped_row(request, scope_solver, cli_fixture):
     """A NULL in the body on a row the reducer's own `when` drops is never read: the row
     is not a member, so the query answers."""
@@ -1977,9 +1840,6 @@ def test_easy_extremum_own_when_never_reads_a_dropped_row(request, scope_solver,
     assert _judged_members(cli, scope_solver, sql, table_rows(columns, rows), clauses, ObjSense.MINIMIZE) == [1, 0]
 
 
-@pytest.mark.when
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_easy_extremum_own_when_skips_a_null_member(decidb_cli, scope_solver):
     """Row 1 is a member, but its body `x + a` is NULL, so MIN skips it as SQL does (B1): only row 2 must reach 3."""
     rows = table_rows(("id", "p", "a"), ((1, True, None), (2, True, 2), (3, False, 7)))
@@ -2004,8 +1864,6 @@ def test_easy_extremum_own_when_skips_a_null_member(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.when
-@pytest.mark.correctness
 def test_a_reducers_when_known_before_the_rows_are_read(decidb_cli, oracle_solver):
     """A `when` that is `false` or NULL for every row reads none, so its clause has no instance; one that is `true`
     reads every row and binds. Only `sum(when true: x) <= 20` binds here: three x at 10 each can sum to 20 at most."""
@@ -2029,8 +1887,6 @@ def test_a_reducers_when_known_before_the_rows_are_read(decidb_cli, oracle_solve
     assert all(0 <= row[1] <= 10 for row in rows)
 
 
-@pytest.mark.when
-@pytest.mark.error
 def test_a_when_that_cannot_be_folded_raises_when_it_is_read(decidb_cli):
     """`ln(0 - 1)` has no value: the `when` is constant in form, but evaluating it fails, so it is read like any other
     `when` and raises DuckDB's own error."""

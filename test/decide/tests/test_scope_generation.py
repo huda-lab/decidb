@@ -67,7 +67,6 @@ def _check_optimum(cli, solver, sql, model, clauses, objective):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_per_key_makes_one_constraint_per_class(decidb_cli, scope_solver, tmp_path):
     """`per D.depotID:` over a decision keyed the same way: one bound per depot. A bound on
     one decision folds into its column's box, so with or without the `per` the model is
@@ -91,7 +90,6 @@ def test_per_key_makes_one_constraint_per_class(decidb_cli, scope_solver, tmp_pa
     _check_optimum(decidb_cli, scope_solver, query("per D.depotID: "), model, clauses, MAXIMIZE_RESERVE)
 
 
-@pytest.mark.correctness
 def test_a_scaled_singleton_row_folds_like_the_plain_one(decidb_cli, tmp_path):
     """`2 * reserve <= 2 * (D.capacity - 5)` is `reserve <= D.capacity - 5`: the same column box, no row."""
 
@@ -107,7 +105,6 @@ def test_a_scaled_singleton_row_folds_like_the_plain_one(decidb_cli, tmp_path):
     assert scaled == decidb_cli.dump_model(query("reserve <= D.capacity - 5"), tmp_path / "plain.dump")
 
 
-@pytest.mark.correctness
 def test_per_empty_is_one_constraint(decidb_cli, tmp_path):
     """`per ():` is one constraint: the same model as the reducer clause without it."""
     scoped = decidb_cli.dump_model(_ship_query("per (): sum(ship) <= 50"), tmp_path / "scoped.dump")
@@ -115,13 +112,11 @@ def test_per_empty_is_one_constraint(decidb_cli, tmp_path):
     assert dump_counts(scoped)["num_rows"] == 1
 
 
-@pytest.mark.correctness
 def test_per_row_is_the_default_written_out(decidb_cli, tmp_path):
     scoped = decidb_cli.dump_model(_ship_query("per row: ship <= S.demand - 1"), tmp_path / "scoped.dump")
     assert scoped == decidb_cli.dump_model(_ship_query("ship <= S.demand - 1"), tmp_path / "plain.dump")
 
 
-@pytest.mark.correctness
 def test_per_row_adds_nothing_to_a_scoped_clause(decidb_cli, tmp_path):
     """Beside another spelling, `per row` -- in front or inside the reducer -- changes
     nothing: the same model."""
@@ -131,7 +126,6 @@ def test_per_row_adds_nothing_to_a_scoped_clause(decidb_cli, tmp_path):
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("clause", ["per row: max(ship) > 11", "max(per row: ship) > 11"], ids=["in-front", "inside"])
 def test_per_row_written_follows_the_new_rules(decidb_cli, scope_solver, clause):
     """`per row` spells the default, so its clause follows the rules of a bare one (D19):
@@ -150,7 +144,6 @@ def test_per_row_written_follows_the_new_rules(decidb_cli, scope_solver, clause)
     assert max(row["ship"] for row in result) == 12
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, objective, strict, lower",
     [
@@ -182,7 +175,6 @@ def test_a_fractional_strict_bound_steps_onto_the_lattice(decidb_cli, scope_solv
     )
 
 
-@pytest.mark.correctness
 def test_unused_per_is_accepted(decidb_cli, tmp_path):
     """`per D.region: sum(ship) <= 50` bounds the total over all rows, once per region;
     the identical constraints are one constraint (D6)."""
@@ -190,7 +182,6 @@ def test_unused_per_is_accepted(decidb_cli, tmp_path):
     assert scoped == decidb_cli.dump_model(_ship_query("sum(ship) <= 50"), tmp_path / "plain.dump")
 
 
-@pytest.mark.correctness
 def test_a_scope_covers_one_constraint(decidb_cli, scope_solver, tmp_path):
     """In `per K: A AND B` only A is scoped: B starts a new constraint, one per row. Both
     bound one decision, so both fold into the depot's column: its capacity and the demand
@@ -214,7 +205,6 @@ def test_a_scope_covers_one_constraint(decidb_cli, scope_solver, tmp_path):
     _check_optimum(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_RESERVE)
 
 
-@pytest.mark.correctness
 def test_a_scope_covers_both_halves_of_a_between(decidb_cli, scope_solver, tmp_path):
     sql = f"""
         SELECT shipmentID, reserve {from_clause()}
@@ -241,7 +231,6 @@ def test_a_scope_covers_both_halves_of_a_between(decidb_cli, scope_solver, tmp_p
     )
 
 
-@pytest.mark.correctness
 def test_a_null_per_key_is_no_class(decidb_cli, scope_solver, tmp_path):
     """D3's region is NULL: its rows are in no class of `per D.region` and get no constraint."""
     depots = DEPOTS[:2] + (("D3", None, "US", 20, 30, 0.3, 0.7, 60),)
@@ -263,7 +252,6 @@ def test_a_null_per_key_is_no_class(decidb_cli, scope_solver, tmp_path):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_classes_form_from_kept_rows_only(decidb_cli, scope_solver, tmp_path):
     """Only D2 has a shipment on hold: one class, one constraint, no error for the others."""
     sql = _ship_query("when S.status = 'hold' per D.depotID: sum(ship) by (D.depotID) <= 3")
@@ -283,7 +271,6 @@ def test_classes_form_from_kept_rows_only(decidb_cli, scope_solver, tmp_path):
     assert result[3]["ship"] == 3
 
 
-@pytest.mark.correctness
 def test_a_reducer_reads_the_kept_rows_only(decidb_cli, scope_solver):
     """`sum(S.demand)` under `when S.priority:` totals the priority shipments (65)."""
     sql = _ship_query("when S.priority: ship <= 0.5 * sum(S.demand)")
@@ -310,7 +297,6 @@ def test_a_reducer_reads_the_kept_rows_only(decidb_cli, scope_solver):
     assert [row["ship"] for row in result] == [10, 20, 16, 15, 16]
 
 
-@pytest.mark.correctness
 def test_null_condition_drops_the_row(decidb_cli, scope_solver):
     shipments = (SHIPMENTS[0], (2, "D1", 20, None, 1, 3, "active")) + SHIPMENTS[2:]
     sql = _ship_query("when S.priority: ship <= 1", shipments)
@@ -323,7 +309,6 @@ def test_null_condition_drops_the_row(decidb_cli, scope_solver):
     assert [row["ship"] for row in result] == [1, 20, 1, 15, 1]
 
 
-@pytest.mark.correctness
 def test_compound_condition_without_parentheses(decidb_cli, scope_solver):
     """`and` before `per` belongs to the condition."""
     sql = _ship_query("when S.priority and S.demand > 12 per D.depotID: sum(ship) by (D.depotID) <= 9")
@@ -342,7 +327,6 @@ def test_compound_condition_without_parentheses(decidb_cli, scope_solver):
     assert [row["ship"] for row in result] == [10, 20, 9, 15, 9]
 
 
-@pytest.mark.correctness
 def test_a_subquery_in_the_condition(decidb_cli):
     """The condition may hold a subquery; a BETWEEN binds it once per half."""
     rows, _ = decidb_cli.execute(_ship_query("when S.demand > (SELECT 12): ship BETWEEN 2 AND 4"))
@@ -353,7 +337,6 @@ TARGET_COLUMNS = ("id", "target")
 TARGETS = ((1, 3), (2, None), (3, 5), (4, None))
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, holds",
     [
@@ -387,7 +370,6 @@ def test_rows_a_when_drops_are_never_read(decidb_cli, clause, holds):
     )
 
 
-@pytest.mark.correctness
 def test_a_norm_reads_only_the_rows_its_when_keeps(decidb_cli):
     """`norm(e, 1)` sums |e| over the kept rows. The scope oracle states no `norm`, so
     every assignment is enumerated."""
@@ -419,7 +401,6 @@ def _x_sum(when=None, by=()):
     return Reduce("sum", lambda r: {"x": 1}, when=when, by=by)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, objective, oracle_clause, oracle_objective",
     [
@@ -546,7 +527,6 @@ def test_nothing_is_computed_on_a_row_the_when_drops(
     )
 
 
-@pytest.mark.correctness
 def test_a_when_guards_a_function_that_fails_on_its_dropped_rows(decidb_cli, scope_solver):
     """`ln(0)` is an error: the `when` drops the row where w is 0, so it is never taken."""
     columns = ("id", "w", "v")
@@ -569,7 +549,6 @@ def test_a_when_guards_a_function_that_fails_on_its_dropped_rows(decidb_cli, sco
     )
 
 
-@pytest.mark.correctness
 def test_a_reducer_when_guards_a_function_that_fails_on_its_dropped_rows(decidb_cli, scope_solver):
     """`ln(0)` is an error: an easy MAX bounds each member it reads, and the reducer's own `when` drops the row where w
     is 0, so the bound that row would admit is never computed (stage 08 reads only the members)."""
@@ -591,7 +570,6 @@ def test_a_reducer_when_guards_a_function_that_fails_on_its_dropped_rows(decidb_
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "condition, holds",
     [
@@ -622,7 +600,6 @@ def test_a_when_reads_its_parts_left_to_right(decidb_cli, scope_solver, conditio
     )
 
 
-@pytest.mark.correctness
 def test_an_or_with_a_null_part_keeps_the_row_only_where_another_part_is_true(decidb_cli, scope_solver):
     """NULL OR TRUE is true and NULL OR FALSE is NULL, which drops the row (DecideDescent::Truth, an OR's NULL
     part)."""
@@ -651,7 +628,6 @@ def test_an_or_with_a_null_part_keeps_the_row_only_where_another_part_is_true(de
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_an_input_with_no_rows_is_not_an_error(decidb_cli):
     """S9: the result is empty, as today."""
     rows, _ = decidb_cli.execute(
@@ -664,8 +640,6 @@ def test_an_input_with_no_rows_is_not_an_error(decidb_cli):
     assert rows == []
 
 
-@pytest.mark.error
-@pytest.mark.error_binder
 @pytest.mark.parametrize(
     "clause, at",
     [
@@ -691,7 +665,6 @@ def test_scope_errors(decidb_cli, clause, at):
     )
 
 
-@pytest.mark.correctness
 def test_a_null_subquery_skips_its_instance(decidb_cli, scope_solver):
     """West has no row in the subquery's table, so its bound is NULL and West's instance is skipped (B1): only its
     demands hold it, while East's total stays under 30."""
@@ -718,7 +691,6 @@ def test_a_null_subquery_skips_its_instance(decidb_cli, scope_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.explain
 def test_explain_echoes_the_scope_as_written(decidb_cli):
     result = decidb_cli.execute_raw(
         f"""
@@ -744,7 +716,6 @@ def test_explain_echoes_the_scope_as_written(decidb_cli):
 COLON_SOURCE = """(VALUES (1, 5, true, 'a'), (2, 4, false, 'b')) t(id, cap, "ok:", "g:")"""
 
 
-@pytest.mark.explain
 def test_a_key_or_condition_ending_in_a_colon_is_quoted_in_the_echo(decidb_cli):
     """A name that ends in a colon is a quoted identifier inside a scope, and EXPLAIN and
     DIAGNOSE keep the quotes, so the echo reads back as the scope it is."""
@@ -776,7 +747,6 @@ def test_a_key_or_condition_ending_in_a_colon_is_quoted_in_the_echo(decidb_cli):
         assert any(row["clause"] == clause and row["suggested_change"] == suggested for row in findings), findings
 
 
-@pytest.mark.correctness
 def test_scoped_plan_survives_a_serialization_round_trip(decidb_cli, tmp_path):
     """The `by` keys, the scope checks and the objective's mark are on the plan: the copy
     builds the same model and gives the same answer, also when a reducer reads no row."""

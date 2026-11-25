@@ -57,8 +57,6 @@ def _judged(cli, clauses, objective, holds, value, maximize=True, decide="x(INT)
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.error_binder
-@pytest.mark.error
 @pytest.mark.parametrize(
     "clause, objective, at",
     [
@@ -103,8 +101,6 @@ DATA_TERMS = [
 ]
 
 
-@pytest.mark.diagnose
-@pytest.mark.correctness
 @pytest.mark.parametrize("objective_sql, objective", DATA_TERMS)
 def test_a_data_term_beside_the_decisions_is_in_the_objectives_value(
     decidb_cli, scope_solver, objective_sql, objective
@@ -122,7 +118,6 @@ def test_a_data_term_beside_the_decisions_is_in_the_objectives_value(
     assert achieved == pytest.approx(model.solve_scoped(scope_solver, clauses, objective), abs=1e-4)
 
 
-@pytest.mark.error
 def test_a_data_term_that_takes_two_values_is_a_second_objective(decidb_cli):
     """The data term is a field the objective reads: `v` differs between the kept rows, so the objective would be
     produced twice, and is not read off the first row."""
@@ -134,7 +129,6 @@ def test_a_data_term_that_takes_two_values_is_a_second_objective(decidb_cli):
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective, value",
     [
@@ -149,7 +143,6 @@ def test_an_abs_over_a_reducer_in_the_objective_solves(decidb_cli, objective, va
     _judged(decidb_cli, "x >= 1", objective, lambda a: True, value, maximize=False, domains=domains)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "decide, objective, value, domains",
     [
@@ -185,7 +178,6 @@ def test_a_power_outside_a_reducer_in_the_objective_solves(decidb_cli_gurobi, de
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective, value",
     [
@@ -206,8 +198,6 @@ def test_a_data_reducer_without_by_scales_the_objective_as_one_value(decidb_cli,
     )
 
 
-@pytest.mark.error_binder
-@pytest.mark.error
 def test_a_data_reducer_with_by_does_not_scale_the_objective(decidb_cli):
     """It has one value per group, so it varies per row; the refusal quotes the reducer as written."""
     decidb_cli.assert_error_at(
@@ -223,7 +213,6 @@ def test_a_data_reducer_with_by_does_not_scale_the_objective(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, holds",
     [
@@ -265,7 +254,6 @@ def test_a_data_reducer_scaling_a_decision_answers(decidb_cli, clause, holds):
     _judged(decidb_cli, clause, "MAXIMIZE sum(x)", holds, lambda a: sum(_xs(a)))
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, holds",
     [
@@ -316,8 +304,6 @@ def test_a_data_reducer_with_by_scaling_a_decision_answers_per_group(decidb_cli,
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.error_binder
-@pytest.mark.error
 @pytest.mark.parametrize(
     "clause, objective, at, word",
     [
@@ -330,8 +316,6 @@ def test_a_reducer_takes_one_argument_wherever_it_stands(decidb_cli, clause, obj
     decidb_cli.assert_error_at(_query(clause, objective), kind="Binder Error", at=at, word=word)
 
 
-@pytest.mark.error_binder
-@pytest.mark.error
 @pytest.mark.parametrize(
     "clause, objective, at",
     [
@@ -353,7 +337,6 @@ def test_a_reducer_over_a_query_wide_decision_has_no_rows_to_reduce(decidb_cli, 
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, holds",
     [
@@ -377,8 +360,6 @@ def test_a_reducer_over_a_query_wide_decision_and_more_reduces(decidb_cli, claus
     )
 
 
-@pytest.mark.error_binder
-@pytest.mark.error
 @pytest.mark.parametrize(
     "clause, objective, at, body",
     [
@@ -405,7 +386,6 @@ def test_a_norm_and_a_range_frame_over_a_query_wide_decision_are_refused_as_any_
     )
 
 
-@pytest.mark.correctness
 def test_a_range_frame_over_a_keyed_decision_reduces_the_rows_of_its_frame(decidb_cli):
     """A keyed body is not query-wide, so a range frame over it answers: `sum(from first to last: k) over (t.id)` is
     `2 * k_A + 2 * k_B` for every row."""
@@ -428,8 +408,6 @@ def test_a_range_frame_over_a_keyed_decision_reduces_the_rows_of_its_frame(decid
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.error_binder
-@pytest.mark.error
 @pytest.mark.parametrize(
     "clause, objective",
     [
@@ -451,8 +429,6 @@ def test_a_window_function_is_refused_where_it_stands(decidb_cli, clause, object
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.error_binder
-@pytest.mark.error
 @pytest.mark.parametrize(
     "payload",
     [

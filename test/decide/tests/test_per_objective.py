@@ -70,9 +70,6 @@ def _per_group_values_if_selected(rows, cols, per_col, expr_fn, x_col="x"):
 # ===========================================================================
 
 
-@pytest.mark.per_clause
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_sum_per_noop(decidb_cli, duckdb_conn, oracle_solver):
     """sum(per col: sum(x * cost) by (col)) ≡ SUM(x * cost)."""
     sql_per = """
@@ -144,10 +141,6 @@ def _group_rows(data, key_idx):
 # ===========================================================================
 
 
-@pytest.mark.per_clause
-@pytest.mark.min_max
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_minimize_sum_max_per(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE sum(per flag: max(x * qty) by (flag)) — easy inner MAX."""
     sql = """
@@ -207,10 +200,6 @@ def test_minimize_sum_max_per(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.min_max
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_maximize_sum_min_per(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE sum(per flag: min(x * qty) by (flag)) — easy inner MIN."""
     sql = """
@@ -268,10 +257,6 @@ def test_maximize_sum_min_per(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.min_max
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_maximize_sum_max_per(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE sum(per flag: max(x * qty) by (flag)) — hard inner MAX (needs indicators)."""
     sql = """
@@ -336,10 +321,6 @@ def test_maximize_sum_max_per(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.min_max
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_minimize_sum_min_per(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE sum(per flag: min(x * qty) by (flag)) — hard inner MIN."""
     sql = """
@@ -409,10 +390,6 @@ def test_minimize_sum_min_per(decidb_cli, duckdb_conn, oracle_solver):
 # ===========================================================================
 
 
-@pytest.mark.per_clause
-@pytest.mark.min_max
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_minimize_max_sum_per(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE max(per flag: sum(x * qty) by (flag)) — easy outer MAX over per-group SUMs."""
     sql = """
@@ -468,10 +445,6 @@ def test_minimize_max_sum_per(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.min_max
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_maximize_min_sum_per(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE min(per flag: sum(x * qty) by (flag)) — easy outer MIN over per-group SUMs."""
     sql = """
@@ -531,10 +504,6 @@ def test_maximize_min_sum_per(decidb_cli, duckdb_conn, oracle_solver):
 # ===========================================================================
 
 
-@pytest.mark.per_clause
-@pytest.mark.when_constraint
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_sum_max_when_per(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE when qty > 10: sum(per flag: max(x * qty) by (flag)) — the when filters
     the rows before the classes form, so a flag with no kept row has no class."""
@@ -604,9 +573,6 @@ def test_sum_max_when_per(decidb_cli, duckdb_conn, oracle_solver):
 # ===========================================================================
 
 
-@pytest.mark.per_clause
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_single_group(decidb_cli, duckdb_conn, oracle_solver):
     """All rows share one per key ⇒ sum(per col: max(...) by (col)) === MAX(x*qty)."""
     sql = """
@@ -662,9 +628,6 @@ def test_single_group(decidb_cli, duckdb_conn, oracle_solver):
 # ===========================================================================
 
 
-@pytest.mark.per_clause
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_sum_avg_per_unequal_groups(decidb_cli, duckdb_conn, oracle_solver):
     """sum(per col: avg(x*cost) by (col)) — inner AVG scales coeffs by 1/n_g per group."""
     sql = """
@@ -728,10 +691,6 @@ def test_sum_avg_per_unequal_groups(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.min_max
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_minimize_max_avg_per(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE max(per flag: avg(x*qty) by (flag)) — easy outer MAX, inner AVG."""
     sql = """
@@ -789,10 +748,6 @@ def test_minimize_max_avg_per(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.min_max
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_maximize_min_avg_per(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE min(per flag: avg(x*qty) by (flag)) — easy outer MIN, inner AVG."""
     sql = """
@@ -850,10 +805,6 @@ def test_maximize_min_avg_per(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.when_constraint
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_sum_avg_when_per(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE when qty > 10: sum(per flag: avg(x * qty) by (flag)) — the when filters
     each class's AVG; a flag with no kept row has no class."""
@@ -919,9 +870,6 @@ def test_sum_avg_when_per(decidb_cli, duckdb_conn, oracle_solver):
 # ===========================================================================
 
 
-@pytest.mark.per_clause
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 def test_sum_avg_per_extreme_unequal_groups(decidb_cli, duckdb_conn, oracle_solver):
     """sum(per grp: avg(x*cost) by (grp)) with a 1:5 group-size ratio.
 
@@ -1004,9 +952,6 @@ def test_sum_avg_per_extreme_unequal_groups(decidb_cli, duckdb_conn, oracle_solv
 # ===========================================================================
 
 
-@pytest.mark.per_clause
-@pytest.mark.min_max
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "sense, term, pushes_up",
     [

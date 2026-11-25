@@ -141,7 +141,6 @@ def _apply_reported_fix(cli, sql, rows, subject_to_sql=None, expect_number_range
     return fixed_sql
 
 
-@pytest.mark.query_diagnostics
 class TestDiagnoseRelationShape:
     """The relation itself: its columns, its types, and the fact that it composes."""
 
@@ -259,7 +258,6 @@ class TestDiagnoseRelationShape:
             assert _errors(result)
 
 
-@pytest.mark.query_diagnostics
 class TestDiagnosticsRelation:
     @pytest.mark.parametrize("cli_fixture", _BACKENDS)
     def test_contradictory_absorbed_bounds_are_diagnosed(self, request, cli_fixture):
@@ -1785,7 +1783,6 @@ class TestDiagnosticsRelation:
         _apply_reported_fix(cli, sql, rows)
 
 
-@pytest.mark.query_diagnostics
 class TestInfeasibleHeadlineAndRendering:
     """The diagnosis names the relevant clause, and clause labels read in the user's SQL
     terms — an ungrouped SUM folds back to `SUM(...)` (not `x + x + x`), and a `<>` drops
@@ -2027,7 +2024,6 @@ class TestInfeasibleHeadlineAndRendering:
         assert_backends_agree(by_backend, "composed MIN/MAX over a data column")
 
 
-@pytest.mark.query_diagnostics
 class TestEqualityBoundConflict:
     """Two per-row equality bounds on one variable must intersect (and conflict if
     contradictory), never resolve last-writer-wins to a wrong solution."""
@@ -2054,7 +2050,6 @@ class TestEqualityBoundConflict:
         assert len(rows) == 1 and float(rows[0]["x"]) == pytest.approx(expected)
 
 
-@pytest.mark.query_diagnostics
 class TestDegenerateCoefficientFreeRow:
     """A constraint that keeps no decision term at all (`SUM(0 * x) <= -1`, or
     `x - x <= -1` where the terms cancel) is still a user clause with a bound, so it
@@ -2110,7 +2105,6 @@ class TestDegenerateCoefficientFreeRow:
         _apply_reported_fix(cli, sql, rows)
 
 
-@pytest.mark.query_diagnostics
 class TestUnreachableBound:
     """A bound no assignment can reach is named, and no edit is offered for it.
 
@@ -2248,7 +2242,6 @@ class TestUnreachableBound:
         assert all(e.get("suggested_change") for e in edits), rows
 
 
-@pytest.mark.query_diagnostics
 class TestNativeConstructDiagnosis:
     """Diagnosis over a construct the backend states itself.
 
@@ -2445,7 +2438,6 @@ class TestNativeConstructDiagnosis:
         _apply_reported_fix(cli, sql, rows)
 
 
-@pytest.mark.query_diagnostics
 class TestComposedClauseRepairIdentity:
     """Each clause's rows keep their own repair id.
 
@@ -2474,7 +2466,6 @@ class TestComposedClauseRepairIdentity:
         _apply_reported_fix(cli, self._SQL, rows)
 
 
-@pytest.mark.query_diagnostics
 class TestRepairsTheModelCanReach:
     """A repair the model cannot represent is a repair the diagnosis cannot offer.
 
@@ -2773,12 +2764,10 @@ class TestRepairsTheModelCanReach:
             assert float(reported) == pytest.approx(sum(float(r["x"]) for r in solved)), label
 
 
-@pytest.mark.query_diagnostics
 class TestPrintedRepairIsTrue:
     """Every row a repair prints holds as printed: the objective it reports is the objective
     the user wrote, and the edit, pasted back, solves."""
 
-    @pytest.mark.correctness
     @pytest.mark.parametrize("cli_fixture", _BACKENDS)
     @pytest.mark.parametrize(
         "objective, linear, square, constant",
@@ -2841,7 +2830,6 @@ class TestPrintedRepairIsTrue:
         rows, _ = cli.execute(sql.replace("x <= 5", flat[0]["suggested_change"]))
         assert rows
 
-    @pytest.mark.correctness
     @pytest.mark.parametrize("cli_fixture", _BACKENDS)
     def test_a_repair_whose_objective_is_unbounded_says_so_on_both_backends(self, request, cli_fixture, oracle_solver):
         """BUG-31: once the floor on the BOOL `x` is loosened, the uncapped `y` lets the
@@ -2913,7 +2901,6 @@ class TestPrintedRepairIsTrue:
         rows, _ = cli.execute(sql.replace(clause, edits[0]["suggested_change"]))
         assert rows
 
-    @pytest.mark.correctness
     @pytest.mark.parametrize("cli_fixture", _BACKENDS)
     def test_an_amount_the_query_accepts_prints_to_nearest(self, request, cli_fixture, oracle_solver):
         """A backend can settle its repair on its feasibility tolerance above the amount the
@@ -2947,7 +2934,6 @@ class TestPrintedRepairIsTrue:
         repaired, _ = cli.execute(sql.replace("ship BETWEEN 10 AND avail", edits[0]["suggested_change"]))
         assert repaired
 
-    @pytest.mark.correctness
     @pytest.mark.parametrize("cli_fixture", _BACKENDS)
     def test_a_needed_amount_below_the_noise_floor_prints(self, request, cli_fixture, oracle_solver):
         """BUG-35: six rows each 5e-6 short of `SUM(x) >= 6.00003`. Read to nearest, an amount at or
@@ -2974,7 +2960,6 @@ class TestPrintedRepairIsTrue:
         repaired, _ = cli.execute(sql.replace("x <= 1", edits[0]["suggested_change"]))
         assert repaired
 
-    @pytest.mark.correctness
     @pytest.mark.parametrize("cli_fixture", _BACKENDS)
     def test_a_large_amount_prints_as_a_whole_number(self, request, cli_fixture, oracle_solver):
         """BUG-36: an amount in the millions is read to a whole number, never to every digit the

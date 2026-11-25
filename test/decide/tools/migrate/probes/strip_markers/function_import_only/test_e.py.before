@@ -1,0 +1,8 @@
+def make():
+    import pytest
+
+    @pytest.mark.var_boolean
+    def test_inner():
+        assert True
+
+    return test_inner

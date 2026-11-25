@@ -1,0 +1,6 @@
+from pytest import *
+
+
+@mark.correctness
+def test_s():
+    pass

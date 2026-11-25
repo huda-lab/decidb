@@ -48,9 +48,6 @@ from decidb_cli import DeciDBCliError
 _ROWS = "(VALUES (1),(2),(3)) t(id)"
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_aggregate
-@pytest.mark.error
 def test_hard_minmax_over_unbounded_variable_is_refused(decidb_cli):
     """``MAX(x) >= 5`` lowered needs an indicator, and an indicator needs a finite M."""
     lowering = decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})
@@ -67,8 +64,6 @@ def test_hard_minmax_over_unbounded_variable_is_refused(decidb_cli):
     )
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.error
 @pytest.mark.parametrize("constraint", ["x <> 5", "SUM(x) <> 5"])
 def test_not_equal_over_unbounded_variable_is_refused(decidb_cli, constraint):
     """Both ``<>`` spellings are disjunctions, and a disjunction needs a finite M.
@@ -90,9 +85,6 @@ def test_not_equal_over_unbounded_variable_is_refused(decidb_cli, constraint):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.cons_mixed
-@pytest.mark.error
 def test_composed_minmax_over_unbounded_variable_is_refused(decidb_cli):
     """A composed reducer pins a global auxiliary, which needs a family-wide M.
 
@@ -114,8 +106,6 @@ def test_composed_minmax_over_unbounded_variable_is_refused(decidb_cli):
     )
 
 
-@pytest.mark.min_max
-@pytest.mark.error
 def test_refusal_is_identical_on_both_backends(decidb_cli_highs, decidb_cli_gurobi):
     """The divergence this closes: where both backends lower, both give one answer.
 
@@ -141,8 +131,6 @@ def test_refusal_is_identical_on_both_backends(decidb_cli_highs, decidb_cli_guro
     assert highs_error.value.message == gurobi_error.value.message
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_derived_bound_still_answers(decidb_cli):
     """A bound DeciDB can derive is a bound. The refusal must not over-fire.
 
@@ -178,8 +166,6 @@ def test_derived_bound_still_answers(decidb_cli):
     assert abs(sum(xs) - 16.0) <= 1e-3, f"expected SUM=16, got {xs}"
 
 
-@pytest.mark.min_max
-@pytest.mark.correctness
 def test_abs_auxiliary_box_is_derived(decidb_cli):
     """On the lowering path, every column must carry a finite box.
 
@@ -214,8 +200,6 @@ def test_abs_auxiliary_box_is_derived(decidb_cli):
     assert all(ub < 1e20 for ub in uppers), f"an unbounded column survived; every box should be derived:\n{dump}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.error
 def test_native_path_reports_unbounded_rather_than_the_integer_ceiling(decidb_cli_gurobi):
     """The other half of "no backend answers *wrongly*" — the NATIVE path.
 
@@ -246,7 +230,6 @@ def test_native_path_reports_unbounded_rather_than_the_integer_ceiling(decidb_cl
     assert "2147483647" not in native.execute_raw(sql).stderr
 
 
-@pytest.mark.cons_comparison
 def test_native_path_still_answers_a_bounded_query(decidb_cli_gurobi):
     """The ceiling check must not become a second refusal.
 
@@ -268,7 +251,6 @@ def test_native_path_still_answers_a_bounded_query(decidb_cli_gurobi):
     assert [int(r[ci["x"]]) for r in rows] == [0, 0, 0], rows
 
 
-@pytest.mark.cons_comparison
 def test_a_large_user_written_bound_is_not_mistaken_for_the_ceiling(decidb_cli):
     """A bound the user wrote is answered against, however large.
 

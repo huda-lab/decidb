@@ -41,7 +41,6 @@ def _judged(cli, solver, sql, rows, decisions, clauses, objective=MAXIMIZE_X):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("case", _named(c for c in CASES if c.phase == 1))
 def test_the_engine_answers_each_fixture(decidb_cli, scope_solver, case):
     """F3, F10, F11, F12, F13, F20: the hand-computed optimum, or the error the data raises."""
@@ -64,7 +63,6 @@ def test_the_engine_answers_each_fixture(decidb_cli, scope_solver, case):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("case, rows", [pytest.param(F10_SUM, 2, id="F10_sum")])
 def test_a_class_is_one_instance_per_variant(decidb_cli, case, rows):
     """D83: `a + b` reads the fields `a` and `b` (deck pp. 81, 110), so F10's class is two
@@ -76,7 +74,6 @@ def test_a_class_is_one_instance_per_variant(decidb_cli, case, rows):
     assert ("pert.g:2constraintsfrom1class" in text) == (rows == 2), text
 
 
-@pytest.mark.correctness
 def test_associativity_does_not_change_the_rows(decidb_cli, tmp_path):
     """D83: `t.a + sum(y) + t.b` and `t.a + t.b + sum(y)` read the same fields, `t.a` and `t.b`."""
     split = dump_counts(decidb_cli.dump_model(F20_SPLIT_TERMS.sql, tmp_path / "split.dump"))
@@ -96,7 +93,6 @@ def _query(decide, clause_sql, rows, objective="MAXIMIZE sum(x)", select="id, x"
         ORDER BY id"""
 
 
-@pytest.mark.correctness
 def test_a_row_in_no_by_group_is_a_variant_with_no_value(decidb_cli, scope_solver):
     """Under `per t.g`, the row whose `h` is NULL is in no group of the bound's reducer (D5),
     so its variant reads no value and is skipped (D67); class 'a' is bounded by the 'p'
@@ -110,7 +106,6 @@ def test_a_row_in_no_by_group_is_a_variant_with_no_value(decidb_cli, scope_solve
     assert _judged(decidb_cli, scope_solver, sql, table_rows(COLUMNS, rows), decisions, clauses) == 3 * 5
 
 
-@pytest.mark.correctness
 def test_equal_values_in_two_classes_stay_two_instances(decidb_cli, tmp_path):
     """Two classes whose bodies agree are two instances (the oracle's), and the model states them once: they are one
     constraint. Two decisions keep the clause a row rather than a bound folded into one column's box."""
@@ -121,7 +116,6 @@ def test_equal_values_in_two_classes_stay_two_instances(decidb_cli, tmp_path):
     assert dump_counts(decidb_cli.dump_model(sql, tmp_path / "model.dump"))["num_rows"] == 1
 
 
-@pytest.mark.correctness
 def test_equality_with_two_values_in_a_class_is_infeasible(decidb_cli, scope_solver):
     """`per t.g: x = t.b` over a decision keyed by `g`, with two values of `b` in class 'a':
     two instances that cannot both hold. (The aggregate shape names the contradiction
@@ -134,7 +128,6 @@ def test_equality_with_two_values_in_a_class_is_infeasible(decidb_cli, scope_sol
     assert "is infeasible" in result.stderr, result.stderr
 
 
-@pytest.mark.correctness
 def test_not_equal_keeps_every_variant(decidb_cli, scope_solver):
     """`per t.g: x <> t.b` with `b` 1 and 2 in class 'a': both values are excluded."""
     rows = ((1, "a", "p", 1, 0), (2, "a", "q", 2, 0))
@@ -144,7 +137,6 @@ def test_not_equal_keeps_every_variant(decidb_cli, scope_solver):
     assert _judged(decidb_cli, scope_solver, sql, table_rows(COLUMNS, rows), decisions, clauses) == 0
 
 
-@pytest.mark.correctness
 def test_a_decision_the_key_fixes_is_one_instance_per_class(decidb_cli, tmp_path):
     """`x` keyed by `g` and `b` one value per class: one row per class (deck p. 39). The
     query-wide `s` keeps the clause a row."""
@@ -153,7 +145,6 @@ def test_a_decision_the_key_fixes_is_one_instance_per_class(decidb_cli, tmp_path
     assert dump_counts(decidb_cli.dump_model(sql, tmp_path / "model.dump"))["num_rows"] == 2
 
 
-@pytest.mark.correctness
 def test_per_empty_over_a_per_row_decision_is_one_instance_per_row(decidb_cli, scope_solver, tmp_path):
     """`per (): x + s <= t.b` with `x` per row: one class, one variant per row (the
     query-wide `s` keeps the clause a row)."""
@@ -177,7 +168,6 @@ def _profile(cli, sql: str) -> str:
     return "".join(line.strip().strip("│").strip() for line in result.stdout.splitlines())
 
 
-@pytest.mark.correctness
 def test_explain_analyze_counts_the_variants(decidb_cli):
     """D71's trap made visible: the inner `per D` reads three values from two depots, and
     F10's class makes two constraints. A plain EXPLAIN runs nothing, so it says neither."""
@@ -189,14 +179,12 @@ def test_explain_analyze_counts_the_variants(decidb_cli):
     assert "within a class" not in plain.stdout
 
 
-@pytest.mark.correctness
 def test_explain_analyze_is_silent_without_variants(decidb_cli):
     """A class whose rows read one value of `b` has one variant: nothing to say."""
     sql = _query("per t.g: x(INT)", "per t.g: x <= t.b", ((1, "a", "p", 3, 0), (2, "a", "q", 3, 0)))
     assert "withinaclass" not in _profile(decidb_cli, sql).replace(" ", "")
 
 
-@pytest.mark.diagnose
 def test_diagnose_names_the_variant_it_loosens(decidb_cli):
     """`per t.g: x = t.b` with `b` 2 and 3 in class 'a': the expanded diagnosis loosens one
     variant, labelled by its class and its own value."""
@@ -220,7 +208,6 @@ def test_diagnose_tells_variants_of_one_value_apart(decidb_cli):
     ], result.stdout
 
 
-@pytest.mark.diagnose
 def test_diagnose_names_a_variant_by_the_by_group_it_reads(decidb_cli):
     """`per t.g: x = sum(t.b) by (t.h)` with class 'a' reading the `h` groups 'p' (3) and 'q' (6): two variants that
     differ only by their `by` key, which the group names as written, `t.h = 'q'`, after the class's key."""
@@ -232,7 +219,6 @@ def test_diagnose_names_a_variant_by_the_by_group_it_reads(decidb_cli):
     assert [row["group"] for row in findings] == ["t.g = 'a', t.h = 'q'"], result.stdout
 
 
-@pytest.mark.diagnose
 def test_diagnose_names_a_variant_by_its_frame_timeline_and_position(decidb_cli):
     """`at(previous else 5: t.v) over (t.k within t.p)` per class: each position of the class's one timeline is a
     variant, named by the class, the timeline key (`t.p = 'X'`) and the position's order key (`t.k = 3`), as written."""

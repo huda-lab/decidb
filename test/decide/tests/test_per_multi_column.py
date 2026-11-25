@@ -7,8 +7,6 @@ mirrors that by grouping the fetched rows in Python and emitting one
 ``add_constraint`` call per non-empty group.
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 from ._oracle_helpers import group_indices
@@ -23,8 +21,6 @@ def _fetch_lineitem(duckdb_conn, where, cols):
     ).fetchall()
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_multi_column_per_basic(decidb_cli, duckdb_conn, oracle_solver):
     sql = """
         SELECT l_orderkey, l_linenumber, l_returnflag, l_linestatus,
@@ -71,9 +67,6 @@ def test_multi_column_per_basic(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.when_constraint
-@pytest.mark.correctness
 def test_multi_column_per_with_when_on_different_column(decidb_cli, duckdb_conn, oracle_solver):
     """`when` filters on a column NOT in the `per` tuple — only qualifying rows
     feed the grouped constraint."""
@@ -134,9 +127,6 @@ def test_multi_column_per_with_when_on_different_column(decidb_cli, duckdb_conn,
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.when_constraint
-@pytest.mark.correctness
 def test_multi_column_per_when_overlaps_per_column(decidb_cli, duckdb_conn, oracle_solver):
     """`when` filters on a column that IS also in the `per` tuple."""
     sql = """
@@ -194,9 +184,6 @@ def test_multi_column_per_when_overlaps_per_column(decidb_cli, duckdb_conn, orac
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.when_constraint
-@pytest.mark.correctness
 def test_multi_column_per_when_eliminates_all_in_group(decidb_cli, duckdb_conn, oracle_solver):
     """WHEN can eliminate all rows from some composite groups. Those groups
     should simply not appear — no vacuous constraint emitted."""
@@ -256,8 +243,6 @@ def test_multi_column_per_when_eliminates_all_in_group(decidb_cli, duckdb_conn, 
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_multi_column_per_more_groups(decidb_cli, duckdb_conn, oracle_solver):
     """Multi-column `per` should admit at least as many selections as single-column
     `per` with the same per-group cap (finer groups ⇒ more headroom)."""
@@ -321,8 +306,6 @@ def test_multi_column_per_more_groups(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_multi_column_per_three_columns(decidb_cli, duckdb_conn, oracle_solver):
     """`per` with three columns."""
     sql = """
@@ -371,8 +354,6 @@ def test_multi_column_per_three_columns(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_multi_column_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_solver):
     """Multi-column `per` with integer variables and weighted constraints."""
     sql = """
@@ -422,8 +403,6 @@ def test_multi_column_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_parenthesized_multi_column_per_is_the_supported_form(decidb_cli):
     """A two-column per key (`per region, yr:` with `by (region, yr)`) binds and
     solves end-to-end."""

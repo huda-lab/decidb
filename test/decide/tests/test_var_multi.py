@@ -4,18 +4,10 @@ Multiple DECIDE variables allow modeling richer problems where rows have
 more than one decision per tuple.
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.var_multi
-@pytest.mark.var_boolean
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_two_variables_separate_constraints(decidb_cli, duckdb_conn, oracle_solver):
     """DECIDE x(BOOL), y(INT) with independent constraints."""
     sql = """
@@ -76,11 +68,6 @@ def test_two_variables_separate_constraints(decidb_cli, duckdb_conn, oracle_solv
     )
 
 
-@pytest.mark.var_multi
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_two_boolean_variables(decidb_cli, duckdb_conn, oracle_solver):
     """Two boolean variables with a cross-constraint."""
     sql = """
@@ -141,12 +128,6 @@ def test_two_boolean_variables(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_multi
-@pytest.mark.var_integer
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_integer_real_paired(decidb_cli, duckdb_conn, oracle_solver):
     """DECIDE x(INT), y(REAL) without a BOOLEAN in the mix.
 
@@ -203,13 +184,6 @@ def test_integer_real_paired(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_multi
-@pytest.mark.var_boolean
-@pytest.mark.var_integer
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_three_decide_variables(decidb_cli, duckdb_conn, oracle_solver):
     """Three-variable stress test for VarIndexer / physical_decide loop bounds.
 
@@ -291,12 +265,6 @@ def test_three_decide_variables(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_multi
-@pytest.mark.var_boolean
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_mixed_types_same_aggregate_term(decidb_cli, duckdb_conn, oracle_solver):
     """BOOLEAN + REAL user-declared variables in the same SUM(...) term.
 

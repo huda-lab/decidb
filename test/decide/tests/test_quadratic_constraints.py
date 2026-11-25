@@ -103,8 +103,6 @@ def _aggregate_sq_dev(data, target_idx, rhs, weight_idx=None):
     return linear, quadratic, rhs - constant
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 @_expect_gurobi
 def test_aggregate_quadratic_constraint_data_only_offset(decidb_cli):
     """Quadratic aggregate constraints subtract fixed LHS offsets from RHS."""
@@ -132,8 +130,6 @@ def test_aggregate_quadratic_constraint_data_only_offset(decidb_cli):
 # ===================================================================
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 class TestQuadraticConstraintCorrectness:
     """Core correctness — each QCQP is independently formulated in gurobipy."""
 
@@ -518,8 +514,6 @@ def _run_syntax_variant(
     _assert_oracle_obj(oracle_solver, decidb_obj)
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 class TestQuadraticConstraintSyntax:
     """The POWER spelling of a square in a limit. The other spellings (`**`, a product of equal factors) are read to the
     same product by ProductReader before the clause is, and are tested in `test_quadratic.py` and
@@ -648,8 +642,6 @@ class TestQuadraticConstraintSyntax:
 # ===================================================================
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 class TestQuadraticConstraintInteractions:
     """Quadratic constraints composed with `when`, `per`, and linear constraints."""
 
@@ -1061,8 +1053,6 @@ class TestQuadraticConstraintInteractions:
 # ===================================================================
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 class TestQuadraticConstraintVarTypes:
 
     @_expect_gurobi
@@ -1188,8 +1178,6 @@ class TestQuadraticConstraintVarTypes:
 # ===================================================================
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 class TestQuadraticConstraintEdgeCases:
 
     def test_infeasible_negative_budget(self, decidb_cli_gurobi, duckdb_conn, oracle_solver):
@@ -1345,8 +1333,6 @@ def _group_maxima(oracle_solver):
     return groups
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 class TestReducerInsideAProductFactor:
     """A factor that holds a reducer and more (`sum(x) - 3`, `max(x) + 1`) is the value rewrite's: each reducer is a
     helper decision, and the square or product over the helpers is a quadratic row. Each answer is judged against an

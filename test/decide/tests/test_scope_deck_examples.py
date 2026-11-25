@@ -165,7 +165,6 @@ EXAMPLES = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("written, explicit, clause, classes, objective", EXAMPLES)
 def test_deck_example(decidb_cli, scope_solver, tmp_path, written, explicit, clause, classes, objective):
     sql_objective, oracle_objective = objective
@@ -184,7 +183,6 @@ def test_deck_example(decidb_cli, scope_solver, tmp_path, written, explicit, cla
     )
 
 
-@pytest.mark.correctness
 def test_deck_example_7_on_a_depot_without_priority_shipments(decidb_cli, scope_solver):
     """D3's only shipment is not a priority, so `sum(when S.priority: ship) by (D.depotID)`
     reads no row for it: a reducer over no rows is NULL, and D3's instance is skipped.

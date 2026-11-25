@@ -5,16 +5,10 @@ Covers:
   - knapsack_lineitem: binary knapsack with wider WHERE range
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_q01_knapsack_binary(decidb_cli, duckdb_conn, oracle_solver):
     """Binary knapsack: maximize extendedprice, total quantity <= 100."""
     sql = """

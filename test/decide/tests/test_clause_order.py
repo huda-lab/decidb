@@ -19,7 +19,6 @@ Covers:
 
 import re
 
-import pytest
 from solver.types import VarType, ObjSense
 
 
@@ -43,7 +42,6 @@ def _normalize_plan(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_split_order_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """The paper's clause order on a join — declaration before FROM, constraints
     and objective after the join — is verified against an independent model.
@@ -95,7 +93,6 @@ def test_split_order_oracle(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_orders_return_the_same_rows(decidb_cli):
     """One problem written both ways produces one answer.
 
@@ -132,7 +129,6 @@ def test_orders_return_the_same_rows(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.explain
 def test_orders_produce_the_same_plan(decidb_cli):
     """Nothing downstream of the parser distinguishes the orders, so the plans
     must match — the strongest available statement of "same clause"."""
@@ -165,7 +161,6 @@ def test_orders_produce_the_same_plan(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_scalar_declaration_in_split_slot(decidb_cli):
     """A query-wide declaration parses in the pre-FROM slot and still yields one
     shared column."""
@@ -184,7 +179,6 @@ def test_scalar_declaration_in_split_slot(decidb_cli):
     assert len({row[cap_idx] for row in rows}) == 1, "scalar must be one value"
 
 
-@pytest.mark.correctness
 def test_keyed_declaration_in_split_slot(decidb_cli):
     """A keyed declaration (`per n:`) parses in the pre-FROM slot and still shares one
     variable per entity across the join's repeated rows."""
@@ -214,7 +208,6 @@ def test_keyed_declaration_in_split_slot(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_case_when_in_join_on_between_slots(decidb_cli):
     """``CASE WHEN`` in a ``JOIN ... ON`` that sits between the two slots must
     lex as ordinary SQL, not as the DECIDE ``when``.
@@ -239,7 +232,6 @@ def test_case_when_in_join_on_between_slots(decidb_cli):
     assert sum(row[1] for row in rows) <= 3
 
 
-@pytest.mark.correctness
 def test_case_when_in_where_between_slots(decidb_cli):
     """Same hazard, in a ``WHERE`` between the two slots."""
     rows, _ = decidb_cli.execute(
@@ -261,8 +253,6 @@ def test_case_when_in_where_between_slots(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.error_parser
-@pytest.mark.error
 class TestClauseOrderErrors:
     """A declaration belongs in one slot or the other, never both or neither."""
 
@@ -316,7 +306,6 @@ class TestClauseOrderErrors:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_split_order_over_subquery_source(decidb_cli):
     """`FROM (SELECT ...) t` with the declaration in the pre-FROM slot.
 
@@ -339,7 +328,6 @@ def test_split_order_over_subquery_source(decidb_cli):
     assert sum(int(r[x_idx]) for r in rows) == 5, "budget should bind exactly"
 
 
-@pytest.mark.correctness
 def test_split_order_over_cte_source(decidb_cli):
     """Same shape via a `WITH` CTE, where the declaration also precedes its source."""
     rows, cols = decidb_cli.execute(
@@ -357,7 +345,6 @@ def test_split_order_over_cte_source(decidb_cli):
     assert sum(int(r[x_idx]) for r in rows) == 5
 
 
-@pytest.mark.correctness
 def test_split_order_three_table_fanout_join(decidb_cli, duckdb_conn, oracle_solver):
     """A three-table fan-out join with the declaration before the whole join list,
     oracle-verified.
@@ -412,7 +399,6 @@ def test_split_order_three_table_fanout_join(decidb_cli, duckdb_conn, oracle_sol
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_split_order_with_when(decidb_cli):
     """`WHEN` lives in the constraints slot, which the split order shares with
     the single-block order — so it should behave identically. Compared directly
@@ -439,7 +425,6 @@ def test_split_order_with_when(decidb_cli):
     assert sorted(split_rows) == sorted(single_rows)
 
 
-@pytest.mark.correctness
 def test_split_order_with_per(decidb_cli):
     """`per` in the split order, compared against the single-block spelling."""
     split = """
@@ -471,7 +456,6 @@ def test_split_order_with_per(decidb_cli):
         assert taken <= 2, f"nation {nation} took {taken}, cap is 2"
 
 
-@pytest.mark.correctness
 def test_split_order_with_nested_per_objective(decidb_cli):
     """A two-level `per` objective in the split order."""
     split = """
@@ -501,8 +485,6 @@ def test_split_order_with_nested_per_objective(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.error_parser
-@pytest.mark.error
 def test_declaration_between_from_and_where_rejected(decidb_cli):
     """`FROM ... DECIDE ... WHERE ...` is neither slot and is a parser error.
 

@@ -46,8 +46,6 @@ caps = [cap for _, cap, _ in _ROWS]
 ones = [1] * len(_ROWS)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_lambda_in_a_reducer_coefficient(decidb_cli, oracle_solver):
     rows, cols = decidb_cli.execute(
         f"""
@@ -60,8 +58,6 @@ def test_lambda_in_a_reducer_coefficient(decidb_cli, oracle_solver):
     assert _objective(rows, cols, ones) == pytest.approx(_oracle(oracle_solver, "lambda_coef", caps, coeffs, 30, ones))
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_comparison_inside_a_lambda(decidb_cli, oracle_solver):
     rows, cols = decidb_cli.execute(
         f"""
@@ -74,8 +70,6 @@ def test_comparison_inside_a_lambda(decidb_cli, oracle_solver):
     assert _objective(rows, cols, ones) == pytest.approx(_oracle(oracle_solver, "lambda_cmp", caps, coeffs, 12, ones))
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_lambda_in_a_per_row_bound(decidb_cli, oracle_solver):
     rows, cols = decidb_cli.execute(
         f"""
@@ -88,8 +82,6 @@ def test_lambda_in_a_per_row_bound(decidb_cli, oracle_solver):
     assert _objective(rows, cols, ones) == pytest.approx(_oracle(oracle_solver, "lambda_row", ub, None, 0, ones))
 
 
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_lambda_in_the_objective(decidb_cli, oracle_solver):
     rows, cols = decidb_cli.execute(
         f"""
@@ -103,8 +95,6 @@ def test_lambda_in_the_objective(decidb_cli, oracle_solver):
     assert _objective(rows, cols, weights) == pytest.approx(expected)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_lambda_in_a_reduced_bound(decidb_cli, oracle_solver):
     rows, cols = decidb_cli.execute(
         f"""
@@ -116,8 +106,6 @@ def test_lambda_in_a_reduced_bound(decidb_cli, oracle_solver):
     assert _objective(rows, cols, caps) == pytest.approx(_oracle(oracle_solver, "lambda_bound", caps, ones, 6, caps))
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_comparison_in_a_reducer_coefficient(decidb_cli, oracle_solver):
     rows, cols = decidb_cli.execute(
         f"""
@@ -130,9 +118,6 @@ def test_comparison_in_a_reducer_coefficient(decidb_cli, oracle_solver):
     assert _objective(rows, cols, ones) == pytest.approx(_oracle(oracle_solver, "cmp_coef", caps, coeffs, 4, ones))
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 @pytest.mark.parametrize("limit,weight", [(2, 3), (4, 1)])
 def test_prepared_statement_parameters(decidb_cli, oracle_solver, limit, weight):
     """`$1` in a per-row bound, `$2` in a reducer, its bound and the objective; two
@@ -159,9 +144,6 @@ def test_prepared_statement_parameters(decidb_cli, oracle_solver, limit, weight)
     assert _objective(rows, cols, weights) == pytest.approx(result.objective_value)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_table_macro_parameters(decidb_cli, oracle_solver):
     """A table macro's parameters in a constraint and in the objective.
 
@@ -182,8 +164,6 @@ def test_table_macro_parameters(decidb_cli, oracle_solver):
     assert _objective(rows, cols, weights) == pytest.approx(expected)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "bound",
     [
@@ -202,8 +182,6 @@ def test_a_truth_value_over_data_in_a_bound(decidb_cli, oracle_solver, bound):
     assert _objective(rows, cols, caps) == pytest.approx(_oracle(oracle_solver, "truth_bound", caps, ones, 4, caps))
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_a_conjunction_in_a_reducer_coefficient(decidb_cli, oracle_solver):
     """A truth value over data in a reducer's body is a 0/1 coefficient, a conjunction too."""
     rows, cols = decidb_cli.execute(
@@ -217,8 +195,6 @@ def test_a_conjunction_in_a_reducer_coefficient(decidb_cli, oracle_solver):
     assert _objective(rows, cols, ones) == pytest.approx(_oracle(oracle_solver, "and_coef", caps, coeffs, 4, ones))
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_a_function_over_a_decision_that_folds_to_a_constant(decidb_cli, oracle_solver):
     """`typeof(x)` is known at bind time, so the call folds to 'BIGINT' and `length` of it to 6: a constant that is not
     NULL, which BindFunction lets through (only a NULL it refuses)."""
@@ -234,8 +210,6 @@ def test_a_function_over_a_decision_that_folds_to_a_constant(decidb_cli, oracle_
     )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_an_operator_over_data_beside_a_reducer(decidb_cli, oracle_solver):
     """`COALESCE(cap, 0) + SUM(x) <= 10`: the data term moves to the bound, which is the tightest row's."""
     rows, cols = decidb_cli.execute(
@@ -251,8 +225,6 @@ def test_an_operator_over_data_beside_a_reducer(decidb_cli, oracle_solver):
     )
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_a_five_part_by_key_is_a_field_path(decidb_cli, oracle_solver):
     """`t.s.a.b.c` names no relation or column, so a `by` reads it as data: the struct field."""
     rows, cols = decidb_cli.execute(
@@ -272,8 +244,6 @@ def test_a_five_part_by_key_is_a_field_path(decidb_cli, oracle_solver):
     assert got == pytest.approx(oracle_solver.solve().objective_value)
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_a_view_is_a_relation_of_keys(decidb_cli, oracle_solver):
     """A view's column keys a class like a table's (IsStoredColumn reads a catalog entry that is not a table)."""
     rows, cols = decidb_cli.without_verify_serializer().execute(
@@ -288,9 +258,6 @@ def test_a_view_is_a_relation_of_keys(decidb_cli, oracle_solver):
     assert _objective(rows, cols, caps) == pytest.approx(_oracle(oracle_solver, "view_key", ub, None, 0, caps))
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_table_macro_parameters_in_scopes_keep_the_written_scopes_out_of_the_source_text(decidb_cli, oracle_solver):
     """A macro argument in the DECIDE tail leaves the tail with no source text, so the scopes' keys, conditions and
     `by` keys are rendered from the parsed tree: a `when` and `per` before a constraint, a `by`, a reducer's own `per` and an

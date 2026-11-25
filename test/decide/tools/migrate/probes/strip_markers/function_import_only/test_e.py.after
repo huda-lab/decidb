@@ -1,0 +1,7 @@
+def make():
+    import pytest
+
+    def test_inner():
+        assert True
+
+    return test_inner

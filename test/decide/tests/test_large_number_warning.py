@@ -124,7 +124,6 @@ _CASES = [
 _POSITIONS = {**_COEFFICIENT_POSITIONS, **_TOTAL_POSITIONS}
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("cli_fixture", _BACKENDS)
 @pytest.mark.parametrize("position,n,warns", _CASES, ids=[f"{position}-{n}" for position, n, _ in _CASES])
 def test_a_number_in_a_linear_position_warns_from_its_threshold(
@@ -147,7 +146,6 @@ _SMALL_OBJECTIVE_CASES = [("0.000001", True), ("-0.000001", True), ("0.0000011",
 
 # A small number is checked on the built model before a backend reads it (ModelHoldsNumberOutOfRange), so one backend
 # checks it. A forced backend keeps direct solve off, so the model is built.
-@pytest.mark.correctness
 @pytest.mark.parametrize("n,warns", _SMALL_OBJECTIVE_CASES, ids=[n for n, _ in _SMALL_OBJECTIVE_CASES])
 def test_a_small_objective_coefficient_warns_from_its_threshold(decidb_cli_gurobi, n, warns):
     sql = f"SELECT id, x FROM {_TWO_ROWS} DECIDE x(REAL) SUCH THAT x <= 1 MAXIMIZE SUM({n} * x)"
@@ -156,19 +154,16 @@ def test_a_small_objective_coefficient_warns_from_its_threshold(decidb_cli_gurob
     _values(decidb_cli_gurobi, sql, expect_number_range=warns, expect_warnings=zero)
 
 
-@pytest.mark.correctness
 def test_a_small_quadratic_objective_coefficient_warns(decidb_cli_gurobi):
     sql = f"SELECT id, x FROM {_TWO_ROWS} DECIDE x(REAL) SUCH THAT x >= 1 MINIMIZE SUM(0.0000001 * POWER(x, 2))"
     _values(decidb_cli_gurobi, sql, expect_number_range=True)
 
 
-@pytest.mark.correctness
 def test_a_small_constraint_coefficient_is_silent(decidb_cli_gurobi):
     sql = f"SELECT id, x FROM {_TWO_ROWS} DECIDE x(REAL) SUCH THAT x <= 100 AND SUM(0.0000001 * x) <= 1 MAXIMIZE SUM(x)"
     assert _values(decidb_cli_gurobi, sql, expect_number_range=False) == pytest.approx([100.0, 100.0])
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("cli_fixture", _BACKENDS)
 def test_a_large_quadratic_objective_coefficient_warns(request, oracle_solver, cli_fixture):
     """Only the Q matrix of the objective is large: 2000000 on x^2, with a linear part of 999999."""
@@ -200,8 +195,6 @@ _QUADRATIC_ROWS = {
 }
 
 
-@pytest.mark.correctness
-@pytest.mark.quadratic
 @pytest.mark.parametrize("row", sorted(_QUADRATIC_ROWS))
 def test_a_large_quadratic_constraint_number_warns(decidb_cli_gurobi, oracle_solver, row):
     # The oracle result is cached under this function's source, not under the table: edit the source when the table changes.
@@ -233,7 +226,6 @@ _INDICATOR_ROWS = {
 }
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("row", sorted(_INDICATOR_ROWS))
 def test_a_large_indicator_number_warns(decidb_cli_gurobi, oracle_solver, row):
     """Gurobi states `<>` as indicator rows, so the number is in a row that carries its own coefficients."""
@@ -257,7 +249,6 @@ def test_a_large_indicator_number_warns(decidb_cli_gurobi, oracle_solver, row):
     assert sum(xs) == pytest.approx(result.objective_value, abs=0.5)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("cli_fixture", _BACKENDS)
 def test_a_big_m_derived_over_the_threshold_warns_where_it_exists(request, oracle_solver, cli_fixture):
     """Every number the user wrote is under its threshold. HiGHS lowers `<>` with a Big-M of the sum's span (1.8e6), a number
@@ -280,7 +271,6 @@ def test_a_big_m_derived_over_the_threshold_warns_where_it_exists(request, oracl
     assert sum(xs) == pytest.approx(result.objective_value, abs=0.5)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("cli_fixture", _BACKENDS)
 def test_a_number_just_under_each_threshold_is_silent(request, oracle_solver, cli_fixture):
     """A coefficient of 999999 in the rows and the objective; a bound of 4503599627 on each side, and a right-hand side of
@@ -313,7 +303,6 @@ _OPEN_BOUNDS = {
 }
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("cli_fixture", _BACKENDS)
 @pytest.mark.parametrize("name", sorted(_OPEN_BOUNDS))
 def test_open_bounds_are_silent(request, oracle_solver, name, cli_fixture):
@@ -347,7 +336,6 @@ def test_many_large_numbers_print_one_line(request, cli_fixture):
     _values(_cli(request, cli_fixture), sql, expect_number_range=True)
 
 
-@pytest.mark.correctness
 def test_two_decide_nodes_that_both_warn_print_one_line(decidb_cli, oracle_solver):
     """The inner DECIDE is an N1 problem whose scores make h leave the normal range, so a direct plan warns from its own
     arithmetic (the solver path warns on the same query too, with DECIDB_TEST_DIRECT_SOLVE=off or a forced backend). The
@@ -377,7 +365,6 @@ def test_two_decide_nodes_that_both_warn_print_one_line(decidb_cli, oracle_solve
     assert sum(xs) == pytest.approx(result.objective_value, abs=0.5)
 
 
-@pytest.mark.query_diagnostics
 @pytest.mark.parametrize("cli_fixture", _BACKENDS)
 def test_diagnose_prints_once_when_the_solved_model_is_large(request, cli_fixture):
     """The solved model and the repair model both hold 6000000000; the line is printed for the first."""
@@ -394,7 +381,6 @@ def test_diagnose_prints_once_when_the_solved_model_is_large(request, cli_fixtur
     assert {row[columns.index("state")] for row in rows} == {"infeasible"}
 
 
-@pytest.mark.query_diagnostics
 @pytest.mark.parametrize("cli_fixture", _BACKENDS)
 def test_diagnose_prints_once_for_a_number_only_the_repair_model_holds(request, cli_fixture):
     """`10000000 * x <= 50000000` is a bound on one decision, so the solved model holds `x <= 5` and no number out of
@@ -411,7 +397,6 @@ def test_diagnose_prints_once_for_a_number_only_the_repair_model_holds(request, 
     assert {row[columns.index("state")] for row in rows} == {"infeasible"}
 
 
-@pytest.mark.query_diagnostics
 def test_a_row_demand_past_the_double_range_does_not_open_the_repair_box(decidb_cli_gurobi):
     """`SUM(0.00000001 * x) >= 1e308` asks of each x what no double holds (|rhs| / coefficient is 1e316), so the repair
     box is opened by its floor, ten times the column's own magnitude, and not without bound: the cap on x is repaired
@@ -463,7 +448,6 @@ def test_a_row_is_satisfied_within_the_feasibility_tolerance(request, cli_fixtur
     cli.assert_error(query.format(n="1.5000015"), match="(?i)infeasible", expect_number_range=False)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("cli_fixture", _BACKENDS)
 def test_an_integer_column_is_integral_within_the_integrality_tolerance(request, cli_fixture):
     """The first row misses the integer point (1, 1, 1) by 4e-6. Gurobi at its own `IntFeasTol` of 1e-5 takes the

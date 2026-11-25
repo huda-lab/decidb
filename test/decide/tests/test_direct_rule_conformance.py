@@ -69,7 +69,6 @@ _NEAR_MISSES = near_miss_cases()
 _LATE_ERRORS = late_error_cases()
 
 
-@pytest.mark.correctness
 @_RULES
 def test_applying_rule_keeps_the_decide_schema_and_rows(decidb_cli, fixture):
     direct_rows, direct_columns = _run(decidb_cli, fixture.applies)
@@ -80,7 +79,6 @@ def test_applying_rule_keeps_the_decide_schema_and_rows(decidb_cli, fixture):
     assert f"{fixture.rule}" in plan and not _has_decide_operator(plan)
 
 
-@pytest.mark.correctness
 @_RULES
 def test_empty_source_gives_the_solvers_outcome(decidb_cli, fixture):
     # The solver answers an empty source, and it must also give the same outcome under every mode. The rule applies to
@@ -93,14 +91,12 @@ def test_empty_source_gives_the_solvers_outcome(decidb_cli, fixture):
     assert f"{fixture.rule}" in plan and not _has_decide_operator(plan)
 
 
-@pytest.mark.correctness
 @_RULES
 def test_unused_outputs_keep_the_row_count(decidb_cli, fixture):
     count = f"SELECT COUNT(*) FROM ({fixture.applies}) q"
     assert _run(decidb_cli, count)[0] == _run(decidb_cli, count, mode="off")[0]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("fixture,case", _LATE_ERRORS, ids=_case_ids(_LATE_ERRORS))
 def test_every_input_row_is_read_before_any_row_is_released(decidb_cli, fixture, case):
     # The solver reads every row before it returns, so a bad value on the last row raises however little of the
@@ -121,7 +117,6 @@ def test_every_input_row_is_read_before_any_row_is_released(decidb_cli, fixture,
     assert rows == []
 
 
-@pytest.mark.correctness
 @_RULES
 def test_serializer_explain_and_model_dump(decidb_cli, fixture, tmp_path):
     rows, _ = _run(decidb_cli.with_verify_serializer(), fixture.applies)
@@ -142,7 +137,6 @@ def test_serializer_explain_and_model_dump(decidb_cli, fixture, tmp_path):
     assert not dump_path.exists()
 
 
-@pytest.mark.correctness
 @_RULES
 def test_prepared_plan_keeps_its_selection_until_rebound(decidb_cli, fixture):
     prepared = _raw(
@@ -186,7 +180,6 @@ _REFUSED_AT_PLANNING = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("fixture,case", _NEAR_MISSES, ids=_case_ids(_NEAR_MISSES))
 def test_near_misses_name_their_reason_and_keep_the_solver_plan(decidb_cli, fixture, case):
     sql = _near_miss_sql(fixture, case)
@@ -220,7 +213,6 @@ def test_near_misses_name_their_reason_and_keep_the_solver_plan(decidb_cli, fixt
 _PLAIN_FORMS = [(fixture, case) for fixture in RULE_FIXTURES for case in fixture.near_miss_applies]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("fixture,case", _PLAIN_FORMS, ids=_case_ids(_PLAIN_FORMS))
 def test_plain_forms_of_the_near_misses_apply(decidb_cli, fixture, case):
     # A form that looks like a near miss and is not (a right-hand aggregate is a window column of the source, H-19)
@@ -238,7 +230,6 @@ def test_plain_forms_of_the_near_misses_apply(decidb_cli, fixture, case):
     assert sorted(require[1], key=str) == sorted(off[1], key=str) == sorted(auto[1], key=str), (sql, require, off)
 
 
-@pytest.mark.correctness
 @_ONE_RULE
 def test_off_and_a_forced_backend_keep_the_solver_path(request, decidb_cli, fixture):
     off = _raw(decidb_cli, f"EXPLAIN {fixture.applies}", mode="off").stdout
@@ -252,7 +243,6 @@ def test_off_and_a_forced_backend_keep_the_solver_path(request, decidb_cli, fixt
     assert "DECIDB_FORCE_SOLVER is set" in _raw(forced_cli, fixture.applies).stderr
 
 
-@pytest.mark.correctness
 @_ONE_RULE
 def test_diagnose_keeps_the_solver_path(decidb_cli, fixture):
     decidb_cli.assert_error_at(
@@ -265,7 +255,6 @@ def test_diagnose_keeps_the_solver_path(decidb_cli, fixture):
     assert "DECIDE_DIAGNOSE" in diagnose_plan and "Direct solve" not in diagnose_plan
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "constraint,bound", S1_AGGREGATE_BOUNDS_NOW_APPLIED, ids=[c for c, _ in S1_AGGREGATE_BOUNDS_NOW_APPLIED]
 )

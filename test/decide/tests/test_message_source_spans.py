@@ -6,8 +6,6 @@ over the spans of its children. The cases below are the messages that used to pr
 chain, a CASE it expanded, `CAST(w AS DECIMAL(12,1)) + CAST(1 AS DECIMAL(12,1))`.
 """
 
-import pytest
-
 from ._output_helpers import assert_no_internal_leak
 
 #: `w` is a DECIMAL, so a reprint of the bound tree shows the casts the binder added around it.
@@ -29,7 +27,6 @@ def _stderr(cli, sql):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.error
 def test_an_if_is_refused_as_an_if_not_as_a_case(decidb_cli):
     """`if(c, a, b)` reaches the binder as the parser's CASE; the refusal names what was written (the shape check's
     WrittenConditional) and points at it."""
@@ -40,7 +37,6 @@ def test_an_if_is_refused_as_an_if_not_as_a_case(decidb_cli):
     assert "CASE over" not in _stderr(decidb_cli, sql)
 
 
-@pytest.mark.error
 def test_a_case_is_still_refused_as_a_case(decidb_cli):
     """The branch of WrittenConditional that keeps the word `CASE` when the text starts with it."""
     decidb_cli.assert_error_at(
@@ -56,7 +52,6 @@ def test_a_case_is_still_refused_as_a_case(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.error
 def test_a_product_term_is_named_by_its_operator_over_the_written_factors(decidb_cli):
     """`SUM(x) * (w * x)` is refused at its decision factor: canonicalization built the product, so a message prints
     nothing of it, and the casts around `w` (a DECIMAL) do not appear."""
@@ -71,7 +66,6 @@ def test_a_product_term_is_named_by_its_operator_over_the_written_factors(decidb
     assert "CAST" not in stderr and '"*"' not in stderr, stderr
 
 
-@pytest.mark.error
 def test_a_case_factor_is_quoted_as_written(decidb_cli):
     decidb_cli.assert_error_at(
         _query("SUM(x) <= 7", "MAXIMIZE SUM(x) * CASE WHEN s = 'F' THEN 1 ELSE 2 END"),
@@ -81,7 +75,6 @@ def test_a_case_factor_is_quoted_as_written(decidb_cli):
     )
 
 
-@pytest.mark.error
 def test_a_sum_in_a_factor_is_quoted_as_written_and_parenthesized_in_the_suggestion(decidb_cli):
     """`(w + 1) * SUM(x)`: the factor is `w + 1`, as written, and the message points at it."""
     sql = _query("SUM(x) <= 7", "MAXIMIZE (w + 1) * SUM(x)")
@@ -96,7 +89,6 @@ def test_a_sum_in_a_factor_is_quoted_as_written_and_parenthesized_in_the_suggest
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.error
 def test_a_call_that_binds_as_a_case_takes_no_parentheses_under_a_product(decidb_cli):
     """`if(...)` binds as a CASE, which a bound node would parenthesize; the text is a call, so it stays whole."""
     decidb_cli.assert_error_at(
@@ -107,7 +99,6 @@ def test_a_call_that_binds_as_a_case_takes_no_parentheses_under_a_product(decidb
     )
 
 
-@pytest.mark.error
 def test_a_parameter_is_quoted_as_written(decidb_cli):
     """`$1` is what the user wrote, not its value."""
     decidb_cli.assert_error_at(
@@ -118,7 +109,6 @@ def test_a_parameter_is_quoted_as_written(decidb_cli):
     )
 
 
-@pytest.mark.error
 def test_a_macro_call_is_quoted_as_the_call(decidb_cli):
     """A macro's body was parsed from its definition, so its locations are cleared and the expansion takes the call's:
     the message quotes `twice(b + 1)` and points at the call, never a span of this query cut at an offset of the
@@ -131,7 +121,6 @@ def test_a_macro_call_is_quoted_as_the_call(decidb_cli):
     )
 
 
-@pytest.mark.explain
 def test_a_macro_body_is_reprinted_beside_the_arguments_written_in_the_query(decidb_cli):
     """The body's constants have no location in this query: the canonical layer prints `3 * x`, the `3` from the body
     and the `x` as written. The macro is padded so that its `3` sits at the offset of the query's `7`, where a location
@@ -145,7 +134,6 @@ def test_a_macro_body_is_reprinted_beside_the_arguments_written_in_the_query(dec
     assert "SUM(triple(x))>=1≡sum(3*x)>=1" in plan, result.stdout
 
 
-@pytest.mark.error
 def test_a_cut_keeps_its_whitespace_and_comments(decidb_cli):
     """A cut is the text between its two ends, verbatim (Clang's SourceRange): the comment inside stays."""
     decidb_cli.assert_error_at(
@@ -156,7 +144,6 @@ def test_a_cut_keeps_its_whitespace_and_comments(decidb_cli):
     )
 
 
-@pytest.mark.error
 def test_a_column_is_quoted_with_the_relation_the_user_wrote(decidb_cli):
     decidb_cli.assert_error_at(
         _query("SUM(x) <= 7", "MAXIMIZE SUM(x) * t.w"), kind="Binder Error", at="t.w", word="'t.w' varies per row"

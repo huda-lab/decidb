@@ -186,7 +186,6 @@ def _cases():
 CASES = _cases()
 
 
-@pytest.mark.query_diagnostics
 @pytest.mark.parametrize("cli_fixture", _BACKENDS)
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_the_reported_repair_repairs_the_query(request, name, cli_fixture):
@@ -214,7 +213,6 @@ def test_the_reported_repair_repairs_the_query(request, name, cli_fixture):
     _apply_reported_fix(cli, sql, rows, subject_to_sql, expect_number_range=_warns_on(name, backend))
 
 
-@pytest.mark.query_diagnostics
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_both_backends_blame_the_same_clauses(request, name, decidb_cli_gurobi, decidb_cli_highs):
     """Rule 2 across the whole sweep: a user moving hosts must not be told to edit a

@@ -55,7 +55,6 @@ def _solved(cli, sql, column):
     return sum(float(row[column]) for row in csv.DictReader(io.StringIO(out.stdout)))
 
 
-@pytest.mark.diagnose
 @BOTH_SOLVERS
 def test_f17_diagnoses_a_variant_that_cannot_hold(request, scope_solver, cli_fixture):
     """F17: per depot, one instance per region its rows read (D70); D2's limit 0
@@ -72,7 +71,6 @@ def test_f17_diagnoses_a_variant_that_cannot_hold(request, scope_solver, cli_fix
     assert _achievable(findings) == pytest.approx(model.solve(scope_solver, repaired, F17.objective).objective)
 
 
-@pytest.mark.diagnose
 @pytest.mark.parametrize(
     "clause_sql, written",
     [
@@ -104,7 +102,6 @@ def test_a_definition_is_never_offered_for_repair(decidb_cli, clause_sql, writte
     assert clauses and clauses <= written, findings
 
 
-@pytest.mark.diagnose
 def test_an_expanded_diagnosis_names_the_groups_a_frame_leaves(decidb_cli):
     """Per product, the instance a frame leaves with no member (C, one period) has no
     row, so no group to loosen: A and B are named, each by the amount it needs."""
@@ -114,7 +111,6 @@ def test_an_expanded_diagnosis_names_the_groups_a_frame_leaves(decidb_cli):
     assert groups == {"t.product = 'A'": 6.0, "t.product = 'B'": 1.0}, findings
 
 
-@pytest.mark.diagnose
 @pytest.mark.parametrize(
     "clause_sql, objective_sql, named",
     [
@@ -146,7 +142,6 @@ def test_the_unbounded_remedy_names_decisions_and_reducers(decidb_cli, clause_sq
     assert {row["clause"] for row in findings} == {"x"} | named, findings
 
 
-@pytest.mark.diagnose
 def test_f1_with_its_limits_lowered(decidb_cli, scope_solver):
     """F1 (deck pp. 97, 115) with every `c` below its allowance: the nested clause cannot
     hold at any `ship`, and the diagnosis loosens it to what the allowance needs."""
@@ -169,7 +164,6 @@ def test_f1_with_its_limits_lowered(decidb_cli, scope_solver):
     assert _achievable(findings) == pytest.approx(expected.objective)
 
 
-@pytest.mark.diagnose
 @BOTH_SOLVERS
 def test_dropping_a_clause_drops_its_helpers_alone(request, cli_fixture):
     """Four `<>` over one range's sum of three BOOLs leave it no value, so one must go. Each
@@ -192,7 +186,6 @@ def test_dropping_a_clause_drops_its_helpers_alone(request, cli_fixture):
     assert sum(float(row["y"]) for row in rows[:1]) - sum(float(row["x"]) for row in rows) == pytest.approx(0.0)
 
 
-@pytest.mark.explain
 @pytest.mark.parametrize(
     "clause_sql, account",
     [
@@ -216,7 +209,6 @@ def test_explain_names_what_each_construct_became(decidb_cli, clause_sql, accoun
     assert_no_internal_leak(result, "EXPLAIN of " + clause_sql)
 
 
-@pytest.mark.diagnose
 def test_an_objective_with_no_member_is_feasible(decidb_cli):
     """An objective reducer every frame leaves with no member is NULL, and its term is
     dropped (D68, D84): the query is feasible, with nothing to repair."""

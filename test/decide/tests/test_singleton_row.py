@@ -63,10 +63,6 @@ def _duckdb_optimum(duckdb_conn, source, clause, sense):
     return best
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.cons_comparison
-@pytest.mark.edge_case
-@pytest.mark.correctness
 @pytest.mark.parametrize("name,source,clause,sense", _CASES, ids=[c[0] for c in _CASES])
 def test_answer_is_the_value_duckdb_admits(
     decidb_cli_gurobi, decidb_cli_highs, duckdb_conn, name, source, clause, sense

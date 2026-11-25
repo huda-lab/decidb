@@ -33,7 +33,6 @@ def _devs(rows, cols):
     return [float(r[nq]) - float(r[lq]) for r in rows]
 
 
-@pytest.mark.correctness
 def test_norm_l1_matches_sum_abs(decidb_cli):
     r1, c1 = decidb_cli.execute(_BASE.format(obj="norm(new_qty - l_quantity, 1)"))
     r2, c2 = decidb_cli.execute(_BASE.format(obj="SUM(ABS(new_qty - l_quantity))"))
@@ -42,7 +41,6 @@ def test_norm_l1_matches_sum_abs(decidb_cli):
     assert v1 == pytest.approx(v2, abs=1e-4)
 
 
-@pytest.mark.correctness
 def test_norm_l2_matches_sum_power(decidb_cli):
     r1, c1 = decidb_cli.execute(_BASE.format(obj="norm(new_qty - l_quantity, 2)"))
     r2, c2 = decidb_cli.execute(_BASE.format(obj="SUM(POWER(new_qty - l_quantity, 2))"))
@@ -51,7 +49,6 @@ def test_norm_l2_matches_sum_power(decidb_cli):
     assert v1 == pytest.approx(v2, abs=1e-3)
 
 
-@pytest.mark.correctness
 def test_norm_linf_matches_max_abs(decidb_cli):
     r1, c1 = decidb_cli.execute(_BASE.format(obj="norm(new_qty - l_quantity, 'inf')"))
     r2, c2 = decidb_cli.execute(_BASE.format(obj="MAX(ABS(new_qty - l_quantity))"))
@@ -60,7 +57,6 @@ def test_norm_linf_matches_max_abs(decidb_cli):
     assert v1 == pytest.approx(v2, abs=1e-4)
 
 
-@pytest.mark.correctness
 def test_norm_l0_matches_handrolled(decidb_cli):
     """norm(e, 0, M) (auto indicator) == hand-rolled z + ABS(e)<=M*z + SUM(z)."""
     r1, c1 = decidb_cli.execute(_BASE.format(obj="norm(new_qty - l_quantity, 0, 100)"))
@@ -77,7 +73,6 @@ def test_norm_l0_matches_handrolled(decidb_cli):
     assert n1 == n2
 
 
-@pytest.mark.correctness
 def test_norm_l0_count_constraint(decidb_cli):
     """norm(e, 0, M) <= K caps the number of changed rows at K."""
     # Target just above the baseline sum so it is reachable by changing one row,
@@ -96,7 +91,6 @@ def test_norm_l0_count_constraint(decidb_cli):
     assert changed <= 2
 
 
-@pytest.mark.correctness
 def test_norm_l0_auto_m_matches_explicit(decidb_cli):
     """norm(e, 0) (auto, data-driven M) matches explicit norm(e, 0, M) with a safe M."""
     auto, ca = decidb_cli.execute(_BASE.format(obj="norm(new_qty - l_quantity, 0)"))
@@ -123,7 +117,6 @@ def test_norm_unsupported_order(decidb_cli):
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("spelling", ["infinity", "max"])
 def test_norm_linf_spellings_agree(decidb_cli, spelling):
     """'infinity' and 'max' name the same order as 'inf' (BindFunction's order check lets all three through)."""
@@ -135,8 +128,6 @@ def test_norm_linf_spellings_agree(decidb_cli, spelling):
 _SHAPE_ROWS = "SELECT id, x FROM (VALUES (1, 10.0, 1, 2), (2, 20.0, 1, 3)) t(id, w, k, c) DECIDE x(INT)"
 
 
-@pytest.mark.error
-@pytest.mark.error_binder
 @pytest.mark.parametrize(
     "clause, kind, at",
     [
@@ -159,7 +150,6 @@ def test_norm_shape_rejected(decidb_cli, clause, kind, at):
 # --- compositions ---------------------------------------------------------
 
 
-@pytest.mark.correctness
 def test_norm_with_when_objective(decidb_cli):
     """when cond: norm(e,1)  ==  when cond: sum(abs(e)) (penalize one group only)."""
     r1, c1 = decidb_cli.execute(_BASE.format(obj="when l_orderkey = 1: norm(new_qty - l_quantity, 1)"))
@@ -172,7 +162,6 @@ def test_norm_with_when_objective(decidb_cli):
     assert val(r1, c1) == pytest.approx(val(r2, c2), abs=1e-4)
 
 
-@pytest.mark.correctness
 def test_norm_with_per_constraint(decidb_cli):
     """per g: norm(e, 1) by (g) <= K  ==  per g: sum(abs(e)) by (g) <= K, and the
     per-group cap holds."""
@@ -203,7 +192,6 @@ def test_norm_with_per_constraint(decidb_cli):
 # --- HiGHS backend (L2 is a QP, L0 is a MILP — confirm both backends agree) ---
 
 
-@pytest.mark.correctness
 def test_norm_on_highs(decidb_cli_highs):
     # L1
     r1, c1 = decidb_cli_highs.execute(_BASE.format(obj="norm(new_qty - l_quantity, 1)"))
@@ -224,8 +212,6 @@ def test_norm_on_highs(decidb_cli_highs):
 # when the true count was smaller. These pin that down.
 
 
-@pytest.mark.correctness
-@pytest.mark.error_infeasible
 def test_norm_l0_lower_bound_infeasible_explicit_m(decidb_cli):
     # All x pinned to 0 -> true L0 count is 0, so `>= 2` is unsatisfiable. The old
     # one-way link let phantom z=1 inflate the count and return a (wrong) solution.
@@ -240,8 +226,6 @@ def test_norm_l0_lower_bound_infeasible_explicit_m(decidb_cli):
     )
 
 
-@pytest.mark.correctness
-@pytest.mark.error_infeasible
 def test_norm_l0_lower_bound_infeasible_auto_m(decidb_cli):
     # Same, via the auto-M path (placeholder M refilled at execution).
     decidb_cli.assert_error(
@@ -255,8 +239,6 @@ def test_norm_l0_lower_bound_infeasible_auto_m(decidb_cli):
     )
 
 
-@pytest.mark.correctness
-@pytest.mark.error_infeasible
 def test_norm_l0_equality_infeasible(decidb_cli):
     decidb_cli.assert_error(
         """
@@ -269,8 +251,6 @@ def test_norm_l0_equality_infeasible(decidb_cli):
     )
 
 
-@pytest.mark.correctness
-@pytest.mark.error_infeasible
 def test_norm_l0_lower_bound_infeasible_highs(decidb_cli_highs):
     # Solver-agnostic: the reverse link is in our model builder, so HiGHS enforces it too.
     decidb_cli_highs.assert_error(
@@ -284,7 +264,6 @@ def test_norm_l0_lower_bound_infeasible_highs(decidb_cli_highs):
     )
 
 
-@pytest.mark.correctness
 def test_norm_l0_maximize_not_inflated(decidb_cli):
     # MAXIMIZE rewards z=1; with all x pinned to 0 the true max count is 0, so the
     # objective must not be inflated. The solve succeeds with x all 0 ...
@@ -310,7 +289,6 @@ def test_norm_l0_maximize_not_inflated(decidb_cli):
     )
 
 
-@pytest.mark.correctness
 def test_norm_l0_lower_bound_feasible_is_honest(decidb_cli):
     # A genuinely feasible `>= 2`: the returned solution must have at least two
     # actually-nonzero rows (the constraint is met by real nonzeros, not phantom z).
@@ -327,7 +305,6 @@ def test_norm_l0_lower_bound_feasible_is_honest(decidb_cli):
     assert nonzeros >= 2
 
 
-@pytest.mark.correctness
 def test_norm_l0_tolerance_pragma(decidb_cli):
     # The nonzero threshold is configurable. With the default (1e-4) a forced x=1
     # counts as nonzero, so `>= 1` is feasible. Raising the tolerance above 1 makes
@@ -387,7 +364,6 @@ def _l1_plus_linear(rows, cols):
     return sum(abs(d) for d in _devs(rows, cols)) + 0.5 * sum(_qty(rows, cols))
 
 
-@pytest.mark.correctness
 def test_norm_l1_in_arithmetic_objective(decidb_cli):
     _assert_same_objective(
         decidb_cli,
@@ -397,7 +373,6 @@ def test_norm_l1_in_arithmetic_objective(decidb_cli):
     )
 
 
-@pytest.mark.correctness
 def test_norm_l2_in_arithmetic_objective(decidb_cli):
     _assert_same_objective(
         decidb_cli,
@@ -407,7 +382,6 @@ def test_norm_l2_in_arithmetic_objective(decidb_cli):
     )
 
 
-@pytest.mark.correctness
 def test_norm_linf_in_arithmetic_objective(decidb_cli):
     _assert_same_objective(
         decidb_cli,
@@ -417,7 +391,6 @@ def test_norm_linf_in_arithmetic_objective(decidb_cli):
     )
 
 
-@pytest.mark.correctness
 def test_norm_scaled_objective(decidb_cli):
     """A norm under a bare multiplication, with nothing else in the objective."""
     _assert_same_objective(
@@ -428,7 +401,6 @@ def test_norm_scaled_objective(decidb_cli):
     )
 
 
-@pytest.mark.correctness
 def test_norm_combined_l1_l2_objective(decidb_cli):
     """Two norms of different orders in one objective (elastic-net shaped)."""
     _assert_same_objective(
@@ -439,7 +411,6 @@ def test_norm_combined_l1_l2_objective(decidb_cli):
     )
 
 
-@pytest.mark.correctness
 def test_norm_l0_in_arithmetic_objective(decidb_cli):
     """L0 under arithmetic. The reducer returns an integer count where the marker
     returned the deviation's DOUBLE, so this also pins the type change down."""
@@ -469,7 +440,6 @@ _CAPPED = """
 """
 
 
-@pytest.mark.correctness
 def test_norm_scaled_constraint(decidb_cli):
     rows, cols = decidb_cli.execute(_CAPPED.format(cons="2 * norm(new_qty - l_quantity, 1) <= 100"))
     assert 2 * sum(abs(d) for d in _devs(rows, cols)) <= 100 + 1e-4
@@ -482,21 +452,18 @@ def test_norm_scaled_constraint(decidb_cli):
     assert obj(rows, cols) == pytest.approx(obj(hand, hc), abs=1e-3)
 
 
-@pytest.mark.correctness
 def test_norm_offset_constraint(decidb_cli):
     """A constant added to the norm on the left of the comparison."""
     rows, cols = decidb_cli.execute(_CAPPED.format(cons="norm(new_qty - l_quantity, 1) + 5 <= 100"))
     assert sum(abs(d) for d in _devs(rows, cols)) + 5 <= 100 + 1e-4
 
 
-@pytest.mark.correctness
 def test_norm_scaled_l0_constraint(decidb_cli):
     """A scaled L0 count cap: at most three rows may move."""
     rows, cols = decidb_cli.execute(_CAPPED.format(cons="2 * norm(new_qty - l_quantity, 0, 1000) <= 6"))
     assert sum(1 for d in _devs(rows, cols) if abs(d) > 1e-4) <= 3
 
 
-@pytest.mark.correctness
 def test_norm_in_arithmetic_on_highs(decidb_cli_highs):
     """Both backends agree on the composed forms: L1 is an LP, L2 a QP, L0 a MILP."""
     _assert_same_objective(
@@ -525,7 +492,6 @@ _SCOPE_ROWS = "(VALUES (1, 'a', 2), (2, 'a', 3), (3, 'b', 4)) t(id, k, w)"
 _SCOPE_W = (2, 3, 4)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
 @pytest.mark.parametrize(
     "declare, clause, domains, holds, objective, sizes",
@@ -562,7 +528,6 @@ def test_norm_l0_indicator_takes_the_scope_the_counted_expression_reads(
 _ABS_T = (0, 5, 9)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
 @pytest.mark.parametrize(
     "clause, goal, holds, objective",
@@ -600,7 +565,6 @@ def test_norm_l0_of_an_abs_is_bounded_by_the_reach_of_the_abs(request, cli_fixtu
     )
 
 
-@pytest.mark.correctness
 def test_norm_l0_beside_a_reducer_with_a_constant_term(decidb_cli, oracle_solver):
     """`SUM(x + 2) <= 100` holds a constant term (`2` per row, no decision) beside `x`, in a clause the L0 links are
     searched through for their indicator. At most two of the three x are nonzero, each at most 5: the oracle states

@@ -28,8 +28,6 @@ coefficients are chosen so a mis-evaluated ``POWER`` is visible in the answer: r
 optimum is 6.
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense, SolverStatus
 
 
@@ -52,9 +50,6 @@ def _solve_oracle(oracle_solver, name, coeffs, cap):
     return result
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_power_over_data_is_a_coefficient(decidb_cli, oracle_solver):
     """``SUM(x * POWER(qty, 2)) <= 10`` — linear in x, coefficients are qty squared."""
     rows, cols = decidb_cli.execute(
@@ -83,9 +78,6 @@ def test_power_over_data_is_a_coefficient(decidb_cli, oracle_solver):
     assert lhs <= _CAP + 1e-6, f"user-written constraint violated: {lhs} > {_CAP}"
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_power_over_data_matches_explicit_product(decidb_cli):
     """``POWER(qty, 2)`` and ``qty * qty`` are the same coefficient.
 
@@ -109,9 +101,6 @@ def test_power_over_data_matches_explicit_product(decidb_cli):
     assert solve("POWER(qty, 2)") == solve("qty * qty")
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_power_over_data_exponent_three(decidb_cli, oracle_solver):
     """``POWER(qty, 3)`` over data — the exponent gate does not apply to a data base.
 
@@ -141,9 +130,6 @@ def test_power_over_data_exponent_three(decidb_cli, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_power_over_decide_variable_still_gated_in_constraint(decidb_cli_gurobi):
     """The loosening is scoped to a data-only base — ``POWER(x, 2)`` is unaffected.
 

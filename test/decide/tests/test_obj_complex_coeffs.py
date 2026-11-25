@@ -4,17 +4,10 @@ Covers:
   - q03_complex_coeffs: SUM(x * (price * (1 - discount) * (1 + tax)))
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.var_boolean
-@pytest.mark.obj_complex
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_q03_complex_coeffs(decidb_cli, duckdb_conn, oracle_solver):
     """Complex coefficients: discounted price with tax calculation."""
     sql = """
@@ -82,8 +75,6 @@ def test_q03_complex_coeffs(decidb_cli, duckdb_conn, oracle_solver):
 # normalizer learned to peel/fold.
 
 
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_solver):
     """`MAXIMIZE SUM(x * cost) + 100` — additive constant peeled away."""
     sql = """
@@ -128,8 +119,6 @@ def test_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_objective_with_scalar_multiplier(decidb_cli, duckdb_conn, oracle_solver):
     """`MAXIMIZE 2 * SUM(x * cost)` — constant multiplier folded into the
     SUM body. Doesn't change argmax (2 > 0) but must not throw."""

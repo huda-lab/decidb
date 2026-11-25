@@ -27,9 +27,7 @@ def _combined(result) -> str:
     return (result.stderr + result.stdout).lower()
 
 
-@pytest.mark.query_diagnostics
 class TestDiagnoseIsTheOnlyTrigger:
-    @pytest.mark.error
     @pytest.mark.parametrize("cli_fixture", _BACKENDS)
     @pytest.mark.parametrize(
         "sql,state",
@@ -55,7 +53,6 @@ class TestDiagnoseIsTheOnlyTrigger:
         assert not result.stderr.strip(), result.stderr
         assert state in result.stdout.lower()
 
-    @pytest.mark.error
     @pytest.mark.parametrize("cli_fixture", _BACKENDS)
     def test_the_trigger_pragmas_are_gone(self, request, cli_fixture):
         """`diagnose_decide` and `decide_on_timeout` decided *whether* the engine ran.
@@ -85,7 +82,6 @@ class TestDiagnoseIsTheOnlyTrigger:
             assert "unrecognized configuration parameter" not in out, pragma
             assert "ok" in out, pragma
 
-    @pytest.mark.error
     @pytest.mark.parametrize("cli_fixture", _BACKENDS)
     def test_the_prefix_needs_a_decide_clause(self, request, cli_fixture):
         """DIAGNOSE reports on an optimization run. A query with none has nothing to
@@ -118,7 +114,6 @@ _SIBLING_SECOND_FAILS = (
 )
 
 
-@pytest.mark.query_diagnostics
 class TestDiagnoseReportsOnOneOptimization:
     """A query may run several optimizations; the diagnosis relation describes one.
 
@@ -130,7 +125,6 @@ class TestDiagnoseReportsOnOneOptimization:
     is refused.
     """
 
-    @pytest.mark.error
     @pytest.mark.parametrize("cli_fixture", _BACKENDS)
     @pytest.mark.parametrize(
         "sql,shape",
@@ -205,7 +199,6 @@ _LIVE_SIBLING_WHEN_OTHER_FAILS = (
 )
 
 
-@pytest.mark.query_diagnostics
 class TestASiblingFailureIsNotACancellation:
     """One DECIDE failing must not make its sibling report a cancellation.
 
@@ -227,7 +220,6 @@ class TestASiblingFailureIsNotACancellation:
     that neither reports a cancellation.
     """
 
-    @pytest.mark.error
     @pytest.mark.parametrize("cli_fixture", _BACKENDS)
     def test_no_cancellation_wording_when_a_sibling_fails(self, request, cli_fixture):
         cli = request.getfixturevalue(cli_fixture)
@@ -239,8 +231,6 @@ class TestASiblingFailureIsNotACancellation:
         assert "peak memory" not in out, out[:600]
 
 
-@pytest.mark.query_diagnostics
-@pytest.mark.error
 def test_a_slack_scope_that_is_neither_query_nor_expanded_is_refused(decidb_cli):
     decidb_cli.assert_error_at(
         "SET diagnose_decide_infeasible_slack_scope='wide';",

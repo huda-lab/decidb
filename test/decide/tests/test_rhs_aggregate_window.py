@@ -160,17 +160,12 @@ def _agree(cli, oracle_solver, rows, constraint, limits, warnings=()):
 _WINDOW_RUNS = sorted({(aggregate, "when_by") for aggregate in AGGREGATES} | {("SUM(cap)", scope) for scope in SCOPES})
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.per_clause
-@pytest.mark.correctness
 @pytest.mark.parametrize("aggregate, scope", _WINDOW_RUNS, ids=[f"{a}-{s}" for a, s in _WINDOW_RUNS])
 def test_rhs_aggregate_window_matches_the_oracle(decidb_cli, oracle_solver, aggregate, scope):
     constraint, clause = _scoped(scope, aggregate)
     _agree(decidb_cli, oracle_solver, ROWS, constraint, _clause_limits(ROWS, _caps(aggregate), **clause))
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("scope", ["by"])
 def test_rhs_count_of_a_text_column_counts_its_values(decidb_cli, oracle_solver, scope):
     """`COUNT(g)` over the VARCHAR key counts its non-NULL values, as SQL's COUNT does; the solver once cast the
@@ -180,9 +175,6 @@ def test_rhs_count_of_a_text_column_counts_its_values(decidb_cli, oracle_solver,
     _agree(decidb_cli, oracle_solver, ROWS, constraint, _clause_limits(ROWS, counted, **clause))
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.per_clause
-@pytest.mark.correctness
 @pytest.mark.parametrize("scope", ["when", "when_by"])
 def test_rhs_keyed_reducer_reads_each_class_once(decidb_cli, oracle_solver, scope):
     """`sum(per cap: cap)` adds each distinct cap of the kept rows once (the class's first row stands for it), within
@@ -192,8 +184,6 @@ def test_rhs_keyed_reducer_reads_each_class_once(decidb_cli, oracle_solver, scop
     _agree(decidb_cli, oracle_solver, ROWS, constraint, _clause_limits(ROWS, distinct, **clause))
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_rhs_sum_of_bigint_values_that_cancel_is_exact(decidb_cli, oracle_solver):
     """2^60, 1 and -2^60 add up to 1. The solver used to add in DOUBLE and read 0."""
     rows = [
@@ -208,8 +198,6 @@ def test_rhs_sum_of_bigint_values_that_cancel_is_exact(decidb_cli, oracle_solver
     assert chosen == [1, 0, 0]
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_rhs_sum_with_arithmetic_keeps_the_aggregate_type(decidb_cli, oracle_solver):
     """`COUNT(*) * k` is evaluated in DuckDB's types: a group of 3 rows against 3 * 2^61 overflows INT64 on both paths."""
     sql = _sql(ROWS, "SUM(x * w) <= COUNT(*) * 4611686018427387904")
@@ -219,8 +207,6 @@ def test_rhs_sum_with_arithmetic_keeps_the_aggregate_type(decidb_cli, oracle_sol
     _agree(decidb_cli, oracle_solver, ROWS, covered, [])
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "bound, scope, value",
     [
@@ -240,8 +226,6 @@ def test_rhs_aggregate_skips_a_null_argument_as_sql_does(decidb_cli, oracle_solv
     _agree(decidb_cli, oracle_solver, rows, constraint, _clause_limits(rows, reads, **clause))
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_rhs_aggregate_over_only_nulls_skips_the_group(decidb_cli, oracle_solver):
     """Every cap of group b is NULL, so its MAX is NULL, as in SQL, and group b's instances are skipped (B1)."""
     rows = [row[:4] + (None if row[1] == "b" else row[4], row[5]) for row in ROWS]
@@ -254,8 +238,6 @@ def test_rhs_aggregate_over_only_nulls_skips_the_group(decidb_cli, oracle_solver
     _agree(decidb_cli, oracle_solver, rows, "SUM(x * w) by (g) <= MAX(cap) by (g)", limits)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_rhs_aggregate_argument_that_is_null_on_a_dropped_row_is_never_read(decidb_cli, oracle_solver):
     """Row 8 is not flagged, so `when flag` drops it and its NULL is never read."""
     rows = [row[:4] + (None if row[0] == 8 else row[4], row[5]) for row in ROWS]
@@ -263,7 +245,6 @@ def test_rhs_aggregate_argument_that_is_null_on_a_dropped_row_is_never_read(deci
     _agree(decidb_cli, oracle_solver, rows, constraint, _clause_limits(rows, _caps("MAX(cap)"), **clause))
 
 
-@pytest.mark.error
 def test_rhs_aggregate_argument_that_is_nan_raises_without_a_row_position(decidb_cli):
     sql = (
         "SELECT id, x FROM (FROM (VALUES (0, 3, 1.0, 5.0), (1, 4, 'NaN'::DOUBLE, 4.0)) t(id, w, cap, p) "
@@ -272,7 +253,6 @@ def test_rhs_aggregate_argument_that_is_nan_raises_without_a_row_position(decidb
     decidb_cli.assert_error_at(f"SET decide_direct_solve='off'; {sql}", kind="Invalid Input Error", at="MIN(cap)")
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off", "require"])
 def test_rhs_l0_norm_reads_a_nan_body_as_invalid(decidb_cli, mode):
     """`SIGN(NaN)` is 0, so a NaN row would count as a zero; the value check reads the body the user wrote instead."""
@@ -285,8 +265,6 @@ def test_rhs_l0_norm_reads_a_nan_body_as_invalid(decidb_cli, mode):
     )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_a_bound_reducer_that_reads_no_row_skips_the_instance(decidb_cli, oracle_solver):
     """`SUM(when id > 100: w)` reads no row, so the bound is NULL on every row and no instance is left: the clause
     constrains nothing, which stderr says."""
@@ -294,8 +272,6 @@ def test_a_bound_reducer_that_reads_no_row_skips_the_instance(decidb_cli, oracle
     _agree(decidb_cli, oracle_solver, PLAIN, clause, [], warnings=[f"'{clause}' constrains nothing"])
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("op", ["<=", ">="])
 def test_rhs_subquery_that_is_null_skips_the_bound_on_both_paths(decidb_cli, oracle_solver, op):
     """A query-wide bound that is NULL skips its one instance (B1), so nothing limits the count, from above or below."""
@@ -320,8 +296,6 @@ def test_rhs_subquery_that_is_null_skips_the_bound_on_both_paths(decidb_cli, ora
     agree_with_oracle(decidb_cli, sql, oracle, check_assignment, modes=("off", "require"), warnings=warnings)
 
 
-@pytest.mark.query_diagnostics
-@pytest.mark.correctness
 def test_diagnose_names_the_clause_with_a_right_hand_aggregate(decidb_cli):
     """The right side is a window column inside the plan, but the clause reads as the user wrote it."""
     sql = f"""DIAGNOSE SELECT id, x FROM (VALUES {_values(ROWS)}) t({COLUMNS})
@@ -347,9 +321,6 @@ READER_CASES = {
 }
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.per_clause
-@pytest.mark.correctness
 @pytest.mark.parametrize("case", sorted(READER_CASES))
 def test_rhs_aggregate_readers_match_the_oracle(decidb_cli, oracle_solver, case):
     aggregate, value, scope = READER_CASES[case]
@@ -390,9 +361,6 @@ SHARED_AGGREGATE_CASES = {
 }
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.per_clause
-@pytest.mark.correctness
 @pytest.mark.parametrize("case", sorted(SHARED_AGGREGATE_CASES))
 def test_rhs_same_aggregate_in_two_clauses_reads_each_clauses_group(decidb_cli, oracle_solver, case):
     constraint, clauses = SHARED_AGGREGATE_CASES[case]
@@ -400,8 +368,6 @@ def test_rhs_same_aggregate_in_two_clauses_reads_each_clauses_group(decidb_cli, 
     _agree(decidb_cli, oracle_solver, PLAIN, constraint, limits)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("aggregate", ["SUM"])
 def test_rhs_aggregate_with_its_own_when_under_a_clause_when_matches_the_oracle(decidb_cli, oracle_solver, aggregate):
     """A reducer's own `when` narrows the rows the clause keeps; its argument is read only where both hold. The
@@ -418,8 +384,6 @@ def test_rhs_aggregate_with_its_own_when_under_a_clause_when_matches_the_oracle(
     _agree(decidb_cli, oracle_solver, PLAIN, constraint, limits)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_rhs_aggregate_whose_own_when_empties_a_group_skips_it(decidb_cli, oracle_solver):
     """Group c has no flagged row, so its right side is NULL there and its instance is skipped."""
     limits = _clause_limits(
@@ -432,7 +396,6 @@ def test_rhs_aggregate_whose_own_when_empties_a_group_skips_it(decidb_cli, oracl
     _agree(decidb_cli, oracle_solver, ROWS, "SUM(x * w) by (g) <= SUM(when flag: cap) by (g)", limits)
 
 
-@pytest.mark.error
 def test_rhs_aggregate_shapes_the_binder_rejects(decidb_cli):
     # The binder admits no DISTINCT reducer, so a window never has to copy one.
     decidb_cli.assert_error_at(

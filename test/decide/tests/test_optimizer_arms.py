@@ -23,7 +23,6 @@ def _per_row(name, upper):
     return {f"{name}{i}": range(upper + 1) for i in range(3)}
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("domain", ["b IN (0, 1)", "b IN (1, 0)"])
 def test_a_boolean_domain_listed_either_way_round_is_no_restriction(decidb_cli_gurobi, decidb_cli_highs, domain):
     """RewriteInDomain: a Boolean `IN` of its own two values lowers to `b >= 0`, in either order (the `a == 1.0` and
@@ -38,7 +37,6 @@ def test_a_boolean_domain_listed_either_way_round_is_no_restriction(decidb_cli_g
         _judge(cli, sql, _per_row("b", 1), lambda a: True, lambda a: sum(a[f"b{i}"] * _DATA[i] for i in range(3)))
 
 
-@pytest.mark.correctness
 def test_abs_of_data_beside_a_decision_is_not_an_abs_over_a_decision(decidb_cli_gurobi, decidb_cli_highs):
     """IsAbsOverDecideVar: `ABS(c)` holds no decision, so it is a coefficient and no auxiliary is made."""
     sql = f"""
@@ -57,7 +55,6 @@ def test_abs_of_data_beside_a_decision_is_not_an_abs_over_a_decision(decidb_cli_
         )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, holds",
     [
@@ -95,7 +92,6 @@ def test_an_extremum_over_abs_with_no_direction_takes_the_exact_envelope(
         )
 
 
-@pytest.mark.correctness
 def test_a_composed_clause_reads_an_avg_beside_a_sum_and_a_max(decidb_cli_gurobi, decidb_cli_highs):
     """WalkComposedLhs: the `avg` term of a composed MIN/MAX clause (`name != "avg"` false)."""
     sql = f"""
@@ -117,7 +113,6 @@ def test_a_composed_clause_reads_an_avg_beside_a_sum_and_a_max(decidb_cli_gurobi
         )
 
 
-@pytest.mark.correctness
 def test_an_equality_on_a_max_divided_by_data_splits_into_its_two_halves(decidb_cli_gurobi, decidb_cli_highs):
     """RewriteMinMaxInConstraint: the factor of `MAX(y) / 2 = 3` is a divisor (`scale_divides`), re-attached as `/`."""
     sql = f"""
@@ -137,7 +132,6 @@ def test_an_equality_on_a_max_divided_by_data_splits_into_its_two_halves(decidb_
         )
 
 
-@pytest.mark.correctness
 def test_a_query_wide_decision_beside_its_own_sum(decidb_cli_gurobi, decidb_cli_highs):
     """CollectLikeTerms: `s` and `SUM(id * s)` name one column but are different contributions (`reduction` differs),
     so they stay apart: `s + 6 * s <= 10`. Judged against every value of `s`."""
@@ -158,7 +152,6 @@ def test_a_query_wide_decision_beside_its_own_sum(decidb_cli_gurobi, decidb_cli_
         )
 
 
-@pytest.mark.correctness
 def test_a_boolean_factor_leaves_a_range_over_decisions_pushed_down(decidb_cli_gurobi, tmp_path):
     """WalkPolarity reads a BOOL decision as a factor that is never negative (PlanTimeSignOf with BooleanDecisions), as
     it reads a positive data factor: `b * max(from previous to next: x) <= 2` pushes the MAX down, which its envelope
@@ -232,7 +225,6 @@ def test_highs_names_the_negated_square_when_the_objective_minimizes_it(decidb_c
     )
 
 
-@pytest.mark.correctness
 def test_a_boolean_product_expands_to_a_product_of_two_integers_too(decidb_cli_gurobi):
     """FindAndReplaceBilinear: `(b - x) * (b + x)` is `b * b - x * x`: the square of the Boolean is itself and the
     square of the integer is the Q matrix's (`first == second` on a decision that is not Boolean)."""
@@ -253,7 +245,6 @@ def test_a_boolean_product_expands_to_a_product_of_two_integers_too(decidb_cli_g
     )
 
 
-@pytest.mark.correctness
 def test_a_reducer_beside_another_reducer_is_pinned_from_both_sides(decidb_cli_gurobi):
     """WalkPolarity gives a reducer beside another held reducer no sign (`PolarityPath::beside_held`): `sum(x)` may be
     negative, so `sum(x) * sum(y) <= -3` is not held down by a helper that is only at least its sum. Pinned one way, the
@@ -275,7 +266,6 @@ def test_a_reducer_beside_another_reducer_is_pinned_from_both_sides(decidb_cli_g
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "factor, holds",
     [
@@ -334,7 +324,6 @@ _SQUARE_BODY_CASES = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("clause, holds, objective, value", _SQUARE_BODY_CASES)
 def test_reducers_over_squared_bodies_share_a_helper_only_when_they_are_the_same_reducer(
     decidb_cli_gurobi, clause, holds, objective, value
@@ -366,7 +355,6 @@ _GROUP_OF = (0, 1, 0)
 _FACTOR_OF = (2, 3, 1)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "domain, allowed",
     [
@@ -397,7 +385,6 @@ def test_a_boolean_in_that_is_not_its_own_two_values_restricts_the_boolean(
         )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "clause, holds",
     [
@@ -437,7 +424,6 @@ def test_a_bound_below_every_value_is_infeasible_not_a_box(request, backend):
     cli.assert_error_at(sql, kind="Invalid Input Error", word="infeasible")
 
 
-@pytest.mark.correctness
 def test_an_objective_adds_a_positive_term_after_the_first_term_beside_its_max(decidb_cli_gurobi, decidb_cli_highs):
     """RewriteComposedMinMaxObjectiveTop: two terms beside the MAX, the second positive."""
     sql = f"""
@@ -458,7 +444,6 @@ def test_an_objective_adds_a_positive_term_after_the_first_term_beside_its_max(d
         )
 
 
-@pytest.mark.correctness
 def test_a_continuous_plan_with_a_min_helper_is_taken_by_both_backends(decidb_cli_gurobi, decidb_cli_highs):
     """MayHaveIntegralColumn: a `min` value link in a plan whose decisions are all continuous."""
     sql = f"""
@@ -517,7 +502,6 @@ _MORE_BODY_CASES = [
 ]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("clause, holds", _MORE_BODY_CASES)
 def test_reducers_over_squared_bodies_under_other_scopes(decidb_cli_gurobi, clause, holds):
     sql = f"""
@@ -535,7 +519,6 @@ def test_reducers_over_squared_bodies_under_other_scopes(decidb_cli_gurobi, clau
     )
 
 
-@pytest.mark.correctness
 def test_an_abs_over_two_reducers_reads_each_helper_once_per_copy(decidb_cli_gurobi, decidb_cli_highs):
     """ReplaceReducer: the envelope pair of an ABS holds a copy of each reducer, and the second copy of each finds its
     helper and says so once (the `told` scan, past an account of another reducer)."""

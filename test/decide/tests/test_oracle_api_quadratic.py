@@ -10,12 +10,9 @@ from __future__ import annotations
 
 import math
 
-import pytest
-
 from solver.types import ObjSense, SolverStatus, VarType
 
 
-@pytest.mark.quadratic
 def test_convex_min_unconstrained(oracle_solver):
     """min (x - 3)^2, x in [0, 10]. Optimum at x=3, value=0."""
     oracle_solver.create_model("qp_convex_min")
@@ -32,7 +29,6 @@ def test_convex_min_unconstrained(oracle_solver):
     assert abs(r.variable_values["x"] - 3.0) < 1e-4
 
 
-@pytest.mark.quadratic
 def test_concave_max_negated(oracle_solver):
     """max -(x - 5)^2, x in [0, 10]. Optimum at x=5, value=0."""
     oracle_solver.create_model("qp_concave_max")
@@ -49,7 +45,6 @@ def test_concave_max_negated(oracle_solver):
     assert abs(r.variable_values["x"] - 5.0) < 1e-4
 
 
-@pytest.mark.quadratic
 def test_nonconvex_max_square(oracle_solver):
     """max x^2, x in [0, 4]. Optimum at x=4 (boundary), value=16.
 
@@ -69,7 +64,6 @@ def test_nonconvex_max_square(oracle_solver):
     assert abs(r.variable_values["x"] - 4.0) < 1e-4
 
 
-@pytest.mark.quadratic
 def test_quadratic_constraint(oracle_solver):
     """max x + y subject to x^2 + y^2 <= 1, x,y in [0, 1].
 
@@ -90,7 +84,6 @@ def test_quadratic_constraint(oracle_solver):
     assert abs(r.objective_value - math.sqrt(2)) < 1e-3
 
 
-@pytest.mark.quadratic
 def test_bilinear_objective(oracle_solver):
     """max x * y subject to x + y <= 2, x,y in [0, 2].
 

@@ -91,7 +91,6 @@ _ROW_PARTIAL = (
 )
 
 
-@pytest.mark.query_diagnostics
 class TestEscapingInstances:
     @pytest.mark.parametrize("cli_fixture", _BACKENDS)
     def test_row_scoped_partial_escape_rule(self, request, cli_fixture):
@@ -343,7 +342,6 @@ class TestEscapingInstances:
         )
         assert _escape(lowered, "buy") == [(8, 120, "row", "")]
 
-    @pytest.mark.error
     @pytest.mark.parametrize("cli_fixture", _BACKENDS)
     @pytest.mark.parametrize(
         ("pragma", "value", "message"),
@@ -386,7 +384,6 @@ _TABLE_SETUP = (
 )
 
 
-@pytest.mark.query_diagnostics
 class TestEscapeColumnNaming:
     """A characterized slice names the column the user wrote, whatever the rows came from."""
 
@@ -448,7 +445,6 @@ class TestEscapeColumnNaming:
         assert "region = 'B'" in named, named
 
 
-@pytest.mark.query_diagnostics
 class TestEquivalentSlicesCollapse:
     """Columns that pick out exactly the same escaping rows state one fact, not many."""
 
@@ -499,7 +495,6 @@ class TestEquivalentSlicesCollapse:
         ]
 
 
-@pytest.mark.query_diagnostics
 class TestScopedRemedy:
     """When the rules account for every escaping row, the cap is scoped to those rows."""
 
@@ -630,7 +625,6 @@ _STRING_NULL_SLICE_ROWS = "(VALUES (1,'NULL'),(2,'NULL'),(3,'a'),(4,'a'),(5,'b')
 _QUOTED_NAME_ROWS = "(VALUES (1,'v'),(2,'v'),(3,'a'),(4,'a'),(5,'b'),(6,'b')) t(id,\"my col\")"
 
 
-@pytest.mark.query_diagnostics
 class TestRemedyIsPasteableSql:
     """The prescribed cap is SQL the user can paste back: a NULL slice is an `IS NULL`
     test and a column name is quoted where it needs it."""

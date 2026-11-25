@@ -26,8 +26,6 @@ in `test_collapse_still_fires_natively`.
 
 import re
 
-import pytest
-
 
 def _lowering(cli):
     """The Big-M encoding, whatever the host's solver can state natively."""
@@ -52,8 +50,6 @@ def _has_bigm(dump: str) -> bool:
     return False
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 def test_aggregate_ne_zero_collapses_to_a_single_tight_row(decidb_cli, tmp_path):
     """`SUM(x) <> 0` over BOOL decisions is `SUM(x) >= 1` — the "pick at least one" case.
 
@@ -74,8 +70,6 @@ def test_aggregate_ne_zero_collapses_to_a_single_tight_row(decidb_cli, tmp_path)
     assert not _has_bigm(dump), f"collapsed row should carry no Big-M:\n{dump}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 def test_per_row_ne_zero_collapses(decidb_cli, tmp_path):
     """The per-row path collapses too: `x <> 0` on a BOOL decision is `x >= 1`."""
     dump = _lowering(decidb_cli).dump_model(
@@ -92,8 +86,6 @@ def test_per_row_ne_zero_collapses(decidb_cli, tmp_path):
     assert not _has_bigm(dump), f"collapsed rows should carry no Big-M:\n{dump}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 def test_intrinsic_nonnegativity_is_enough_to_collapse(decidb_cli, tmp_path):
     """An INT decision is non-negative by default, and that floor is rigid.
 
@@ -113,8 +105,6 @@ def test_intrinsic_nonnegativity_is_enough_to_collapse(decidb_cli, tmp_path):
     assert "sense=> rhs=1" in rows[0], f"expected `>= 1`, got: {rows[0]}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 def test_interior_k_keeps_the_disjunction(decidb_cli, tmp_path):
     """`SUM(x) <> 2` with SUM(x) reaching 0..4 is genuinely two-sided — keep the Big-M.
 
@@ -133,8 +123,6 @@ def test_interior_k_keeps_the_disjunction(decidb_cli, tmp_path):
     assert _has_bigm(dump), f"an interior K still needs its Big-M:\n{dump}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 def test_user_written_bound_does_not_license_a_collapse(decidb_cli, tmp_path):
     """`x >= 0` written by the user is loosenable, so it may not be baked into the shape.
 
@@ -158,8 +146,6 @@ def test_user_written_bound_does_not_license_a_collapse(decidb_cli, tmp_path):
     assert _has_bigm(dump), f"a loosenable floor must not collapse:\n{dump}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 def test_collapsed_and_disjunctive_forms_agree_on_the_optimum(decidb_cli):
     """The two encodings must describe the same feasible set.
 
@@ -182,8 +168,6 @@ def test_collapsed_and_disjunctive_forms_agree_on_the_optimum(decidb_cli):
     assert sum(x_of(collapsed)) == sum(x_of(disjunctive)) == 1
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 def test_collapsed_ne_is_still_removable_in_diagnosis(decidb_cli):
     """A collapsed `<>` keeps the remove-only repair the disjunctive one gets.
 
@@ -213,9 +197,6 @@ def test_collapsed_ne_is_still_removable_in_diagnosis(decidb_cli):
     ), f"dropping `x <> 0` reaches objective 0, not 2:\n{text}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 def test_bool_domain_reaches_the_bigm_derivation(decidb_cli, tmp_path):
     """A BOOL decision's [0,1] ceiling must reach the box every Big-M is derived from.
 
@@ -260,9 +241,6 @@ def test_bool_domain_reaches_the_bigm_derivation(decidb_cli, tmp_path):
     assert bigm(as_bool) < 1000.0, f"M looks like the fallback constant:\n{as_bool}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 def test_bool_ceiling_licenses_an_unreachable_drop(decidb_cli, tmp_path):
     """With the ceiling in the box, the collapse can see a BOOL's upper side too.
 
@@ -280,8 +258,6 @@ def test_bool_ceiling_licenses_an_unreachable_drop(decidb_cli, tmp_path):
     assert _rows(dump) == [], f"an unreachable `<>` should emit no rows:\n{dump}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 def test_collapse_still_fires_natively(decidb_cli, tmp_path):
     """The collapse is a fact about the LHS's reachable range, not about the encoding.
 
@@ -309,9 +285,6 @@ def test_collapse_still_fires_natively(decidb_cli, tmp_path):
 _LOWERED = "(VALUES (1, true), (2, false), (3, false)) t(id, p)"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.when
-@pytest.mark.correctness
 def test_collapse_fires_on_a_default_instance_of_a_lowered_decision(decidb_cli, tmp_path):
     """`when not p: x <> 0` reads rows 2 and 3, where the floor is still 0, so each collapses to `x >= 1` although
     row 1's floor is -5. The rigid box of the decision is re-opened below 0 (a diagnosis may loosen the floor), but
@@ -329,9 +302,6 @@ def test_collapse_fires_on_a_default_instance_of_a_lowered_decision(decidb_cli, 
     assert not _has_bigm(dump), f"collapsed rows should carry no Big-M:\n{dump}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.when
-@pytest.mark.correctness
 def test_lowered_instance_keeps_the_disjunction(decidb_cli, tmp_path):
     """`when p: x <> 0` reads row 1, whose floor is -5: 0 is interior, so both branches are live."""
     dump = _lowering(decidb_cli).dump_model(
@@ -345,9 +315,6 @@ def test_lowered_instance_keeps_the_disjunction(decidb_cli, tmp_path):
     assert len(_rows(dump)) == 2 and _has_bigm(dump), f"a lowered instance keeps the Big-M pair:\n{dump}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.when
-@pytest.mark.correctness
 def test_bigm_on_a_default_instance_is_sized_from_zero(decidb_cli, tmp_path):
     """`x <> 2` on rows 2 and 3 sizes M from their box [0, 4], as the same clause over a decision no `when` lowers.
     Sized from the decision's box (-5 to 4) it would be 5 larger."""
@@ -379,9 +346,6 @@ def test_bigm_on_a_default_instance_is_sized_from_zero(decidb_cli, tmp_path):
     ), f"M follows the decision's box, not the instance's:\nLOWERED:\n{lowered}\nPLAIN:\n{plain}"
 
 
-@pytest.mark.cons_comparison
-@pytest.mark.when
-@pytest.mark.correctness
 def test_bigm_on_a_floor_every_row_keeps_is_sized_from_that_floor(decidb_cli, tmp_path):
     """`when p: x >= 3` over rows `p` keeps all of is the floor of every instance, so `x <> 4` sizes M from [3, 5] as
     the unconditional `x >= 3` does, and not from the default floor of 0."""

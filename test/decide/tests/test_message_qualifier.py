@@ -30,7 +30,6 @@ def _diagnosis(cli, sql):
     return {row["clause"]: row for row in csv.DictReader(io.StringIO(result.stdout))}, result.stdout + result.stderr
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("scope", ["when p per g:"])
 def test_product_not_equal_refusal_quotes_the_scope(decidb_cli, scope):
     """`decide_rewrite_notequal_avg.cpp`: the `<>` refusal over a product of decisions points at the clause."""
@@ -42,7 +41,6 @@ def test_product_not_equal_refusal_quotes_the_scope(decidb_cli, scope):
     )
 
 
-@pytest.mark.error
 def test_drop_label_quotes_the_scope(decidb_cli):
     """`MakeDropEdit`: the clause offered for removal keeps its `when` and `per`."""
     sql = f"""SELECT id, x FROM (VALUES (1, true, 'a'), (2, true, 'a')) t(id, p, g)
@@ -52,14 +50,12 @@ def test_drop_label_quotes_the_scope(decidb_cli):
     assert findings["when p per g: sum(x) <> 0"]["edit_source"] == "remove_only", text
 
 
-@pytest.mark.error
 def test_loosen_label_and_suggestion_quote_the_scope(decidb_cli):
     """`MakeLoosenEdit`: both the clause and the suggested change carry the scope."""
     findings, text = _diagnosis(decidb_cli, _select("when p per g: sum(x) >= 5", var="x(BOOL)"))
     assert findings["when p per g: sum(x) >= 5"]["suggested_change"] == "when p per g: sum(x) >= 2", text
 
 
-@pytest.mark.error
 def test_virtual_offset_label_and_suggestion_quote_the_scope(decidb_cli):
     """`MakeVirtualOffsetEdit`: a data-backed bound's offset keeps the scope, in the label and the change."""
     sql = f"SELECT id, x FROM {_DATA} DECIDE x(BOOL) SUCH THAT when p: x >= cap MAXIMIZE SUM(x)"
@@ -67,7 +63,6 @@ def test_virtual_offset_label_and_suggestion_quote_the_scope(decidb_cli):
     assert findings["when p: x >= cap"]["suggested_change"] == "when p: x >= cap - 4", text
 
 
-@pytest.mark.error
 def test_unreachable_bound_label_quotes_the_scope(decidb_cli):
     """`CollectUnreachableClauses`: the clause named as out of reach keeps its scope."""
     sql = """WITH data AS (SELECT 0 AS g, -1e1000::DOUBLE AS cap, true AS p UNION ALL
@@ -78,7 +73,6 @@ def test_unreachable_bound_label_quotes_the_scope(decidb_cli):
     assert findings["when p per g: min(x) by (g) <= -inf"]["edit_source"] == "unreachable_bound", text
 
 
-@pytest.mark.error
 def test_bool_bound_refusal_quotes_the_scope(decidb_cli):
     """`PhysicalDecide`: the bound a BOOL cannot hold points at the clause that wrote it, under the `per` it was
     written under. The `per` is a relation element (`per t`) because the refusal reads the box a constant bound folds
@@ -97,7 +91,6 @@ _BOOL_BOUND = "'x' is a BOOL decision"
 _NON_NEGATIVE = "'x' is never negative"
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off", "auto"])
 @pytest.mark.parametrize("scope", _SCOPES)
 def test_a_scoped_bool_bound_refusal_quotes_the_scope(decidb_cli, scope, mode):
@@ -107,7 +100,6 @@ def test_a_scoped_bool_bound_refusal_quotes_the_scope(decidb_cli, scope, mode):
     decidb_cli.assert_error_at(sql, kind="Invalid Input Error", at="x <= -1", word=_BOOL_BOUND)
 
 
-@pytest.mark.error
 def test_a_per_bound_a_bool_cannot_reach_names_its_clause(decidb_cli):
     """`CheckDomain` reads the lower end too: a floor above 1 contradicts a BOOL, as it does a folded bound."""
     decidb_cli.assert_error_at(
@@ -115,7 +107,6 @@ def test_a_per_bound_a_bool_cannot_reach_names_its_clause(decidb_cli):
     )
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off", "auto"])
 @pytest.mark.parametrize("scope", ["per g:", "when p per g:"])
 def test_a_per_bound_a_non_negative_decision_cannot_hold_names_its_clause(decidb_cli, scope, mode):
@@ -125,7 +116,6 @@ def test_a_per_bound_a_non_negative_decision_cannot_hold_names_its_clause(decidb
     decidb_cli.assert_error_at(sql, kind="Invalid Input Error", at="x <= -1", word=_NON_NEGATIVE)
 
 
-@pytest.mark.error
 @pytest.mark.parametrize("mode", ["off", "auto"])
 @pytest.mark.parametrize("var, tail", [("x(BOOL)", _BOOL_BOUND), ("x(INT)", _NON_NEGATIVE)])
 def test_an_easy_extremum_bound_the_domain_cannot_hold_names_its_clause(decidb_cli, var, tail, mode):
@@ -134,7 +124,6 @@ def test_an_easy_extremum_bound_the_domain_cannot_hold_names_its_clause(decidb_c
     decidb_cli.assert_error_at(sql, kind="Invalid Input Error", at="max(x) <= -1", word=tail)
 
 
-@pytest.mark.error
 def test_a_bound_that_reads_the_data_is_not_a_domain_refusal(decidb_cli):
     """`CheckDomain` declines a bound whose ends are not constants (`per g: x <= cap`): the solve and DIAGNOSE report
     it, since the data says whether a row is left that it contradicts."""
@@ -157,7 +146,6 @@ def _solves_as_the_oracle(cli, oracle, name, rows, clauses, bounds, mode="auto")
     assert sum(row[columns.index("x")] for row in found) == pytest.approx(expected)
 
 
-@pytest.mark.correctness
 def test_a_per_bound_no_row_reaches_is_not_checked(decidb_cli, oracle_solver):
     """`CheckDomain` checks an instance's row only: every `g` is NULL, so no row is in a class of `per g:` and
     `per g: x <= -1` writes none. The query solves, `x` at its other bound."""
@@ -171,7 +159,6 @@ def test_a_per_bound_no_row_reaches_is_not_checked(decidb_cli, oracle_solver):
     )
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("mode", ["off", "auto"])
 def test_an_easy_extremum_bound_no_row_reaches_is_not_checked(decidb_cli, oracle_solver, mode):
     """The members of `per g: max(x) <= -1` are the rows in a class of `g`: with every `g` NULL it writes none."""
@@ -186,7 +173,6 @@ def test_an_easy_extremum_bound_no_row_reaches_is_not_checked(decidb_cli, oracle
     )
 
 
-@pytest.mark.correctness
 def test_a_per_floor_that_lowers_the_domain_lets_the_upper_bound_below_zero_hold(decidb_cli, oracle_solver):
     """`per g: x >= -5` lowers the floor of the decisions of its classes, so `per g: x <= -3` on them holds. The row
     in no class keeps the floor of 0, and `CheckDomain` never sees it."""
@@ -200,7 +186,6 @@ def test_a_per_floor_that_lowers_the_domain_lets_the_upper_bound_below_zero_hold
     )
 
 
-@pytest.mark.error
 def test_highs_coefficient_refusal_quotes_the_scope(decidb_cli_highs):
     """HiGHS's refusal of a limit it cannot hold points at the clause, under any scope."""
     sql = _select("x >= 0 AND x <= 5 AND when p per g: SUM(x) >= 1e40", var="x(REAL)")

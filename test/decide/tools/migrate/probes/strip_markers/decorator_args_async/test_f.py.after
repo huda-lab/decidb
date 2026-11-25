@@ -1,0 +1,6 @@
+import pytest
+
+
+@pytest.mark.parametrize("n", [1])
+async def test_f(n):
+    assert n

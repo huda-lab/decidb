@@ -28,7 +28,6 @@ def _packed(text):
 
 # One per span the parser keeps: a `by` key, a `when` condition (four writings of one), a side of a comparison and a
 # `per` key with its `by`.
-@pytest.mark.explain
 @pytest.mark.parametrize(
     "clause",
     [
@@ -51,7 +50,6 @@ def test_a_clause_echoes_exactly_as_typed(decidb_cli, clause):
 
 
 # The case of a function and of a column in a side, and inside a `when` scope's text.
-@pytest.mark.explain
 @pytest.mark.parametrize("clause", ["SUM(x) <= 10", "Sum(X) <= 10", "when ID > 1 AND G IS NOT NULL: SUM(x) <= 10"])
 def test_mixed_case_echoes_as_typed(decidb_cli, clause):
     """D32's lower-casing no longer applies to quoted text: the case is the user's."""
@@ -61,13 +59,11 @@ def test_mixed_case_echoes_as_typed(decidb_cli, clause):
     assert "≡" not in plan
 
 
-@pytest.mark.explain
 def test_a_comparison_that_canonicalization_moved_keeps_its_canonical_layer(decidb_cli):
     plan = _plan(decidb_cli, "10 >= SUM(x)")
     assert "10>=SUM(x)" in plan and "≡sum(x)<=10" in plan, plan
 
 
-@pytest.mark.explain
 def test_a_view_echoes_as_typed(decidb_cli):
     """A stored view re-parses its SQL, so its clauses have spans too."""
     result = decidb_cli.execute_raw(
@@ -78,7 +74,6 @@ def test_a_view_echoes_as_typed(decidb_cli):
     assert "whenID>1:SUM(x)<=10" in re.sub(r"[│\s]", "", result.stdout), result.stdout + result.stderr
 
 
-@pytest.mark.explain
 def test_a_prepared_statement_with_a_placeholder_echoes_as_typed(decidb_cli):
     """A `?` in the select list sits next to the DECIDE tail; under `PRAGMA verify_serializer` the statement is
     re-parsed from its ToString, which prints the tail as written, so the echo is the same in both modes."""
@@ -90,7 +85,6 @@ def test_a_prepared_statement_with_a_placeholder_echoes_as_typed(decidb_cli):
     assert "SUM(x)<=10" in plan and "whenID>1:Sum(x)>=0" in plan, result.stdout + result.stderr
 
 
-@pytest.mark.explain
 def test_a_macro_argument_in_a_decide_tail_does_not_borrow_the_bodys_text(decidb_cli):
     """A macro's body was cut from the macro's definition and an argument from the call, so their locations mean
     different text. The call is padded so the argument's operator sits at the offset of the body's `>=`: without the
@@ -106,7 +100,6 @@ def test_a_macro_argument_in_a_decide_tail_does_not_borrow_the_bodys_text(decidb
     assert "x>=0" in plan and "x<=3" in plan and "x<=0" not in plan, plan
 
 
-@pytest.mark.explain
 def test_a_between_in_a_macro_tail_with_an_argument_is_written_from_its_halves(decidb_cli):
     """A tail an argument was substituted into keeps no source text, so a BETWEEN reads its sides off its two halves:
     the clause is `x BETWEEN 1 AND 3`, and each half follows it."""
@@ -119,7 +112,6 @@ def test_a_between_in_a_macro_tail_with_an_argument_is_written_from_its_halves(d
     assert "xBETWEEN1AND3≡x>=1≡x<=3" in plan, plan
 
 
-@pytest.mark.error
 def test_a_reducer_in_a_macro_body_keeps_its_name_in_the_bound_check(decidb_cli):
     """The reducer inside `ts` has no location in the query (its body was parsed from the macro's definition), so the
     value that stands for it in a group bound carries the text it prints as: the check of the bound names the call,
@@ -133,7 +125,6 @@ def test_a_reducer_in_a_macro_body_keeps_its_name_in_the_bound_check(decidb_cli)
     cli.assert_error_at(f"{_OFF}{create}; {query}", kind="Invalid Input Error", at="ts(cap)")
 
 
-@pytest.mark.explain
 def test_a_macro_without_arguments_in_its_tail_keeps_its_text(decidb_cli):
     create = (
         "CREATE TEMP MACRO n() AS TABLE SELECT id, x FROM (VALUES (1, 5)) t(id, cap) "

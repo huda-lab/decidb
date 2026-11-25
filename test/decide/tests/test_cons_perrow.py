@@ -12,12 +12,6 @@ from ._scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is 
 from ._scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.cons_mixed
-@pytest.mark.cons_multi
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_q07_row_wise_bounds(decidb_cli, duckdb_conn, oracle_solver):
     """Row-wise bounds: x <= 5 for each row, plus SUM(x) <= 100."""
     sql = """
@@ -69,11 +63,6 @@ def test_q07_row_wise_bounds(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_per_row_lower_bound(decidb_cli, duckdb_conn, oracle_solver):
     """Per-row lower bound: x >= 1 forces all variables to at least 1."""
     sql = """
@@ -123,11 +112,6 @@ def test_per_row_lower_bound(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.cons_aggregate
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_reversed_bound_comparisons_are_normalized(decidb_cli, oracle_solver):
     """Equivalent reversed comparisons (`K >= x`, `K <= x`, `K >= SUM(x)`)
     bind as the canonical DECIDE-LHS forms. The bounds must hold per row, and the
@@ -170,10 +154,6 @@ def test_reversed_bound_comparisons_are_normalized(decidb_cli, oracle_solver):
 # query itself writes and the type's default bound.
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 # One operator per case: DecideTermSplitter::Split reads `+`, binary `-`, `/` and a product each by its own branch and
 # recurses on the operands, so `x / 2 + 1` and `x + 3 - 1` reach only the branches of `x / 2`, `x + 3` and `x - 3`.
 # `2 * x + 3` is the one case with the product.
@@ -229,10 +209,6 @@ def test_perrow_linear_lhs_upper_bound(decidb_cli, duckdb_conn, oracle_solver, l
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_perrow_unary_minus_lower_bound(decidb_cli, duckdb_conn, oracle_solver):
     """Unary minus on LHS: `-x <= -K` means `x >= K`. The oracle states `-x_i <= -2` on every row."""
     sql = """
@@ -274,10 +250,6 @@ def test_perrow_unary_minus_lower_bound(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_perrow_data_column_in_lhs(decidb_cli, duckdb_conn, oracle_solver):
     """`x - col <= K` must bound x per row by `K + col[row]`. Before Fix A, the
     data column was silently dropped and every row got x = K."""
@@ -325,9 +297,6 @@ def test_perrow_data_column_in_lhs(decidb_cli, duckdb_conn, oracle_solver):
 # pin the behavior so regressions surface at CI time.
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_perrow_negative_constant_divisor(decidb_cli, duckdb_conn, oracle_solver):
     """`x / -2 <= 1` is equivalent to `-0.5 * x <= 1`, i.e., `x >= -2`. The
     coefficient-scaling path must produce the correct signed coefficient — a
@@ -370,9 +339,6 @@ def test_perrow_negative_constant_divisor(decidb_cli, duckdb_conn, oracle_solver
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_perrow_strict_lt_with_offset(decidb_cli, duckdb_conn, scope_solver):
     """`x + 3 < 10` with integer x: strict-< on integers becomes `<= K-1`. Checks that
     RHS adjustment and strict-inequality handling compose. The scope oracle states the
@@ -401,9 +367,6 @@ def test_perrow_strict_lt_with_offset(decidb_cli, duckdb_conn, scope_solver):
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 def test_perrow_integer_with_fractional_coef(decidb_cli, duckdb_conn, oracle_solver):
     """`x / 3 <= 1` with integer x. The extracted coefficient is 1/3 (fractional)
     but the variable is integer-typed; the solver must floor correctly
@@ -445,10 +408,6 @@ def test_perrow_integer_with_fractional_coef(decidb_cli, duckdb_conn, oracle_sol
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.when_row
-@pytest.mark.correctness
 def test_perrow_when_plus_linear_lhs(decidb_cli, duckdb_conn, oracle_solver):
     """WHEN + linear LHS: `when flag: x + 3 <= 10` constrains only matching rows.
     Non-matching rows fall back to the explicit `x <= 20` bound."""
@@ -491,8 +450,6 @@ def test_perrow_when_plus_linear_lhs(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.cons_perrow
-@pytest.mark.error
 def test_perrow_division_by_zero_column_errors_cleanly(decidb_cli):
     """When a coefficient expression evaluates to NaN/Infinity at some row
     (e.g., `x / col` with a zero in the column), the NaN guard must fire

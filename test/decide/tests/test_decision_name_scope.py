@@ -5,8 +5,6 @@ import pytest
 DATA = "(VALUES (1, 10), (2, 20)) t(a, v)"
 
 
-@pytest.mark.error_binder
-@pytest.mark.error
 def test_decision_named_like_a_using_column(decidb_cli):
     decidb_cli.assert_error_at(
         """SELECT * FROM (VALUES (1, 10), (2, 20)) A(k, v) JOIN (VALUES (1, 5), (2, 6)) B(k, w) USING (k)
@@ -16,8 +14,6 @@ def test_decision_named_like_a_using_column(decidb_cli):
     )
 
 
-@pytest.mark.error_binder
-@pytest.mark.error
 @pytest.mark.parametrize(
     "decisions, where, at",
     [

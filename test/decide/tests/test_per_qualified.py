@@ -16,15 +16,11 @@ These tests pin down both:
     equivalent queries.
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 from ._oracle_helpers import group_indices
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_per_single_qualified_column_in_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """`per s.s_nationkey:` in a JOIN-based SUCH THAT constraint.
 
@@ -78,8 +74,6 @@ def test_per_single_qualified_column_in_constraint(decidb_cli, duckdb_conn, orac
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_per_multi_column_all_qualified(decidb_cli, duckdb_conn, oracle_solver):
     """`per s.s_nationkey, n.n_regionkey:` — qualified composite key.
 
@@ -132,8 +126,6 @@ def test_per_multi_column_all_qualified(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_per_multi_column_mixed_qualified_and_bare(decidb_cli):
     """`per col, t.col:` and `per t.col, col:` both parse and run.
 
@@ -179,8 +171,6 @@ def test_per_multi_column_mixed_qualified_and_bare(decidb_cli):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_per_qualified_equivalent_to_unqualified(decidb_cli):
     """Adding a qualifier to a `per` key must not change semantics — pure syntax.
 
@@ -207,8 +197,6 @@ def test_per_qualified_equivalent_to_unqualified(decidb_cli):
     )
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_per_qualified_with_table_alias(decidb_cli):
     """`FROM supplier AS s` + `per s.s_nationkey:` (alias form).
 
@@ -228,8 +216,6 @@ def test_per_qualified_with_table_alias(decidb_cli):
     assert "x" in cols, f"Expected 'x' in result columns, got {cols}"
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_per_with_when_qualified_column(decidb_cli):
     """Combined `when cond per t.col: expr` — a qualified key after a `when`.
 
@@ -247,8 +233,6 @@ def test_per_with_when_qualified_column(decidb_cli):
     assert rows, "Expected result rows from WHEN+PER+qualifier query"
 
 
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_per_qualified_in_objective(decidb_cli):
     """`per s.s_nationkey:` on the objective side (the two-level form).
 
@@ -267,8 +251,6 @@ def test_per_qualified_in_objective(decidb_cli):
     assert rows, "Expected result rows from objective-side qualified PER"
 
 
-@pytest.mark.per_clause
-@pytest.mark.error
 def test_per_unknown_qualifier_gives_clean_error(decidb_cli):
     """`per unknown_table.col:` must produce a clean error, not crash.
 

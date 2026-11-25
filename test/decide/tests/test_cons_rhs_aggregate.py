@@ -40,8 +40,6 @@ def _selected(decidb_cli, cons):
     return sorted(int(r[ii]) for r in rows if int(round(float(r[xi]))) == 1)
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_rhs_sum_matches_explicit_hoist(decidb_cli):
     """SUM(x*weight) <= SUM(b) is identical to SUM(x*weight) - SUM(b) <= 0."""
     direct = _selected(decidb_cli, "SUM(x * weight) <= SUM(b)")
@@ -49,9 +47,6 @@ def test_rhs_sum_matches_explicit_hoist(decidb_cli):
     assert direct == hoist
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.per_clause
-@pytest.mark.correctness
 def test_rhs_sum_per_group_bound(decidb_cli):
     """`per` carries a per-group RHS. Here every group's budget is 10 (SUM(b) over
     2 rows), so each group admits exactly one item: the higher-profit one."""
@@ -59,8 +54,6 @@ def test_rhs_sum_per_group_bound(decidb_cli):
     assert _selected(decidb_cli, "per grp: sum(x * weight) by (grp) <= sum(b) by (grp)") == [2, 4]
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_rhs_avg_matches_scalar(decidb_cli):
     """AVG on both sides shares the group denominator. AVG(x*profit) <= AVG(cap)
     with cap = 2 everywhere reduces to SUM(x*profit) <= 2*N; here it caps the
@@ -83,9 +76,6 @@ def test_rhs_avg_matches_scalar(decidb_cli):
     assert n_direct == n_hoist
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.when_constraint
-@pytest.mark.correctness
 def test_rhs_aggregate_local_when(decidb_cli):
     """A `when` inside a bound-side reducer is the reducer's own: it scopes only that
     reducer's rows, not the whole constraint. In `SUM(x*weight) <= sum(when w: b)`
@@ -98,8 +88,6 @@ def test_rhs_aggregate_local_when(decidb_cli):
     assert direct == hoist
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_rhs_count_is_group_aware(decidb_cli, scope_solver):
     """COUNT(*) counts the constraint's own rows.
 
@@ -132,8 +120,6 @@ def test_rhs_count_is_group_aware(decidb_cli, scope_solver):
     )
 
 
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_rhs_avg_mixed_with_other_terms(decidb_cli):
     """`<= 2 * AVG(b)` solves, and keeps AVG's fractional value.
 

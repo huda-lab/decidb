@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "stdout": [
+    "Dry run: 1 files would change",
+    "line 6 (pytestmark entries): pytest.mark.cons_in"
+  ],
+  "stderr": []
+}

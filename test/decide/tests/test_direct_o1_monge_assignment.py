@@ -232,25 +232,16 @@ def _agree(decidb_cli, oracle_solver, name, wrap="plain"):
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(ORACLE_CASES))
 def test_o1_monge_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, name)
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.sql_subquery
-@pytest.mark.correctness
 @pytest.mark.parametrize("wrap", ["parent_join", "recombined_filters"])
 def test_o1_monge_agrees_inside_a_parent_context(decidb_cli, oracle_solver, wrap):
     _agree(decidb_cli, oracle_solver, "squared_min", wrap)
 
 
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 @pytest.mark.parametrize("empty", ["left", "right"])
 def test_o1_monge_an_empty_side_gives_an_empty_result_not_an_infeasible_error(decidb_cli, empty):
     # The other side has rows, so the class counts differ; the cross product has no pair rows and the solver answers it.
@@ -260,8 +251,6 @@ def test_o1_monge_an_empty_side_gives_an_empty_result_not_an_infeasible_error(de
         assert run(decidb_cli, sql, mode)[0] == [], mode
 
 
-@pytest.mark.var_boolean
-@pytest.mark.correctness
 def test_o1_monge_a_filter_across_both_sides_keeps_the_solver(decidb_cli):
     # `l.lpos < r.rpos` makes a join, and the join misses the pair (2, 7): the rule has no complete cross product. The
     # solver still answers it, and `auto` runs the solver.
@@ -292,9 +281,6 @@ NULLABLE_CASES = {
 }
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(NULLABLE_CASES))
 def test_o1_monge_a_position_not_declared_not_null_keeps_the_solver(decidb_cli, oracle_solver, name):
     case = NULLABLE_CASES[name]
@@ -322,9 +308,6 @@ ERROR_CASES = {
 }
 
 
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(ERROR_CASES))
 def test_o1_monge_error_cases_fail_on_both_paths(decidb_cli, name):
     sql = _sql(ERROR_CASES[name])
@@ -332,9 +315,6 @@ def test_o1_monge_error_cases_fail_on_both_paths(decidb_cli, name):
     assert outcome(decidb_cli, sql, "require") == ("error", "invalid_value")
 
 
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("wrap", ["limit_one", "count"])
 def test_o1_monge_a_bad_position_on_the_last_row_raises_whatever_the_parent_reads(decidb_cli, wrap):
     # 71 x 71 pairs, and the last left row inserted is the only NaN. A parent that reads one row or a count still
@@ -379,9 +359,6 @@ def _plan_text(decidb_cli, sql):
     return decidb_cli.execute_raw(f"SET decide_direct_solve='require'; {explain}").stdout
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(COPIED_CASES))
 def test_o1_monge_a_side_that_is_not_a_repeatable_scan_is_copied_and_still_applies(decidb_cli, oracle_solver, name):
     case, copies = COPIED_CASES[name]
@@ -403,9 +380,6 @@ NULL_KEY_BOTH_SIDES = _case(
 )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_o1_monge_duplicate_rows_with_a_null_key_on_both_sides_are_one_class_each(decidb_cli, oracle_solver):
     case = NULL_KEY_BOTH_SIDES
     oracle = _oracle_model(oracle_solver, case)
@@ -486,9 +460,6 @@ def _check_keyed_assignment(case, oracle, rows, columns, mode):
     assert cost == pytest.approx(oracle.objective_value, abs=1e-6), (mode, cost, oracle.objective_value)
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(KEYED_CASES))
 def test_o1_monge_signed_zeros_and_nans_in_a_key_column_are_one_class_as_on_the_solver_path(
     decidb_cli, oracle_solver, name
@@ -503,9 +474,6 @@ def test_o1_monge_signed_zeros_and_nans_in_a_key_column_are_one_class_as_on_the_
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.error
-@pytest.mark.correctness
 def test_o1_monge_a_decimal_product_that_overflows_raises_on_both_paths_though_no_check_is_made(decidb_cli):
     # DECIMAL(38, 0) positions are finite however large, so the coefficient has no check of its own to raise. DuckDB's
     # own multiplication overflows on the one pair, and the plan must still compute the coefficient on every pair.
@@ -530,9 +498,6 @@ NEGATED_DISTANCE_CASES = {
 }
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(NEGATED_DISTANCE_CASES))
 def test_o1_monge_maximizing_a_negated_distance_is_minimizing_it(decidb_cli, oracle_solver, name):
     case = NEGATED_DISTANCE_CASES[name]
@@ -637,9 +602,6 @@ def _keyed_sides_sql(case):
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(KEYED_SIDES))
 def test_o1_monge_a_column_key_of_its_table_agrees_with_the_oracle(decidb_cli, oracle_solver, name):
     case = KEYED_SIDES[name]
@@ -652,9 +614,6 @@ def test_o1_monge_a_column_key_of_its_table_agrees_with_the_oracle(decidb_cli, o
     )
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(UNKEYED_SIDES))
 def test_o1_monge_a_column_that_is_no_key_of_its_table_keeps_the_solver(decidb_cli, oracle_solver, name):
     case = UNKEYED_SIDES[name]

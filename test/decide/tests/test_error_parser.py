@@ -7,8 +7,6 @@ DECIDE syntax errors are caught at parse time with clear error messages.
 import pytest
 
 
-@pytest.mark.error_parser
-@pytest.mark.error
 class TestParserErrors:
     """DECIDE parser should reject malformed syntax."""
 

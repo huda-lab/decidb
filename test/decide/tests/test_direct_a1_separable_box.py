@@ -837,19 +837,11 @@ SOLVER_OFF_BY_ONE = {
 }
 
 
-@pytest.mark.var_real
-@pytest.mark.var_integer
-@pytest.mark.var_boolean
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(A1_CASES))
 def test_a1_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, A1_CASES[name])
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(SOLVER_OFF_BY_ONE))
 def test_a1_reads_a_fractional_strict_bound_correctly(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, SOLVER_OFF_BY_ONE[name])
@@ -869,7 +861,6 @@ CONTEXTS = (
 CONTEXT_CASES = [(base, wrap) for base in ("real_objective_sq_when", "two_decisions_mixed") for wrap in CONTEXTS]
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("base,wrap", CONTEXT_CASES)
 def test_a1_agrees_inside_a_parent_context(decidb_cli, oracle_solver, base, wrap):
     _agree(decidb_cli, oracle_solver, A1_CASES[base], wrap=wrap)
@@ -884,10 +875,6 @@ HUGE_FACTOR_ROWS = (
 )
 
 
-@pytest.mark.var_real
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 @pytest.mark.parametrize("domain", ["REAL", "INT"])
 def test_a1_a_square_factor_of_1e308_has_the_turning_point_of_the_factor_one_problem(decidb_cli, oracle_solver, domain):
     # Multiplying the objective by a positive constant leaves its minimizer where it was, so the oracle solves the
@@ -907,7 +894,6 @@ def test_a1_a_square_factor_of_1e308_has_the_turning_point_of_the_factor_one_pro
     _check_assignment(unit, rows, columns, oracle, "require")
 
 
-@pytest.mark.correctness
 def test_a1_empty_source_returns_no_rows_whatever_the_bounds_say(decidb_cli):
     for bounds in ("x >= 5 AND x <= 3", "x >= 0"):
         for objective_sql in ("MAXIMIZE SUM(x)", "MINIMIZE SUM(POWER(x - 1, 2))", ""):
@@ -919,7 +905,6 @@ def test_a1_empty_source_returns_no_rows_whatever_the_bounds_say(decidb_cli):
                 assert _run(decidb_cli, sql, mode)[0] == []
 
 
-@pytest.mark.correctness
 def test_a1_binder_rejects_strict_bounds_on_real_before_direct_solve_is_asked(decidb_cli):
     for mode in ("off", "require"):
         decidb_cli.assert_error_at(
@@ -968,8 +953,6 @@ A1_ERROR_CASES = {
 }
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(A1_ERROR_CASES))
 def test_a1_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = A1_ERROR_CASES[name]
@@ -982,8 +965,6 @@ def test_a1_error_cases_fail_on_both_paths(decidb_cli, name):
     assert error_class(str(direct_error.value)) == expected, str(direct_error.value)
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 def test_a1_late_bad_row_raises_under_count_and_where(decidb_cli):
     inner = _late(
         "x(REAL) SUCH THAT x BETWEEN 0 AND cap MINIMIZE SUM(POWER(x - t, 2))",
@@ -996,8 +977,6 @@ def test_a1_late_bad_row_raises_under_count_and_where(decidb_cli):
     assert _run(decidb_cli, f"SELECT i FROM ({inner}) q LIMIT 0", "require")[0] == []
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 def test_a1_an_unused_decision_still_raises(decidb_cli):
     # The solver reads the whole problem even when no column of x is selected.
     sql = f"SELECT id FROM ({_problem(ROWS, bounds='x >= 0', obj='MAXIMIZE SUM(x)', tail='')}) q"
@@ -1069,7 +1048,6 @@ BOUNDARY_CASES = {
 }
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(BOUNDARY_CASES))
 def test_a1_boundary_values_read_like_the_solver(decidb_cli, name):
     sql = BOUNDARY_CASES[name]
@@ -1116,7 +1094,6 @@ def _exact_best(domain, a, b, lower, upper):
     return min(candidates, key=lambda x: (f(x), x))
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("domain", ["REAL", "INT", "BOOL"])
 @pytest.mark.parametrize("seed", [3, 4])
 def test_a1_matches_exact_arithmetic_on_random_rows(decidb_cli, domain, seed):
@@ -1170,7 +1147,6 @@ def _constant_query(decision, problem, parent="SELECT id, x FROM ({}) q ORDER BY
     return parent.format(inner)
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(CONSTANT_PROBLEMS))
 @pytest.mark.parametrize("decision", ["x(REAL)", "x(INT)"])
 def test_a1_a_constant_problem_is_pipelined_and_matches_the_solver(decidb_cli, name, decision):
@@ -1180,7 +1156,6 @@ def test_a1_a_constant_problem_is_pipelined_and_matches_the_solver(decidb_cli, n
     assert "A1_SEPARABLE_BOX" in plan and "direct_verdict" not in plan, plan
 
 
-@pytest.mark.correctness
 def test_a1_a_problem_that_reads_a_column_waits_for_a_verdict_on_every_row(decidb_cli):
     # The rows are not held (no window): a verdict over a first read gates the second, which streams.
     sql = _constant_query("x(REAL)", "x BETWEEN 0 AND id MAXIMIZE SUM(3*x)")
@@ -1191,8 +1166,6 @@ def test_a1_a_problem_that_reads_a_column_waits_for_a_verdict_on_every_row(decid
     assert "direct_verdict" in plan and "WINDOW" not in plan, plan
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 def test_a1_a_problem_that_reads_a_column_raises_however_little_of_the_result_is_read(decidb_cli):
     # The verdict is the only thing that reads the last row when the outer query stops early.
     problem = "x BETWEEN 0 AND id - 2 MAXIMIZE SUM(x)"
@@ -1219,7 +1192,6 @@ def _reducer_bound(decide_text, q_sql="(i % 3 + 1)::DOUBLE", lo_sql="0.0", tail=
     )
 
 
-@pytest.mark.correctness
 def test_a1_each_verdict_gates_one_read_and_the_rows_wait_for_the_newest(decidb_cli, tmp_path):
     # A materialized CTE runs whether or not anything reads it, so the error alone cannot tell a read that waits for
     # its verdict from one that does not. The plan can: every verdict is the gate of exactly one read. With a row check
@@ -1257,7 +1229,6 @@ def test_a1_each_verdict_gates_one_read_and_the_rows_wait_for_the_newest(decidb_
     assert len(verdicts) == 2 and sorted(gates) == sorted(verdicts), (verdicts, gates)
 
 
-@pytest.mark.correctness
 def test_a1_streamed_from_a_copy_reads_the_stored_strings_back_by_row_id(decidb_cli):
     # The stream holds nothing, but the copy it reads from holds every row: the reducer bound and its row check make
     # four reads, so the source is copied, and the string the parent reads comes from a second scan instead.
@@ -1287,7 +1258,6 @@ A1_CHAIN_SOURCES = {
 }
 
 
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(A1_CHAIN_SOURCES))
 def test_a1_a_chain_over_a_stored_table_is_scanned_again_for_each_read(decidb_cli, name):
     # DirectSourceReader::CopyOfChain rebuilds each operator of the chain over a fresh scan: a filter or a projection
@@ -1302,8 +1272,6 @@ def test_a1_a_chain_over_a_stored_table_is_scanned_again_for_each_read(decidb_cl
     assert len(direct) > 0 and direct == _run(decidb_cli, answer, "off")[0]
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 def test_a1_a_late_bad_row_raises_with_a_row_check_in_front_of_the_verdict(decidb_cli):
     # The bound reads a reducer, so the source has a row check (the NaN of q) and A1 a verdict after it. The last row's
     # empty box is found by the verdict alone, however little of the result is read.
@@ -1324,8 +1292,6 @@ def test_a1_a_late_bad_row_raises_with_a_row_check_in_front_of_the_verdict(decid
         _run(decidb_cli, both, "require")
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "problem,message",
     [
@@ -1349,7 +1315,6 @@ def test_a1_a_constant_problem_raises_however_little_of_the_result_is_read(decid
     assert _run(decidb_cli, empty, "require")[0] == []
 
 
-@pytest.mark.correctness
 def test_a1_nested_decisions_agree(decidb_cli):
     # The outer DECIDE reads the inner decision's answer as data, so the inner plan's types and bindings must be exact.
     sql = """
@@ -1363,7 +1328,6 @@ def test_a1_nested_decisions_agree(decidb_cli):
     assert plan.count("A1_SEPARABLE_BOX") >= 2, plan
 
 
-@pytest.mark.correctness
 def test_a1_duplicate_rows_stay_separate_rows(decidb_cli):
     sql = (
         "SELECT id, x FROM (VALUES (1, 5.0), (2, 4.0), (2, 4.0), (3, 6.0)) t(id, cap) "
@@ -1407,10 +1371,6 @@ LOWER_BOUND_AS_NO_BOUND_CASES.update(
 )
 
 
-@pytest.mark.var_real
-@pytest.mark.var_integer
-@pytest.mark.cons_perrow
-@pytest.mark.correctness
 @pytest.mark.parametrize("name", sorted(LOWER_BOUND_AS_NO_BOUND_CASES))
 def test_a1_written_lower_bound_of_no_bound_matches_the_solver(decidb_cli, name):
     domain, constraint, objective, expected = LOWER_BOUND_AS_NO_BOUND_CASES[name]
@@ -1434,8 +1394,6 @@ def _one_decision(objective):
     return f"SELECT x FROM (FROM (VALUES (1)) t(id) DECIDE x(REAL) SUCH THAT x >= 0 AND x <= 10 {objective}) q"
 
 
-@pytest.mark.var_real
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective, unscaled",
     [
@@ -1456,8 +1414,6 @@ def test_a1_coefficients_that_keep_their_precision_are_silent(decidb_cli, object
     assert direct == _run(decidb_cli, _one_decision(unscaled), "require")[0]
 
 
-@pytest.mark.var_real
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "objective",
     [
@@ -1471,8 +1427,6 @@ def test_a1_warns_when_a_coefficient_beside_a_square_leaves_the_normal_range(dec
     _run(decidb_cli, _one_decision(objective), "require", expect_number_range=True)
 
 
-@pytest.mark.var_real
-@pytest.mark.correctness
 def test_a1_warns_when_only_a_later_decision_loses_precision(decidb_cli):
     sql = (
         "SELECT x, y FROM (FROM (VALUES (1)) t(id) DECIDE x(REAL), y(REAL) SUCH THAT x <= 10 AND y <= 10 "

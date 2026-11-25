@@ -81,8 +81,6 @@ def _solve(cli, clause, extra_env=None):
     return sorted(round(float(r[ci["x"]]), 6) for r in rows)
 
 
-@pytest.mark.correctness
-@pytest.mark.obj_maximize
 @pytest.mark.parametrize("name,clause", _ABS_MAXIMIZE_SHAPES, ids=[s[0] for s in _ABS_MAXIMIZE_SHAPES])
 def test_native_and_lowered_agree(decidb_cli_gurobi, name, clause):
     """The gate's two arms must reach the same optimum. This is the A/B."""
@@ -91,7 +89,6 @@ def test_native_and_lowered_agree(decidb_cli_gurobi, name, clause):
     assert native == lowered, f"{name}: native {native} != lowered {lowered}"
 
 
-@pytest.mark.obj_maximize
 def test_native_replaces_rows_with_a_general_constraint(decidb_cli_gurobi):
     """Equal answers are not evidence of equal models, so read the model.
 
@@ -141,7 +138,6 @@ def test_native_replaces_rows_with_a_general_constraint(decidb_cli_gurobi):
         assert len(args.split(",")) == 1
 
 
-@pytest.mark.obj_maximize
 def test_abs_is_native_by_default_when_a_big_m_exists(decidb_cli_gurobi):
     """Which arm a bounded ABS takes, read off the model.
 
@@ -166,7 +162,6 @@ def test_abs_is_native_by_default_when_a_big_m_exists(decidb_cli_gurobi):
     assert default != lowered
 
 
-@pytest.mark.correctness
 def test_native_abs_needs_no_bound(decidb_cli_gurobi):
     """The payoff: a query the Big-M path cannot formulate at all.
 
@@ -182,7 +177,6 @@ def test_native_abs_needs_no_bound(decidb_cli_gurobi):
     )
 
 
-@pytest.mark.correctness
 def test_highs_never_takes_the_native_path(decidb_cli_highs):
     """A capability belongs to one backend, and the gate reads the one in play.
 
@@ -266,8 +260,6 @@ def _solve_grouped(cli, clause, extra_env=None):
     return [(r[ci["g"]], float(r[ci["c"]]), float(r[ci["x"]])) for r in rows]
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 @pytest.mark.parametrize("name,clause,objective", _MINMAX_SHAPES, ids=[s[0] for s in _MINMAX_SHAPES])
 def test_minmax_native_and_lowered_agree(decidb_cli_gurobi, name, clause, objective):
     """`z = MAX(t..)` and the indicator family must reach the same optimum.
@@ -281,7 +273,6 @@ def test_minmax_native_and_lowered_agree(decidb_cli_gurobi, name, clause, object
     assert abs(native - lowered) <= 1e-6, f"{name}: native {native} != lowered {lowered}"
 
 
-@pytest.mark.min_max
 def test_minmax_prefers_the_lowering_when_a_big_m_exists(decidb_cli_gurobi):
     """Which arm a bounded MIN/MAX clause takes, read off the model.
 
@@ -331,8 +322,6 @@ def test_minmax_prefers_the_lowering_when_a_big_m_exists(decidb_cli_gurobi):
     assert binary_columns(forced) == 0, forced
 
 
-@pytest.mark.correctness
-@pytest.mark.min_max
 def test_native_minmax_needs_no_bound(decidb_cli_gurobi):
     """The MIN/MAX payoff, matching the ABS one: no Big-M means no bound needed."""
     clause = "SUCH THAT MAX(x) >= 5 MINIMIZE SUM(x * c)"
@@ -357,8 +346,6 @@ _NOT_EQUAL_SHAPES = [
 ]
 
 
-@pytest.mark.correctness
-@pytest.mark.cons_comparison
 @pytest.mark.parametrize("name,clause,objective", _NOT_EQUAL_SHAPES, ids=[s[0] for s in _NOT_EQUAL_SHAPES])
 def test_not_equal_native_and_lowered_agree(decidb_cli_gurobi, name, clause, objective):
     """`z==0 => LHS <= K-1` / `z==1 => LHS >= K+1` must mean the Big-M pair."""
@@ -367,8 +354,6 @@ def test_not_equal_native_and_lowered_agree(decidb_cli_gurobi, name, clause, obj
     assert abs(native - lowered) <= 1e-6, f"{name}: native {native} != lowered {lowered}"
 
 
-@pytest.mark.correctness
-@pytest.mark.cons_comparison
 def test_native_not_equal_needs_no_bound(decidb_cli_gurobi):
     """The `<>` payoff. An implication needs no constant, so it needs no bound.
 
@@ -382,9 +367,6 @@ def test_native_not_equal_needs_no_bound(decidb_cli_gurobi):
     )
 
 
-@pytest.mark.correctness
-@pytest.mark.cons_comparison
-@pytest.mark.query_diagnostics
 def test_native_not_equal_is_still_diagnosable(decidb_cli_gurobi):
     """The reason `<>` uses indicator constraints and not a general constraint.
 

@@ -90,7 +90,6 @@ _MARKET_SPLIT_SQL = _market_split_sql()
 _FORBIDDEN_JARGON = ["incumbent", "gap", "dual", "ray", "recession", "big-m"]
 
 
-@pytest.mark.query_diagnostics
 class TestSlowCheckpointReport:
     @pytest.mark.parametrize("cli_fixture", _BACKENDS)
     def test_path1_incumbent_report(self, request, cli_fixture):
@@ -162,7 +161,6 @@ _LARGE_LP_SQL = _large_lp_sql()
 _LARGE_QP_SQL = _large_qp_sql()
 
 
-@pytest.mark.query_diagnostics
 class TestNonMipTimeoutHonesty:
     """A2/E2: on an LP/QP timeout no backend proves a bound, so the report and the
     report must claim nothing — no 'within …% of the best possible' line, and no solver
@@ -207,7 +205,6 @@ def _report_count(text: str) -> int:
     )
 
 
-@pytest.mark.query_diagnostics
 class TestSlowContinuation:
     """S3/S4: the prompt at a terminal, the plain error anywhere else, warm resume,
     and what a stop hands back."""
@@ -293,7 +290,6 @@ class TestSlowContinuation:
 _STOP_REQUEST = "stopped at your request"  # interrupt report wording (vs "hit the … time limit")
 
 
-@pytest.mark.query_diagnostics
 class TestSlowFirstSolveInterrupt:
     """Ctrl-C is a peer trigger into the slow branch, decoupled from the time limit: a
     user interrupt on the first solve cuts it short and hands back the best-so-far —
@@ -354,7 +350,6 @@ class TestSlowFirstSolveInterrupt:
 _BEST_SO_FAR = re.compile(r"best objective so far: (\S+)")
 
 
-@pytest.mark.query_diagnostics
 class TestTimeoutObjectiveSign:
     """The model minimizes, so a MAXIMIZE query's incumbent is the negation of its objective; the report shows the
     objective as the user wrote it, and a MINIMIZE query's with its own sign."""

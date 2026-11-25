@@ -38,9 +38,6 @@ def _plan(cli, sql):
     return "".join(ch for ch in out if ch not in box and not ch.isspace())
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_alias_o1_monge_reads_an_absolute_value_under_another_name(decidb_cli, oracle_solver):
     """O1 answers a cost written under another name of its function, on `require` as on the solver path. Its own suite
     writes POWER, an alias of `**`, and ABS; this one writes `@`."""
@@ -55,9 +52,6 @@ def test_alias_o1_monge_reads_an_absolute_value_under_another_name(decidb_cli, o
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_alias_abs_over_a_decision_builds_the_model_of_abs(decidb_cli, tmp_path):
     """`@(x - w)` is accepted over a decision and builds what `ABS(x - w)` builds."""
     sql = f"SELECT id, x FROM {_T} DECIDE x(REAL) SUCH THAT x <= 4 MINIMIZE SUM(@(x - w))"
@@ -66,9 +60,6 @@ def test_alias_abs_over_a_decision_builds_the_model_of_abs(decidb_cli, tmp_path)
     assert _model(decidb_cli, sql, tmp_path) == _model(decidb_cli, reference, tmp_path)
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_alias_arithmetic_over_a_decision_builds_the_model_of_its_operator(decidb_cli, tmp_path):
     written, primary = "multiply(x, w)", "x * w"
     sql = "SELECT id, x FROM {t} DECIDE x(BOOL) SUCH THAT SUM({e}) <= 7 MAXIMIZE SUM(x * v)"
@@ -80,9 +71,6 @@ def test_alias_arithmetic_over_a_decision_builds_the_model_of_its_operator(decid
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_alias_pow_and_power_in_one_product_are_a_square(decidb_cli_highs, tmp_path):
     """`pow(v, 2)` and `power(v, 2)` are one function, so their product of two equal factors is a square."""
     mixed = f"SELECT id, x FROM {_T} DECIDE x(REAL) SUCH THAT x <= 30 MINIMIZE SUM((x - pow(v, 2)) * (x - power(v, 2)))"
@@ -91,9 +79,6 @@ def test_alias_pow_and_power_in_one_product_are_a_square(decidb_cli_highs, tmp_p
     assert _model(decidb_cli_highs, mixed, tmp_path) == _model(decidb_cli_highs, twice, tmp_path)
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_comparison
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "written,primary",
     [("add(x, 0.5) < 3", "x + 0.5 < 3"), ("pow(x, 2) < 10", "x ** 2 < 10")],
@@ -105,10 +90,6 @@ def test_alias_whole_number_check_of_a_strict_comparison_reads_the_primary(decid
     assert _rows(decidb_cli, sql.format(t=_T, c=written)) == _rows(decidb_cli, sql.format(t=_T, c=primary))
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_comparison
-@pytest.mark.error
-@pytest.mark.correctness
 def test_alias_whole_number_check_refuses_a_fractional_factor_under_an_alias(decidb_cli):
     """`multiply(x, v)` is refused as `x * v` is, at the comparison as written."""
     refused = "SELECT id, x FROM {t} DECIDE x(INT) SUCH THAT {c} < 3 MAXIMIZE SUM(x)"
@@ -121,9 +102,6 @@ def test_alias_whole_number_check_refuses_a_fractional_factor_under_an_alias(dec
         )
 
 
-@pytest.mark.var_integer
-@pytest.mark.obj_minimize
-@pytest.mark.correctness
 @pytest.mark.parametrize("written,primary", [("multiply(SUM(x), 2)", "SUM(x) * 2"), ("add(SUM(x), 3)", "SUM(x) + 3")])
 def test_alias_objective_composition_of_a_reducer_reads_the_primary(decidb_cli, written, primary):
     """The objective binder lets a reducer sit under `+`, `-` and `*`, and `multiply`, `add` and `subtract` are those."""
@@ -133,8 +111,6 @@ def test_alias_objective_composition_of_a_reducer_reads_the_primary(decidb_cli, 
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.correctness
 def test_alias_data_aggregate_factor_reads_the_primary(decidb_cli):
     """`multiply(avg(v), SUM(x))` is `avg(v) * SUM(x)`: a data aggregate is one value that scales a reducer."""
     sql = "SELECT id, x FROM {t} DECIDE x(INT) SUCH THAT x <= 4 MAXIMIZE {e} ORDER BY id"
@@ -143,9 +119,6 @@ def test_alias_data_aggregate_factor_reads_the_primary(decidb_cli):
     )
 
 
-@pytest.mark.var_integer
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_alias_mean_answers_as_avg(decidb_cli, tmp_path):
     constraint = "SELECT id, x FROM {t} DECIDE x(INT) SUCH THAT x <= 6 AND {r}(x) >= 3 MINIMIZE SUM(x)"
     objective = "SELECT id, x FROM {t} DECIDE x(INT) SUCH THAT x <= 6 AND SUM(x) <= 9 MAXIMIZE {r}(x)"
@@ -158,9 +131,6 @@ def test_alias_mean_answers_as_avg(decidb_cli, tmp_path):
         )
 
 
-@pytest.mark.explain
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize(
     "written,reprinted",
     [("abs(x - v)", "↳abs(x-v)becomes"), ("@(x - v)", "↳@(x-v)becomes")],
@@ -172,18 +142,12 @@ def test_alias_explain_shows_the_name_as_written(decidb_cli, written, reprinted)
     assert ("@" in plan) == (written.startswith("@")), plan
 
 
-@pytest.mark.explain
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_alias_explain_canonical_form_reprints_a_call_as_written(decidb_cli):
     """The canonical objective moves the coefficient left and reprints the call from the bound tree."""
     plan = _plan(decidb_cli, f"SELECT id, x FROM {_T} DECIDE x(REAL) SUCH THAT x <= 10 MINIMIZE SUM(abs(x - v) * w)")
     assert "≡sum(w*abs(x-v))" in plan and "@" not in plan, plan
 
 
-@pytest.mark.explain
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 @pytest.mark.parametrize("written", ["pow(x - v, 2)", "(x - v) ** 2"])
 def test_alias_explain_shows_a_power_as_written(decidb_cli, written):
     plan = _plan(decidb_cli, f"SELECT id, x FROM {_T} DECIDE x(REAL) SUCH THAT x <= 10 MINIMIZE SUM({written} * w)")
@@ -192,9 +156,6 @@ def test_alias_explain_shows_a_power_as_written(decidb_cli, written):
     assert "sum(w*power(x-v,2))" in plan, plan
 
 
-@pytest.mark.explain
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_alias_explain_shows_a_name_in_data_and_a_reducer_as_written(decidb_cli):
     """DuckDB prints a call in data, under a cast, and a reducer, by their names: those read as written too."""
     plan = _plan(
@@ -205,8 +166,6 @@ def test_alias_explain_shows_a_name_in_data_and_a_reducer_as_written(decidb_cli)
     assert "@" not in plan and "avg(" not in plan and "__" not in plan, plan
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 def test_alias_a_refusal_names_the_function_as_written(decidb_cli):
     """`mod` is an alias of `%`: the refusal names the call as written."""
     decidb_cli.assert_error_at(
@@ -217,8 +176,6 @@ def test_alias_a_refusal_names_the_function_as_written(decidb_cli):
     )
 
 
-@pytest.mark.error
-@pytest.mark.correctness
 def test_alias_a_reducer_refusal_names_the_reducer_as_written(decidb_cli):
     decidb_cli.assert_error_at(
         f"SELECT id, x FROM {_T} DECIDE x(INT) SUCH THAT x <= 4 MAXIMIZE mean(x, 2)",
@@ -228,8 +185,6 @@ def test_alias_a_reducer_refusal_names_the_reducer_as_written(decidb_cli):
     )
 
 
-@pytest.mark.var_real
-@pytest.mark.correctness
 def test_alias_a_name_that_resolves_to_a_user_function_is_not_respelled(decidb_cli):
     """A user's macro of the name of an alias is the function the binder calls, and is left as written."""
     query = (
@@ -244,9 +199,6 @@ def test_alias_a_name_that_resolves_to_a_user_function_is_not_respelled(decidb_c
     assert with_macro != _rows(decidb_cli, query.format(e="power(w, 2)"))
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_alias_mean_and_avg_of_one_body_share_a_helper(decidb_cli, tmp_path):
     """Two clauses that read `AVG(POWER(x, 2))`, one written `mean`, hold the body in one helper decision.
 
@@ -262,9 +214,6 @@ def test_alias_mean_and_avg_of_one_body_share_a_helper(decidb_cli, tmp_path):
     assert columns[0] == columns[1]
 
 
-@pytest.mark.explain
-@pytest.mark.var_real
-@pytest.mark.correctness
 def test_alias_two_names_of_one_call_over_a_decision_are_one_square(decidb_cli):
     """`abs(x - v) * @(x - v)` is the square of one factor: the names the two calls were written under are display."""
     plan = _plan(
@@ -273,9 +222,6 @@ def test_alias_two_names_of_one_call_over_a_decision_are_one_square(decidb_cli):
     assert "≡sum(power(abs(x-v),2))" in plan, plan
 
 
-@pytest.mark.var_real
-@pytest.mark.cons_aggregate
-@pytest.mark.correctness
 def test_alias_a_when_condition_is_respelled_and_shares_its_helper(decidb_cli, tmp_path):
     """A `when` condition is respelled like the rest of the clause.
 

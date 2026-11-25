@@ -30,7 +30,6 @@ def _row_terms(dump: str, row: int = 0) -> dict[int, float]:
 _ROWS = "(VALUES (1, 'A'), (2, 'B'), (3, 'A')) t(id, grp)"
 
 
-@pytest.mark.correctness
 def test_differing_aggregate_local_when_filters_do_not_merge(decidb_cli, tmp_path):
     """`sum(when a: x) + sum(when b: x)` is two row sets, not one column twice.
 
@@ -54,7 +53,6 @@ def test_differing_aggregate_local_when_filters_do_not_merge(decidb_cli, tmp_pat
     ), f"a disjoint-WHEN pair collapsed into one masked term:\n{dump}"
 
 
-@pytest.mark.correctness
 def test_avg_and_sum_on_one_column_do_not_merge(decidb_cli, tmp_path):
     """`SUM(x) + AVG(x)` names one column under two scalings.
 
@@ -75,7 +73,6 @@ def test_avg_and_sum_on_one_column_do_not_merge(decidb_cli, tmp_path):
     ), f"an AVG term merged with a SUM term before scaling:\n{dump}"
 
 
-@pytest.mark.correctness
 def test_opposite_signs_subtract_rather_than_add(decidb_cli, tmp_path):
     """`SUM(3*x) - SUM(x)` combines to 2, not 4.
 

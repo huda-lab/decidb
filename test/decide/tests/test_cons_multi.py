@@ -4,18 +4,10 @@ Covers:
   - q06_multi_constraint: weight (quantity) + volume (size) constraints with join
 """
 
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.var_boolean
-@pytest.mark.cons_multi
-@pytest.mark.cons_aggregate
-@pytest.mark.sql_joins
-@pytest.mark.obj_maximize
-@pytest.mark.correctness
 def test_q06_multi_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """Multiple constraints: weight (quantity) <= 500 AND volume (size) <= 1000."""
     sql = """
