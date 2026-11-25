@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Compare two suite logs of ``capture_suite_log.sh``, query by query.
 
-A log holds what the CLI printed for every query of the suite (``_log_query`` in ``decidb_cli.py`` writes it). A later
-change to the evaluator is measured against a log taken before it: each query must print what it printed then, except
-for what the suite already lets a run vary:
+A log holds what the CLI printed for every query of the suite (``SuiteLog`` in ``testkit/harness/suite_log.py`` writes
+it). A later change to the evaluator is measured against a log taken before it: each query must print what it printed
+then, except for what the suite already lets a run vary:
 
   numbers    stdout goes through the golden check's own filter, ``golden/normalize_results.py``, run as it is
              (fractions to 6 places, box padding collapsed). Stderr does not: its spaces place an error's caret
@@ -163,7 +163,7 @@ def _promised(returncode: int, stderr: str, stdout: str, sql: str) -> _Printed:
 
 
 def _read_mode(directory: Path) -> dict[tuple, _LoggedQuery]:
-    """One mode of a log, a folder of ``_log_query`` files, by query."""
+    """One mode of a log, a folder of ``SuiteLog`` files, by query."""
     records = [json.loads(line) for path in sorted(directory.glob("*.jsonl")) for line in path.read_text().splitlines()]
     stdouts = _golden_normalized([_settled(record["stdout"]) for record in records])
     queries: dict[tuple, _LoggedQuery] = {}

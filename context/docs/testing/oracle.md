@@ -55,7 +55,7 @@ comparison through the scope oracle, which reads it as the language does.
 ```
 test/decide/
 ├── run_tests.sh               # Virtualenv manager + gurobipy pre-flight + test runner
-├── decidb_cli.py              # Subprocess wrapper around build/release/decidb
+├── decidb_cli.py              # Forwarder to testkit/: DeciDBCli is CheckedCli (testkit/cases/checked_cli.py)
 ├── conftest.py                # Fixtures, session hooks
 ├── oracle_cache.py            # On-disk cache of oracle solve results
 ├── pytest.ini                 # Marker registration, --strict-markers, pythonpath, the testkit plugins
@@ -72,7 +72,7 @@ test/decide/
 ├── comparison/
 │   └── compare.py             # compare_solutions, assert_infeasible
 │
-├── testkit/                   # The test kit: its layers, their import check, and plugins/skip_audit.py (§3.8)
+├── testkit/                   # The test kit: its layers, their import check, and plugins/ (the skip audit, §3.8)
 ├── tools/                     # Scripts of the suite's redesign; migrate/ holds the Phase 1 codemods
 ├── results/                   # oracle_cache.json and run logs (gitignored)
 └── tests/

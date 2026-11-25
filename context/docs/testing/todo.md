@@ -22,14 +22,14 @@ START, the commit the phase starts from.
   both, and the cache holds on one machine only.
 - **Change.** Larger than a day: split into day-sized tasks with their own ids when the phase starts. The shared code
   goes into a package, `test/decide/testkit/`, and no test file changes: each old import path keeps working through a
-  small forwarding module. `harness/` (process, config, cli, output, ledger, suite log) splits `decidb_cli.py` and
-  holds `RunConfig`, the one value that names a mode. `oracle/` takes `solver/`, the cache, `_anr_oracle.py` and
-  `_brute_force.py`; its facade records each model as plain data, and the cache key is a hash of that record and the
-  solve settings. `judge/` takes `compare.py`, `_output_helpers.py`, `_diagnostic_invariants.py` and the
-  error-location code. `cases/sqltext.py` is the one value-to-SQL renderer. The three helper-module copies forward to
-  it, each keeping its spelling, so every query keeps its SQL text; the three copies inside test files go with the
-  import rewrite of TEST-19. `plugins/` takes the skip audit and the session hooks of `conftest.py`. `pytest.ini` sets
-  `pythonpath`, and the `sys.path` edit goes.
+  small forwarding module. `harness/` (process, config, cli, output, ledger, suite log) splits `decidb_cli.py`, takes
+  the leak guard of `_output_helpers.py` and holds `RunConfig`, the one value that names a mode. `oracle/` takes
+  `solver/`, the cache, `_anr_oracle.py` and `_brute_force.py`; its facade records each model as plain data, and the
+  cache key is a hash of that record and the solve settings. `judge/` takes `compare.py`, `_diagnostic_invariants.py`
+  and the error-location code. `cases/sqltext.py` is the one value-to-SQL renderer. The three helper-module copies
+  forward to it, each keeping its spelling, so every query keeps its SQL text; the three copies inside test files go
+  with the import rewrite of TEST-19. `plugins/` takes the skip audit and the session hooks of `conftest.py`.
+  `pytest.ini` sets `pythonpath`, and the `sys.path` edit goes.
 - **Done when.** The gates Matrix, Goldens, Same queries and No product change, with START's outcome total.
   `git diff --stat START HEAD -- 'test/decide/tests/test_*.py'` prints nothing. A run with no
   `results/oracle_cache.json` and a second run on the cache it wrote give the same outcomes, and their suite logs

@@ -13,7 +13,7 @@
 #   serializer  DECIDB_VERIFY_SERIALIZER=1
 #   highs       DECIDB_FORCE_SOLVER=highs
 # into test/decide/results/suite_log_<short hash>/ (or --out, for a second log of one commit). Each mode is a folder:
-# gw<N>.jsonl, one line per query from each xdist worker (`_log_query` in decidb_cli.py); junit.xml, each test's
+# gw<N>.jsonl, one line per query from each xdist worker (testkit/harness/suite_log.py); junit.xml, each test's
 # outcome; pytest.log; manifest.txt, which commit and binary it was. A mode captured again replaces that mode alone.
 # The folder holds a .gitignore of its own: test/decide/.gitignore names only results/matrix_*/. Arguments after the
 # options go to pytest, so `-k pattern` captures a part of the suite. Any other DECIDB_ variable in the caller's

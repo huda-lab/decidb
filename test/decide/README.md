@@ -122,10 +122,11 @@ test/decide/capture_suite_log.sh capture --out DIR             # into DIR, for a
 test/decide/capture_suite_log.sh compare OLD NEW [--again OLD_AGAIN] [--limit N]
 ```
 
-**Capture.** `DECIDB_SUITE_LOG=<dir>` makes the wrapper (`_log_query` in `decidb_cli.py`) append one JSON line per
-query to its xdist worker's file: the mode, the test, the environment the wrapper added, the SQL, the exit code, stdout
-and stderr. Each mode's folder also holds `junit.xml`, `pytest.log` and a manifest of the commit and the binary. Only
-queries that go through the wrapper are logged: `golden/capture.sh` and the fuzz runner call the binary themselves.
+**Capture.** `DECIDB_SUITE_LOG=<dir>` appends one JSON line per query the wrapper runs to its xdist worker's file
+(`SuiteLog` in `testkit/harness/suite_log.py`, a query listener `testkit/plugins/run_config.py` registers): the mode,
+the test, the environment the wrapper added, the SQL, the exit code, stdout and stderr. Each mode's folder also holds
+`junit.xml`, `pytest.log` and a manifest of the commit and the binary. Only queries that go through the wrapper are
+logged: `golden/capture.sh` and the fuzz runner call the binary themselves.
 
 **Compare.** `suite_log.py` pairs queries by SQL and wrapper environment, never by test, and compares a query's runs as
 a set. What a run may vary (numbers past 6 places, row order, timings, temporary paths, and the values of a solve that
@@ -184,12 +185,12 @@ test/decide/
 ├── run_coverage.sh         # the suite with one coverage profile per test
 ├── conftest.py             # fixtures and the oracle cache's session hooks
 ├── pytest.ini              # registered markers, --strict-markers, pythonpath, the testkit plugins
-├── decidb_cli.py           # runs build/release/decidb for a test and reads its output
+├── decidb_cli.py           # forwarder to testkit/: DeciDBCli is CheckedCli (testkit/cases/checked_cli.py)
 ├── oracle_cache.py         # oracle result cache
 ├── suite_log.py            # compares two suite logs
 ├── coverage_plugin.py      # per-test coverage profiles, inert unless DECIDB_COVERAGE_DIR is set
 ├── coverage_report.py      # coverage report and comparison
-├── testkit/                # the test kit: its layers, their import check (layers.py) and the skip audit plugin
+├── testkit/                # the test kit: its layers, their import check (layers.py) and its plugins
 ├── solver/                 # the gurobipy oracle solver
 ├── comparison/             # compare_solutions: objective and decision vector
 ├── golden/                 # golden model dumps: corpus, baselines, check and capture

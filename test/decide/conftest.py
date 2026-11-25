@@ -23,10 +23,10 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from decidb_cli import DeciDBCli
 from solver.factory import get_solver
 from oracle_cache import OracleCache, CachedOracleSolver
 from oracle_cache import merge_worker_reports as merge_oracle_reports
+from testkit.cases.checked_cli import CheckedCli
 from testkit.plugins.workers import worker_id
 
 _TPCH_SF = 0.01
@@ -118,7 +118,7 @@ def decidb_cli(decidb_exe_path, decidb_db_path):
 
     Queries are executed via subprocess, allowing multi-core execution.
     """
-    return DeciDBCli(decidb_exe_path, decidb_db_path)
+    return CheckedCli(decidb_exe_path, decidb_db_path)
 
 
 @pytest.fixture(scope="session")
@@ -130,7 +130,7 @@ def decidb_cli_highs(decidb_exe_path, decidb_db_path):
     HiGHS-specific error paths (e.g. non-convex QP rejection) on hosts
     where Gurobi is also linked.
     """
-    return DeciDBCli(
+    return CheckedCli(
         decidb_exe_path,
         decidb_db_path,
         env={"DECIDB_FORCE_SOLVER": "highs"},
@@ -148,7 +148,7 @@ def decidb_cli_gurobi(decidb_exe_path, decidb_db_path, _raw_oracle_solver):
     """
     if _raw_oracle_solver is None:
         pytest.skip("Gurobi not available — decidb_cli_gurobi requires it")
-    return DeciDBCli(
+    return CheckedCli(
         decidb_exe_path,
         decidb_db_path,
         env={"DECIDB_FORCE_SOLVER": "gurobi"},
