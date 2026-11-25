@@ -56,9 +56,9 @@ comparison through the scope oracle, which reads it as the language does.
 test/decide/
 ├── run_tests.sh               # Virtualenv manager + gurobipy pre-flight + test runner
 ├── decidb_cli.py              # Subprocess wrapper around build/release/decidb
-├── conftest.py                # Fixtures, session hooks, skip audit
+├── conftest.py                # Fixtures, session hooks
 ├── oracle_cache.py            # On-disk cache of oracle solve results
-├── pytest.ini                 # Marker registration, --strict-markers
+├── pytest.ini                 # Marker registration, --strict-markers, pythonpath, the testkit plugins
 ├── requirements.txt           # duckdb, gurobipy, pytest
 ├── _tpch_oracle.duckdb        # Vanilla TPC-H DB for duckdb_conn (gitignored)
 ├── .gitignore
@@ -72,6 +72,7 @@ test/decide/
 ├── comparison/
 │   └── compare.py             # compare_solutions, assert_infeasible
 │
+├── testkit/                   # The test kit: its layers, their import check, and plugins/skip_audit.py (§3.8)
 ├── tools/                     # Scripts of the suite's redesign; migrate/ holds the Phase 1 codemods
 ├── results/                   # oracle_cache.json and run logs (gitignored)
 └── tests/
@@ -271,9 +272,9 @@ Concretely:
   to coincide with DeciDB's bind-time rewrite; it's still the right oracle
   shape because it's the canonical formulation, not a mirror.
 
-### 3.8 Skip audit (`conftest.py`)
+### 3.8 Skip audit (`testkit/plugins/skip_audit.py`)
 
-Every skip must be declared in advance, in `_DECLARED_SKIPS`, with the reason it
+Every skip must be declared in advance, in `DECLARED_SKIPS`, with the reason it
 is allowed to vary between runs. On session teardown the controller prints:
 
 ```
@@ -444,12 +445,6 @@ bash run_tests.sh -k "test_my_new_query" -v
    (`decidb.db` and `_tpch_oracle.duckdb`). Changing the scale factor may
    make some queries infeasible or shift constraint boundaries. Example:
    q09 uses `s_nationkey <= 5` to ensure 20+ suppliers.
-
-6. **sys.path manipulation in conftest.** `conftest.py` inserts the
-   test/decide directory onto `sys.path` so that `solver/`, `comparison/`
-   and the top-level `decidb_cli` and `oracle_cache` modules are
-   importable. This is a convenience hack; a proper package
-   install would be cleaner.
 
 ## 9. Golden model dumps
 

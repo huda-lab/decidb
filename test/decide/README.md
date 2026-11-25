@@ -182,13 +182,14 @@ test/decide/
 ├── run_direct_matrix.sh    # the four modes and the C++ tests, one line each
 ├── capture_suite_log.sh    # capture the suite log in each mode; compare two logs
 ├── run_coverage.sh         # the suite with one coverage profile per test
-├── conftest.py             # fixtures, the oracle cache's session hooks, the skip audit
-├── pytest.ini              # registered markers, --strict-markers
+├── conftest.py             # fixtures and the oracle cache's session hooks
+├── pytest.ini              # registered markers, --strict-markers, pythonpath, the testkit plugins
 ├── decidb_cli.py           # runs build/release/decidb for a test and reads its output
 ├── oracle_cache.py         # oracle result cache
 ├── suite_log.py            # compares two suite logs
 ├── coverage_plugin.py      # per-test coverage profiles, inert unless DECIDB_COVERAGE_DIR is set
 ├── coverage_report.py      # coverage report and comparison
+├── testkit/                # the test kit: its layers, their import check (layers.py) and the skip audit plugin
 ├── solver/                 # the gurobipy oracle solver
 ├── comparison/             # compare_solutions: objective and decision vector
 ├── golden/                 # golden model dumps: corpus, baselines, check and capture

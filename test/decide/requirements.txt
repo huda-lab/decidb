@@ -1,5 +1,5 @@
 duckdb>=1.0.0
-pytest>=7.0.0
+pytest>=8.4.0  # 8.4 applies pytest.ini's pythonpath before it imports the -p plugins
 pytest-xdist>=3.0
 gurobipy>=12.0
 lizard>=1.17

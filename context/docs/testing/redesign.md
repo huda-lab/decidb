@@ -335,6 +335,10 @@ Two consequences, recorded with the rulings:
 - The website's testing page quotes `test_var_boolean.py` with a stopwatch line that Phase 1 removes from the file
   (`build_time = time.perf_counter() - t_build`, in `context/website_src/pages/docs/testing.html` and the built
   `context/website/docs/testing.html`). It is left for the website's own branch.
+- The website's testing page still puts the skip audit in `conftest.py`: the line "`test/decide/conftest.py`:
+  `_DECLARED_SKIPS`, the skip audit" of `context/website_src/pages/docs/testing.html:278` and of the built
+  `context/website/docs/testing.html:351`. Phase 2 moved the audit to `test/decide/testkit/plugins/skip_audit.py`,
+  where the list is `DECLARED_SKIPS`. It is left for the website's own branch.
 - Three product changes would make the tests simpler. They touch `src/`, so they are outside the redesign: a
   machine-readable line naming what answered a query (Gurobi, HiGHS or a direct rule), as the `DECIDB_STATUS` marker
   does for the terminal status; a structured (JSON) model dump beside the text one; a listing of backends, rules and
