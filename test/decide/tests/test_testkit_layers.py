@@ -1,13 +1,19 @@
-"""The test kit's import contract (``testkit/layers.py``): each rule on a tree that breaks it, and the kit itself.
+"""The test kit's import contract (``testkit/layers.py``): each rule on a tree that breaks it, and the kit itself; and
+the suite's old import paths, which reach the kit.
 
 A tree is ``CLEAN`` with some modules changed or added, written under ``tmp_path``. This process only parses a tree: no
 test imports a module of one or starts DeciDB. One test runs ``python -m testkit.layers`` in a child process, on a tree
 that holds a copy of the real ``layers.py``. A broken tree must be reported for its rule alone, at the module that
 breaks it.
+
+An old import path that is an alias (a Phase 2 forwarder) must be the kit's module itself, so a name, an enum above all,
+is one object whichever path imported it. ``get_solver``, whose gurobipy probe the third-party rule puts in
+``oracle/solvers/``, must still raise its old error where gurobipy cannot be imported.
 """
 
 from __future__ import annotations
 
+import importlib
 import shutil
 import subprocess
 import sys
@@ -17,6 +23,9 @@ import pytest
 
 from testkit import layers
 from testkit.layers import Rule, Violation, check
+from testkit.oracle import language, model, recorder
+
+from . import _scope_oracle
 
 #: How every module of a tree opens, as every module of the kit does: a docstring, then the future import.
 HEAD = '"""A module of a tree."""\n\nfrom __future__ import annotations\n\n'
@@ -136,3 +145,80 @@ def test_python_m_testkit_layers_exits_1_on_a_violation(tmp_path, changes, statu
     )
     assert result.returncode == status, result.stdout + result.stderr
     assert ("testkit/harness/config.py:5: cycle:" in result.stdout) == bool(status), result.stdout
+
+
+# ---------------------------------------------------------------------------
+# The old import paths
+# ---------------------------------------------------------------------------
+
+#: Each old import path that is an alias, and the module of the kit it is.
+ALIASES = {
+    "solver.types": "testkit.oracle.model",
+    "solver.base": "testkit.oracle.recorder",
+    "solver.factory": "testkit.oracle.recorder",
+    "tests._anr_oracle": "testkit.oracle.language",
+    "tests._brute_force": "testkit.oracle.brute_force",
+    "tests._number_range": "testkit.oracle.number_range",
+    "tests._oracle_helpers": "testkit.oracle.encodings",
+    "tests._output_helpers": "testkit.harness.output",
+}
+
+
+@pytest.mark.parametrize(("old", "new"), list(ALIASES.items()), ids=list(ALIASES))
+def test_an_old_import_path_is_the_module_of_the_kit(old, new):
+    kit_module = importlib.import_module(new)
+    package, _, name = old.rpartition(".")
+    assert importlib.import_module(old) is kit_module
+    # What ``from . import _anr_oracle`` reads: the attribute of the package.
+    assert getattr(importlib.import_module(package), name) is kit_module
+
+
+def test_an_enum_from_an_old_import_path_is_the_kits_enum():
+    from solver.types import ObjSense
+
+    # An Enum compares its members by identity, so a sense read through one path equals it read through the other.
+    assert ObjSense is model.ObjSense
+
+
+@pytest.mark.parametrize("name", ["RelationColumns", "key_value"])
+def test_the_scope_oracle_names_the_key_objects_of_the_language_oracle(name):
+    # So a key built for one oracle is read alike by the other: key_value tests isinstance(element, RelationColumns).
+    assert getattr(_scope_oracle, name) is getattr(language, name)
+
+
+class UnloadableGurobipy:
+    """A finder that fails the import of gurobipy as an installed gurobipy whose library cannot load does: with a plain
+    ``ImportError``, which is not a ``ModuleNotFoundError``."""
+
+    def find_spec(self, name: str, path: object = None, target: object = None) -> None:
+        if name == "gurobipy":
+            raise ImportError("dlopen(libgurobi.dylib): Library not loaded")
+
+
+def gurobipy_absent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """gurobipy is not installed: its import raises ``ModuleNotFoundError``."""
+    monkeypatch.setitem(sys.modules, "gurobipy", None)
+
+
+def gurobipy_unloadable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """gurobipy is installed but cannot load: its import raises a plain ``ImportError``."""
+    monkeypatch.delitem(sys.modules, "gurobipy", raising=False)  # so the import asks the finders, not the cache
+    monkeypatch.setattr(sys, "meta_path", [UnloadableGurobipy(), *sys.meta_path])
+
+
+@pytest.mark.parametrize(
+    ("break_gurobipy", "cause"),
+    [(gurobipy_absent, ModuleNotFoundError), (gurobipy_unloadable, ImportError)],
+    ids=["absent", "unloadable"],
+)
+def test_get_solver_without_gurobipy_raises_its_old_import_error(monkeypatch, break_gurobipy, cause):
+    break_gurobipy(monkeypatch)
+    message = (
+        r"^gurobipy is required for the DECIDE oracle\. Install it with: pip install 'gurobipy>=12\.0' "
+        r"\(requires a valid Gurobi license\)\.$"
+    )
+    with pytest.raises(ImportError, match=message) as raised:
+        recorder.get_solver()
+    assert type(raised.value) is ImportError
+    # The error gurobipy's import raised, whichever class it has, is chained as the cause.
+    assert type(raised.value.__cause__) is cause

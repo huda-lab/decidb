@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import time
 
-from .base import OracleSolver
-from .types import ObjSense, SolverResult, SolverStatus, VarType
+from testkit.oracle.recorder import OracleSolver
+from testkit.oracle.model import ObjSense, SolverResult, SolverStatus, VarType
 
 # Maps our VarType to Gurobi variable type constants.
 _GUROBI_VTYPE = {
@@ -13,6 +13,18 @@ _GUROBI_VTYPE = {
     VarType.INTEGER: "I",
     VarType.CONTINUOUS: "C",
 }
+
+
+def require() -> None:
+    """Raise ImportError, saying how to install it, when gurobipy cannot be imported."""
+    try:
+        import gurobipy  # noqa: F401
+    except ImportError as exc:
+        raise ImportError(
+            "gurobipy is required for the DECIDE oracle. "
+            "Install it with: pip install 'gurobipy>=12.0' "
+            "(requires a valid Gurobi license)."
+        ) from exc
 
 
 class GurobiSolver(OracleSolver):

@@ -191,7 +191,7 @@ test/decide/
 ├── coverage_plugin.py      # per-test coverage profiles, inert unless DECIDB_COVERAGE_DIR is set
 ├── coverage_report.py      # coverage report and comparison
 ├── testkit/                # the test kit: its layers, their import check (layers.py) and its plugins
-├── solver/                 # the gurobipy oracle solver
+├── solver/                 # forwarders to testkit/oracle/, which holds the gurobipy oracle solver
 ├── comparison/             # compare_solutions: objective and decision vector
 ├── golden/                 # golden model dumps: corpus, baselines, check and capture
 ├── fuzz/                   # differential fuzzers

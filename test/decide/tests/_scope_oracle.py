@@ -28,6 +28,7 @@ from typing import Callable, Mapping, Sequence
 
 from solver.base import OracleSolver
 from solver.types import ObjSense, SolverStatus, VarType
+from testkit.oracle.language import RelationColumns, key_value  # noqa: F401 -- part of the statement API
 
 Row = Mapping[str, object]
 #: One row's linear terms: decision name -> coefficient.
@@ -39,31 +40,6 @@ PER_ROW = None
 GLOBAL = ()
 
 _TOLERANCE = 1e-6
-
-
-@dataclass(frozen=True)
-class RelationColumns:
-    """A key element ``per D`` stands for: D's columns, which compare NULL as a value. A
-    plain column name in a key is written, and a NULL there puts the row in no class."""
-
-    columns: tuple[str, ...]
-
-
-def key_value(row: Row, key) -> tuple | None:
-    """The row's value of ``key`` (column names, ``RelationColumns`` or a function of the
-    row), or None when the row is in no class: a written element is NULL."""
-    if callable(key):
-        value = tuple(key(row))
-        return None if any(v is None for v in value) else value
-    value = []
-    for element in key:
-        if isinstance(element, RelationColumns):
-            value.extend(row[column] for column in element.columns)
-        elif row[element] is None:
-            return None
-        else:
-            value.append(row[element])
-    return tuple(value)
 
 
 @dataclass(frozen=True)

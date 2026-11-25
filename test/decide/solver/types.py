@@ -1,42 +1,13 @@
-"""Shared types for the solver abstraction layer."""
+"""Phase 2 forwarder for ``solver.types``: Phase 3 rewrites its importers and deletes it.
+
+This module object *is* ``testkit.oracle.model``, so ``SolverStatus`` and the other enums keep one identity
+whichever path imported them (enum members are compared by identity).
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from enum import Enum, auto
+import sys
 
+from testkit.oracle import model
 
-class SolverStatus(Enum):
-    """Status returned by a solver after optimization."""
-
-    OPTIMAL = auto()
-    INFEASIBLE = auto()
-    UNBOUNDED = auto()
-    INF_OR_UNBD = auto()
-    TIME_LIMIT = auto()
-    ERROR = auto()
-
-
-class VarType(Enum):
-    """Decision variable type."""
-
-    BINARY = auto()
-    INTEGER = auto()
-    CONTINUOUS = auto()
-
-
-class ObjSense(Enum):
-    """Objective sense."""
-
-    MAXIMIZE = auto()
-    MINIMIZE = auto()
-
-
-@dataclass
-class SolverResult:
-    """Result from an oracle solver."""
-
-    status: SolverStatus
-    objective_value: float | None = None
-    variable_values: dict[str, float] = field(default_factory=dict)
-    solve_time_seconds: float = 0.0
+sys.modules[__name__] = model

@@ -339,6 +339,11 @@ Two consequences, recorded with the rulings:
   `_DECLARED_SKIPS`, the skip audit" of `context/website_src/pages/docs/testing.html:278` and of the built
   `context/website/docs/testing.html:351`. Phase 2 moved the audit to `test/decide/testkit/plugins/skip_audit.py`,
   where the list is `DECLARED_SKIPS`. It is left for the website's own branch.
+- The website's testing page still names the oracle's Gurobi wrapper by its old file: the line
+  "`test/decide/solver/gurobi_backend.py`: the oracle's Gurobi wrapper" of
+  `context/website_src/pages/docs/testing.html:122` and of the built `context/website/docs/testing.html:195`. Phase 2
+  moved that file to `test/decide/testkit/oracle/solvers/gurobi.py`, and no file is left at the old path. It is left
+  for the website's own branch.
 - Three product changes would make the tests simpler. They touch `src/`, so they are outside the redesign: a
   machine-readable line naming what answered a query (Gurobi, HiGHS or a direct rule), as the `DECIDB_STATUS` marker
   does for the terminal status; a structured (JSON) model dump beside the text one; a listing of backends, rules and

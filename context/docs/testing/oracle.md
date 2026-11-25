@@ -63,25 +63,25 @@ test/decide/
 ├── _tpch_oracle.duckdb        # Vanilla TPC-H DB for duckdb_conn (gitignored)
 ├── .gitignore
 │
-├── solver/                    # Gurobi-only oracle solver
-│   ├── types.py               #   SolverResult, VarType, ObjSense, SolverStatus
-│   ├── base.py                #   OracleSolver ABC
-│   ├── gurobi_backend.py      #   gurobipy wrapper (only backend)
-│   └── factory.py             #   Returns GurobiSolver; ImportError otherwise
+├── solver/                    # Forwarders to the Gurobi-only oracle solver in testkit/oracle/
+│   ├── types.py               #   Forwarder to model.py: SolverResult, VarType, ObjSense, SolverStatus
+│   ├── base.py                #   Forwarder to recorder.py: OracleSolver ABC
+│   └── factory.py             #   Forwarder to recorder.py: get_solver returns GurobiSolver; ImportError otherwise
 │
 ├── comparison/
 │   └── compare.py             # compare_solutions, assert_infeasible
 │
-├── testkit/                   # The test kit: its layers, their import check, and plugins/ (the skip audit, §3.8)
+├── testkit/                   # The test kit: its layers, their import check, and plugins/ (the skip audit, §3.8);
+│                              # oracle/ holds the oracle, and oracle/solvers/gurobi.py wraps gurobipy
 ├── tools/                     # Scripts of the suite's redesign; migrate/ holds the Phase 1 codemods
 ├── results/                   # oracle_cache.json and run logs (gitignored)
 └── tests/
-    ├── _oracle_helpers.py     # Shared primitives (group_indices, add_ne_indicator,
-    │                          # add_in_domain, add_bool_and,
+    ├── _oracle_helpers.py     # Forwarder to testkit/oracle/encodings.py: shared primitives (group_indices,
+    │                          # add_ne_indicator, add_in_domain, add_bool_and,
     │                          # emit_inner_max/min, emit_hard_inner_max/min)
     ├── _scope_oracle.py       # Reference evaluator of the per / when / by language (§3.9)
     ├── _scope_cases.py        # The deck's relations and shared helpers of the scope suites
-    ├── _brute_force.py        # Enumeration reference for tiny models (§3.9)
+    ├── _brute_force.py        # Forwarder to testkit/oracle/brute_force.py: enumeration reference (§3.9)
     ├── test_oracle_api_quadratic.py  # Smoke tests for the quadratic oracle API
     └── test_*.py              # Feature test files
 ```
@@ -91,6 +91,9 @@ test/decide/
 ## 3. Infrastructure Components
 
 ### 3.1 Solver Abstraction (`solver/`)
+
+The code lives in `test/decide/testkit/oracle/`. `solver/types.py` forwards to its `model.py`, and `solver/base.py`
+and `solver/factory.py` to its `recorder.py`, so an old import path gives the same objects.
 
 **`types.py`** — Shared enums and result type:
 - `VarType`: BINARY, INTEGER, CONTINUOUS
@@ -118,7 +121,7 @@ de-duplicated by the backend. When any quadratic term is present the
 backend automatically sets `model.Params.NonConvex = 2`, which lets Gurobi
 handle convex, concave, and non-convex QP/QCQP uniformly.
 
-**`gurobi_backend.py`** — Wraps `gurobipy.Model` (gurobipy 12.x). Linear
+**`testkit/oracle/solvers/gurobi.py`** — Wraps `gurobipy.Model` (gurobipy 12.x). Linear
 constraints are added with the `addConstr(tc)` form, since Gurobi 12 has no
 expression/sense/rhs overload. Quadratic
 objectives build a `QuadExpr`; quadratic constraints go through
