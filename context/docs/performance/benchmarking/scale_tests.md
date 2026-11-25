@@ -8,8 +8,8 @@ and compare the result with the same model built independently in Python and sol
 | `test_knapsack_large` | Boolean knapsack on `lineitem` with `l_orderkey < 500` | about 500 |
 | `test_order_selection_large` | pick at most 1,000 `orders` of 1995 by total price | about 2,200 |
 
-Each test times the DeciDB CLI call and the oracle's build and solve, compares the solutions, and records the timings
-through the suite's `perf_tracker` fixture. Both carry the `large_scale` and `performance` markers.
+Each test compares DeciDB's solution with the oracle's and times nothing; `benchmark/decide/` measures performance. Both
+carry the `large_scale` marker.
 
 ## Running
 

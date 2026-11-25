@@ -8,7 +8,8 @@ against independent solvers) and `test/common/` (C++).
 | [oracle.md](oracle.md) | How the suite works: the gurobipy oracle, comparison, fixtures, cache, markers, adding a test, and the golden model dumps |
 | [scope_suite.md](scope_suite.md) | The scoping language's suite (`per`, `when`, `by`): the scope oracle, the 784-cell grid, deck examples 1–8, the removed-spelling scanner |
 | [coverage.md](coverage.md) | What each feature area's tests cover, one section per area |
-| [todo.md](todo.md) | Open coverage gaps |
+| [redesign.md](redesign.md) | The redesign of the Python suite: why, the target layout, the gates, the phases and the rulings |
+| [todo.md](todo.md) | Open work on the suite: the phases of the redesign, and coverage gaps |
 
 Coverage of direct solve is in each rule's `done.md` under [../direct_solve/rules/](../direct_solve/rules/).
 
@@ -38,7 +39,8 @@ Coverage of direct solve is in each rule's `done.md` under [../direct_solve/rule
 - **oracle** (✓): DeciDB's output is compared with an independently formulated gurobipy model via `compare_solutions`,
   on both the objective and the decision vector (`identical`, or `optimal` for an alternate optimum at the same
   objective). It catches silent optimality bugs: wrong coefficients, wrong constraint direction, rewrite errors, Big-M
-  encoding bugs.
+  encoding bugs. It does not check that DeciDB's answer obeys the constraints: an answer that breaks one and reaches
+  the optimal objective passes as `optimal` (Phase 4 of [redesign.md](redesign.md) closes the gap).
 - **scope oracle** (✓): the scope suites state rows, decisions and clauses to `_scope_oracle.ScopedModel` in plain
   Python; `judge_scoped` checks that the answer gives every class one value, satisfies every generated clause and
   matches the oracle's optimum. For shapes the scope oracle cannot state, `_brute_force` enumerates every assignment.

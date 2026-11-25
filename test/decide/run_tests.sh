@@ -3,7 +3,7 @@
 #
 # Usage:
 #   ./run_tests.sh                    # Run all tests
-#   ./run_tests.sh -m var_boolean     # Run only boolean variable tests
+#   ./run_tests.sh -m large_scale     # Run only the two scale tests
 #   ./run_tests.sh -k test_q01        # Run tests matching pattern
 #   ./run_tests.sh --setup-only       # Just create/update the venv
 #
@@ -65,10 +65,8 @@ if [[ "${1:-}" == "--setup-only" ]]; then
 fi
 
 # ── Run pytest ───────────────────────────────────────────────────────────
-# The suite parallelizes almost perfectly.  Its cost is dominated by tests that
-# sit on a wall-clock solver time limit rather than by CPU work — one file,
-# test_query_diagnostics_slow.py, is ~46% of a serial run — so the wall time
-# collapses across workers: ~132s serial vs ~25s at -n 8 on an 11-core host.
+# Eight workers by default. On 24 November 2026 the default run took 58 s for
+# the 8,512 tests on an 8-core machine.
 #
 # Override with DECIDE_TEST_JOBS (0 runs everything in-process, i.e. serial).
 # An explicit -n from the caller always wins.

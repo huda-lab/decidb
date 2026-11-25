@@ -56,9 +56,9 @@ comparison through the scope oracle, which reads it as the language does.
 test/decide/
 ├── run_tests.sh               # Virtualenv manager + gurobipy pre-flight + test runner
 ├── decidb_cli.py              # Subprocess wrapper around build/release/decidb
-├── conftest.py                # Fixtures, markers, session hooks
+├── conftest.py                # Fixtures, session hooks, skip audit
 ├── oracle_cache.py            # On-disk cache of oracle solve results
-├── pytest.ini                 # Marker registration
+├── pytest.ini                 # Marker registration, --strict-markers
 ├── requirements.txt           # duckdb, gurobipy, pytest
 ├── _tpch_oracle.duckdb        # Vanilla TPC-H DB for duckdb_conn (gitignored)
 ├── .gitignore
@@ -70,21 +70,17 @@ test/decide/
 │   └── factory.py             #   Returns GurobiSolver; ImportError otherwise
 │
 ├── comparison/
-│   └── compare.py             # compare_solutions, assert_optimal_match (objective only),
-│                              # assert_infeasible
+│   └── compare.py             # compare_solutions, assert_infeasible
 │
-├── performance/
-│   ├── tracker.py             # PerfTracker / PerfRecord
-│   └── reporter.py            # CLI table printer, JSON output
-│
-├── results/                   # JSON perf files + oracle_cache.json (gitignored)
+├── tools/                     # Scripts of the suite's redesign; migrate/ holds the Phase 1 codemods
+├── results/                   # oracle_cache.json and run logs (gitignored)
 └── tests/
     ├── _oracle_helpers.py     # Shared primitives (group_indices, add_ne_indicator,
     │                          # add_in_domain, add_bool_and,
     │                          # emit_inner_max/min, emit_hard_inner_max/min)
-    ├── _scope_oracle.py       # Reference evaluator of the per / when / by language (§3.10)
+    ├── _scope_oracle.py       # Reference evaluator of the per / when / by language (§3.9)
     ├── _scope_cases.py        # The deck's relations and shared helpers of the scope suites
-    ├── _brute_force.py        # Enumeration reference for tiny models (§3.10)
+    ├── _brute_force.py        # Enumeration reference for tiny models (§3.9)
     ├── test_oracle_api_quadratic.py  # Smoke tests for the quadratic oracle API
     └── test_*.py              # Feature test files
 ```
@@ -165,9 +161,6 @@ the constraint holds only up to Gurobi's feasibility tolerance (~1e-6), which
 propagates into the objective, while a real encoding bug differs by orders of
 magnitude. `tests/test_quadratic_constraints.py` is the in-place example.
 
-**`assert_optimal_match(...)`** — Objective-only comparison: it does not
-compare decision-variable vectors. No test uses it.
-
 **`assert_infeasible(decidb_cli, sql)`** — Asserts that the SQL produces an
 `infeasible`/`unbounded` error from DeciDB. Compose it with an independent
 gurobipy check (see §3.6) to cross-verify on the oracle side.
@@ -184,7 +177,6 @@ gurobipy check (see §3.6) to cross-verify on the oracle side.
 | `_oracle_db_path` | session | Path to `_tpch_oracle.duckdb`; auto-generated on first run via `CALL dbgen(sf=0.01)` against a vanilla duckdb connection |
 | `duckdb_conn` | function | Per-test read-only vanilla `duckdb` connection to `_tpch_oracle.duckdb` (no `decidb` Python package involved) |
 | `oracle_solver` | function | `CachedOracleSolver` wrapping a `GurobiSolver`; per-test so the cache can disambiguate multiple models per test |
-| `perf_tracker` | session | Collects timing; writes JSON + prints table on teardown |
 
 DeciDB and the oracle use two separate databases (`decidb.db` and
 `_tpch_oracle.duckdb`) generated with the same deterministic `dbgen`
@@ -205,7 +197,7 @@ Changing either the test body or the underlying database invalidates only the af
 
 **Global invalidation**: the cache file stores the DB checksum at the top level. If the DB changes, the entire cache is dropped on next load.
 
-**GC**: on a full (unfiltered) test run that passes, `save(gc=True)` prunes entries that weren't accessed during the run. Filtered runs (`-k`, `-m`) and failed runs skip GC so unrelated entries survive. A test that skips is not accessed, so its entry is pruned and re-solved on the next run. How xdist workers report to one writer is in [`test/decide/README.md`](../../../test/decide/README.md) § Oracle Cache.
+**GC**: on a full (unfiltered) test run that passes, `save(gc=True)` prunes entries that weren't accessed during the run. Filtered runs (`-k`, `-m`) and failed runs skip GC so unrelated entries survive. A test that skips is not accessed, so its entry is pruned and re-solved on the next run. How xdist workers report to one writer is in the docstring of [`test/decide/oracle_cache.py`](../../../test/decide/oracle_cache.py).
 
 **How it plugs in**: `CachedOracleSolver` wraps the real `OracleSolver` as a drop-in replacement. `create_model()` consults the cache:
 - **Hit** — all subsequent model-building calls (`add_variable`, `add_constraint`, `set_objective`, `set_quadratic_objective`, `add_quadratic_constraint`, `add_indicator_constraint`) become no-ops; `solve()` returns the cached `SolverResult` instantly.
@@ -221,7 +213,7 @@ Tests that encode common DECIDE constructs import helpers from
 `tests/_oracle_helpers.py` rather than re-rolling the same Big-M or
 indicator patterns in every file. Prefer these over hand-written Big-M
 mirrors — see §3.7 on independent semantics. A clause with a `when`, a
-`per` key or a `by` key is stated to the scope oracle instead (§3.10).
+`per` key or a `by` key is stated to the scope oracle instead (§3.9).
 
 | Helper | Purpose |
 |---|---|
@@ -279,17 +271,7 @@ Concretely:
   to coincide with DeciDB's bind-time rewrite; it's still the right oracle
   shape because it's the canonical formulation, not a mirror.
 
-### 3.8 Performance Tracking (`performance/`)
-
-Each correctness test calls `perf_tracker.record(...)` with:
-- DeciDB wall-clock time, oracle build time, oracle solve time
-- Problem dimensions (rows, variables, constraints)
-- Objective value and solver backend name
-
-On session teardown, the tracker saves a timestamped JSON file to `results/`
-and prints a CLI summary table.
-
-### 3.9 Skip audit (`conftest.py`)
+### 3.8 Skip audit (`conftest.py`)
 
 Every skip must be declared in advance, in `_DECLARED_SKIPS`, with the reason it
 is allowed to vary between runs. On session teardown the controller prints:
@@ -320,7 +302,7 @@ regression hiding as a skip. A test whose shape needs a particular backend pins
 that backend with `decidb_cli_gurobi` / `decidb_cli_highs` instead, so the skip
 decision is made up front, from the environment.
 
-### 3.10 The scope oracle and the brute-force reference
+### 3.9 The scope oracle and the brute-force reference
 
 The `per` / `when` / `by` language (`../language/guide.md` §1.1, §2, §4–§7) is judged by
 `tests/_scope_oracle.py`, which reads no SQL and builds the model the language defines
@@ -333,7 +315,7 @@ relations. All three, and the suites that use them, are described in
 
 ## 4. Running Tests
 
-How to run the suite, select tests by marker and run in parallel is in
+How to run the suite, select tests and run in parallel is in
 [`test/decide/README.md`](../../../test/decide/README.md) § Running Tests.
 
 `run_tests.sh` creates a `.venv/` virtualenv on first run, installs
@@ -347,8 +329,12 @@ an in-process binding.
 
 ## 5. Markers
 
-Markers and their descriptions are registered in `test/decide/pytest.ini`; a
-correctness test carries its feature markers and the `correctness` meta marker.
+Markers are registered in `test/decide/pytest.ini`, and an unregistered marker
+is a collection error (`--strict-markers`). No marker names a feature: a test's
+file says what it covers, and `-k` selects by file or test name (it also matches
+the names of a test's marks: [`test/decide/README.md`](../../../test/decide/README.md)
+§ Running Tests). `large_scale` marks the two scale tests (`-m large_scale`,
+`-m "not large_scale"`).
 
 ---
 
@@ -370,18 +356,11 @@ Create a new file if none fits.
 ### Step 2: Write the test function
 
 ```python
-import time
-import pytest
-
 from solver.types import VarType, ObjSense
 from comparison.compare import compare_solutions
 
 
-@pytest.mark.var_boolean          # variable type
-@pytest.mark.cons_aggregate       # constraint category
-@pytest.mark.obj_maximize         # objective type
-@pytest.mark.correctness          # required for oracle-verified tests
-def test_my_new_query(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_my_new_query(decidb_cli, duckdb_conn, oracle_solver):
     # 1. Run DECIDE via the native CLI. decidb_cli.execute returns (rows, cols).
     sql = """
         SELECT col1, col2, x
@@ -390,9 +369,7 @@ def test_my_new_query(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         SUCH THAT SUM(x * col1) <= 100
         MAXIMIZE SUM(x * col2)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     # 2. Fetch the same data via vanilla duckdb (independent of DeciDB).
     data = duckdb_conn.execute("""
@@ -401,7 +378,6 @@ def test_my_new_query(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     """).fetchall()
 
     # 3. Formulate the equivalent ILP in gurobipy.
-    t_build = time.perf_counter()
     oracle_solver.create_model("my_test")
     n = len(data)
     vnames = [f"x_{i}" for i in range(n)]
@@ -416,23 +392,13 @@ def test_my_new_query(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {vnames[i]: data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     # 4. Compare objective + decision vector. For non-linear objectives,
     #    pass decidb_objective_fn=lambda rows, cols: ... instead of coeff_fn.
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows, decidb_cols, result, data, ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("col2")])},
-    )
-
-    # 5. Record performance and comparison status.
-    perf_tracker.record(
-        "my_test", decidb_time, build_time,
-        result.solve_time_seconds, n, len(vnames), 1,
-        result.objective_value, oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 ```
 
@@ -440,7 +406,7 @@ For aggregate operators with non-trivial semantics (`per` / `by` groups, `<>`,
 bilinear, MIN/MAX hard cases, the two-level objective), import helpers from
 `tests/_oracle_helpers.py` rather than re-rolling the logic. See §3.5. A
 clause with a `when`, a `per` key or a `by` key is easier to state to
-`_scope_oracle.ScopedModel` (§3.10).
+`_scope_oracle.ScopedModel` (§3.9).
 
 For quadratic objectives / constraints, use
 `oracle_solver.set_quadratic_objective(linear, quadratic, sense)` and
@@ -474,20 +440,15 @@ bash run_tests.sh -k "test_my_new_query" -v
    the connection's `search_path`. Tables must be fully qualified
    (e.g. `tpch.customer`).
 
-5. **Wall-clock performance numbers.** Timings reflect wall-clock time
-   including Python overhead and subprocess startup, not CPU time. They
-   are useful for relative comparisons across runs but not for absolute
-   benchmarking.
-
-6. **TPC-H scale factor sensitivity.** Tests are tuned for SF-0.01
+5. **TPC-H scale factor sensitivity.** Tests are tuned for SF-0.01
    (`decidb.db` and `_tpch_oracle.duckdb`). Changing the scale factor may
    make some queries infeasible or shift constraint boundaries. Example:
    q09 uses `s_nationkey <= 5` to ensure 20+ suppliers.
 
-7. **sys.path manipulation in conftest.** `conftest.py` inserts the
-   test/decide directory onto `sys.path` so that `solver/`, `comparison/`,
-   `performance/`, and the top-level `decidb_cli` and `oracle_cache`
-   modules are importable. This is a convenience hack; a proper package
+6. **sys.path manipulation in conftest.** `conftest.py` inserts the
+   test/decide directory onto `sys.path` so that `solver/`, `comparison/`
+   and the top-level `decidb_cli` and `oracle_cache` modules are
+   importable. This is a convenience hack; a proper package
    install would be cleaner.
 
 ## 9. Golden model dumps

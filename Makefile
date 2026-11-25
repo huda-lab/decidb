@@ -1,4 +1,4 @@
-.PHONY: all opt unit clean debug release test unittest allunit benchmark docs doxygen format sqlite decide-setup decide-test decide-test-debug decide-golden decide-coverage decide-coverage-build decide-bench decide-bench-setup decide-bench-manual decide-view grammar grammar-build
+.PHONY: all opt unit clean debug release test unittest allunit benchmark docs doxygen format sqlite decide-setup decide-test decide-test-debug decide-golden decide-clean-results decide-coverage decide-coverage-build decide-bench decide-bench-setup decide-bench-manual decide-view grammar grammar-build
 
 all: release
 opt: release
@@ -560,6 +560,15 @@ decide-golden:
 DECIDE_DEBUG_TIME_SCALE ?= 8
 decide-test-debug:
 	DECIDB_EXE_PATH=$(PROJ_DIR)build/debug/decidb DECIDB_TEST_TIME_SCALE=$(DECIDE_DEBUG_TIME_SCALE) test/decide/run_tests.sh
+
+# Deletes the run logs in test/decide/results/: the perf_*.json files of older runs (per-test timings, which nothing
+# reads) and the matrix_* folders of run_direct_matrix.sh. The oracle cache (oracle_cache.json) stays: it spares the
+# next run its solves. The suite_log_* folders of capture_suite_log.sh go only with SUITE_LOGS=1, because a suite log
+# can be the baseline of a comparison, and making it again means building its commit and capturing four modes.
+decide-clean-results:
+	rm -f test/decide/results/perf_*.json
+	rm -rf test/decide/results/matrix_*/
+	$(if $(filter 1,$(SUITE_LOGS)),rm -rf test/decide/results/suite_log_*/)
 
 # Vendors HiGHS release HIGHS_VERSION into third_party/highs and reapplies its patch series (third_party/highs/README.md).
 upgrade-highs:
