@@ -9,8 +9,6 @@ Covers:
   - test_real_minimize: REAL variable with MINIMIZE (coefficient-sign path)
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense, SolverStatus
@@ -21,7 +19,7 @@ from comparison.compare import compare_solutions
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_real_basic(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_real_basic(decidb_cli, duckdb_conn, oracle_solver):
     """Continuous variable: maximize weighted sum with aggregate constraint."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
@@ -31,9 +29,7 @@ def test_real_basic(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         SUCH THAT SUM(x * l_quantity) <= 500
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -45,7 +41,6 @@ def test_real_basic(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("real_basic")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -61,10 +56,9 @@ def test_real_basic(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -73,26 +67,12 @@ def test_real_basic(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     )
 
-    perf_tracker.record(
-        "real_basic",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_real_with_bounds(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_real_with_bounds(decidb_cli, duckdb_conn, oracle_solver):
     """REAL variable with explicit upper bound constraint x <= 5."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, x
@@ -103,9 +83,7 @@ def test_real_with_bounds(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
             AND SUM(x * l_extendedprice) <= 50000
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -116,7 +94,6 @@ def test_real_with_bounds(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("real_with_bounds")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -132,10 +109,9 @@ def test_real_with_bounds(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -144,27 +120,13 @@ def test_real_with_bounds(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     )
 
-    perf_tracker.record(
-        "real_with_bounds",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_real_mixed(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_real_mixed(decidb_cli, duckdb_conn, oracle_solver):
     """Mixed BOOLEAN + REAL variables in same query."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, s, w
@@ -175,9 +137,7 @@ def test_real_mixed(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
             AND w <= 10
         MAXIMIZE SUM(s * l_extendedprice + w * l_quantity)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -189,7 +149,6 @@ def test_real_mixed(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("real_mixed")
     snames = [f"s_{i}" for i in range(len(data))]
     wnames = [f"w_{i}" for i in range(len(data))]
@@ -209,10 +168,9 @@ def test_real_mixed(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         obj[snames[i]] = data[i][2]  # s * extendedprice
         obj[wnames[i]] = data[i][3]  # w * quantity
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -224,26 +182,12 @@ def test_real_mixed(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         },
     )
 
-    perf_tracker.record(
-        "real_mixed",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(snames) + len(wnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.when_constraint
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_real_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_real_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """REAL variable with WHEN conditional on constraint."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, l_returnflag, x
@@ -254,9 +198,7 @@ def test_real_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
             AND x <= 10
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -269,7 +211,6 @@ def test_real_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("real_with_when")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -284,10 +225,9 @@ def test_real_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -296,26 +236,12 @@ def test_real_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     )
 
-    perf_tracker.record(
-        "real_with_when",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_real_minimize(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_real_minimize(decidb_cli, duckdb_conn, oracle_solver):
     """REAL variable with MINIMIZE — exercises the coefficient-sign path distinct
     from MAXIMIZE (negation happens at the solver boundary or in the objective
     builder). Constraint SUM(x) >= 10 forces a non-zero optimum; MINIMIZE picks
@@ -328,9 +254,7 @@ def test_real_minimize(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         SUCH THAT x <= 100 AND SUM(x) >= 10
         MINIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -342,7 +266,6 @@ def test_real_minimize(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("real_minimize")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -358,10 +281,9 @@ def test_real_minimize(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -370,26 +292,12 @@ def test_real_minimize(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     )
 
-    perf_tracker.record(
-        "real_minimize",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_real_fractional_readback(decidb_cli, oracle_solver, perf_tracker):
+def test_real_fractional_readback(decidb_cli, oracle_solver):
     """Force a genuinely non-integer REAL optimum and confirm the readback
     path preserves the fractional value.
 
@@ -408,13 +316,10 @@ def test_real_fractional_readback(decidb_cli, oracle_solver, perf_tracker):
         SUCH THAT x <= 5 AND SUM(x) = 10.5
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
     assert len(decidb_rows) == 3
 
     n = 3
-    t_build = time.perf_counter()
     oracle_solver.create_model("real_fractional_readback")
     vnames = [f"x_{i}" for i in range(n)]
     for vn in vnames:
@@ -429,7 +334,6 @@ def test_real_fractional_readback(decidb_cli, oracle_solver, perf_tracker):
         {vn: 1.0 for vn in vnames},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -443,26 +347,12 @@ def test_real_fractional_readback(decidb_cli, oracle_solver, perf_tracker):
     has_fractional = any(abs(float(r[x_idx]) - round(float(r[x_idx]))) > 1e-4 for r in decidb_rows)
     assert has_fractional, f"No fractional value in readback; got x={[r[x_idx] for r in decidb_rows]}"
 
-    perf_tracker.record(
-        "real_fractional_readback",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="oracle_match",
-        decide_vector=None,
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.per_clause
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_real_with_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_real_with_per(decidb_cli, duckdb_conn, oracle_solver):
     """REAL variable with `per` grouping constraint."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
@@ -472,9 +362,7 @@ def test_real_with_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         SUCH THAT per l_orderkey: sum(x * l_quantity) by (l_orderkey) <= 50
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -491,7 +379,6 @@ def test_real_with_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     for i, row in enumerate(data):
         groups.setdefault(row[0], []).append(i)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("real_with_per")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -509,28 +396,13 @@ def test_real_with_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-
-    perf_tracker.record(
-        "real_with_per",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )

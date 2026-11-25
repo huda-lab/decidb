@@ -9,8 +9,6 @@ Covers:
     bound, and a `by` groups each; on the solver path and under auto
 """
 
-import time
-
 import pytest
 
 from decidb_cli import DeciDBCliError
@@ -23,7 +21,7 @@ from comparison.compare import compare_solutions
 @pytest.mark.cons_multi
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_q10_logic_dependency(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_q10_logic_dependency(decidb_cli, duckdb_conn, oracle_solver):
     """BETWEEN constraint: x BETWEEN 0 AND 5, maximize count."""
     sql = """
         SELECT l_orderkey, l_extendedprice, x
@@ -34,9 +32,7 @@ def test_q10_logic_dependency(decidb_cli, duckdb_conn, oracle_solver, perf_track
           AND SUM(x * l_extendedprice) <= 10000
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -46,7 +42,6 @@ def test_q10_logic_dependency(decidb_cli, duckdb_conn, oracle_solver, perf_track
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("q10_logic")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -65,10 +60,9 @@ def test_q10_logic_dependency(decidb_cli, duckdb_conn, oracle_solver, perf_track
         {vnames[i]: 1.0 for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -77,27 +71,13 @@ def test_q10_logic_dependency(decidb_cli, duckdb_conn, oracle_solver, perf_track
         coeff_fn=lambda row: {"x": 1.0},
     )
 
-    perf_tracker.record(
-        "q10_logic_dependency",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.var_boolean
 @pytest.mark.cons_between
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_aggregate_between_standalone(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_aggregate_between_standalone(decidb_cli, duckdb_conn, oracle_solver):
     """Standalone aggregate BETWEEN: ``SUM(x * weight) BETWEEN lo AND hi``.
 
     The only existing aggregate BETWEEN coverage lives nested inside
@@ -122,16 +102,13 @@ def test_aggregate_between_standalone(decidb_cli, duckdb_conn, oracle_solver, pe
         SUCH THAT SUM(x * weight) BETWEEN 10 AND 15
         MAXIMIZE SUM(x * value)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(decide_sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         f"SELECT CAST(id AS BIGINT), CAST(weight AS DOUBLE), CAST(value AS DOUBLE) " f"FROM ({data_sql})"
     ).fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("aggregate_between_standalone")
     vnames = [f"x_{i}" for i in range(n)]
     for vn in vnames:
@@ -144,11 +121,10 @@ def test_aggregate_between_standalone(decidb_cli, duckdb_conn, oracle_solver, pe
         {vnames[i]: data[i][2] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     value_idx = decidb_cols.index("value")
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -157,27 +133,13 @@ def test_aggregate_between_standalone(decidb_cli, duckdb_conn, oracle_solver, pe
         coeff_fn=lambda row: {"x": float(row[value_idx])},
     )
 
-    perf_tracker.record(
-        "aggregate_between_standalone",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.cons_between
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_real_between_oracle(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_real_between_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """Per-row BETWEEN with non-integer bounds on a REAL variable.
 
     Regression test for the integer-step rewrite sweep. BETWEEN desugars into
@@ -193,9 +155,7 @@ def test_real_between_oracle(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
             AND SUM(x) <= 40
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -207,7 +167,6 @@ def test_real_between_oracle(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
     ).fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("real_between")
     vnames = [f"x_{i}" for i in range(n)]
     for vn in vnames:
@@ -222,30 +181,15 @@ def test_real_between_oracle(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
         {vnames[i]: data[i][2] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-
-    perf_tracker.record(
-        "real_between_oracle",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 

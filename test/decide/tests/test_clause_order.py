@@ -44,7 +44,7 @@ def _normalize_plan(text: str) -> str:
 
 
 @pytest.mark.correctness
-def test_split_order_oracle(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_split_order_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """The paper's clause order on a join — declaration before FROM, constraints
     and objective after the join — is verified against an independent model.
 
@@ -96,7 +96,7 @@ def test_split_order_oracle(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
 
 
 @pytest.mark.correctness
-def test_orders_return_the_same_rows(decidb_cli, perf_tracker):
+def test_orders_return_the_same_rows(decidb_cli):
     """One problem written both ways produces one answer.
 
     The objective is strictly ordered by ``l_extendedprice`` under a quantity
@@ -166,7 +166,7 @@ def test_orders_produce_the_same_plan(decidb_cli):
 
 
 @pytest.mark.correctness
-def test_scalar_declaration_in_split_slot(decidb_cli, perf_tracker):
+def test_scalar_declaration_in_split_slot(decidb_cli):
     """A query-wide declaration parses in the pre-FROM slot and still yields one
     shared column."""
     rows, cols = decidb_cli.execute(
@@ -185,7 +185,7 @@ def test_scalar_declaration_in_split_slot(decidb_cli, perf_tracker):
 
 
 @pytest.mark.correctness
-def test_keyed_declaration_in_split_slot(decidb_cli, perf_tracker):
+def test_keyed_declaration_in_split_slot(decidb_cli):
     """A keyed declaration (`per n:`) parses in the pre-FROM slot and still shares one
     variable per entity across the join's repeated rows."""
     rows, cols = decidb_cli.execute(
@@ -215,7 +215,7 @@ def test_keyed_declaration_in_split_slot(decidb_cli, perf_tracker):
 
 
 @pytest.mark.correctness
-def test_case_when_in_join_on_between_slots(decidb_cli, perf_tracker):
+def test_case_when_in_join_on_between_slots(decidb_cli):
     """``CASE WHEN`` in a ``JOIN ... ON`` that sits between the two slots must
     lex as ordinary SQL, not as the DECIDE ``when``.
 
@@ -240,7 +240,7 @@ def test_case_when_in_join_on_between_slots(decidb_cli, perf_tracker):
 
 
 @pytest.mark.correctness
-def test_case_when_in_where_between_slots(decidb_cli, perf_tracker):
+def test_case_when_in_where_between_slots(decidb_cli):
     """Same hazard, in a ``WHERE`` between the two slots."""
     rows, _ = decidb_cli.execute(
         """
@@ -317,7 +317,7 @@ class TestClauseOrderErrors:
 
 
 @pytest.mark.correctness
-def test_split_order_over_subquery_source(decidb_cli, perf_tracker):
+def test_split_order_over_subquery_source(decidb_cli):
     """`FROM (SELECT ...) t` with the declaration in the pre-FROM slot.
 
     The declaration names a source that the parser has not read yet — it sits
@@ -340,7 +340,7 @@ def test_split_order_over_subquery_source(decidb_cli, perf_tracker):
 
 
 @pytest.mark.correctness
-def test_split_order_over_cte_source(decidb_cli, perf_tracker):
+def test_split_order_over_cte_source(decidb_cli):
     """Same shape via a `WITH` CTE, where the declaration also precedes its source."""
     rows, cols = decidb_cli.execute(
         """
@@ -358,7 +358,7 @@ def test_split_order_over_cte_source(decidb_cli, perf_tracker):
 
 
 @pytest.mark.correctness
-def test_split_order_three_table_fanout_join(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_split_order_three_table_fanout_join(decidb_cli, duckdb_conn, oracle_solver):
     """A three-table fan-out join with the declaration before the whole join list,
     oracle-verified.
 
@@ -413,7 +413,7 @@ def test_split_order_three_table_fanout_join(decidb_cli, duckdb_conn, oracle_sol
 
 
 @pytest.mark.correctness
-def test_split_order_with_when(decidb_cli, perf_tracker):
+def test_split_order_with_when(decidb_cli):
     """`WHEN` lives in the constraints slot, which the split order shares with
     the single-block order — so it should behave identically. Compared directly
     against the single-block spelling rather than asserted in isolation."""
@@ -440,7 +440,7 @@ def test_split_order_with_when(decidb_cli, perf_tracker):
 
 
 @pytest.mark.correctness
-def test_split_order_with_per(decidb_cli, perf_tracker):
+def test_split_order_with_per(decidb_cli):
     """`per` in the split order, compared against the single-block spelling."""
     split = """
         SELECT c_custkey, c_nationkey, x
@@ -472,7 +472,7 @@ def test_split_order_with_per(decidb_cli, perf_tracker):
 
 
 @pytest.mark.correctness
-def test_split_order_with_nested_per_objective(decidb_cli, perf_tracker):
+def test_split_order_with_nested_per_objective(decidb_cli):
     """A two-level `per` objective in the split order."""
     split = """
         SELECT c_custkey, c_nationkey, x

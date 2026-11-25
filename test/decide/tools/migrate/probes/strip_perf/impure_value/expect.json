@@ -1,0 +1,7 @@
+{
+  "exit": 2,
+  "stdout": [],
+  "stderr": [
+    "test_x.py:3: nothing reads meta now, and its value `{'status': oracle_solver.solve().status}` is neither a call nor free of side effects"
+  ]
+}

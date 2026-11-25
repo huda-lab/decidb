@@ -1,0 +1,7 @@
+{
+  "exit": 2,
+  "stdout": [],
+  "stderr": [
+    "test_x.py:2: the statement shares a line with other code"
+  ]
+}

@@ -37,7 +37,6 @@ anything not positively marked as query-wide is treated as row-varying.
 """
 
 import re
-import time
 from fractions import Fraction
 
 import pytest
@@ -149,14 +148,13 @@ def test_negative_scale_on_min_objective(decidb_cli, scope_solver):
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_scaled_max_constraint(decidb_cli, oracle_solver, perf_tracker):
+def test_scaled_max_constraint(decidb_cli, oracle_solver):
     """``2 * MAX(x * v) <= 10`` — rejected before B.3 with "non-aggregate term".
 
     MAX bounded above is the easy direction, so this is per-row ``2*x_i*v_i <= 10``.
     Oracle-verified because a wrong scale would still look like a plausible answer.
     """
     data = [(1, 2.0), (2, 3.0), (3, 5.0)]
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(
         """
         SELECT id, v, x FROM (VALUES (1, 2.0), (2, 3.0), (3, 5.0)) t(id, v)
@@ -165,9 +163,7 @@ def test_scaled_max_constraint(decidb_cli, oracle_solver, perf_tracker):
         MAXIMIZE SUM(x)
     """
     )
-    decidb_time = time.perf_counter() - t0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("scaled_max_constraint")
     names = [f"x_{i}" for i in range(len(data))]
     for n in names:
@@ -176,7 +172,6 @@ def test_scaled_max_constraint(decidb_cli, oracle_solver, perf_tracker):
     for i, (_, v) in enumerate(data):
         oracle_solver.add_constraint({names[i]: 2.0 * v}, "<=", 10.0, name=f"row_{i}")
     oracle_solver.set_objective({n: 1.0 for n in names}, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -189,25 +184,12 @@ def test_scaled_max_constraint(decidb_cli, oracle_solver, perf_tracker):
     for r in rows:
         assert 2.0 * int(r[ci["x"]]) * float(r[ci["v"]]) <= 10.0 + 1e-6
 
-    perf_tracker.record(
-        "scaled_max_constraint",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(names),
-        len(data),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.min_max
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_scaled_max_in_composed_constraint(decidb_cli, oracle_solver, perf_tracker):
+def test_scaled_max_in_composed_constraint(decidb_cli, oracle_solver):
     """``SUM(x) + 2 * MAX(x * v) <= 12`` — rejected before B.3 by the composed
     walker ("does not support scalar multiplication ... of aggregate terms").
 
@@ -216,7 +198,6 @@ def test_scaled_max_in_composed_constraint(decidb_cli, oracle_solver, perf_track
     builds z >= x_i*v_i per row and the outer row SUM(x) + 2z <= 12.
     """
     data = [(1, 2.0), (2, 3.0)]
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(
         """
         SELECT id, v, x FROM (VALUES (1, 2.0), (2, 3.0)) t(id, v)
@@ -225,9 +206,7 @@ def test_scaled_max_in_composed_constraint(decidb_cli, oracle_solver, perf_track
         MAXIMIZE SUM(x)
     """
     )
-    decidb_time = time.perf_counter() - t0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("scaled_max_composed")
     names = [f"x_{i}" for i in range(len(data))]
     for n in names:
@@ -240,7 +219,6 @@ def test_scaled_max_in_composed_constraint(decidb_cli, oracle_solver, perf_track
     outer[z] = 2.0
     oracle_solver.add_constraint(outer, "<=", 12.0, name="outer")
     oracle_solver.set_objective({n: 1.0 for n in names}, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -253,19 +231,6 @@ def test_scaled_max_in_composed_constraint(decidb_cli, oracle_solver, perf_track
     vs = dict(data)
     lhs = sum(xs.values()) + 2.0 * max(xs[i] * vs[i] for i in xs)
     assert lhs <= 12.0 + 1e-6, f"constraint violated: {lhs} > 12"
-
-    perf_tracker.record(
-        "scaled_max_composed",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(names) + 1,
-        len(data) + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 @pytest.mark.min_max

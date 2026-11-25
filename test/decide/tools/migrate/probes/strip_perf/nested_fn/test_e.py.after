@@ -1,0 +1,6 @@
+def test_e(decidb_cli):
+    def run(sql):
+        rows = decidb_cli.execute(sql)
+        return rows
+
+    assert run("SELECT 1")

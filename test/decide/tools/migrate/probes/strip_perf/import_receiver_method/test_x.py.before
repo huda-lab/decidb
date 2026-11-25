@@ -1,0 +1,6 @@
+import os
+
+
+def test_x(decidb_cli, perf_tracker):
+    assert decidb_cli
+    perf_tracker.record("x", 0.0, moved=os.replace("a", "b"))

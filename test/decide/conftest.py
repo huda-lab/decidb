@@ -1,9 +1,8 @@
 """Shared fixtures and configuration for DECIDE tests.
 
 Provides a CLI wrapper for the native decidb executable, a vanilla duckdb
-connection for oracle data fetching (via dbgen-generated TPC-H data), an
-oracle solver instance (with transparent result caching), and performance
-tracking.
+connection for oracle data fetching (via dbgen-generated TPC-H data) and an
+oracle solver instance (with transparent result caching).
 
 Architecture
 ------------
@@ -32,9 +31,6 @@ from decidb_cli import DeciDBCli
 from solver.factory import get_solver
 from oracle_cache import OracleCache, CachedOracleSolver
 from oracle_cache import merge_worker_reports as merge_oracle_reports
-from performance.tracker import PerfTracker
-from performance.tracker import merge_worker_reports as merge_perf_reports
-from performance.reporter import print_perf_table
 
 _TPCH_SF = 0.01
 
@@ -216,20 +212,8 @@ def oracle_solver(request, _raw_oracle_solver, _oracle_cache):
     )
 
 
-@pytest.fixture(scope="session")
-def perf_tracker(request):
-    """Session-wide performance tracker.
-
-    Saving and printing happen in ``pytest_sessionfinish`` so that one run
-    yields one JSON file and one table, however many xdist workers produced it.
-    """
-    tracker = PerfTracker()
-    request.config._decidb_perf_tracker = tracker
-    yield tracker
-
-
 # ---------------------------------------------------------------------------
-# Session teardown: persist the oracle cache and the performance run
+# Session teardown: persist the oracle cache
 # ---------------------------------------------------------------------------
 
 
@@ -332,13 +316,11 @@ def pytest_testnodedown(node, error):
 def pytest_sessionfinish(session, exitstatus):
     config = session.config
     cache = getattr(config, "_decidb_oracle_cache", None)
-    tracker = getattr(config, "_decidb_perf_tracker", None)
 
     if _worker_id(config) is not None:
         # Worker: hand everything back, write nothing shared.
         config.workeroutput["decidb"] = {
             "oracle": cache.worker_report() if cache is not None else None,
-            "perf": tracker.worker_report() if tracker is not None else [],
         }
         return
 
@@ -365,13 +347,6 @@ def pytest_sessionfinish(session, exitstatus):
         oracle_reports = [r["oracle"] for r in reports if r.get("oracle")]
         if db_path is not None and oracle_reports:
             merge_oracle_reports(db_path, oracle_reports, gc=gc)
-        tracker = merge_perf_reports([r.get("perf") or [] for r in reports])
-
-    if tracker is not None and tracker.records:
-        path = tracker.save_json()
-        print_perf_table(tracker)
-        if path:
-            print(f"  Performance data saved to: {path}\n")
 
     if not _audit_skips(session) and exitstatus == 0:
         session.exitstatus = pytest.ExitCode.TESTS_FAILED

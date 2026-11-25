@@ -12,8 +12,6 @@ TPC-H prefixes every column with its table, so the collision is produced here by
 self-joining `nation`: `n1` and `n2` both expose `n_nationkey`.
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense
@@ -37,7 +35,7 @@ _ROWS_SQL = """
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_qualified_column_distinguishes_self_join_sides(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_qualified_column_distinguishes_self_join_sides(decidb_cli, duckdb_conn, oracle_solver):
     """Qualified coefficients bind, and each clause uses its own side of the join.
 
     The constraint reads `n2.n_nationkey` (constant 1, so it caps the count at 3)
@@ -53,13 +51,10 @@ def test_qualified_column_distinguishes_self_join_sides(decidb_cli, duckdb_conn,
         SUCH THAT SUM(x * n2.n_nationkey) <= 3
         MAXIMIZE SUM(x * n1.n_nationkey)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(_ROWS_SQL).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("qualified_column_self_join")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -77,30 +72,15 @@ def test_qualified_column_distinguishes_self_join_sides(decidb_cli, duckdb_conn,
         {vnames[i]: float(data[i][0]) for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("n_nationkey")])},
-    )
-
-    perf_tracker.record(
-        "qualified_column_self_join",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 

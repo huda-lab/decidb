@@ -8,8 +8,6 @@ Covers:
   - OR compound on per-row constraint
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense
@@ -22,7 +20,7 @@ from comparison.compare import compare_solutions
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_when_compound_and_aggregate(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_compound_and_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     """AND compound: when (returnflag='R' AND linestatus='F'): sum(x*qty) <= 50."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity,
@@ -33,9 +31,7 @@ def test_when_compound_and_aggregate(decidb_cli, duckdb_conn, oracle_solver, per
         SUCH THAT when (l_returnflag = 'R' AND l_linestatus = 'F'): sum(x * l_quantity) <= 50
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -49,7 +45,6 @@ def test_when_compound_and_aggregate(decidb_cli, duckdb_conn, oracle_solver, per
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("when_cmpd_and_agg")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -66,30 +61,15 @@ def test_when_compound_and_aggregate(decidb_cli, duckdb_conn, oracle_solver, per
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-
-    perf_tracker.record(
-        "when_cmpd_and_agg",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -99,7 +79,7 @@ def test_when_compound_and_aggregate(decidb_cli, duckdb_conn, oracle_solver, per
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_when_compound_or_aggregate(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_compound_or_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     """OR compound: when (returnflag='R' OR returnflag='A'): sum(x*qty) <= 100."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity,
@@ -110,9 +90,7 @@ def test_when_compound_or_aggregate(decidb_cli, duckdb_conn, oracle_solver, perf
         SUCH THAT when (l_returnflag = 'R' OR l_returnflag = 'A'): sum(x * l_quantity) <= 100
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -125,7 +103,6 @@ def test_when_compound_or_aggregate(decidb_cli, duckdb_conn, oracle_solver, perf
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("when_cmpd_or_agg")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -142,30 +119,15 @@ def test_when_compound_or_aggregate(decidb_cli, duckdb_conn, oracle_solver, perf
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-
-    perf_tracker.record(
-        "when_cmpd_or_agg",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -176,7 +138,7 @@ def test_when_compound_or_aggregate(decidb_cli, duckdb_conn, oracle_solver, perf
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_when_compound_and_perrow(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_compound_and_perrow(decidb_cli, duckdb_conn, oracle_solver):
     """AND compound on per-row: when (returnflag='N' AND quantity > 30): x <= 0."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity,
@@ -188,9 +150,7 @@ def test_when_compound_and_perrow(decidb_cli, duckdb_conn, oracle_solver, perf_t
             AND SUM(x * l_quantity) <= 100
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -203,7 +163,6 @@ def test_when_compound_and_perrow(decidb_cli, duckdb_conn, oracle_solver, perf_t
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("when_cmpd_and_perrow")
     vnames = [f"x_{i}" for i in range(len(data))]
     for i, row in enumerate(data):
@@ -222,30 +181,15 @@ def test_when_compound_and_perrow(decidb_cli, duckdb_conn, oracle_solver, perf_t
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-
-    perf_tracker.record(
-        "when_cmpd_and_perrow",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -255,7 +199,7 @@ def test_when_compound_and_perrow(decidb_cli, duckdb_conn, oracle_solver, perf_t
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_when_compound_and_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_compound_and_objective(decidb_cli, duckdb_conn, oracle_solver):
     """AND compound on objective: MAXIMIZE when (returnflag='R' AND discount >= 0.06): sum(...)."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity,
@@ -266,9 +210,7 @@ def test_when_compound_and_objective(decidb_cli, duckdb_conn, oracle_solver, per
         SUCH THAT SUM(x * l_quantity) <= 100
         MAXIMIZE when (l_returnflag = 'R' AND l_discount >= 0.06): sum(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -282,7 +224,6 @@ def test_when_compound_and_objective(decidb_cli, duckdb_conn, oracle_solver, per
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("when_cmpd_and_obj")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -299,13 +240,12 @@ def test_when_compound_and_objective(decidb_cli, duckdb_conn, oracle_solver, per
         {vnames[i]: data[i][2] for i in range(len(data)) if data[i][4] == 'R' and data[i][5] >= 0.06},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     price_idx = decidb_cols.index("l_extendedprice")
     flag_idx = decidb_cols.index("l_returnflag")
     disc_idx = decidb_cols.index("l_discount")
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -316,20 +256,6 @@ def test_when_compound_and_objective(decidb_cli, duckdb_conn, oracle_solver, per
         },
     )
 
-    perf_tracker.record(
-        "when_cmpd_and_obj",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.when_compound
 @pytest.mark.when_row
@@ -338,7 +264,7 @@ def test_when_compound_and_objective(decidb_cli, duckdb_conn, oracle_solver, per
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_when_compound_or_perrow(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_compound_or_perrow(decidb_cli, duckdb_conn, oracle_solver):
     """OR compound on per-row: when (discount >= 0.09 OR quantity < 3): x = 1."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity,
@@ -350,9 +276,7 @@ def test_when_compound_or_perrow(decidb_cli, duckdb_conn, oracle_solver, perf_tr
             AND SUM(x * l_quantity) <= 5000
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -365,7 +289,6 @@ def test_when_compound_or_perrow(decidb_cli, duckdb_conn, oracle_solver, perf_tr
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("when_cmpd_or_perrow")
     vnames = [f"x_{i}" for i in range(len(data))]
     for i, row in enumerate(data):
@@ -384,28 +307,13 @@ def test_when_compound_or_perrow(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-
-    perf_tracker.record(
-        "when_cmpd_or_perrow",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )

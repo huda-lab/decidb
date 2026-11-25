@@ -1,0 +1,10 @@
+import time
+
+
+def test_q(decidb_cli, perf_tracker):
+    total = 0.0
+    for sql in ("SELECT 1", "SELECT 2"):
+        t0 = time.perf_counter()
+        assert decidb_cli.execute(sql)
+        total += time.perf_counter() - t0
+    perf_tracker.record("q", total)

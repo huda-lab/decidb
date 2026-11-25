@@ -1,0 +1,8 @@
+import pytest
+
+
+class TestC:
+    @pytest.mark.parametrize("n", [1, 2])
+    def test_c(self, decidb_cli, n):
+        rows, _ = decidb_cli.execute(f"SELECT {n}")
+        assert rows

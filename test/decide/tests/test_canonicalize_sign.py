@@ -22,8 +22,6 @@ Covers:
   - test_negated_extremum_*: a lone negated MIN/MAX in a constraint is a term's sign, not a factor of -1
 """
 
-import time
-
 import pytest
 
 from decidb_cli import DeciDBCliError
@@ -61,7 +59,7 @@ def _add_exact_abs(oracle, d_name, x_name, offset, big_m, tag):
 @pytest.mark.cons_perrow
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_abs_negated_term_needs_bigm(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_abs_negated_term_needs_bigm(decidb_cli, duckdb_conn, oracle_solver):
     """``ABS(a - 3) - ABS(b - l_quantity) <= 0`` — the subtracted ABS needs Big-M.
 
     The second auxiliary enters with coefficient -1, so the row upper-bounds
@@ -77,9 +75,7 @@ def test_abs_negated_term_needs_bigm(decidb_cli, duckdb_conn, oracle_solver, per
         SUCH THAT a <= 20 AND b <= 20 AND ABS(a - 3) - ABS(b - l_quantity) <= 0
         MAXIMIZE SUM(a) + SUM(b)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -90,7 +86,6 @@ def test_abs_negated_term_needs_bigm(decidb_cli, duckdb_conn, oracle_solver, per
     n = len(data)
     assert n > 0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("abs_negated_term")
     big_m = 20.0 + max(row[0] for row in data) + 3.0
     for i in range(n):
@@ -110,7 +105,6 @@ def test_abs_negated_term_needs_bigm(decidb_cli, duckdb_conn, oracle_solver, per
         obj[f"a_{i}"] = 1.0
         obj[f"b_{i}"] = 1.0
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -125,19 +119,6 @@ def test_abs_negated_term_needs_bigm(decidb_cli, duckdb_conn, oracle_solver, per
         av, bv, qv = float(r[ci["a"]]), float(r[ci["b"]]), float(r[ci["l_quantity"]])
         assert abs(av - 3.0) <= abs(bv - qv) + 1e-4, f"constraint violated: |{av}-3| > |{bv}-{qv}|"
 
-    perf_tracker.record(
-        "abs_negated_term_needs_bigm",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n * 2,
-        n * 4,
-        n * 5,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.var_multi
@@ -145,7 +126,7 @@ def test_abs_negated_term_needs_bigm(decidb_cli, duckdb_conn, oracle_solver, per
 @pytest.mark.min_max
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_composed_minmax_negated_reducer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_composed_minmax_negated_reducer(decidb_cli, duckdb_conn, oracle_solver):
     """``SUM(x) - MAX(y) <= 0`` — MAX arrives with sign -1, flipping easy to hard.
 
     ``-MAX(y)`` bounded above means ``MAX(y)`` is pushed *up*, which is the hard
@@ -160,14 +141,11 @@ def test_composed_minmax_negated_reducer(decidb_cli, duckdb_conn, oracle_solver,
         SUCH THAT SUM(x) - MAX(y) <= 0 AND x <= 5 AND y <= 7
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     n = duckdb_conn.execute("SELECT COUNT(*) FROM lineitem WHERE l_orderkey <= 3").fetchone()[0]
     assert n > 0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("composed_minmax_negated")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, lb=0.0, ub=5.0)
@@ -185,7 +163,6 @@ def test_composed_minmax_negated_reducer(decidb_cli, duckdb_conn, oracle_solver,
         {f"x_{i}": 1.0 for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -197,26 +174,13 @@ def test_composed_minmax_negated_reducer(decidb_cli, duckdb_conn, oracle_solver,
     ), f"Objective mismatch: DeciDB={sum_x:.6f}, Oracle={result.objective_value:.6f}"
     assert sum_x <= max_y + 1e-4, f"constraint violated: SUM(x)={sum_x} > MAX(y)={max_y}"
 
-    perf_tracker.record(
-        "composed_minmax_negated_reducer",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n * 2,
-        n,
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.cons_aggregate
 @pytest.mark.min_max
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_leading_negative_reducer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_leading_negative_reducer(decidb_cli, duckdb_conn, oracle_solver):
     """``3 - MAX(x) <= 0`` — the reducer is the only LHS term and it is negated.
 
     Canonicalizes to ``0 - MAX(x) <= -3``: the ``0 - term`` idiom the additive
@@ -231,14 +195,11 @@ def test_leading_negative_reducer(decidb_cli, duckdb_conn, oracle_solver, perf_t
         SUCH THAT 3 - MAX(x) <= 0 AND x <= 9
         MINIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     n = duckdb_conn.execute("SELECT COUNT(*) FROM lineitem WHERE l_orderkey <= 3").fetchone()[0]
     assert n > 0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("leading_negative_reducer")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, lb=0.0, ub=9.0)
@@ -253,7 +214,6 @@ def test_leading_negative_reducer(decidb_cli, duckdb_conn, oracle_solver, perf_t
         {f"x_{i}": 1.0 for i in range(n)},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -265,25 +225,12 @@ def test_leading_negative_reducer(decidb_cli, duckdb_conn, oracle_solver, perf_t
     ), f"Objective mismatch: DeciDB={sum_x:.6f}, Oracle={result.objective_value:.6f}"
     assert max_x >= 3.0 - 1e-4, f"constraint violated: MAX(x)={max_x} < 3"
 
-    perf_tracker.record(
-        "leading_negative_reducer",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.var_boolean
 @pytest.mark.min_max
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_composed_minmax_objective_subtraction(decidb_cli, oracle_solver, perf_tracker):
+def test_composed_minmax_objective_subtraction(decidb_cli, oracle_solver):
     """``MAXIMIZE MAX(x*v) - MIN(x*v)`` — the spread of the selected values.
 
     The composed walker is shared between constraints and objectives, so the
@@ -296,7 +243,6 @@ def test_composed_minmax_objective_subtraction(decidb_cli, oracle_solver, perf_t
     bounded.
     """
     vals = [10.0, 12.0]
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(
         """
         SELECT id, v, x FROM (VALUES (1, 10.0), (2, 12.0)) t(id, v)
@@ -305,10 +251,8 @@ def test_composed_minmax_objective_subtraction(decidb_cli, oracle_solver, perf_t
         MAXIMIZE MAX(x * v) - MIN(x * v)
     """
     )
-    decidb_time = time.perf_counter() - t0
 
     n = len(vals)
-    t_build = time.perf_counter()
     oracle_solver.create_model("composed_minmax_obj_subtraction")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
@@ -322,7 +266,6 @@ def test_composed_minmax_objective_subtraction(decidb_cli, oracle_solver, perf_t
         name="card",
     )
     oracle_solver.set_objective({zmax: 1.0, zmin: -1.0}, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -332,19 +275,6 @@ def test_composed_minmax_objective_subtraction(decidb_cli, oracle_solver, perf_t
     assert (
         abs(decidb_obj - result.objective_value) <= 1e-4
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
-
-    perf_tracker.record(
-        "composed_minmax_objective_subtraction",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 2,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 # ---------------------------------------------------------------------------

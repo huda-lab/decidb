@@ -1,0 +1,2 @@
+def test_x(decidb_cli, perf_tracker=None):
+    assert decidb_cli

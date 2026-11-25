@@ -1,0 +1,10 @@
+import time
+
+
+def test_n(decidb_cli, perf_tracker):
+    rows, cols = decidb_cli.execute("SELECT 1")
+    meta = {"rows": len(rows), "cols": len(cols)}
+    label = f"n_{len(rows)}"
+    first = rows[0]
+    perf_tracker.record(label, 0.0, meta=meta, first=first)
+    assert rows

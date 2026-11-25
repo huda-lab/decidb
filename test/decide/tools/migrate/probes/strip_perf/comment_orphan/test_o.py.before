@@ -1,0 +1,13 @@
+import time
+
+
+def test_o(decidb_cli, perf_tracker):
+    # Run DeciDB and time it
+    t0 = time.perf_counter()
+    rows, cols = decidb_cli.execute("SELECT 1")
+    decidb_time = time.perf_counter() - t0
+
+    # Record the timing
+    perf_tracker.record("o", decidb_time)
+
+    assert rows

@@ -4,8 +4,6 @@ Covers:
   - q03_complex_coeffs: SUM(x * (price * (1 - discount) * (1 + tax)))
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense
@@ -17,7 +15,7 @@ from comparison.compare import compare_solutions
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_q03_complex_coeffs(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_q03_complex_coeffs(decidb_cli, duckdb_conn, oracle_solver):
     """Complex coefficients: discounted price with tax calculation."""
     sql = """
         SELECT l_orderkey, l_extendedprice, l_discount, l_tax, x
@@ -27,9 +25,7 @@ def test_q03_complex_coeffs(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
         SUCH THAT SUM(x * (l_extendedprice * (1 - l_discount) * (1 + l_tax))) <= 50000
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -45,7 +41,6 @@ def test_q03_complex_coeffs(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
     # coeff_i = price_i * (1 - discount_i) * (1 + tax_i)
     coefficients = [row[1] * (1.0 - row[2]) * (1.0 + row[3]) for row in data]
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("q03_complex")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -63,31 +58,16 @@ def test_q03_complex_coeffs(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
         {vnames[i]: 1.0 for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     # Objective is SUM(x), so coefficient per row is 1.0
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": 1.0},
-    )
-
-    perf_tracker.record(
-        "q03_complex_coeffs",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -104,7 +84,7 @@ def test_q03_complex_coeffs(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
 
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_solver):
     """`MAXIMIZE SUM(x * cost) + 100` — additive constant peeled away."""
     sql = """
         SELECT c_custkey, c_acctbal, x FROM customer
@@ -113,9 +93,7 @@ def test_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_solver, 
         SUCH THAT SUM(x) <= 5
         MAXIMIZE SUM(x * c_acctbal) + 100
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -124,7 +102,6 @@ def test_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_solver, 
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("obj_const_offset")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -140,9 +117,8 @@ def test_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_solver, 
         {vnames[i]: data[i][1] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -150,24 +126,11 @@ def test_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_solver, 
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("c_acctbal")])},
     )
-    perf_tracker.record(
-        "obj_const_offset",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_objective_with_scalar_multiplier(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_objective_with_scalar_multiplier(decidb_cli, duckdb_conn, oracle_solver):
     """`MAXIMIZE 2 * SUM(x * cost)` — constant multiplier folded into the
     SUM body. Doesn't change argmax (2 > 0) but must not throw."""
     sql = """
@@ -177,9 +140,7 @@ def test_objective_with_scalar_multiplier(decidb_cli, duckdb_conn, oracle_solver
         SUCH THAT SUM(x) <= 5
         MAXIMIZE 2 * SUM(x * c_acctbal)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -188,7 +149,6 @@ def test_objective_with_scalar_multiplier(decidb_cli, duckdb_conn, oracle_solver
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("obj_scalar_mult")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -204,26 +164,12 @@ def test_objective_with_scalar_multiplier(decidb_cli, duckdb_conn, oracle_solver
         {vnames[i]: 2.0 * data[i][1] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": 2.0 * float(row[decidb_cols.index("c_acctbal")])},
-    )
-    perf_tracker.record(
-        "obj_scalar_mult",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )

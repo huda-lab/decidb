@@ -1,0 +1,14 @@
+import time
+
+
+def test_f(decidb_cli, perf_tracker):
+    t0 = time.perf_counter()
+    rows, cols = decidb_cli.execute("SELECT 1")
+    decidb_time = time.perf_counter() - t0
+    perf_tracker.record("f", decidb_time)
+    assert rows
+
+
+def test_g(decidb_cli):
+    for time in (1, 2):
+        decidb_cli.execute(f"SELECT {time}")

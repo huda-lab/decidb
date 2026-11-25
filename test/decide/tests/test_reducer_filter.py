@@ -9,7 +9,6 @@ matching neither drops out of both. In the oracle we pre-compute a row's
 and then call ``add_constraint`` / ``set_objective`` with the merged dict.
 """
 
-import time
 from collections import defaultdict
 
 import pytest
@@ -40,7 +39,6 @@ def _run_constraint_test(
     decidb_cli,
     duckdb_conn,
     oracle_solver,
-    perf_tracker,
     *,
     test_id,
     decide_sql,
@@ -48,37 +46,20 @@ def _run_constraint_test(
     build_oracle,
     decidb_obj_fn,
 ):
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(decide_sql)
-    decidb_time = time.perf_counter() - t0
     data = duckdb_conn.execute(data_sql).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model(test_id)
-    n_vars, n_constrs = build_oracle(oracle_solver, data, cols, rows)
-    build_time = time.perf_counter() - t_build
+    build_oracle(oracle_solver, data, cols, rows)
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         rows,
         cols,
         result,
         data,
         ["x"],
         decidb_objective_fn=decidb_obj_fn,
-    )
-    perf_tracker.record(
-        test_id,
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        n_vars,
-        n_constrs,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -91,7 +72,7 @@ def _run_constraint_test(
 @pytest.mark.when_constraint
 @pytest.mark.cons_aggregate
 @pytest.mark.correctness
-def test_aggregate_local_when_constraint_independent_masks(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_aggregate_local_when_constraint_independent_masks(decidb_cli, duckdb_conn, oracle_solver):
     """sum(when w1: x*v) + sum(when w2: x*v) <= 6: row c (neither flag) is free."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE),
@@ -126,7 +107,6 @@ def test_aggregate_local_when_constraint_independent_masks(decidb_cli, duckdb_co
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -137,7 +117,6 @@ def test_aggregate_local_when_constraint_independent_masks(decidb_cli, duckdb_co
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_independent_masks",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -150,7 +129,7 @@ def test_aggregate_local_when_constraint_independent_masks(decidb_cli, duckdb_co
 @pytest.mark.when_constraint
 @pytest.mark.cons_aggregate
 @pytest.mark.correctness
-def test_aggregate_local_when_constraint_parenthesized_condition(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_aggregate_local_when_constraint_parenthesized_condition(decidb_cli, duckdb_conn, oracle_solver):
     """Parenthesized comparison in WHEN condition."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE), CAST(tier AS VARCHAR) FROM (
@@ -180,7 +159,6 @@ def test_aggregate_local_when_constraint_parenthesized_condition(decidb_cli, duc
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -191,7 +169,6 @@ def test_aggregate_local_when_constraint_parenthesized_condition(decidb_cli, duc
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_paren_cond",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -203,7 +180,7 @@ def test_aggregate_local_when_constraint_parenthesized_condition(decidb_cli, duc
 @pytest.mark.when
 @pytest.mark.when_objective
 @pytest.mark.correctness
-def test_aggregate_local_when_objective_independent_masks(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_aggregate_local_when_objective_independent_masks(decidb_cli, duckdb_conn, oracle_solver):
     """Objective: sum(when w1: x*value) + sum(when w2: x*bonus)."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE),
@@ -235,7 +212,6 @@ def test_aggregate_local_when_objective_independent_masks(decidb_cli, duckdb_con
             term = row[1] * (1.0 if row[3] else 0.0) + row[2] * (1.0 if row[4] else 0.0)
             _accumulate(obj, vnames[i], term)
         oracle.set_objective(obj, ObjSense.MAXIMIZE)
-        return n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -254,7 +230,6 @@ def test_aggregate_local_when_objective_independent_masks(decidb_cli, duckdb_con
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_obj_indep",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -266,7 +241,7 @@ def test_aggregate_local_when_objective_independent_masks(decidb_cli, duckdb_con
 @pytest.mark.when
 @pytest.mark.when_constraint
 @pytest.mark.correctness
-def test_expression_level_when_still_works(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_expression_level_when_still_works(decidb_cli, duckdb_conn, oracle_solver):
     """A `when` in front of the whole constraint."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE), CAST(w1 AS BOOLEAN) FROM (
@@ -293,7 +268,6 @@ def test_expression_level_when_still_works(decidb_cli, duckdb_conn, oracle_solve
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -304,7 +278,6 @@ def test_expression_level_when_still_works(decidb_cli, duckdb_conn, oracle_solve
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="expr_level_when_works",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -322,7 +295,7 @@ def test_expression_level_when_still_works(decidb_cli, duckdb_conn, oracle_solve
 @pytest.mark.when_constraint
 @pytest.mark.avg_rewrite
 @pytest.mark.correctness
-def test_aggregate_local_when_with_avg_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_aggregate_local_when_with_avg_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """AVG with its own `when`: N = number of `when`-matching rows."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE), CAST(active AS BOOLEAN) FROM (
@@ -354,7 +327,6 @@ def test_aggregate_local_when_with_avg_constraint(decidb_cli, duckdb_conn, oracl
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -365,7 +337,6 @@ def test_aggregate_local_when_with_avg_constraint(decidb_cli, duckdb_conn, oracl
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_avg_constraint",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -378,7 +349,7 @@ def test_aggregate_local_when_with_avg_constraint(decidb_cli, duckdb_conn, oracl
 @pytest.mark.when_constraint
 @pytest.mark.per_clause
 @pytest.mark.correctness
-def test_aggregate_local_when_with_per_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_aggregate_local_when_with_per_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """An inner `when` composes with `per ... by` for per-group filtered constraints."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE),
@@ -416,7 +387,6 @@ def test_aggregate_local_when_with_per_constraint(decidb_cli, duckdb_conn, oracl
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 2
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -427,7 +397,6 @@ def test_aggregate_local_when_with_per_constraint(decidb_cli, duckdb_conn, oracl
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_per_constraint",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -441,7 +410,7 @@ def test_aggregate_local_when_with_per_constraint(decidb_cli, duckdb_conn, oracl
 @pytest.mark.avg_rewrite
 @pytest.mark.per_clause
 @pytest.mark.correctness
-def test_aggregate_local_when_with_avg_and_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_aggregate_local_when_with_avg_and_per(decidb_cli, duckdb_conn, oracle_solver):
     """AVG + `when` + `per`: N_g = per-group count of `when`-qualifying rows."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE),
@@ -481,7 +450,6 @@ def test_aggregate_local_when_with_avg_and_per(decidb_cli, duckdb_conn, oracle_s
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 2
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -492,7 +460,6 @@ def test_aggregate_local_when_with_avg_and_per(decidb_cli, duckdb_conn, oracle_s
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_avg_per",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -505,7 +472,7 @@ def test_aggregate_local_when_with_avg_and_per(decidb_cli, duckdb_conn, oracle_s
 @pytest.mark.when_constraint
 @pytest.mark.min_max
 @pytest.mark.correctness
-def test_aggregate_local_when_with_max(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_aggregate_local_when_with_max(decidb_cli, duckdb_conn, oracle_solver):
     """max(when eligible: x*value) <= 7 (easy-case MAX strips to per-row)."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE), CAST(eligible AS BOOLEAN) FROM (
@@ -538,7 +505,6 @@ def test_aggregate_local_when_with_max(decidb_cli, duckdb_conn, oracle_solver, p
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 3
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -549,7 +515,6 @@ def test_aggregate_local_when_with_max(decidb_cli, duckdb_conn, oracle_solver, p
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_max",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -562,7 +527,7 @@ def test_aggregate_local_when_with_max(decidb_cli, duckdb_conn, oracle_solver, p
 @pytest.mark.when_constraint
 @pytest.mark.min_max
 @pytest.mark.correctness
-def test_aggregate_local_when_with_hard_max(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_aggregate_local_when_with_hard_max(decidb_cli, duckdb_conn, oracle_solver):
     """max(when active: x*value) >= 6 (hard-case MAX with its own `when`).
 
     Hard MAX(>=) is disjunctive: at least one WHEN-matching row must satisfy the
@@ -628,7 +593,6 @@ def test_aggregate_local_when_with_hard_max(decidb_cli, duckdb_conn, oracle_solv
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n + len(y_names), 2 + len(y_names)
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -639,7 +603,6 @@ def test_aggregate_local_when_with_hard_max(decidb_cli, duckdb_conn, oracle_solv
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_hard_max",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -656,9 +619,7 @@ def test_aggregate_local_when_with_hard_max(decidb_cli, duckdb_conn, oracle_solv
 @pytest.mark.when
 @pytest.mark.when_constraint
 @pytest.mark.correctness
-def test_aggregate_local_when_mixed_filtered_unfiltered_constraint(
-    decidb_cli, duckdb_conn, oracle_solver, perf_tracker
-):
+def test_aggregate_local_when_mixed_filtered_unfiltered_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """sum(when premium: x*v) + sum(x) <= 12."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE), CAST(premium AS BOOLEAN) FROM (
@@ -688,7 +649,6 @@ def test_aggregate_local_when_mixed_filtered_unfiltered_constraint(
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -699,7 +659,6 @@ def test_aggregate_local_when_mixed_filtered_unfiltered_constraint(
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_mixed_constraint",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -711,7 +670,7 @@ def test_aggregate_local_when_mixed_filtered_unfiltered_constraint(
 @pytest.mark.when
 @pytest.mark.when_objective
 @pytest.mark.correctness
-def test_aggregate_local_when_objective_mixed_filtered_unfiltered(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_aggregate_local_when_objective_mixed_filtered_unfiltered(decidb_cli, duckdb_conn, oracle_solver):
     """Objective: sum(when vip: x*value) + sum(x*bonus)."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE),
@@ -741,7 +700,6 @@ def test_aggregate_local_when_objective_mixed_filtered_unfiltered(decidb_cli, du
             term = r[1] * (1.0 if r[3] else 0.0) + r[2]
             _accumulate(obj, vnames[i], term)
         oracle.set_objective(obj, ObjSense.MAXIMIZE)
-        return n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -759,7 +717,6 @@ def test_aggregate_local_when_objective_mixed_filtered_unfiltered(decidb_cli, du
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_obj_mixed",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -776,7 +733,7 @@ def test_aggregate_local_when_objective_mixed_filtered_unfiltered(decidb_cli, du
 @pytest.mark.when
 @pytest.mark.when_constraint
 @pytest.mark.correctness
-def test_aggregate_local_when_overlapping_filters(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_aggregate_local_when_overlapping_filters(decidb_cli, duckdb_conn, oracle_solver):
     """Row matching both WHEN conditions contributes to both terms."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE),
@@ -809,7 +766,6 @@ def test_aggregate_local_when_overlapping_filters(decidb_cli, duckdb_conn, oracl
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -820,7 +776,6 @@ def test_aggregate_local_when_overlapping_filters(decidb_cli, duckdb_conn, oracl
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_overlap",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -833,7 +788,7 @@ def test_aggregate_local_when_overlapping_filters(decidb_cli, duckdb_conn, oracl
 @pytest.mark.when_constraint
 @pytest.mark.edge_case
 @pytest.mark.correctness
-def test_aggregate_local_when_single_aggregate(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_aggregate_local_when_single_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     """Single aggregate with its own `when` — degenerate case equivalent to a `when` in front."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE), CAST(active AS BOOLEAN) FROM (
@@ -860,7 +815,6 @@ def test_aggregate_local_when_single_aggregate(decidb_cli, duckdb_conn, oracle_s
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -871,7 +825,6 @@ def test_aggregate_local_when_single_aggregate(decidb_cli, duckdb_conn, oracle_s
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_single_aggregate",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -883,7 +836,7 @@ def test_aggregate_local_when_single_aggregate(decidb_cli, duckdb_conn, oracle_s
 @pytest.mark.when
 @pytest.mark.when_constraint
 @pytest.mark.correctness
-def test_aggregate_local_when_three_terms(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_aggregate_local_when_three_terms(decidb_cli, duckdb_conn, oracle_solver):
     """Three additive aggregate terms with different WHEN conditions."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE), CAST(cat AS VARCHAR) FROM (
@@ -915,7 +868,6 @@ def test_aggregate_local_when_three_terms(decidb_cli, duckdb_conn, oracle_solver
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -926,7 +878,6 @@ def test_aggregate_local_when_three_terms(decidb_cli, duckdb_conn, oracle_solver
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_three_terms",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -988,7 +939,7 @@ def test_aggregate_local_when_decide_var_in_objective_condition_error(decidb_cli
 @pytest.mark.when
 @pytest.mark.when_objective
 @pytest.mark.correctness
-def test_expression_level_when_objective_still_works(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_expression_level_when_objective_still_works(decidb_cli, duckdb_conn, oracle_solver):
     """Expression-level WHEN on objective."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE), CAST(vip AS BOOLEAN) FROM (
@@ -1014,7 +965,6 @@ def test_expression_level_when_objective_still_works(decidb_cli, duckdb_conn, or
             {vnames[i]: (data[i][1] if data[i][2] else 0.0) for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -1026,7 +976,6 @@ def test_expression_level_when_objective_still_works(decidb_cli, duckdb_conn, or
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="expr_when_obj",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -1039,7 +988,7 @@ def test_expression_level_when_objective_still_works(decidb_cli, duckdb_conn, or
 @pytest.mark.when_constraint
 @pytest.mark.per_clause
 @pytest.mark.correctness
-def test_expression_level_when_per_still_works(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_expression_level_when_per_still_works(decidb_cli, duckdb_conn, oracle_solver):
     """A `when` in front of the clause, with `per`."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE),
@@ -1077,7 +1026,6 @@ def test_expression_level_when_per_still_works(decidb_cli, duckdb_conn, oracle_s
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 2
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -1088,7 +1036,6 @@ def test_expression_level_when_per_still_works(decidb_cli, duckdb_conn, oracle_s
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="expr_when_per",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -1106,7 +1053,7 @@ def test_expression_level_when_per_still_works(decidb_cli, duckdb_conn, oracle_s
 @pytest.mark.when_constraint
 @pytest.mark.cons_aggregate
 @pytest.mark.correctness
-def test_bilinear_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_bilinear_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """Bilinear b*x with WHEN — AND-linearize the bool product, then mask."""
     data_sql = """
         SELECT CAST(id AS BIGINT), CAST(value AS DOUBLE), CAST(active AS BOOLEAN) FROM (
@@ -1121,13 +1068,10 @@ def test_bilinear_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracl
         SUCH THAT sum(when active: b * x) <= 1
         MAXIMIZE SUM(b * value + x * value)
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(decide_sql)
-    decidb_time = time.perf_counter() - t0
     data = duckdb_conn.execute(data_sql).fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("alw_bilinear_constraint")
     for i in range(n):
         oracle_solver.add_variable(f"b_{i}", VarType.BINARY)
@@ -1145,7 +1089,6 @@ def test_bilinear_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracl
         obj[f"b_{i}"] = r[1]
         obj[f"x_{i}"] = r[1]
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     def decidb_obj(rs, cs):
@@ -1154,7 +1097,7 @@ def test_bilinear_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracl
         vi = cs.index("value")
         return sum((float(r[bi]) + float(r[xi])) * float(r[vi]) for r in rs)
 
-    cmp = compare_solutions(
+    compare_solutions(
         rows,
         cols,
         result,
@@ -1162,25 +1105,12 @@ def test_bilinear_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracl
         ["b", "x"],
         decidb_objective_fn=decidb_obj,
     )
-    perf_tracker.record(
-        "alw_bilinear_constraint",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        3 * n,
-        4 * n + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.when
 @pytest.mark.when_objective
 @pytest.mark.correctness
-def test_bilinear_aggregate_local_when_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_bilinear_aggregate_local_when_objective(decidb_cli, duckdb_conn, oracle_solver):
     """Triple bilinear sum(when premium: b*x*value) — AND-linearize b∧x then scale by value."""
     data_sql = """
         SELECT CAST(id AS BIGINT), CAST(value AS DOUBLE), CAST(premium AS BOOLEAN) FROM (
@@ -1195,13 +1125,10 @@ def test_bilinear_aggregate_local_when_objective(decidb_cli, duckdb_conn, oracle
         SUCH THAT SUM(b) <= 3 AND SUM(x) <= 3
         MAXIMIZE sum(when premium: b * x * value)
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(decide_sql)
-    decidb_time = time.perf_counter() - t0
     data = duckdb_conn.execute(data_sql).fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("alw_bilinear_obj")
     for i in range(n):
         oracle_solver.add_variable(f"b_{i}", VarType.BINARY)
@@ -1214,7 +1141,6 @@ def test_bilinear_aggregate_local_when_objective(decidb_cli, duckdb_conn, oracle
         if r[2]:
             obj[f"bx_{i}"] = r[1]
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     def decidb_obj(rs, cs):
@@ -1224,26 +1150,13 @@ def test_bilinear_aggregate_local_when_objective(decidb_cli, duckdb_conn, oracle
         pi = cs.index("premium")
         return sum(float(r[bi]) * float(r[xi]) * float(r[vi]) * (1.0 if r[pi] else 0.0) for r in rs)
 
-    cmp = compare_solutions(
+    compare_solutions(
         rows,
         cols,
         result,
         data,
         ["b", "x"],
         decidb_objective_fn=decidb_obj,
-    )
-    perf_tracker.record(
-        "alw_bilinear_obj",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        3 * n,
-        3 * n + 2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -1252,7 +1165,7 @@ def test_bilinear_aggregate_local_when_objective(decidb_cli, duckdb_conn, oracle
 @pytest.mark.cons_comparison
 @pytest.mark.cons_aggregate
 @pytest.mark.correctness
-def test_ne_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_ne_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """sum(when active: x) <> 2 — the active-only count cannot equal 2."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE), CAST(active AS BOOLEAN) FROM (
@@ -1286,7 +1199,6 @@ def test_ne_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle_solv
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n + 1, 4
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -1297,7 +1209,6 @@ def test_ne_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle_solv
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_ne_constraint",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -1311,7 +1222,7 @@ def test_ne_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle_solv
 @pytest.mark.cons_comparison
 @pytest.mark.cons_aggregate
 @pytest.mark.correctness
-def test_ne_with_per_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_ne_with_per_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """per dept: sum(x) by (dept) <> 2 — each dept's count cannot equal 2."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE), CAST(dept AS VARCHAR) FROM (
@@ -1347,7 +1258,6 @@ def test_ne_with_per_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tra
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n + 2, 6
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -1358,7 +1268,6 @@ def test_ne_with_per_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_ne_per",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -1372,7 +1281,7 @@ def test_ne_with_per_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tra
 @pytest.mark.cons_between
 @pytest.mark.cons_aggregate
 @pytest.mark.correctness
-def test_between_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_between_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """BETWEEN on aggregate with its own `when`."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE), CAST(active AS BOOLEAN) FROM (
@@ -1400,7 +1309,6 @@ def test_between_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 2
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -1411,7 +1319,6 @@ def test_between_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_between",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -1424,7 +1331,7 @@ def test_between_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle
 @pytest.mark.when_constraint
 @pytest.mark.cons_aggregate
 @pytest.mark.correctness
-def test_keyed_aggregate_local_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_keyed_aggregate_local_when(decidb_cli, duckdb_conn, oracle_solver):
     """Keyed ``per n: keepN`` with an inner ``when`` on a row-scoped column."""
     sql = """
         SELECT c.c_custkey, n.n_nationkey, n.n_name, c.c_acctbal, keepN
@@ -1434,9 +1341,7 @@ def test_keyed_aggregate_local_when(decidb_cli, duckdb_conn, oracle_solver, perf
         SUCH THAT sum(when (c.c_acctbal > 5000): keepN * c.c_acctbal) <= 50000
         MAXIMIZE SUM(keepN)
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
     data = duckdb_conn.execute(
         """
         SELECT CAST(c.c_custkey AS BIGINT),
@@ -1447,10 +1352,8 @@ def test_keyed_aggregate_local_when(decidb_cli, duckdb_conn, oracle_solver, perf
         WHERE n.n_regionkey = 0
     """
     ).fetchall()
-    n = len(data)
     nation_keys = sorted({r[1] for r in data})
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("alw_entity_scoped")
     for nk in nation_keys:
         oracle_solver.add_variable(f"keepN_{nk}", VarType.BINARY)
@@ -1465,7 +1368,6 @@ def test_keyed_aggregate_local_when(decidb_cli, duckdb_conn, oracle_solver, perf
     for r in data:
         obj[f"keepN_{r[1]}"] += 1.0
     oracle_solver.set_objective(dict(obj), ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     # Entity-scoped consistency: same nation ⇒ same keepN.
@@ -1481,25 +1383,11 @@ def test_keyed_aggregate_local_when(decidb_cli, duckdb_conn, oracle_solver, perf
     decidb_obj_val = sum(float(r[keep_col]) for r in rows)
     assert abs(oracle_obj - decidb_obj_val) < 1e-4, f"Objective mismatch: oracle={oracle_obj}, decidb={decidb_obj_val}"
 
-    perf_tracker.record(
-        "alw_entity_scoped",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        len(nation_keys),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="identical",
-        decide_vector=[float(r[keep_col]) for r in rows],
-    )
-
 
 @pytest.mark.when
 @pytest.mark.when_objective
 @pytest.mark.correctness
-def test_aggregate_local_when_objective_atomic_comparison(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_aggregate_local_when_objective_atomic_comparison(decidb_cli, duckdb_conn, oracle_solver):
     """An atomic comparison needs no parentheses in the objective's `when`."""
     data_sql = """
         SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE), CAST(tier AS VARCHAR) FROM (
@@ -1525,7 +1413,6 @@ def test_aggregate_local_when_objective_atomic_comparison(decidb_cli, duckdb_con
             {vnames[i]: (data[i][1] if data[i][2] == "high" else 0.0) for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -1537,7 +1424,6 @@ def test_aggregate_local_when_objective_atomic_comparison(decidb_cli, duckdb_con
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_obj_atomic_comparison",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -1571,7 +1457,7 @@ def test_aggregate_local_when_objective_atomic_comparison(decidb_cli, duckdb_con
 @pytest.mark.when_constraint
 @pytest.mark.cons_aggregate
 @pytest.mark.correctness
-def test_when_with_constant_offset_paren_condition(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_with_constant_offset_paren_condition(decidb_cli, duckdb_conn, oracle_solver):
     """`sum(when (w > 1): x) + 3 <= K` — additive constant peeled to RHS."""
     data_sql = """
         SELECT CAST(id AS BIGINT), CAST(w AS DOUBLE) FROM (
@@ -1600,7 +1486,6 @@ def test_when_with_constant_offset_paren_condition(decidb_cli, duckdb_conn, orac
             {vnames[i]: 1.0 for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -1610,7 +1495,6 @@ def test_when_with_constant_offset_paren_condition(decidb_cli, duckdb_conn, orac
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_offset_paren_cond",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -1623,7 +1507,7 @@ def test_when_with_constant_offset_paren_condition(decidb_cli, duckdb_conn, orac
 @pytest.mark.when_constraint
 @pytest.mark.cons_aggregate
 @pytest.mark.correctness
-def test_when_with_scalar_multiplier(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_with_scalar_multiplier(decidb_cli, duckdb_conn, oracle_solver):
     """`2 * sum(when cond: x) <= K` — constant scalar folded into the SUM
     body so the extractor sees `WHEN(SUM(2*x), cond)` instead of
     `*(2, BoundAggregate)`."""
@@ -1654,7 +1538,6 @@ def test_when_with_scalar_multiplier(decidb_cli, duckdb_conn, oracle_solver, per
             {vnames[i]: 1.0 for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -1664,7 +1547,6 @@ def test_when_with_scalar_multiplier(decidb_cli, duckdb_conn, oracle_solver, per
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_scalar_mult",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -1677,7 +1559,7 @@ def test_when_with_scalar_multiplier(decidb_cli, duckdb_conn, oracle_solver, per
 @pytest.mark.when_constraint
 @pytest.mark.cons_aggregate
 @pytest.mark.correctness
-def test_when_with_parallel_sum_and_offset(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_with_parallel_sum_and_offset(decidb_cli, duckdb_conn, oracle_solver):
     """`sum(when w: x) + (sum(y) + 3) <= K` — additive walker peels the
     constant offset out of a deeper parenthesized parallel sum, leaving
     `sum(when w: x) + sum(y) <= K - 3` for the extractor."""
@@ -1711,7 +1593,6 @@ def test_when_with_parallel_sum_and_offset(decidb_cli, duckdb_conn, oracle_solve
         oracle.add_constraint(coeffs, "<=", 7.0, name="parallel_when_offset")
         obj = {nm: 1.0 for nm in xnames + ynames}
         oracle.set_objective(obj, ObjSense.MAXIMIZE)
-        return 2 * n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -1722,7 +1603,6 @@ def test_when_with_parallel_sum_and_offset(decidb_cli, duckdb_conn, oracle_solve
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_parallel_offset",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -1735,7 +1615,7 @@ def test_when_with_parallel_sum_and_offset(decidb_cli, duckdb_conn, oracle_solve
 @pytest.mark.when_objective
 @pytest.mark.cons_perrow
 @pytest.mark.correctness
-def test_when_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_solver):
     """`MAXIMIZE sum(when cond: x) + 3` — the additive `+3` is peeled from
     the objective body by NormalizeDecideObjective. The constant doesn't
     affect argmax, so decidb's optimal assignment matches an oracle that
@@ -1764,7 +1644,6 @@ def test_when_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_sol
             {vnames[i]: 1.0 for i in range(n) if data[i][1] > 1},
             ObjSense.MAXIMIZE,
         )
-        return n, 0
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -1776,7 +1655,6 @@ def test_when_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_sol
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_obj_constant_offset",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -1794,7 +1672,7 @@ def test_when_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_sol
 @pytest.mark.when_constraint
 @pytest.mark.cons_aggregate
 @pytest.mark.correctness
-def test_outer_when_with_arithmetic_offset_works(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_outer_when_with_arithmetic_offset_works(decidb_cli, duckdb_conn, oracle_solver):
     """`when cond: sum(x) + 3 <= K` — outer-when form. Same semantics as
     the reducer's own `when`, `sum(when cond: x) + 3 <= K`
     above; this test pins the equivalence on the outer-when side."""
@@ -1824,7 +1702,6 @@ def test_outer_when_with_arithmetic_offset_works(decidb_cli, duckdb_conn, oracle
             {vnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -1835,7 +1712,6 @@ def test_outer_when_with_arithmetic_offset_works(decidb_cli, duckdb_conn, oracle
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_outer_when_offset",
         decide_sql=decide_sql,
         data_sql=data_sql,
@@ -1924,7 +1800,7 @@ def test_when_divided_by_data_column_answers(decidb_cli, scope_solver):
 @pytest.mark.when_constraint
 @pytest.mark.cons_aggregate
 @pytest.mark.correctness
-def test_when_with_data_column_moved_inside(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_with_data_column_moved_inside(decidb_cli, duckdb_conn, oracle_solver):
     """The edit the rejection message asks for actually works, and gives the
     per-row-coefficient reading: `sum(when w: col * x) <= 20`."""
     data_sql = """
@@ -1953,7 +1829,6 @@ def test_when_with_data_column_moved_inside(decidb_cli, duckdb_conn, oracle_solv
             {vnames[i]: 1.0 for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        return n, 1
 
     def decidb_obj(rs, cs):
         xi = cs.index("x")
@@ -1963,7 +1838,6 @@ def test_when_with_data_column_moved_inside(decidb_cli, duckdb_conn, oracle_solv
         decidb_cli,
         duckdb_conn,
         oracle_solver,
-        perf_tracker,
         test_id="alw_col_inside_when",
         decide_sql=decide_sql,
         data_sql=data_sql,

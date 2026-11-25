@@ -16,8 +16,6 @@ Contract pinned here:
     with a single-line, actionable error — never a C++ stack trace / INTERNAL.
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense
@@ -30,7 +28,7 @@ from ._output_helpers import assert_no_internal_leak
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_modulo_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_modulo_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """`((id * 7) % 97)` is a data-only coefficient. Maximizing over it with a
     cardinality cap must match an oracle fed the same per-row coefficients."""
     sql = """
@@ -39,9 +37,7 @@ def test_modulo_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, oracle_
         SUCH THAT SUM(x) <= 2
         MAXIMIZE SUM(((id * 7) % 97) * x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     # Per-row objective coefficient computed independently (model input, not the answer).
     data = duckdb_conn.execute(
@@ -51,7 +47,6 @@ def test_modulo_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, oracle_
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("modulo_data_coeff")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -68,30 +63,15 @@ def test_modulo_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, oracle_
         {vnames[i]: data[i][1] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float((int(row[decidb_cols.index("id")]) * 7) % 97)},
-    )
-
-    perf_tracker.record(
-        "modulo_data_coefficient",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -119,7 +99,7 @@ def test_modulo_data_coefficient_in_constraint_runs(decidb_cli):
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_mod_function_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_mod_function_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """`mod(id, 5)` is a data-only coefficient in *function* form (not the `%`
     operator). Same contract as the operator case: it folds to a per-row
     coefficient and the optimum matches an independent oracle.
@@ -132,9 +112,7 @@ def test_mod_function_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, o
         SUCH THAT SUM(x) <= 2
         MAXIMIZE SUM(mod(id, 5) * x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -143,7 +121,6 @@ def test_mod_function_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, o
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("mod_fn_data_coeff")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -158,30 +135,15 @@ def test_mod_function_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, o
         {vnames[i]: data[i][1] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(int(row[decidb_cols.index("id")]) % 5)},
-    )
-
-    perf_tracker.record(
-        "mod_function_data_coefficient",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 

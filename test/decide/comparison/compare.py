@@ -163,37 +163,6 @@ def compare_solutions(
     )
 
 
-# ---------------------------------------------------------------------------
-# Backward-compatible wrapper (objective-only, no vector comparison)
-# ---------------------------------------------------------------------------
-
-
-def assert_optimal_match(
-    decidb_rows: list[tuple],
-    decidb_cols: list[str],
-    oracle_result: SolverResult,
-    decide_var_names: list[str],
-    coeff_fn: Callable[[tuple], dict[str, float]],
-    tolerance: float = 1e-4,
-) -> None:
-    """Assert that DeciDB's objective matches the oracle's optimal value.
-
-    Objective-only comparison — kept for backward compatibility.
-    Prefer compare_solutions() for new tests.
-    """
-    assert oracle_result.status == SolverStatus.OPTIMAL, f"Oracle did not find optimal solution: {oracle_result.status}"
-    assert oracle_result.objective_value is not None
-
-    decidb_obj = compute_decidb_objective(decidb_rows, decidb_cols, decide_var_names, coeff_fn)
-    oracle_obj = oracle_result.objective_value
-
-    diff = abs(decidb_obj - oracle_obj)
-    assert diff <= tolerance, (
-        f"Objective mismatch: DeciDB={decidb_obj:.6f}, "
-        f"Oracle={oracle_obj:.6f}, diff={diff:.6f} (tolerance={tolerance})"
-    )
-
-
 def assert_infeasible(decidb_cli, sql: str) -> None:
     """Assert that executing *sql* on decidb raises an infeasibility error."""
     decidb_cli.assert_error(sql, match=r"(?i)infeasible")

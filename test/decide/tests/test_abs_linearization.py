@@ -18,7 +18,6 @@ Covers:
 """
 
 import re
-import time
 from itertools import product
 
 import pytest
@@ -39,7 +38,7 @@ def _compute_abs_objective(decidb_rows, decidb_cols, var_name, ref_col):
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_abs_objective_basic(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_abs_objective_basic(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE SUM(ABS(new_qty - l_quantity)) with aggregate constraint."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_quantity, new_qty
@@ -49,9 +48,7 @@ def test_abs_objective_basic(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
         SUCH THAT SUM(new_qty) = 100
         MINIMIZE SUM(ABS(new_qty - l_quantity))
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -63,7 +60,6 @@ def test_abs_objective_basic(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
     ).fetchall()
 
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("abs_objective_basic")
     vnames = [f"new_qty_{i}" for i in range(n)]
     dnames = [f"d_{i}" for i in range(n)]
@@ -98,7 +94,6 @@ def test_abs_objective_basic(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
         {dnames[i]: 1.0 for i in range(n)},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -107,25 +102,12 @@ def test_abs_objective_basic(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
         abs(decidb_obj - result.objective_value) <= 1e-4
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
-    perf_tracker.record(
-        "abs_objective_basic",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 2,
-        1 + n * 2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.when_constraint
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_abs_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_abs_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE when l_returnflag = 'R': sum(abs(new_qty - l_quantity))."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_quantity, l_returnflag, new_qty
@@ -135,9 +117,7 @@ def test_abs_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         SUCH THAT SUM(new_qty) = 100
         MINIMIZE when l_returnflag = 'R': sum(abs(new_qty - l_quantity))
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -150,7 +130,6 @@ def test_abs_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
     ).fetchall()
 
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("abs_objective_when")
     vnames = [f"new_qty_{i}" for i in range(n)]
     dnames = [f"d_{i}" for i in range(n)]
@@ -186,7 +165,6 @@ def test_abs_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         oracle_solver.set_objective(obj, ObjSense.MINIMIZE)
     else:
         oracle_solver.set_objective({dnames[0]: 0.0}, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -200,25 +178,12 @@ def test_abs_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         abs(decidb_obj - result.objective_value) <= 1e-4
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
-    perf_tracker.record(
-        "abs_objective_when",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 2,
-        1 + n * 2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.per_clause
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_abs_objective_with_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_abs_objective_with_per(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE SUM(ABS(new_qty - l_quantity)) with a per l_orderkey constraint."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_quantity, new_qty
@@ -228,9 +193,7 @@ def test_abs_objective_with_per(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         SUCH THAT per l_orderkey: sum(new_qty) by (l_orderkey) = 20
         MINIMIZE SUM(ABS(new_qty - l_quantity))
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -246,7 +209,6 @@ def test_abs_objective_with_per(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         groups.setdefault(row[0], []).append(i)
 
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("abs_objective_per")
     vnames = [f"new_qty_{i}" for i in range(n)]
     dnames = [f"d_{i}" for i in range(n)]
@@ -282,7 +244,6 @@ def test_abs_objective_with_per(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         {dnames[i]: 1.0 for i in range(n)},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -291,25 +252,12 @@ def test_abs_objective_with_per(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         abs(decidb_obj - result.objective_value) <= 1e-4
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
-    perf_tracker.record(
-        "abs_objective_per",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 2,
-        len(groups) + n * 2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.cons_perrow
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_abs_constraint_per_row(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_abs_constraint_per_row(decidb_cli, duckdb_conn, oracle_solver):
     """Per-row constraint: ABS(new_qty - l_quantity) <= 5."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_quantity, l_extendedprice, new_qty
@@ -319,9 +267,7 @@ def test_abs_constraint_per_row(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         SUCH THAT ABS(new_qty - l_quantity) <= 5
         MAXIMIZE SUM(new_qty * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -334,7 +280,6 @@ def test_abs_constraint_per_row(decidb_cli, duckdb_conn, oracle_solver, perf_tra
     ).fetchall()
 
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("abs_constraint_perrow")
     vnames = [f"new_qty_{i}" for i in range(n)]
     dnames = [f"d_{i}" for i in range(n)]
@@ -369,7 +314,6 @@ def test_abs_constraint_per_row(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         {vnames[i]: data[i][3] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -385,25 +329,12 @@ def test_abs_constraint_per_row(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         abs(decidb_obj - result.objective_value) <= 1e-2
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
-    perf_tracker.record(
-        "abs_constraint_perrow",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 2,
-        n * 3,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_abs_constraint_aggregate(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_abs_constraint_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     """Aggregate constraint: SUM(ABS(new_qty - l_quantity)) <= 50."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_quantity, l_extendedprice, new_qty
@@ -413,9 +344,7 @@ def test_abs_constraint_aggregate(decidb_cli, duckdb_conn, oracle_solver, perf_t
         SUCH THAT SUM(ABS(new_qty - l_quantity)) <= 50
         MAXIMIZE SUM(new_qty * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -428,7 +357,6 @@ def test_abs_constraint_aggregate(decidb_cli, duckdb_conn, oracle_solver, perf_t
     ).fetchall()
 
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("abs_constraint_agg")
     vnames = [f"new_qty_{i}" for i in range(n)]
     dnames = [f"d_{i}" for i in range(n)]
@@ -463,7 +391,6 @@ def test_abs_constraint_aggregate(decidb_cli, duckdb_conn, oracle_solver, perf_t
         {vnames[i]: data[i][3] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -477,26 +404,13 @@ def test_abs_constraint_aggregate(decidb_cli, duckdb_conn, oracle_solver, perf_t
         abs(decidb_obj - result.objective_value) <= 1e-2
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
-    perf_tracker.record(
-        "abs_constraint_agg",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 2,
-        1 + n * 2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.cons_aggregate
 @pytest.mark.when_constraint
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_abs_constraint_aggregate_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_abs_constraint_aggregate_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """when l_returnflag = 'R': sum(abs(new_qty - l_quantity)) <= 30.
 
     Exercises WHEN mask propagation to ABS-linearization auxiliaries in an
@@ -515,9 +429,7 @@ def test_abs_constraint_aggregate_with_when(decidb_cli, duckdb_conn, oracle_solv
             AND when l_returnflag = 'R': sum(abs(new_qty - l_quantity)) <= 30
         MAXIMIZE SUM(new_qty * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -531,7 +443,6 @@ def test_abs_constraint_aggregate_with_when(decidb_cli, duckdb_conn, oracle_solv
     ).fetchall()
 
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("abs_constraint_agg_when")
     vnames = [f"new_qty_{i}" for i in range(n)]
     dnames = [f"d_{i}" for i in range(n)]
@@ -565,7 +476,6 @@ def test_abs_constraint_aggregate_with_when(decidb_cli, duckdb_conn, oracle_solv
         {vnames[i]: data[i][3] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -584,25 +494,12 @@ def test_abs_constraint_aggregate_with_when(decidb_cli, duckdb_conn, oracle_solv
         abs(decidb_obj - result.objective_value) <= 1e-2
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
-    perf_tracker.record(
-        "abs_constraint_agg_when",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 2,
-        1 + n * 2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_abs_multiple_terms(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_abs_multiple_terms(decidb_cli, duckdb_conn, oracle_solver):
     """Two ABS terms: MINIMIZE SUM(ABS(x - a) + ABS(y - b))."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_quantity, l_extendedprice, x, y
@@ -613,9 +510,7 @@ def test_abs_multiple_terms(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
             AND SUM(y) = 10000
         MINIMIZE SUM(ABS(x - l_quantity) + ABS(y - l_extendedprice))
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -628,7 +523,6 @@ def test_abs_multiple_terms(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
     ).fetchall()
 
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("abs_multiple")
     xnames = [f"x_{i}" for i in range(n)]
     ynames = [f"y_{i}" for i in range(n)]
@@ -688,7 +582,6 @@ def test_abs_multiple_terms(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
         obj[dx_names[i]] = 1.0
         obj[dy_names[i]] = 1.0
     oracle_solver.set_objective(obj, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -701,19 +594,6 @@ def test_abs_multiple_terms(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
     assert (
         abs(decidb_obj - result.objective_value) <= 1e-2
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
-
-    perf_tracker.record(
-        "abs_multiple",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 4,
-        2 + n * 4,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 @pytest.mark.correctness
@@ -747,7 +627,7 @@ def test_abs_no_decide_var(decidb_cli, duckdb_conn):
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_abs_mixed_vars(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_abs_mixed_vars(decidb_cli, duckdb_conn, oracle_solver):
     """Mixed BOOLEAN + REAL with ABS on REAL variable only."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, s, w
@@ -758,9 +638,7 @@ def test_abs_mixed_vars(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
             AND SUM(w) = 100
         MINIMIZE SUM(ABS(w - l_quantity))
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -773,7 +651,6 @@ def test_abs_mixed_vars(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     ).fetchall()
 
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("abs_mixed")
     snames = [f"s_{i}" for i in range(n)]
     wnames = [f"w_{i}" for i in range(n)]
@@ -815,7 +692,6 @@ def test_abs_mixed_vars(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {dnames[i]: 1.0 for i in range(n)},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -828,25 +704,12 @@ def test_abs_mixed_vars(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     s_sum = sum(1 for row in decidb_result if float(row[ci["s"]]) >= 0.5)
     assert s_sum >= 5, f"Boolean constraint violated: SUM(s) = {s_sum}"
 
-    perf_tracker.record(
-        "abs_mixed",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 3,
-        2 + n * 2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_real_abs_fractional_target_oracle(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_real_abs_fractional_target_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """``SUM(ABS(x - 2.5)) <= K`` with(REAL) and a non-integer target constant.
 
     Regression test for the integer-step rewrite sweep. ABS linearization uses
@@ -864,9 +727,7 @@ def test_real_abs_fractional_target_oracle(decidb_cli, duckdb_conn, oracle_solve
             AND SUM(ABS(x - 2.5)) <= 10
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -878,7 +739,6 @@ def test_real_abs_fractional_target_oracle(decidb_cli, duckdb_conn, oracle_solve
     ).fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("real_abs_fractional")
     vnames = [f"x_{i}" for i in range(n)]
     dnames = [f"d_{i}" for i in range(n)]
@@ -910,7 +770,6 @@ def test_real_abs_fractional_target_oracle(decidb_cli, duckdb_conn, oracle_solve
         {vnames[i]: data[i][2] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -923,25 +782,12 @@ def test_real_abs_fractional_target_oracle(decidb_cli, duckdb_conn, oracle_solve
         abs(decidb_obj - result.objective_value) <= 1e-2
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
-    perf_tracker.record(
-        "real_abs_fractional_target",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 2,
-        1 + n * 2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_abs_maximize_objective_basic(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_abs_maximize_objective_basic(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE SUM(ABS(x - l_quantity)): Big-M reformulation must return correct optimum.
 
     Regression test for the unsound MAXIMIZE+ABS linearization bug. Previously
@@ -957,9 +803,7 @@ def test_abs_maximize_objective_basic(decidb_cli, duckdb_conn, oracle_solver, pe
         SUCH THAT SUM(x) = 100 AND x <= 50
         MAXIMIZE SUM(ABS(x - l_quantity))
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -974,7 +818,6 @@ def test_abs_maximize_objective_basic(decidb_cli, duckdb_conn, oracle_solver, pe
     max_qty = max(row[2] for row in data)
     M = 50.0 + max_qty  # safe upper bound on |x_i - qty_i|: x in [0,50], qty in data
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("abs_maximize_basic")
     xnames = [f"x_{i}" for i in range(n)]
     dnames = [f"d_{i}" for i in range(n)]
@@ -1029,7 +872,6 @@ def test_abs_maximize_objective_basic(decidb_cli, duckdb_conn, oracle_solver, pe
         {dnames[i]: 1.0 for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -1037,19 +879,6 @@ def test_abs_maximize_objective_basic(decidb_cli, duckdb_conn, oracle_solver, pe
     assert (
         abs(decidb_obj - result.objective_value) <= 1e-3
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
-
-    perf_tracker.record(
-        "abs_maximize_basic",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 3,
-        1 + n * 4,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 @pytest.mark.var_real
@@ -1190,7 +1019,7 @@ def test_abs_constraint_per_row_hard_eq(decidb_cli, duckdb_conn):
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_abs_constraint_aggregate_hard_ge(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_abs_constraint_aggregate_hard_ge(decidb_cli, duckdb_conn, oracle_solver):
     """Aggregate hard direction ``SUM(ABS(x - l_quantity)) >= K``.
 
     This is the sign-indicator path where each ``d_i`` must be pinned to exactly
@@ -1219,11 +1048,8 @@ def test_abs_constraint_aggregate_hard_ge(decidb_cli, duckdb_conn, oracle_solver
         SUCH THAT x <= {ub} AND SUM(ABS(x - l_quantity)) >= {k}
         MINIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("abs_constraint_agg_hard_ge")
     xnames = [f"x_{i}" for i in range(n)]
     dnames = [f"d_{i}" for i in range(n)]
@@ -1275,7 +1101,6 @@ def test_abs_constraint_aggregate_hard_ge(decidb_cli, duckdb_conn, oracle_solver
         {xnames[i]: 1.0 for i in range(n)},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -1288,19 +1113,6 @@ def test_abs_constraint_aggregate_hard_ge(decidb_cli, duckdb_conn, oracle_solver
     assert (
         abs(decidb_obj - result.objective_value) <= 1e-2
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
-
-    perf_tracker.record(
-        "abs_constraint_agg_hard_ge",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 3,
-        1 + n * 4,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 @pytest.mark.var_real
@@ -1520,7 +1332,7 @@ def _pin_abs_aux(oracle_solver, xname, dname, yname, target, two_m, tag):
 @pytest.mark.when_constraint
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_abs_constraint_aggregate_hard_ge_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_abs_constraint_aggregate_hard_ge_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """`when l_linenumber <= 2: sum(abs(x - l_quantity)) >= K`.
 
     The hard direction needs each `d_i` pinned by the sign-indicator Big-M, and
@@ -1551,12 +1363,9 @@ def test_abs_constraint_aggregate_hard_ge_with_when(decidb_cli, duckdb_conn, ora
             AND when l_linenumber <= 2: sum(abs(x - l_quantity)) >= {k}
         MINIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
     assert len(decidb_rows) == n, "oracle and DeciDB must see the same rows"
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("abs_agg_hard_ge_when")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, lb=0.0, ub=ub)
@@ -1571,7 +1380,6 @@ def test_abs_constraint_aggregate_hard_ge_with_when(decidb_cli, duckdb_conn, ora
         {f"x_{i}": 1.0 for i in range(n)},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -1589,26 +1397,13 @@ def test_abs_constraint_aggregate_hard_ge_with_when(decidb_cli, duckdb_conn, ora
         f"Objective mismatch: DeciDB={decidb_obj:.6f}, " f"Oracle={result.objective_value:.6f}"
     )
 
-    perf_tracker.record(
-        "abs_agg_hard_ge_when",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 3,
-        1 + n * 4,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.cons_aggregate
 @pytest.mark.per_clause
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_abs_constraint_aggregate_hard_ge_with_per(decidb_cli, oracle_solver, perf_tracker):
+def test_abs_constraint_aggregate_hard_ge_with_per(decidb_cli, oracle_solver):
     """`per grp: sum(abs(x - target)) by (grp) >= 50`.
 
     Each group carries its own hard lower bound over its own pinned auxiliaries.
@@ -1635,13 +1430,10 @@ def test_abs_constraint_aggregate_hard_ge_with_per(decidb_cli, oracle_solver, pe
         SUCH THAT x <= {ub} AND per grp: sum(abs(x - target)) by (grp) >= {k}
         MINIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
     assert len(decidb_rows) == n
 
     m = ub + max(row[2] for row in data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("abs_agg_hard_ge_per")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, lb=0.0, ub=ub)
@@ -1661,7 +1453,6 @@ def test_abs_constraint_aggregate_hard_ge_with_per(decidb_cli, oracle_solver, pe
         {f"x_{i}": 1.0 for i in range(n)},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -1677,19 +1468,6 @@ def test_abs_constraint_aggregate_hard_ge_with_per(decidb_cli, oracle_solver, pe
     decidb_obj = sum(float(row[ci["x"]]) for row in decidb_rows)
     assert abs(decidb_obj - result.objective_value) <= 1e-3, (
         f"Objective mismatch: DeciDB={decidb_obj:.6f}, " f"Oracle={result.objective_value:.6f}"
-    )
-
-    perf_tracker.record(
-        "abs_agg_hard_ge_per",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 3,
-        2 + n * 4,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
     )
 
 

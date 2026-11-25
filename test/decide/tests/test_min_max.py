@@ -39,7 +39,6 @@ Covers:
 """
 
 import re
-import time
 
 import pytest
 
@@ -59,7 +58,7 @@ from ._scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, Scop
 @pytest.mark.var_boolean
 @pytest.mark.cons_perrow
 @pytest.mark.correctness
-def test_max_leq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_max_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """MAX(x) <= 0 forces all x=0; MAX(x) <= 1 is trivially satisfied for BOOLEAN."""
     # MAX(x) <= 0 → each row: x <= 0 → all x = 0
     sql = """
@@ -82,7 +81,7 @@ def test_max_leq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
 @pytest.mark.var_boolean
 @pytest.mark.cons_perrow
 @pytest.mark.correctness
-def test_min_geq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_min_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """MIN(x) >= 1 forces all x=1 for BOOLEAN."""
     sql = """
         SELECT l_orderkey, l_linenumber, x
@@ -104,7 +103,7 @@ def test_min_geq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
 @pytest.mark.cons_perrow
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_max_leq_with_expr(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_max_leq_with_expr(decidb_cli, duckdb_conn, oracle_solver):
     """MAX(x * l_quantity) <= threshold: per-row x * l_quantity <= threshold."""
     threshold = 25.0
     sql = f"""
@@ -115,9 +114,7 @@ def test_max_leq_with_expr(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
         SUCH THAT MAX(x * l_quantity) <= {threshold}
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -130,7 +127,6 @@ def test_max_leq_with_expr(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
 
     # Oracle: per-row x_i * qty_i <= threshold
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("max_leq_expr")
     vnames = [f"x_{i}" for i in range(n)]
     for vn in vnames:
@@ -148,7 +144,6 @@ def test_max_leq_with_expr(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
         {vnames[i]: 1.0 for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -158,19 +153,6 @@ def test_max_leq_with_expr(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
     assert (
         abs(decidb_count - result.objective_value) <= 0.5
     ), f"Objective mismatch: DeciDB selected {decidb_count}, Oracle={result.objective_value:.0f}"
-
-    perf_tracker.record(
-        "max_leq_expr",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        n,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 # ============================================================================
@@ -183,7 +165,7 @@ def test_max_leq_with_expr(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """MAX(x) >= 1 means at least one x must be 1. MINIMIZE SUM(x)."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, x
@@ -193,9 +175,7 @@ def test_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
         SUCH THAT MAX(x) >= 1
         MINIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     # Oracle: SUM(x) >= 1, MINIMIZE SUM(x) → exactly 1 selected
     ci = {name: i for i, name in enumerate(decidb_cols)}
@@ -208,7 +188,7 @@ def test_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """MIN(x) <= 0 means at least one x must be 0. MAXIMIZE SUM(x)."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, x
@@ -218,9 +198,7 @@ def test_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
         SUCH THAT MIN(x) <= 0
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
     zero_count = sum(1 for row in decidb_result if int(row[ci["x"]]) == 0)
@@ -232,7 +210,7 @@ def test_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """MAX(x) = 1 means at least one x=1 AND all x<=1 (trivial for BOOLEAN)."""
     sql = """
         SELECT l_orderkey, l_linenumber, x
@@ -256,7 +234,7 @@ def test_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_min_eq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_min_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """MIN(x) = 0 means at least one x=0 AND all x>=0 (trivial for BOOLEAN)."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, x
@@ -282,7 +260,7 @@ def test_min_eq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
 @pytest.mark.var_boolean
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_minimize_max_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_minimize_max_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE MAX(x * l_quantity): minimize worst-case quantity."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_quantity, x
@@ -292,9 +270,7 @@ def test_minimize_max_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         SUCH THAT SUM(x) >= 2
         MINIMIZE MAX(x * l_quantity)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -307,7 +283,6 @@ def test_minimize_max_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
 
     # Oracle: minimize z, z >= x_i * qty_i for all i, SUM(x) >= 2
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("minimize_max")
     vnames = [f"x_{i}" for i in range(n)]
     for vn in vnames:
@@ -331,7 +306,6 @@ def test_minimize_max_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
             name=f"z_ge_{i}",
         )
     oracle_solver.set_objective({"z": 1.0}, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -343,25 +317,12 @@ def test_minimize_max_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         abs(decidb_max - result.objective_value) <= 0.5
     ), f"Objective mismatch: DeciDB MAX={decidb_max:.2f}, Oracle={result.objective_value:.2f}"
 
-    perf_tracker.record(
-        "minimize_max",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n + 1,
-        n + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.min_max
 @pytest.mark.var_boolean
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_maximize_min_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_maximize_min_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE MIN(x * l_quantity): maximize worst-case, all must be selected."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_quantity, x
@@ -371,9 +332,7 @@ def test_maximize_min_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         SUCH THAT SUM(x) >= 2
         MAXIMIZE MIN(x * l_quantity)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -386,7 +345,6 @@ def test_maximize_min_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
 
     # Oracle: maximize z, z <= x_i * qty_i for all i, SUM(x) >= 2
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("maximize_min")
     vnames = [f"x_{i}" for i in range(n)]
     for vn in vnames:
@@ -408,7 +366,6 @@ def test_maximize_min_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
             name=f"z_le_{i}",
         )
     oracle_solver.set_objective({"z": 1.0}, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -418,19 +375,6 @@ def test_maximize_min_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
     assert (
         abs(decidb_min - result.objective_value) <= 0.5
     ), f"Objective mismatch: DeciDB MIN={decidb_min:.2f}, Oracle={result.objective_value:.2f}"
-
-    perf_tracker.record(
-        "maximize_min",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n + 1,
-        n + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 # ============================================================================
@@ -442,7 +386,7 @@ def test_maximize_min_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
 @pytest.mark.var_boolean
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_maximize_max_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_maximize_max_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE MAX(x * l_extendedprice) with SUM(x) <= 3."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, x
@@ -452,9 +396,7 @@ def test_maximize_max_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         SUCH THAT SUM(x) <= 3
         MAXIMIZE MAX(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -468,7 +410,6 @@ def test_maximize_max_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
     # Oracle: maximize z, z <= x_i * price_i + M*(1-y_i), SUM(y)>=1, SUM(x)<=3
     # Or equivalently: just maximize the max selected price
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("maximize_max")
     vnames = [f"x_{i}" for i in range(n)]
     ynames = [f"y_{i}" for i in range(n)]
@@ -502,7 +443,6 @@ def test_maximize_max_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
             name=f"link_{i}",
         )
     oracle_solver.set_objective({"z": 1.0}, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -512,19 +452,6 @@ def test_maximize_max_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
     assert (
         abs(decidb_max - result.objective_value) <= 1.0
     ), f"Objective mismatch: DeciDB MAX={decidb_max:.2f}, Oracle={result.objective_value:.2f}"
-
-    perf_tracker.record(
-        "maximize_max",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 2 + 1,
-        n + 2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 # ============================================================================
@@ -536,7 +463,7 @@ def test_maximize_max_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
 @pytest.mark.when_constraint
 @pytest.mark.var_boolean
 @pytest.mark.correctness
-def test_max_constraint_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_max_constraint_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """`when l_quantity > 30: max(x) <= 0` -- only rows with qty>30 must have x=0."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_quantity, x
@@ -741,7 +668,7 @@ def test_maximize_max_max_per_mixed_sign(decidb_cli):
 @pytest.mark.obj_maximize
 @pytest.mark.when_objective
 @pytest.mark.correctness
-def test_min_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_min_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE when l_quantity <= 30: min(x * l_quantity) — easy-case flat MIN objective.
 
     Per CLAUDE.md MIN/MAX rules: MAXIMIZE MIN is an easy case — introduce a
@@ -758,9 +685,7 @@ def test_min_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         SUCH THAT SUM(x) >= 2
         MAXIMIZE when l_quantity <= 30: min(x * l_quantity)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -772,7 +697,6 @@ def test_min_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
     ).fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("min_objective_with_when")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -800,7 +724,6 @@ def test_min_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
     )
     oracle_solver.set_objective({z_name: 1.0}, ObjSense.MAXIMIZE)
 
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -811,7 +734,7 @@ def test_min_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         vals = [int(r[x_idx]) * float(r[q_idx]) for r in rows if float(r[q_idx]) <= 30.0]
         return float(min(vals)) if vals else 0.0
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -820,19 +743,6 @@ def test_min_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         coeff_fn=lambda row: {"x": 0.0},
         decidb_objective_fn=_decidb_min,
     )
-    perf_tracker.record(
-        "min_objective_with_when",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.min_max
@@ -840,7 +750,7 @@ def test_min_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
 @pytest.mark.obj_minimize
 @pytest.mark.when_objective
 @pytest.mark.correctness
-def test_max_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_max_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE when l_quantity <= 30: max(x * l_quantity) — easy-case flat MAX objective.
 
     Mirror of ``test_min_objective_with_when``. Per CLAUDE.md, MINIMIZE MAX is
@@ -857,9 +767,7 @@ def test_max_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         SUCH THAT SUM(x) >= 2
         MINIMIZE when l_quantity <= 30: max(x * l_quantity)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -871,7 +779,6 @@ def test_max_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
     ).fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("max_objective_with_when")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -896,7 +803,6 @@ def test_max_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
     )
     oracle_solver.set_objective({z_name: 1.0}, ObjSense.MINIMIZE)
 
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -906,7 +812,7 @@ def test_max_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         vals = [int(r[x_idx]) * float(r[q_idx]) for r in rows if float(r[q_idx]) <= 30.0]
         return float(max(vals)) if vals else 0.0
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -914,19 +820,6 @@ def test_max_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         ["x"],
         coeff_fn=lambda row: {"x": 0.0},
         decidb_objective_fn=_decidb_max,
-    )
-    perf_tracker.record(
-        "max_objective_with_when",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -939,7 +832,7 @@ def test_max_objective_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
 @pytest.mark.var_integer
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_minimize_min_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_minimize_min_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE MIN(x) with INTEGER vars, x >= 1, SUM(x) >= 10: hard objective, spread values low."""
     sql = """
         SELECT l_orderkey, l_linenumber, x
@@ -951,9 +844,7 @@ def test_minimize_min_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
               SUM(x) >= 10
         MINIMIZE MIN(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -966,7 +857,6 @@ def test_minimize_min_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
     # Oracle: minimize z, z >= x_i - M*(1-y_i), SUM(y) >= 1, x_i in [1,5], SUM(x) >= 10
     n = len(data)
     M = 10  # upper bound - lower bound
-    t_build = time.perf_counter()
     oracle_solver.create_model("minimize_min")
     vnames = [f"x_{i}" for i in range(n)]
     ynames = [f"y_{i}" for i in range(n)]
@@ -998,7 +888,6 @@ def test_minimize_min_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
             name=f"link_{i}",
         )
     oracle_solver.set_objective({"z": 1.0}, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -1008,19 +897,6 @@ def test_minimize_min_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
     assert (
         abs(decidb_min_val - result.objective_value) <= 0.5
     ), f"Objective mismatch: DeciDB MIN={decidb_min_val}, Oracle={result.objective_value:.0f}"
-
-    perf_tracker.record(
-        "minimize_min",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 2 + 1,
-        n + 2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 # ============================================================================
@@ -1032,7 +908,7 @@ def test_minimize_min_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tra
 @pytest.mark.per_clause
 @pytest.mark.var_boolean
 @pytest.mark.correctness
-def test_max_constraint_with_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_max_constraint_with_per(decidb_cli, duckdb_conn, oracle_solver):
     """`per l_orderkey: max(x) by (l_orderkey) <= 0`: within each order, no item selected.
     Easy case with a per scope (redundant since the easy MAX is per-row already)."""
     sql = """
@@ -1061,7 +937,7 @@ def test_max_constraint_with_per(decidb_cli, duckdb_conn, oracle_solver, perf_tr
 @pytest.mark.per_clause
 @pytest.mark.var_boolean
 @pytest.mark.correctness
-def test_min_max_when_per_composition(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_min_max_when_per_composition(decidb_cli, duckdb_conn, oracle_solver):
     """`when l_quantity > 40 per l_orderkey: max(x) by (l_orderkey) <= 0`: zero out high-qty
     items per order."""
     sql = """
@@ -1091,7 +967,7 @@ def test_min_max_when_per_composition(decidb_cli, duckdb_conn, oracle_solver, pe
 @pytest.mark.var_integer
 @pytest.mark.cons_perrow
 @pytest.mark.correctness
-def test_max_leq_integer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_max_leq_integer(decidb_cli, duckdb_conn, oracle_solver):
     """MAX(x) <= 3 with INTEGER variables: each x is bounded to [0, 3]."""
     sql = """
         SELECT l_orderkey, l_linenumber, x
@@ -1115,7 +991,7 @@ def test_max_leq_integer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
 @pytest.mark.var_integer
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_minimize_max_integer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_minimize_max_integer(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE MAX(x) with INTEGER: minimize the largest x value, with sum constraint."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_quantity, x
@@ -1126,9 +1002,7 @@ def test_minimize_max_integer(decidb_cli, duckdb_conn, oracle_solver, perf_track
               x <= 5
         MINIMIZE MAX(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -1141,7 +1015,6 @@ def test_minimize_max_integer(decidb_cli, duckdb_conn, oracle_solver, perf_track
 
     # Oracle: minimize z, z >= x_i for all i, SUM(x) >= 10, x_i <= 5
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("minimize_max_int")
     vnames = [f"x_{i}" for i in range(n)]
     for vn in vnames:
@@ -1162,7 +1035,6 @@ def test_minimize_max_integer(decidb_cli, duckdb_conn, oracle_solver, perf_track
             name=f"z_ge_{i}",
         )
     oracle_solver.set_objective({"z": 1.0}, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -1172,19 +1044,6 @@ def test_minimize_max_integer(decidb_cli, duckdb_conn, oracle_solver, perf_track
     assert (
         abs(decidb_max - result.objective_value) <= 0.5
     ), f"Objective mismatch: DeciDB MAX={decidb_max}, Oracle={result.objective_value:.0f}"
-
-    perf_tracker.record(
-        "minimize_max_int",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n + 1,
-        n + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 # ============================================================================
@@ -1196,7 +1055,7 @@ def test_minimize_max_integer(decidb_cli, duckdb_conn, oracle_solver, perf_track
 @pytest.mark.var_boolean
 @pytest.mark.cons_multi
 @pytest.mark.correctness
-def test_multiple_minmax_constraints(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_multiple_minmax_constraints(decidb_cli, duckdb_conn, oracle_solver):
     """Multiple MIN/MAX constraints in same query: when ...: max(x) <= 0 AND when ...: min(x) >= 1"""
     sql = """
         SELECT l_orderkey, l_linenumber, l_quantity, x
@@ -1224,7 +1083,7 @@ def test_multiple_minmax_constraints(decidb_cli, duckdb_conn, oracle_solver, per
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_minmax_constraint_and_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_minmax_constraint_and_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MIN/MAX in both constraint and objective: MAX(x) >= 1 with MINIMIZE MAX(x * price)."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, x
@@ -1234,9 +1093,7 @@ def test_minmax_constraint_and_objective(decidb_cli, duckdb_conn, oracle_solver,
         SUCH THAT MAX(x) >= 1
         MINIMIZE MAX(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
     selected = [row for row in decidb_result if int(row[ci["x"]]) == 1]
@@ -1266,7 +1123,7 @@ def test_minmax_constraint_and_objective(decidb_cli, duckdb_conn, oracle_solver,
 @pytest.mark.min_max
 @pytest.mark.when_constraint
 @pytest.mark.correctness
-def test_sum_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_sum_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver):
     """sum(x*v) + max(when w: x*v) <= K — minimum repro for the composed MIN/MAX bug.
 
     LHS is additive with one SUM and one MAX term. The MAX has a WHEN filter.
@@ -1282,14 +1139,11 @@ def test_sum_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver, perf_
         SUCH THAT sum(x * v) + max(when w: x * v) <= 12
         MAXIMIZE SUM(x * v)
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = [(1, 10.0, False), (2, 5.0, True), (3, 7.0, False)]
     n = len(data)
     # Build oracle with explicit z auxiliary for the MAX term.
-    t_build = time.perf_counter()
     oracle_solver.create_model("composed_sum_plus_max")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -1310,10 +1164,9 @@ def test_sum_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver, perf_
     outer_coeffs["z_max"] = 1.0
     oracle_solver.add_constraint(outer_coeffs, "<=", 12.0, name="outer")
     oracle_solver.set_objective({vnames[i]: data[i][1] for i in range(n)}, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         rows,
         cols,
         result,
@@ -1321,25 +1174,12 @@ def test_sum_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver, perf_
         ["x"],
         coeff_fn=lambda row: {"x": float(row[cols.index("v")])},
     )
-    perf_tracker.record(
-        "composed_sum_plus_max",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n + 1,
-        n + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.min_max
 @pytest.mark.when_constraint
 @pytest.mark.correctness
-def test_max_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_max_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver):
     """max(when w1: x*v) + max(when w2: x*v) <= K — two easy-direction MAX terms."""
     sql = """
         SELECT id, v, x FROM (
@@ -1351,13 +1191,10 @@ def test_max_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver, perf_
         SUCH THAT max(when w1: x * v) + max(when w2: x * v) <= 12
         MAXIMIZE SUM(x * v)
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = [(1, 10.0, True, False), (2, 5.0, False, True), (3, 7.0, False, False)]
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("composed_max_plus_max")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -1376,10 +1213,9 @@ def test_max_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver, perf_
                 )
     oracle_solver.add_constraint({"z1": 1.0, "z2": 1.0}, "<=", 12.0, name="outer")
     oracle_solver.set_objective({vnames[i]: data[i][1] for i in range(n)}, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         rows,
         cols,
         result,
@@ -1387,25 +1223,12 @@ def test_max_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver, perf_
         ["x"],
         coeff_fn=lambda row: {"x": float(row[cols.index("v")])},
     )
-    perf_tracker.record(
-        "composed_max_plus_max",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n + 2,
-        n + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.min_max
 @pytest.mark.when_constraint
 @pytest.mark.correctness
-def test_min_plus_min_geq_composed(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_min_plus_min_geq_composed(decidb_cli, duckdb_conn, oracle_solver):
     """min(when w1: x*v) + min(when w2: x*v) >= K — two easy-direction MIN terms.
 
     Easy-direction: pushed up by >=, MIN pushed up ⇒ easy. Forces both
@@ -1424,13 +1247,10 @@ def test_min_plus_min_geq_composed(decidb_cli, duckdb_conn, oracle_solver, perf_
         SUCH THAT min(when w1: x * v) + min(when w2: x * v) >= 15
         MINIMIZE SUM(x * v)
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = [(1, 10.0, True, False), (2, 8.0, False, True), (3, 7.0, False, False)]
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("composed_min_plus_min")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -1449,29 +1269,15 @@ def test_min_plus_min_geq_composed(decidb_cli, duckdb_conn, oracle_solver, perf_
                 )
     oracle_solver.add_constraint({"z1": 1.0, "z2": 1.0}, ">=", 15.0, name="outer")
     oracle_solver.set_objective({vnames[i]: data[i][1] for i in range(n)}, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         rows,
         cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[cols.index("v")])},
-    )
-    perf_tracker.record(
-        "composed_min_plus_min",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n + 2,
-        n + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -1761,7 +1567,7 @@ def test_composed_minmax_front_when_answers(decidb_cli, scope_solver):
 
 @pytest.mark.min_max
 @pytest.mark.correctness
-def test_composed_minmax_outer_equality_max(decidb_cli, oracle_solver, perf_tracker):
+def test_composed_minmax_outer_equality_max(decidb_cli, oracle_solver):
     """`SUM(x*v) + MAX(x*v) = K` solves, checked against an independently built
     oracle model.
 
@@ -1776,15 +1582,12 @@ def test_composed_minmax_outer_equality_max(decidb_cli, oracle_solver, perf_trac
         SUCH THAT (SUM(x * v) + MAX(x * v)) = 19
         MAXIMIZE SUM(x * v)
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = [(1, 10.0), (2, 5.0), (3, 7.0)]
     n = len(data)
     big_m = max(d[1] for d in data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("composed_minmax_equality_max")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -1816,7 +1619,6 @@ def test_composed_minmax_outer_equality_max(decidb_cli, oracle_solver, perf_trac
         {vnames[i]: data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     def decidb_obj(rs, cs):
@@ -1824,26 +1626,13 @@ def test_composed_minmax_outer_equality_max(decidb_cli, oracle_solver, perf_trac
         vi = cs.index("v")
         return sum(int(r[xi]) * float(r[vi]) for r in rs)
 
-    cmp = compare_solutions(
+    compare_solutions(
         rows,
         cols,
         result,
         data,
         ["x"],
         decidb_objective_fn=decidb_obj,
-    )
-    perf_tracker.record(
-        "composed_minmax_equality_max",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        2 * n + 1,
-        2 * n + 2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
     # The equality itself, restated on the returned rows.
@@ -1944,7 +1733,7 @@ def test_composed_minmax_equality_via_degenerate_between(decidb_cli):
 @pytest.mark.obj_minimize
 @pytest.mark.when_objective
 @pytest.mark.correctness
-def test_minimize_sum_plus_max_composed_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_minimize_sum_plus_max_composed_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE sum(x*v) + max(when w: x*v) — both terms pushed down (easy)."""
     sql = """
         SELECT id, v, w, x FROM (
@@ -1956,13 +1745,10 @@ def test_minimize_sum_plus_max_composed_objective(decidb_cli, duckdb_conn, oracl
         SUCH THAT SUM(x) >= 1
         MINIMIZE sum(x * v) + max(when w: x * v)
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = [(1, 10.0, True), (2, 5.0, False), (3, 7.0, False)]
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("min_sum_plus_max_obj")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -1982,7 +1768,6 @@ def test_minimize_sum_plus_max_composed_objective(decidb_cli, duckdb_conn, oracl
     obj = {vnames[i]: data[i][1] for i in range(n)}
     obj["z"] = 1.0
     oracle_solver.set_objective(obj, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     def decidb_obj_m(rs, cs):
@@ -1994,7 +1779,7 @@ def test_minimize_sum_plus_max_composed_objective(decidb_cli, duckdb_conn, oracl
         max_part = max(max_vals) if max_vals else 0.0
         return sum_part + max_part
 
-    cmp = compare_solutions(
+    compare_solutions(
         rows,
         cols,
         result,
@@ -2002,26 +1787,13 @@ def test_minimize_sum_plus_max_composed_objective(decidb_cli, duckdb_conn, oracl
         ["x"],
         decidb_objective_fn=decidb_obj_m,
     )
-    perf_tracker.record(
-        "min_sum_plus_max_obj",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n + 1,
-        1 + sum(1 for d in data if d[2]),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.min_max
 @pytest.mark.obj_maximize
 @pytest.mark.when_objective
 @pytest.mark.correctness
-def test_maximize_min_plus_sum_composed_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_maximize_min_plus_sum_composed_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE min(when w: x*v) + sum(x*v) — MIN pushed up (easy) + SUM pushed up."""
     sql = """
         SELECT id, v, w, x FROM (
@@ -2033,13 +1805,10 @@ def test_maximize_min_plus_sum_composed_objective(decidb_cli, duckdb_conn, oracl
         SUCH THAT SUM(x) <= 2
         MAXIMIZE min(when w: x * v) + sum(x * v)
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = [(1, 10.0, True), (2, 5.0, True), (3, 7.0, False)]
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("max_min_plus_sum_obj")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -2059,7 +1828,6 @@ def test_maximize_min_plus_sum_composed_objective(decidb_cli, duckdb_conn, oracl
     obj = {vnames[i]: data[i][1] for i in range(n)}
     obj["z"] = 1.0
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     def decidb_obj(rs, cs):
@@ -2071,26 +1839,13 @@ def test_maximize_min_plus_sum_composed_objective(decidb_cli, duckdb_conn, oracl
         min_part = min(min_vals) if min_vals else 0.0
         return sum_part + min_part
 
-    cmp = compare_solutions(
+    compare_solutions(
         rows,
         cols,
         result,
         data,
         ["x"],
         decidb_objective_fn=decidb_obj,
-    )
-    perf_tracker.record(
-        "max_min_plus_sum_obj",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n + 1,
-        1 + sum(1 for d in data if d[2]),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -2152,7 +1907,7 @@ def test_composed_minmax_objective_hard_min(decidb_cli):
 
 @pytest.mark.min_max
 @pytest.mark.correctness
-def test_composed_minmax_entity_scoped_multi_row(decidb_cli, perf_tracker):
+def test_composed_minmax_entity_scoped_multi_row(decidb_cli):
     """`MINIMIZE SUM(c*open) + MAX(c*open)` over a decision declared per D on a join.
 
     Three depots, costs 50/40/30; depot 1 joins two routes, the others one each.

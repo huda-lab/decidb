@@ -16,8 +16,6 @@ These tests pin down both:
     equivalent queries.
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense
@@ -27,7 +25,7 @@ from ._oracle_helpers import group_indices
 
 @pytest.mark.per_clause
 @pytest.mark.correctness
-def test_per_single_qualified_column_in_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_per_single_qualified_column_in_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """`per s.s_nationkey:` in a JOIN-based SUCH THAT constraint.
 
     Joins supplier × nation and groups by the supplier-side nationkey via
@@ -42,9 +40,7 @@ def test_per_single_qualified_column_in_constraint(decidb_cli, duckdb_conn, orac
         SUCH THAT per s.s_nationkey: sum(x) by (s.s_nationkey) <= 3
         MAXIMIZE SUM(x * s_acctbal)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -56,7 +52,6 @@ def test_per_single_qualified_column_in_constraint(decidb_cli, duckdb_conn, orac
     ).fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("per_qualified_constraint")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
@@ -71,10 +66,9 @@ def test_per_single_qualified_column_in_constraint(decidb_cli, duckdb_conn, orac
         {f"x_{i}": data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -82,24 +76,11 @@ def test_per_single_qualified_column_in_constraint(decidb_cli, duckdb_conn, orac
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("s_acctbal")])},
     )
-    perf_tracker.record(
-        "per_qualified_constraint",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        len(set(r[2] for r in data)),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.per_clause
 @pytest.mark.correctness
-def test_per_multi_column_all_qualified(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_per_multi_column_all_qualified(decidb_cli, duckdb_conn, oracle_solver):
     """`per s.s_nationkey, n.n_regionkey:` — qualified composite key.
 
     A key of several qualified columns must parse and bind like a key of
@@ -112,9 +93,7 @@ def test_per_multi_column_all_qualified(decidb_cli, duckdb_conn, oracle_solver, 
         SUCH THAT per s.s_nationkey, n.n_regionkey: sum(x) by (s.s_nationkey, n.n_regionkey) <= 2
         MAXIMIZE SUM(x * s_acctbal)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -127,7 +106,6 @@ def test_per_multi_column_all_qualified(decidb_cli, duckdb_conn, oracle_solver, 
     ).fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("per_qualified_multi")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
@@ -142,29 +120,15 @@ def test_per_multi_column_all_qualified(decidb_cli, duckdb_conn, oracle_solver, 
         {f"x_{i}": data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("s_acctbal")])},
-    )
-    perf_tracker.record(
-        "per_qualified_multi",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        len(set((r[2], r[3]) for r in data)),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 

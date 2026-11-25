@@ -1,0 +1,6 @@
+from comparison.compare import compare_solutions
+
+
+def test_probe(decidb_cli, perf_tracker):
+    rows, cols = decidb_cli.execute("SELECT 1")
+    perf_tracker.record("probe", 0.0, comparison_status=compare_solutions(rows, cols).status)

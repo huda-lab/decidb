@@ -1,0 +1,10 @@
+import time
+
+from comparison.compare import compare_solutions
+
+
+def test_a(decidb_cli, oracle_solver, perf_tracker):
+    rows, cols = decidb_cli.execute("SELECT 1")
+    t0 = time.perf_counter()
+    result = oracle_solver.solve()
+    perf_tracker.record("a", time.perf_counter() - t0, status=compare_solutions(rows, cols, result, [], ["x"]).status)

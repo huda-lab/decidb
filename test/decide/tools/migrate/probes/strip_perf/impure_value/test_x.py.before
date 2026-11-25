@@ -1,0 +1,4 @@
+def test_x(decidb_cli, oracle_solver, perf_tracker):
+    assert decidb_cli
+    meta = {"status": oracle_solver.solve().status}
+    perf_tracker.record("x", 0.0, meta=meta)

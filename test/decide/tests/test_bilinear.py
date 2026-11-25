@@ -23,7 +23,6 @@ Cross-feature interactions (oracle-compared, module-level):
 """
 
 import re
-import time
 
 import pytest
 
@@ -44,7 +43,7 @@ from ._oracle_helpers import add_bool_and
 class TestBilinearBooleanObjectives:
     """Bilinear objectives where at least one factor is Boolean (linearizable)."""
 
-    def test_bool_times_bool_constrained(self, decidb_cli, oracle_solver, perf_tracker):
+    def test_bool_times_bool_constrained(self, decidb_cli, oracle_solver):
         """MAXIMIZE SUM(b1 * b2) with SUM(b1) <= 2 — oracle-compared."""
         sql = """
             WITH data AS (
@@ -56,12 +55,9 @@ class TestBilinearBooleanObjectives:
             SUCH THAT SUM(b1) <= 2 AND SUM(b2) <= 3
             MAXIMIZE SUM(b1 * b2)
         """
-        t0 = time.perf_counter()
         result, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
 
         n = 3
-        t_build = time.perf_counter()
         oracle_solver.create_model("bool_times_bool_constrained")
         b1n = [f"b1_{i}" for i in range(n)]
         b2n = [f"b2_{i}" for i in range(n)]
@@ -75,7 +71,6 @@ class TestBilinearBooleanObjectives:
         oracle_solver.add_constraint({b: 1.0 for b in b1n}, "<=", 2.0, name="cap_b1")
         oracle_solver.add_constraint({b: 1.0 for b in b2n}, "<=", 3.0, name="cap_b2")
         oracle_solver.set_objective({w: 1.0 for w in wn}, ObjSense.MAXIMIZE)
-        build_time = time.perf_counter() - t_build
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
@@ -85,20 +80,8 @@ class TestBilinearBooleanObjectives:
         assert (
             abs(decidb_obj - res.objective_value) <= 1e-6
         ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
-        perf_tracker.record(
-            "bool_times_bool_constrained",
-            decidb_time,
-            build_time,
-            res.solve_time_seconds,
-            n,
-            n * 3,
-            n * 3 + 2,
-            res.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
 
-    def test_bool_times_real_objective(self, decidb_cli, oracle_solver, perf_tracker):
+    def test_bool_times_real_objective(self, decidb_cli, oracle_solver):
         """MAXIMIZE SUM(b * x) with SUM(b) <= 2, x ∈ [0,100] — McCormick oracle."""
         sql = """
             WITH data AS (
@@ -112,13 +95,10 @@ class TestBilinearBooleanObjectives:
             SUCH THAT x >= 0 AND x <= 100 AND SUM(b) <= 2
             MAXIMIZE SUM(b * x)
         """
-        t0 = time.perf_counter()
         result, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
 
         n = 3
         U = 100.0
-        t_build = time.perf_counter()
         oracle_solver.create_model("bool_times_real_objective")
         bnames = [f"b_{i}" for i in range(n)]
         xnames = [f"x_{i}" for i in range(n)]
@@ -133,7 +113,6 @@ class TestBilinearBooleanObjectives:
             _mccormick_link(oracle_solver, wnames[i], bnames[i], xnames[i], U, f"mc_{i}")
         oracle_solver.add_constraint({b: 1.0 for b in bnames}, "<=", 2.0, name="cap")
         oracle_solver.set_objective({w: 1.0 for w in wnames}, ObjSense.MAXIMIZE)
-        build_time = time.perf_counter() - t_build
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
@@ -143,24 +122,11 @@ class TestBilinearBooleanObjectives:
         assert (
             abs(decidb_obj - res.objective_value) <= 1e-3
         ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
-        perf_tracker.record(
-            "bool_times_real_objective",
-            decidb_time,
-            build_time,
-            res.solve_time_seconds,
-            n,
-            n * 3,
-            n * 3 + 1,
-            res.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
 
     def test_bool_times_integer_objective(
         self,
         decidb_cli,
         oracle_solver,
-        perf_tracker,
     ):
         """MAXIMIZE SUM(b * n) where b(BOOL), n(INT) ∈ [0,5]."""
         sql = """
@@ -173,13 +139,10 @@ class TestBilinearBooleanObjectives:
             SUCH THAT n >= 0 AND n <= 5 AND SUM(b) <= 2
             MAXIMIZE SUM(b * n)
         """
-        t0 = time.perf_counter()
         result, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
 
         n_rows = 3
         U = 5.0
-        t_build = time.perf_counter()
         oracle_solver.create_model("bool_times_integer_objective")
         bnames = [f"b_{i}" for i in range(n_rows)]
         nnames = [f"n_{i}" for i in range(n_rows)]
@@ -194,7 +157,6 @@ class TestBilinearBooleanObjectives:
             _mccormick_link(oracle_solver, wnames[i], bnames[i], nnames[i], U, f"mc_{i}")
         oracle_solver.add_constraint({b: 1.0 for b in bnames}, "<=", 2.0, name="cap")
         oracle_solver.set_objective({w: 1.0 for w in wnames}, ObjSense.MAXIMIZE)
-        build_time = time.perf_counter() - t_build
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
@@ -204,24 +166,11 @@ class TestBilinearBooleanObjectives:
         assert (
             abs(decidb_obj - res.objective_value) <= 1e-6
         ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
-        perf_tracker.record(
-            "bool_times_integer_objective",
-            decidb_time,
-            build_time,
-            res.solve_time_seconds,
-            n_rows,
-            n_rows * 3,
-            n_rows * 3 + 1,
-            res.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
 
     def test_bool_times_real_with_data_coefficient(
         self,
         decidb_cli,
         oracle_solver,
-        perf_tracker,
     ):
         """SUM(profit * b * x) parses as (profit * b) * x; bilinear in (b, x)
         with profit as a per-row coefficient. Oracle uses the same McCormick
@@ -237,14 +186,11 @@ class TestBilinearBooleanObjectives:
             SUCH THAT x >= 0 AND x <= 10
             MAXIMIZE SUM(profit * b * x)
         """
-        t0 = time.perf_counter()
         result, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
 
         data = [(1, 3.0), (2, 1.0)]
         n = len(data)
         U = 10.0
-        t_build = time.perf_counter()
         oracle_solver.create_model("bool_times_real_with_data_coefficient")
         bnames = [f"b_{i}" for i in range(n)]
         xnames = [f"x_{i}" for i in range(n)]
@@ -261,7 +207,6 @@ class TestBilinearBooleanObjectives:
             {wnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
@@ -273,18 +218,6 @@ class TestBilinearBooleanObjectives:
         assert (
             abs(decidb_obj - res.objective_value) <= 1e-3
         ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
-        perf_tracker.record(
-            "bool_times_real_with_data_coefficient",
-            decidb_time,
-            build_time,
-            res.solve_time_seconds,
-            n,
-            n * 3,
-            n * 3,
-            res.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
 
 
 # ===================================================================
@@ -296,7 +229,7 @@ class TestBilinearBooleanObjectives:
 class TestBilinearNonConvexObjectives:
     """Non-convex bilinear objectives (Real×Real, Int×Int) — Gurobi only."""
 
-    def test_real_times_real_objective(self, decidb_cli, oracle_solver, perf_tracker):
+    def test_real_times_real_objective(self, decidb_cli, oracle_solver):
         """MAXIMIZE SUM(x * y) with x, y ∈ [0, 10] — non-convex QP.
 
         Oracle uses off-diagonal Q entry (x, y) = 1.0; Gurobi's NonConvex=2
@@ -312,14 +245,11 @@ class TestBilinearNonConvexObjectives:
             MAXIMIZE SUM(x * y)
         """
         try:
-            t0 = time.perf_counter()
             result, cols = decidb_cli.execute(sql)
-            decidb_time = time.perf_counter() - t0
         except DeciDBCliError as e:
             assert re.search(r"is not supported on this installation", e.message), f"Unexpected error: {e.message}"
             return
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("real_times_real_objective")
         oracle_solver.add_variable("x", VarType.CONTINUOUS, lb=0.0, ub=10.0)
         oracle_solver.add_variable("y", VarType.CONTINUOUS, lb=0.0, ub=10.0)
@@ -328,7 +258,6 @@ class TestBilinearNonConvexObjectives:
             {("x", "y"): 1.0},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
@@ -338,20 +267,8 @@ class TestBilinearNonConvexObjectives:
         assert (
             abs(decidb_obj - res.objective_value) <= 1e-3
         ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
-        perf_tracker.record(
-            "real_times_real_objective",
-            decidb_time,
-            build_time,
-            res.solve_time_seconds,
-            1,
-            2,
-            0,
-            res.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
 
-    def test_int_times_int_objective(self, decidb_cli, oracle_solver, perf_tracker):
+    def test_int_times_int_objective(self, decidb_cli, oracle_solver):
         """MAXIMIZE SUM(x * y) with x, y INTEGER ∈ [0, 5] — non-convex MIQP."""
         sql = """
             WITH data AS (SELECT 1 AS id)
@@ -362,14 +279,11 @@ class TestBilinearNonConvexObjectives:
             MAXIMIZE SUM(x * y)
         """
         try:
-            t0 = time.perf_counter()
             result, cols = decidb_cli.execute(sql)
-            decidb_time = time.perf_counter() - t0
         except DeciDBCliError as e:
             assert re.search(r"is not supported on this installation", e.message), f"Unexpected error: {e.message}"
             return
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("int_times_int_objective")
         oracle_solver.add_variable("x", VarType.INTEGER, lb=0.0, ub=5.0)
         oracle_solver.add_variable("y", VarType.INTEGER, lb=0.0, ub=5.0)
@@ -378,7 +292,6 @@ class TestBilinearNonConvexObjectives:
             {("x", "y"): 1.0},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
@@ -388,20 +301,8 @@ class TestBilinearNonConvexObjectives:
         assert (
             abs(decidb_obj - res.objective_value) <= 1e-6
         ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
-        perf_tracker.record(
-            "int_times_int_objective",
-            decidb_time,
-            build_time,
-            res.solve_time_seconds,
-            1,
-            2,
-            0,
-            res.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
 
-    def test_int_times_real_objective(self, decidb_cli, oracle_solver, perf_tracker):
+    def test_int_times_real_objective(self, decidb_cli, oracle_solver):
         """MAXIMIZE SUM(n * x) with n INTEGER ∈ [0,5], x REAL ∈ [0,10] — non-convex."""
         sql = """
             WITH data AS (SELECT 1 AS id)
@@ -412,14 +313,11 @@ class TestBilinearNonConvexObjectives:
             MAXIMIZE SUM(n * x)
         """
         try:
-            t0 = time.perf_counter()
             result, cols = decidb_cli.execute(sql)
-            decidb_time = time.perf_counter() - t0
         except DeciDBCliError as e:
             assert re.search(r"is not supported on this installation", e.message), f"Unexpected error: {e.message}"
             return
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("int_times_real_objective")
         oracle_solver.add_variable("n", VarType.INTEGER, lb=0.0, ub=5.0)
         oracle_solver.add_variable("x", VarType.CONTINUOUS, lb=0.0, ub=10.0)
@@ -428,7 +326,6 @@ class TestBilinearNonConvexObjectives:
             {("n", "x"): 1.0},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
@@ -438,18 +335,6 @@ class TestBilinearNonConvexObjectives:
         assert (
             abs(decidb_obj - res.objective_value) <= 1e-3
         ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
-        perf_tracker.record(
-            "int_times_real_objective",
-            decidb_time,
-            build_time,
-            res.solve_time_seconds,
-            1,
-            2,
-            0,
-            res.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
 
 
 # ===================================================================
@@ -461,7 +346,7 @@ class TestBilinearNonConvexObjectives:
 class TestBilinearMixedObjectives:
     """Mixed linear + bilinear and bilinear + POWER objectives."""
 
-    def test_linear_plus_bilinear(self, decidb_cli, oracle_solver, perf_tracker):
+    def test_linear_plus_bilinear(self, decidb_cli, oracle_solver):
         """MAXIMIZE SUM(cost + b * x) — mixed linear (cost is a data constant
         per row) plus bilinear (b * x). The cost contribution is constant
         w.r.t. the decision variables, so the oracle drops it and we compare
@@ -477,13 +362,10 @@ class TestBilinearMixedObjectives:
             SUCH THAT x >= 0 AND x <= 20
             MAXIMIZE SUM(cost + b * x)
         """
-        t0 = time.perf_counter()
         result, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
 
         n = 2
         U = 20.0
-        t_build = time.perf_counter()
         oracle_solver.create_model("linear_plus_bilinear")
         bnames = [f"b_{i}" for i in range(n)]
         xnames = [f"x_{i}" for i in range(n)]
@@ -497,7 +379,6 @@ class TestBilinearMixedObjectives:
         for i in range(n):
             _mccormick_link(oracle_solver, wnames[i], bnames[i], xnames[i], U, f"mc_{i}")
         oracle_solver.set_objective({w: 1.0 for w in wnames}, ObjSense.MAXIMIZE)
-        build_time = time.perf_counter() - t_build
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
@@ -506,18 +387,6 @@ class TestBilinearMixedObjectives:
         decidb_obj = sum(int(row[b_col]) * float(row[x_col]) for row in result)
         assert abs(decidb_obj - res.objective_value) <= 1e-3, (
             f"Objective mismatch (bilinear part): DeciDB={decidb_obj}, " f"Oracle={res.objective_value}"
-        )
-        perf_tracker.record(
-            "linear_plus_bilinear",
-            decidb_time,
-            build_time,
-            res.solve_time_seconds,
-            n,
-            n * 3,
-            n * 3,
-            res.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
         )
 
 
@@ -530,7 +399,7 @@ class TestBilinearMixedObjectives:
 class TestBilinearFeatureInteractions:
     """Bilinear with `when`, `per`, and other features."""
 
-    def test_bilinear_with_when(self, decidb_cli, oracle_solver, perf_tracker):
+    def test_bilinear_with_when(self, decidb_cli, oracle_solver):
         """MAXIMIZE when category = 'A': sum(b * x) — filtered bilinear.
 
         Oracle includes only rows where category='A' in the objective.
@@ -548,14 +417,11 @@ class TestBilinearFeatureInteractions:
             SUCH THAT x >= 0 AND x <= 10
             MAXIMIZE when category = 'A': sum(b * x)
         """
-        t0 = time.perf_counter()
         result, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
 
         data = [(1, "A"), (2, "B"), (3, "A")]
         n = len(data)
         U = 10.0
-        t_build = time.perf_counter()
         oracle_solver.create_model("bilinear_with_when")
         bnames = [f"b_{i}" for i in range(n)]
         xnames = [f"x_{i}" for i in range(n)]
@@ -572,7 +438,6 @@ class TestBilinearFeatureInteractions:
             {wnames[i]: 1.0 for i in range(n) if data[i][1] == "A"},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
@@ -583,18 +448,6 @@ class TestBilinearFeatureInteractions:
         assert (
             abs(decidb_obj - res.objective_value) <= 1e-3
         ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
-        perf_tracker.record(
-            "bilinear_with_when",
-            decidb_time,
-            build_time,
-            res.solve_time_seconds,
-            n,
-            n * 3,
-            n * 3,
-            res.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
 
 
 # ===================================================================
@@ -720,7 +573,7 @@ class TestBilinearConstraints:
 
         self._assert_single_xy_one(result, cols)
 
-    def test_bool_bilinear_constraint(self, decidb_cli, oracle_solver, perf_tracker):
+    def test_bool_bilinear_constraint(self, decidb_cli, oracle_solver):
         """SUCH THAT SUM(b1 * b2) <= 1 — bilinear constraint, linear objective.
 
         Oracle encodes z_i = b1_i AND b2_i via McCormick and constrains
@@ -735,12 +588,9 @@ class TestBilinearConstraints:
             SUCH THAT SUM(b1 * b2) <= 1
             MAXIMIZE SUM(b1 + b2)
         """
-        t0 = time.perf_counter()
         result, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
 
         n = 3
-        t_build = time.perf_counter()
         oracle_solver.create_model("bool_bilinear_constraint")
         b1n = [f"b1_{i}" for i in range(n)]
         b2n = [f"b2_{i}" for i in range(n)]
@@ -756,7 +606,6 @@ class TestBilinearConstraints:
             {**{b: 1.0 for b in b1n}, **{b: 1.0 for b in b2n}},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
@@ -770,24 +619,10 @@ class TestBilinearConstraints:
         total_product = sum(int(row[b1_col]) * int(row[b2_col]) for row in result)
         assert total_product <= 1, f"Constraint violated: SUM(b1*b2)={total_product}"
 
-        perf_tracker.record(
-            "bool_bilinear_constraint",
-            decidb_time,
-            build_time,
-            res.solve_time_seconds,
-            n,
-            n * 3,
-            n * 3 + 1,
-            res.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
-
     def test_bilinear_constraint_and_bilinear_objective_together(
         self,
         decidb_cli,
         oracle_solver,
-        perf_tracker,
     ):
         """SUCH THAT SUM(b1 * b2) <= 1, MAXIMIZE SUM(b2 * b3) — a bilinear term in
         SUCH THAT and a *different* bilinear term in the objective, in one query.
@@ -807,12 +642,9 @@ class TestBilinearConstraints:
             SUCH THAT SUM(b1 * b2) <= 1
             MAXIMIZE SUM(b2 * b3)
         """
-        t0 = time.perf_counter()
         result, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
 
         n = 3
-        t_build = time.perf_counter()
         oracle_solver.create_model("bilinear_constraint_and_objective_together")
         b1n = [f"b1_{i}" for i in range(n)]
         b2n = [f"b2_{i}" for i in range(n)]
@@ -828,7 +660,6 @@ class TestBilinearConstraints:
             _mccormick_link(oracle_solver, z2n[i], b2n[i], b3n[i], 1.0, f"mc2_{i}")
         oracle_solver.add_constraint({z: 1.0 for z in z1n}, "<=", 1.0, name="cap_z1")
         oracle_solver.set_objective({z: 1.0 for z in z2n}, ObjSense.MAXIMIZE)
-        build_time = time.perf_counter() - t_build
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
@@ -842,19 +673,6 @@ class TestBilinearConstraints:
 
         total_product = sum(int(row[b1_col]) * int(row[b2_col]) for row in result)
         assert total_product <= 1, f"Constraint violated: SUM(b1*b2)={total_product}"
-
-        perf_tracker.record(
-            "bilinear_constraint_and_objective_together",
-            decidb_time,
-            build_time,
-            res.solve_time_seconds,
-            n,
-            n * 5,
-            n * 5 + 1,
-            res.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
 
 
 # ===================================================================
@@ -1010,7 +828,6 @@ class TestBilinearBackwardCompat:
         self,
         decidb_cli,
         oracle_solver,
-        perf_tracker,
     ):
         """Simple linear MAXIMIZE SUM(profit * x) — oracle-compared."""
         sql = """
@@ -1025,13 +842,10 @@ class TestBilinearBackwardCompat:
             SUCH THAT SUM(x) <= 2
             MAXIMIZE SUM(profit * x)
         """
-        t0 = time.perf_counter()
         result, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
 
         data = [(1, 10.0), (2, 5.0), (3, 8.0)]
         n = len(data)
-        t_build = time.perf_counter()
         oracle_solver.create_model("linear_objective_still_works")
         xnames = [f"x_{i}" for i in range(n)]
         for xn in xnames:
@@ -1046,7 +860,6 @@ class TestBilinearBackwardCompat:
             {xnames[i]: data[i][1] for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
@@ -1056,18 +869,6 @@ class TestBilinearBackwardCompat:
         assert (
             abs(decidb_obj - res.objective_value) <= 1e-3
         ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
-        perf_tracker.record(
-            "linear_objective_still_works",
-            decidb_time,
-            build_time,
-            res.solve_time_seconds,
-            n,
-            n,
-            1,
-            res.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
 
 
 # ===================================================================
@@ -1095,7 +896,7 @@ def _mccormick_link(oracle, w, b, x, U, prefix):
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_bilinear_per_group(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_bilinear_per_group(decidb_cli, duckdb_conn, oracle_solver):
     """per l_returnflag: sum(b*x) by (l_returnflag) <= 100 with bilinear MAXIMIZE objective.
     McCormick aux variables w_i = b_i*x_i must be partitioned per group; a
     global-scoping bug would let one group's slack absorb another's mass."""
@@ -1107,9 +908,7 @@ def test_bilinear_per_group(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
         SUCH THAT x <= 50 AND per l_returnflag: sum(b * x) by (l_returnflag) <= 100
         MAXIMIZE SUM(l_extendedprice * b * x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -1123,7 +922,6 @@ def test_bilinear_per_group(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
     U = 50.0
     K = 100.0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("bilinear_per_group")
     bnames = [f"b_{i}" for i in range(n)]
     xnames = [f"x_{i}" for i in range(n)]
@@ -1152,7 +950,6 @@ def test_bilinear_per_group(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
         {wnames[i]: data[i][2] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -1171,19 +968,6 @@ def test_bilinear_per_group(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
     for g, total in by_grp.items():
         assert total <= K + 1e-6, f"Group {g}: SUM(b*x)={total} > {K}"
 
-    perf_tracker.record(
-        "bilinear_per_group",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 3,
-        n * 3 + len(groups),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.per_clause
 @pytest.mark.when_constraint
@@ -1193,7 +977,7 @@ def test_bilinear_per_group(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_bilinear_when_per_triple(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_bilinear_when_per_triple(decidb_cli, duckdb_conn, oracle_solver):
     """when filter + per groups + bilinear McCormick — all three must compose.
     Only AIR/RAIL rows contribute to the per-group SUM and the objective."""
     sql = """
@@ -1206,9 +990,7 @@ def test_bilinear_when_per_triple(decidb_cli, duckdb_conn, oracle_solver, perf_t
                 sum(b * x) by (l_returnflag) <= 80
         MAXIMIZE when (l_shipmode = 'AIR' OR l_shipmode = 'RAIL'): sum(l_extendedprice * b * x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -1224,7 +1006,6 @@ def test_bilinear_when_per_triple(decidb_cli, duckdb_conn, oracle_solver, perf_t
     K = 80.0
     keep = [row[4] in ("AIR", "RAIL") for row in data]
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("bilinear_when_per_triple")
     bnames = [f"b_{i}" for i in range(n)]
     xnames = [f"x_{i}" for i in range(n)]
@@ -1255,7 +1036,6 @@ def test_bilinear_when_per_triple(decidb_cli, duckdb_conn, oracle_solver, perf_t
         {wnames[i]: data[i][2] for i in range(n) if keep[i]},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -1278,26 +1058,13 @@ def test_bilinear_when_per_triple(decidb_cli, duckdb_conn, oracle_solver, perf_t
     for g, total in by_grp.items():
         assert total <= K + 1e-6, f"Group {g} (AIR/RAIL only): SUM(b*x)={total} > {K}"
 
-    perf_tracker.record(
-        "bilinear_when_per_triple",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 3,
-        n * 3 + len(groups),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.var_boolean
 @pytest.mark.var_real
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_bilinear_keyed(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_bilinear_keyed(decidb_cli, duckdb_conn, oracle_solver):
     """Boolean keepN declared per n (one per nation) × row-scoped Real x.
     McCormick aux per join row must use the entity-keyed Boolean — multiple
     rows of the same nation share the same keepN variable."""
@@ -1309,9 +1076,7 @@ def test_bilinear_keyed(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         SUCH THAT x <= 100 AND SUM(keepN * x) <= 1000
         MAXIMIZE SUM(keepN * x * c_acctbal)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -1327,7 +1092,6 @@ def test_bilinear_keyed(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     K = 1000.0
     nations = sorted({int(row[1]) for row in data})
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("bilinear_keyed")
     knames = {nk: f"keepN_{nk}" for nk in nations}
     xnames = [f"x_{i}" for i in range(n)]
@@ -1352,7 +1116,6 @@ def test_bilinear_keyed(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {wnames[i]: float(data[i][2]) for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -1375,26 +1138,13 @@ def test_bilinear_keyed(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         abs(decidb_obj - result.objective_value) <= 1.0
     ), f"Objective mismatch: DeciDB={decidb_obj:.2f}, Oracle={result.objective_value:.2f}"
 
-    perf_tracker.record(
-        "bilinear_keyed",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        len(nations) + n * 2,
-        n * 3 + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.var_boolean
 @pytest.mark.var_real
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_bilinear_minimize_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_bilinear_minimize_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE SUM(cost * b * x) with x ∈ [2, 10] and SUM(b) >= 2.
     Regression for left-associative parse `(coeff*b)*x`: previously the
     optimizer dropped the `cost` coefficient, causing suboptimal solutions
@@ -1411,15 +1161,12 @@ def test_bilinear_minimize_objective(decidb_cli, duckdb_conn, oracle_solver, per
         SUCH THAT x >= 2 AND x <= 10 AND SUM(b) >= 2
         MINIMIZE SUM(cost * b * x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = [(1, 5.0), (2, 10.0), (3, 3.0)]
     n = len(data)
     L, U = 2.0, 10.0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("bilinear_minimize")
     bnames = [f"b_{i}" for i in range(n)]
     xnames = [f"x_{i}" for i in range(n)]
@@ -1446,7 +1193,6 @@ def test_bilinear_minimize_objective(decidb_cli, duckdb_conn, oracle_solver, per
         {wnames[i]: float(data[i][1]) for i in range(n)},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -1458,19 +1204,6 @@ def test_bilinear_minimize_objective(decidb_cli, duckdb_conn, oracle_solver, per
 
     n_picked = sum(int(row[ci["b"]]) for row in decidb_result)
     assert n_picked >= 2, f"Cardinality violated: SUM(b)={n_picked} < 2"
-
-    perf_tracker.record(
-        "bilinear_minimize_objective",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 3,
-        n * 3 + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 def _run_split_coefficient_bilinear_query(decidb_cli, objective_expr):
@@ -1723,7 +1456,7 @@ def test_bilinear_bool_bool_coeff_minimize(decidb_cli, oracle_solver):
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_bilinear_bool_real_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_bilinear_bool_real_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """Bool×Real bilinear in a SUCH THAT constraint (not an objective).
     McCormick must produce the correct feasible region for the constraint
     SUM(b*x) <= 15 while maximizing SUM(x). Three rows, x ∈ [0, 10]."""
@@ -1737,15 +1470,12 @@ def test_bilinear_bool_real_constraint(decidb_cli, duckdb_conn, oracle_solver, p
         SUCH THAT x <= 10 AND SUM(b * x) <= 15
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     n = 3
     U = 10.0
     K = 15.0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("bilinear_bool_real_constraint")
     bnames = [f"b_{i}" for i in range(n)]
     xnames = [f"x_{i}" for i in range(n)]
@@ -1769,7 +1499,6 @@ def test_bilinear_bool_real_constraint(decidb_cli, duckdb_conn, oracle_solver, p
         {xnames[i]: 1.0 for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -1780,19 +1509,6 @@ def test_bilinear_bool_real_constraint(decidb_cli, duckdb_conn, oracle_solver, p
     assert (
         abs(decidb_x_sum - result.objective_value) <= 1e-3
     ), f"Objective mismatch: DeciDB={decidb_x_sum:.4f}, Oracle={result.objective_value:.4f}"
-
-    perf_tracker.record(
-        "bilinear_bool_real_constraint",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 3,
-        n * 3 + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 @pytest.mark.correctness

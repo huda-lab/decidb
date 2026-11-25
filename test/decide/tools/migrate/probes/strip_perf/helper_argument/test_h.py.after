@@ -1,0 +1,8 @@
+def _run(cli, sql):
+    rows, cols = cli.execute(sql)
+    assert rows
+
+
+def test_h(decidb_cli):
+    _run(decidb_cli, "SELECT 1")
+    _run(decidb_cli, sql="SELECT 2")

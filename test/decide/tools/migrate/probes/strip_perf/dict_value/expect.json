@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "stdout": [
+    "left in place (rule 6): 1",
+    "  test_n.py:1: time"
+  ],
+  "stderr": []
+}

@@ -1,0 +1,11 @@
+import time
+
+
+class TestM:
+    def _run(self, cli, perf_tracker):
+        t0 = time.perf_counter()
+        cli.execute("SELECT 1")
+        perf_tracker.record("m", time.perf_counter() - t0)
+
+    def test_m(self, decidb_cli, perf_tracker):
+        self._run(decidb_cli, perf_tracker)

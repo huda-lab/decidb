@@ -1,0 +1,6 @@
+def _run(cli, tracker):
+    tracker.record("b", 1.0)
+
+
+def test_b(decidb_cli, perf_tracker):
+    _run(decidb_cli, tracker=perf_tracker)

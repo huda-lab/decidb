@@ -21,8 +21,6 @@ The oracle is an independent gurobipy formulation with the matching negative
 rather than mirroring DeciDB's McCormick linearization.
 """
 
-import time
-
 import pytest
 
 from decidb_cli import DeciDBCliError
@@ -37,7 +35,7 @@ from ._scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, Scop
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_signed_linear(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_signed_linear(decidb_cli, duckdb_conn, oracle_solver):
     """Signed continuous variable: x in [-3, 3], minimize weighted sum with a
     sign-mixing aggregate constraint that keeps the problem bounded."""
     sql = """
@@ -49,9 +47,7 @@ def test_signed_linear(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
               AND SUM(x * l_quantity) >= 0
         MINIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -61,7 +57,6 @@ def test_signed_linear(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("signed_linear")
     n = len(data)
     vnames = [f"x_{i}" for i in range(n)]
@@ -78,10 +73,9 @@ def test_signed_linear(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {vnames[i]: data[i][0] for i in range(n)},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -90,26 +84,12 @@ def test_signed_linear(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     )
 
-    perf_tracker.record(
-        "signed_linear",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.var_boolean
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_signed_mccormick(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_signed_mccormick(decidb_cli, duckdb_conn, oracle_solver):
     """Bool x signed-Real product. x in [-8, 8] is negative-capable, so the
     McCormick lower corner (w >= L*b) and the widened aux bound are exercised.
     The oracle solves the exact product b*x (NonConvex=2), independent of
@@ -123,9 +103,7 @@ def test_signed_mccormick(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
               AND SUM(b) <= 3
         MINIMIZE SUM(l_extendedprice * b * x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -134,7 +112,6 @@ def test_signed_mccormick(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("signed_mccormick")
     n = len(data)
     bnames = [f"b_{i}" for i in range(n)]
@@ -153,7 +130,6 @@ def test_signed_mccormick(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     # Exact product objective: minimize SUM(price_i * b_i * x_i).
     quadratic = {(bnames[i], xnames[i]): float(data[i][0]) for i in range(n)}
     oracle_solver.set_quadratic_objective({}, quadratic, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     bi = decidb_cols.index("b")
@@ -163,7 +139,7 @@ def test_signed_mccormick(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     def decidb_objective_fn(rows, cols):
         return sum(float(r[pi]) * float(r[bi]) * float(r[xi]) for r in rows)
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -172,26 +148,12 @@ def test_signed_mccormick(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         decidb_objective_fn=decidb_objective_fn,
     )
 
-    perf_tracker.record(
-        "signed_mccormick",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        len(bnames) + len(xnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.var_real
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_signed_lower_bound_only(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_signed_lower_bound_only(decidb_cli, duckdb_conn, oracle_solver):
     """One-sided lower bound `x >= -4` (no upper bound). Distinct from BETWEEN:
     only the lower bound is set; the upper stays +inf. MINIMIZE keeps it bounded."""
     sql = """
@@ -203,9 +165,7 @@ def test_signed_lower_bound_only(decidb_cli, duckdb_conn, oracle_solver, perf_tr
               AND SUM(x) >= 10
         MINIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -214,7 +174,6 @@ def test_signed_lower_bound_only(decidb_cli, duckdb_conn, oracle_solver, perf_tr
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("signed_lower_only")
     n = len(data)
     vnames = [f"x_{i}" for i in range(n)]
@@ -230,10 +189,9 @@ def test_signed_lower_bound_only(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         {vnames[i]: data[i][0] for i in range(n)},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -241,26 +199,13 @@ def test_signed_lower_bound_only(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     )
-    perf_tracker.record(
-        "signed_lower_only",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.var_integer
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_signed_integer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_signed_integer(decidb_cli, duckdb_conn, oracle_solver):
     """Plain INTEGER signed variable: d >= -5 (negative integer domain)."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, d
@@ -271,9 +216,7 @@ def test_signed_integer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
               AND SUM(d) >= 3
         MINIMIZE SUM(d * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -282,7 +225,6 @@ def test_signed_integer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("signed_integer")
     n = len(data)
     vnames = [f"d_{i}" for i in range(n)]
@@ -298,10 +240,9 @@ def test_signed_integer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {vnames[i]: data[i][0] for i in range(n)},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -309,26 +250,13 @@ def test_signed_integer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         ["d"],
         coeff_fn=lambda row: {"d": float(row[decidb_cols.index("l_extendedprice")])},
     )
-    perf_tracker.record(
-        "signed_integer",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.var_real
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_signed_default_preserved(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_signed_default_preserved(decidb_cli, duckdb_conn, oracle_solver):
     """Regression guard: a signed var `x >= -5` next to a default var `y` (no
     explicit bound). The default var must stay non-negative even though negative
     domains are now reachable — the oracle pins y at lb=0, so a wrongly-signed y
@@ -342,9 +270,7 @@ def test_signed_default_preserved(decidb_cli, duckdb_conn, oracle_solver, perf_t
               AND SUM(x + y) >= 0
         MINIMIZE SUM((x + y) * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -353,7 +279,6 @@ def test_signed_default_preserved(decidb_cli, duckdb_conn, oracle_solver, perf_t
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("signed_default_preserved")
     n = len(data)
     xs = [f"x_{i}" for i in range(n)]
@@ -372,10 +297,9 @@ def test_signed_default_preserved(decidb_cli, duckdb_conn, oracle_solver, perf_t
         obj[xs[i]] = data[i][0]
         obj[ys[i]] = data[i][0]
     oracle_solver.set_objective(obj, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -391,26 +315,13 @@ def test_signed_default_preserved(decidb_cli, duckdb_conn, oracle_solver, perf_t
     assert all(
         float(r[yi]) >= -1e-6 for r in decidb_result
     ), "default variable y went negative — the non-negative default was not preserved"
-    perf_tracker.record(
-        "signed_default_preserved",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        len(xs) + len(ys),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.var_real
 @pytest.mark.var_boolean
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_signed_mccormick_asymmetric(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_signed_mccormick_asymmetric(decidb_cli, duckdb_conn, oracle_solver):
     """McCormick with an asymmetric negative range x in [-100, 5]. Stresses the
     lower corner / aux-bound widening and the max(|lb|,|ub|) magnitude."""
     sql = """
@@ -422,9 +333,7 @@ def test_signed_mccormick_asymmetric(decidb_cli, duckdb_conn, oracle_solver, per
               AND SUM(b) <= 3
         MINIMIZE SUM(l_extendedprice * b * x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -433,7 +342,6 @@ def test_signed_mccormick_asymmetric(decidb_cli, duckdb_conn, oracle_solver, per
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("signed_mccormick_asym")
     n = len(data)
     bnames = [f"b_{i}" for i in range(n)]
@@ -450,14 +358,13 @@ def test_signed_mccormick_asymmetric(decidb_cli, duckdb_conn, oracle_solver, per
     )
     quadratic = {(bnames[i], xnames[i]): float(data[i][0]) for i in range(n)}
     oracle_solver.set_quadratic_objective({}, quadratic, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     bi = decidb_cols.index("b")
     xi = decidb_cols.index("x")
     pi = decidb_cols.index("l_extendedprice")
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -465,25 +372,12 @@ def test_signed_mccormick_asymmetric(decidb_cli, duckdb_conn, oracle_solver, per
         ["b", "x"],
         decidb_objective_fn=lambda rows, cols: sum(float(r[pi]) * float(r[bi]) * float(r[xi]) for r in rows),
     )
-    perf_tracker.record(
-        "signed_mccormick_asym",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        len(bnames) + len(xnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.var_real
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_signed_abs_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_signed_abs_objective(decidb_cli, duckdb_conn, oracle_solver):
     """ABS over a signed variable (audit: ABS is already sign-safe). x in [-5, 5]
     with SUM(x) = -3; MINIMIZE SUM(ABS(x))."""
     sql = """
@@ -495,13 +389,10 @@ def test_signed_abs_objective(decidb_cli, duckdb_conn, oracle_solver, perf_track
               AND SUM(x) = -3
         MINIMIZE SUM(ABS(x))
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     nrows = duckdb_conn.execute("SELECT COUNT(*) FROM lineitem WHERE l_orderkey < 20").fetchone()[0]
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("signed_abs")
     n = int(nrows)
     xs = [f"x_{i}" for i in range(n)]
@@ -515,11 +406,10 @@ def test_signed_abs_objective(decidb_cli, duckdb_conn, oracle_solver, perf_track
         oracle_solver.add_constraint({aux[i]: 1.0, xs[i]: 1.0}, ">=", 0.0, name=f"abs_neg_{i}")
     oracle_solver.add_constraint({xs[i]: 1.0 for i in range(n)}, "=", -3.0, name="sum_eq")
     oracle_solver.set_objective({aux[i]: 1.0 for i in range(n)}, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     xi = decidb_cols.index("x")
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -527,26 +417,13 @@ def test_signed_abs_objective(decidb_cli, duckdb_conn, oracle_solver, perf_track
         ["x"],
         decidb_objective_fn=lambda rows, cols: sum(abs(float(r[xi])) for r in rows),
     )
-    perf_tracker.record(
-        "signed_abs",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        len(xs) + len(aux),
-        2 * n + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.var_integer
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_signed_strict_integer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_signed_strict_integer(decidb_cli, duckdb_conn, oracle_solver):
     """Strict `>` on a signed-integer aggregate. `SUM(d) > -8` with integer d is
     rewritten to `SUM(d) >= -7`; validates the integer-step + Big-M path on a
     negative domain."""
@@ -559,9 +436,7 @@ def test_signed_strict_integer(decidb_cli, duckdb_conn, oracle_solver, perf_trac
               AND SUM(d) > -8
         MINIMIZE SUM(d * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -570,7 +445,6 @@ def test_signed_strict_integer(decidb_cli, duckdb_conn, oracle_solver, perf_trac
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("signed_strict_integer")
     n = len(data)
     vnames = [f"d_{i}" for i in range(n)]
@@ -587,29 +461,15 @@ def test_signed_strict_integer(decidb_cli, duckdb_conn, oracle_solver, perf_trac
         {vnames[i]: data[i][0] for i in range(n)},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["d"],
         coeff_fn=lambda row: {"d": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-    perf_tracker.record(
-        "signed_strict_integer",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 

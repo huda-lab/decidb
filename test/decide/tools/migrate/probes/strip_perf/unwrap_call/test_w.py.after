@@ -1,0 +1,2 @@
+def test_w(oracle_solver):
+    oracle_solver.solve()

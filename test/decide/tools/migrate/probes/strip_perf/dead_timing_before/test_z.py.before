@@ -1,0 +1,9 @@
+from time import perf_counter, sleep
+
+
+def test_z(decidb_cli, perf_tracker):
+    t0 = perf_counter()
+    decidb_cli.execute("SELECT 1")
+    t1 = perf_counter()
+    perf_tracker.record("z", 0.0)
+    sleep(0)

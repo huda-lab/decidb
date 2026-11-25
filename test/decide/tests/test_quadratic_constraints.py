@@ -17,7 +17,6 @@ skipped and we verify the rejection message instead.
 
 import functools
 import re
-import time
 
 import pytest
 
@@ -85,7 +84,6 @@ def _assert_oracle_obj(oracle_solver, decidb_obj, tol=5e-2):
     assert diff <= tol, (
         f"Objective mismatch: DeciDB={decidb_obj:.6f}, " f"Oracle={result.objective_value:.6f}, diff={diff:.6f}"
     )
-    return result
 
 
 def _aggregate_sq_dev(data, target_idx, rhs, weight_idx=None):
@@ -140,7 +138,7 @@ class TestQuadraticConstraintCorrectness:
     """Core correctness — each QCQP is independently formulated in gurobipy."""
 
     @_expect_gurobi
-    def test_zero_budget_forces_exact_match(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_zero_budget_forces_exact_match(self, decidb_cli, duckdb_conn, oracle_solver):
         """``POWER(x - target, 2) <= 0`` per-row forces ``x = target`` exactly."""
         data_sql = """
             SELECT 1 AS id, 10.0 AS target UNION ALL
@@ -155,12 +153,9 @@ class TestQuadraticConstraintCorrectness:
                 AND POWER(x - target, 2) <= 0
             MAXIMIZE SUM(x)
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
         data = duckdb_conn.execute(f"SELECT CAST(id AS BIGINT), CAST(target AS DOUBLE) FROM ({data_sql})").fetchall()
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_zero_budget")
         n = len(data)
         for i in range(n):
@@ -178,26 +173,13 @@ class TestQuadraticConstraintCorrectness:
             {f"x_{i}": 1.0 for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        perf_tracker.record(
-            "qcp_zero_budget",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            n,
-            n,
-            n,
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, decidb_obj)
 
     @_expect_gurobi
-    def test_aggregate_budget_with_linear_objective(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_aggregate_budget_with_linear_objective(self, decidb_cli, duckdb_conn, oracle_solver):
         """MAXIMIZE SUM(x) SUBJECT TO SUM(POWER(x - t, 2)) <= budget.
 
         Compares two budgets (tight + loose) and oracle-verifies both.
@@ -219,11 +201,8 @@ class TestQuadraticConstraintCorrectness:
         n = len(data)
 
         for budget in (3.0, 75.0):
-            t0 = time.perf_counter()
             rows, cols = decidb_cli.execute(base_sql.format(budget=budget))
-            decidb_time = time.perf_counter() - t0
 
-            t_build = time.perf_counter()
             oracle_solver.create_model(f"qcp_agg_budget_{int(budget)}")
             for i in range(n):
                 oracle_solver.add_variable(
@@ -244,26 +223,13 @@ class TestQuadraticConstraintCorrectness:
                 {f"x_{i}": 1.0 for i in range(n)},
                 ObjSense.MAXIMIZE,
             )
-            build_time = time.perf_counter() - t_build
 
             x_col = cols.index("x")
             decidb_obj = sum(float(r[x_col]) for r in rows)
-            result = _assert_oracle_obj(oracle_solver, decidb_obj)
-            perf_tracker.record(
-                f"qcp_agg_budget_{int(budget)}",
-                decidb_time,
-                build_time,
-                result.solve_time_seconds,
-                n,
-                n,
-                1,
-                result.objective_value,
-                oracle_solver.solver_name(),
-                comparison_status="optimal",
-            )
+            _assert_oracle_obj(oracle_solver, decidb_obj)
 
     @_expect_gurobi
-    def test_multi_variable_inner_expression(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_multi_variable_inner_expression(self, decidb_cli, duckdb_conn, oracle_solver):
         """POWER(2·x + y - c, 2) ≤ 0 forces ``2x + y = c`` exactly (off-diagonal Q).
 
         Expansion: (2x + y - c)^2 = 4x^2 + 4xy + y^2 - 4cx - 2cy + c^2.
@@ -278,11 +244,8 @@ class TestQuadraticConstraintCorrectness:
                 AND POWER(2*x + y - c, 2) <= 0
             MAXIMIZE SUM(x + y)
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_cross_terms")
         oracle_solver.add_variable("x", VarType.CONTINUOUS, lb=0.0, ub=10.0)
         oracle_solver.add_variable("y", VarType.CONTINUOUS, lb=0.0, ub=10.0)
@@ -295,27 +258,14 @@ class TestQuadraticConstraintCorrectness:
             name="hyperplane",
         )
         oracle_solver.set_objective({"x": 1.0, "y": 1.0}, ObjSense.MAXIMIZE)
-        build_time = time.perf_counter() - t_build
 
         xv = float(rows[0][cols.index("x")])
         yv = float(rows[0][cols.index("y")])
         decidb_obj = xv + yv
-        result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        perf_tracker.record(
-            "qcp_cross_terms",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            1,
-            2,
-            1,
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, decidb_obj)
 
     @_expect_gurobi
-    def test_negated_power(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_negated_power(self, decidb_cli, duckdb_conn, oracle_solver):
         """SUM(-POWER(x - t, 2)) >= -50 ⇔ SUM(POWER(x - t, 2)) <= 50.
 
         Oracle checks objective for the (equivalent) negated form directly.
@@ -332,13 +282,10 @@ class TestQuadraticConstraintCorrectness:
                 AND SUM(-POWER(x - target, 2)) >= -50
             MAXIMIZE SUM(x)
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
         data = [(1, 10.0), (2, 20.0), (3, 30.0)]
         n = len(data)
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_negated")
         for i in range(n):
             oracle_solver.add_variable(
@@ -360,26 +307,13 @@ class TestQuadraticConstraintCorrectness:
             {f"x_{i}": 1.0 for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        perf_tracker.record(
-            "qcp_negated_power",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            n,
-            n,
-            1,
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, decidb_obj)
 
     @_expect_gurobi
-    def test_scaled_power(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_scaled_power(self, decidb_cli, duckdb_conn, oracle_solver):
         """SUM(2·POWER(x - t, 2)) <= 100  ⇔  SUM(POWER(x - t, 2)) <= 50."""
         sql = """
             WITH data AS (
@@ -393,13 +327,10 @@ class TestQuadraticConstraintCorrectness:
                 AND SUM(2 * POWER(x - target, 2)) <= 100
             MAXIMIZE SUM(x)
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
         data = [(1, 10.0), (2, 20.0), (3, 30.0)]
         n = len(data)
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_scaled")
         for i in range(n):
             oracle_solver.add_variable(
@@ -424,23 +355,10 @@ class TestQuadraticConstraintCorrectness:
             {f"x_{i}": 1.0 for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        perf_tracker.record(
-            "qcp_scaled_power",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            n,
-            n,
-            1,
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, decidb_obj)
 
     @_expect_gurobi
     def test_query_wide_subquery_scales_squared_reducer(self, decidb_cli, oracle_solver):
@@ -484,7 +402,7 @@ class TestQuadraticConstraintCorrectness:
         _assert_oracle_obj(oracle_solver, sum(float(r[x_col]) for r in rows))
 
     @_expect_gurobi
-    def test_data_dependent_coefficients(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_data_dependent_coefficients(self, decidb_cli, duckdb_conn, oracle_solver):
         """POWER(w·x - t, 2) ≤ 0 forces ``x = t/w`` per row."""
         sql = """
             WITH data AS (
@@ -498,9 +416,7 @@ class TestQuadraticConstraintCorrectness:
                 AND SUM(POWER(weight * x - target, 2)) <= 0
             MAXIMIZE SUM(x)
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
         data = duckdb_conn.execute(
             """
             SELECT CAST(id AS BIGINT), CAST(weight AS DOUBLE), CAST(target AS DOUBLE) FROM (
@@ -512,7 +428,6 @@ class TestQuadraticConstraintCorrectness:
         ).fetchall()
         n = len(data)
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_data_dep_coef")
         for i in range(n):
             oracle_solver.add_variable(
@@ -538,23 +453,10 @@ class TestQuadraticConstraintCorrectness:
             {f"x_{i}": 1.0 for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        perf_tracker.record(
-            "qcp_data_dep_coef",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            n,
-            n,
-            1,
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, decidb_obj)
 
 
 # ===================================================================
@@ -573,7 +475,6 @@ _SYNTAX_TARGETS = [(1, 10.0), (2, 20.0), (3, 30.0)]
 def _run_syntax_variant(
     decidb_cli,
     oracle_solver,
-    perf_tracker,
     *,
     test_id,
     constraint_expr,
@@ -588,11 +489,8 @@ def _run_syntax_variant(
             AND SUM({constraint_expr}) <= 50
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model(test_id)
     n = len(_SYNTAX_TARGETS)
     for i in range(n):
@@ -614,23 +512,10 @@ def _run_syntax_variant(
         {f"x_{i}": 1.0 for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
 
     x_col = cols.index("x")
     decidb_obj = sum(float(r[x_col]) for r in rows)
-    result = _assert_oracle_obj(oracle_solver, decidb_obj)
-    perf_tracker.record(
-        test_id,
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
+    _assert_oracle_obj(oracle_solver, decidb_obj)
 
 
 @pytest.mark.correctness
@@ -641,17 +526,16 @@ class TestQuadraticConstraintSyntax:
     `test_product_normal_form.py`."""
 
     @_expect_gurobi
-    def test_power_form(self, decidb_cli, oracle_solver, perf_tracker):
+    def test_power_form(self, decidb_cli, oracle_solver):
         _run_syntax_variant(
             decidb_cli,
             oracle_solver,
-            perf_tracker,
             test_id="qcp_syntax_power",
             constraint_expr="POWER(x - target, 2)",
         )
 
     @_expect_gurobi
-    def test_bare_self_product(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_bare_self_product(self, decidb_cli, duckdb_conn, oracle_solver):
         """SUM(x * x) <= 75 — 3 rows, maximize SUM(x)."""
         sql = """
             WITH data AS (
@@ -663,11 +547,8 @@ class TestQuadraticConstraintSyntax:
                 AND SUM(x * x) <= 75
             MAXIMIZE SUM(x)
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_bare_self_product")
         for i in range(3):
             oracle_solver.add_variable(
@@ -687,26 +568,13 @@ class TestQuadraticConstraintSyntax:
             {f"x_{i}": 1.0 for i in range(3)},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        perf_tracker.record(
-            "qcp_bare_self_product",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            3,
-            3,
-            1,
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, decidb_obj)
 
     @_expect_gurobi
-    def test_mixed_self_product_and_bilinear(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_mixed_self_product_and_bilinear(self, decidb_cli, duckdb_conn, oracle_solver):
         """SUM(x·x + x·y + y·y) <= 12 — self-products + bilinear term."""
         sql = """
             WITH data AS (SELECT 1 AS id)
@@ -717,11 +585,8 @@ class TestQuadraticConstraintSyntax:
                 AND SUM(x * x + x * y + y * y) <= 12
             MAXIMIZE SUM(x + y)
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_mixed_self_bilinear")
         oracle_solver.add_variable("x", VarType.CONTINUOUS, lb=0.0, ub=10.0)
         oracle_solver.add_variable("y", VarType.CONTINUOUS, lb=0.0, ub=10.0)
@@ -733,26 +598,13 @@ class TestQuadraticConstraintSyntax:
             name="quad_form",
         )
         oracle_solver.set_objective({"x": 1.0, "y": 1.0}, ObjSense.MAXIMIZE)
-        build_time = time.perf_counter() - t_build
 
         xv = float(rows[0][cols.index("x")])
         yv = float(rows[0][cols.index("y")])
-        result = _assert_oracle_obj(oracle_solver, xv + yv)
-        perf_tracker.record(
-            "qcp_mixed_self_bilinear",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            1,
-            2,
-            1,
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, xv + yv)
 
     @_expect_gurobi
-    def test_constant_scaled_power(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_constant_scaled_power(self, decidb_cli, duckdb_conn, oracle_solver):
         """SUM(3 · POWER(x, 2)) <= 75 — constant-scaled self-product."""
         sql = """
             WITH data AS (
@@ -764,11 +616,8 @@ class TestQuadraticConstraintSyntax:
                 AND SUM(3 * POWER(x, 2)) <= 75
             MAXIMIZE SUM(x)
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_const_scaled")
         for i in range(2):
             oracle_solver.add_variable(
@@ -788,23 +637,10 @@ class TestQuadraticConstraintSyntax:
             {f"x_{i}": 1.0 for i in range(2)},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        perf_tracker.record(
-            "qcp_constant_scaled_power",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            2,
-            2,
-            1,
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, decidb_obj)
 
 
 # ===================================================================
@@ -818,7 +654,7 @@ class TestQuadraticConstraintInteractions:
     """Quadratic constraints composed with `when`, `per`, and linear constraints."""
 
     @_expect_gurobi
-    def test_when_filtering(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_when_filtering(self, decidb_cli, duckdb_conn, oracle_solver):
         """when active=1: sum(power(x - t, 2)) <= 2 — inactive rows free."""
         sql = """
             WITH data AS (
@@ -832,9 +668,7 @@ class TestQuadraticConstraintInteractions:
                 AND when active = 1: sum(power(x - target, 2)) <= 2
             MAXIMIZE SUM(x)
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
         data = duckdb_conn.execute(
             """
             SELECT CAST(id AS BIGINT), CAST(target AS DOUBLE), CAST(active AS BIGINT) FROM (
@@ -846,7 +680,6 @@ class TestQuadraticConstraintInteractions:
         ).fetchall()
         n = len(data)
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_when")
         for i in range(n):
             oracle_solver.add_variable(
@@ -875,26 +708,13 @@ class TestQuadraticConstraintInteractions:
             {f"x_{i}": 1.0 for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        perf_tracker.record(
-            "qcp_when_filter",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            n,
-            n,
-            1,
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, decidb_obj)
 
     @_expect_gurobi
-    def test_per_group_quadratic_constraint(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_per_group_quadratic_constraint(self, decidb_cli, duckdb_conn, oracle_solver):
         """per grp: sum(power(x - t, 2)) by (grp) <= 10 — one quadratic constraint per group."""
         sql = """
             WITH data AS (
@@ -909,9 +729,7 @@ class TestQuadraticConstraintInteractions:
                 AND per grp: sum(power(x - target, 2)) by (grp) <= 10
             MAXIMIZE SUM(x)
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
         data = duckdb_conn.execute(
             """
             SELECT CAST(id AS BIGINT), CAST(grp AS VARCHAR), CAST(target AS DOUBLE) FROM (
@@ -924,7 +742,6 @@ class TestQuadraticConstraintInteractions:
         ).fetchall()
         n = len(data)
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_per_group")
         for i in range(n):
             oracle_solver.add_variable(
@@ -953,23 +770,10 @@ class TestQuadraticConstraintInteractions:
             {f"x_{i}": 1.0 for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        perf_tracker.record(
-            "qcp_per_group",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            n,
-            n,
-            len(groups),
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, decidb_obj)
 
     def test_many_group_limits_on_squares_solve(self, decidb_cli_gurobi, oracle_solver):
         """One limit on squares per group, 100 groups: an ordinary solve on Gurobi.
@@ -1007,7 +811,7 @@ class TestQuadraticConstraintInteractions:
         _assert_oracle_obj(oracle_solver, float(result_rows[0][0]))
 
     @_expect_gurobi
-    def test_when_per_quadratic_constraint(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_when_per_quadratic_constraint(self, decidb_cli, duckdb_conn, oracle_solver):
         """when active=1 per grp: sum(power(x - t, 2)) by (grp) <= K.
 
         `when` filters out inactive rows; `per` then partitions the surviving rows
@@ -1032,9 +836,7 @@ class TestQuadraticConstraintInteractions:
                 AND when active = 1 per grp: sum(power(x - target, 2)) by (grp) <= 5
             MAXIMIZE SUM(x)
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
         data = duckdb_conn.execute(
             f"""
             SELECT CAST(id AS BIGINT), CAST(grp AS VARCHAR),
@@ -1044,7 +846,6 @@ class TestQuadraticConstraintInteractions:
         ).fetchall()
         n = len(data)
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_when_per")
         for i in range(n):
             oracle_solver.add_variable(
@@ -1075,11 +876,10 @@ class TestQuadraticConstraintInteractions:
             {f"x_{i}": 1.0 for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        result = _assert_oracle_obj(oracle_solver, decidb_obj)
+        _assert_oracle_obj(oracle_solver, decidb_obj)
 
         # Sanity: inactive rows should hit the upper bound (free of QP cap).
         active_col = cols.index("active")
@@ -1090,21 +890,8 @@ class TestQuadraticConstraintInteractions:
                     f"got x={r[x_col]} for id={r[cols.index('id')]}"
                 )
 
-        perf_tracker.record(
-            "qcp_when_per",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            n,
-            n,
-            len(active_by_grp),
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
-
     @_expect_gurobi
-    def test_multiple_quadratic_constraints(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_multiple_quadratic_constraints(self, decidb_cli, duckdb_conn, oracle_solver):
         """Two quadratic constraints simultaneously."""
         sql = """
             WITH data AS (
@@ -1119,14 +906,11 @@ class TestQuadraticConstraintInteractions:
                 AND SUM(POWER(x - t2, 2)) <= 50
             MAXIMIZE SUM(x)
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
         targets1 = [(1, 10.0), (2, 20.0), (3, 30.0)]
         targets2 = [(1, 15.0), (2, 25.0), (3, 35.0)]
         n = 3
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_two_constraints")
         for i in range(n):
             oracle_solver.add_variable(
@@ -1148,26 +932,13 @@ class TestQuadraticConstraintInteractions:
             {f"x_{i}": 1.0 for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        perf_tracker.record(
-            "qcp_multi_constraint",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            n,
-            n,
-            2,
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, decidb_obj)
 
     @_expect_gurobi
-    def test_qcqp_quadratic_objective_and_constraint(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_qcqp_quadratic_objective_and_constraint(self, decidb_cli, duckdb_conn, oracle_solver):
         """Full QCQP: quadratic in both objective and constraint.
 
         MINIMIZE SUM(POWER(x - preferred, 2))
@@ -1185,9 +956,7 @@ class TestQuadraticConstraintInteractions:
                 AND SUM(POWER(x - required, 2)) <= 50
             MINIMIZE SUM(POWER(x - preferred, 2))
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
         data = duckdb_conn.execute(
             """
             SELECT CAST(id AS BIGINT), CAST(preferred AS DOUBLE), CAST(required AS DOUBLE) FROM (
@@ -1199,7 +968,6 @@ class TestQuadraticConstraintInteractions:
         ).fetchall()
         n = len(data)
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcqp")
         for i in range(n):
             oracle_solver.add_variable(
@@ -1226,27 +994,14 @@ class TestQuadraticConstraintInteractions:
             obj_quadratic,
             ObjSense.MINIMIZE,
         )
-        build_time = time.perf_counter() - t_build
 
         x_col = cols.index("x")
         pref_col = cols.index("preferred")
         decidb_obj = sum((float(r[x_col]) - float(r[pref_col])) ** 2 - float(r[pref_col]) ** 2 for r in rows)
-        result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        perf_tracker.record(
-            "qcqp_both",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            n,
-            n,
-            1,
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, decidb_obj)
 
     @_expect_gurobi
-    def test_mixed_linear_and_quadratic_constraints(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_mixed_linear_and_quadratic_constraints(self, decidb_cli, duckdb_conn, oracle_solver):
         """SUM(x) >= 50 AND SUM(POWER(x - t, 2)) <= 25 — mixed constraint set."""
         sql = """
             WITH data AS (
@@ -1261,13 +1016,10 @@ class TestQuadraticConstraintInteractions:
                 AND SUM(POWER(x - target, 2)) <= 25
             MINIMIZE SUM(POWER(x - target, 2))
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
         data = [(1, 10.0), (2, 15.0), (3, 20.0)]
         n = len(data)
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_mixed_lin_quad")
         for i in range(n):
             oracle_solver.add_variable(
@@ -1297,24 +1049,11 @@ class TestQuadraticConstraintInteractions:
             obj_quadratic,
             ObjSense.MINIMIZE,
         )
-        build_time = time.perf_counter() - t_build
 
         x_col = cols.index("x")
         target_col = cols.index("target")
         decidb_obj = sum((float(r[x_col]) - float(r[target_col])) ** 2 - float(r[target_col]) ** 2 for r in rows)
-        result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        perf_tracker.record(
-            "qcp_mixed_lin_quad",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            n,
-            n,
-            2,
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, decidb_obj)
 
 
 # ===================================================================
@@ -1327,7 +1066,7 @@ class TestQuadraticConstraintInteractions:
 class TestQuadraticConstraintVarTypes:
 
     @_expect_gurobi
-    def test_integer_variables(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_integer_variables(self, decidb_cli, duckdb_conn, oracle_solver):
         """MIQP with quadratic constraint."""
         sql = """
             WITH data AS (
@@ -1341,13 +1080,10 @@ class TestQuadraticConstraintVarTypes:
                 AND SUM(POWER(x - target, 2)) <= 6
             MAXIMIZE SUM(x)
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
         data = [(1, 10.0), (2, 20.0), (3, 30.0)]
         n = len(data)
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_integer_vars")
         for i in range(n):
             oracle_solver.add_variable(
@@ -1368,26 +1104,13 @@ class TestQuadraticConstraintVarTypes:
             {f"x_{i}": 1.0 for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        perf_tracker.record(
-            "qcp_integer",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            n,
-            n,
-            1,
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, decidb_obj)
 
     @_expect_gurobi
-    def test_table_scoped_variables(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_table_scoped_variables(self, decidb_cli, duckdb_conn, oracle_solver):
         """x declared per items.item with a quadratic constraint.
 
         Each distinct ``item`` value yields one x variable; all rows of the
@@ -1407,9 +1130,7 @@ class TestQuadraticConstraintVarTypes:
                 AND SUM(POWER(x - target, 2)) <= 20
             MAXIMIZE SUM(x)
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
         data = duckdb_conn.execute(
             """
             SELECT CAST(item AS VARCHAR), CAST(target AS DOUBLE) FROM (
@@ -1421,7 +1142,6 @@ class TestQuadraticConstraintVarTypes:
         """
         ).fetchall()
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_table_scoped")
         items = sorted({r[0] for r in data})
         for it in items:
@@ -1457,23 +1177,10 @@ class TestQuadraticConstraintVarTypes:
             {f"x_{it}": float(cnt[it]) for it in items},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        perf_tracker.record(
-            "qcp_table_scoped",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            len(data),
-            len(items),
-            1,
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, decidb_obj)
 
 
 # ===================================================================
@@ -1515,7 +1222,7 @@ class TestQuadraticConstraintEdgeCases:
         assert oracle_solver.solve().status == SolverStatus.INFEASIBLE
 
     @_expect_gurobi
-    def test_single_row(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_single_row(self, decidb_cli, duckdb_conn, oracle_solver):
         """Single-row POWER(x - target, 2) <= 4 degenerates to x ∈ [3, 7]."""
         sql = """
             WITH data AS (SELECT 1 AS id, 5.0 AS target)
@@ -1525,11 +1232,8 @@ class TestQuadraticConstraintEdgeCases:
                 AND POWER(x - target, 2) <= 4
             MAXIMIZE SUM(x)
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_single_row")
         oracle_solver.add_variable("x", VarType.CONTINUOUS, lb=0.0, ub=100.0)
         oracle_solver.add_quadratic_constraint(
@@ -1540,25 +1244,12 @@ class TestQuadraticConstraintEdgeCases:
             name="bound",
         )
         oracle_solver.set_objective({"x": 1.0}, ObjSense.MAXIMIZE)
-        build_time = time.perf_counter() - t_build
 
         xv = float(rows[0][cols.index("x")])
-        result = _assert_oracle_obj(oracle_solver, xv)
-        perf_tracker.record(
-            "qcp_single_row",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            1,
-            1,
-            1,
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, xv)
 
     @_expect_gurobi
-    def test_per_row_constraint(self, decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+    def test_per_row_constraint(self, decidb_cli, duckdb_conn, oracle_solver):
         """POWER(x - target, 2) <= 9 per row — each row independent."""
         sql = """
             WITH data AS (
@@ -1572,13 +1263,10 @@ class TestQuadraticConstraintEdgeCases:
                 AND POWER(x - target, 2) <= 9
             MAXIMIZE SUM(x)
         """
-        t0 = time.perf_counter()
         rows, cols = decidb_cli.execute(sql)
-        decidb_time = time.perf_counter() - t0
         data = [(1, 10.0), (2, 20.0), (3, 30.0)]
         n = len(data)
 
-        t_build = time.perf_counter()
         oracle_solver.create_model("qcp_per_row")
         for i in range(n):
             oracle_solver.add_variable(
@@ -1599,23 +1287,10 @@ class TestQuadraticConstraintEdgeCases:
             {f"x_{i}": 1.0 for i in range(n)},
             ObjSense.MAXIMIZE,
         )
-        build_time = time.perf_counter() - t_build
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        perf_tracker.record(
-            "qcp_per_row",
-            decidb_time,
-            build_time,
-            result.solve_time_seconds,
-            n,
-            n,
-            n,
-            result.objective_value,
-            oracle_solver.solver_name(),
-            comparison_status="optimal",
-        )
+        _assert_oracle_obj(oracle_solver, decidb_obj)
 
 
 # ===================================================================

@@ -1,0 +1,10 @@
+{
+  "exit": 1,
+  "stdout": [
+    "Removed comments: 1",
+    "  test_o.py:10: # Record the timing",
+    "kept (they head code that stays): 1",
+    "  test_o.py:5: # Run DeciDB and time it"
+  ],
+  "stderr": []
+}

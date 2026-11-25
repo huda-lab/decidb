@@ -11,8 +11,6 @@ Covers boundary conditions that other test files don't exercise:
   - A box that rounding inverted by one part in 1e9 is one point; a wider inversion stays infeasible
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense, SolverStatus
@@ -24,7 +22,7 @@ from comparison.compare import compare_solutions
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_single_row(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_single_row(decidb_cli, duckdb_conn, oracle_solver):
     """Degenerate case: only 1 input row. Trivial knapsack."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
@@ -34,9 +32,7 @@ def test_single_row(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         SUCH THAT SUM(x * l_quantity) <= 100
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
     assert len(decidb_result) == 1, f"Expected 1 row, got {len(decidb_result)}"
 
     data = duckdb_conn.execute(
@@ -49,7 +45,6 @@ def test_single_row(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("single_row")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -65,10 +60,9 @@ def test_single_row(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -77,27 +71,13 @@ def test_single_row(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     )
 
-    perf_tracker.record(
-        "single_row",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.edge_case
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_trivial_all_selected(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_trivial_all_selected(decidb_cli, duckdb_conn, oracle_solver):
     """Constraint so loose every x=1 is feasible. Optimal is all-ones."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
@@ -107,9 +87,7 @@ def test_trivial_all_selected(decidb_cli, duckdb_conn, oracle_solver, perf_track
         SUCH THAT SUM(x * l_quantity) <= 999999
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -121,7 +99,6 @@ def test_trivial_all_selected(decidb_cli, duckdb_conn, oracle_solver, perf_track
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("trivial_all")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -137,7 +114,6 @@ def test_trivial_all_selected(decidb_cli, duckdb_conn, oracle_solver, perf_track
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     cmp = compare_solutions(
@@ -150,27 +126,13 @@ def test_trivial_all_selected(decidb_cli, duckdb_conn, oracle_solver, perf_track
     )
     assert all(v == 1.0 for v in cmp.decidb_vector), "Expected all x=1"
 
-    perf_tracker.record(
-        "trivial_all_selected",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.edge_case
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_rhs_zero_forces_all_zero(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_rhs_zero_forces_all_zero(decidb_cli, duckdb_conn, oracle_solver):
     """SUM(x) <= 0 forces all boolean variables to 0."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, x
@@ -180,9 +142,7 @@ def test_rhs_zero_forces_all_zero(decidb_cli, duckdb_conn, oracle_solver, perf_t
         SUCH THAT SUM(x) <= 0
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -193,7 +153,6 @@ def test_rhs_zero_forces_all_zero(decidb_cli, duckdb_conn, oracle_solver, perf_t
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("rhs_zero")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -209,7 +168,6 @@ def test_rhs_zero_forces_all_zero(decidb_cli, duckdb_conn, oracle_solver, perf_t
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     cmp = compare_solutions(
@@ -223,27 +181,13 @@ def test_rhs_zero_forces_all_zero(decidb_cli, duckdb_conn, oracle_solver, perf_t
     assert all(v == 0.0 for v in cmp.decidb_vector), "Expected all x=0"
     assert cmp.decidb_objective == 0.0
 
-    perf_tracker.record(
-        "rhs_zero",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.edge_case
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_negative_objective_coefficients(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_negative_objective_coefficients(decidb_cli, duckdb_conn, oracle_solver):
     """Negative account balances as coefficients — solver must pick most negative."""
     sql = """
         SELECT c_custkey, c_acctbal, x
@@ -253,9 +197,7 @@ def test_negative_objective_coefficients(decidb_cli, duckdb_conn, oracle_solver,
         SUCH THAT SUM(x) >= 5
         MINIMIZE SUM(x * c_acctbal)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -265,7 +207,6 @@ def test_negative_objective_coefficients(decidb_cli, duckdb_conn, oracle_solver,
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("neg_coeffs")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -281,10 +222,9 @@ def test_negative_objective_coefficients(decidb_cli, duckdb_conn, oracle_solver,
         {vnames[i]: data[i][1] for i in range(len(data))},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -293,23 +233,9 @@ def test_negative_objective_coefficients(decidb_cli, duckdb_conn, oracle_solver,
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("c_acctbal")])},
     )
 
-    perf_tracker.record(
-        "neg_coeffs",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.edge_case
-def test_zero_rows_empty_input(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_zero_rows_empty_input(decidb_cli, duckdb_conn, oracle_solver):
     """DECIDE on empty result set should return empty results, like standard SQL."""
     sql = """
         SELECT l_orderkey, l_linenumber, x
@@ -329,7 +255,7 @@ def test_zero_rows_empty_input(decidb_cli, duckdb_conn, oracle_solver, perf_trac
 @pytest.mark.min_max
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_maximize_sum_max_per_with_empty_when_group(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_maximize_sum_max_per_with_empty_when_group(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE when flag: sum(per grp: max(x*v) by (grp)) where one group
     has no ``flag`` rows — hard-case inner-MAX with an empty group.
 
@@ -354,9 +280,7 @@ def test_maximize_sum_max_per_with_empty_when_group(decidb_cli, duckdb_conn, ora
         SUCH THAT per grp: sum(x) by (grp) >= 1
         MAXIMIZE when flag: sum(per grp: max(x * val) by (grp))
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = [
         (1, 'A', 10.0, True),
@@ -367,7 +291,6 @@ def test_maximize_sum_max_per_with_empty_when_group(decidb_cli, duckdb_conn, ora
     ]
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("max_sum_max_per_empty_when_group")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -401,7 +324,6 @@ def test_maximize_sum_max_per_with_empty_when_group(decidb_cli, duckdb_conn, ora
         )
         z_names.append(z)
     oracle_solver.set_objective({z: 1.0 for z in z_names}, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     from solver.types import SolverStatus
@@ -424,26 +346,13 @@ def test_maximize_sum_max_per_with_empty_when_group(decidb_cli, duckdb_conn, ora
             per_grp.setdefault(key, []).append(contrib)
         return sum(max(vs) for vs in per_grp.values() if vs)
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
         data,
         ["x"],
         decidb_objective_fn=decidb_obj,
-    )
-    perf_tracker.record(
-        "max_sum_max_per_empty_when_group",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n + len(z_names),
-        len(groups),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -452,7 +361,7 @@ def test_maximize_sum_max_per_with_empty_when_group(decidb_cli, duckdb_conn, ora
 @pytest.mark.per_clause
 @pytest.mark.when_constraint
 @pytest.mark.correctness
-def test_avg_per_constraint_with_empty_group(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_avg_per_constraint_with_empty_group(decidb_cli, duckdb_conn, oracle_solver):
     """when flag per grp: avg(...) by (grp) <= K where one group has no
     matching rows.
 
@@ -489,7 +398,7 @@ def test_avg_per_constraint_with_empty_group(decidb_cli, duckdb_conn, oracle_sol
 
 
 @pytest.mark.edge_case
-def test_feasibility_no_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_feasibility_no_objective(decidb_cli, duckdb_conn, oracle_solver):
     """Feasibility problem (no MAXIMIZE/MINIMIZE) — should find any feasible solution."""
     sql = """
         WITH data AS (
@@ -522,7 +431,7 @@ def test_feasibility_no_objective(decidb_cli, duckdb_conn, oracle_solver, perf_t
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.correctness
-def test_feasibility_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_feasibility_per(decidb_cli, duckdb_conn, oracle_solver):
     """Feasibility problem (no objective) combined with `per` constraints.
 
     Exercises the FEASIBILITY sense path through `per` constraint generation:
@@ -557,9 +466,7 @@ def test_feasibility_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         SUCH THAT per grp: sum(x) by (grp) = 1
             AND SUM(x * val) <= 35
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
     data = duckdb_conn.execute(
         f"""
         SELECT CAST(id AS BIGINT), CAST(grp AS VARCHAR), CAST(val AS DOUBLE)
@@ -568,7 +475,6 @@ def test_feasibility_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     ).fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("feasibility_per")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -595,7 +501,6 @@ def test_feasibility_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     )
     # Feasibility: empty objective (zero vector) keeps the sense well-defined.
     oracle_solver.set_objective({}, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
 
     from solver.types import SolverStatus
 
@@ -616,26 +521,13 @@ def test_feasibility_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     weighted = sum(int(r[x_idx]) * float(r[val_idx]) for r in rows)
     assert weighted <= 35 + 1e-4, f"DeciDB violates global budget: SUM(x*val)={weighted} > 35"
 
-    perf_tracker.record(
-        "feasibility_per",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        len(groups) + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.edge_case
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_null_coefficients(decidb_cli, oracle_solver, perf_tracker):
+def test_null_coefficients(decidb_cli, oracle_solver):
     """A NULL coefficient is skipped where a reducer reads it, as SQL's SUM skips a NULL: row 2's weight leaves it out
     of the budget, and row 4's value leaves it out of the objective."""
     sql = """
@@ -653,11 +545,8 @@ def test_null_coefficients(decidb_cli, oracle_solver, perf_tracker):
     """
     weights = {1: 10.0, 2: None, 3: 8.0, 4: 6.0}
     values = {1: 5.0, 2: 3.0, 3: 7.0, 4: None}
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("null_coefficients")
     for i in weights:
         oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
@@ -671,7 +560,6 @@ def test_null_coefficients(decidb_cli, oracle_solver, perf_tracker):
         {f"x_{i}": v for i, v in values.items() if v is not None},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     id_idx, x_idx = decidb_cols.index("id"), decidb_cols.index("x")
@@ -680,26 +568,13 @@ def test_null_coefficients(decidb_cli, oracle_solver, perf_tracker):
     decidb_obj = sum(values[i] * x for i, x in picked.items() if values[i] is not None)
     assert abs(decidb_obj - result.objective_value) <= 1e-6, (decidb_obj, result.objective_value)
 
-    perf_tracker.record(
-        "null_coefficients",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(weights),
-        len(weights),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.edge_case
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_all_zero_objective(decidb_cli, oracle_solver, perf_tracker):
+def test_all_zero_objective(decidb_cli, oracle_solver):
     """``MAXIMIZE SUM(x * 0)`` — objective is identically zero.
 
     With a zero objective, the solver returns any feasible solution. DeciDB
@@ -716,12 +591,9 @@ def test_all_zero_objective(decidb_cli, oracle_solver, perf_tracker):
     """
     # A direct-solve rule answers it silently; the solver path warns that the objective is 0 whatever x is.
     warnings = [] if decidb_cli.leaves_direct_solve_on() else ["the objective is 0 whatever the decisions"]
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql, expect_warnings=warnings)
-    decidb_time = time.perf_counter() - t0
 
     n = 3
-    t_build = time.perf_counter()
     oracle_solver.create_model("all_zero_objective")
     vnames = [f"x_{i}" for i in range(n)]
     for vn in vnames:
@@ -736,7 +608,6 @@ def test_all_zero_objective(decidb_cli, oracle_solver, perf_tracker):
         {vn: 0.0 for vn in vnames},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     from solver.types import SolverStatus
@@ -752,19 +623,6 @@ def test_all_zero_objective(decidb_cli, oracle_solver, perf_tracker):
     total_x = sum(int(r[x_idx]) for r in decidb_rows)
     assert total_x >= 1, f"SUM(x)={total_x} violates feasibility constraint"
 
-    perf_tracker.record(
-        "all_zero_objective",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 # ---------------------------------------------------------------------------
 # Stress tests from edge_cases/todo.md: many-terms, heterogeneous constraints,
@@ -779,7 +637,7 @@ def test_all_zero_objective(decidb_cli, oracle_solver, perf_tracker):
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_many_terms_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_many_terms_objective(decidb_cli, duckdb_conn, oracle_solver):
     """10-column linear combination in both constraint and objective.
 
     Stresses the symbolic normalizer / expression evaluator on a much wider
@@ -802,9 +660,7 @@ def test_many_terms_objective(decidb_cli, duckdb_conn, oracle_solver, perf_track
         SUCH THAT SUM(x * (c1 + c2 + c3 + c4 + c5 + c6 + c7 + c8 + c9 + c10)) <= 40
         MAXIMIZE SUM(x * (c1 + 2*c2 + c3 + 2*c4 + c5 + 2*c6 + c7 + 2*c8 + c9 + 2*c10))
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         f"SELECT id, "
@@ -820,7 +676,6 @@ def test_many_terms_objective(decidb_cli, duckdb_conn, oracle_solver, perf_track
     obj_weights = [1, 2, 1, 2, 1, 2, 1, 2, 1, 2]
     obj_coeffs = [sum(data[i][1 + k] * w for k, w in enumerate(obj_weights)) for i in range(n)]
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("many_terms_objective")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -835,7 +690,6 @@ def test_many_terms_objective(decidb_cli, duckdb_conn, oracle_solver, perf_track
         {vnames[i]: obj_coeffs[i] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     def _obj(row):
@@ -845,26 +699,13 @@ def test_many_terms_objective(decidb_cli, duckdb_conn, oracle_solver, perf_track
         c = [float(row[idx[f"c{k+1}"]]) for k in range(10)]
         return {"x": sum(c[k] * obj_weights[k] for k in range(10))}
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=_obj,
-    )
-    perf_tracker.record(
-        "many_terms_objective",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -876,7 +717,7 @@ def test_many_terms_objective(decidb_cli, duckdb_conn, oracle_solver, perf_track
 @pytest.mark.per_clause
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_five_plus_heterogeneous_constraints(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_five_plus_heterogeneous_constraints(decidb_cli, duckdb_conn, oracle_solver):
     """Six mixed constraints in one query: per-row, aggregate, `when`, `per`, NE, BETWEEN.
 
     Stresses the constraint-matrix builder with heterogeneous shapes in a
@@ -906,9 +747,7 @@ def test_five_plus_heterogeneous_constraints(decidb_cli, duckdb_conn, oracle_sol
             AND SUM(x * price) BETWEEN 10 AND 60
         MAXIMIZE SUM(x * price)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         f"SELECT id, CAST(qty AS DOUBLE), CAST(price AS DOUBLE), "
@@ -918,7 +757,6 @@ def test_five_plus_heterogeneous_constraints(decidb_cli, duckdb_conn, oracle_sol
 
     from ._oracle_helpers import add_ne_indicator, group_indices
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("five_plus_heterogeneous")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -962,29 +800,15 @@ def test_five_plus_heterogeneous_constraints(decidb_cli, duckdb_conn, oracle_sol
     oracle_solver.add_constraint(price_coeffs, "<=", 60.0, name="between_hi")
 
     oracle_solver.set_objective(price_coeffs, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("price")])},
-    )
-    perf_tracker.record(
-        "five_plus_heterogeneous_constraints",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        6,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -994,7 +818,7 @@ def test_five_plus_heterogeneous_constraints(decidb_cli, duckdb_conn, oracle_sol
 @pytest.mark.cons_comparison
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_large_coefficient_numeric_stability(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_large_coefficient_numeric_stability(decidb_cli, duckdb_conn, oracle_solver):
     """1e9 coefficients combined with `<>` Big-M expansion.
 
     The NE Big-M rewrite `SUM(x*v) <> K` expands into a disjunction sized by
@@ -1012,16 +836,13 @@ def test_large_coefficient_numeric_stability(decidb_cli, duckdb_conn, oracle_sol
             AND SUM(x * val) <= 2000000000
         MAXIMIZE SUM(x * val)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql, expect_number_range=True)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(f"SELECT id, CAST(val AS DOUBLE) FROM ({data_sql})").fetchall()
     n = len(data)
 
     from ._oracle_helpers import add_ne_indicator
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("large_coefficient_ne")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -1043,10 +864,9 @@ def test_large_coefficient_numeric_stability(decidb_cli, duckdb_conn, oracle_sol
         {vnames[i]: data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -1054,19 +874,6 @@ def test_large_coefficient_numeric_stability(decidb_cli, duckdb_conn, oracle_sol
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("val")])},
         tolerance=1.0,  # 1e9 coefficients → absolute tolerance scaled accordingly
-    )
-    perf_tracker.record(
-        "large_coefficient_numeric_stability",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 

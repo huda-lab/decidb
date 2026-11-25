@@ -1,0 +1,10 @@
+x=1
+
+
+def test_u(decidb_cli):
+    rows, cols = decidb_cli.execute("SELECT 1")
+    assert rows
+
+
+def test_v(decidb_cli):
+    assert decidb_cli.execute("SELECT 2")

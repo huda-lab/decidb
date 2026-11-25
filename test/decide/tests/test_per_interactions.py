@@ -23,8 +23,6 @@ Covered:
   - test_per_null_group_with_when:   NULL per key + when — NULL rows form a class; a class the when empties has no clause
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense, SolverStatus
@@ -43,7 +41,7 @@ from ._scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, Scop
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_per_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_per_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """per l_returnflag: max(x * l_quantity) by (l_returnflag) >= 30 — Big-M indicators must be
     partitioned per group. A global-scoping bug would let one row's indicator
     satisfy all groups simultaneously."""
@@ -55,9 +53,7 @@ def test_per_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         SUCH THAT per l_returnflag: max(x * l_quantity) by (l_returnflag) >= 30
         MINIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -73,7 +69,6 @@ def test_per_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tra
     n = len(data)
     K = 30.0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("per_max_geq")
     xnames = [f"x_{i}" for i in range(n)]
     ynames = [f"y_{i}" for i in range(n)]
@@ -109,7 +104,6 @@ def test_per_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         {xnames[i]: data[i][3] for i in range(n)},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -130,19 +124,6 @@ def test_per_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tra
             x == 1 and qty >= K for x, qty in rows
         ), f"Group {g} has no x=1 row with qty>={K} — per-group MAX>=K violated"
 
-    perf_tracker.record(
-        "per_max_geq",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 2,
-        n + len(groups),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 # ============================================================================
 # 1.1b — `per` + hard MIN(<=K) constraint
@@ -155,7 +136,7 @@ def test_per_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tra
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_per_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_per_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """per l_returnflag: min(x * l_quantity) by (l_returnflag) <= 20 with INTEGER x in [1,5].
     The lower bound x>=1 prevents the trivial x=0 escape, so the MIN constraint
     actively limits at least one row's x value per group. Big-M indicators must
@@ -169,9 +150,7 @@ def test_per_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tra
             AND per l_returnflag: min(x * l_quantity) by (l_returnflag) <= 20
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -190,7 +169,6 @@ def test_per_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tra
     qty_max = max(d[2] for d in data)
     M = X_UB * qty_max - K  # so when y=0, x*qty <= K + M = X_UB*qty_max ✓
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("per_min_leq")
     xnames = [f"x_{i}" for i in range(n)]
     ynames = [f"y_{i}" for i in range(n)]
@@ -227,7 +205,6 @@ def test_per_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         {xnames[i]: data[i][3] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -248,19 +225,6 @@ def test_per_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tra
     for g, vals in by_grp.items():
         assert min(vals) <= K + 1e-6, f"Group {g} MIN(x*qty)={min(vals)} > {K} — per-group MIN<=K violated"
 
-    perf_tracker.record(
-        "per_min_leq",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 2,
-        n + len(groups),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 # ============================================================================
 # 1.1c — `per` + equality MAX(=K) constraint (easy + hard combined)
@@ -273,7 +237,7 @@ def test_per_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tra
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_per_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_per_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """per l_returnflag: max(x * l_quantity) by (l_returnflag) = 30 with INTEGER x in [0,5].
     Combines easy direction (per-row x*qty <= 30) with hard direction
     (per-group existence of x*qty = 30). Both must be partitioned per group
@@ -289,9 +253,7 @@ def test_per_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_trac
             AND per l_returnflag: max(x * l_quantity) by (l_returnflag) = 30
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -308,7 +270,6 @@ def test_per_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_trac
     K = 30.0
     X_LB, X_UB = 0, 5
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("per_max_eq")
     xnames = [f"x_{i}" for i in range(n)]
     ynames = [f"y_{i}" for i in range(n)]
@@ -353,7 +314,6 @@ def test_per_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_trac
         {xnames[i]: data[i][3] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -374,19 +334,6 @@ def test_per_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_trac
     for g, vals in by_grp.items():
         assert abs(max(vals) - K) <= 1e-6, f"Group {g} MAX(x*qty)={max(vals)} != {K} — per-group MAX=K violated"
 
-    perf_tracker.record(
-        "per_max_eq",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 2,
-        n * 2 + len(groups),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 # ============================================================================
 # 1.2 — `per` + ABS in aggregate constraint
@@ -398,7 +345,7 @@ def test_per_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_trac
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_per_abs_aggregate(decidb_cli, oracle_solver, perf_tracker):
+def test_per_abs_aggregate(decidb_cli, oracle_solver):
     """per grp: sum(abs(x - target)) by (grp) <= 5 — ABS auxiliary variables must be
     partitioned by `per` group. A global-scoping bug would let cross-group
     deviations cancel against each other in the aggregate, relaxing the
@@ -417,9 +364,7 @@ def test_per_abs_aggregate(decidb_cli, oracle_solver, perf_tracker):
             AND per grp: sum(abs(x - target)) by (grp) <= 5
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     # Mirror the inline CTE for the oracle.
     data = [
@@ -431,7 +376,6 @@ def test_per_abs_aggregate(decidb_cli, oracle_solver, perf_tracker):
     n = len(data)
     K = 5.0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("per_abs_aggregate")
     xnames = [f"x_{i}" for i in range(n)]
     dnames = [f"d_{i}" for i in range(n)]
@@ -472,7 +416,6 @@ def test_per_abs_aggregate(decidb_cli, oracle_solver, perf_tracker):
         {xnames[i]: 1.0 for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -493,19 +436,6 @@ def test_per_abs_aggregate(decidb_cli, oracle_solver, perf_tracker):
     for g, total in by_grp.items():
         assert total <= K + 1e-4, f"Group {g} SUM|x-target|={total:.6f} > {K} — per-group constraint violated"
 
-    perf_tracker.record(
-        "per_abs_aggregate",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 2,
-        n * 2 + len(groups),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 # ============================================================================
 # 1.3 — Multi-variable + `per`
@@ -519,7 +449,7 @@ def test_per_abs_aggregate(decidb_cli, oracle_solver, perf_tracker):
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_per_multi_variable(decidb_cli, oracle_solver, perf_tracker):
+def test_per_multi_variable(decidb_cli, oracle_solver):
     """Two decision variables (BOOLEAN x, INTEGER y) under `per` grouping.
     The variable-indexing layer must produce the right column mapping for
     each group's constraint, with each variable's coefficients partitioned
@@ -540,9 +470,7 @@ def test_per_multi_variable(decidb_cli, oracle_solver, perf_tracker):
             AND SUM(y) <= 8
         MAXIMIZE SUM(x * w + y)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = [
         (1, 'A', 10),
@@ -552,7 +480,6 @@ def test_per_multi_variable(decidb_cli, oracle_solver, perf_tracker):
     ]
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("per_multi_var")
     xnames = [f"x_{i}" for i in range(n)]
     ynames = [f"y_{i}" for i in range(n)]
@@ -587,7 +514,6 @@ def test_per_multi_variable(decidb_cli, oracle_solver, perf_tracker):
         obj[xnames[i]] = float(data[i][2])
         obj[ynames[i]] = 1.0
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -610,19 +536,6 @@ def test_per_multi_variable(decidb_cli, oracle_solver, perf_tracker):
         assert total <= 12, f"Group {g} SUM(x*w)={total} > 12 — PER violated"
     assert sum_y <= 8, f"SUM(y)={sum_y} > 8 — global constraint violated"
 
-    perf_tracker.record(
-        "per_multi_var",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 2,
-        len(groups) + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 # ============================================================================
 # 1.4 — `when` + `per` + multi-variable
@@ -637,7 +550,7 @@ def test_per_multi_variable(decidb_cli, oracle_solver, perf_tracker):
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_when_per_multi_variable(decidb_cli, oracle_solver, perf_tracker):
+def test_when_per_multi_variable(decidb_cli, oracle_solver):
     """`when` + `per` + two decision variables (BOOLEAN x, INTEGER y).
 
     The WHEN filter applies to the per-group aggregate constraint — only
@@ -664,9 +577,7 @@ def test_when_per_multi_variable(decidb_cli, oracle_solver, perf_tracker):
         SUCH THAT y <= 5 AND when active per grp: sum(x * w + y * v) by (grp) <= 18
         MAXIMIZE SUM(x * w + y * v)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     # Inline CTE data: (id, grp, active, w, v)
     data = [
@@ -677,7 +588,6 @@ def test_when_per_multi_variable(decidb_cli, oracle_solver, perf_tracker):
     ]
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("when_per_multi_var")
     xnames = [f"x_{i}" for i in range(n)]
     ynames = [f"y_{i}" for i in range(n)]
@@ -705,7 +615,6 @@ def test_when_per_multi_variable(decidb_cli, oracle_solver, perf_tracker):
         obj[xnames[i]] = float(data[i][3])  # w_i
         obj[ynames[i]] = float(data[i][4])  # v_i
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
@@ -729,19 +638,6 @@ def test_when_per_multi_variable(decidb_cli, oracle_solver, perf_tracker):
     for g, total in by_grp_active.items():
         assert total <= 18 + 1e-9, f"Group {g} WHEN-filtered SUM(x*w+y*v)={total} > 18 — constraint violated"
 
-    perf_tracker.record(
-        "when_per_multi_var",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n * 2,
-        len(groups_active),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 # ============================================================================
 # 1.5 — QP objective + `per` constraint
@@ -757,7 +653,6 @@ def test_when_per_multi_variable(decidb_cli, oracle_solver, perf_tracker):
 def test_qp_objective_per_constraint(
     decidb_cli,
     oracle_solver,
-    perf_tracker,
 ):
     """QP objective (MINIMIZE SUM(POWER(x - target, 2))) with a linear `per`
     constraint (per grp: sum(x) by (grp) >= 5).
@@ -779,9 +674,7 @@ def test_qp_objective_per_constraint(
         SUCH THAT x >= 0 AND x <= 100 AND per grp: sum(x) by (grp) >= 5
         MINIMIZE SUM(POWER(x - target, 2))
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     # Oracle: mirror the SQL with row-indexed continuous vars, a `per`-group
     # SUM(x) >= 5 constraint, and the expanded POWER quadratic. Expansion of
@@ -795,7 +688,6 @@ def test_qp_objective_per_constraint(
         (4, "B", 0.5),
     ]
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("qp_objective_per_constraint")
     xnames = [f"x_{i}" for i in range(n)]
     for xn in xnames:
@@ -815,7 +707,6 @@ def test_qp_objective_per_constraint(
     linear = {xnames[i]: -2.0 * float(data[i][2]) for i in range(n)}
     quadratic = {(xnames[i], xnames[i]): 1.0 for i in range(n)}
     oracle_solver.set_quadratic_objective(linear, quadratic, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -837,19 +728,6 @@ def test_qp_objective_per_constraint(
     for g, total in by_grp.items():
         assert total >= 5 - 1e-6, f"Group {g} SUM(x)={total:.4f} < 5 — PER constraint violated"
 
-    perf_tracker.record(
-        "qp_objective_per",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        2 + n,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 # ============================================================================
 # Sanity: `per` with degenerate group shapes
@@ -861,7 +739,7 @@ def test_qp_objective_per_constraint(
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_per_single_row_groups(decidb_cli, oracle_solver, perf_tracker):
+def test_per_single_row_groups(decidb_cli, oracle_solver):
     """Every `per` group has exactly one row — |group| = 1 degenerate case.
 
     Each group's aggregate has a single-element coefficient vector; the
@@ -877,14 +755,11 @@ def test_per_single_row_groups(decidb_cli, oracle_solver, perf_tracker):
         SUCH THAT per grp: sum(x * val) by (grp) <= 60
         MAXIMIZE SUM(x * val)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = [(1, 'A', 100.0), (2, 'B', 50.0), (3, 'C', 75.0)]
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("per_single_row_groups")
     vnames = [f"x_{i}" for i in range(n)]
     for vn in vnames:
@@ -904,7 +779,6 @@ def test_per_single_row_groups(decidb_cli, oracle_solver, perf_tracker):
         {vnames[i]: data[i][2] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -915,26 +789,13 @@ def test_per_single_row_groups(decidb_cli, oracle_solver, perf_tracker):
         abs(decidb_obj - result.objective_value) <= 1e-6
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
 
-    perf_tracker.record(
-        "per_single_row_groups",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        len(groups),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.per_clause
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_per_zero_coefficient_group(decidb_cli, oracle_solver, perf_tracker):
+def test_per_zero_coefficient_group(decidb_cli, oracle_solver):
     """One `per` group has all-zero coefficients — its aggregate constraint is
     vacuously satisfied regardless of the decision.
 
@@ -953,14 +814,11 @@ def test_per_zero_coefficient_group(decidb_cli, oracle_solver, perf_tracker):
         SUCH THAT per grp: sum(x * val) by (grp) <= 8
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = [(1, 'A', 0.0), (2, 'A', 0.0), (3, 'B', 5.0), (4, 'B', 20.0)]
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("per_zero_coefficient_group")
     vnames = [f"x_{i}" for i in range(n)]
     for vn in vnames:
@@ -987,7 +845,6 @@ def test_per_zero_coefficient_group(decidb_cli, oracle_solver, perf_tracker):
         {vnames[i]: 1.0 for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -996,19 +853,6 @@ def test_per_zero_coefficient_group(decidb_cli, oracle_solver, perf_tracker):
     assert (
         abs(decidb_obj - result.objective_value) <= 1e-6
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
-
-    perf_tracker.record(
-        "per_zero_coefficient_group",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 @pytest.mark.per_clause

@@ -1,0 +1,6 @@
+from time import sleep
+
+
+def test_z(decidb_cli):
+    decidb_cli.execute("SELECT 1")
+    sleep(0)

@@ -42,8 +42,6 @@ Covers:
   - test_nested_product_narrow_decimal_widths: the widths that actually differ
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense, SolverStatus
@@ -92,14 +90,13 @@ def test_nested_product_matches_expanded_spelling(decidb_cli):
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_nested_product_oracle(decidb_cli, oracle_solver, perf_tracker):
+def test_nested_product_oracle(decidb_cli, oracle_solver):
     """``SUM(q*(price+x)) <= 18`` maximizing ``SUM(x*q)``.
 
     Distributing gives ``SUM(q*price) + SUM(q*x) <= 18``. The data half is a constant
     14, so the model is ``SUM(q*x) <= 4`` with coefficients equal to the q values.
     Oracle-verified because the wrong bound is still a number the solver accepts.
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(
         f"""
         SELECT id, q, x FROM {_TABLE}
@@ -108,9 +105,7 @@ def test_nested_product_oracle(decidb_cli, oracle_solver, perf_tracker):
         MAXIMIZE SUM(x * q)
     """
     )
-    decidb_time = time.perf_counter() - t0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("nested_product_in_reducer")
     names = [f"x_{i}" for i in range(len(_ROWS))]
     for n in names:
@@ -123,7 +118,6 @@ def test_nested_product_oracle(decidb_cli, oracle_solver, perf_tracker):
         name="budget",
     )
     oracle_solver.set_objective({names[i]: q for i, (_, q, _) in enumerate(_ROWS)}, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -136,24 +130,11 @@ def test_nested_product_oracle(decidb_cli, oracle_solver, perf_tracker):
     lhs = sum(float(r[ci["q"]]) * (price + int(r[ci["x"]])) for r, (_, _, price) in zip(rows, _ROWS))
     assert lhs <= _CAP + 1e-6, f"user-written constraint violated: {lhs} > {_CAP}"
 
-    perf_tracker.record(
-        "nested_product_in_reducer",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(_ROWS),
-        len(names),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_nested_product_subtraction(decidb_cli, oracle_solver, perf_tracker):
+def test_nested_product_subtraction(decidb_cli, oracle_solver):
     """``SUM(q*(price-x)) >= 11`` — the ``-`` arm of the same distribution.
 
     Distributing gives ``SUM(q*price) - SUM(q*x) >= 11``, i.e. ``SUM(q*x) <= 3`` after
@@ -162,7 +143,6 @@ def test_nested_product_subtraction(decidb_cli, oracle_solver, perf_tracker):
     returns garbage would be masked by the sign check passing.
     """
     bound = 11.0
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(
         f"""
         SELECT id, q, x FROM {_TABLE}
@@ -171,9 +151,7 @@ def test_nested_product_subtraction(decidb_cli, oracle_solver, perf_tracker):
         MAXIMIZE SUM(x * q)
     """
     )
-    decidb_time = time.perf_counter() - t0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("nested_product_subtraction")
     names = [f"x_{i}" for i in range(len(_ROWS))]
     for n in names:
@@ -186,7 +164,6 @@ def test_nested_product_subtraction(decidb_cli, oracle_solver, perf_tracker):
         name="budget",
     )
     oracle_solver.set_objective({names[i]: q for i, (_, q, _) in enumerate(_ROWS)}, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -197,19 +174,6 @@ def test_nested_product_subtraction(decidb_cli, oracle_solver, perf_tracker):
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     lhs = sum(float(r[ci["q"]]) * (price - int(r[ci["x"]])) for r, (_, _, price) in zip(rows, _ROWS))
     assert lhs >= bound - 1e-6, f"user-written constraint violated: {lhs} < {bound}"
-
-    perf_tracker.record(
-        "nested_product_subtraction",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(_ROWS),
-        len(names),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 @pytest.mark.cons_aggregate

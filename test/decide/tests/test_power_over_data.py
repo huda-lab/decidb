@@ -28,8 +28,6 @@ coefficients are chosen so a mis-evaluated ``POWER`` is visible in the answer: r
 optimum is 6.
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense, SolverStatus
@@ -57,9 +55,8 @@ def _solve_oracle(oracle_solver, name, coeffs, cap):
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_power_over_data_is_a_coefficient(decidb_cli, oracle_solver, perf_tracker):
+def test_power_over_data_is_a_coefficient(decidb_cli, oracle_solver):
     """``SUM(x * POWER(qty, 2)) <= 10`` — linear in x, coefficients are qty squared."""
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(
         f"""
         SELECT id, w, x FROM {_TABLE}
@@ -68,16 +65,13 @@ def test_power_over_data_is_a_coefficient(decidb_cli, oracle_solver, perf_tracke
         MAXIMIZE SUM(x * w)
     """
     )
-    decidb_time = time.perf_counter() - t0
 
-    t_build = time.perf_counter()
     result = _solve_oracle(
         oracle_solver,
         "power_over_data",
         [qty**2 for _, qty, _ in _ROWS],
         _CAP,
     )
-    build_time = time.perf_counter() - t_build
 
     ci = {c: i for i, c in enumerate(cols)}
     decidb_obj = sum(int(r[ci["x"]]) * float(r[ci["w"]]) for r in rows)
@@ -87,19 +81,6 @@ def test_power_over_data_is_a_coefficient(decidb_cli, oracle_solver, perf_tracke
     # The constraint as written actually holds, with POWER applied.
     lhs = sum(int(r[ci["x"]]) * (qty**2) for r, (_, qty, _) in zip(rows, _ROWS))
     assert lhs <= _CAP + 1e-6, f"user-written constraint violated: {lhs} > {_CAP}"
-
-    perf_tracker.record(
-        "power_over_data",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(_ROWS),
-        len(_ROWS),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 @pytest.mark.cons_aggregate

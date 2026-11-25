@@ -1,0 +1,12 @@
+import time
+
+
+def test_p(
+    decidb_cli,
+    perf_tracker,  # timings for the report
+    oracle_solver,
+):
+    t0 = time.perf_counter()
+    rows, cols = decidb_cli.execute("SELECT 1")
+    perf_tracker.record("p", time.perf_counter() - t0)
+    assert rows

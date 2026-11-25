@@ -1,0 +1,11 @@
+import time
+
+
+def _run(cli, *, perf_tracker):
+    t0 = time.perf_counter()
+    cli.execute("SELECT 1")
+    perf_tracker.record("k", time.perf_counter() - t0)
+
+
+def test_k(decidb_cli, perf_tracker):
+    _run(decidb_cli, perf_tracker=perf_tracker)

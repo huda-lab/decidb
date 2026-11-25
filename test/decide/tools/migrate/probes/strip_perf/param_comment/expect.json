@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "stdout": [
+    "Removed comments: 1",
+    "  test_p.py:6: # timings for the report"
+  ],
+  "stderr": []
+}

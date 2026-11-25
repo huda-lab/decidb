@@ -1,0 +1,7 @@
+def test_t(decidb_cli):
+    rows, cols = decidb_cli.execute("SELECT 1")
+    assert rows
+    if rows:
+        decidb_cli.execute("SELECT 2")
+    else:
+        assert cols

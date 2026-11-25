@@ -1,0 +1,9 @@
+{
+  "exit": 1,
+  "stdout": [
+    "(rule 5: something other than the removed code reads them): 2",
+    "  test_s.py:5: t0 = time.perf_counter()",
+    "  test_s.py:7: elapsed = time.perf_counter() - t0"
+  ],
+  "stderr": []
+}

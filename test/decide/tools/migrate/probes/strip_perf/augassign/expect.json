@@ -1,0 +1,7 @@
+{
+  "exit": 1,
+  "stdout": [
+    "Clock calls left in changed files (rule 5: something other than the removed code reads them): 0"
+  ],
+  "stderr": []
+}

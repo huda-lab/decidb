@@ -1,0 +1,10 @@
+def _run(cli, perf_tracker):
+    perf_tracker.record("r", 0.0)
+    assert cli
+
+
+def test_x(decidb_cli, perf_tracker):
+    _run(decidb_cli, perf_tracker)
+
+
+RUNNERS = [_run]

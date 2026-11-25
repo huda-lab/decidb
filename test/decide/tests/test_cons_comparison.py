@@ -10,7 +10,6 @@ the remaining operators:
 """
 
 import re
-import time
 
 import pytest
 
@@ -36,7 +35,7 @@ _NOT_IMPLEMENTED = "Not implemented Error"
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_sum_equality_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_sum_equality_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """SUM(x) = exact_value — fix the total count of selected items."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
@@ -45,9 +44,7 @@ def test_sum_equality_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         SUCH THAT SUM(x) = 10
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -59,7 +56,6 @@ def test_sum_equality_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tr
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("sum_eq")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -75,10 +71,9 @@ def test_sum_equality_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -87,27 +82,13 @@ def test_sum_equality_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     )
 
-    perf_tracker.record(
-        "sum_eq",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.cons_comparison
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_sum_strict_less_than(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_sum_strict_less_than(decidb_cli, duckdb_conn, oracle_solver):
     """SUM(x * qty) < 100 — strict less-than on aggregate.
 
     `l_quantity` is `DECIMAL(15,2)`, so the cast is required: the integer-step gate is
@@ -122,9 +103,7 @@ def test_sum_strict_less_than(decidb_cli, duckdb_conn, oracle_solver, perf_track
         SUCH THAT SUM(x * l_quantity::BIGINT) < 100
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -136,7 +115,6 @@ def test_sum_strict_less_than(decidb_cli, duckdb_conn, oracle_solver, perf_track
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("sum_strict_lt")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -153,10 +131,9 @@ def test_sum_strict_less_than(decidb_cli, duckdb_conn, oracle_solver, perf_track
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -165,27 +142,13 @@ def test_sum_strict_less_than(decidb_cli, duckdb_conn, oracle_solver, perf_track
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     )
 
-    perf_tracker.record(
-        "sum_strict_lt",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.cons_comparison
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_sum_strict_greater_than(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_sum_strict_greater_than(decidb_cli, duckdb_conn, oracle_solver):
     """SUM(x) > 5 — strict greater-than on aggregate."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
@@ -195,9 +158,7 @@ def test_sum_strict_greater_than(decidb_cli, duckdb_conn, oracle_solver, perf_tr
             AND SUM(x * l_quantity) <= 200
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -209,7 +170,6 @@ def test_sum_strict_greater_than(decidb_cli, duckdb_conn, oracle_solver, perf_tr
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("sum_strict_gt")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -232,10 +192,9 @@ def test_sum_strict_greater_than(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -244,27 +203,13 @@ def test_sum_strict_greater_than(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     )
 
-    perf_tracker.record(
-        "sum_strict_gt",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.cons_comparison
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_sum_negative_constant_multiplier(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_sum_negative_constant_multiplier(decidb_cli, duckdb_conn, oracle_solver):
     """``SUM(x * (-10.0)) <= -50`` — negative constant literal as the coefficient.
 
     Sibling of ``test_sum_negative_coeffs_aggregate`` (which uses a signed
@@ -281,9 +226,7 @@ def test_sum_negative_constant_multiplier(decidb_cli, duckdb_conn, oracle_solver
         SUCH THAT SUM(x * (-10.0)) <= -50
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -295,7 +238,6 @@ def test_sum_negative_constant_multiplier(decidb_cli, duckdb_conn, oracle_solver
     ).fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("sum_negative_constant_multiplier")
     vnames = [f"x_{i}" for i in range(n)]
     for vn in vnames:
@@ -312,11 +254,10 @@ def test_sum_negative_constant_multiplier(decidb_cli, duckdb_conn, oracle_solver
         {vnames[i]: data[i][2] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     price_idx = decidb_cols.index("l_extendedprice")
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -325,27 +266,13 @@ def test_sum_negative_constant_multiplier(decidb_cli, duckdb_conn, oracle_solver
         coeff_fn=lambda row: {"x": float(row[price_idx])},
     )
 
-    perf_tracker.record(
-        "sum_negative_constant_multiplier",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.cons_comparison
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_sum_negative_coeffs_aggregate(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_sum_negative_coeffs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     """Aggregate constraint ``SUM(x * cost) >= 0`` with mixed-sign cost column.
 
     Exercises coefficient-sign handling during aggregate constraint
@@ -364,16 +291,13 @@ def test_sum_negative_coeffs_aggregate(decidb_cli, duckdb_conn, oracle_solver, p
         SUCH THAT SUM(x * cost) >= 0
         MAXIMIZE SUM(x * val)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(decide_sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         f"SELECT CAST(id AS BIGINT), CAST(cost AS DOUBLE), CAST(val AS DOUBLE) " f"FROM ({data_sql})"
     ).fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("sum_negative_coeffs")
     vnames = [f"x_{i}" for i in range(n)]
     for vn in vnames:
@@ -389,31 +313,16 @@ def test_sum_negative_coeffs_aggregate(decidb_cli, duckdb_conn, oracle_solver, p
         {vnames[i]: data[i][2] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     val_idx = decidb_cols.index("val")
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[val_idx])},
-    )
-
-    perf_tracker.record(
-        "sum_negative_coeffs",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -1091,7 +1000,7 @@ def test_integer_perrow_strict_oracle(decidb_cli, duckdb_conn, oracle_solver):
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_real_sum_le_still_works(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_real_sum_le_still_works(decidb_cli, duckdb_conn, oracle_solver):
     """SUM(x) <= K on REAL x still succeeds and matches oracle."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
@@ -1100,9 +1009,7 @@ def test_real_sum_le_still_works(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         SUCH THAT SUM(x * l_quantity) <= 100
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -1114,7 +1021,6 @@ def test_real_sum_le_still_works(decidb_cli, duckdb_conn, oracle_solver, perf_tr
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("real_sum_le")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -1129,30 +1035,15 @@ def test_real_sum_le_still_works(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-
-    perf_tracker.record(
-        "real_sum_le",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 

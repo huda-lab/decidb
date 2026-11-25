@@ -1,0 +1,16 @@
+import time
+x=1
+
+
+def test_u(decidb_cli, perf_tracker):
+    rows, cols = decidb_cli.execute("SELECT 1")
+    assert rows
+
+    # Time the oracle
+    t0 = time.perf_counter()
+    decidb_time = time.perf_counter() - t0
+    perf_tracker.record("u", decidb_time)
+
+
+def test_v(decidb_cli):
+    assert decidb_cli.execute("SELECT 2")

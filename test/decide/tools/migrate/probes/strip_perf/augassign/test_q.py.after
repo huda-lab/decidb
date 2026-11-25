@@ -1,0 +1,3 @@
+def test_q(decidb_cli):
+    for sql in ("SELECT 1", "SELECT 2"):
+        assert decidb_cli.execute(sql)

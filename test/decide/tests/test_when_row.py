@@ -8,8 +8,6 @@ Covers:
     per-row — continuous skip-constraint path
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense
@@ -22,7 +20,7 @@ from comparison.compare import compare_solutions
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_when_row_force_zero(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_row_force_zero(decidb_cli, duckdb_conn, oracle_solver):
     """Block non-returned items: when returnflag='N': x <= 0, plus capacity."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity,
@@ -34,9 +32,7 @@ def test_when_row_force_zero(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
             AND SUM(x * l_quantity) <= 100
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -49,7 +45,6 @@ def test_when_row_force_zero(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("when_perrow_zero")
     vnames = [f"x_{i}" for i in range(len(data))]
     for i, row in enumerate(data):
@@ -70,30 +65,15 @@ def test_when_row_force_zero(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-
-    perf_tracker.record(
-        "when_perrow_zero",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -103,7 +83,7 @@ def test_when_row_force_zero(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_when_row_force_select(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_row_force_select(decidb_cli, duckdb_conn, oracle_solver):
     """Force selection of high-discount items: when discount >= 0.09: x = 1."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity,
@@ -115,9 +95,7 @@ def test_when_row_force_select(decidb_cli, duckdb_conn, oracle_solver, perf_trac
             AND SUM(x * l_quantity) <= 5000
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -130,7 +108,6 @@ def test_when_row_force_select(decidb_cli, duckdb_conn, oracle_solver, perf_trac
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("when_perrow_select")
     vnames = [f"x_{i}" for i in range(len(data))]
     for i, row in enumerate(data):
@@ -150,30 +127,15 @@ def test_when_row_force_select(decidb_cli, duckdb_conn, oracle_solver, perf_trac
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-
-    perf_tracker.record(
-        "when_perrow_select",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -183,7 +145,7 @@ def test_when_row_force_select(decidb_cli, duckdb_conn, oracle_solver, perf_trac
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_when_row_all_match(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_row_all_match(decidb_cli, duckdb_conn, oracle_solver):
     """WHEN matches all rows — equivalent to unconditional per-row bound."""
     sql = """
         SELECT ps_partkey, ps_availqty, x
@@ -194,9 +156,7 @@ def test_when_row_all_match(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
             AND SUM(x) <= 50
         MAXIMIZE SUM(x * ps_availqty)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -206,7 +166,6 @@ def test_when_row_all_match(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("when_perrow_all")
     vnames = [f"x_{i}" for i in range(len(data))]
     for i, row in enumerate(data):
@@ -226,30 +185,15 @@ def test_when_row_all_match(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
         {vnames[i]: data[i][1] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("ps_availqty")])},
-    )
-
-    perf_tracker.record(
-        "when_perrow_all",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -259,7 +203,7 @@ def test_when_row_all_match(decidb_cli, duckdb_conn, oracle_solver, perf_tracker
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_when_row_real(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_row_real(decidb_cli, duckdb_conn, oracle_solver):
     """Per-row WHEN bound with(REAL) — continuous skip-constraint path.
 
     All existing per-row WHEN tests use BOOLEAN or INTEGER variables, both
@@ -285,9 +229,7 @@ def test_when_row_real(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
             AND SUM(x) <= 30
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -299,7 +241,6 @@ def test_when_row_real(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("when_perrow_real")
     vnames = [f"x_{i}" for i in range(len(data))]
     for i, row in enumerate(data):
@@ -319,29 +260,14 @@ def test_when_row_real(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {vnames[i]: data[i][3] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     price_idx = decidb_cols.index("l_extendedprice")
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[price_idx])},
-    )
-
-    perf_tracker.record(
-        "when_perrow_real",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )

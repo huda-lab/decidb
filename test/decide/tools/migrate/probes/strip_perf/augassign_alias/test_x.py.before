@@ -1,0 +1,11 @@
+import time
+
+
+def test_x(decidb_cli, perf_tracker):
+    times = []
+    shared = times
+    for sql in ("SELECT 1",):
+        t0 = time.perf_counter()
+        assert decidb_cli.execute(sql)
+        shared += [time.perf_counter() - t0]
+    perf_tracker.record("x", times)

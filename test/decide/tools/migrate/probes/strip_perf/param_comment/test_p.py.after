@@ -1,0 +1,6 @@
+def test_p(
+    decidb_cli,
+    oracle_solver,
+):
+    rows, cols = decidb_cli.execute("SELECT 1")
+    assert rows

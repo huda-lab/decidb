@@ -1,0 +1,4 @@
+def test_x(decidb_cli, perf_tracker):
+    tracker = perf_tracker
+    tracker.record("x", 0.0)
+    assert decidb_cli

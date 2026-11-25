@@ -29,8 +29,6 @@ Covers:
   - test_per_sum_outer_max_inner_additive_coefficient: sum(per flag: max((qty+1)*x) by (flag))
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense, SolverStatus
@@ -101,7 +99,7 @@ def _per_group_extreme(rows, cols, pick):
 @pytest.mark.var_boolean
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_flat_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_flat_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE MAX((l_quantity + 1) * x) — coefficient distributes into two terms.
 
     Minimizing the worst selected row drives the choice onto the two smallest
@@ -115,15 +113,12 @@ def test_flat_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_solve
         SUCH THAT SUM(x) >= 2
         MINIMIZE MAX((l_quantity + 1) * x)
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = _fetch_lineitem(duckdb_conn)
     n = len(data)
     ub = max(r[2] for r in data) + 1.0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("flat_max_additive_coeff")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -143,7 +138,6 @@ def test_flat_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_solve
             name=f"z_ge_{i}",
         )
     oracle_solver.set_objective({"z": 1.0}, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     def decidb_obj(rs, cs):
@@ -153,7 +147,7 @@ def test_flat_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_solve
             lambda r, c: (float(r[c.index("l_quantity")]) + 1.0) * int(r[c.index("x")]),
         )
 
-    cmp = compare_solutions(
+    compare_solutions(
         rows,
         cols,
         result,
@@ -161,26 +155,13 @@ def test_flat_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_solve
         ["x"],
         decidb_objective_fn=decidb_obj,
     )
-    perf_tracker.record(
-        "flat_max_additive_coeff",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n + 1,
-        n + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.min_max
 @pytest.mark.var_boolean
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_flat_min_max_repeated_variable(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_flat_min_max_repeated_variable(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE MAX(l_quantity * x + x) — the same variable in two written terms.
 
     Algebraically identical to `MAX((l_quantity + 1) * x)`; written out so the
@@ -193,15 +174,12 @@ def test_flat_min_max_repeated_variable(decidb_cli, duckdb_conn, oracle_solver, 
         SUCH THAT SUM(x) >= 2
         MINIMIZE MAX(l_quantity * x + x)
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = _fetch_lineitem(duckdb_conn)
     n = len(data)
     ub = max(r[2] for r in data) + 1.0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("flat_max_repeated_var")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -221,7 +199,6 @@ def test_flat_min_max_repeated_variable(decidb_cli, duckdb_conn, oracle_solver, 
             name=f"z_ge_{i}",
         )
     oracle_solver.set_objective({"z": 1.0}, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     def decidb_obj(rs, cs):
@@ -231,7 +208,7 @@ def test_flat_min_max_repeated_variable(decidb_cli, duckdb_conn, oracle_solver, 
             lambda r, c: float(r[c.index("l_quantity")]) * int(r[c.index("x")]) + int(r[c.index("x")]),
         )
 
-    cmp = compare_solutions(
+    compare_solutions(
         rows,
         cols,
         result,
@@ -239,26 +216,13 @@ def test_flat_min_max_repeated_variable(decidb_cli, duckdb_conn, oracle_solver, 
         ["x"],
         decidb_objective_fn=decidb_obj,
     )
-    perf_tracker.record(
-        "flat_max_repeated_var",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n + 1,
-        n + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.min_max
 @pytest.mark.var_boolean
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_flat_min_max_constant_term(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_flat_min_max_constant_term(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE MAX(l_quantity * x + 5) — a bare constant inside the aggregate.
 
     The constant carries no solver column; it belongs on the linking row's
@@ -272,15 +236,12 @@ def test_flat_min_max_constant_term(decidb_cli, duckdb_conn, oracle_solver, perf
         SUCH THAT SUM(x) >= 2
         MINIMIZE MAX(l_quantity * x + 5)
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = _fetch_lineitem(duckdb_conn)
     n = len(data)
     ub = max(r[2] for r in data) + 5.0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("flat_max_constant_term")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -301,7 +262,6 @@ def test_flat_min_max_constant_term(decidb_cli, duckdb_conn, oracle_solver, perf
             name=f"z_ge_{i}",
         )
     oracle_solver.set_objective({"z": 1.0}, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     def decidb_obj(rs, cs):
@@ -311,26 +271,13 @@ def test_flat_min_max_constant_term(decidb_cli, duckdb_conn, oracle_solver, perf
             lambda r, c: float(r[c.index("l_quantity")]) * int(r[c.index("x")]) + 5.0,
         )
 
-    cmp = compare_solutions(
+    compare_solutions(
         rows,
         cols,
         result,
         data,
         ["x"],
         decidb_objective_fn=decidb_obj,
-    )
-    perf_tracker.record(
-        "flat_max_constant_term",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n + 1,
-        n + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -343,7 +290,7 @@ def test_flat_min_max_constant_term(decidb_cli, duckdb_conn, oracle_solver, perf
 @pytest.mark.var_boolean
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_flat_max_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_flat_max_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE MAX((l_quantity + 1) * x) — hard direction, multi-term row expr.
 
     The hard direction routes through the one-hot indicator encoding, a
@@ -356,15 +303,12 @@ def test_flat_max_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solv
         SUCH THAT SUM(x) <= 2
         MAXIMIZE MAX((l_quantity + 1) * x)
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = _fetch_lineitem(duckdb_conn)
     n = len(data)
     ub = max(r[2] for r in data) + 1.0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("flat_max_additive_hard")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -382,7 +326,6 @@ def test_flat_max_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solv
         ub,
     )
     oracle_solver.set_objective({z: 1.0}, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     def decidb_obj(rs, cs):
@@ -392,7 +335,7 @@ def test_flat_max_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solv
             lambda r, c: (float(r[c.index("l_quantity")]) + 1.0) * int(r[c.index("x")]),
         )
 
-    cmp = compare_solutions(
+    compare_solutions(
         rows,
         cols,
         result,
@@ -400,26 +343,13 @@ def test_flat_max_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solv
         ["x"],
         decidb_objective_fn=decidb_obj,
     )
-    perf_tracker.record(
-        "flat_max_additive_hard",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        2 * n + 1,
-        2 * n + 2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.min_max
 @pytest.mark.var_boolean
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_flat_min_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_flat_min_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE MIN((l_quantity + 1) * x) — the other hard direction.
 
     Forcing every row on (`SUM(x) >= n`) keeps the MIN off the trivial zero
@@ -434,13 +364,10 @@ def test_flat_min_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solv
         SUCH THAT SUM(x) >= {n}
         MINIMIZE MIN((l_quantity + 1) * x)
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     ub = max(r[2] for r in data) + 1.0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("flat_min_additive_hard")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -458,7 +385,6 @@ def test_flat_min_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solv
         ub,
     )
     oracle_solver.set_objective({z: 1.0}, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     def decidb_obj(rs, cs):
@@ -468,26 +394,13 @@ def test_flat_min_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solv
             lambda r, c: (float(r[c.index("l_quantity")]) + 1.0) * int(r[c.index("x")]),
         )
 
-    cmp = compare_solutions(
+    compare_solutions(
         rows,
         cols,
         result,
         data,
         ["x"],
         decidb_objective_fn=decidb_obj,
-    )
-    perf_tracker.record(
-        "flat_min_additive_hard",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        2 * n + 1,
-        2 * n + 2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -500,7 +413,7 @@ def test_flat_min_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solv
 @pytest.mark.var_boolean
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_composed_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_composed_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE MAX((l_quantity + 1) * x) + SUM(x) — composed additive objective.
 
     The composed path allocates its own z per MIN/MAX term and pins it from a
@@ -513,15 +426,12 @@ def test_composed_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_s
         SUCH THAT SUM(x) >= 2
         MINIMIZE MAX((l_quantity + 1) * x) + SUM(x)
     """
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = _fetch_lineitem(duckdb_conn)
     n = len(data)
     ub = max(r[2] for r in data) + 1.0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("composed_max_additive_coeff")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -543,7 +453,6 @@ def test_composed_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_s
     obj = {v: 1.0 for v in vnames}
     obj["z"] = 1.0
     oracle_solver.set_objective(obj, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     def decidb_obj(rs, cs):
@@ -554,26 +463,13 @@ def test_composed_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_s
         )
         return worst + sum(int(r[cs.index("x")]) for r in rs)
 
-    cmp = compare_solutions(
+    compare_solutions(
         rows,
         cols,
         result,
         data,
         ["x"],
         decidb_objective_fn=decidb_obj,
-    )
-    perf_tracker.record(
-        "composed_max_additive_coeff",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n + 1,
-        n + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 

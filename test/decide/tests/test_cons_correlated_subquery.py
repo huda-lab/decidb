@@ -9,8 +9,6 @@ Covers:
   - Verifies decorrelation into JOIN and per-row RHS evaluation.
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense
@@ -24,7 +22,7 @@ from comparison.compare import compare_solutions
 @pytest.mark.cons_subquery
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_correlated_subquery_perrow_bound(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_correlated_subquery_perrow_bound(decidb_cli, duckdb_conn, oracle_solver):
     """Correlated subquery provides per-row upper bound from another table.
 
     x <= (SELECT p_size FROM part WHERE p_partkey = ps_partkey) bounds each
@@ -40,9 +38,7 @@ def test_correlated_subquery_perrow_bound(decidb_cli, duckdb_conn, oracle_solver
           AND SUM(x * ps_supplycost) <= 5000
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -56,7 +52,6 @@ def test_correlated_subquery_perrow_bound(decidb_cli, duckdb_conn, oracle_solver
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("correlated_subquery_perrow")
     vnames = [f"x_{i}" for i in range(len(data))]
     for i, vn in enumerate(vnames):
@@ -72,10 +67,9 @@ def test_correlated_subquery_perrow_bound(decidb_cli, duckdb_conn, oracle_solver
         {vnames[i]: 1.0 for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -84,27 +78,13 @@ def test_correlated_subquery_perrow_bound(decidb_cli, duckdb_conn, oracle_solver
         coeff_fn=lambda row: {"x": 1.0},
     )
 
-    perf_tracker.record(
-        "correlated_subquery_perrow",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.var_boolean
 @pytest.mark.cons_perrow
 @pytest.mark.cons_subquery
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_correlated_subquery_boolean_filter(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_correlated_subquery_boolean_filter(decidb_cli, duckdb_conn, oracle_solver):
     """Correlated subquery as a boolean gate: only select items whose supplier has positive balance.
 
     x <= (SELECT 1 FROM supplier WHERE s_suppkey = ps_suppkey AND s_acctbal > 0)
@@ -119,9 +99,7 @@ def test_correlated_subquery_boolean_filter(decidb_cli, duckdb_conn, oracle_solv
           AND SUM(x * ps_supplycost) <= 2000
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -135,7 +113,6 @@ def test_correlated_subquery_boolean_filter(decidb_cli, duckdb_conn, oracle_solv
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("correlated_subquery_boolean")
     vnames = [f"x_{i}" for i in range(len(data))]
     for i, vn in enumerate(vnames):
@@ -151,10 +128,9 @@ def test_correlated_subquery_boolean_filter(decidb_cli, duckdb_conn, oracle_solv
         {vnames[i]: 1.0 for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -163,27 +139,13 @@ def test_correlated_subquery_boolean_filter(decidb_cli, duckdb_conn, oracle_solv
         coeff_fn=lambda row: {"x": 1.0},
     )
 
-    perf_tracker.record(
-        "correlated_subquery_boolean",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.cons_subquery
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_correlated_subquery_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_correlated_subquery_objective(decidb_cli, duckdb_conn, oracle_solver):
     """Correlated subquery provides per-row objective coefficients.
 
     MAXIMIZE SUM(x * (SELECT p_retailprice ...)) uses a correlated subquery
@@ -201,9 +163,7 @@ def test_correlated_subquery_objective(decidb_cli, duckdb_conn, oracle_solver, p
         MAXIMIZE SUM(x * (SELECT CAST(p_retailprice AS DOUBLE) FROM part
                           WHERE p_partkey = ps_partkey))
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -217,7 +177,6 @@ def test_correlated_subquery_objective(decidb_cli, duckdb_conn, oracle_solver, p
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("correlated_subquery_objective")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -233,30 +192,15 @@ def test_correlated_subquery_objective(decidb_cli, duckdb_conn, oracle_solver, p
         {vnames[i]: data[i][3] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("retail_price")])},
-    )
-
-    perf_tracker.record(
-        "correlated_subquery_objective",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -267,7 +211,7 @@ def test_correlated_subquery_objective(decidb_cli, duckdb_conn, oracle_solver, p
 @pytest.mark.when_constraint
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_correlated_subquery_when_composition(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_correlated_subquery_when_composition(decidb_cli, duckdb_conn, oracle_solver):
     """WHEN filter combined with correlated subquery on per-row bound.
 
     when ps_supplycost < 500: x <= COALESCE((SELECT 1 FROM supplier ...), 0)
@@ -285,9 +229,7 @@ def test_correlated_subquery_when_composition(decidb_cli, duckdb_conn, oracle_so
             AND SUM(x * ps_supplycost) <= 2000
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -301,7 +243,6 @@ def test_correlated_subquery_when_composition(decidb_cli, duckdb_conn, oracle_so
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("correlated_subquery_when")
     vnames = [f"x_{i}" for i in range(len(data))]
     for i, vn in enumerate(vnames):
@@ -322,30 +263,15 @@ def test_correlated_subquery_when_composition(decidb_cli, duckdb_conn, oracle_so
         {vnames[i]: 1.0 for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": 1.0},
-    )
-
-    perf_tracker.record(
-        "correlated_subquery_when",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -355,7 +281,7 @@ def test_correlated_subquery_when_composition(decidb_cli, duckdb_conn, oracle_so
 @pytest.mark.cons_subquery
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_correlated_subquery_null_coalesce(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_correlated_subquery_null_coalesce(decidb_cli, duckdb_conn, oracle_solver):
     """Correlated subquery returning NULL for some rows, handled via COALESCE.
 
     (SELECT p_size FROM part WHERE p_partkey = ps_partkey AND p_size > 30)
@@ -373,9 +299,7 @@ def test_correlated_subquery_null_coalesce(decidb_cli, duckdb_conn, oracle_solve
             AND SUM(x * ps_supplycost) <= 5000
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -389,7 +313,6 @@ def test_correlated_subquery_null_coalesce(decidb_cli, duckdb_conn, oracle_solve
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("correlated_subquery_null")
     vnames = [f"x_{i}" for i in range(len(data))]
     for i, vn in enumerate(vnames):
@@ -405,30 +328,15 @@ def test_correlated_subquery_null_coalesce(decidb_cli, duckdb_conn, oracle_solve
         {vnames[i]: 1.0 for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": 1.0},
-    )
-
-    perf_tracker.record(
-        "correlated_subquery_null",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -438,7 +346,7 @@ def test_correlated_subquery_null_coalesce(decidb_cli, duckdb_conn, oracle_solve
 @pytest.mark.cons_subquery
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_correlated_subquery_is_real(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_correlated_subquery_is_real(decidb_cli, duckdb_conn, oracle_solver):
     """Correlated subquery providing a fractional per-row upper bound on(REAL).
 
     Decorrelation emits per-row RHS values; with `AVG(...)` on a continuous
@@ -460,9 +368,7 @@ def test_correlated_subquery_is_real(decidb_cli, duckdb_conn, oracle_solver, per
               AND SUM(x * l.l_quantity) <= 100
         MAXIMIZE SUM(x * l.l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -482,7 +388,6 @@ def test_correlated_subquery_is_real(decidb_cli, duckdb_conn, oracle_solver, per
     ).fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("correlated_subquery_is_real")
     vnames = [f"x_{i}" for i in range(n)]
     for i, vn in enumerate(vnames):
@@ -499,29 +404,15 @@ def test_correlated_subquery_is_real(decidb_cli, duckdb_conn, oracle_solver, per
         {vnames[i]: data[i][2] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-    perf_tracker.record(
-        "correlated_subquery_is_real",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -538,7 +429,7 @@ def test_correlated_subquery_is_real(decidb_cli, duckdb_conn, oracle_solver, per
 @pytest.mark.cons_subquery
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_correlated_subquery_aggregate_rhs_tightest_bound(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_correlated_subquery_aggregate_rhs_tightest_bound(decidb_cli, duckdb_conn, oracle_solver):
     """`SUM(x * cost) <= (correlated subquery)` binds against the MIN of the column.
 
     The subquery yields one p_size per row. Every tuple imposes
@@ -554,9 +445,7 @@ def test_correlated_subquery_aggregate_rhs_tightest_bound(decidb_cli, duckdb_con
                       WHERE p_partkey = ps_partkey)
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -570,7 +459,6 @@ def test_correlated_subquery_aggregate_rhs_tightest_bound(decidb_cli, duckdb_con
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("correlated_subquery_agg_rhs_min")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -585,29 +473,15 @@ def test_correlated_subquery_aggregate_rhs_tightest_bound(decidb_cli, duckdb_con
         {vn: 1.0 for vn in vnames},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": 1.0},
-    )
-    perf_tracker.record(
-        "correlated_subquery_agg_rhs_min",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -617,7 +491,7 @@ def test_correlated_subquery_aggregate_rhs_tightest_bound(decidb_cli, duckdb_con
 @pytest.mark.per_clause
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_correlated_subquery_aggregate_per_rhs_tightest_per_group(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_correlated_subquery_aggregate_per_rhs_tightest_per_group(decidb_cli, duckdb_conn, oracle_solver):
     """Under `per ps_suppkey:`, the bound is read within each class, not globally.
 
     This is what discriminates group-aware reduction from a single global MIN: each
@@ -634,9 +508,7 @@ def test_correlated_subquery_aggregate_per_rhs_tightest_per_group(decidb_cli, du
                       WHERE p_partkey = ps_partkey)
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -649,7 +521,6 @@ def test_correlated_subquery_aggregate_per_rhs_tightest_per_group(decidb_cli, du
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("correlated_subquery_agg_per_rhs_min")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -666,29 +537,15 @@ def test_correlated_subquery_aggregate_per_rhs_tightest_per_group(decidb_cli, du
         {vn: 1.0 for vn in vnames},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": 1.0},
-    )
-    perf_tracker.record(
-        "correlated_subquery_agg_per_rhs_min",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        len(groups),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -698,7 +555,7 @@ def test_correlated_subquery_aggregate_per_rhs_tightest_per_group(decidb_cli, du
 @pytest.mark.when_constraint
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_correlated_subquery_rhs_ignores_aggregate_local_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_correlated_subquery_rhs_ignores_aggregate_local_when(decidb_cli, duckdb_conn, oracle_solver):
     """A reducer's own `when` scopes that reducer, never the bound's row set.
 
     ``sum(when ps_partkey <> 2: x) <= (correlated p_size)`` sums only the
@@ -723,9 +580,7 @@ def test_correlated_subquery_rhs_ignores_aggregate_local_when(decidb_cli, duckdb
                   WHERE p_partkey = ps_partkey)
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -738,7 +593,6 @@ def test_correlated_subquery_rhs_ignores_aggregate_local_when(decidb_cli, duckdb
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("correlated_subquery_rhs_ignores_local_when")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -754,27 +608,13 @@ def test_correlated_subquery_rhs_ignores_aggregate_local_when(decidb_cli, duckdb
         {vn: 1.0 for vn in vnames},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": 1.0},
-    )
-    perf_tracker.record(
-        "correlated_subquery_rhs_ignores_local_when",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )

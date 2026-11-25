@@ -11,8 +11,6 @@ Objectives share argmax/argmin with SUM (N is a positive constant) so an
 AVG objective is compared against an ordinary linear objective.
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense
@@ -30,7 +28,7 @@ def _fetch(duckdb_conn, sql):
 
 @pytest.mark.avg_rewrite
 @pytest.mark.correctness
-def test_avg_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_avg_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE AVG(x * col) should give the same argmax as MAXIMIZE SUM(x * col)."""
     base = """
         SELECT name, value, x FROM ({data_sql})
@@ -41,10 +39,8 @@ def test_avg_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     sql_avg = base.format(data_sql=_DATA_SQL_4, objective="MAXIMIZE AVG(x * value)")
     sql_sum = base.format(data_sql=_DATA_SQL_4, objective="MAXIMIZE SUM(x * value)")
 
-    t0 = time.perf_counter()
     rows_avg, cols_avg = decidb_cli.execute(sql_avg)
     rows_sum, cols_sum = decidb_cli.execute(sql_sum)
-    decidb_time = time.perf_counter() - t0
 
     ci_avg = {c: i for i, c in enumerate(cols_avg)}
     ci_sum = {c: i for i, c in enumerate(cols_sum)}
@@ -59,7 +55,6 @@ def test_avg_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         f"SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE) FROM ({_DATA_SQL_4})",
     )
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("avg_objective_sum_equiv")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
@@ -73,10 +68,9 @@ def test_avg_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {f"x_{i}": data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         rows_sum,
         cols_sum,
         result,
@@ -84,24 +78,11 @@ def test_avg_objective(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         ["x"],
         coeff_fn=lambda row: {"x": float(row[cols_sum.index("value")])},
     )
-    perf_tracker.record(
-        "avg_objective",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.avg_rewrite
 @pytest.mark.correctness
-def test_avg_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_avg_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """AVG(x*value) <= 5 with N=4 rows ⇒ SUM(x*value) <= 20."""
     sql = f"""
         SELECT name, value, x FROM ({_DATA_SQL_4})
@@ -109,16 +90,13 @@ def test_avg_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         SUCH THAT AVG(x * value) <= 5
         MAXIMIZE SUM(x * value)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = _fetch(
         duckdb_conn,
         f"SELECT CAST(name AS VARCHAR), CAST(value AS DOUBLE) FROM ({_DATA_SQL_4})",
     )
     n = len(data)
-    t_build = time.perf_counter()
     oracle_solver.create_model("avg_constraint")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
@@ -132,10 +110,9 @@ def test_avg_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {f"x_{i}": data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -143,24 +120,11 @@ def test_avg_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("value")])},
     )
-    perf_tracker.record(
-        "avg_constraint",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.avg_rewrite
 @pytest.mark.correctness
-def test_avg_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_avg_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """when tier='high': avg(x*value) <= 6 uses N_when (number of high rows)."""
     values = "VALUES ('a', 10, 'high'), ('b', 5, 'low'), " "('c', 8, 'high'), ('d', 3, 'low')"
     data_sql = f"SELECT * FROM ({values}) t(name, value, tier)"
@@ -170,9 +134,7 @@ def test_avg_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         SUCH THAT when tier = 'high': avg(x * value) <= 6
         MAXIMIZE SUM(x * value)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = _fetch(
         duckdb_conn,
@@ -181,7 +143,6 @@ def test_avg_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     n = len(data)
     high_idx = [i for i, r in enumerate(data) if r[2] == "high"]
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("avg_when")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
@@ -195,10 +156,9 @@ def test_avg_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {f"x_{i}": data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -206,24 +166,11 @@ def test_avg_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("value")])},
     )
-    perf_tracker.record(
-        "avg_with_when",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.avg_rewrite
 @pytest.mark.correctness
-def test_avg_with_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_avg_with_per(decidb_cli, duckdb_conn, oracle_solver):
     """per grp: avg(x*value) by (grp) <= 4 uses N_g per group."""
     values = "VALUES ('a', 10, 'A'), ('b', 5, 'B'), ('c', 8, 'A'), ('d', 3, 'B')"
     data_sql = f"SELECT * FROM ({values}) t(name, value, grp)"
@@ -233,9 +180,7 @@ def test_avg_with_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         SUCH THAT per grp: avg(x * value) by (grp) <= 4
         MAXIMIZE SUM(x * value)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = _fetch(
         duckdb_conn,
@@ -243,7 +188,6 @@ def test_avg_with_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     )
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("avg_per")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
@@ -258,10 +202,9 @@ def test_avg_with_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {f"x_{i}": data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -269,24 +212,11 @@ def test_avg_with_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("value")])},
     )
-    perf_tracker.record(
-        "avg_with_per",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.avg_rewrite
 @pytest.mark.correctness
-def test_avg_with_when_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_avg_with_when_per(decidb_cli, duckdb_conn, oracle_solver):
     """AVG with both when and per: the when filters first, then per/by groups."""
     values = (
         "VALUES ('a', 10, 'A', 'high'), ('b', 5, 'B', 'high'),"
@@ -300,9 +230,7 @@ def test_avg_with_when_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
         SUCH THAT when tier = 'high' per grp: avg(x * value) by (grp) <= 5
         MAXIMIZE SUM(x * value)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = _fetch(
         duckdb_conn,
@@ -311,7 +239,6 @@ def test_avg_with_when_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
     )
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("avg_when_per")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
@@ -329,10 +256,9 @@ def test_avg_with_when_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
         {f"x_{i}": data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -340,24 +266,11 @@ def test_avg_with_when_per(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("value")])},
     )
-    perf_tracker.record(
-        "avg_with_when_per",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.avg_rewrite
 @pytest.mark.correctness
-def test_avg_boolean(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_avg_boolean(decidb_cli, duckdb_conn, oracle_solver):
     """AVG(x) <= 0.5 with 4 BOOLEAN rows ⇒ SUM(x) <= 2."""
     sql = f"""
         SELECT name, value, x FROM ({_DATA_SQL_4})
@@ -365,9 +278,7 @@ def test_avg_boolean(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         SUCH THAT AVG(x) <= 0.5
         MAXIMIZE SUM(x * value)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = _fetch(
         duckdb_conn,
@@ -375,7 +286,6 @@ def test_avg_boolean(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     )
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("avg_boolean")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
@@ -389,10 +299,9 @@ def test_avg_boolean(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {f"x_{i}": data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -400,24 +309,11 @@ def test_avg_boolean(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("value")])},
     )
-    perf_tracker.record(
-        "avg_boolean",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.avg_rewrite
 @pytest.mark.correctness
-def test_avg_integer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_avg_integer(decidb_cli, duckdb_conn, oracle_solver):
     """AVG(x) <= 3 with 3 INTEGER rows (x <= 5) ⇒ SUM(x) <= 9."""
     values = "VALUES ('a', 10), ('b', 5), ('c', 8)"
     data_sql = f"SELECT * FROM ({values}) t(name, value)"
@@ -427,9 +323,7 @@ def test_avg_integer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         SUCH THAT x <= 5 AND AVG(x) <= 3
         MAXIMIZE SUM(x * value)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = _fetch(
         duckdb_conn,
@@ -437,7 +331,6 @@ def test_avg_integer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     )
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("avg_integer")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=5.0)
@@ -451,10 +344,9 @@ def test_avg_integer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {f"x_{i}": data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -462,24 +354,11 @@ def test_avg_integer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("value")])},
     )
-    perf_tracker.record(
-        "avg_integer",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.avg_rewrite
 @pytest.mark.correctness
-def test_avg_bilinear_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_avg_bilinear_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """AVG(x*y) <= 0.5 with 3 rows, both x,y BOOLEAN. AND-linearize the product."""
     data_sql = "SELECT * FROM (VALUES (1), (2), (3)) t(value)"
     sql = f"""
@@ -488,9 +367,7 @@ def test_avg_bilinear_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         SUCH THAT AVG(x * y) <= 0.5
         MAXIMIZE SUM(x + y)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = _fetch(
         duckdb_conn,
@@ -498,7 +375,6 @@ def test_avg_bilinear_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tr
     )
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("avg_bilinear")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
@@ -515,10 +391,9 @@ def test_avg_bilinear_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         obj[f"x_{i}"] = 1.0
         obj[f"y_{i}"] = 1.0
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -526,24 +401,11 @@ def test_avg_bilinear_constraint(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         ["x", "y"],
         coeff_fn=lambda row: {"x": 1.0, "y": 1.0},
     )
-    perf_tracker.record(
-        "avg_bilinear_constraint",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        3 * n,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.avg_rewrite
 @pytest.mark.correctness
-def test_avg_not_equal_boolean(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_avg_not_equal_boolean(decidb_cli, duckdb_conn, oracle_solver):
     """AVG(x) <> 0.5 with 4 BOOLEAN rows ⇒ SUM(x) <> 2 (Big-M disjunction).
 
     Exercises the composition of AVG→SUM RHS scaling and the NE Big-M
@@ -562,9 +424,7 @@ def test_avg_not_equal_boolean(decidb_cli, duckdb_conn, oracle_solver, perf_trac
               AND AVG(x) <> 0.5
         MAXIMIZE SUM(x * profit)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = _fetch(
         duckdb_conn,
@@ -572,7 +432,6 @@ def test_avg_not_equal_boolean(decidb_cli, duckdb_conn, oracle_solver, perf_trac
     )
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("avg_not_equal_boolean")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
@@ -593,10 +452,9 @@ def test_avg_not_equal_boolean(decidb_cli, duckdb_conn, oracle_solver, perf_trac
         {f"x_{i}": data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -604,24 +462,11 @@ def test_avg_not_equal_boolean(decidb_cli, duckdb_conn, oracle_solver, perf_trac
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("profit")])},
     )
-    perf_tracker.record(
-        "avg_not_equal_boolean",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.avg_rewrite
 @pytest.mark.correctness
-def test_avg_not_equal_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_avg_not_equal_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """when tier='high': avg(x) <> 0.5 — N scales with the rows the when keeps.
 
     6 rows, 4 tagged 'high'; the AVG denominator becomes 4, so the
@@ -643,9 +488,7 @@ def test_avg_not_equal_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
               AND when tier = 'high': avg(x) <> 0.5
         MAXIMIZE SUM(x * profit)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = _fetch(
         duckdb_conn,
@@ -655,7 +498,6 @@ def test_avg_not_equal_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
     n = len(data)
     high_idx = [i for i, r in enumerate(data) if r[3] == "high"]
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("avg_not_equal_with_when")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
@@ -676,29 +518,15 @@ def test_avg_not_equal_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         {f"x_{i}": data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("profit")])},
-    )
-    perf_tracker.record(
-        "avg_not_equal_with_when",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -714,9 +542,7 @@ def test_avg_not_equal_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         pytest.param("per (): 2 * avg(x) >= 4", 2.0, ">=", 4.0, "MINIMIZE", "", id="per-query"),
     ],
 )
-def test_avg_scaled_constraint(
-    decidb_cli, duckdb_conn, oracle_solver, perf_tracker, clause, factor, op, bound, sense, extra
-):
+def test_avg_scaled_constraint(decidb_cli, duckdb_conn, oracle_solver, clause, factor, op, bound, sense, extra):
     """factor * AVG(x) op K over 3 INTEGER rows: the factor stays on the SUM the AVG becomes.
 
     The `<>` cases are tuned so the unconstrained optimum has SUM(x) = 6, the one
@@ -730,9 +556,7 @@ def test_avg_scaled_constraint(
         SUCH THAT x <= 5 AND {clause} {extra}
         {sense} SUM(x * value)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = _fetch(
         duckdb_conn,
@@ -740,7 +564,6 @@ def test_avg_scaled_constraint(
     )
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("avg_scaled_constraint")
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=5.0)
@@ -757,29 +580,15 @@ def test_avg_scaled_constraint(
         {f"x_{i}": data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE if sense == "MAXIMIZE" else ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("value")])},
-    )
-    perf_tracker.record(
-        "avg_scaled_constraint",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 

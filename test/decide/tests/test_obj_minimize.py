@@ -5,8 +5,6 @@ Covers:
   - min_cost_supplier: minimize supply cost to meet demand
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense
@@ -17,7 +15,7 @@ from comparison.compare import compare_solutions
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_q09_minimize_cost(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_q09_minimize_cost(decidb_cli, duckdb_conn, oracle_solver):
     """Minimize cost: select >= 10 suppliers, minimize total acctbal."""
     # Uses nationkey <= 5 to ensure enough suppliers (20) for the >= 10 constraint.
     # The original query used nationkey = 5, but that only has 3 suppliers at SF-0.01.
@@ -29,9 +27,7 @@ def test_q09_minimize_cost(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
         SUCH THAT SUM(x) >= 10
         MINIMIZE SUM(x * s_acctbal)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -41,7 +37,6 @@ def test_q09_minimize_cost(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("q09_minimize")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -59,10 +54,9 @@ def test_q09_minimize_cost(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
         {vnames[i]: data[i][1] for i in range(len(data))},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -71,26 +65,12 @@ def test_q09_minimize_cost(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("s_acctbal")])},
     )
 
-    perf_tracker.record(
-        "q09_minimize_cost",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_min_cost_supplier(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_min_cost_supplier(decidb_cli, duckdb_conn, oracle_solver):
     """Minimize supply cost: need >= 1000 total availqty."""
     sql = """
         SELECT x, ps_partkey, ps_suppkey, ps_supplycost, ps_availqty
@@ -100,9 +80,7 @@ def test_min_cost_supplier(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
         SUCH THAT SUM(x * ps_availqty) >= 1000
         MINIMIZE SUM(x * ps_supplycost)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -114,7 +92,6 @@ def test_min_cost_supplier(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("min_cost_supplier")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -132,10 +109,9 @@ def test_min_cost_supplier(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -144,26 +120,12 @@ def test_min_cost_supplier(decidb_cli, duckdb_conn, oracle_solver, perf_tracker)
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("ps_supplycost")])},
     )
 
-    perf_tracker.record(
-        "min_cost_supplier",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_minimize_count(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_minimize_count(decidb_cli, duckdb_conn, oracle_solver):
     """MINIMIZE SUM(x) — select fewest items meeting a threshold."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
@@ -173,9 +135,7 @@ def test_minimize_count(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         SUCH THAT SUM(x * l_extendedprice) >= 50000
         MINIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -187,7 +147,6 @@ def test_minimize_count(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("minimize_count")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -203,28 +162,13 @@ def test_minimize_count(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {vnames[i]: 1.0 for i in range(len(data))},
         ObjSense.MINIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": 1.0},
-    )
-
-    perf_tracker.record(
-        "minimize_count",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )

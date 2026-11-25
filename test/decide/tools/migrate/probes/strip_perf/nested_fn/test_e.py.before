@@ -1,0 +1,11 @@
+import time
+
+
+def test_e(decidb_cli, perf_tracker):
+    def run(sql):
+        t0 = time.perf_counter()
+        rows = decidb_cli.execute(sql)
+        perf_tracker.record(sql, time.perf_counter() - t0)
+        return rows
+
+    assert run("SELECT 1")

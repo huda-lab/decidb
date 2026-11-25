@@ -8,8 +8,6 @@ Covers:
   - Constant coefficient in SUM with WHEN
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense
@@ -21,7 +19,7 @@ from comparison.compare import compare_solutions
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_when_aggregate_string_equality(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_aggregate_string_equality(decidb_cli, duckdb_conn, oracle_solver):
     """Capacity limit on returned items only: when returnflag='R': sum(x*qty) <= 100."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity,
@@ -32,9 +30,7 @@ def test_when_aggregate_string_equality(decidb_cli, duckdb_conn, oracle_solver, 
         SUCH THAT when l_returnflag = 'R': sum(x * l_quantity) <= 100
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -47,7 +43,6 @@ def test_when_aggregate_string_equality(decidb_cli, duckdb_conn, oracle_solver, 
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("when_agg_str_eq")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -64,30 +59,15 @@ def test_when_aggregate_string_equality(decidb_cli, duckdb_conn, oracle_solver, 
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-
-    perf_tracker.record(
-        "when_agg_str_eq",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -97,7 +77,7 @@ def test_when_aggregate_string_equality(decidb_cli, duckdb_conn, oracle_solver, 
 @pytest.mark.cons_multi
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_when_multiple_categories(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_multiple_categories(decidb_cli, duckdb_conn, oracle_solver):
     """Different capacity limits per category using multiple WHEN constraints."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity,
@@ -109,9 +89,7 @@ def test_when_multiple_categories(decidb_cli, duckdb_conn, oracle_solver, perf_t
             AND when l_returnflag = 'A': sum(x * l_quantity) <= 80
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -124,7 +102,6 @@ def test_when_multiple_categories(decidb_cli, duckdb_conn, oracle_solver, perf_t
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("when_multi_cat")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -147,10 +124,9 @@ def test_when_multiple_categories(decidb_cli, duckdb_conn, oracle_solver, perf_t
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -159,27 +135,13 @@ def test_when_multiple_categories(decidb_cli, duckdb_conn, oracle_solver, perf_t
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     )
 
-    perf_tracker.record(
-        "when_multi_cat",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.when_constraint
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_when_all_rows_match(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_all_rows_match(decidb_cli, duckdb_conn, oracle_solver):
     """WHEN condition matches all rows — equivalent to no WHEN."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
@@ -189,9 +151,7 @@ def test_when_all_rows_match(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
         SUCH THAT when l_quantity > 0: sum(x * l_quantity) <= 100
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -203,7 +163,6 @@ def test_when_all_rows_match(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("when_all_match")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -220,30 +179,15 @@ def test_when_all_rows_match(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-
-    perf_tracker.record(
-        "when_all_match",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -253,7 +197,7 @@ def test_when_all_rows_match(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
 @pytest.mark.cons_multi
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_when_mixed_conditional_and_unconditional(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_mixed_conditional_and_unconditional(decidb_cli, duckdb_conn, oracle_solver):
     """One WHEN-filtered constraint + one unconditional constraint."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity,
@@ -265,9 +209,7 @@ def test_when_mixed_conditional_and_unconditional(decidb_cli, duckdb_conn, oracl
             AND SUM(x) <= 20
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -280,7 +222,6 @@ def test_when_mixed_conditional_and_unconditional(decidb_cli, duckdb_conn, oracl
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("when_mixed")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -304,10 +245,9 @@ def test_when_mixed_conditional_and_unconditional(decidb_cli, duckdb_conn, oracl
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -316,27 +256,13 @@ def test_when_mixed_conditional_and_unconditional(decidb_cli, duckdb_conn, oracl
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     )
 
-    perf_tracker.record(
-        "when_mixed",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.when_constraint
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_when_aggregate_constant_coeff(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_aggregate_constant_coeff(decidb_cli, duckdb_conn, oracle_solver):
     """Constant coefficient in SUM with when: when mktsegment='AUTOMOBILE': sum(x*10) <= 200."""
     sql = """
         SELECT c_custkey, c_acctbal, c_mktsegment, x
@@ -346,9 +272,7 @@ def test_when_aggregate_constant_coeff(decidb_cli, duckdb_conn, oracle_solver, p
         SUCH THAT when c_mktsegment = 'AUTOMOBILE': sum(x * 10) <= 200
         MAXIMIZE SUM(x * c_acctbal)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -359,7 +283,6 @@ def test_when_aggregate_constant_coeff(decidb_cli, duckdb_conn, oracle_solver, p
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("when_const_coeff")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -376,30 +299,15 @@ def test_when_aggregate_constant_coeff(decidb_cli, duckdb_conn, oracle_solver, p
         {vnames[i]: data[i][1] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("c_acctbal")])},
-    )
-
-    perf_tracker.record(
-        "when_const_coeff",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -458,7 +366,7 @@ def test_when_constraint_ordering_invariance(decidb_cli):
 
 @pytest.mark.when_constraint
 @pytest.mark.edge_case
-def test_when_null_condition_column(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_when_null_condition_column(decidb_cli, duckdb_conn, oracle_solver):
     """WHEN condition on column with NULL values — NULLs treated as false.
 
     Rows where the WHEN condition evaluates to NULL should be excluded from
@@ -505,7 +413,7 @@ def test_when_null_condition_column(decidb_cli, duckdb_conn, oracle_solver, perf
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_when_is_not_null_predicate(decidb_cli, oracle_solver, perf_tracker):
+def test_when_is_not_null_predicate(decidb_cli, oracle_solver):
     """when (col IS NOT NULL): — explicit IS NOT NULL predicate in a `when`.
 
     Companion to ``test_when_null_condition_column`` (which exercises NULL
@@ -523,9 +431,7 @@ def test_when_is_not_null_predicate(decidb_cli, oracle_solver, perf_tracker):
             AND SUM(x) <= 3
         MAXIMIZE SUM(x * val)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = [
         (1, 10.0, 'a'),
@@ -535,7 +441,6 @@ def test_when_is_not_null_predicate(decidb_cli, oracle_solver, perf_tracker):
     ]
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("when_is_not_null")
     vnames = [f"x_{i}" for i in range(n)]
     for vn in vnames:
@@ -560,7 +465,6 @@ def test_when_is_not_null_predicate(decidb_cli, oracle_solver, perf_tracker):
         {vnames[i]: data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     from solver.types import SolverStatus
@@ -573,16 +477,3 @@ def test_when_is_not_null_predicate(decidb_cli, oracle_solver, perf_tracker):
     assert (
         abs(decidb_obj - result.objective_value) <= 1e-6
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
-
-    perf_tracker.record(
-        "when_is_not_null_predicate",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )

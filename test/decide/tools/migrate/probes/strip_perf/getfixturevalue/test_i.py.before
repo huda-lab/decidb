@@ -1,0 +1,3 @@
+def test_i(request, decidb_cli):
+    tracker = request.getfixturevalue("perf_tracker")
+    assert decidb_cli.execute("SELECT 1")

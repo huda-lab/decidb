@@ -1,0 +1,5 @@
+def test_o(decidb_cli):
+    # Run DeciDB and time it
+    rows, cols = decidb_cli.execute("SELECT 1")
+
+    assert rows

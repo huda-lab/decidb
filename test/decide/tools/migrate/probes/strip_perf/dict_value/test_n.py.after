@@ -1,0 +1,6 @@
+import time
+
+
+def test_n(decidb_cli):
+    rows, cols = decidb_cli.execute("SELECT 1")
+    assert rows

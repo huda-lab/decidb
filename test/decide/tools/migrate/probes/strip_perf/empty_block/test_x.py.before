@@ -1,0 +1,5 @@
+def test_x(decidb_cli, perf_tracker):
+    rows = decidb_cli.execute("SELECT 1")
+    if rows:
+        perf_tracker.record("x", 0.0)
+    assert rows

@@ -4,8 +4,6 @@ Multiple DECIDE variables allow modeling richer problems where rows have
 more than one decision per tuple.
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense
@@ -18,7 +16,7 @@ from comparison.compare import compare_solutions
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_two_variables_separate_constraints(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_two_variables_separate_constraints(decidb_cli, duckdb_conn, oracle_solver):
     """DECIDE x(BOOL), y(INT) with independent constraints."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x, y
@@ -29,9 +27,7 @@ def test_two_variables_separate_constraints(decidb_cli, duckdb_conn, oracle_solv
             AND SUM(y) <= 20
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -43,7 +39,6 @@ def test_two_variables_separate_constraints(decidb_cli, duckdb_conn, oracle_solv
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("var_multi_bool_int")
     n = len(data)
     for i in range(n):
@@ -66,10 +61,9 @@ def test_two_variables_separate_constraints(decidb_cli, duckdb_conn, oracle_solv
         {f"x_{i}": data[i][2] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -81,27 +75,13 @@ def test_two_variables_separate_constraints(decidb_cli, duckdb_conn, oracle_solv
         },
     )
 
-    perf_tracker.record(
-        "two_variables_separate_constraints",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        2 * n,
-        3,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.var_multi
 @pytest.mark.var_boolean
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_two_boolean_variables(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_two_boolean_variables(decidb_cli, duckdb_conn, oracle_solver):
     """Two boolean variables with a cross-constraint."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x, y
@@ -111,9 +91,7 @@ def test_two_boolean_variables(decidb_cli, duckdb_conn, oracle_solver, perf_trac
             AND SUM(y * l_quantity) <= 200
         MAXIMIZE SUM(x * l_extendedprice + y * l_quantity)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -125,7 +103,6 @@ def test_two_boolean_variables(decidb_cli, duckdb_conn, oracle_solver, perf_trac
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("var_multi_bool_bool")
     n = len(data)
     for i in range(n):
@@ -149,10 +126,9 @@ def test_two_boolean_variables(decidb_cli, duckdb_conn, oracle_solver, perf_trac
         objective[f"x_{i}"] = data[i][2]
         objective[f"y_{i}"] = data[i][3]
     oracle_solver.set_objective(objective, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -164,20 +140,6 @@ def test_two_boolean_variables(decidb_cli, duckdb_conn, oracle_solver, perf_trac
         },
     )
 
-    perf_tracker.record(
-        "two_boolean_variables",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        2 * n,
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.var_multi
 @pytest.mark.var_integer
@@ -185,7 +147,7 @@ def test_two_boolean_variables(decidb_cli, duckdb_conn, oracle_solver, perf_trac
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_integer_real_paired(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_integer_real_paired(decidb_cli, duckdb_conn, oracle_solver):
     """DECIDE x(INT), y(REAL) without a BOOLEAN in the mix.
 
     Guards the variable-type flag loop: with no boolean the solver must still
@@ -202,14 +164,11 @@ def test_integer_real_paired(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
         SUCH THAT x <= 5 AND y <= 10 AND SUM(x + y) <= 20
         MAXIMIZE SUM(x * val_a + y * val_b)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(f"SELECT id, CAST(val_a AS DOUBLE), CAST(val_b AS DOUBLE) FROM ({data_sql})").fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("integer_real_paired")
     xnames = [f"x_{i}" for i in range(n)]
     ynames = [f"y_{i}" for i in range(n)]
@@ -229,10 +188,9 @@ def test_integer_real_paired(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
         obj[xnames[i]] = data[i][1]
         obj[ynames[i]] = data[i][2]
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -243,19 +201,6 @@ def test_integer_real_paired(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
             "y": float(row[decidb_cols.index("val_b")]),
         },
     )
-    perf_tracker.record(
-        "integer_real_paired",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        2 * n,
-        3,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.var_multi
@@ -265,7 +210,7 @@ def test_integer_real_paired(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_three_decide_variables(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_three_decide_variables(decidb_cli, duckdb_conn, oracle_solver):
     """Three-variable stress test for VarIndexer / physical_decide loop bounds.
 
     Hard-coded ``i < 2`` or analogous off-by-one bugs would only surface with
@@ -290,9 +235,7 @@ def test_three_decide_variables(decidb_cli, duckdb_conn, oracle_solver, perf_tra
             AND SUM(x * a + y * b + z * c) <= 100
         MAXIMIZE SUM(x * val_a + y * val_b + z * val_c)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         f"""SELECT id,
@@ -302,7 +245,6 @@ def test_three_decide_variables(decidb_cli, duckdb_conn, oracle_solver, perf_tra
     ).fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("three_decide_variables")
     xnames = [f"x_{i}" for i in range(n)]
     ynames = [f"y_{i}" for i in range(n)]
@@ -333,10 +275,9 @@ def test_three_decide_variables(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         obj[ynames[i]] = data[i][5]
         obj[znames[i]] = data[i][6]
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -348,19 +289,6 @@ def test_three_decide_variables(decidb_cli, duckdb_conn, oracle_solver, perf_tra
             "z": float(row[decidb_cols.index("val_c")]),
         },
     )
-    perf_tracker.record(
-        "three_decide_variables",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        3 * n,
-        4,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.var_multi
@@ -369,7 +297,7 @@ def test_three_decide_variables(decidb_cli, duckdb_conn, oracle_solver, perf_tra
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_mixed_types_same_aggregate_term(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_mixed_types_same_aggregate_term(decidb_cli, duckdb_conn, oracle_solver):
     """BOOLEAN + REAL user-declared variables in the same SUM(...) term.
 
     The implicit mixed case (ABS auxiliary REAL alongside user BOOLEAN) is
@@ -390,9 +318,7 @@ def test_mixed_types_same_aggregate_term(decidb_cli, duckdb_conn, oracle_solver,
             AND SUM(x * col_a + y * col_b) <= 50
         MAXIMIZE SUM(x * val_x + y * val_y)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         f"""SELECT id,
@@ -402,7 +328,6 @@ def test_mixed_types_same_aggregate_term(decidb_cli, duckdb_conn, oracle_solver,
     ).fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("mixed_types_same_term")
     xnames = [f"x_{i}" for i in range(n)]
     ynames = [f"y_{i}" for i in range(n)]
@@ -422,10 +347,9 @@ def test_mixed_types_same_aggregate_term(decidb_cli, duckdb_conn, oracle_solver,
         obj[xnames[i]] = data[i][3]
         obj[ynames[i]] = data[i][4]
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -435,17 +359,4 @@ def test_mixed_types_same_aggregate_term(decidb_cli, duckdb_conn, oracle_solver,
             "x": float(row[decidb_cols.index("val_x")]),
             "y": float(row[decidb_cols.index("val_y")]),
         },
-    )
-    perf_tracker.record(
-        "mixed_types_same_aggregate_term",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        2 * n,
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )

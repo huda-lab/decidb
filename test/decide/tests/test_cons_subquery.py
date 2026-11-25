@@ -4,8 +4,6 @@ Covers:
   - q04_subquery_rhs: SUM(x * price) <= (SELECT AVG(c_acctbal) ...)
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense
@@ -18,7 +16,7 @@ from comparison.compare import compare_solutions
 @pytest.mark.obj_maximize
 @pytest.mark.sql_subquery
 @pytest.mark.correctness
-def test_q04_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_q04_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver):
     """Subquery RHS: total price <= avg customer acctbal for nation 10."""
     sql = """
         SELECT o_orderkey, o_totalprice, x
@@ -28,9 +26,7 @@ def test_q04_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         SUCH THAT SUM(x * o_totalprice) <= (SELECT AVG(c_acctbal) FROM customer WHERE c_nationkey = 10)
         MAXIMIZE SUM(x * o_totalprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     # Fetch data + resolve subquery via duckdb
     data = duckdb_conn.execute(
@@ -47,7 +43,6 @@ def test_q04_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     """
     ).fetchone()[0]
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("q04_subquery")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -63,30 +58,15 @@ def test_q04_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {vnames[i]: data[i][1] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("o_totalprice")])},
-    )
-
-    perf_tracker.record(
-        "q04_subquery_rhs",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -97,7 +77,7 @@ def test_q04_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
 @pytest.mark.obj_maximize
 @pytest.mark.sql_subquery
 @pytest.mark.correctness
-def test_per_constraint_with_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_per_constraint_with_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver):
     """Uncorrelated scalar subquery as the RHS of a `per` constraint.
 
     ``(SELECT 30000)`` must be evaluated once and shared across every `per`
@@ -111,9 +91,7 @@ def test_per_constraint_with_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver
         SUCH THAT per l_orderkey: sum(x * l_extendedprice) by (l_orderkey) <= (SELECT 30000)
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -130,7 +108,6 @@ def test_per_constraint_with_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver
     for i, row in enumerate(data):
         groups.setdefault(row[0], []).append(i)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("per_subquery_rhs")
     vnames = [f"x_{i}" for i in range(n)]
     for vn in vnames:
@@ -146,7 +123,6 @@ def test_per_constraint_with_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver
         {vn: 1.0 for vn in vnames},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
     x_idx = decidb_cols.index("x")
@@ -154,16 +130,3 @@ def test_per_constraint_with_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver
     assert (
         abs(decidb_obj - result.objective_value) <= 1e-6
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
-
-    perf_tracker.record(
-        "per_subquery_rhs",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        len(groups),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )

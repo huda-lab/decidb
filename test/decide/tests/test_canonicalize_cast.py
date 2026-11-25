@@ -26,7 +26,6 @@ Covers:
 
 import csv
 import io
-import time
 
 import pytest
 
@@ -91,7 +90,7 @@ def _solve_cast_relation_case(decidb_cli, duckdb_conn, value_sql, relation, limi
 @pytest.mark.cons_subquery
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver):
     """``(sum(when q > 25: x)) + (scalar subquery) <= 60``.
 
     The LHS binds to ``CAST(CAST(sum(x) FILTER ... AS DECIMAL) + CAST(sub AS
@@ -110,9 +109,7 @@ def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver, perf_t
               + (SELECT MAX(l_quantity) FROM lineitem WHERE l_orderkey = 1) <= 60
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -130,7 +127,6 @@ def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver, perf_t
     # The shape is only meaningful if the WHEN filter actually excludes rows.
     assert 0 < sum(1 for row in data if row[0] > 25.0) < n
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("cast_lid_mixed_placement")
     agg = {}
     obj = {}
@@ -141,7 +137,6 @@ def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver, perf_t
             agg[f"x_{i}"] = 1.0
     oracle_solver.add_constraint(agg, "<=", 60.0 - bound, name="agg")
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -154,19 +149,6 @@ def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver, perf_t
     filtered = sum(float(r[ci["x"]]) for r in decidb_rows if float(r[ci["l_quantity"]]) > 25.0)
     assert filtered + bound <= 60.0 + 1e-4, f"constraint violated: {filtered} + {bound} > 60"
 
-    perf_tracker.record(
-        "cast_lid_mixed_placement",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        1,
-        n,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
-
 
 @pytest.mark.var_integer
 @pytest.mark.cons_aggregate
@@ -174,7 +156,7 @@ def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver, perf_t
 @pytest.mark.when_constraint
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_cast_lid_negated_reducer(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_cast_lid_negated_reducer(decidb_cli, duckdb_conn, oracle_solver):
     """``(sum(when c: x)) - (sum(when c: x * q)) + 2 <= 8`` under a cast lid.
 
     Every term is decision-bearing here, so placement does not change -- what is
@@ -191,9 +173,7 @@ def test_cast_lid_negated_reducer(decidb_cli, duckdb_conn, oracle_solver, perf_t
               - (sum(when l_quantity > 25: x * l_quantity)) + 2 <= 8
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -204,7 +184,6 @@ def test_cast_lid_negated_reducer(decidb_cli, duckdb_conn, oracle_solver, perf_t
     n = len(data)
     assert n > 0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("cast_lid_negated_reducer")
     agg = {}
     obj = {}
@@ -215,7 +194,6 @@ def test_cast_lid_negated_reducer(decidb_cli, duckdb_conn, oracle_solver, perf_t
             agg[f"x_{i}"] = 1.0 - data[i][0]
     oracle_solver.add_constraint(agg, "<=", 6.0, name="agg")
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -224,19 +202,6 @@ def test_cast_lid_negated_reducer(decidb_cli, duckdb_conn, oracle_solver, perf_t
     assert (
         abs(decidb_obj - result.objective_value) <= 1e-4
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
-
-    perf_tracker.record(
-        "cast_lid_negated_reducer",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        1,
-        n,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 @pytest.mark.parametrize(

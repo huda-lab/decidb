@@ -75,17 +75,15 @@ def test_scalar_var_added_to_aggregate(decidb_cli):
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_minimize
 @pytest.mark.correctness
-def test_scalar_slack_oracle_verified(decidb_cli, oracle_solver, perf_tracker):
+def test_scalar_slack_oracle_verified(decidb_cli, oracle_solver):
     """The same shape with a real trade-off, checked against an independent model.
 
     ``SUM(x * v) - s <= 20`` and ``MINIMIZE 10*s - SUM(x)``: the solver must weigh
     buying more x against the slack it forces. One solver column for `s`, shared
     across every row.
     """
-    import time
 
     data = [(1, 3.0), (2, 5.0), (3, 7.0)]
-    t0 = time.perf_counter()
     rows, cols = decidb_cli.execute(
         """
         SELECT id, v, x, s FROM (VALUES (1, 3.0), (2, 5.0), (3, 7.0)) t(id, v)
@@ -94,9 +92,7 @@ def test_scalar_slack_oracle_verified(decidb_cli, oracle_solver, perf_tracker):
         MINIMIZE 10 * s - SUM(x)
     """
     )
-    decidb_time = time.perf_counter() - t0
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("scalar_slack")
     names = [f"x_{i}" for i in range(len(data))]
     for n in names:
@@ -108,7 +104,6 @@ def test_scalar_slack_oracle_verified(decidb_cli, oracle_solver, perf_tracker):
     obj = {n: -1.0 for n in names}
     obj["s"] = 10.0
     oracle_solver.set_objective(obj, ObjSense.MINIMIZE)
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
@@ -120,19 +115,6 @@ def test_scalar_slack_oracle_verified(decidb_cli, oracle_solver, perf_tracker):
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     # `s` is one decision for the whole query, so every output row repeats it.
     assert len({int(r[ci["s"]]) for r in rows}) == 1
-
-    perf_tracker.record(
-        "scalar_slack",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(names) + 1,
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status="optimal",
-    )
 
 
 @pytest.mark.var_multi

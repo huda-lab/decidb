@@ -1,0 +1,7 @@
+{
+  "exit": 2,
+  "stdout": [],
+  "stderr": [
+    "test_x.py:5: nothing reads total now, but its augmented assignment computes `oracle_solver.solve()`"
+  ]
+}

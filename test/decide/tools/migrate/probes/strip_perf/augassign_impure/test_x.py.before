@@ -1,0 +1,6 @@
+def test_x(decidb_cli, oracle_solver, perf_tracker):
+    total = 0.0
+    for sql in ("SELECT 1",):
+        assert decidb_cli.execute(sql)
+        total += oracle_solver.solve().objective_value
+    perf_tracker.record("x", total)

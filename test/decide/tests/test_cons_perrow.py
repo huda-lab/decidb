@@ -4,8 +4,6 @@ Covers:
   - q07_row_wise_bounds: x <= 5 per row, plus global SUM constraint
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense, SolverStatus
@@ -20,7 +18,7 @@ from ._scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, Scop
 @pytest.mark.cons_multi
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_q07_row_wise_bounds(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_q07_row_wise_bounds(decidb_cli, duckdb_conn, oracle_solver):
     """Row-wise bounds: x <= 5 for each row, plus SUM(x) <= 100."""
     sql = """
         SELECT ps_partkey, ps_availqty, x
@@ -31,9 +29,7 @@ def test_q07_row_wise_bounds(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
           AND SUM(x) <= 100
         MAXIMIZE SUM(x * ps_availqty)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -43,7 +39,6 @@ def test_q07_row_wise_bounds(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("q07_row_wise")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -62,10 +57,9 @@ def test_q07_row_wise_bounds(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
         {vnames[i]: data[i][1] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -74,27 +68,13 @@ def test_q07_row_wise_bounds(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("ps_availqty")])},
     )
 
-    perf_tracker.record(
-        "q07_row_wise_bounds",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
-
 
 @pytest.mark.var_integer
 @pytest.mark.cons_perrow
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_per_row_lower_bound(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_per_row_lower_bound(decidb_cli, duckdb_conn, oracle_solver):
     """Per-row lower bound: x >= 1 forces all variables to at least 1."""
     sql = """
         SELECT ps_partkey, ps_suppkey, ps_supplycost, x
@@ -105,9 +85,7 @@ def test_per_row_lower_bound(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
             AND SUM(x * ps_supplycost) <= 50000
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -118,7 +96,6 @@ def test_per_row_lower_bound(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("perrow_lb")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -134,30 +111,15 @@ def test_per_row_lower_bound(decidb_cli, duckdb_conn, oracle_solver, perf_tracke
         {vnames[i]: 1.0 for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": 1.0},
-    )
-
-    perf_tracker.record(
-        "perrow_lb",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -225,9 +187,7 @@ def test_reversed_bound_comparisons_are_normalized(decidb_cli, oracle_solver):
     ],
     ids=["x + 3-10-7.0", "x - 3-2-5.0", "x / 2-1-2.0", "2 * x + 3-11-4.0"],
 )
-def test_perrow_linear_lhs_upper_bound(
-    decidb_cli, duckdb_conn, oracle_solver, perf_tracker, lhs_sql, rhs_sql, coefficient, constant
-):
+def test_perrow_linear_lhs_upper_bound(decidb_cli, duckdb_conn, oracle_solver, lhs_sql, rhs_sql, coefficient, constant):
     """Per-row upper-bound constraints with non-trivial linear LHS. The oracle
     states `coefficient * x_i + constant <= rhs` on every row; decidb should match."""
     sql = f"""
@@ -238,9 +198,7 @@ def test_perrow_linear_lhs_upper_bound(
         SUCH THAT {lhs_sql} <= {rhs_sql}
         MAXIMIZE SUM(x * ps_availqty)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -250,7 +208,6 @@ def test_perrow_linear_lhs_upper_bound(
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model(f"perrow_linear_{lhs_sql.replace(' ', '')}")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -260,10 +217,9 @@ def test_perrow_linear_lhs_upper_bound(
         {vnames[i]: data[i][1] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -271,26 +227,13 @@ def test_perrow_linear_lhs_upper_bound(
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("ps_availqty")])},
     )
-    perf_tracker.record(
-        f"perrow_linear_{lhs_sql.replace(' ', '')}",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.var_real
 @pytest.mark.cons_perrow
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_perrow_unary_minus_lower_bound(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_perrow_unary_minus_lower_bound(decidb_cli, duckdb_conn, oracle_solver):
     """Unary minus on LHS: `-x <= -K` means `x >= K`. The oracle states `-x_i <= -2` on every row."""
     sql = """
         SELECT ps_partkey, ps_supplycost, x
@@ -300,9 +243,7 @@ def test_perrow_unary_minus_lower_bound(decidb_cli, duckdb_conn, oracle_solver, 
             AND x <= 10
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -312,7 +253,6 @@ def test_perrow_unary_minus_lower_bound(decidb_cli, duckdb_conn, oracle_solver, 
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("perrow_unary_minus")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -322,10 +262,9 @@ def test_perrow_unary_minus_lower_bound(decidb_cli, duckdb_conn, oracle_solver, 
         {vnames[i]: 1.0 for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -333,26 +272,13 @@ def test_perrow_unary_minus_lower_bound(decidb_cli, duckdb_conn, oracle_solver, 
         ["x"],
         coeff_fn=lambda row: {"x": 1.0},
     )
-    perf_tracker.record(
-        "perrow_unary_minus",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.var_real
 @pytest.mark.cons_perrow
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_perrow_data_column_in_lhs(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_perrow_data_column_in_lhs(decidb_cli, duckdb_conn, oracle_solver):
     """`x - col <= K` must bound x per row by `K + col[row]`. Before Fix A, the
     data column was silently dropped and every row got x = K."""
     sql = """
@@ -362,9 +288,7 @@ def test_perrow_data_column_in_lhs(decidb_cli, duckdb_conn, oracle_solver, perf_
         SUCH THAT x - ps_availqty <= 1
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -374,7 +298,6 @@ def test_perrow_data_column_in_lhs(decidb_cli, duckdb_conn, oracle_solver, perf_
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("perrow_data_column")
     vnames = [f"x_{i}" for i in range(len(data))]
     # x_i - ps_availqty[i] <= 1, with the row's own number on the left
@@ -385,29 +308,15 @@ def test_perrow_data_column_in_lhs(decidb_cli, duckdb_conn, oracle_solver, perf_
         {vnames[i]: 1.0 for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": 1.0},
-    )
-    perf_tracker.record(
-        "perrow_data_column",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -419,7 +328,7 @@ def test_perrow_data_column_in_lhs(decidb_cli, duckdb_conn, oracle_solver, perf_
 @pytest.mark.var_real
 @pytest.mark.cons_perrow
 @pytest.mark.correctness
-def test_perrow_negative_constant_divisor(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_perrow_negative_constant_divisor(decidb_cli, duckdb_conn, oracle_solver):
     """`x / -2 <= 1` is equivalent to `-0.5 * x <= 1`, i.e., `x >= -2`. The
     coefficient-scaling path must produce the correct signed coefficient — a
     naive drop of the sign would silently flip the inequality."""
@@ -431,9 +340,7 @@ def test_perrow_negative_constant_divisor(decidb_cli, duckdb_conn, oracle_solver
             AND x <= 10
         MAXIMIZE SUM(x)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -442,7 +349,6 @@ def test_perrow_negative_constant_divisor(decidb_cli, duckdb_conn, oracle_solver
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("perrow_neg_divisor")
     vnames = [f"x_{i}" for i in range(len(data))]
     # x / -2 <= 1 is -0.5 * x_i <= 1 on every row; the query writes x <= 10.
@@ -453,28 +359,14 @@ def test_perrow_negative_constant_divisor(decidb_cli, duckdb_conn, oracle_solver
         {vnames[i]: 1.0 for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": 1.0},
-    )
-    perf_tracker.record(
-        "perrow_neg_divisor",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -512,7 +404,7 @@ def test_perrow_strict_lt_with_offset(decidb_cli, duckdb_conn, scope_solver):
 @pytest.mark.var_integer
 @pytest.mark.cons_perrow
 @pytest.mark.correctness
-def test_perrow_integer_with_fractional_coef(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_perrow_integer_with_fractional_coef(decidb_cli, duckdb_conn, oracle_solver):
     """`x / 3 <= 1` with integer x. The extracted coefficient is 1/3 (fractional)
     but the variable is integer-typed; the solver must floor correctly
     (x <= 3). Guards against the integer-LHS detector downgrading incorrectly
@@ -524,9 +416,7 @@ def test_perrow_integer_with_fractional_coef(decidb_cli, duckdb_conn, oracle_sol
         SUCH THAT x / 3 <= 1
         MAXIMIZE SUM(x * ps_availqty)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -535,7 +425,6 @@ def test_perrow_integer_with_fractional_coef(decidb_cli, duckdb_conn, oracle_sol
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("perrow_int_fractional_coef")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -545,9 +434,8 @@ def test_perrow_integer_with_fractional_coef(decidb_cli, duckdb_conn, oracle_sol
         {vnames[i]: data[i][1] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
@@ -555,26 +443,13 @@ def test_perrow_integer_with_fractional_coef(decidb_cli, duckdb_conn, oracle_sol
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("ps_availqty")])},
     )
-    perf_tracker.record(
-        "perrow_int_fractional_coef",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.var_integer
 @pytest.mark.cons_perrow
 @pytest.mark.when_row
 @pytest.mark.correctness
-def test_perrow_when_plus_linear_lhs(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_perrow_when_plus_linear_lhs(decidb_cli, duckdb_conn, oracle_solver):
     """WHEN + linear LHS: `when flag: x + 3 <= 10` constrains only matching rows.
     Non-matching rows fall back to the explicit `x <= 20` bound."""
     sql = """
@@ -585,9 +460,7 @@ def test_perrow_when_plus_linear_lhs(decidb_cli, duckdb_conn, oracle_solver, per
             AND x <= 20
         MAXIMIZE SUM(x * ps_availqty)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -596,7 +469,6 @@ def test_perrow_when_plus_linear_lhs(decidb_cli, duckdb_conn, oracle_solver, per
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("perrow_when_linear")
     vnames = [f"x_{i}" for i in range(len(data))]
     for i, vn in enumerate(vnames):
@@ -608,28 +480,14 @@ def test_perrow_when_plus_linear_lhs(decidb_cli, duckdb_conn, oracle_solver, per
         {vnames[i]: data[i][1] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("ps_availqty")])},
-    )
-    perf_tracker.record(
-        "perrow_when_linear",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        2,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 

@@ -1,0 +1,7 @@
+from helpers import *
+
+
+def test_x(decidb_cli, perf_tracker):
+    t0 = time.perf_counter()
+    assert decidb_cli
+    perf_tracker.record("x", time.perf_counter() - t0)

@@ -14,8 +14,6 @@ Also covers:
   - Two `per` constraints on different grouping columns
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense
@@ -27,7 +25,7 @@ from ._scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, Scop
 
 @pytest.mark.per_clause
 @pytest.mark.correctness
-def test_per_basic(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_per_basic(decidb_cli, duckdb_conn, oracle_solver):
     """`per` keyword should partition constraints by group."""
     sql = """
         SELECT s_suppkey, s_acctbal, s_nationkey, x FROM supplier
@@ -35,9 +33,7 @@ def test_per_basic(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         SUCH THAT per s_nationkey: sum(x) by (s_nationkey) <= 5
         MAXIMIZE SUM(x * s_acctbal)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -48,7 +44,6 @@ def test_per_basic(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("per_basic")
     n = len(data)
     for i in range(n):
@@ -64,10 +59,9 @@ def test_per_basic(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {f"x_{i}": data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -75,24 +69,11 @@ def test_per_basic(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("s_acctbal")])},
     )
-    perf_tracker.record(
-        "per_basic",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        len(set(r[2] for r in data)),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.per_clause
 @pytest.mark.correctness
-def test_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_solver):
     """`per` with integer variables and a weighted constraint."""
     sql = """
         SELECT ps_partkey, ps_suppkey, ps_availqty, ps_supplycost, x
@@ -101,9 +82,7 @@ def test_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_solver, perf_
         SUCH THAT per ps_partkey: sum(x * ps_supplycost) by (ps_partkey) <= 1000
         MAXIMIZE SUM(x * ps_availqty)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -115,7 +94,6 @@ def test_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_solver, perf_
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("per_integer")
     n = len(data)
     for i in range(n):
@@ -131,10 +109,9 @@ def test_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_solver, perf_
         {f"x_{i}": data[i][2] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -142,25 +119,12 @@ def test_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_solver, perf_
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("ps_availqty")])},
     )
-    perf_tracker.record(
-        "per_with_integer_variable",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        len(set(r[0] for r in data)),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.per_clause
 @pytest.mark.when_constraint
 @pytest.mark.correctness
-def test_per_combined_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_per_combined_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """`per` and `when` used together — group-level constraint with row filter."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity,
@@ -171,9 +135,7 @@ def test_per_combined_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tra
             AND SUM(x) <= 30
         MAXIMIZE when l_returnflag = 'R': sum(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -186,7 +148,6 @@ def test_per_combined_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tra
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("per_when")
     n = len(data)
     for i in range(n):
@@ -208,10 +169,9 @@ def test_per_combined_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tra
         {f"x_{i}": data[i][2] if data[i][4] == "R" else 0.0 for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
@@ -225,25 +185,12 @@ def test_per_combined_with_when(decidb_cli, duckdb_conn, oracle_solver, perf_tra
             )
         },
     )
-    perf_tracker.record(
-        "per_combined_with_when",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        len(set(r[4] for r in data)) + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
-    )
 
 
 @pytest.mark.per_clause
 @pytest.mark.cons_comparison
 @pytest.mark.correctness
-def test_per_not_equal(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_per_not_equal(decidb_cli, duckdb_conn, oracle_solver):
     """`per` with <> operator — Big-M disjunction generated per group."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_returnflag, l_extendedprice, x
@@ -253,9 +200,7 @@ def test_per_not_equal(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
             AND SUM(x) <= 15
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -267,7 +212,6 @@ def test_per_not_equal(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("per_ne")
     n = len(data)
     for i in range(n):
@@ -290,29 +234,15 @@ def test_per_not_equal(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {f"x_{i}": data[i][3] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-    perf_tracker.record(
-        "per_not_equal",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        len(set(r[2] for r in data)) + 1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -435,7 +365,7 @@ def test_per_null_group_key(decidb_cli, scope_solver, scope, when):
 
 @pytest.mark.per_clause
 @pytest.mark.correctness
-def test_per_different_grouping_columns(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_per_different_grouping_columns(decidb_cli, duckdb_conn, oracle_solver):
     """Two `per` constraints on different columns — overlapping group structures."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_returnflag, l_linestatus,
@@ -446,9 +376,7 @@ def test_per_different_grouping_columns(decidb_cli, duckdb_conn, oracle_solver, 
             AND per l_linestatus: sum(x) by (l_linestatus) <= 8
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -461,7 +389,6 @@ def test_per_different_grouping_columns(decidb_cli, duckdb_conn, oracle_solver, 
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("per_two_groupings")
     n = len(data)
     for i in range(n):
@@ -484,29 +411,15 @@ def test_per_different_grouping_columns(decidb_cli, duckdb_conn, oracle_solver, 
         {f"x_{i}": data[i][4] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-    perf_tracker.record(
-        "per_different_grouping_columns",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        len(set(r[2] for r in data)) + len(set(r[3] for r in data)),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -515,7 +428,7 @@ def test_per_different_grouping_columns(decidb_cli, duckdb_conn, oracle_solver, 
 @pytest.mark.cons_between
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_real_between_per_oracle(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_real_between_per_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """`per` grouping combined with BETWEEN on a REAL variable.
 
     Regression test for the integer-step rewrite sweep. The `per` rewrite
@@ -532,9 +445,7 @@ def test_real_between_per_oracle(decidb_cli, duckdb_conn, oracle_solver, perf_tr
             AND per l_linestatus: sum(x) by (l_linestatus) <= 10
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -546,7 +457,6 @@ def test_real_between_per_oracle(decidb_cli, duckdb_conn, oracle_solver, perf_tr
     ).fetchall()
     n = len(data)
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("real_between_per")
     vnames = [f"x_{i}" for i in range(n)]
     for v in vnames:
@@ -563,29 +473,15 @@ def test_real_between_per_oracle(decidb_cli, duckdb_conn, oracle_solver, perf_tr
         {vnames[i]: data[i][2] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_rows,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-    perf_tracker.record(
-        "real_between_per_oracle",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        n,
-        n,
-        len(groups),
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 

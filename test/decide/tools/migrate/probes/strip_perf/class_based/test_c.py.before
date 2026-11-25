@@ -1,0 +1,13 @@
+import time
+
+import pytest
+
+
+class TestC:
+    @pytest.mark.parametrize("n", [1, 2])
+    def test_c(self, decidb_cli, perf_tracker, n):
+        t0 = time.perf_counter()
+        rows, _ = decidb_cli.execute(f"SELECT {n}")
+        elapsed = time.perf_counter() - t0
+        perf_tracker.record("c", elapsed)
+        assert rows

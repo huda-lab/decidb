@@ -1,0 +1,7 @@
+import time
+
+
+def test_w(oracle_solver, perf_tracker):
+    t0 = time.perf_counter()
+    result = oracle_solver.solve()
+    perf_tracker.record("w", time.perf_counter() - t0, objective=result.objective_value)

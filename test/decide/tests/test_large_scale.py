@@ -4,8 +4,6 @@ These tests exercise DECIDE on bigger datasets to measure scaling behavior.
 They use wider WHERE ranges to increase the number of decision variables.
 """
 
-import time
-
 import pytest
 
 from solver.types import VarType, ObjSense
@@ -18,7 +16,7 @@ from comparison.compare import compare_solutions
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_knapsack_large(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_knapsack_large(decidb_cli, duckdb_conn, oracle_solver):
     """Knapsack on a larger range (l_orderkey < 500)."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
@@ -28,9 +26,7 @@ def test_knapsack_large(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         SUCH THAT SUM(x * l_quantity) <= 1000
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -42,7 +38,6 @@ def test_knapsack_large(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("knapsack_large")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -58,30 +53,15 @@ def test_knapsack_large(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
         {vnames[i]: data[i][2] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-
-    perf_tracker.record(
-        "knapsack_large",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
 
 
@@ -91,7 +71,7 @@ def test_knapsack_large(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
 @pytest.mark.cons_aggregate
 @pytest.mark.obj_maximize
 @pytest.mark.correctness
-def test_order_selection_large(decidb_cli, duckdb_conn, oracle_solver, perf_tracker):
+def test_order_selection_large(decidb_cli, duckdb_conn, oracle_solver):
     """Order selection on a wider date range (full year 1995)."""
     sql = """
         SELECT o_orderkey, o_totalprice, x
@@ -101,9 +81,7 @@ def test_order_selection_large(decidb_cli, duckdb_conn, oracle_solver, perf_trac
         SUCH THAT SUM(x) <= 1000
         MAXIMIZE SUM(x * o_totalprice)
     """
-    t0 = time.perf_counter()
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    decidb_time = time.perf_counter() - t0
 
     data = duckdb_conn.execute(
         """
@@ -114,7 +92,6 @@ def test_order_selection_large(decidb_cli, duckdb_conn, oracle_solver, perf_trac
     """
     ).fetchall()
 
-    t_build = time.perf_counter()
     oracle_solver.create_model("order_selection_large")
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -130,28 +107,13 @@ def test_order_selection_large(decidb_cli, duckdb_conn, oracle_solver, perf_trac
         {vnames[i]: data[i][1] for i in range(len(data))},
         ObjSense.MAXIMIZE,
     )
-    build_time = time.perf_counter() - t_build
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
+    compare_solutions(
         decidb_result,
         decidb_cols,
         result,
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("o_totalprice")])},
-    )
-
-    perf_tracker.record(
-        "order_selection_large",
-        decidb_time,
-        build_time,
-        result.solve_time_seconds,
-        len(data),
-        len(vnames),
-        1,
-        result.objective_value,
-        oracle_solver.solver_name(),
-        comparison_status=cmp.status,
-        decide_vector=cmp.oracle_vector,
     )
