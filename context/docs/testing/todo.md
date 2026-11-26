@@ -44,28 +44,34 @@ START, the commit the phase starts from.
   eight stages, the guide's numbered sections and one folder per direct-solve rule, so a new test has no obvious home.
   The docs cite test files by name 432 times, in 42 files of `context/docs`.
 - **Change.** Larger than a day: split into day-sized tasks with their own ids when the phase starts. A script,
-  `test/decide/tools/rehome.py`, reads a map of every test file to its folder, runs `git mv`, rewrites the imports,
-  and rewrites the test paths and file names that `context/docs`, `.claude` (the skills and `.claude/CLAUDE.md`),
-  `AGENTS.md` and `test/` cite. The website's links point at test files on another branch (`direct-solve-prototype`)
-  and stay as they are. The map is reviewed with the owner before the move. The folders are those of
+  `test/decide/tools/rehome.py`, reads a map of every file of `test/decide/tests/` and of each forwarding module to
+  its home or to nothing (`test/decide/tools/rehome_map.json`), runs `git mv`, rewrites the imports, applies the
+  reviewed hand edits of `test/decide/tools/rehome_edits.patch`, and rewrites the test paths and file names that
+  `context/docs`, `test/decide` and `test/decidb` cite; it lists those that `.claude` and `AGENTS.md` cite, which are
+  edited by hand in the same commit. The map is reviewed with the owner before the move. The folders are those of
   [redesign.md](redesign.md) § Target layout, each a Python package. A file loses its project word:
-  `test_anr_frames.py` becomes `language/frames/test_frames.py`. Test function names stay. The three renderer copies
-  inside test files give way to `cases/sqltext.py` as their imports are rewritten, each keeping its spelling. The
-  forwarding modules of TEST-18 go. The script runs again on a newer `master` in place of resolving conflicts by
-  hand. The move is one commit, on a day agreed with the other developer, merged the same day.
+  `test_anr_frames.py` becomes `language/frames/test_frames.py`. Test function names stay. The forwarding modules of
+  TEST-18 go, and so do the kit tests that reached only them. The script runs again on a newer `master` in place of
+  resolving conflicts by hand. The move is one commit, on a day agreed with the other developer, merged the same day.
+  What the move makes stale on the website is a follow-up for the website's own branch ([redesign.md](redesign.md)
+  § Known follow-ups).
 - **Needs.** The content-keyed cache and the forwarding modules (TEST-18); the day of the move, agreed with the other
   developer.
-- **Done when.** The gates Matrix, Goldens, Same queries and No product change, with START's outcome total. The sorted
-  test function names equal START's. Outside this file and the scripts of `test/decide/tools/`, no file under
-  `context/docs`, `.claude`, `AGENTS.md` or `test` names the old folder; this finds nothing:
+- **Done when.** The gates Matrix, Goldens, Same queries and No product change. Each mode's outcome total is START's
+  less the 15 node ids that `removed_tests` of `test/decide/tools/rehome_map.json` names, plus the tests of
+  `test_tools_*.py`; every other START test keeps its outcome under its new name. The sorted test function names are
+  START's less the 6 functions of those ids, plus the tools' tests. Outside this file and the scripts of
+  `test/decide/tools/`, no file under `context/docs`, `.claude`, `AGENTS.md` or `test` names the old folder; this
+  finds nothing:
 
   ```bash
   git grep -e 'test/decide/tests/' -- context/docs .claude AGENTS.md test \
       ':!context/docs/testing/todo.md' ':!test/decide/tools'
   ```
 
-  Every test file name cited under those paths that names a file at START names one after the move. Each `-k` pattern
-  written there selects the same test functions as at START, collected on both commits.
+  Every test file name cited under those paths that names a file at START names one after the move, and each `-k`
+  pattern written there selects the same test functions as at START, collected on both commits, except in the
+  passages that the map's `history` lists, each dated or naming its commit.
 
 ## TEST-20 — Phase 4: one judge, one evaluator, one way to pick a mode
 
@@ -130,7 +136,8 @@ START, the commit the phase starts from.
   its hand-built gurobipy model and the language oracle give the same optimum on the same data; one hand-built model
   per construct stays in `suites/tooling/` as a lasting cross-check. About 40 TPC-H tests stay in
   `suites/workloads/`; the rest are restated on small named datasets. The first family is the trial that decides how
-  far the phase goes.
+  far the phase goes. The value-to-SQL renderers still written inside test files give way to `cases/sqltext.py` as
+  their families convert.
 - **Needs.** One judge and one evaluator (TEST-20).
 - **Done when.** Per family: the gates Matrix, No arm lost, Broken on purpose and No product change, and the map from
   old tests to cases reviewed with the owner.

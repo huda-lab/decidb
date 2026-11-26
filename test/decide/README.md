@@ -15,7 +15,7 @@ the repository root:
 ```bash
 make decide-test                                 # the golden model check, then the whole suite
 ./test/decide/run_tests.sh                       # the suite alone
-./test/decide/run_tests.sh -k test_var_boolean   # tests whose name or file holds the text
+./test/decide/run_tests.sh -k bilinear           # tests whose name or file holds the text
 ./test/decide/run_tests.sh -k test_q01_knapsack_binary
 ./test/decide/run_tests.sh -m large_scale        # only the two scale tests
 ./test/decide/run_tests.sh -m "not large_scale"  # every test but those two
@@ -27,12 +27,14 @@ can start a Gurobi environment, and runs pytest on `tests/`; its arguments go to
 of the suite.
 
 `-k` matches text, ignoring case, in a test's name (its parameter id included), its file and folder, its class and
-the names of the marks it carries. At `42d142acb4` the tests also carried 37 feature labels as marks (`var_boolean`,
-`cons_aggregate`, `correctness`, ...), which Phase 1 of the redesign removed. A `-k` word that is part of one of those
-labels therefore selects fewer tests than it did there: `-k correctness` 7 tests instead of 6,330, `-k error` 564
-instead of 1,277, `-k quadratic` 147 instead of 340, `-k min_max` 104 instead of 322, and `-k diagnostic`, which
-matched the label `query_diagnostics`, 483 instead of 678. To run one file, name it: `-k test_min_max.py` selects the
-57 tests of `tests/test_min_max.py`.
+the names of the marks it carries. To run one file, name it: `-k test_min_max.py` selects the 57 tests of
+`tests/test_min_max.py`.
+
+Measured on Phase 1's result (`ae0c55eb27`): at `42d142acb4` the tests also carried 37 feature labels as marks
+(`var_boolean`, `cons_aggregate`, `correctness`, ...), which Phase 1 of the redesign removed. A `-k` word that is part
+of one of those labels therefore selects fewer tests than it did there: `-k correctness` 7 tests instead of 6,330,
+`-k error` 564 instead of 1,277, `-k quadratic` 147 instead of 340, `-k min_max` 104 instead of 322, and
+`-k diagnostic`, which matched the label `query_diagnostics`, 483 instead of 678.
 
 By default the tests run on 8 xdist workers. On 24 November 2026 the default run took 58 s for 8,512 tests on an
 8-core machine. `test_query_diagnostics_slow.py`, whose tests wait on solver time limits, is about 10% of the summed
@@ -126,7 +128,7 @@ before it: each query must print what it printed then.
 
 ```bash
 test/decide/capture_suite_log.sh capture                       # four modes into results/suite_log_<short hash>/
-test/decide/capture_suite_log.sh capture --modes auto -k anr   # one mode, part of the suite
+test/decide/capture_suite_log.sh capture --modes auto -k avg   # one mode, part of the suite
 test/decide/capture_suite_log.sh capture --out DIR             # into DIR, for a second log of one commit
 test/decide/capture_suite_log.sh compare OLD NEW [--again OLD_AGAIN] [--limit N]
 ```

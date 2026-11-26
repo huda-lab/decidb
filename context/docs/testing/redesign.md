@@ -202,7 +202,7 @@ against START, not against `origin/master`, so the earlier phases of the series 
 
 | Gate | Command | Proves |
 |---|---|---|
-| Matrix | `test/decide/run_direct_matrix.sh` | the four pytest modes and the C++ tests pass, and every mode reports the same outcome total (START's, in a phase that only moves code) |
+| Matrix | `test/decide/run_direct_matrix.sh` | the four pytest modes and the C++ tests pass, and every mode reports the same outcome total (START's, plus the tests of new code and less the tests deleted with the code they reached, in a phase that only moves code) |
 | Goldens | the golden check that opens each `make decide-test`; `git diff --stat START HEAD -- test/decide/golden` prints nothing | the built models did not move, so the product did not |
 | Same queries | the suite log, below | the result runs the queries START ran, with the same output; queries pair by SQL and environment, not by test |
 | No arm lost | `make decide-coverage` on START and on the result, below | every branch arm START's tests reach, the result's tests reach |
@@ -247,6 +247,10 @@ The capture of Phase 2's first commit saw one more, under `highs`: in
 `test_bilinear.py::test_bool_times_bool_constrained` any two of the three rows reach the optimum, and which two the
 binary picks follows the order in which its threads deliver the rows (with `SET threads=1` it picks the same two every
 time). So a query known to vary is any query of these 17 test functions, in any mode.
+
+When a phase renames tests, the compare's waiver for a solve every run stopped needs each test that ran the query to
+pass in both logs, by name: Phase 3 reads START's logs translated to the new names with its map, and Phase 4 passes
+the compare its map of ids.
 
 **No arm lost.** Both runs instrument every DECIDE source, not only the default `COVERAGE_SOURCES`, and keep their
 reports in folders of their own:
