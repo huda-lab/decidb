@@ -1,4 +1,4 @@
-"""Tests for(REAL) (continuous) decision variables.
+"""Tests for REAL (continuous) decision variables.
 
 Covers:
   - test_real_basic: simple LP with DECIDE x(REAL)

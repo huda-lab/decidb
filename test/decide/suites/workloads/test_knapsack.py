@@ -1,4 +1,4 @@
-"""Tests for(BOOL) decision variables.
+"""Tests for BOOL decision variables: binary knapsacks on lineitem.
 
 Covers:
   - q01_knapsack_binary: binary knapsack on lineitem
