@@ -1311,7 +1311,7 @@ def test_bilinear_bool_bool_coeff_minimize(decidb_cli, oracle_solver):
         and fails the oracle comparison against 5.
 
     AND-linearization is encoded in the oracle via `add_bool_and`
-    (`_oracle_helpers.py:211`).
+    (`testkit/oracle/encodings.py`).
     """
     sql = """
         WITH data AS (

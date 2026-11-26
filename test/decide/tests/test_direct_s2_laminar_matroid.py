@@ -25,10 +25,8 @@ decision point each:
   same level, rounded as the constant ones are, NULL (no limit), below zero (infeasible), with fixed rows and under a
   `when`; a NaN cap raises the solver's error before the first row leaves.
 
-Note: `oracle_solver` caches each result under the test node id plus a hash of the test function's source. The case
-tables and the model builder live outside that source, so editing them does not invalidate the cache; a stale value
-fails loudly with an objective mismatch. After changing a case or `_s2_constraints`, remove its entries from
-`results/oracle_cache.json`.
+Note: `oracle_solver` keys each result by the model the test builds (`testkit/oracle/cache.py`), so a change to a case
+or to the model builder solves it again, and moving or renaming a test keeps its entries.
 """
 
 import math

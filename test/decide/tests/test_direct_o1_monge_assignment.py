@@ -14,9 +14,8 @@ several copies of a pair. The checker therefore reads classes from the result ro
 What a result comparison cannot see (which plan ran, EXPLAIN, prepared plans, DIAGNOSE, the all-rows read) stays in
 `test_direct_rule_conformance.py`.
 
-Note: `oracle_solver` caches each result under the test node id plus a hash of the test function's source. The case
-table and the model builder live outside that source, so after editing a case or `_oracle_model`, remove its entries
-from `results/oracle_cache.json`.
+Note: `oracle_solver` keys each result by the model the test builds (`testkit/oracle/cache.py`), so a change to a case
+or to the model builder solves it again, and moving or renaming a test keeps its entries.
 """
 
 import math

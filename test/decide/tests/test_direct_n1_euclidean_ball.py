@@ -22,9 +22,8 @@ path computes the formula, so it stays inside a ball to rounding.
 What a result comparison cannot see (which plan ran, EXPLAIN, prepared plans, DIAGNOSE, pruning) stays in
 `test_direct_rule_conformance.py`.
 
-Note: `oracle_solver` caches each result under the test node id plus a hash of the test function's source. The case
-tables live outside that source, so editing a case does not invalidate the cache; a stale value fails loudly with an
-objective mismatch. After changing a case or the model builder, remove its entries from `results/oracle_cache.json`.
+Note: `oracle_solver` keys each result by the model the test builds (`testkit/oracle/cache.py`), so a change to a case
+or to the model builder solves it again, and moving or renaming a test keeps its entries.
 """
 
 import math
