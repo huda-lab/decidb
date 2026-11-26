@@ -139,15 +139,15 @@ the test, the environment the wrapper added, the SQL, the exit code, stdout and 
 `junit.xml`, `pytest.log` and a manifest of the commit and the binary. Only queries that go through the wrapper are
 logged: `golden/capture.sh` and the fuzz runner call the binary themselves.
 
-**Compare.** `suite_log.py` pairs queries by SQL and wrapper environment, never by test, and compares a query's runs as
-a set. What a run may vary (numbers past 6 places, row order, timings, temporary paths, and the values of a solve that
-every run stopped before proving an answer) is listed in its docstring; any other change is a difference. No output
-states the objective, so a person reads each difference. A query with several optimal answers can print another one
-in a second run of the same binary: `--again` names a second log of OLD's commit, and an output either of OLD's runs
-printed counts as seen. The queries of `test_descents_merged_from_real_threads_reach_the_optimum` are such queries:
-they read their rows on several threads, and two captures of one commit print different optimal answers for them in
-every mode. The exit code is 0 with no difference, 1 with some (a query or a mode only one log holds counts), and 2
-when a log holds no mode.
+**Compare.** The compare (`testkit/harness/suite_log.py`, run by `capture_suite_log.sh compare`) pairs queries by SQL
+and wrapper environment, never by test, and compares a query's runs as a set. What a run may vary (numbers past 6
+places, row order, timings, temporary paths, and the values of a solve that every run stopped before proving an answer)
+is listed in its docstring; any other change is a difference. No output states the objective, so a person reads each
+difference. A query with several optimal answers can print another one in a second run of the same binary: `--again`
+names a second log of OLD's commit, and an output either of OLD's runs printed counts as seen. The queries of
+`test_descents_merged_from_real_threads_reach_the_optimum` are such queries: they read their rows on several threads,
+and two captures of one commit print different optimal answers for them in every mode. The exit code is 0 with no
+difference, 1 with some (a query or a mode only one log holds counts), and 2 when a log holds no mode.
 
 ## Coverage
 
@@ -196,11 +196,11 @@ test/decide/
 ├── run_coverage.sh         # the suite with one coverage profile per test
 ├── conftest.py             # fixtures
 ├── pytest.ini              # registered markers, --strict-markers, pythonpath, the testkit plugins
-├── suite_log.py            # compares two suite logs
 ├── coverage_plugin.py      # per-test coverage profiles, inert unless DECIDB_COVERAGE_DIR is set
 ├── coverage_report.py      # coverage report and comparison
 ├── testkit/                # the test kit: its layers, their import check (layers.py) and its plugins;
-│                           # the oracle cache is oracle/cache.py, and its session plugins/oracle_session.py
+│                           # the oracle cache is oracle/cache.py, and its session plugins/oracle_session.py;
+│                           # the suite log's writer and compare are harness/suite_log.py
 ├── golden/                 # golden model dumps: corpus, baselines, check and capture
 ├── fuzz/                   # differential fuzzers
 ├── suites/                 # the tests, one folder per kind of promise (language/, pipeline/, direct/,

@@ -1,4 +1,4 @@
-"""The suite log's compare (``suite_log.py``): one minimal pair of real records per verdict branch.
+"""The suite log's compare (``testkit/harness/suite_log.py``): one minimal pair of real records per verdict branch.
 
 Every record below was captured from the suite at ed249504d4, and every pair named "real" is two captures of the same
 binary, so the compare must call it the same or unproven. Other pairs change one thing in a real record (one printed
@@ -15,7 +15,7 @@ from xml.sax.saxutils import escape
 
 import pytest
 
-from suite_log import main
+from testkit.harness.suite_log import main
 
 #: The caret under ``LINE 4:`` is placed by spaces.
 CARET = {

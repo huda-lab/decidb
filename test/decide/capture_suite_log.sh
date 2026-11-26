@@ -20,9 +20,9 @@
 # environment stays on.
 # The exit code is 0 only when every mode ran and passed.
 #
-# compare is suite_log.py, whose docstring holds its rules: it pairs each query by its SQL and the environment the
-# wrapper gave it, prints every query that differs, and exits 0 with none, 1 with some (a query or a mode only one log
-# holds counts), 2 when a log holds no mode.
+# compare is testkit/harness/suite_log.py, whose docstring holds its rules: it pairs each query by its SQL and the
+# environment the wrapper gave it, prints every query that differs, and exits 0 with none, 1 with some (a query or a
+# mode only one log holds counts), 2 when a log holds no mode.
 
 set -uo pipefail
 
@@ -100,6 +100,7 @@ capture() {
 
 case "${1:-}" in
     capture) shift; capture ${@+"$@"} ;;
-    compare) shift; exec "${SCRIPT_DIR}/.venv/bin/python3" "${SCRIPT_DIR}/suite_log.py" ${@+"$@"} ;;
+    compare) shift; exec env PYTHONPATH="${SCRIPT_DIR}${PYTHONPATH:+:${PYTHONPATH}}" \
+        "${SCRIPT_DIR}/.venv/bin/python3" -P -m testkit.harness.suite_log ${@+"$@"} ;;
     *) sed -n '2,9p' "${BASH_SOURCE[0]}"; exit 2 ;;
 esac

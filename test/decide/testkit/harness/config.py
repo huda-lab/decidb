@@ -43,7 +43,7 @@ TIME_SCALE_ENV: Final = "DECIDB_TEST_TIME_SCALE"
 #: Set to ``0`` to start a new process for every query, as the wrapper did before sessions.
 REUSE_ENV: Final = "DECIDB_TEST_REUSE_PROCESS"
 
-#: Names a directory to turn the suite log on (``suite_log.py``). Unset, nothing is written.
+#: Names a directory to turn the suite log on (``testkit/harness/suite_log.py``). Unset, nothing is written.
 SUITE_LOG_ENV: Final = "DECIDB_SUITE_LOG"
 
 #: Variables pytest changes on every test, which DeciDB never reads: left out of a session's key and of the suite log.
