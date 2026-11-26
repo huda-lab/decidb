@@ -266,7 +266,8 @@ backends take doubles, so every value ends up there.
 - **Binder-inserted casts are transparent**; they never change the model. Ordinary SQL, and the `SELECT` list after
   the solve, are unaffected.
 - **Beyond 2^53**, a DECIDE model and row-by-row SQL can disagree (SQL rounds each side, DeciDB folds the bound once).
-  Pinned by `suites/pipeline/s04_canonicalizer/test_cast_policy.py::test_magnitudes_beyond_double_domain_are_a_documented_limit`.
+  Pinned by
+  `suites/pipeline/s04_canonicalizer/test_cast_policy.py::test_magnitudes_beyond_double_domain_are_a_documented_limit`.
 - **Very large and very small numbers warn, then solve.** A solver accepts an integer value within 1e-6 of a whole
   number, a row within 1e-6 of its limit, and an objective that improves by less than 1e-6 as optimal; numbers at these
   sizes can carry that slack into a visible error. When the model sent to a solver holds a coefficient of 1e6 or more, a
@@ -507,8 +508,9 @@ per t.g: sum(per t.h: max(per t.k: sum(x) by (t.g, t.h, t.k)) by (t.g, t.h)) by 
   the operand's own scope: `2 * sum(x - avg(t.v) by (t.h)) by (t.g)` is linear, as `sum(2 * x - 2 * avg(t.v) by (t.h))
   by (t.g)` is.
 
-Tests: `test/decide/suites/language/reducers/test_nested_reducers.py` (the fixtures, the deck's example 9 as written among them, a grid of
-nests at depth 2 and 3, the bounds through a nest), `suites/language/objectives/test_produced_once.py` (the objective).
+Tests: `test/decide/suites/language/reducers/test_nested_reducers.py` (the fixtures, the deck's example 9 as written
+among them, a grid of nests at depth 2 and 3, the bounds through a nest),
+`suites/language/objectives/test_produced_once.py` (the objective).
 
 ### 5.6 Frame selectors — `at(...) over (...)`
 
@@ -606,11 +608,11 @@ x) over (t.period)', which can take fractional values"*).
 
 Tests: `test/decidb/test_frame_parser.test` (answers, parse and bind errors, ordinary SQL windows unchanged),
 `test/decide/suites/language/frames/test_frames.py` (`TestSyntax`; `TestPoint` and `TestRange`: every frame fixture of
-`suites/language/cases.py`, every pair of ends under both steps, each policy, open and cyclic, judged by the oracle; the deck's
-examples 1, 3, 4 and 5 and the clauses of pp. 50, 52 and 53 as written, 2 and 6 with a decision added to their bound
-(the deck writes them over data alone, which a clause refuses), and the DeQL comparison with its declarations adapted;
-shapes and errors), `test/decide/suites/language/frames/test_composition.py`
-(members dropped, under `abs` and `norm`, the objective, a `MIN`/`MAX` beside a `SUM`, both solvers),
+`suites/language/cases.py`, every pair of ends under both steps, each policy, open and cyclic, judged by the oracle; the
+deck's examples 1, 3, 4 and 5 and the clauses of pp. 50, 52 and 53 as written, 2 and 6 with a decision added to their
+bound (the deck writes them over data alone, which a clause refuses), and the DeQL comparison with its declarations
+adapted; shapes and errors), `test/decide/suites/language/frames/test_composition.py` (members dropped, under `abs` and
+`norm`, the objective, a `MIN`/`MAX` beside a `SUM`, both solvers),
 `test/decide/suites/diagnose/test_variants_nests_and_frames.py` (DIAGNOSE and EXPLAIN over variants, nests and frames),
 `test/common/test_decidb_plan_serialization.cpp` (a placed point and range round-trip).
 
@@ -624,7 +626,8 @@ SUCH THAT
 ```
 
 `when` comes before `per`, and the colon is required when either is present. The same form scopes the objective and a
-reducer's argument. Tests: `suites/language/scopes/test_scoped_constraints.py`, `suites/language/scopes/test_combinations.py`, `suites/language/scopes/test_bare_clauses.py`.
+reducer's argument. Tests: `suites/language/scopes/test_scoped_constraints.py`,
+`suites/language/scopes/test_combinations.py`, `suites/language/scopes/test_bare_clauses.py`.
 
 ### 6.1 Evaluation
 
@@ -714,8 +717,9 @@ Tuple terms and reducers mix freely on either side. Each comparison takes one of
   (`b * sum(x)`) leaves the product `b * helper`, which stays exact as any `BOOL` product does (§4).
 
 `EXPLAIN` names a helper by its reducer; `DIAGNOSE` names the clause and never a definition row. Tests:
-`test/decide/suites/pipeline/s05_optimizer/test_value_rewrite.py`, `test/decide/suites/pipeline/s06_formulation/test_helper_inlining.py` (a helper written in or
-kept, model sizes pinned) and `test/common/test_decidb_helper_inlining.cpp`.
+`test/decide/suites/pipeline/s05_optimizer/test_value_rewrite.py`,
+`test/decide/suites/pipeline/s06_formulation/test_helper_inlining.py` (a helper written in or kept, model sizes pinned)
+and `test/common/test_decidb_helper_inlining.cpp`.
 
 ### 6.5 Deck examples 1–8
 
@@ -784,11 +788,13 @@ per D.depotID: ship <= 10
 per (): sum(ship) <= networkCapacity
 ```
 
-`EXPLAIN ANALYZE` prints, under a clause whose classes held more than one variant, how many instances they made
-(§9): *"↳ per t.g: 2 constraints from 1 class, one per distinct (t.a) within a class"*. It prints no such line for a
-clause with no `per` whose instances merged. A plain `EXPLAIN` reads no data, so it cannot count them. Tests:
-`test/decide/suites/language/variants_null_empty/test_variant_signatures.py`, `suites/language/variants_null_empty/test_variant_instances.py` (the deck's pp. 26, 27 and 34-36 as written among
-its fixtures), `suites/language/variants_null_empty/test_variant_bounds_both_paths.py` and the scope grid (`suites/language/scopes/test_combinations.py`).
+`EXPLAIN ANALYZE` prints, under a clause whose classes held more than one variant, how many instances they made (§9):
+*"↳ per t.g: 2 constraints from 1 class, one per distinct (t.a) within a class"*. It prints no such line for a clause
+with no `per` whose instances merged. A plain `EXPLAIN` reads no data, so it cannot count them. Tests:
+`test/decide/suites/language/variants_null_empty/test_variant_signatures.py`,
+`suites/language/variants_null_empty/test_variant_instances.py` (the deck's pp. 26, 27 and 34-36 as written among its
+fixtures), `suites/language/variants_null_empty/test_variant_bounds_both_paths.py` and the scope grid
+(`suites/language/scopes/test_combinations.py`).
 
 ### 7.2 NULL and empty sets
 
@@ -926,7 +932,8 @@ D89), in place of the line saying it becomes a helper decision.
 rewritten row, the decision structure of a plan's canonical layer) uses lower-case reducers and keywords and spells
 every column as the query does.
 
-Tests: `test/decide/suites/messages/test_explain.py`, `suites/diagnose/test_scoped_clauses.py`. Internals: [explain.md](explain.md).
+Tests: `test/decide/suites/messages/test_explain.py`, `suites/diagnose/test_scoped_clauses.py`. Internals:
+[explain.md](explain.md).
 
 ## 10. Direct solve
 

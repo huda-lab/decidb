@@ -136,16 +136,16 @@ on these shapes is in [todo.md](todo.md).
 - Conformance: the `A2` fixture in `test/decide/suites/direct/rule_fixtures.py` (the worked example; near misses that
   decline, L0 among them, and forms that apply, keyed, with data bounds, a data weight and an `ABS` among them; late
   NaN values and bounds, query-wide and keyed, and a too-large error, on the last of 5,000 rows).
-- Differential oracle: `test/decide/suites/direct/rules/test_a2_single_facility_location.py`: query-wide, keyed, data-bound,
-  weighted, absolute and maximum-absolute case tables against the oracle, one case per branch of the plan, each named
-  for it (the lower and the upper median, a clamp up, down or none, the nearest-0 tie, no kept row, a NULL value, a
-  point interval; each spelling once). The oracle accepts any optimal point; the same test checks, on its `require`
-  run, the ruled tie point derived by enumeration (`_ruled_point`) and that `-0.0` prints as `0.0`. Parent contexts;
-  random problems; error and boundary tables, a turning point past a DOUBLE
-  among them (`test_a2_a_turning_point_past_a_double_*`: a finite end answers it, an open end is too large); the
-  infeasible and unbounded texts on both backends; the warnings; HiGHS's refusal of a data weight.
-- Error text: `test_a2_*_word_for_word` in `suites/direct/test_user_facing.py` (values, keyed values, NaN data bounds, NaN
-  weights, the unbounded error).
+- Differential oracle: `test/decide/suites/direct/rules/test_a2_single_facility_location.py`: query-wide, keyed,
+  data-bound, weighted, absolute and maximum-absolute case tables against the oracle, one case per branch of the plan,
+  each named for it (the lower and the upper median, a clamp up, down or none, the nearest-0 tie, no kept row, a NULL
+  value, a point interval; each spelling once). The oracle accepts any optimal point; the same test checks, on its
+  `require` run, the ruled tie point derived by enumeration (`_ruled_point`) and that `-0.0` prints as `0.0`. Parent
+  contexts; random problems; error and boundary tables, a turning point past a DOUBLE among them
+  (`test_a2_a_turning_point_past_a_double_*`: a finite end answers it, an open end is too large); the infeasible and
+  unbounded texts on both backends; the warnings; HiGHS's refusal of a data weight.
+- Error text: `test_a2_*_word_for_word` in `suites/direct/test_user_facing.py` (values, keyed values, NaN data bounds,
+  NaN weights, the unbounded error).
 - C++: `A2AppliesShapes` and `A2DeclineShapes` in `test/common/test_decidb_direct_decline.cpp`, one decline per
   `CheckCondition` branch, and the partition test against every other rule; the keyed scope's key and the guarded
   square weight in `test_decidb_direct_readers.cpp`.

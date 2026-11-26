@@ -155,46 +155,46 @@ columns in a scan of their own.
   among them, keeps an entry per row it holds, each an instance of its own. An F reached along several paths within
   another F's slots (an L0 indicator over an ABS, each per class) numbers its slots path by path within each chunk, so
   its numbering follows how the rows are cut, at chunk size 1 or 2,048 alike; the model does not.
-  `suites/pipeline/s08_execution/test_parallel_sink.py` runs eight shapes on real threads (a Parquet file of five row groups of 2,048 rows, the
-  writer's smallest, read on four threads), whose rows reach the buffer in an order that changes from run to run, and
-  asserts that every run's answer reaches its solver model's optimum. The descent is a Composite traversal vectorized by
-  selection, as
-  DuckDB's filters hand a selection vector on: a window of the input at a time, a node's `when` parts, keys and σ fields
-  execute only on the rows that reach it (`Reach`: the rows, and the enclosing slot each arrives in), and each key's
-  rows find their slots in a `DecideKeyMap` (`decide_key_map.hpp`). That is DuckDB's GROUP BY hash table
-  (`GroupedAggregateHashTable`) with no aggregate and one register per group, which holds the group's slot, probed a
-  vector at a time: NULL is equal to NULL, and a collated column compares under its collation. The nodes of one key
-  outside an enclosing slot share its dictionary (a Flyweight, `SharedDictionary`), each numbering its own slots in the
-  order its rows reach them. A key is evaluated once on a row of a window, by the first node that reads it there, and
-  every later read slices those values (`KeyReads`); a row a read raised on is not held, so each node reading it raises
-  at its own rank. A decision's `per` key and a reducer's `by` key alike (`per g: x` with `sum(x) by (g)`) are one
-  key (`FindOrCreateDecideKey`), read once per row and hashed twice: the decision's classes in their layout's map
-  (`FindDecisionGroups`), the reducer's slots in the key's dictionary (`FindGroups`). No test counts either.
-  `DecideTree::Verify` checks at plan time, in a debug build, that the descent reads of a row only its nodes' own `when`
-  parts, keys and bare input columns: a carried column, a program column and a σ value are each an input column. A
-  node's entries are columns (`DecideNodeContainer`): per entry its row, its enclosing slot, its slot and, for a set E
-  alone, its instance, and its values in `DecideColumns`, chunks of 2,048 rows held in memory, so that a window of
-  entries is one chunk an executor reads in place. An entry that stands for its row alone holds no decision's instance
-  (`DecideEntryLayout::signature`), which its row gives; a node per row keeps no slot arrays, since its entries are its
-  slots; a constant program column is held once. A G's or O's groups lie in no enclosing slot, because the rewrites
-  already make a reducer's key its whole path key (`language/guide.md` §5.5): only a `by` opens a level, and an E's
-  classes lie within the G or O they feed. A collated key folds each read's spelling into its group's least, one
+  `suites/pipeline/s08_execution/test_parallel_sink.py` runs eight shapes on real threads (a Parquet file of five row
+  groups of 2,048 rows, the writer's smallest, read on four threads), whose rows reach the buffer in an order that
+  changes from run to run, and asserts that every run's answer reaches its solver model's optimum. The descent is a
+  Composite traversal vectorized by selection, as DuckDB's filters hand a selection vector on: a window of the input at
+  a time, a node's `when` parts, keys and σ fields execute only on the rows that reach it (`Reach`: the rows, and the
+  enclosing slot each arrives in), and each key's rows find their slots in a `DecideKeyMap` (`decide_key_map.hpp`). That
+  is DuckDB's GROUP BY hash table (`GroupedAggregateHashTable`) with no aggregate and one register per group, which
+  holds the group's slot, probed a vector at a time: NULL is equal to NULL, and a collated column compares under its
+  collation. The nodes of one key outside an enclosing slot share its dictionary (a Flyweight, `SharedDictionary`), each
+  numbering its own slots in the order its rows reach them. A key is evaluated once on a row of a window, by the first
+  node that reads it there, and every later read slices those values (`KeyReads`); a row a read raised on is not held,
+  so each node reading it raises at its own rank. A decision's `per` key and a reducer's `by` key alike (`per g: x` with
+  `sum(x) by (g)`) are one key (`FindOrCreateDecideKey`), read once per row and hashed twice: the decision's classes in
+  their layout's map (`FindDecisionGroups`), the reducer's slots in the key's dictionary (`FindGroups`). No test counts
+  either. `DecideTree::Verify` checks at plan time, in a debug build, that the descent reads of a row only its nodes'
+  own `when` parts, keys and bare input columns: a carried column, a program column and a σ value are each an input
+  column. A node's entries are columns (`DecideNodeContainer`): per entry its row, its enclosing slot, its slot and, for
+  a set E alone, its instance, and its values in `DecideColumns`, chunks of 2,048 rows held in memory, so that a window
+  of entries is one chunk an executor reads in place. An entry that stands for its row alone holds no decision's
+  instance (`DecideEntryLayout::signature`), which its row gives; a node per row keeps no slot arrays, since its entries
+  are its slots; a constant program column is held once. A G's or O's groups lie in no enclosing slot, because the
+  rewrites already make a reducer's key its whole path key (`language/guide.md` §5.5): only a `by` opens a level, and an
+  E's classes lie within the G or O they feed. A collated key folds each read's spelling into its group's least, one
   dictionary per key across every node, and a position takes its rows' least spelling when the descent finishes (D69).
   Each slot of a collated key also keeps its own least spelling over the rows its node holds in it
-  (`DecideNodeGroups::spellings`), which names a variant's class. A set E keeps one entry per distinct slot, σ,
-  carried columns and reads, found by one probe of its entries' `DecideKeyMap`, at least one per variant; its instances
-  are its distinct (slot, σ). A clause root whose classes agree on everything it reads (`DecideNode::merges_classes`,
-  from `DecideCanonicalizer::MergesClasses`) leaves the slot out of the instance key and keeps it in the entry
-  (`InsertDistinct`): its instances are its distinct σ over every class, and a merged instance is named by its
-  first class. It records each row it keeps with the entry standing for it
-  (`DecideNodeContainer::routed`): a pair per kept row, which the objective's root, a grouped or class root and a
-  relation-qualified reducer's operand read. A grouped root under `per K:` holds a kept row in no class of K too, in a
-  slot of its own (`DecideNodeGroups::in_a_class`), since the row still lies in a group whose row reads it. So does an O
-  an anchor whose `within` column is NULL: it lies in no timeline (D75), and its slot is no timeline's. So does a
-  relation-qualified reducer's operand hold a row its `when` keeps in no class of its `per`: the reducer's terms are
-  computed there and its qualifier keeps no value of the row, which still lies in its group (`language/guide.md` §5.3).
-  A row a node's key leaves in no class (a NULL in a written column, `language/guide.md` §5.2) is read by nothing
-  below the key: a G, a frame and a helper of it hold no slot for it, so an error in its values raises nothing (D81). A group's rank is its group number: NULL sorts after every value, as `ORDER BY` places it.
+  (`DecideNodeGroups::spellings`), which names a variant's class. A set E keeps one entry per distinct slot, σ, carried
+  columns and reads, found by one probe of its entries' `DecideKeyMap`, at least one per variant; its instances are its
+  distinct (slot, σ). A clause root whose classes agree on everything it reads (`DecideNode::merges_classes`, from
+  `DecideCanonicalizer::MergesClasses`) leaves the slot out of the instance key and keeps it in the entry
+  (`InsertDistinct`): its instances are its distinct σ over every class, and a merged instance is named by its first
+  class. It records each row it keeps with the entry standing for it (`DecideNodeContainer::routed`): a pair per kept
+  row, which the objective's root, a grouped or class root and a relation-qualified reducer's operand read. A grouped
+  root under `per K:` holds a kept row in no class of K too, in a slot of its own (`DecideNodeGroups::in_a_class`),
+  since the row still lies in a group whose row reads it. So does an O an anchor whose `within` column is NULL: it lies
+  in no timeline (D75), and its slot is no timeline's. So does a relation-qualified reducer's operand hold a row its
+  `when` keeps in no class of its `per`: the reducer's terms are computed there and its qualifier keeps no value of the
+  row, which still lies in its group (`language/guide.md` §5.3). A row a node's key leaves in no class (a NULL in a
+  written column, `language/guide.md` §5.2) is read by nothing below the key: a G, a frame and a helper of it hold no
+  slot for it, so an error in its values raises nothing (D81). A group's rank is its group number: NULL sorts after
+  every value, as `ORDER BY` places it.
 - *Arms*: the model emitter has an arm for every shape stage 06 accepts, keyed on what it reads of the clauses and the
   query: a clause with a model row per kept row, or per variant of a class of its `per K:`, the folded bounds' rows a
   repair model emits, the declared decisions' classes and a relation-qualified reducer's, the objective's linear terms,
@@ -410,13 +410,12 @@ singleton MIN/MAX group remains a direct member read, as on deck p. 112. F outpu
 the F node's own fields (`value_var`, `product_bool_var`, `product_other_var`). The numeric model path lowers formulas
 into solver rows.
 
-**Departure from the deck: formulation is stage 06's.** The deck formulates node by
-node (pp. 111-119); here the emitter hands stage 06 one record per row and per value link, and stage 06
-(`LinearizeReducerValueLinks`, `EmitExtremumLink`) writes the definition rows. The form of each helper is the plan's
-(`DecideHelperForm`, stage 05), so no node decides one; a helper the plan writes where it is read is written there by
-the emitter. The models are the deck's: SUM inside SUM is the three rows of p. 119 over the six declared columns,
-MAX inside SUM the three rows and four envelope rows of p. 115 (`suites/language/reducers/test_nested_reducers.py` pins both), the frame the four
-rows of p. 108.
+**Departure from the deck: formulation is stage 06's.** The deck formulates node by node (pp. 111-119); here the emitter
+hands stage 06 one record per row and per value link, and stage 06 (`LinearizeReducerValueLinks`, `EmitExtremumLink`)
+writes the definition rows. The form of each helper is the plan's (`DecideHelperForm`, stage 05), so no node decides
+one; a helper the plan writes where it is read is written there by the emitter. The models are the deck's: SUM inside
+SUM is the three rows of p. 119 over the six declared columns, MAX inside SUM the three rows and four envelope rows of
+p. 115 (`suites/language/reducers/test_nested_reducers.py` pins both), the frame the four rows of p. 108.
 
 A term that reads a generated decision value names that value's plan-time helper column, and the tree's `reads`
 edges name the G, O or F node that produces it. The nested MAX-inside-SUM example therefore records the E → SUM G →
@@ -432,23 +431,24 @@ operator does not retain the plan-time ABS link list.
 time and memory grow linearly in the rows (`benchmark/decide/anr_scaling.py`).
 
 Debugging the tree: the `decide_debug` setting, a comma list (`DecideDebug`, `decide_debug.cpp`). It is read once, at
-physical planning, so a prepared statement keeps the value set when it is planned; an item it does not know is refused when
-the setting is set. `tree`, `containers`, `bodies` and `values` print the tree, the containers, the bodies and their
-programs, and the columns' values, each node's programs the evaluation computed on its entries
+physical planning, so a prepared statement keeps the value set when it is planned; an item it does not know is refused
+when the setting is set. `tree`, `containers`, `bodies` and `values` print the tree, the containers, the bodies and
+their programs, and the columns' values, each node's programs the evaluation computed on its entries
 (`DecideTreeColumns::Dump`), to stderr. The containers dump gives each node its rows in and out and a `reach` line:
 whether it is a root, its children, and the rows each `when` part is read on (the first part every row reaching the
 node, each later one the rows the parts before it kept). Before the first row, `DecideDescent::RequireRowReads` checks
 L2: every expression the descent reads (`when` parts, carried and program columns, signature values, a frame's order,
 each key's elements) reads only the row, no aggregate, window or subquery and no column past the input's. `steps` prints
-the containers after each piece the descent reads (`DecideDescent::Step`: per node its slots under their enclosing
-slot, with the rows each holds), so with `chunk=1` a step per row is the deck's animation. `chunk=N` sets the descent's
-chunk size, 1 to 2048. `inject=N:data:V` replaces node `N`'s data value, a G over data's fold, with `V` in the columns,
-so a test can show a parent reads the bottom-up values; it refuses a node that computes no data value.
-`suites/pipeline/s08_execution/test_tree_construction.py` pins the deck's p. 81 tree (F1_MAX's) and checks its p. 91 containers;
-`test_every_dump_on_leaves_the_answer_as_it_was` (`suites/pipeline/s08_execution/test_tree_evaluator.py`) runs a shape per printer branch with
-every dump on and compares the answer with the answer with none. No test reads a dump for a node's kind (a Boolean
-product, an L0 indicator or a definition as an F node, ABS reading a reducer's function): their answers have oracle
-tests. Profile counter (`DECIDB_PROFILE`): `execution.descent_rows`, the rows the descent read.
+the containers after each piece the descent reads (`DecideDescent::Step`: per node its slots under their enclosing slot,
+with the rows each holds), so with `chunk=1` a step per row is the deck's animation. `chunk=N` sets the descent's chunk
+size, 1 to 2048. `inject=N:data:V` replaces node `N`'s data value, a G over data's fold, with `V` in the columns, so a
+test can show a parent reads the bottom-up values; it refuses a node that computes no data value.
+`suites/pipeline/s08_execution/test_tree_construction.py` pins the deck's p. 81 tree (F1_MAX's) and checks its p. 91
+containers; `test_every_dump_on_leaves_the_answer_as_it_was` (`suites/pipeline/s08_execution/test_tree_evaluator.py`)
+runs a shape per printer branch with every dump on and compares the answer with the answer with none. No test reads a
+dump for a node's kind (a Boolean product, an L0 indicator or a definition as an F node, ABS reading a reducer's
+function): their answers have oracle tests. Profile counter (`DECIDB_PROFILE`): `execution.descent_rows`, the rows the
+descent read.
 
 Finalize releases the descent once `EvaluateTree` returns: what the solve and the output read of the evaluation is
 written into the `SolverInput` (a key's group values into `KeyValues::values_of`) and the global state's frame maps,

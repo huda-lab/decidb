@@ -26,10 +26,10 @@ Which tests cover what is [inventory.md](inventory.md), generated from the suite
   objective). It catches silent optimality bugs: wrong coefficients, wrong constraint direction, rewrite errors, Big-M
   encoding bugs. It does not check that DeciDB's answer obeys the constraints: an answer that breaks one and reaches
   the optimal objective passes as `optimal` (Phase 4 of [redesign.md](redesign.md) closes the gap).
-- **scope oracle** (✓): the scope suites state rows, decisions and clauses to `suites.language.scope_oracle.ScopedModel` in plain
-  Python; `judge_scoped` checks that the answer gives every class one value, satisfies every generated clause and
-  matches the oracle's optimum. For shapes the scope oracle cannot state, `testkit/oracle/brute_force.py` enumerates every assignment.
-  See [scope_suite.md](scope_suite.md).
+- **scope oracle** (✓): the scope suites state rows, decisions and clauses to `suites.language.scope_oracle.ScopedModel`
+  in plain Python; `judge_scoped` checks that the answer gives every class one value, satisfies every generated clause
+  and matches the oracle's optimum. For shapes the scope oracle cannot state, `testkit/oracle/brute_force.py` enumerates
+  every assignment. See [scope_suite.md](scope_suite.md).
 - **constraint only**: checks that constraints hold and the result is non-empty, not optimality. Acceptable only for a
   pure feasibility query (no objective); a new correctness test uses an oracle.
 - **xfail**: a known defect or an unbuilt feature, kept so the fix is detected.

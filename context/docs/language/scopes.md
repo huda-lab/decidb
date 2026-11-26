@@ -153,7 +153,7 @@ the model. The optimizer's work on large models is in `../pipeline/05_optimizer/
 
 ## Tests
 
-The scope suites, the `suites/language/scope_oracle.py` reference model and `testkit/oracle/brute_force.py` are described in
-`../testing/scope_suite.md`: the scope suites under `test/decide/suites/` and `test/decidb/test_scope_parser.test`.
-`suites/language/scopes/test_combinations.py` runs 784 cells against the oracle. `suites/messages/test_removed_spellings.py` writes the old
-spellings and checks each is a syntax error.
+The scope suites, the reference model (`suites/language/scope_oracle.py`) and `testkit/oracle/brute_force.py` are
+described in `../testing/scope_suite.md`: the scope suites under `test/decide/suites/` and
+`test/decidb/test_scope_parser.test`. `suites/language/scopes/test_combinations.py` runs 784 cells against the oracle.
+`suites/messages/test_removed_spellings.py` writes the old spellings and checks each is a syntax error.

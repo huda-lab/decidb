@@ -32,8 +32,9 @@ One or more row-scoped `BOOL`, `INT` or `REAL` decisions, each solved on its own
 - **Whole-number rounding.** An `INT` or `BOOL` decision admits the whole numbers the written comparison admits as
   DuckDB evaluates it (D64), strict bounds included: `0.1*x <= 0.3` admits 3 (the DECIMAL product is exactly 0.3), and
   `x > 0.5`, `x < 2.5` admit 1 and 2 at their ends. The six strict cases are in `SOLVER_OFF_BY_ONE`
-  (`suites/direct/rules/test_a1_separable_box.py`), checked against the oracle on both paths; `suites/language/constraints/test_bound_on_one_decision.py` checks the
-  DECIMAL and DOUBLE spellings against DuckDB on both paths and both backends. S1 reads the same interval on a `BOOL`.
+  (`suites/direct/rules/test_a1_separable_box.py`), checked against the oracle on both paths;
+  `suites/language/constraints/test_bound_on_one_decision.py` checks the DECIMAL and DOUBLE spellings against DuckDB on
+  both paths and both backends. S1 reads the same interval on a `BOOL`.
 - **Objective.** `MINIMIZE`, `MAXIMIZE`, or none (the lowest allowed value). Signed `SUM` parts, each with an optional
   constant factor or divisor and an optional `when`, plus an optional objective-level `when`. A part's values are
   computed only on the rows its `when` and the objective's keep. Terms: a row-valued

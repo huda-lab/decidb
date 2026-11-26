@@ -55,14 +55,14 @@ raised depends on the thread (error order is not owed). `EXPLAIN` shows `S2_LAMI
 
 ## Verified by
 
-`test/decide/suites/direct/rules/test_s2_laminar_matroid.py` compares S2 with the independent oracle on Gurobi and HiGHS:
-the definition's example, the counter-example above, two to four levels written in any order, zero caps, caps above a
-group's size, fractional and strict caps, merged clauses, negative caps (infeasible on both paths), fixed rows at each
-level, MINIMIZE, negative scores, ties, `when` on one or every level, NULL keys, and caps read from the data at each
-level (per-row values, MAX, COUNT and SUM of the group, NULL, NaN and negative caps, a data cap beside a constant
-one). The standard tests
-(`suites/direct/rule_fixtures.py`) cover S2 as every rule. `test/common/test_decidb_direct_decline.cpp` holds the forms S2
-takes, one decline per branch of its proof, and its row in the overlap test against every other rule.
+`test/decide/suites/direct/rules/test_s2_laminar_matroid.py` compares S2 with the independent oracle on Gurobi and
+HiGHS: the definition's example, the counter-example above, two to four levels written in any order, zero caps, caps
+above a group's size, fractional and strict caps, merged clauses, negative caps (infeasible on both paths), fixed rows
+at each level, MINIMIZE, negative scores, ties, `when` on one or every level, NULL keys, and caps read from the data at
+each level (per-row values, MAX, COUNT and SUM of the group, NULL, NaN and negative caps, a data cap beside a constant
+one). The standard tests (`suites/direct/rule_fixtures.py`) cover S2 as every rule.
+`test/common/test_decidb_direct_decline.cpp` holds the forms S2 takes, one decline per branch of its proof, and its row
+in the overlap test against every other rule.
 
 ## Performance
 

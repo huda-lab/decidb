@@ -37,65 +37,43 @@ START, the commit the phase starts from.
   `test_direct_o1_monge_assignment.py`, with 2 lines changed. A run with no `results/oracle_cache.v2.json` and a second
   run on the cache it wrote give the same outcomes, and their suite logs compare as the gate Same queries accepts.
 
-## TEST-19 — Phase 3: re-home the tests
+## TEST-19 — Phase 3: the move reaches `master`
 
-- **Problem.** All 164 test files sit in one folder, `test/decide/tests/`, named after the projects that wrote them
-  (`anr`, `one_pass`, `scope`, `canonicalize`, `query_diagnostics`). The rest of the repository follows the pipeline's
-  eight stages, the guide's numbered sections and one folder per direct-solve rule, so a new test has no obvious home.
-  The docs cite test files by name 432 times, in 42 files of `context/docs`.
-- **Change.** Larger than a day: split into day-sized tasks with their own ids when the phase starts. A script,
-  `test/decide/tools/rehome.py`, reads a map of every file of `test/decide/tests/` and of each forwarding module to
-  its home or to nothing (`test/decide/tools/rehome_map.json`), runs `git mv`, rewrites the imports, applies the
-  reviewed hand edits of `test/decide/tools/rehome_edits.patch`, and rewrites the test paths and file names that
-  `context/docs`, `test/decide` and `test/decidb` cite; it lists those that `.claude` and `AGENTS.md` cite, which are
-  edited by hand in the same commit. The map is reviewed with the owner before the move. The folders are those of
-  [redesign.md](redesign.md) § Target layout, each a Python package. A file loses its project word:
-  `test_anr_frames.py` becomes `language/frames/test_frames.py`. Test function names stay. The forwarding modules of
-  TEST-18 go, and so do the kit tests that reached only them. The script runs again on a newer `master` in place of
-  resolving conflicts by hand. The move is one commit, on a day agreed with the other developer, merged the same day.
-  What the move makes stale on the website is a follow-up for the website's own branch ([redesign.md](redesign.md)
-  § Known follow-ups).
-- **Needs.** The content-keyed cache and the forwarding modules (TEST-18); the day of the move, agreed with the other
-  developer.
-- **Done when.** The gates Matrix, Goldens, Same queries and No product change. Each mode's outcome total is START's
-  less the 15 node ids that `removed_tests` of `test/decide/tools/rehome_map.json` names, plus the tests of
-  `test_tools_*.py`; every other START test keeps its outcome under its new name. The sorted test function names are
-  START's less the 6 functions of those ids, plus the tools' tests. Outside this file and the scripts of
-  `test/decide/tools/`, no file under `context/docs`, `.claude`, `AGENTS.md` or `test` names the old folder; this
-  finds nothing:
-
-  ```bash
-  git grep -e 'test/decide/tests/' -- context/docs .claude AGENTS.md test \
-      ':!context/docs/testing/todo.md' ':!test/decide/tools'
-  ```
-
-  Every test file name cited under those paths that names a file at START names one after the move, and each `-k`
-  pattern written there selects the same test functions as at START, collected on both commits, except in the
-  passages that the map's `history` lists, each dated or naming its commit.
+- **Problem.** The tests live in the folders of [redesign.md](redesign.md) § Target layout, moved by the one scripted
+  commit of § Phases, Phase 3, which `master` does not have yet. The map the move was made from,
+  `test/decide/tools/rehome_map.json`, has not been reviewed with the owner.
+- **Change.** The owner reviews the map. A row they change is changed in the map, and `test/decide/tools/rehome.py`
+  makes the move again. On a day agreed with the other developer, the move merges into `master`; if `master` has gained
+  test files or citations by then, the script runs again on it in place of resolving conflicts by hand. What the move
+  makes stale on the website is in [redesign.md](redesign.md) § Known follow-ups, for the website's own branch.
+- **Needs.** The owner's review of the map; the day of the move, agreed with the other developer.
+- **Done when.** `master` has the move, and the gates Matrix, Goldens, Same queries and No product change pass on the
+  merged commit.
 
 ## TEST-20 — Phase 4: one judge, one evaluator, one way to pick a mode
 
 - **Problem.** The suite decides that an answer is right in several ways, and the oldest is the weakest:
   `compare_solutions` (169 test functions in 35 files) checks DeciDB's objective against the oracle's but not that
   DeciDB's answer obeys the constraints, so a knapsack answer of weight 5 under `SUM(x*w) <= 4` with the optimal value
-  passes. Two reference evaluators state the same language (`suites/language/scope_oracle.py`, 615 lines; `testkit/oracle/language.py`, 1,263
-  lines). A test picks its mode by hand: one of three CLI fixtures, `getfixturevalue` on a fixture's name (276 uses
-  in 31 files), an import of the autouse `_allow_direct_path` (24 files) or `with_env({...})` (88 uses). An
-  expectation that depends on the mode is a dictionary inside a call, and the harness assumes Gurobi for a run with no
-  forced backend. Tolerances sit in four places (`1e-4`, `1e-5`, `1e-6`, `5e-2`).
-- **Change.** Larger than a day: split into day-sized tasks with their own ids when the phase starts. One judge
-  decides every answer: the rows line up with the data by a key the case names; a keyed or query-wide decision shows
-  one value per class; each value is in its domain; every constraint of the oracle's model holds on DeciDB's values;
-  DeciDB's objective equals the oracle's optimum. Raw-model tests go through it, so `coeff_fn` and
-  `decidb_objective_fn` go. `suites/language/scope_oracle.py`'s statements become constructors over the language oracle; both judge
-  every scope test until they agree everywhere, and then `suites/language/scope_oracle.py` goes. A test declares the modes it needs
-  (both solvers, Gurobi only, direct solve off and required) and the framework parametrizes; an expectation that
-  depends on the mode is data on the case. Tolerances follow one policy. Each defect the stricter judge finds goes to
-  `../issues/bugs.md`, its test becomes a strict expected failure naming it, and another branch repairs the product.
+  passes. Two reference evaluators state the same language (`suites/language/scope_oracle.py`, 615 lines;
+  `testkit/oracle/language.py`, 1,263 lines). A test picks its mode by hand: one of three CLI fixtures,
+  `getfixturevalue` on a fixture's name (276 uses in 31 files), an import of the autouse `_allow_direct_path` (24 files)
+  or `with_env({...})` (88 uses). An expectation that depends on the mode is a dictionary inside a call, and the harness
+  assumes Gurobi for a run with no forced backend. Tolerances sit in four places (`1e-4`, `1e-5`, `1e-6`, `5e-2`).
+- **Change.** Larger than a day: split into day-sized tasks with their own ids when the phase starts. One judge decides
+  every answer: the rows line up with the data by a key the case names; a keyed or query-wide decision shows one value
+  per class; each value is in its domain; every constraint of the oracle's model holds on DeciDB's values; DeciDB's
+  objective equals the oracle's optimum. Raw-model tests go through it, so `coeff_fn` and `decidb_objective_fn` go. The
+  scope oracle's statements (`suites/language/scope_oracle.py`) become constructors over the language oracle; both judge
+  every scope test until they agree everywhere, and then `suites/language/scope_oracle.py` goes. A test declares the
+  modes it needs (both solvers, Gurobi only, direct solve off and required) and the framework parametrizes; an
+  expectation that depends on the mode is data on the case. Tolerances follow one policy. Each defect the stricter judge
+  finds goes to `../issues/bugs.md`, its test becomes a strict expected failure naming it, and another branch repairs
+  the product.
 - **Needs.** The layout of TEST-19.
 - **Done when.** The gates Matrix, No arm lost, Broken on purpose and No product change. No test fetches a CLI fixture
-  by name or imports `_allow_direct_path`, and `suites/language/scope_oracle.py` does not exist. Each failure the stricter judge
-  finds is triaged with the owner.
+  by name or imports `_allow_direct_path`, and `suites/language/scope_oracle.py` does not exist. Each failure the
+  stricter judge finds is triaged with the owner.
 
 ## TEST-21 — Phase 5: tiers and CI
 

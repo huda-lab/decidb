@@ -26,9 +26,10 @@ make decide-setup                                # create or refresh the virtual
 can start a Gurobi environment, and runs pytest on `suites/`; its arguments go to pytest. Pass `-k` or `-m` to run part
 of the suite.
 
-`-k` matches text, ignoring case, in a test's name (its parameter id included), its file and folder, its class and
-the names of the marks it carries. To run one file, name it: `-k test_min_max.py` selects the 57 tests of
-`suites/language/reducers/test_min_max.py`.
+`-k` matches text, ignoring case, in a test's name (its parameter id included), its file and folder, its class and the
+names of the marks it carries. To run one file, name it: `-k test_min_max.py` selects the 57 tests of
+`suites/language/reducers/test_min_max.py`. Folder names are `-k` words too: `-k s08_execution` selects the tests of
+`suites/pipeline/s08_execution/`.
 
 Measured on Phase 1's result (`ae0c55eb27`): at `42d142acb4` the tests also carried 37 feature labels as marks
 (`var_boolean`, `cons_aggregate`, `correctness`, ...), which Phase 1 of the redesign removed. A `-k` word that is part
@@ -36,9 +37,9 @@ of one of those labels therefore selects fewer tests than it did there: `-k corr
 `-k error` 564 instead of 1,277, `-k quadratic` 147 instead of 340, `-k min_max` 104 instead of 322, and
 `-k diagnostic`, which matched the label `query_diagnostics`, 483 instead of 678.
 
-By default the tests run on 8 xdist workers. On 24 November 2026 the default run took 58 s for 8,512 tests on an
-8-core machine. `suites/pipeline/s08_execution/test_slow_solves.py`, whose tests wait on solver time limits, is about 10% of the summed
-test time.
+By default the tests run on 8 xdist workers. On 24 November 2026 the default run took 58 s for 8,512 tests on an 8-core
+machine. `suites/pipeline/s08_execution/test_slow_solves.py`, whose tests wait on solver time limits, is about 10% of
+the summed test time.
 
 ```bash
 DECIDE_TEST_JOBS=4 ./test/decide/run_tests.sh   # 4 workers
@@ -160,8 +161,8 @@ lists the arms one run reaches and the other does not.
 
 ## Fuzzers
 
-`fuzz/` generates a query from each seed together with its reading in `testkit/oracle/language.py`, runs it on the CLI and
-judges the answer against that reading. `make decide-test` runs a few seeds of each module
+`fuzz/` generates a query from each seed together with its reading in `testkit/oracle/language.py`, runs it on the CLI
+and judges the answer against that reading. `make decide-test` runs a few seeds of each module
 (`suites/robustness/test_fuzz_smoke.py`). For more, from `test/decide`:
 
 ```bash

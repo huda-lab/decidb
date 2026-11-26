@@ -87,8 +87,8 @@ Covers `BOOL`, `INT`, `REAL`, and multi-variable queries. Tests live in:
 - `test/decide/suites/language/declarations/test_multiple_decisions.py` — multiple variables
 
 Note: keyed decisions (`per K: x(TYPE)`) are covered in [Keyed decisions](#keyed-decisions) and by
-`suites/language/declarations/test_keys.py` ([scope_suite.md](scope_suite.md)); query-wide decisions (`per (): x(TYPE)`) in
-[Query-wide decisions](#query-wide-decisions).
+`suites/language/declarations/test_keys.py` ([scope_suite.md](scope_suite.md)); query-wide decisions (`per (): x(TYPE)`)
+in [Query-wide decisions](#query-wide-decisions).
 
 ### Scenarios covered
 
@@ -124,10 +124,9 @@ parser-level (`suites/messages/test_syntax_errors.py`).
 
 ## Keyed decisions
 
-Tests live in `test/decide/suites/language/declarations/test_keyed_decisions.py` (keyed decisions over joins). The declaration
-itself — keys of columns and relations, a NULL key, pruning, errors — is covered
-by `suites/language/declarations/test_keys.py` ([`scope_suite.md`](scope_suite.md)). Syntax:
-`../language/guide.md` §2.3.
+Tests live in `test/decide/suites/language/declarations/test_keyed_decisions.py` (keyed decisions over joins). The
+declaration itself — keys of columns and relations, a NULL key, pruning, errors — is covered by
+`suites/language/declarations/test_keys.py` ([`scope_suite.md`](scope_suite.md)). Syntax: `../language/guide.md` §2.3.
 
 `decide per n: keepN(BOOL)` over `customer JOIN nation` gives one decision per nation
 (`per n` keys on every column of `n`), shared by every customer row of that nation.
@@ -462,7 +461,8 @@ oracle-verified (`suites/language/constraints/test_comparison_operators.py` and 
 #### BETWEEN
 
 - **Oracle-verified** (`suites/language/constraints/test_between.py`): per-row BETWEEN, fractional bounds on REAL var, column-derived bound (`x BETWEEN 0 AND col`) combined with multi-constraint + aggregate, aggregate BETWEEN standalone desugar (two constraints from one BETWEEN), and over a reducer with its own `when` (`suites/language/reducers/test_inner_when.py`).
-- BETWEEN on a keyed decision: `suites/language/declarations/test_keyed_decisions.py::test_keyed_between_constraint`, oracle-verified on the objective.
+- BETWEEN on a keyed decision: `suites/language/declarations/test_keyed_decisions.py::test_keyed_between_constraint`,
+  oracle-verified on the objective.
 - Error tests (`suites/messages/test_semantic_errors.py`): non-scalar RHS, DECIDE var in BETWEEN bounds.
 
 #### IN
@@ -472,10 +472,11 @@ oracle-verified (`suites/language/constraints/test_comparison_operators.py` and 
 
 #### Structural forms
 
-All oracle-verified: per-row bounds (`suites/language/constraints/test_per_row.py`), aggregate
-constraints (`suites/language/constraints/test_aggregate.py`), per-row + aggregate combined
-(`suites/language/constraints/test_per_row_and_aggregate.py`), multiple aggregate constraints (`suites/language/constraints/test_multiple_aggregates.py`),
-subquery RHS (`suites/language/constraints/test_uncorrelated_subquery.py`), correlated subquery RHS
+All oracle-verified: per-row bounds (`suites/language/constraints/test_per_row.py`), aggregate constraints
+(`suites/language/constraints/test_aggregate.py`), per-row + aggregate combined
+(`suites/language/constraints/test_per_row_and_aggregate.py`), multiple aggregate constraints
+(`suites/language/constraints/test_multiple_aggregates.py`), subquery RHS
+(`suites/language/constraints/test_uncorrelated_subquery.py`), correlated subquery RHS
 (`suites/language/constraints/test_correlated_subquery.py`).
 
 #### Edge cases
@@ -552,21 +553,21 @@ All oracle-verified unless noted:
 
 #### Empty row sets
 
-An empty group skips its constraint (D68): a `when` in front that keeps no row generates
-nothing, a group in which a reducer reads no row has no instance, and an objective part
-that reads no row is dropped. `suites/language/variants_null_empty/test_empty_groups.py` covers each shape once, judged by the
-scope oracle: the aggregate and per-row shapes, a bound-side reducer, one empty reducer of
-two in a `by` group, hard, easy and composed MIN/MAX, a flat and a composed MIN/MAX
-objective, a helper group with no member, and the continuous budget shapes direct solve
-takes (also run under `require`). A `when` in front that leaves one
-`per` class without a kept row generates nothing for that class
+An empty group skips its constraint (D68): a `when` in front that keeps no row generates nothing, a group in which a
+reducer reads no row has no instance, and an objective part that reads no row is dropped.
+`suites/language/variants_null_empty/test_empty_groups.py` covers each shape once, judged by the scope oracle: the
+aggregate and per-row shapes, a bound-side reducer, one empty reducer of two in a `by` group, hard, easy and composed
+MIN/MAX, a flat and a composed MIN/MAX objective, a helper group with no member, and the continuous budget shapes direct
+solve takes (also run under `require`). A `when` in front that leaves one `per` class without a kept row generates
+nothing for that class
 (`suites/language/scopes/test_per_multi_column.py::test_multi_column_per_when_eliminates_all_in_group`).
 
 #### Error cases
 
 A decision in a condition is refused with "'x' is a decision, which when, per and by cannot read" —
-`suites/messages/test_semantic_errors.py` (plain and compound) and `suites/language/reducers/test_inner_when.py` (a reducer's `when` and the objective's).
-The old spellings of a condition are syntax errors — `suites/messages/test_removed_spellings.py`.
+`suites/messages/test_semantic_errors.py` (plain and compound) and `suites/language/reducers/test_inner_when.py` (a
+reducer's `when` and the objective's). The old spellings of a condition are syntax errors —
+`suites/messages/test_removed_spellings.py`.
 
 ### Feature interactions covered
 
@@ -596,7 +597,8 @@ Tests live in:
 - `test/decide/suites/language/scopes/test_per_clause.py` — `per K:` on constraints
 - `test/decide/suites/language/scopes/test_per_multi_column.py` — keys of several columns
 - `test/decide/suites/language/scopes/test_per_qualified.py` — relation-qualified key columns (`per s.s_nationkey:`)
-- `test/decide/suites/language/objectives/test_two_level_form.py` — the two-level objective `outer(per k: inner(e) by (k))`
+- `test/decide/suites/language/objectives/test_two_level_form.py` — the two-level objective
+  `outer(per k: inner(e) by (k))`
 - `test/decide/suites/language/scopes/test_per_interactions.py` — `per` composed with auxiliary-variable features (hard MIN/MAX, ABS, several decisions)
 
 The scoping language's own suites (generation, `by`, variants, the grid) are in
@@ -609,15 +611,15 @@ The scoping language's own suites (generation, `by`, variants, the grid) are in
 
 All oracle-verified:
 
-- **Basic** (`suites/language/scopes/test_per_clause.py`, `suites/language/scopes/test_per_multi_column.py`): one key column with
-  `per K: sum(x) by (K) <= c`, keys of two and three columns (`per a, b:` with
-  `by (a, b)`), INT decisions, a `per` constraint beside an objective `when`, a `when`
-  in front of a multi-column `per` (on another column and on a key column), `<>` per
-  class, two `per` constraints on different columns, a `when` that leaves some classes
-  without a kept row (those classes generate nothing).
-- **NULL keys** (`suites/language/scopes/test_per_clause.py::test_per_null_group_key`, `suites/language/variants_null_empty/test_null_keys.py`): a NULL key
-  value is no class, as `when grp is not null per grp:` has it; a keyed decision on a NULL-key row
-  is NULL, and a relation key compares NULL as a value. Judged by the scope oracle.
+- **Basic** (`suites/language/scopes/test_per_clause.py`, `suites/language/scopes/test_per_multi_column.py`): one key
+  column with `per K: sum(x) by (K) <= c`, keys of two and three columns (`per a, b:` with `by (a, b)`), INT decisions,
+  a `per` constraint beside an objective `when`, a `when` in front of a multi-column `per` (on another column and on a
+  key column), `<>` per class, two `per` constraints on different columns, a `when` that leaves some classes without a
+  kept row (those classes generate nothing).
+- **NULL keys** (`suites/language/scopes/test_per_clause.py::test_per_null_group_key`,
+  `suites/language/variants_null_empty/test_null_keys.py`): a NULL key value is no class, as
+  `when grp is not null per grp:` has it; a keyed decision on a NULL-key row is NULL, and a relation key compares NULL
+  as a value. Judged by the scope oracle.
 - **Bounds that vary within a group** (`suites/language/scopes/test_per_clause.py`): with no `per` key,
   `sum(x) by (grp) <> cap` is generated once per row, so every excluded value is kept;
   under `per grp:` each value of a bound that varies within a class is an exclusion of its
@@ -640,16 +642,14 @@ All oracle-verified:
 
 #### Two-level objectives
 
-`suites/language/objectives/test_two_level_form.py` covers `outer(per k: inner(e) by (k))` with outer ∈ {SUM, MIN,
-MAX} and inner ∈ {SUM, MIN, MAX, AVG}: `sum(per k: sum(e) by (k))` equal to the flat
-`sum(e)`, every `sum(per k: max/min(...))` direction (easy and hard inner),
-`max/min(per k: sum(...))`, `sum(per k: avg(...))` with unequal and extremely unequal
-groups, `max(per k: avg(...))` and `min(per k: avg(...))`, the two-level form under a
-`when` in front, under a unary minus, a factor on either side and a divisor
-(`test_two_level_under_a_factor`), a single class, and hard inner MIN/MAX over `power(...)` (Gurobi).
-`max(per g: max(c * x) by (g))` with mixed-sign coefficients is in `suites/language/reducers/test_min_max.py`. An outer `avg` over the classes,
-a `when` in either reducer and a third level are in
-`suites/language/objectives/test_produced_once.py::test_a_former_two_level_refusal_answers`.
+`suites/language/objectives/test_two_level_form.py` covers `outer(per k: inner(e) by (k))` with outer ∈ {SUM, MIN, MAX}
+and inner ∈ {SUM, MIN, MAX, AVG}: `sum(per k: sum(e) by (k))` equal to the flat `sum(e)`, every
+`sum(per k: max/min(...))` direction (easy and hard inner), `max/min(per k: sum(...))`, `sum(per k: avg(...))` with
+unequal and extremely unequal groups, `max(per k: avg(...))` and `min(per k: avg(...))`, the two-level form under a
+`when` in front, under a unary minus, a factor on either side and a divisor (`test_two_level_under_a_factor`), a single
+class, and hard inner MIN/MAX over `power(...)` (Gurobi). `max(per g: max(c * x) by (g))` with mixed-sign coefficients
+is in `suites/language/reducers/test_min_max.py`. An outer `avg` over the classes, a `when` in either reducer and a
+third level are in `suites/language/objectives/test_produced_once.py::test_a_former_two_level_refusal_answers`.
 
 #### Error cases
 
@@ -796,7 +796,8 @@ Tests live in `test/decide/suites/language/reducers/test_avg.py` plus interactio
 All oracle-verified unless noted:
 
 - **Core** (`suites/language/reducers/test_avg.py`): `AVG(x) op K` constraints, flat AVG objective (= SUM argmax), `when c: avg(...)` (divides by the kept rows), `per g: avg(...) by (g)` (per-group average), `when c per g: avg(...) by (g)`, BOOL and INT variables, AVG in bilinear constraint, `AVG(x) <> K` (Big-M + RHS scaling, plain and under a `when`), AVG with no DECIDE variable (passthrough, no oracle needed).
-- **A reducer's own `when`** (`suites/language/reducers/test_inner_when.py`): `avg(when c: e)`, alone and under `per g: ... by (g)`.
+- **A reducer's own `when`** (`suites/language/reducers/test_inner_when.py`): `avg(when c: e)`, alone and under
+  `per g: ... by (g)`.
 - **Two-level objectives** (`suites/language/objectives/test_two_level_form.py`): `sum(per col: avg(x * cost) by (col))` with unequal groups, including extreme 1:5 group-size asymmetry; `max(per col: avg(...) by (col))` (easy MAX) and `min(per col: avg(...) by (col))` (easy MIN).
 
 ### Feature interactions covered
@@ -818,7 +819,8 @@ All oracle-verified unless noted:
 
 Tests live in:
 - `test/decide/suites/language/functions/test_abs.py` — primary ABS coverage
-- `test/decide/suites/language/scopes/test_per_interactions.py` — ABS in a reducer under `per` (ABS auxiliaries per group)
+- `test/decide/suites/language/scopes/test_per_interactions.py` — ABS in a reducer under `per` (ABS auxiliaries per
+  group)
 
 The ABS linearization is performed by `DecideOptimizer::RewriteAbs`. For each
 `ABS(expr)` referencing a DECIDE variable, an auxiliary REAL variable `d` is
@@ -898,7 +900,8 @@ All oracle-verified, in `suites/language/functions/test_bilinear.py` unless note
 
 #### Non-convex (Gurobi only)
 
-All oracle-verified; most are gurobi-gated (skipped/rejected on HiGHS-only hosts), in `suites/language/functions/test_bilinear.py`:
+All oracle-verified; most are gurobi-gated (skipped/rejected on HiGHS-only hosts), in
+`suites/language/functions/test_bilinear.py`:
 
 - **Objectives** (gurobi-gated): Real × Real, Int × Int, Int × Real; coefficients from both factor sides and shape-equivalence checks (split shape = flat product, grouped data factor `(a*b)*(x*y)` = `a*b*x*y`); expansion identities `(x+1)*y` = `x*y+y` and `(x+y)*z` = `x*z+y*z`.
 - Mixed linear + bilinear objective (not gurobi-gated).
@@ -954,7 +957,8 @@ All oracle-verified; gurobi-gated cases noted:
 - **Mixed linear + quadratic**: same SUM (`SUM(POWER(x-t,2) + c*x)`), sibling SUMs, and negated quadratic + linear.
 - **Two squares in one objective** (`test_qp_two_quadratic_groups_answer`): `SUM(POWER(x - a, 2)) +
   SUM(POWER(y - b, 2))` under a shared limit, against the oracle.
-- **Composition**: QP objective under a `when`; QP objective beside a `per` constraint (`suites/language/scopes/test_per_interactions.py`).
+- **Composition**: QP objective under a `when`; QP objective beside a `per` constraint
+  (`suites/language/scopes/test_per_interactions.py`).
 - **Two-level objectives**: `sum(per grp: sum(power(x - t, 2)) by (grp))` (binding per-group cap, unconstrained, and with no constant term), `sum(per grp: avg(power(x - t, 2)) by (grp))` with unequal groups (`suites/language/functions/test_quadratic_objectives.py`); hard inner `sum(per grp: max(power(...)) by (grp))` / `min` in `suites/language/objectives/test_two_level_form.py` — gurobi-gated.
 
 ### Scenarios covered (constraints — QCQP)
@@ -988,7 +992,8 @@ side alone.
   '0.5' of POWER over a decision is not a constant whole number"*); `POWER(x, 3)` and `POWER(x, 4)` are degree
   refusals.
 - Degree > 2 rejections — self-product of POWER, product of two POWERs, variable × POWER — each tested in both objective
-  (`suites/language/functions/test_quadratic_objectives.py`) and constraint (`suites/language/functions/test_quadratic_constraints.py`) positions.
+  (`suites/language/functions/test_quadratic_objectives.py`) and constraint
+  (`suites/language/functions/test_quadratic_constraints.py`) positions.
 - HiGHS rejects non-convex QP, MIQP, and a `POWER` group coupling two decision variables (`suites/language/functions/test_quadratic_objectives.py::TestHighsRejection` + `_expect_gurobi` pattern) and quadratic constraints (`suites/language/functions/test_quadratic_constraints.py`). Each is checked to refuse at plan time, with no model built.
 - Infeasible quadratic constraint with tight `match=` (`test_infeasible_negative_budget`).
 
@@ -1017,9 +1022,10 @@ side alone.
 
 ## Product spellings and the shape check
 
-Tests live in `test/decide/suites/pipeline/s04_canonicalizer/test_product_normal_form.py` and `suites/language/functions/test_case_expression.py`. Canonicalization
-writes every product of decisions as a coefficient times powers of its decision factors
-(`../pipeline/04_canonicalizer/done.md` §3.3b), and the shape check refuses what the model cannot read (§3.11).
+Tests live in `test/decide/suites/pipeline/s04_canonicalizer/test_product_normal_form.py` and
+`suites/language/functions/test_case_expression.py`. Canonicalization writes every product of decisions as a coefficient
+times powers of its decision factors (`../pipeline/04_canonicalizer/done.md` §3.3b), and the shape check refuses what
+the model cannot read (§3.11).
 
 - **Each spelling of a square answers as the oracle's model of its polynomial**, under `MINIMIZE` and under a limit,
   on Gurobi: `2*x*x`, `x*2*x`, `POWER(x, CAST(2 AS INTEGER))`, `POWER(x - w, 2)`, `(x+y)*(y+x)`, and a data weight as
@@ -1036,8 +1042,8 @@ writes every product of decisions as a coefficient times powers of its decision 
   `per` constraint, outside a reducer, and as a query-wide objective constant), against the oracle; a `CASE` over a
   decision is refused with no internal error.
 - **A respelled clause prints its `≡` line in EXPLAIN**
-  (`suites/messages/test_explain.py::test_a_respelled_product_prints_its_canonical_line`); a clause already in canonical order stays
-  one line.
+  (`suites/messages/test_explain.py::test_a_respelled_product_prints_its_canonical_line`); a clause already in canonical
+  order stays one line.
 
 ## Subqueries
 
@@ -1051,14 +1057,13 @@ All oracle-verified:
 
 - **Uncorrelated** (`suites/language/constraints/test_uncorrelated_subquery.py`): scalar subquery as constraint RHS, aggregate subquery (AVG, SUM, etc.), an uncorrelated scalar subquery as the bound of a `per` constraint (one value for every class).
 - **Correlated** (`suites/language/constraints/test_correlated_subquery.py`): per-row bound, AVG subquery as per-row bound on REAL, boolean gate, objective coefficients, under a `when`, NULL-producing correlated with COALESCE.
-- **A correlated bound that varies across rows** (`suites/language/constraints/test_correlated_subquery.py`):
-  with no `per` key every row bounds the reducer, so the tightest bound applies
-  (`test_correlated_subquery_aggregate_rhs_tightest_bound`; per class under
-  `per ps_suppkey:`, where every class has one row, in
-  `test_correlated_subquery_aggregate_per_rhs_tightest_per_group`); a reducer's own
-  `when` does not narrow the rows the bound is read on
-  (`test_correlated_subquery_rhs_ignores_aggregate_local_when`). Under a `per` key a
-  bound that varies within a class is one instance per value (`suites/language/variants_null_empty/test_variant_signatures.py`).
+- **A correlated bound that varies across rows** (`suites/language/constraints/test_correlated_subquery.py`): with no
+  `per` key every row bounds the reducer, so the tightest bound applies
+  (`test_correlated_subquery_aggregate_rhs_tightest_bound`; per class under `per ps_suppkey:`, where every class has one
+  row, in `test_correlated_subquery_aggregate_per_rhs_tightest_per_group`); a reducer's own `when` does not narrow the
+  rows the bound is read on (`test_correlated_subquery_rhs_ignores_aggregate_local_when`). Under a `per` key a bound
+  that varies within a class is one instance per value
+  (`suites/language/variants_null_empty/test_variant_signatures.py`).
 
 #### Error cases
 
@@ -1101,10 +1106,9 @@ SUCH THAT, DECIDE without a variable name, MAXIMIZE/MINIMIZE without an
 objective expression, an unknown type, comma-separated `SUCH THAT`
 constraints (a syntax error at the comma).
 
-The old spellings are syntax errors (`../language/errors.md`) — `suites/messages/test_removed_spellings.py`. The scoping language's own
-parse errors (a `per` key or `per row` on the objective, a parenthesized key, an
-expression in a key) are pinned in `test/decidb/test_scope_parser.test`. See
-[`scope_suite.md`](scope_suite.md).
+The old spellings are syntax errors (`../language/errors.md`) — `suites/messages/test_removed_spellings.py`. The scoping
+language's own parse errors (a `per` key or `per row` on the objective, a parenthesized key, an expression in a key) are
+pinned in `test/decidb/test_scope_parser.test`. See [`scope_suite.md`](scope_suite.md).
 
 ### Binder errors
 
@@ -1113,8 +1117,9 @@ Categories covered in `suites/messages/test_semantic_errors.py` unless noted:
 - Name/scope conflicts: variable conflicts with column, duplicate DECIDE variables, unknown variable in constraint.
 - Unsupported syntax in SUCH THAT: IS NULL, `SUM(x) IN (...)`, non-DECIDE variable in constraint, non-SUM/AVG/MIN/MAX function in objective.
 - Non-linear / invalid aggregate: no DECIDE variable in SUM, multiple DECIDE variables in SUM. A function, operator,
-  exponent or division that the model cannot read (`sqrt`, `exp`, `log`, `floor`, `POWER(x, 0.5)`, `x / y`) is the
-  shape check's refusal, pinned in `suites/messages/test_semantic_errors.py` (*"function 'sqrt' over a decision is not supported"*).
+  exponent or division that the model cannot read (`sqrt`, `exp`, `log`, `floor`, `POWER(x, 0.5)`, `x / y`) is the shape
+  check's refusal, pinned in `suites/messages/test_semantic_errors.py` (*"function 'sqrt' over a decision is not
+  supported"*).
 - RHS shape: non-scalar BETWEEN / SUM RHS / `SUM = RHS`, DECIDE variable in BETWEEN bounds, IN RHS, or constraint RHS.
 - Objective: a constant added to the objective is accepted
   (`test_objective_with_addition_succeeds`); a bare data column is rejected.
@@ -1191,19 +1196,18 @@ oracle-verified in `suites/pipeline/s04_canonicalizer/test_placement.py::test_ag
 
 ### Data shapes
 
-All oracle-verified, in `suites/language/scopes/test_when_aggregate_constraint.py`, `suites/language/scopes/test_per_clause.py`,
-`suites/language/objectives/test_two_level_form.py`, and `suites/language/scopes/test_per_multi_column.py`: NULL in a `when`
-condition column (the row is dropped), NULL in a `per` key (no class),
-a single `per` class, a `when` keeping every row, a `when` that leaves a `per`
-class without rows (that class generates nothing), mixed conditional +
-unconditional constraints, a different `when` on each constraint, several `per`
-constraints on different columns.
+All oracle-verified, in `suites/language/scopes/test_when_aggregate_constraint.py`,
+`suites/language/scopes/test_per_clause.py`, `suites/language/objectives/test_two_level_form.py`, and
+`suites/language/scopes/test_per_multi_column.py`: NULL in a `when` condition column (the row is dropped), NULL in a
+`per` key (no class), a single `per` class, a `when` keeping every row, a `when` that leaves a `per` class without rows
+(that class generates nothing), mixed conditional + unconditional constraints, a different `when` on each constraint,
+several `per` constraints on different columns.
 
 ### Empty row sets
 
-An empty group skips its constraint (D68; see also `../language/scopes.md`), judged by the
-scope oracle in `suites/language/variants_null_empty/test_empty_groups.py` (see "Empty row sets" under `when` above). A `when` in
-front that leaves one `per` class without rows generates nothing for that class
+An empty group skips its constraint (D68; see also `../language/scopes.md`), judged by the scope oracle in
+`suites/language/variants_null_empty/test_empty_groups.py` (see "Empty row sets" under `when` above). A `when` in front
+that leaves one `per` class without rows generates nothing for that class
 (`suites/robustness/test_edge_cases.py::test_avg_per_constraint_with_empty_group`,
 `test_maximize_sum_max_per_with_empty_when_group`).
 
@@ -1214,9 +1218,9 @@ JOIN + keyed decisions (many tests in `suites/language/declarations/test_keyed_d
 
 ### Scale / performance
 
-`suites/workloads/test_large_scale.py` holds a 501-row knapsack and a 2204-row order selection, each judged by the oracle. The
-largest scale case is the 1500-customer problem in `suites/language/declarations/test_keyed_decisions.py::test_keyed_mixed_when_per`
-(Gurobi-only).
+`suites/workloads/test_large_scale.py` holds a 501-row knapsack and a 2204-row order selection, each judged by the
+oracle. The largest scale case is the 1500-customer problem in
+`suites/language/declarations/test_keyed_decisions.py::test_keyed_mixed_when_per` (Gurobi-only).
 
 ### Solver coverage
 
@@ -1226,8 +1230,8 @@ rejection message on HiGHS-only hosts. The `DECIDB_FORCE_SOLVER` env var pins
 DeciDB's backend for specific tests via the `decidb_cli_highs` and
 `decidb_cli_gurobi` fixtures.
 
-The HiGHS refusals are under [Solver-specific error paths](#solver-specific-error-paths). Gurobi and HiGHS agree on
-the objective of a linear IP (`suites/robustness/test_edge_cases.py::test_gurobi_highs_agree_on_objective`, a cross-check).
+The HiGHS refusals are under [Solver-specific error paths](#solver-specific-error-paths). Gurobi and HiGHS agree on the
+objective of a linear IP (`suites/robustness/test_edge_cases.py::test_gurobi_highs_agree_on_objective`, a cross-check).
 
 ### Infrastructure / meta-tests
 

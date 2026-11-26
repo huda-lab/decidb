@@ -155,9 +155,10 @@ The entry scripts and the `make` targets keep their names and paths. `test/decid
 than `01_parser`, as in `context/docs/pipeline/`, because a Python package name cannot start with a digit.
 
 `language/` and `pipeline/` hold two kinds of test. A language test exists because the guide promises something: it
-cites a guide section or a decision, and it survives any rewrite of the engine. A pipeline test exists because the
-code has a branch: it names the stage and the branch, as `suites/pipeline/s06_formulation/test_arms.py` and `suites/pipeline/s05_optimizer/test_arms.py` do,
-and it goes when the branch goes. The folders show a reviewer which of the two a deleted test was.
+cites a guide section or a decision, and it survives any rewrite of the engine. A pipeline test exists because the code
+has a branch: it names the stage and the branch, as `suites/pipeline/s06_formulation/test_arms.py` and
+`suites/pipeline/s05_optimizer/test_arms.py` do, and it goes when the branch goes. The folders show a reviewer which of
+the two a deleted test was.
 
 ### The parts
 
@@ -228,26 +229,30 @@ The gate passes when the compare exits 0, or when each difference it prints is r
 of the same query, or a query known to vary. Two captures of `42d142acb4` differ in 27 queries across the four modes
 (7 in auto, 7 off, 8 serializer, 5 highs), from 15 tests:
 
-- `suites/pipeline/s08_execution/test_parallel_sink.py::test_descents_merged_from_real_threads_reach_the_optimum`, its three cases: 11 queries, in
-  every mode. The queries read their rows on several threads, and the runs reach different optimal answers.
-- `suites/language/functions/test_bilinear.py`: `test_bool_times_integer_objective` and `test_bool_times_real_objective` (serializer),
-  `test_bool_bilinear_constraint` (off, highs).
-- `suites/robustness/test_edge_cases.py`: `test_feasibility_no_objective` (auto), `test_feasibility_per` (auto, serializer).
+- `suites/pipeline/s08_execution/test_parallel_sink.py::test_descents_merged_from_real_threads_reach_the_optimum`, its
+  three cases: 11 queries, in every mode. The queries read their rows on several threads, and the runs reach different
+  optimal answers.
+- `suites/language/functions/test_bilinear.py`: `test_bool_times_integer_objective` and `test_bool_times_real_objective`
+  (serializer), `test_bool_bilinear_constraint` (off, highs).
+- `suites/robustness/test_edge_cases.py`: `test_feasibility_no_objective` (auto), `test_feasibility_per` (auto,
+  serializer).
 - `suites/pipeline/s06_formulation/test_implied_bounds.py::test_propagation_enables_mccormick_bilinear` (auto).
-- `suites/language/scopes/test_per_interactions.py`: `test_per_abs_aggregate` (highs), `test_per_multi_variable` (off, serializer).
-- `suites/language/functions/test_quadratic_constraints.py`: `test_data_dependent_coefficients` (auto, serializer), `test_scaled_power` (off),
-  `test_qcqp_quadratic_objective_and_constraint` (serializer).
+- `suites/language/scopes/test_per_interactions.py`: `test_per_abs_aggregate` (highs), `test_per_multi_variable` (off,
+  serializer).
+- `suites/language/functions/test_quadratic_constraints.py`: `test_data_dependent_coefficients` (auto, serializer),
+  `test_scaled_power` (off), `test_qcqp_quadratic_objective_and_constraint` (serializer).
 - `suites/language/declarations/test_real_type.py::test_real_fractional_readback` (off).
 
-The capture of Phase 1's result saw several of these tests vary in other modes too, and three more tests vary, all
-under `highs`: `suites/language/functions/test_abs.py::test_abs_constraint_aggregate_hard_ge_with_per` (45 against 44.999999,
-within the solver's tolerance), `suites/language/scopes/test_per_interactions.py::test_when_per_multi_variable` (another optimum, of the same
-objective), and `suites/pipeline/s01_parser/test_grammar_confinement.py::TestNoGlobalGrammarPollution::test_catalog_views_parse_and_run`
-(`duckdb_views()` prints catalog ids, which count the objects that the worker's long-lived session created before).
-The capture of Phase 2's first commit saw one more, under `highs`: in
-`suites/language/functions/test_bilinear.py::test_bool_times_bool_constrained` any two of the three rows reach the optimum, and which two the
-binary picks follows the order in which its threads deliver the rows (with `SET threads=1` it picks the same two every
-time). So a query known to vary is any query of these 17 test functions, in any mode.
+The capture of Phase 1's result saw several of these tests vary in other modes too, and three more tests vary, all under
+`highs`: `suites/language/functions/test_abs.py::test_abs_constraint_aggregate_hard_ge_with_per` (45 against 44.999999,
+within the solver's tolerance), `suites/language/scopes/test_per_interactions.py::test_when_per_multi_variable` (another
+optimum, of the same objective), and
+`suites/pipeline/s01_parser/test_grammar_confinement.py::TestNoGlobalGrammarPollution::test_catalog_views_parse_and_run`
+(`duckdb_views()` prints catalog ids, which count the objects that the worker's long-lived session created before). The
+capture of Phase 2's first commit saw one more, under `highs`: in
+`suites/language/functions/test_bilinear.py::test_bool_times_bool_constrained` any two of the three rows reach the
+optimum, and which two the binary picks follows the order in which its threads deliver the rows (with `SET threads=1` it
+picks the same two every time). So a query known to vary is any query of these 17 test functions, in any mode.
 
 When a phase renames tests, the compare's waiver for a solve every run stopped needs each test that ran the query to
 pass in both logs, by name: Phase 3 reads START's logs translated to the new names with its map, and Phase 4 passes
@@ -293,12 +298,19 @@ the suite is then partly tables, as at the start, but inside the new structure.
   `pythonpath`. Tests can then take another name or folder. The one test file that changes is
   `test_direct_o1_monge_assignment.py`, by two lines: its oracle model adds its rows in first-seen order instead of a
   set's, so that the model's key is the same in every process.
-- **Phase 3: re-home the tests** (2 to 3 days; TEST-19). One scripted commit moves every test file to its folder of
-  the target layout, rewrites the imports and the citations, and deletes the forwarding modules. Test function names
-  stay.
-- **Phase 4: one judge, one evaluator, one way to pick a mode** (5 to 8 days; TEST-20). Raw-model tests go through
-  the one judge, which checks the constraints too; `suites/language/scope_oracle.py` becomes constructors over the language oracle and
-  then goes; mode declarations replace the hand wiring; tolerances follow one policy.
+- **Phase 3: re-home the tests** (2 to 3 days; TEST-19). One scripted commit moves the 168 test files and 7 support
+  modules into the folders of the target layout, each a Python package, and deletes the 11 forwarding modules, with the
+  packages that held them, and the 15 kit-test cases (6 test functions) that reached only them. Test function names
+  stay. `test/decide/tools/rehome.py` makes the move from a map, `test/decide/tools/rehome_map.json`, and the hand edits
+  of `rehome_edits.patch` beside it; it rewrites the imports and the citations, so outside [todo.md](todo.md) and the
+  scripts of `test/decide/tools/` no file under `context/docs`, `.claude`, `AGENTS.md` or `test` names the old test
+  folder. The suite log's reader joins its writer in `testkit/harness/suite_log.py`, `OracleSolver` folds into
+  `RecordingSolver`, and `test/decide/tools/inventory.py` writes [inventory.md](inventory.md), which a test keeps
+  current. Gates: Matrix, Goldens, Same queries and No product change; each mode's outcome total is START's less those
+  15 cases plus the tools' own tests, and every other test keeps its outcome under its new name.
+- **Phase 4: one judge, one evaluator, one way to pick a mode** (5 to 8 days; TEST-20). Raw-model tests go through the
+  one judge, which checks the constraints too; `suites/language/scope_oracle.py` becomes constructors over the language
+  oracle and then goes; mode declarations replace the hand wiring; tolerances follow one policy.
 - **Phase 5: tiers and CI** (3 to 4 days; TEST-21). The tier markers, `make decide-smoke`, the matrix's mode file,
   and a workflow that runs the `ci` tier on every push with no licence.
 - **Phase 6: cases as data** (2 to 4 weeks, one family at a time; TEST-22). The builder, the engine and the named
@@ -374,6 +386,16 @@ Two consequences, recorded with the rulings:
   line "`test/decide/comparison/compare.py`: `compare_solutions`, `assert_infeasible`" of `testing.html:120-121`
   (built 193-194). `compare_solutions` lives in `test/decide/testkit/judge/answer.py`. It is left for the website's
   own branch.
+- The website's pages name files of the old test folder, which Phase 3 renames or deletes: 46 names in 8 pages of
+  `context/website_src/pages/docs/` and in their built copies in `context/website/docs/` (counted on 2026-11-26). 36
+  name files the move renames, whose new paths are in `test/decide/tools/rehome_map.json`, and 5 name forwarding modules
+  it deletes, whose code is in `test/decide/testkit/` since Phase 2. `link_sources` in `context/website_src/build.py`
+  links each name to the branch that `SOURCE_REF` names and fails the build on a full path that names nothing there, so
+  a build from a branch that has the move fails on them. It is left for the website's own branch.
+- `src/execution/operator/decide/physical_decide.cpp:629` says that `decidb_cli.py` strips the `DECIDB_STATUS` lines
+  before stderr is classified. Phase 3 deletes that file: the harness lifts the marker out in
+  `test/decide/testkit/harness/cli.py:239`, with `extract_status` of `test/decide/testkit/harness/output.py`. It is left
+  for a product branch, since the redesign changes no file under `src/`.
 - Three product changes would make the tests simpler. They touch `src/`, so they are outside the redesign: a
   machine-readable line naming what answered a query (Gurobi, HiGHS or a direct rule), as the `DECIDB_STATUS` marker
   does for the terminal status; a structured (JSON) model dump beside the text one; a listing of backends, rules and

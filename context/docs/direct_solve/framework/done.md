@@ -396,7 +396,8 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
     On a row a reducer does not read, its argument is not computed (syntax reference §6.3). A read carries the tables'
     values after the source columns, so they renumber none, and the driver drops them from a rule's output with the
     source row id, one block of the read. A side table leaves a recomputable source recomputed. Output row order and the
-    choice among equal optima are not guaranteed. Tests: `suites/pipeline/s05_optimizer/test_bound_side_reducers.py`, `suites/pipeline/s05_optimizer/test_bound_side_tables.py`.
+    choice among equal optima are not guaranteed. Tests: `suites/pipeline/s05_optimizer/test_bound_side_reducers.py`,
+    `suites/pipeline/s05_optimizer/test_bound_side_tables.py`.
 - **NULL values.** A NULL is skipped where it is read, as on the solver path (deck p. 50). A reducer's NULL summand
   arrives as the tests `DecideCanonicalizer::SkipNullData` added to its filter; the clause reader moves them out of
   `part.filter` into the part's tests, and `GuardCoefficients` reads a coefficient as 0 on a row they fail, so the SUM
@@ -447,13 +448,13 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
     lower or upper bound) only has to be a number, because an infinite bound means "no bound" or "nothing satisfies it".
     NaN raises in every slot.
   - Direct applies this in SQL and the solver in C++ (`ExtractDoubleColumn`); the two cannot share code, so
-    `suites/direct/test_source_values.py` puts an infinite value in each of 13 bound slots S1 and A1 read, where an infinity
-    means "no bound" or "nothing satisfies it", and asserts the same error or rows on `require`, `off` and forced
-    HiGHS. NaN reaches the same checks through each rule's error grid, and NULL through each rule's skip cases. Message
-    tests are in `suites/direct/test_user_facing.py`: `test_invalid_score_error_matches_solver_wording` and
+    `suites/direct/test_source_values.py` puts an infinite value in each of 13 bound slots S1 and A1 read, where an
+    infinity means "no bound" or "nothing satisfies it", and asserts the same error or rows on `require`, `off` and
+    forced HiGHS. NaN reaches the same checks through each rule's error grid, and NULL through each rule's skip cases.
+    Message tests are in `suites/direct/test_user_facing.py`: `test_invalid_score_error_matches_solver_wording` and
     `test_a1_invalid_coefficient_names_the_value_the_user_wrote` and
-    `test_r1_invalid_number_names_the_value_the_user_wrote` compare `require` with `off`. The cost on clean data is
-    not measured.
+    `test_r1_invalid_number_names_the_value_the_user_wrote` compare `require` with `off`. The cost on clean data is not
+    measured.
 - **Number-range warning.** A direct plan builds no model, so a coefficient of 1e6 or more, or an objective
   coefficient of 1e-6 or less, prints nothing, where `off` warns; the solver path's thresholds read a model. A rule that
   divides by a number it computes warns instead when that divisor, or a nonzero numerator beside it, is below the normal
@@ -545,19 +546,20 @@ rank window or a verified, streamed plan) and run on the same two central files.
   the edited operator is never planned. Each case reaches an arm no other case of its rule reaches, and each rule has
   forms that apply). The operator comes from a query rather than from a hand-built struct because a hand-built one has
   no resolved source columns, so the source-column checks would pass without checking anything.
-- Python: `suites/direct/test_rule_conformance.py` (one `RuleFixture` per rule: schema, all-rows read,
-  serializer, prepared plans, near misses, `off`, forced backend, `DIAGNOSE` and an empty source) and the
-  parent-context rows of `suites/direct/rules/test_s1_uniform_matroid.py`. With A1's domain check disabled,
-  `suites/language/declarations/test_bool_bound_outside_domain.py` (a bound against the domain over an empty source) and two cases of
-  `suites/messages/test_infeasible_and_unbounded.py` fail. `suites/direct/test_user_facing.py` checks
-  which noun a NaN or infinite coefficient names, that a value of an exact type plans no invalid-value check (a
-  part factor that overflows the type keeps it), that a bound of an exact type is not checked for NaN, that S1 plans no
-  score message for a score no value can fail, and that a quadratic sum of columns has no `0.0` seed.
-  `suites/direct/test_class_key.py` reads from the plan the comparison of each SINGLE join that gives a row its class's or its
-  group's values: a written column (`=`), a relation's column (IS NOT DISTINCT FROM), a relation's column under a
+- Python: `suites/direct/test_rule_conformance.py` (one `RuleFixture` per rule: schema, all-rows read, serializer,
+  prepared plans, near misses, `off`, forced backend, `DIAGNOSE` and an empty source) and the parent-context rows of
+  `suites/direct/rules/test_s1_uniform_matroid.py`. With A1's domain check disabled,
+  `suites/language/declarations/test_bool_bound_outside_domain.py` (a bound against the domain over an empty source) and
+  two cases of `suites/messages/test_infeasible_and_unbounded.py` fail. `suites/direct/test_user_facing.py` checks which
+  noun a NaN or infinite coefficient names, that a value of an exact type plans no invalid-value check (a part factor
+  that overflows the type keeps it), that a bound of an exact type is not checked for NaN, that S1 plans no score
+  message for a score no value can fail, and that a quadratic sum of columns has no `0.0` seed.
+  `suites/direct/test_class_key.py` reads from the plan the comparison of each SINGLE join that gives a row its class's
+  or its group's values: a written column (`=`), a relation's column (IS NOT DISTINCT FROM), a relation's column under a
   `when` (the marker, `=`), a written column under a `when` (no marker), no key under a `when` (the marker), and the
   side tables of a bound; and that a clause with no instance bounds none of its groups. What the plans answer is the
-  oracle suites' business (`suites/pipeline/s05_optimizer/test_bound_side_tables.py`, `suites/language/variants_null_empty/test_per_class_null_key_bound.py`).
+  oracle suites' business (`suites/pipeline/s05_optimizer/test_bound_side_tables.py`,
+  `suites/language/variants_null_empty/test_per_class_null_key_bound.py`).
 - Result adapter parent contexts, identical under `auto`, `off` and `require`: `CREATE TABLE AS`, `INSERT ... SELECT`, a
   view, a window over the result, `UNION ALL` of an S1 and an A1 query, a joined source with a filter above, a self-join
   of results, an empty source and a prepared statement with a parameter.

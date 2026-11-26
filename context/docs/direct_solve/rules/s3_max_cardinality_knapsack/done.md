@@ -120,10 +120,10 @@ and constant weights that add up past a DOUBLE raise the solver's TOO_LARGE text
   second constraint and `>=` with a maximized count; `2 * SUM(x)`, a constant weight of 2, a budget `when`, the same
   `when` on the objective, a row fixed to 1 and `>=` with a minimized count apply; a NaN weight on the last of 5,000
   rows).
-- Differential oracle: `test/decide/suites/direct/rules/test_s3_max_cardinality_knapsack.py`, `CASES`: the worked example in
-  both orders, zero and negative weights, a negative budget met by negative weights, ties, a budget that fits every row
-  and one that fits only the empty prefix, a column limit and a group reducer limit, `by` groups with column and
-  constant budgets, rows whose `by` key is NULL, constant factors outside and inside the sum, a constant weight,
+- Differential oracle: `test/decide/suites/direct/rules/test_s3_max_cardinality_knapsack.py`, `CASES`: the worked
+  example in both orders, zero and negative weights, a negative budget met by negative weights, ties, a budget that fits
+  every row and one that fits only the empty prefix, a column limit and a group reducer limit, `by` groups with column
+  and constant budgets, rows whose `by` key is NULL, constant factors outside and inside the sum, a constant weight,
   duplicate rows and a NULL weight; a `when` in front of the budget, inside its sum and both, with negative weights,
   `by` groups and limits read on kept rows, and the objective's `when` equal to the budget's; rows fixed to 1 and to 0
   of each sign of weight, constant and data bounds, a fixed total meeting the budget exactly or rescued by a negative

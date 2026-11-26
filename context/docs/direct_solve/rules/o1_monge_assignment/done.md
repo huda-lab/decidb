@@ -102,25 +102,27 @@ on these shapes is in [todo.md](todo.md).
 
 - Conformance: the `O1` fixture in `test/decide/suites/direct/rule_fixtures.py` (TPC-H `nation` × `region`; near
   misses that decline, forms that apply, the infeasible late error).
-- Differential oracle: `test/decide/suites/direct/rules/test_o1_monge_assignment.py`: every objective form, sign and spelling,
-  duplicate rows, a NULL key value, tied, negative and integer positions, one-side `WHERE`s, unequal sizes, against the
-  oracle; parent contexts; an empty side; a `WHERE` across both sides and nullable positions keep the solver; NaN
-  positions fail on both paths; a NaN on the last of 71 × 71 pairs raises under `LIMIT 1` and `COUNT(*)`. A side
-  copied once (left, right, both, both with duplicates) applies and holds the copies `EXPLAIN` counts; duplicate rows
-  with a NULL key on both sides; -0.0 against 0.0 and NaN in a key column are one class each, as on the solver path; a
-  DECIMAL product that overflows raises on both paths with no check of its own. A negated distance under `MAXIMIZE`
-  applies (`test_o1_monge_maximizing_a_negated_distance_is_minimizing_it`). Column keys: a PRIMARY KEY, a UNIQUE
-  NOT NULL column, a key that is the position, a composite key written in full, and a column key beside a relation key
-  answer under `require`; no key, a nullable UNIQUE column, one column of a composite key and a key with a nullable
-  column keep the solver (`test_o1_monge_a_column_key_of_its_table_agrees_with_the_oracle`,
+- Differential oracle: `test/decide/suites/direct/rules/test_o1_monge_assignment.py`: every objective form, sign and
+  spelling, duplicate rows, a NULL key value, tied, negative and integer positions, one-side `WHERE`s, unequal sizes,
+  against the oracle; parent contexts; an empty side; a `WHERE` across both sides and nullable positions keep the
+  solver; NaN positions fail on both paths; a NaN on the last of 71 × 71 pairs raises under `LIMIT 1` and `COUNT(*)`. A
+  side copied once (left, right, both, both with duplicates) applies and holds the copies `EXPLAIN` counts; duplicate
+  rows with a NULL key on both sides; -0.0 against 0.0 and NaN in a key column are one class each, as on the solver
+  path; a DECIMAL product that overflows raises on both paths with no check of its own. A negated distance under
+  `MAXIMIZE` applies (`test_o1_monge_maximizing_a_negated_distance_is_minimizing_it`). Column keys: a PRIMARY KEY, a
+  UNIQUE NOT NULL column, a key that is the position, a composite key written in full, and a column key beside a
+  relation key answer under `require`; no key, a nullable UNIQUE column, one column of a composite key and a key with a
+  nullable column keep the solver (`test_o1_monge_a_column_key_of_its_table_agrees_with_the_oracle`,
   `test_o1_monge_a_column_that_is_no_key_of_its_table_keeps_the_solver`).
-- Spellings: `test_alias_o1_monge_reads_an_absolute_value_under_another_name` in `suites/language/functions/test_aliases.py` (the
-  absolute value written `@`).
-- Error text: `test_o1_monge_infeasible_error_is_the_solvers_error_word_for_word` in `suites/direct/test_user_facing.py`.
+- Spellings: `test_alias_o1_monge_reads_an_absolute_value_under_another_name` in
+  `suites/language/functions/test_aliases.py` (the absolute value written `@`).
+- Error text: `test_o1_monge_infeasible_error_is_the_solvers_error_word_for_word` in
+  `suites/direct/test_user_facing.py`.
 - C++: `O1AppliesShapes` and `O1DeclineShapes` in `test/common/test_decidb_direct_decline.cpp`, one decline per
   `CheckCondition` branch, and the partition test against every other rule; the source facts' two sides, `not_null` and
   `keys` in `test_decidb_direct_readers.cpp`.
-- Join order: `test_a_parent_filter_stays_above_a_decide_over_a_join` in `suites/language/sql_context/test_nested_decide.py`.
+- Join order: `test_a_parent_filter_stays_above_a_decide_over_a_join` in
+  `suites/language/sql_context/test_nested_decide.py`.
 
 ## Performance
 

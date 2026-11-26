@@ -28,10 +28,11 @@ Tests live in:
 
 The feature suites written in the same language are tracked in [coverage.md](coverage.md):
 [`per`](coverage.md#per-constraints-and-two-level-objectives) (the `per` files of `suites/language/scopes/`,
-`suites/language/variants_null_empty/test_per_class_null_key_bound.py` and `suites/language/variants_null_empty/test_per_class_null_key_by_group.py`, and
+`suites/language/variants_null_empty/test_per_class_null_key_bound.py` and
+`suites/language/variants_null_empty/test_per_class_null_key_by_group.py`, and
 `suites/language/objectives/test_two_level_form.py`), [`when`](coverage.md#when) (the `when` files of
-`suites/language/scopes/`, `suites/language/objectives/test_when.py`, `suites/language/reducers/test_inner_when.py`), [keyed
-decisions](coverage.md#keyed-decisions) and [query-wide decisions](coverage.md#query-wide-decisions).
+`suites/language/scopes/`, `suites/language/objectives/test_when.py`, `suites/language/reducers/test_inner_when.py`),
+[keyed decisions](coverage.md#keyed-decisions) and [query-wide decisions](coverage.md#query-wide-decisions).
 
 ## The reference pieces
 
@@ -212,23 +213,21 @@ one group at a time. No test asserts an answer its docstring derives.
   reducer, another `by` key, an outer AVG, a third level) answering as nested reducers
   (D81); each depot's largest shipment summed in a constraint; a keyed objective refused; an objective part that
   reads no row is dropped (D68). Oracle, dump and pinned messages.
-- **`suites/language/variants_null_empty/test_variant_signatures.py`** — variant signatures (D70-D72). A class whose rows differ in
-  a tuple term (a bound, a factor), a decision outside reducers, a `by` key, or an inner
-  key's body is one instance per variant. Each case runs on data where the key fixes the
-  value and on data where it does not, judged by the oracle. Only kept rows are compared;
-  a NULL variant skips its instance; `per` and no `per` give the tightest bound alike; an
-  objective that would be produced more than once is an error, under DIAGNOSE too, naming
-  the field and its least and greatest value in the user's SQL. Oracle and pinned messages.
-- **`suites/language/variants_null_empty/test_variant_bounds_both_paths.py`** — a `per K:` clause whose classes hold several bounds
-  answers alike on the solver path and the direct path (S1): a relation's NULL column is a
-  class, a column key's NULL row is in none, a collated key, a join and a table source.
-- **`suites/language/variants_null_empty/test_variant_instances.py`** — the variant fixtures of `suites/language/cases.py` through DeciDB, judged
-  by `testkit/oracle/language.py`: one instance per variant (D83: `a + b` is one field, written
-  associativity does not change the rows), a row in no `by` group skipped, equal bodies of
-  two classes kept as two rows, `=` with two values infeasible, `<>` keeping each value,
-  EXPLAIN ANALYZE's variant count (silent without variants and under a plain EXPLAIN), and
-  DIAGNOSE naming the variant it loosens (`a, 2`), by its row where two of a class share
-  their values. Oracle, dump and pinned text.
+- **`suites/language/variants_null_empty/test_variant_signatures.py`** — variant signatures (D70-D72). A class whose
+  rows differ in a tuple term (a bound, a factor), a decision outside reducers, a `by` key, or an inner key's body is
+  one instance per variant. Each case runs on data where the key fixes the value and on data where it does not, judged
+  by the oracle. Only kept rows are compared; a NULL variant skips its instance; `per` and no `per` give the tightest
+  bound alike; an objective that would be produced more than once is an error, under DIAGNOSE too, naming the field and
+  its least and greatest value in the user's SQL. Oracle and pinned messages.
+- **`suites/language/variants_null_empty/test_variant_bounds_both_paths.py`** — a `per K:` clause whose classes hold
+  several bounds answers alike on the solver path and the direct path (S1): a relation's NULL column is a class, a
+  column key's NULL row is in none, a collated key, a join and a table source.
+- **`suites/language/variants_null_empty/test_variant_instances.py`** — the variant fixtures of
+  `suites/language/cases.py` through DeciDB, judged by `testkit/oracle/language.py`: one instance per variant (D83:
+  `a + b` is one field, written associativity does not change the rows), a row in no `by` group skipped, equal bodies of
+  two classes kept as two rows, `=` with two values infeasible, `<>` keeping each value, EXPLAIN ANALYZE's variant count
+  (silent without variants and under a plain EXPLAIN), and DIAGNOSE naming the variant it loosens (`a, 2`), by its row
+  where two of a class share their values. Oracle, dump and pinned text.
 - **`suites/language/frames/test_frames.py`** — frame selectors (guide §5.6). `TestSyntax`: a point and a
   range echo as written, every refusal of D80 names its construct, and an AVG range under
   `<>` is fractional. `TestPoint`:
@@ -354,36 +353,35 @@ one group at a time. No test asserts an answer its docstring derives.
   (D28); covers easy and hard MIN/MAX, absorbed and keyed bounds, unreachable bounds,
   composed clauses, quadratic clauses, the unbounded remedy naming a key column, and a
   suggested change that pastes back and runs. Pinned output text; no oracle.
-- **`suites/messages/test_removed_spellings.py`** — the one file that writes the old spellings (`../language/errors.md`). Each old
-  declaration, constraint and objective spelling is a syntax error at the token the grammar cannot place; a
-  declaration with no type is refused at its name. A removed form written after a clause that already has a scope in
-  front is a plain syntax error. A relation-qualified reference to a decision is an unknown column, and in `when`,
-  `per` and `by` the data-only message; a struct field or column named like a decision still binds. `scalar` is an
-  ordinary name, and a relation before a colon in a reducer is a syntax error.
+- **`suites/messages/test_removed_spellings.py`** — the one file that writes the old spellings
+  (`../language/errors.md`). Each old declaration, constraint and objective spelling is a syntax error at the token the
+  grammar cannot place; a declaration with no type is refused at its name. A removed form written after a clause that
+  already has a scope in front is a plain syntax error. A relation-qualified reference to a decision is an unknown
+  column, and in `when`, `per` and `by` the data-only message; a struct field or column named like a decision still
+  binds. `scalar` is an ordinary name, and a relation before a colon in a reducer is a syntax error.
 
-- **`suites/tooling/test_language_oracle.py`** — the ANR evaluator against five independent
-  readings: the deck's and the rulings' hand computations (every case's instances,
-  optimum, error and status; the shared extremum of deck p. 115 and the collapsed
-  singleton of p. 112); exhaustive enumeration over small domains against the solved
-  model; `suites.language.scope_oracle.ScopedModel` on the 784-cell grid of `suites/language/scopes/test_combinations.py`,
-  whose variants, read off its own statements, are the ones this oracle's signatures give
-  (D70, D83), cell by cell, and on all 32 two-level objectives read as nested reducers
-  (D81); DeciDB on the cases the engine runs; and DeciDB's feasibility
-  with every decision fixed, assignment by assignment, over a helper-decision clause and a
-  keyed decision (the status grid). Oracle, hand-checked and brute force.
+- **`suites/tooling/test_language_oracle.py`** — the ANR evaluator against five independent readings: the deck's and the
+  rulings' hand computations (every case's instances, optimum, error and status; the shared extremum of deck p. 115 and
+  the collapsed singleton of p. 112); exhaustive enumeration over small domains against the solved model;
+  `suites.language.scope_oracle.ScopedModel` on the 784-cell grid of `suites/language/scopes/test_combinations.py`,
+  whose variants, read off its own statements, are the ones this oracle's signatures give (D70, D83), cell by cell, and
+  on all 32 two-level objectives read as nested reducers (D81); DeciDB on the cases the engine runs; and DeciDB's
+  feasibility with every decision fixed, assignment by assignment, over a helper-decision clause and a keyed decision
+  (the status grid). Oracle, hand-checked and brute force.
 
 ## Old spellings and the leak guard
 
-- **Old spellings.** `suites/messages/test_removed_spellings.py` is the one file that writes an old spelling. A `when` or `per` after a
-  clause, a `scalar` declaration, a qualified declaration and a postfix after a scope fail as any syntax error does
-  (`../language/errors.md`, `decisions.md` R13), at the token the grammar cannot place; a declaration with no type is
-  `decision 'x' has no type` at its name. A relation-qualified reference to a decision is an ordinary unknown column,
-  and is refused with the data-only message inside `when`, `per` and `by`; a struct field or column named like a
-  decision still binds. `scalar` is an ordinary name, and a relation before a colon in a reducer is a syntax error.
-- **The leak guard.** The runner calls `testkit.harness.output.assert_no_internal_leak` on every query: an INTERNAL error or an
-  internal `__tag__` in the output fails the test, unless the `__name__` is text the query itself contains.
-  `suites/pipeline/s07_solver/test_time_limit.py` and `suites/pipeline/s08_execution/test_slow_solves.py` start the CLI with `subprocess` directly and bypass
-  it.
+- **Old spellings.** `suites/messages/test_removed_spellings.py` is the one file that writes an old spelling. A `when`
+  or `per` after a clause, a `scalar` declaration, a qualified declaration and a postfix after a scope fail as any
+  syntax error does (`../language/errors.md`, `decisions.md` R13), at the token the grammar cannot place; a declaration
+  with no type is `decision 'x' has no type` at its name. A relation-qualified reference to a decision is an ordinary
+  unknown column, and is refused with the data-only message inside `when`, `per` and `by`; a struct field or column
+  named like a decision still binds. `scalar` is an ordinary name, and a relation before a colon in a reducer is a
+  syntax error.
+- **The leak guard.** The runner calls `testkit.harness.output.assert_no_internal_leak` on every query: an INTERNAL
+  error or an internal `__tag__` in the output fails the test, unless the `__name__` is text the query itself contains.
+  `suites/pipeline/s07_solver/test_time_limit.py` and `suites/pipeline/s08_execution/test_slow_solves.py` start the CLI
+  with `subprocess` directly and bypass it.
 
 ## Coverage tiers
 

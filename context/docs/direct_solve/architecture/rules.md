@@ -74,13 +74,14 @@ has a `Summary()`, the fixed line `EXPLAIN` shows for it.
   values on the rows that read them; invalid objective coefficients (NaN, infinity); infeasibility. A NULL objective
   term is dropped, as `SUM` drops it in SQL (guide § NULL), so the solver answers there and a rule must too. Nothing is
   computed on a row a `when` drops (syntax reference §6.3): a value there must not raise, on either path
-  (`DecideOnKeptRows`, which makes the value NULL there, so its check passes; `suites/direct/test_source_values.py` checks
-  each place a rule masks). Silently answering where the solver refuses is a wrong answer. What
-  the rule does **not** owe: the solver's choice among several errors in one query (any one of the applicable errors is
-  enough), or a refusal over a number only the solver's own model computes. A square `k*(w*x + t)^2` expands to a
-  constant `k*t^2` that moves no answer, and DuckDB evaluates `SUM(POWER(x - v, 2))` at the answer without it; the
-  solver path refuses such a query once its running constant passes a DOUBLE (and on Gurobi already from about 1e200,
-  as unbounded), and a rule answers it. A rule raises a number past a DOUBLE only where its own plan computes one. Every other message the solver words for the user is the solver's text (see User-facing wording).
+  (`DecideOnKeptRows`, which makes the value NULL there, so its check passes; `suites/direct/test_source_values.py`
+  checks each place a rule masks). Silently answering where the solver refuses is a wrong answer. What the rule does
+  **not** owe: the solver's choice among several errors in one query (any one of the applicable errors is enough), or a
+  refusal over a number only the solver's own model computes. A square `k*(w*x + t)^2` expands to a constant `k*t^2`
+  that moves no answer, and DuckDB evaluates `SUM(POWER(x - v, 2))` at the answer without it; the solver path refuses
+  such a query once its running constant passes a DOUBLE (and on Gurobi already from about 1e200, as unbounded), and a
+  rule answers it. A rule raises a number past a DOUBLE only where its own plan computes one. Every other message the
+  solver words for the user is the solver's text (see User-facing wording).
 - **One numeric domain.** Values are evaluated with DuckDB's semantics, then converted to DOUBLE. Counts are exact only
   up to 2^53, and a rule declines anything it cannot represent exactly.
 - **Results.** Every source column in order, then one column per decision: `INTEGER` 0/1 for `BOOL`, `BIGINT` for
@@ -118,13 +119,13 @@ A rule exists to be a light shortcut. Before adding code to a rule or to the sha
 All run in `test/decide/suites/`. The output of any rule must be checkable by these; if a query shape has no standard
 test, adding one is a task in that rule's `todo.md`.
 
-1. **Conformance suite** (`suites/direct/test_rule_conformance.py`): add a `RuleFixture` in `suites/direct/rule_fixtures.py`. It
-   checks schema and rows, the all-rows read, prepared-plan selection, serializer round trip, `EXPLAIN` and profiling,
-   the `require` error, `off`, a forced backend, `DIAGNOSE`, and near misses. A rule that takes a `by` or `per` key adds
-   a late error whose bad row sits in the last of many groups (`late_errors`), which fails a plan that checks a group
-   above its blocking window; a few groups can pass by the luck of the hash order, so the cases use about 50. Each near
-   miss must decline under `require` and answer under `auto` exactly as it does under `off`; one plain form per rule
-   must apply.
+1. **Conformance suite** (`suites/direct/test_rule_conformance.py`): add a `RuleFixture` in
+   `suites/direct/rule_fixtures.py`. It checks schema and rows, the all-rows read, prepared-plan selection, serializer
+   round trip, `EXPLAIN` and profiling, the `require` error, `off`, a forced backend, `DIAGNOSE`, and near misses. A
+   rule that takes a `by` or `per` key adds a late error whose bad row sits in the last of many groups (`late_errors`),
+   which fails a plan that checks a group above its blocking window; a few groups can pass by the luck of the hash
+   order, so the cases use about 50. Each near miss must decline under `require` and answer under `auto` exactly as it
+   does under `off`; one plain form per rule must apply.
 2. **Differential oracle test** (`suites/direct/rules/test_<id>_<slug>.py`: `test_s1_uniform_matroid.py`,
    `test_a1_separable_box.py`): the rule adds its own file with its own case table, a function that builds the oracle
    model from the rows, and a function that checks one DeciDB assignment against its constraints. The shared scaffold is
