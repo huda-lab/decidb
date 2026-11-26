@@ -16,7 +16,7 @@ from collections import defaultdict
 from typing import Callable, Hashable
 
 from testkit.oracle.model import VarType
-from testkit.oracle.recorder import OracleSolver
+from testkit.oracle.recorder import RecordingSolver
 
 
 def group_indices(
@@ -38,7 +38,7 @@ def group_indices(
 
 
 def add_ne_indicator(
-    oracle: OracleSolver,
+    oracle: RecordingSolver,
     coeffs: dict[str, float],
     rhs: float,
     name: str,
@@ -77,13 +77,13 @@ def add_ne_indicator(
 # Backward-compatible alias kept briefly while call sites migrate to the
 # indicator form; prefer ``add_ne_indicator`` in new code.
 def add_ne_bigm(
-    oracle: OracleSolver, coeffs: dict[str, float], rhs: float, row_count: int, name: str  # noqa: ARG001
+    oracle: RecordingSolver, coeffs: dict[str, float], rhs: float, row_count: int, name: str  # noqa: ARG001
 ) -> None:
     add_ne_indicator(oracle, coeffs, rhs, name)
 
 
 def add_in_domain(
-    oracle: OracleSolver,
+    oracle: RecordingSolver,
     var_name: str,
     domain: list[float],
     name_prefix: str | None = None,
@@ -111,7 +111,7 @@ def add_in_domain(
 
 
 def emit_inner_max(
-    oracle: OracleSolver,
+    oracle: RecordingSolver,
     name_prefix: str,
     row_coeffs: list[dict[str, float]],
     row_ub: float,
@@ -135,7 +135,7 @@ def emit_inner_max(
 
 
 def emit_inner_min(
-    oracle: OracleSolver,
+    oracle: RecordingSolver,
     name_prefix: str,
     row_coeffs: list[dict[str, float]],
     row_ub: float,
@@ -155,7 +155,7 @@ def emit_inner_min(
 
 
 def emit_hard_inner_max(
-    oracle: OracleSolver,
+    oracle: RecordingSolver,
     name_prefix: str,
     row_coeffs: list[dict[str, float]],
     row_ub: float,
@@ -200,7 +200,7 @@ def emit_hard_inner_max(
 
 
 def emit_hard_inner_min(
-    oracle: OracleSolver,
+    oracle: RecordingSolver,
     name_prefix: str,
     row_coeffs: list[dict[str, float]],
     row_ub: float,
@@ -238,7 +238,7 @@ def emit_hard_inner_min(
 
 
 def add_bool_and(
-    oracle: OracleSolver,
+    oracle: RecordingSolver,
     x_name: str,
     y_name: str,
     z_name: str,

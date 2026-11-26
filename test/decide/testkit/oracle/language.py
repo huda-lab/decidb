@@ -3,7 +3,7 @@ any depth, and frame selectors.
 
 It reads no SQL. A test states the query's result rows, its decisions with their keys and
 its clauses as expression trees in plain Python; the evaluator generates the instances the
-language defines and then either solves them through the ``OracleSolver`` interface or
+language defines and then either solves them through ``RecordingSolver`` or
 judges DeciDB's answer against them. The definitions it follows are the deck's
 (``context/reference/New_syntax.pdf`` pp. 25-56, 79-119) under the rulings of
 ``context/docs/language/decisions.md`` (D5, D67, D68 and D70-D86), read literally, with no
@@ -59,7 +59,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Iterator, Mapping, Sequence
 
-from testkit.oracle.recorder import OracleSolver
+from testkit.oracle.recorder import RecordingSolver
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 Row = Mapping[str, object]
@@ -1116,7 +1116,7 @@ class AnrModel:
 
     # -- solving ------------------------------------------------------------------
 
-    def solve(self, solver: OracleSolver, clauses: Sequence[Scope], objective: Objective | None) -> Solution:
+    def solve(self, solver: RecordingSolver, clauses: Sequence[Scope], objective: Objective | None) -> Solution:
         """The optimum of the model the language defines, extrema and absolute values
         stated exactly."""
         instances = self.generate(clauses)

@@ -39,7 +39,7 @@ decisions](coverage.md#keyed-decisions) and [query-wide decisions](coverage.md#q
 
 The oracle reads no SQL. A test states the query's result rows, its decisions with
 their keys, and its clauses as plain Python data, and the oracle builds the model the
-language defines through the `OracleSolver` interface. Because it never sees the SQL,
+language defines through `RecordingSolver`. Because it never sees the SQL,
 a test that keeps passing after its SQL is respelled shows the two spellings mean the
 same thing.
 

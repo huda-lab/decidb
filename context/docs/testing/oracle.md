@@ -91,7 +91,7 @@ The code lives in `test/decide/testkit/oracle/`.
 - `SolverStatus`: OPTIMAL, INFEASIBLE, UNBOUNDED, etc.
 - `SolverResult`: status, objective_value, variable_values dict
 
-**`recorder.py`** — `OracleSolver` abstract base class:
+**`recorder.py`** — `RecordingSolver`, the class tests build oracle models through:
 ```python
 create_model(name)
 add_variable(name, var_type, lb=0.0, ub=None)
@@ -110,7 +110,7 @@ merged by the recorder. When any quadratic term is present the
 replay sets `NonConvex = 2`, which lets Gurobi
 handle convex, concave, and non-convex QP/QCQP uniformly.
 
-**`testkit/oracle/recorder.py`** — `RecordingSolver`, the one `OracleSolver`: each build call checks its arguments
+**`testkit/oracle/recorder.py`** — `RecordingSolver`: each build call checks its arguments
 as the gurobipy wrapper did and records them in a `RecordedModel` (`testkit/oracle/model.py`); `solve()` answers from
 the cache (§3.4) when it holds the model's key, else from its backend.
 
@@ -351,7 +351,7 @@ decision is made up front, from the environment.
 
 The `per` / `when` / `by` language (`../language/guide.md` §1.1, §2, §4–§7) is judged by
 `suites/language/scope_oracle.py`, which reads no SQL and builds the model the language defines
-through the same `OracleSolver` interface. `testkit/oracle/brute_force.py` enumerates the tiny
+through `RecordingSolver`. `testkit/oracle/brute_force.py` enumerates the tiny
 models the scope oracle cannot state, and `suites/language/scope_cases.py` holds the deck's
 relations. All three, and the suites that use them, are described in
 [scope_suite.md](scope_suite.md).

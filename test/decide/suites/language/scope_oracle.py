@@ -2,8 +2,8 @@
 
 It reads no SQL. A test states the query's result rows, its decisions with their keys
 and its clauses as plain Python, and the evaluator builds the model the language
-defines -- one solver column per class of each decision's key -- through the
-``OracleSolver`` interface. ``judge`` then checks DeciDB's own answer against the same
+defines -- one solver column per class of each decision's key -- through
+``RecordingSolver``. ``judge`` then checks DeciDB's own answer against the same
 definition: every row of a class shows one value, every clause holds, and the objective
 it reaches is returned for comparison with the oracle's optimum.
 
@@ -26,7 +26,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Callable, Mapping, Sequence
 
-from testkit.oracle.recorder import OracleSolver
+from testkit.oracle.recorder import RecordingSolver
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.oracle.language import RelationColumns, key_value  # noqa: F401 -- part of the statement API
 
@@ -138,7 +138,7 @@ class ScopeModel:
                 raise ValueError(f"only a query-wide decision counts once; {name!r} is not one")
             into[(name, 0)] = into.get((name, 0), 0.0) + coefficient
 
-    def solve(self, solver: OracleSolver, clauses: Sequence[RowClause | SumClause], objective: Objective) -> float:
+    def solve(self, solver: RecordingSolver, clauses: Sequence[RowClause | SumClause], objective: Objective) -> float:
         """The optimum of the model the language defines."""
 
         def label(column: tuple[str, int]) -> str:
@@ -482,7 +482,7 @@ class ScopedModel(ScopeModel):
 
     # -- solving ------------------------------------------------------------
 
-    def solve_scoped(self, solver: OracleSolver, clauses: Sequence[Scoped], objective: ScopedObjective) -> float:
+    def solve_scoped(self, solver: RecordingSolver, clauses: Sequence[Scoped], objective: ScopedObjective) -> float:
         """The optimum of the model the language defines (``ScopeError`` if the data
         makes the query invalid)."""
 

@@ -1,5 +1,5 @@
-"""The interface tests build oracle models through, ``OracleSolver``; its one implementation, ``RecordingSolver``,
-which records each build call and solves the recording; and ``get_solver``, which returns one over Gurobi.
+"""``RecordingSolver``, the class tests build oracle models through, which records each build call and solves the
+recording; and ``get_solver``, which returns one over Gurobi.
 
 ``RecordingSolver`` is a Builder: the build calls record a ``RecordedModel`` (``testkit/oracle/model.py``), and
 ``solve()`` freezes it, computes its content key and answers from the cache (``testkit/oracle/cache.py``) when the cache
@@ -10,7 +10,6 @@ still fails at the call, whether or not the cache holds its result.
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Never, Protocol
@@ -39,107 +38,6 @@ from testkit.oracle.solvers.gurobi import GurobiBackend
 
 #: The senses a constraint may have.
 _SENSES = frozenset({"<=", ">=", "="})
-
-
-class OracleSolver(ABC):
-    """Abstract interface for ILP oracle solvers.
-
-    ``RecordingSolver`` implements it; the solver it answers with is a ``Backend``.
-    """
-
-    @abstractmethod
-    def create_model(self, name: str) -> None:
-        """Create a new empty model, discarding any previous one."""
-
-    @abstractmethod
-    def add_variable(
-        self,
-        name: str,
-        var_type: VarType = VarType.BINARY,
-        lb: float = 0.0,
-        ub: float | None = None,
-    ) -> None:
-        """Add a decision variable to the model."""
-
-    @abstractmethod
-    def add_constraint(
-        self,
-        coeffs: dict[str, float],
-        sense: str,
-        rhs: float,
-        name: str = "",
-    ) -> None:
-        """Add a linear constraint.
-
-        Args:
-            coeffs: Mapping of variable name to coefficient.
-            sense: One of '<=', '>=', '='.
-            rhs: Right-hand side value.
-            name: Optional constraint name.
-        """
-
-    @abstractmethod
-    def set_objective(
-        self,
-        coeffs: dict[str, float],
-        sense: ObjSense,
-    ) -> None:
-        """Set the linear objective function."""
-
-    @abstractmethod
-    def set_quadratic_objective(
-        self,
-        linear: dict[str, float],
-        quadratic: dict[tuple[str, str], float],
-        sense: ObjSense,
-        constant: float = 0.0,
-    ) -> None:
-        """Set a quadratic objective.
-
-        Args:
-            linear: Linear coefficients {var_name: coeff}.
-            quadratic: Q terms {(var_i, var_j): coeff} for coeff * x_i * x_j.
-                Diagonal entries (i == j) produce x_i^2; off-diagonal entries
-                produce bilinear x_i * x_j. Symmetric entries should not be
-                duplicated — (a, b) and (b, a) both refer to the same term
-                and the recorder merges them.
-            sense: MAXIMIZE or MINIMIZE.
-            constant: Objective constant (added to the final value, unaffected
-                by optimization).
-        """
-
-    @abstractmethod
-    def add_quadratic_constraint(
-        self,
-        linear: dict[str, float],
-        quadratic: dict[tuple[str, str], float],
-        sense: str,
-        rhs: float,
-        name: str = "",
-    ) -> None:
-        """Add a quadratic constraint: linear_expr + sum(Q_ij x_i x_j) [sense] rhs."""
-
-    @abstractmethod
-    def add_indicator_constraint(
-        self,
-        indicator_var: str,
-        indicator_val: int,
-        coeffs: dict[str, float],
-        sense: str,
-        rhs: float,
-        name: str = "",
-    ) -> None:
-        """Add a logical implication: if ``indicator_var == indicator_val``
-        then ``sum(coeffs) [sense] rhs``.
-
-        ``indicator_var`` must be a binary variable already added via
-        ``add_variable``. ``indicator_val`` is 0 or 1. This maps to Gurobi's
-        native ``addGenConstrIndicator`` so the encoding is Big-M-free and
-        independent of any hand-picked bound."""
-
-    @abstractmethod
-    def solve(self, time_limit: float = 60.0) -> SolverResult:
-        """Solve the model and return the result."""
 
 
 class Backend(Protocol):
@@ -205,7 +103,7 @@ class _Builder:
         )
 
 
-class RecordingSolver(OracleSolver):
+class RecordingSolver:
     """Builds a RecordedModel from the build calls; solve() freezes it and answers from the cache or the backend."""
 
     def __init__(
@@ -224,6 +122,7 @@ class RecordingSolver(OracleSolver):
         self._builder: _Builder | None = None
 
     def create_model(self, name: str) -> None:
+        """Create a new empty model, discarding any previous one."""
         self._model_index += 1
         self._builder = _Builder(name=name)
 
@@ -234,6 +133,7 @@ class RecordingSolver(OracleSolver):
         lb: float = 0.0,
         ub: float | None = None,
     ) -> None:
+        """Add a decision variable to the model."""
         builder = self._open()
         if not isinstance(var_type, VarType):
             raise KeyError(var_type)
@@ -248,6 +148,14 @@ class RecordingSolver(OracleSolver):
         rhs: float,
         name: str = "",
     ) -> None:
+        """Add a linear constraint.
+
+        Args:
+            coeffs: Mapping of variable name to coefficient.
+            sense: One of '<=', '>=', '='.
+            rhs: Right-hand side value.
+            name: Optional constraint name.
+        """
         builder = self._open()
         refs = builder.refs(coeffs)
         _check_sense(sense)
@@ -259,6 +167,7 @@ class RecordingSolver(OracleSolver):
         coeffs: dict[str, float],
         sense: ObjSense,
     ) -> None:
+        """Set the linear objective function."""
         builder = self._open_for_objective()
         refs = builder.refs(coeffs)
         builder.objective = LinearObjective(terms=_terms(refs, coeffs.values()), sense=_objective_sense(sense))
@@ -270,6 +179,19 @@ class RecordingSolver(OracleSolver):
         sense: ObjSense,
         constant: float = 0.0,
     ) -> None:
+        """Set a quadratic objective.
+
+        Args:
+            linear: Linear coefficients {var_name: coeff}.
+            quadratic: Q terms {(var_i, var_j): coeff} for coeff * x_i * x_j.
+                Diagonal entries (i == j) produce x_i^2; off-diagonal entries
+                produce bilinear x_i * x_j. Symmetric entries should not be
+                duplicated — (a, b) and (b, a) both refer to the same term
+                and the recorder merges them.
+            sense: MAXIMIZE or MINIMIZE.
+            constant: Objective constant (added to the final value, unaffected
+                by optimization).
+        """
         builder = self._open_for_objective()
         linear_refs = builder.refs(linear)
         merged = _merge_symmetric_quadratic(quadratic)
@@ -289,6 +211,7 @@ class RecordingSolver(OracleSolver):
         rhs: float,
         name: str = "",
     ) -> None:
+        """Add a quadratic constraint: linear_expr + sum(Q_ij x_i x_j) [sense] rhs."""
         builder = self._open()
         linear_refs = builder.refs(linear)
         merged = _merge_symmetric_quadratic(quadratic)
@@ -312,6 +235,13 @@ class RecordingSolver(OracleSolver):
         rhs: float,
         name: str = "",
     ) -> None:
+        """Add a logical implication: if ``indicator_var == indicator_val``
+        then ``sum(coeffs) [sense] rhs``.
+
+        ``indicator_var`` must be a binary variable already added via
+        ``add_variable``. ``indicator_val`` is 0 or 1. This maps to Gurobi's
+        native ``addGenConstrIndicator`` so the encoding is Big-M-free and
+        independent of any hand-picked bound."""
         builder = self._open()
         refs = builder.refs(coeffs)
         _check_sense(sense)
@@ -327,7 +257,8 @@ class RecordingSolver(OracleSolver):
         builder.constraints.append(constraint)
 
     def solve(self, time_limit: float = 60.0) -> SolverResult:
-        """Freeze the recording, and answer from the cache when it holds the model's key, else from the backend.
+        """Solve the model and return the result: freeze the recording, and answer from the cache when it holds the
+        model's key, else from the backend.
 
         A miss that the backend cannot solve here calls ``unavailable`` with the reason; a solved result goes into the
         cache, which keeps only a definitive one. Solving again without a new ``create_model`` solves the same model.
@@ -376,7 +307,7 @@ class RecordingSolver(OracleSolver):
         return builder
 
 
-def get_solver() -> OracleSolver:
+def get_solver() -> RecordingSolver:
     """Return an oracle over Gurobi that caches nothing: each solve replays its model in gurobipy.
 
     Raises ImportError if gurobipy is not installed: every DECIDE oracle test depends on Gurobi.
