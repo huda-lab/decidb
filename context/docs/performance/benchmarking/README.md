@@ -12,7 +12,7 @@ Databases and results are gitignored (`benchmark/decide/.gitignore`), so keep th
 | DIAGNOSE examples | What does a SQL user read, plain and under DIAGNOSE, for each example query on each backend? | `diagnose_examples/run.py`, `diagnose_examples/queries/*.sql` | [../../diagnostics/README.md](../../diagnostics/README.md) § Capturing examples |
 | Archived direct-solve profilers | The measurements the direct-solve docs cite | `direct_solve/archive/` | [archive_profilers.md](archive_profilers.md) |
 | ANR scaling | Does DeciDB's own time (optimizer and model construction) grow linearly with the input on nested reducers, variants, point frames and ranges? | `anr_scaling.py` | [anr_scaling.md](anr_scaling.md) |
-| Oracle-checked scale tests | Does DECIDE still match an independent solver on a few hundred to a few thousand rows? | `test/decide/tests/test_large_scale.py` | [scale_tests.md](scale_tests.md) |
+| Oracle-checked scale tests | Does DECIDE still match an independent solver on a few hundred to a few thousand rows? | `test/decide/suites/workloads/test_large_scale.py` | [scale_tests.md](scale_tests.md) |
 
 ## Which one to use
 

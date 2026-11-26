@@ -1,0 +1,3 @@
+"""The suite's own code: the test kit, the oracles, the CLI wrapper, the suite log, the coverage and profiling scripts
+and the redesign's tools.
+"""

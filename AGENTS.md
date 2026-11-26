@@ -7,7 +7,7 @@ DeciDB extends DuckDB with SQL-native constrained optimization (`DECIDE`). Synta
 
 - `src/` — C++ code; headers in `src/include/duckdb/`. DECIDE spans `src/decidb/` and the parser, planner, optimizer
   and execution layers. Change behavior in the layer that owns it.
-- `test/decide/tests/` — Python tests; `test/decide/golden/` — model baselines; `test/common/` — C++ regressions.
+- `test/decide/suites/` — Python tests; `test/decide/golden/` — model baselines; `test/common/` — C++ regressions.
 - `benchmark/decide/` — performance work.
 - `context/docs/` — internal docs; `context/website/` — website. Direct solve starts at
   `context/docs/direct_solve/README.md`.

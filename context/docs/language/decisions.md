@@ -35,7 +35,7 @@ A number not in the table is retired and is not reused. Add a new ruling with th
 | D47 | A clause's scope is one `DecideClauseScope`, held by its record (`BoundDecideClause::scope`) |
 | D50 | `DECIDE scalar cap` and `DECIDE lineitem.x` (no type) are syntax errors; a declaration with no type, `per (): cap` included, is *"decision 'cap' has no type"* |
 | D51 | `scalar` is an ordinary identifier |
-| D52 | The paper's Figure 1 query runs (`test_reduced_bound_data_column.py`) |
+| D52 | The paper's Figure 1 query runs (`suites/language/constraints/test_column_as_bound.py`) |
 | D54 | A parse tree stored with an old spelling (a view, a macro) prints as written, and its text is a syntax error when parsed again |
 | D55 | A postfix `WHEN` after a constraint is a syntax error, whatever condition follows |
 | D56 | `T.x(TYPE)` is an ordinary syntax error; `per T:` keys on every column of `T` |

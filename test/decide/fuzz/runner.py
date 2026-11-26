@@ -19,11 +19,11 @@ from functools import partial
 from pathlib import Path
 from typing import Mapping, Sequence
 
-from solver.factory import get_solver
-from solver.types import ObjSense, SolverStatus
+from testkit.oracle.recorder import get_solver
+from testkit.oracle.model import ObjSense, SolverStatus
 from testkit.cases.sqltext import literal
-from tests._anr_oracle import AnrModel, Col, Const, Objective, ScopeError
-from tests._output_helpers import assert_no_internal_leak
+from testkit.oracle.language import AnrModel, Col, Const, Objective, ScopeError
+from testkit.harness.output import assert_no_internal_leak
 
 from . import known
 

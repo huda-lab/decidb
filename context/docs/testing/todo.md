@@ -78,7 +78,7 @@ START, the commit the phase starts from.
 - **Problem.** The suite decides that an answer is right in several ways, and the oldest is the weakest:
   `compare_solutions` (169 test functions in 35 files) checks DeciDB's objective against the oracle's but not that
   DeciDB's answer obeys the constraints, so a knapsack answer of weight 5 under `SUM(x*w) <= 4` with the optimal value
-  passes. Two reference evaluators state the same language (`_scope_oracle.py`, 615 lines; `_anr_oracle.py`, 1,263
+  passes. Two reference evaluators state the same language (`suites/language/scope_oracle.py`, 615 lines; `testkit/oracle/language.py`, 1,263
   lines). A test picks its mode by hand: one of three CLI fixtures, `getfixturevalue` on a fixture's name (276 uses
   in 31 files), an import of the autouse `_allow_direct_path` (24 files) or `with_env({...})` (88 uses). An
   expectation that depends on the mode is a dictionary inside a call, and the harness assumes Gurobi for a run with no
@@ -87,14 +87,14 @@ START, the commit the phase starts from.
   decides every answer: the rows line up with the data by a key the case names; a keyed or query-wide decision shows
   one value per class; each value is in its domain; every constraint of the oracle's model holds on DeciDB's values;
   DeciDB's objective equals the oracle's optimum. Raw-model tests go through it, so `coeff_fn` and
-  `decidb_objective_fn` go. `_scope_oracle`'s statements become constructors over the language oracle; both judge
-  every scope test until they agree everywhere, and then `_scope_oracle.py` goes. A test declares the modes it needs
+  `decidb_objective_fn` go. `suites/language/scope_oracle.py`'s statements become constructors over the language oracle; both judge
+  every scope test until they agree everywhere, and then `suites/language/scope_oracle.py` goes. A test declares the modes it needs
   (both solvers, Gurobi only, direct solve off and required) and the framework parametrizes; an expectation that
   depends on the mode is data on the case. Tolerances follow one policy. Each defect the stricter judge finds goes to
   `../issues/bugs.md`, its test becomes a strict expected failure naming it, and another branch repairs the product.
 - **Needs.** The layout of TEST-19.
 - **Done when.** The gates Matrix, No arm lost, Broken on purpose and No product change. No test fetches a CLI fixture
-  by name or imports `_allow_direct_path`, and `_scope_oracle.py` does not exist. Each failure the stricter judge
+  by name or imports `_allow_direct_path`, and `suites/language/scope_oracle.py` does not exist. Each failure the stricter judge
   finds is triaged with the owner.
 
 ## TEST-21 — Phase 5: tiers and CI

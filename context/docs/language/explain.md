@@ -156,4 +156,4 @@ sort to the end.
 | Clause record: its span and canonical layer | `ConstraintSourceInfo` (`decide_source_info.hpp`) |
 | Clause ids on emitted rows | `decide_optimizer.cpp` (shared through `decide_optimizer_internal.hpp`) |
 | Accounts and auxiliary labels | `RewriteAccount` (`logical_decide.hpp`); `AddRewriteAccount`, `RenderForPlan` (`decide_optimizer.cpp`) |
-| Tests | `test_explain.py`, `test_scope_explain_diagnose.py`, `test_diagnosis_written_clause.py::test_explain_leads_with_the_written_clause` |
+| Tests | `suites/messages/test_explain.py`, `suites/diagnose/test_scoped_clauses.py`, `suites/diagnose/test_written_clause.py::test_explain_leads_with_the_written_clause` |

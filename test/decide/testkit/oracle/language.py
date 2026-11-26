@@ -204,7 +204,7 @@ class Var(Expr):
 @dataclass(frozen=True, eq=False)
 class Terms(Expr):
     """A linear form given per row: ``fn(row)`` maps decision names to coefficients and
-    ``CONSTANT`` to the constant -- the shape ``_scope_oracle`` states its parts in."""
+    ``CONSTANT`` to the constant -- the shape ``suites/language/scope_oracle.py`` states its parts in."""
 
     fn: Callable[[Row], Mapping[str, object]]
 

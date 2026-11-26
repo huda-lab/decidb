@@ -156,7 +156,7 @@ than `01_parser`, as in `context/docs/pipeline/`, because a Python package name 
 
 `language/` and `pipeline/` hold two kinds of test. A language test exists because the guide promises something: it
 cites a guide section or a decision, and it survives any rewrite of the engine. A pipeline test exists because the
-code has a branch: it names the stage and the branch, as `test_formulation_arms.py` and `test_optimizer_arms.py` do,
+code has a branch: it names the stage and the branch, as `suites/pipeline/s06_formulation/test_arms.py` and `suites/pipeline/s05_optimizer/test_arms.py` do,
 and it goes when the branch goes. The folders show a reviewer which of the two a deleted test was.
 
 ### The parts
@@ -170,7 +170,8 @@ and it goes when the branch goes. The folders show a reviewer which of the two a
   values; DeciDB's objective equals the oracle's optimum. `judge_scoped` and `AnrModel.judge` already check one value
   per class, every clause and the optimum. For a raw-model test the oracle records the model as plain data, so one
   record is solved, evaluated on DeciDB's answer and hashed. Tolerances follow one policy; at the start they are
-  `1e-4` (`compare.py`), `1e-6` (both reference evaluators), `1e-5` (the fuzzers) and `5e-2` (one quadratic helper).
+  `1e-4` (`compare_solutions`), `1e-6` (both reference evaluators), `1e-5` (the fuzzers) and `5e-2` (one quadratic
+  helper).
 - **One oracle ladder.** A test uses the first rung that can state its problem: the language oracle (the reference
   evaluator); brute force over small whole-number domains; a recorded raw model solved by gurobipy; a second path of
   DeciDB, which says two paths agree and never that one is right; a stored baseline, which says something changed
@@ -227,24 +228,24 @@ The gate passes when the compare exits 0, or when each difference it prints is r
 of the same query, or a query known to vary. Two captures of `42d142acb4` differ in 27 queries across the four modes
 (7 in auto, 7 off, 8 serializer, 5 highs), from 15 tests:
 
-- `test_descent_merge.py::test_descents_merged_from_real_threads_reach_the_optimum`, its three cases: 11 queries, in
+- `suites/pipeline/s08_execution/test_parallel_sink.py::test_descents_merged_from_real_threads_reach_the_optimum`, its three cases: 11 queries, in
   every mode. The queries read their rows on several threads, and the runs reach different optimal answers.
-- `test_bilinear.py`: `test_bool_times_integer_objective` and `test_bool_times_real_objective` (serializer),
+- `suites/language/functions/test_bilinear.py`: `test_bool_times_integer_objective` and `test_bool_times_real_objective` (serializer),
   `test_bool_bilinear_constraint` (off, highs).
-- `test_edge_cases.py`: `test_feasibility_no_objective` (auto), `test_feasibility_per` (auto, serializer).
-- `test_implied_bounds.py::test_propagation_enables_mccormick_bilinear` (auto).
-- `test_per_interactions.py`: `test_per_abs_aggregate` (highs), `test_per_multi_variable` (off, serializer).
-- `test_quadratic_constraints.py`: `test_data_dependent_coefficients` (auto, serializer), `test_scaled_power` (off),
+- `suites/robustness/test_edge_cases.py`: `test_feasibility_no_objective` (auto), `test_feasibility_per` (auto, serializer).
+- `suites/pipeline/s06_formulation/test_implied_bounds.py::test_propagation_enables_mccormick_bilinear` (auto).
+- `suites/language/scopes/test_per_interactions.py`: `test_per_abs_aggregate` (highs), `test_per_multi_variable` (off, serializer).
+- `suites/language/functions/test_quadratic_constraints.py`: `test_data_dependent_coefficients` (auto, serializer), `test_scaled_power` (off),
   `test_qcqp_quadratic_objective_and_constraint` (serializer).
-- `test_var_real.py::test_real_fractional_readback` (off).
+- `suites/language/declarations/test_real_type.py::test_real_fractional_readback` (off).
 
 The capture of Phase 1's result saw several of these tests vary in other modes too, and three more tests vary, all
-under `highs`: `test_abs_linearization.py::test_abs_constraint_aggregate_hard_ge_with_per` (45 against 44.999999,
-within the solver's tolerance), `test_per_interactions.py::test_when_per_multi_variable` (another optimum, of the same
-objective), and `test_parser_catalog_introspection.py::TestNoGlobalGrammarPollution::test_catalog_views_parse_and_run`
+under `highs`: `suites/language/functions/test_abs.py::test_abs_constraint_aggregate_hard_ge_with_per` (45 against 44.999999,
+within the solver's tolerance), `suites/language/scopes/test_per_interactions.py::test_when_per_multi_variable` (another optimum, of the same
+objective), and `suites/pipeline/s01_parser/test_grammar_confinement.py::TestNoGlobalGrammarPollution::test_catalog_views_parse_and_run`
 (`duckdb_views()` prints catalog ids, which count the objects that the worker's long-lived session created before).
 The capture of Phase 2's first commit saw one more, under `highs`: in
-`test_bilinear.py::test_bool_times_bool_constrained` any two of the three rows reach the optimum, and which two the
+`suites/language/functions/test_bilinear.py::test_bool_times_bool_constrained` any two of the three rows reach the optimum, and which two the
 binary picks follows the order in which its threads deliver the rows (with `SET threads=1` it picks the same two every
 time). So a query known to vary is any query of these 17 test functions, in any mode.
 
@@ -296,7 +297,7 @@ the suite is then partly tables, as at the start, but inside the new structure.
   the target layout, rewrites the imports and the citations, and deletes the forwarding modules. Test function names
   stay.
 - **Phase 4: one judge, one evaluator, one way to pick a mode** (5 to 8 days; TEST-20). Raw-model tests go through
-  the one judge, which checks the constraints too; `_scope_oracle` becomes constructors over the language oracle and
+  the one judge, which checks the constraints too; `suites/language/scope_oracle.py` becomes constructors over the language oracle and
   then goes; mode declarations replace the hand wiring; tolerances follow one policy.
 - **Phase 5: tiers and CI** (3 to 4 days; TEST-21). The tier markers, `make decide-smoke`, the matrix's mode file,
   and a workflow that runs the `ci` tier on every push with no licence.
@@ -340,7 +341,8 @@ Two consequences, recorded with the rulings:
 
 - The website's testing page quotes `test_var_boolean.py` with a stopwatch line that Phase 1 removes from the file
   (`build_time = time.perf_counter() - t_build`, in `context/website_src/pages/docs/testing.html` and the built
-  `context/website/docs/testing.html`). It is left for the website's own branch.
+  `context/website/docs/testing.html`). It is left for the website's own branch; the file is now
+  `suites/workloads/test_knapsack.py`.
 - The website's testing page still puts the skip audit in `conftest.py`: the line "`test/decide/conftest.py`:
   `_DECLARED_SKIPS`, the skip audit" of `context/website_src/pages/docs/testing.html:278` and of the built
   `context/website/docs/testing.html:351`. Phase 2 moved the audit to `test/decide/testkit/plugins/skip_audit.py`,
@@ -369,8 +371,8 @@ Two consequences, recorded with the rulings:
   "`assert_infeasible` checks that DeciDB reports the query infeasible or unbounded" of
   `context/website_src/pages/docs/testing.html:85` (built `context/website/docs/testing.html:158`), and the source
   line "`test/decide/comparison/compare.py`: `compare_solutions`, `assert_infeasible`" of `testing.html:120-121`
-  (built 193-194). `compare_solutions` lives in `test/decide/testkit/judge/answer.py`, to which `comparison/compare.py`
-  forwards. It is left for the website's own branch.
+  (built 193-194). `compare_solutions` lives in `test/decide/testkit/judge/answer.py`. It is left for the website's
+  own branch.
 - Three product changes would make the tests simpler. They touch `src/`, so they are outside the redesign: a
   machine-readable line naming what answered a query (Gurobi, HiGHS or a direct rule), as the `DECIDB_STATUS` marker
   does for the terminal status; a structured (JSON) model dump beside the text one; a listing of backends, rules and

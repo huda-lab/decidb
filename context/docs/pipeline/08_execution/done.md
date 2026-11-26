@@ -155,7 +155,7 @@ columns in a scan of their own.
   among them, keeps an entry per row it holds, each an instance of its own. An F reached along several paths within
   another F's slots (an L0 indicator over an ABS, each per class) numbers its slots path by path within each chunk, so
   its numbering follows how the rows are cut, at chunk size 1 or 2,048 alike; the model does not.
-  `test_descent_merge.py` runs eight shapes on real threads (a Parquet file of five row groups of 2,048 rows, the
+  `suites/pipeline/s08_execution/test_parallel_sink.py` runs eight shapes on real threads (a Parquet file of five row groups of 2,048 rows, the
   writer's smallest, read on four threads), whose rows reach the buffer in an order that changes from run to run, and
   asserts that every run's answer reaches its solver model's optimum. The descent is a Composite traversal vectorized by
   selection, as
@@ -415,7 +415,7 @@ node (pp. 111-119); here the emitter hands stage 06 one record per row and per v
 (`LinearizeReducerValueLinks`, `EmitExtremumLink`) writes the definition rows. The form of each helper is the plan's
 (`DecideHelperForm`, stage 05), so no node decides one; a helper the plan writes where it is read is written there by
 the emitter. The models are the deck's: SUM inside SUM is the three rows of p. 119 over the six declared columns,
-MAX inside SUM the three rows and four envelope rows of p. 115 (`test_anr_nested.py` pins both), the frame the four
+MAX inside SUM the three rows and four envelope rows of p. 115 (`suites/language/reducers/test_nested_reducers.py` pins both), the frame the four
 rows of p. 108.
 
 A term that reads a generated decision value names that value's plan-time helper column, and the tree's `reads`
@@ -444,8 +444,8 @@ the containers after each piece the descent reads (`DecideDescent::Step`: per no
 slot, with the rows each holds), so with `chunk=1` a step per row is the deck's animation. `chunk=N` sets the descent's
 chunk size, 1 to 2048. `inject=N:data:V` replaces node `N`'s data value, a G over data's fold, with `V` in the columns,
 so a test can show a parent reads the bottom-up values; it refuses a node that computes no data value.
-`test_one_pass_tree.py` pins the deck's p. 81 tree (F1_MAX's) and checks its p. 91 containers;
-`test_every_dump_on_leaves_the_answer_as_it_was` (`test_one_pass_execution.py`) runs a shape per printer branch with
+`suites/pipeline/s08_execution/test_tree_construction.py` pins the deck's p. 81 tree (F1_MAX's) and checks its p. 91 containers;
+`test_every_dump_on_leaves_the_answer_as_it_was` (`suites/pipeline/s08_execution/test_tree_evaluator.py`) runs a shape per printer branch with
 every dump on and compares the answer with the answer with none. No test reads a dump for a node's kind (a Boolean
 product, an L0 indicator or a definition as an F node, ABS reading a reducer's function): their answers have oracle
 tests. Profile counter (`DECIDB_PROFILE`): `execution.descent_rows`, the rows the descent read.

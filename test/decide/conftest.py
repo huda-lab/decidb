@@ -24,7 +24,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from solver.factory import get_solver
+from testkit.oracle.recorder import get_solver
 from testkit.cases.checked_cli import CheckedCli
 
 _TPCH_SF = 0.01

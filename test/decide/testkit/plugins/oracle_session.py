@@ -94,8 +94,8 @@ def prune_refusal(
     """The first reason not to prune the cache at the end of a run, or None when it may.
 
     A run prunes only when asked, and then only with the whole picture of the entries the suite uses: it exited 0, after
-    the skip audit; every worker reported; it ran ``tests/`` whole (``args``, each resolved against ``invocation_dir``,
-    is exactly ``rootpath / "tests"``, and nothing is ignored); and no test was left out, by ``--lf``, by a deselection
+    the skip audit; every worker reported; it ran ``suites/`` whole (``args``, each resolved against ``invocation_dir``,
+    is exactly ``rootpath / "suites"``, and nothing is ignored); and no test was left out, by ``--lf``, by a deselection
     (``-k``, ``-m``, ``--deselect``, stepwise) or by a stop before the end.
     """
     if not requested:
@@ -104,7 +104,7 @@ def prune_refusal(
         return f"exit status {exitstatus}"
     if not complete:
         return "a worker sent no report"
-    if [(invocation_dir / arg).resolve() for arg in args] != [(rootpath / "tests").resolve()] or ignored:
+    if [(invocation_dir / arg).resolve() for arg in args] != [(rootpath / "suites").resolve()] or ignored:
         return "not the whole suite"
     if last_failed:
         return "--lf given"

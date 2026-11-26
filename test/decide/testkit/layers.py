@@ -16,10 +16,10 @@ function to run when the function is called. It checks six rules (``Rule``) and 
   layer        each import, a relative one resolved first, reaches a layer its module's layer may use
   third-party  a module outside the standard library and the kit is pytest, _pytest or xdist, imported in plugins/,
                or gurobipy, imported inside a function of oracle/solvers/
-  old path     no import of the suite's old paths (``_OLD_PATHS``), whose forwarders import the kit back
+  old path     no import of a module that ``_OLD_PATHS`` names: an old import path, one of the suite's scripts or
+               the fuzzers
   sys          no attribute ``path`` or ``modules``, read or written, of the name ``sys`` or of a name ``import sys as``
-               binds, and no ``from sys import`` of either or of ``*``: only the forwarders, outside the kit, touch the
-               import system
+               binds, and no ``from sys import`` of either or of ``*``: no module of the kit touches the import system
   init         a package ``__init__`` imports nothing, so importing one module of a package runs no other module
   cycle        module-level imports form no cycle: no strongly connected component of more than one module (Tarjan's
                algorithm). An import inside a function body runs at the call, so it is no edge
@@ -65,7 +65,7 @@ _THIRD_PARTY: Final[Mapping[str, tuple[str, bool]]] = MappingProxyType(
     }
 )
 
-#: The suite's old import paths. Their forwarders import the kit, so an import of one from the kit could close a cycle.
+#: Old import paths, the suite's scripts and the fuzzers: the kit imports none of them.
 _OLD_PATHS: Final = frozenset(
     {
         "decidb_cli",

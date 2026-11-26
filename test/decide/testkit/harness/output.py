@@ -152,7 +152,7 @@ class DeciDBCliError(Exception):
 def assert_no_internal_leak(result: subprocess.CompletedProcess[str], context: str, written: str = "") -> None:
     """Fail if the CLI's combined output leaks internals to the user.
 
-    ``result`` is a completed ``decidb_cli.execute_raw`` result; ``context``
+    ``result`` is a completed ``DeciDBCli.execute_raw`` result; ``context``
     names the behaviour under test, so a failure says which path regressed.
     ``written`` is the SQL that was run: a ``__name__`` it contains is the
     user's own text (a value, an alias, the query echoed by an error), not a tag.

@@ -73,8 +73,8 @@ pattern step and the condition step are one, because a DECIDE query has a single
 ### Problem classes
 
 The slug names the folder (`rules/<id>_<slug>/`), the rule's files and namespace (`<id>_<slug>_rule.cpp`,
-`direct_<id>_<slug>`), the Python differential test (`test_direct_<id>_<slug>.py`) and, upper-cased, the `EXPLAIN`
-value. Classes without code take the name in docs only until their code exists.
+`direct_<id>_<slug>`), the Python differential test (`suites/direct/rules/test_<id>_<slug>.py`) and, upper-cased, the
+`EXPLAIN` value. Classes without code take the name in docs only until their code exists.
 
 | Id | Textbook name | Slug | `EXPLAIN` value | Source |
 |---|---|---|---|---|
@@ -101,8 +101,8 @@ value. Classes without code take the name in docs only until their code exists.
 
 | Name | Standard idea | Source | Covers |
 |---|---|---|---|
-| differential oracle test | The same case run on an independent oracle, the solver path and the direct path; all must agree | Differential testing (McKeeman 1998); test oracles | `test_direct_<id>_<slug>.py` per rule; `_direct_differential.py` |
-| conformance suite | One suite every rule must pass, fed by a fixture per rule | Conformance testing | `test_direct_rule_conformance.py`; `_direct_rule_fixtures.py` |
+| differential oracle test | The same case run on an independent oracle, the solver path and the direct path; all must agree | Differential testing (McKeeman 1998); test oracles | `suites/direct/rules/test_<id>_<slug>.py` per rule; `suites/direct/differential.py` |
+| conformance suite | One suite every rule must pass, fed by a fixture per rule | Conformance testing | `suites/direct/test_rule_conformance.py`; `suites/direct/rule_fixtures.py` |
 | test matrix | The checks run under every setting combination | Standard | `test/decide/run_direct_matrix.sh` |
 | C++ regressions | Unit tests of the readers and the rule driver | none | `test_decidb_direct_readers.cpp`, `test_decidb_direct_rule_driver.cpp` |
 

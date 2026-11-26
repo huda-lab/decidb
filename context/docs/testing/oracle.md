@@ -55,54 +55,43 @@ comparison through the scope oracle, which reads it as the language does.
 ```
 test/decide/
 ├── run_tests.sh               # Virtualenv manager + gurobipy pre-flight + test runner
-├── decidb_cli.py              # Forwarder to testkit/: DeciDBCli is CheckedCli (testkit/cases/checked_cli.py)
 ├── conftest.py                # Fixtures
 ├── pytest.ini                 # Marker registration, --strict-markers, pythonpath, the testkit plugins
 ├── requirements.txt           # duckdb, gurobipy, pytest
 ├── _tpch_oracle.duckdb        # Vanilla TPC-H DB for duckdb_conn (gitignored)
 ├── .gitignore
 │
-├── solver/                    # Forwarders to the Gurobi-only oracle solver in testkit/oracle/
-│   ├── types.py               #   Forwarder to model.py: SolverResult, VarType, ObjSense, SolverStatus
-│   ├── base.py                #   Forwarder to recorder.py: OracleSolver ABC
-│   └── factory.py             #   Forwarder to recorder.py: get_solver returns an uncached RecordingSolver
-│                              #   over Gurobi; ImportError without gurobipy
-│
-├── comparison/                # Forwarder to the judge of answers in testkit/judge/
-│   └── compare.py             #   Forwarder to answer.py: compare_solutions
-│
 ├── testkit/                   # The test kit: its layers, their import check, and plugins/ (the skip audit, §3.8,
 │                              # and the oracle cache's session, §3.4); oracle/ holds the oracle and its cache
 │                              # (cache.py), and oracle/solvers/gurobi.py replays a model in gurobipy
 ├── tools/                     # Scripts of the suite's redesign; migrate/ holds the Phase 1 codemods
 ├── results/                   # oracle_cache.v2.json and run logs (gitignored)
-└── tests/
-    ├── _oracle_helpers.py     # Forwarder to testkit/oracle/encodings.py: shared primitives (group_indices,
-    │                          # add_ne_indicator, add_in_domain, add_bool_and,
-    │                          # emit_inner_max/min, emit_hard_inner_max/min)
-    ├── _scope_oracle.py       # Reference evaluator of the per / when / by language (§3.9)
-    ├── _scope_cases.py        # The deck's relations and shared helpers of the scope suites
-    ├── _brute_force.py        # Forwarder to testkit/oracle/brute_force.py: enumeration reference (§3.9)
-    ├── test_oracle_api_quadratic.py  # Smoke tests for the quadratic oracle API
-    └── test_*.py              # Feature test files
+└── suites/                    # The tests, one folder per kind of promise
+    ├── language/              # What a query means: scope_oracle.py, the evaluator of per / when / by (§3.9),
+    │                          # scope_cases.py, the deck's relations and the scope suites' helpers, and cases.py,
+    │                          # the ANR fixtures
+    ├── pipeline/              # How each stage keeps its contract, one folder per stage
+    ├── direct/                # Direct solve; its helpers oracle_common.py, differential.py and rule_fixtures.py
+    ├── diagnose/              # DIAGNOSE; relation.py drives the DIAGNOSE relation
+    ├── messages/ robustness/ workloads/
+    └── tooling/               # The suite's own code: the test kit, the oracles, the CLI wrapper and the tools
 ```
 
 ---
 
 ## 3. Infrastructure Components
 
-### 3.1 Solver Abstraction (`solver/`)
+### 3.1 Solver Abstraction (`testkit/oracle/`)
 
-The code lives in `test/decide/testkit/oracle/`. `solver/types.py` forwards to its `model.py`, and `solver/base.py`
-and `solver/factory.py` to its `recorder.py`, so an old import path gives the same objects.
+The code lives in `test/decide/testkit/oracle/`.
 
-**`types.py`** — Shared enums and result type:
+**`model.py`** — Shared enums and result type:
 - `VarType`: BINARY, INTEGER, CONTINUOUS
 - `ObjSense`: MAXIMIZE, MINIMIZE
 - `SolverStatus`: OPTIMAL, INFEASIBLE, UNBOUNDED, etc.
 - `SolverResult`: status, objective_value, variable_values dict
 
-**`base.py`** — `OracleSolver` abstract base class:
+**`recorder.py`** — `OracleSolver` abstract base class:
 ```python
 create_model(name)
 add_variable(name, var_type, lb=0.0, ub=None)
@@ -133,16 +122,15 @@ objectives build a `QuadExpr`; quadratic constraints go through
 `addQConstr`. Indicator constraints use `addGenConstrIndicator` — a
 native implication that does not require a hand-picked Big-M.
 
-**`factory.py`** — `get_solver()` returns a `RecordingSolver` over `GurobiBackend` with no cache, so each solve
+**`get_solver()` (`recorder.py`)** returns a `RecordingSolver` over `GurobiBackend` with no cache, so each solve
 replays its model. If gurobipy is not installed, it raises `ImportError` with a clear message; a missing or expired
 licence raises gurobipy's `GurobiError` when the first solve starts its environment. HiGHS is not a fallback
 on the oracle side; the separate DeciDB CLI-side HiGHS backend documented
 in `../pipeline/07_solver/done.md` is unrelated.
 
-### 3.2 Comparison (`comparison/compare.py`)
+### 3.2 Comparison (`testkit/judge/answer.py`)
 
-The code lives in `test/decide/testkit/judge/answer.py`, and `comparison/compare.py` forwards to it, so an old import
-path gives the same objects.
+The code lives in `test/decide/testkit/judge/answer.py`.
 
 **`compare_solutions(decidb_rows, decidb_cols, oracle_result, oracle_data, decide_var_names, coeff_fn=None, tolerance=1e-4, decidb_objective_fn=None) -> ComparisonResult`**
 
@@ -171,7 +159,7 @@ tolerance is `1e-4` for linear problems; QCQP with tight
 `POWER(expr, 2) <= 0` (equality-via-quadratic) constraints may need `5e-2`:
 the constraint holds only up to Gurobi's feasibility tolerance (~1e-6), which
 propagates into the objective, while a real encoding bug differs by orders of
-magnitude. `tests/test_quadratic_constraints.py` is the in-place example.
+magnitude. `suites/language/functions/test_quadratic_constraints.py` is the in-place example.
 
 ### 3.3 Fixtures (`conftest.py`)
 
@@ -179,7 +167,7 @@ magnitude. `tests/test_quadratic_constraints.py` is the in-place example.
 |---------|-------|---------|
 | `decidb_db_path` | session | Path to `decidb.db` (TPC-H SF-0.01); skip if missing |
 | `decidb_exe_path` | session | Path to `build/release/decidb`; skip if missing |
-| `decidb_cli` | session | `DeciDBCli` subprocess wrapper — `execute(sql) -> (rows, cols)`, `assert_error(sql, match=...)`, `assert_error_at(sql, kind=..., at=...)` (§3.6). `execute` reads the CLI's quote-mode output, so a NULL is `None` and a NaN is `float('nan')` (`test_cli_result_values.py`). DeciDB picks its own backend (Gurobi when available). Every run fails its test on an internal error or an internal name in the output. A call whose CLI invalidates its database (after an INTERNAL or other fatal error) fails at once with the CLI's text rather than at its timeout (`test_cli_session_invalidated.py`) |
+| `decidb_cli` | session | `DeciDBCli` subprocess wrapper — `execute(sql) -> (rows, cols)`, `assert_error(sql, match=...)`, `assert_error_at(sql, kind=..., at=...)` (§3.6). `execute` reads the CLI's quote-mode output, so a NULL is `None` and a NaN is `float('nan')` (`suites/tooling/test_cli_result_values.py`). DeciDB picks its own backend (Gurobi when available). Every run fails its test on an internal error or an internal name in the output. A call whose CLI invalidates its database (after an INTERNAL or other fatal error) fails at once with the CLI's text rather than at its timeout (`suites/tooling/test_cli_session_invalidated.py`) |
 | `decidb_cli_gurobi` | session | Same wrapper with `DECIDB_FORCE_SOLVER=gurobi`; skips up front if Gurobi is unavailable on the host |
 | `decidb_cli_highs` | session | Same wrapper with `DECIDB_FORCE_SOLVER=highs`, for verifying HiGHS-specific error paths on a host where Gurobi is also linked |
 | `_oracle_db_path` | session | Path to `_tpch_oracle.duckdb`; auto-generated on first run via `CALL dbgen(sf=0.01)` against a vanilla duckdb connection |
@@ -264,10 +252,10 @@ the model's number in it, the key, hit or miss, the result) to `DIR/<worker>.jso
 **Manual reset**: delete `test/decide/results/oracle_cache.v2.json`, or run `make decide-clean-results ORACLE_CACHE=1`.
 The next run solves every model again.
 
-### 3.5 Shared oracle primitives (`tests/_oracle_helpers.py`)
+### 3.5 Shared oracle primitives (`testkit/oracle/encodings.py`)
 
 Tests that encode common DECIDE constructs import helpers from
-`tests/_oracle_helpers.py` rather than re-rolling the same Big-M or
+`testkit/oracle/encodings.py` rather than re-rolling the same Big-M or
 indicator patterns in every file. Prefer these over hand-written Big-M
 mirrors — see §3.7 on independent semantics. A clause with a `when`, a
 `per` key or a `by` key is stated to the scope oracle instead (§3.9).
@@ -298,7 +286,7 @@ assert oracle_solver.solve().status in (
 ```
 
 This guards against DeciDB falsely reporting infeasibility on a feasible
-problem (or vice versa). See `tests/test_error_infeasible.py` for the
+problem (or vice versa). See `suites/messages/test_infeasible_and_unbounded.py` for the
 canonical pattern.
 
 A test of an error asserts its kind and where it points, not its wording
@@ -309,7 +297,7 @@ the kind as the DuckDB error class that opens the message (`Binder Error`, ...).
 it, or, with no caret, a quoted fragment of the message contains it. A message
 that points somewhere needs `at`, and `at` needs a message that points.
 `word` is one more word, for two errors of one kind at one place
-(`tests/test_error_helper.py`).
+(`suites/tooling/test_error_helper.py`).
 
 ### 3.7 Independent semantics, not Big-M mirrors
 
@@ -348,7 +336,7 @@ stable, and names each skip that made it move.
 
 **What is declared, and what is not.** Environment skips are declared: no usable
 Gurobi, no `decidb.db`, no binary, no solver and no oracle cache. One behavioral
-skip is declared — `test_quadratic_constraints.py`'s `_expect_gurobi`, where
+skip is declared — `suites/language/functions/test_quadratic_constraints.py`'s `_expect_gurobi`, where
 Gurobi returns SUBOPTIMAL on a non-convex QCQP after three retries. That is real
 solver nondeterminism and the audit reports it by name each time it fires.
 
@@ -362,9 +350,9 @@ decision is made up front, from the environment.
 ### 3.9 The scope oracle and the brute-force reference
 
 The `per` / `when` / `by` language (`../language/guide.md` §1.1, §2, §4–§7) is judged by
-`tests/_scope_oracle.py`, which reads no SQL and builds the model the language defines
-through the same `OracleSolver` interface. `tests/_brute_force.py` enumerates the tiny
-models the scope oracle cannot state, and `tests/_scope_cases.py` holds the deck's
+`suites/language/scope_oracle.py`, which reads no SQL and builds the model the language defines
+through the same `OracleSolver` interface. `testkit/oracle/brute_force.py` enumerates the tiny
+models the scope oracle cannot state, and `suites/language/scope_cases.py` holds the deck's
 relations. All three, and the suites that use them, are described in
 [scope_suite.md](scope_suite.md).
 
@@ -397,7 +385,7 @@ the names of a test's marks: [`test/decide/README.md`](../../../test/decide/READ
 
 ## 6. Test Reference
 
-The test files in `test/decide/tests/` are the source of truth. The feature areas and
+The test files in `test/decide/suites/` are the source of truth. The feature areas and
 their key files are in [README.md](README.md#feature-areas); what each area's tests
 cover is in [coverage.md](coverage.md).
 
@@ -413,8 +401,8 @@ Create a new file if none fits.
 ### Step 2: Write the test function
 
 ```python
-from solver.types import VarType, ObjSense
-from comparison.compare import compare_solutions
+from testkit.oracle.model import VarType, ObjSense
+from testkit.judge.answer import compare_solutions
 
 
 def test_my_new_query(decidb_cli, duckdb_conn, oracle_solver):
@@ -461,9 +449,9 @@ def test_my_new_query(decidb_cli, duckdb_conn, oracle_solver):
 
 For aggregate operators with non-trivial semantics (`per` / `by` groups, `<>`,
 bilinear, MIN/MAX hard cases, the two-level objective), import helpers from
-`tests/_oracle_helpers.py` rather than re-rolling the logic. See §3.5. A
+`testkit/oracle/encodings.py` rather than re-rolling the logic. See §3.5. A
 clause with a `when`, a `per` key or a `by` key is easier to state to
-`_scope_oracle.ScopedModel` (§3.9).
+`suites.language.scope_oracle.ScopedModel` (§3.9).
 
 For quadratic objectives / constraints, use
 `oracle_solver.set_quadratic_objective(linear, quadratic, sense)` and
@@ -605,9 +593,9 @@ finite bound, so a model that discarded a derivable bound would diff clean.
 release. `make decide-test-debug` runs the Python suite against it (no goldens: they read the release build), with
 `DECIDB_TEST_TIME_SCALE` set to `DECIDE_DEBUG_TIME_SCALE` (default 8). The wrapper multiplies every subprocess timeout by
 the scale, and the timing tests multiply their time limits, interrupt delays and latency and CPU bounds by it through
-`scaled()` (`test/decide/decidb_cli.py`). Unset, every budget is the one the test writes, so a release run is unchanged.
-A debug build compiles the bundled HiGHS optimized and without its own NDEBUG-guarded checks, which re-derive a bound
-on every domain change, sanitizers kept (`third_party/highs/CMakeLists.txt`). A debug build also applies DuckDB's
-compressed materialization to every join and adds verification projections, so a plan test that walks operators looks
-through single-child projections, and a test that reaches compression on release does so through a `DISTINCT` source,
-which DuckDB compresses at any size.
+`scaled()` (`test/decide/testkit/harness/config.py`). Unset, every budget is the one the test writes, so a release run
+is unchanged. A debug build compiles the bundled HiGHS optimized and without its own NDEBUG-guarded checks, which
+re-derive a bound on every domain change, sanitizers kept (`third_party/highs/CMakeLists.txt`). A debug build also
+applies DuckDB's compressed materialization to every join and adds verification projections, so a plan test that walks
+operators looks through single-child projections, and a test that reaches compression on release does so through a
+`DISTINCT` source, which DuckDB compresses at any size.

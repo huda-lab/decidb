@@ -16,7 +16,7 @@ top-down through the annotated tree into each node's container, and computes the
 deck builds its model (pp. 115, 119; D89).
 
 The rulings for variant signatures, nesting and frame selectors are settled ([decisions.md](decisions.md) D70–D89) and
-encoded by the test oracle `test/decide/tests/_anr_oracle.py` ([../testing/scope_suite.md](../testing/scope_suite.md));
+encoded by the test oracle `test/decide/testkit/oracle/language.py` ([../testing/scope_suite.md](../testing/scope_suite.md));
 the sections below say how far the engine builds them.
 
 ## Current behavior the deck changes

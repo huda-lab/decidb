@@ -40,4 +40,4 @@ an options syntax DIAGNOSE does not need).
 | Logical plan | `LogicalDecide::diagnose` is a property of the statement, never read from a session setting; `LogicalDecideDiagnose` owns the schema |
 | Execution | The tree's `diagnose` flag arms the engines and reports findings instead of raising; `PhysicalDecideDiagnose` emits them |
 
-Tests: `test_diagnose_trigger.py`, `test_query_diagnostics_relation.py::TestDiagnoseRelationShape`.
+Tests: `suites/diagnose/test_trigger.py`, `suites/diagnose/test_infeasible_findings.py::TestDiagnoseRelationShape`.

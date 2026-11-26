@@ -13,8 +13,8 @@ from __future__ import annotations
 import math
 import random
 
-from solver.types import ObjSense, VarType
-from tests._anr_oracle import (
+from testkit.oracle.model import ObjSense, VarType
+from testkit.oracle.language import (
     GLOBAL,
     PER_ROW,
     Abs,

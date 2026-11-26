@@ -1,6 +1,6 @@
 # Oracle-checked scale tests
 
-`test/decide/tests/test_large_scale.py` holds two pytest tests that run DECIDE on a few hundred to a few thousand rows
+`test/decide/suites/workloads/test_large_scale.py` holds two pytest tests that run DECIDE on a few hundred to a few thousand rows
 and compare the result with the same model built independently in Python and solved by the oracle solver:
 
 | Test | Query | Rows |

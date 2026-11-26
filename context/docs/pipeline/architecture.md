@@ -120,7 +120,7 @@ join types the executor takes), `test/sql/optimizer/test_materialized_cte_column
 different columns, a definition whose root is a `UNION ALL`),
 `test_unused_wide_output_is_pruned_without_losing_rank_or_bindings` and
 `test_second_read_returns_the_solvers_answers_and_the_plan_reads_the_table_twice` in
-`test/decide/tests/test_direct_user_facing.py`, and `test/common/test_decidb_direct_rule_driver.cpp` (the late
+`test/decide/suites/direct/test_user_facing.py`, and `test/common/test_decidb_direct_rule_driver.cpp` (the late
 materialization of a stored table).
 
 One edit fixes a defect in DuckDB itself. `StringUtil::CILessThan` (`common/string_util.cpp`), the order of every

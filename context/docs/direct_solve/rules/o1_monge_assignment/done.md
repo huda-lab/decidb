@@ -100,9 +100,9 @@ on these shapes is in [todo.md](todo.md).
 
 ## Tests
 
-- Conformance: the `O1` fixture in `test/decide/tests/_direct_rule_fixtures.py` (TPC-H `nation` × `region`; near
+- Conformance: the `O1` fixture in `test/decide/suites/direct/rule_fixtures.py` (TPC-H `nation` × `region`; near
   misses that decline, forms that apply, the infeasible late error).
-- Differential oracle: `test/decide/tests/test_direct_o1_monge_assignment.py`: every objective form, sign and spelling,
+- Differential oracle: `test/decide/suites/direct/rules/test_o1_monge_assignment.py`: every objective form, sign and spelling,
   duplicate rows, a NULL key value, tied, negative and integer positions, one-side `WHERE`s, unequal sizes, against the
   oracle; parent contexts; an empty side; a `WHERE` across both sides and nullable positions keep the solver; NaN
   positions fail on both paths; a NaN on the last of 71 × 71 pairs raises under `LIMIT 1` and `COUNT(*)`. A side
@@ -114,13 +114,13 @@ on these shapes is in [todo.md](todo.md).
   answer under `require`; no key, a nullable UNIQUE column, one column of a composite key and a key with a nullable
   column keep the solver (`test_o1_monge_a_column_key_of_its_table_agrees_with_the_oracle`,
   `test_o1_monge_a_column_that_is_no_key_of_its_table_keeps_the_solver`).
-- Spellings: `test_alias_o1_monge_reads_an_absolute_value_under_another_name` in `test_function_aliases.py` (the
+- Spellings: `test_alias_o1_monge_reads_an_absolute_value_under_another_name` in `suites/language/functions/test_aliases.py` (the
   absolute value written `@`).
-- Error text: `test_o1_monge_infeasible_error_is_the_solvers_error_word_for_word` in `test_direct_user_facing.py`.
+- Error text: `test_o1_monge_infeasible_error_is_the_solvers_error_word_for_word` in `suites/direct/test_user_facing.py`.
 - C++: `O1AppliesShapes` and `O1DeclineShapes` in `test/common/test_decidb_direct_decline.cpp`, one decline per
   `CheckCondition` branch, and the partition test against every other rule; the source facts' two sides, `not_null` and
   `keys` in `test_decidb_direct_readers.cpp`.
-- Join order: `test_a_parent_filter_stays_above_a_decide_over_a_join` in `test_nested_decide.py`.
+- Join order: `test_a_parent_filter_stays_above_a_decide_over_a_join` in `suites/language/sql_context/test_nested_decide.py`.
 
 ## Performance
 

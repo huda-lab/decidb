@@ -1,8 +1,8 @@
 # DECIDE Test Framework
 
 The pytest suite of DeciDB's DECIDE clause. A correctness test compares DeciDB's answer with an oracle that reads no
-SQL: a gurobipy model written for the test, a reference evaluator of the language (`tests/_anr_oracle.py`,
-`tests/_scope_oracle.py`) or enumeration (`tests/_brute_force.py`). How the suite judges an answer, its fixtures and
+SQL: a gurobipy model written for the test, a reference evaluator of the language (`testkit/oracle/language.py`,
+`suites/language/scope_oracle.py`) or enumeration (`testkit/oracle/brute_force.py`). How the suite judges an answer, its fixtures and
 how to add a test: [`context/docs/testing/oracle.md`](../../context/docs/testing/oracle.md). Which tests cover what:
 [`context/docs/testing/README.md`](../../context/docs/testing/README.md). The redesign of the suite, its gates and its
 phases: [`context/docs/testing/redesign.md`](../../context/docs/testing/redesign.md).
@@ -23,12 +23,12 @@ make decide-setup                                # create or refresh the virtual
 ```
 
 `run_tests.sh` creates `test/decide/.venv/` on first run, installs `requirements.txt` into it, stops unless gurobipy
-can start a Gurobi environment, and runs pytest on `tests/`; its arguments go to pytest. Pass `-k` or `-m` to run part
+can start a Gurobi environment, and runs pytest on `suites/`; its arguments go to pytest. Pass `-k` or `-m` to run part
 of the suite.
 
 `-k` matches text, ignoring case, in a test's name (its parameter id included), its file and folder, its class and
 the names of the marks it carries. To run one file, name it: `-k test_min_max.py` selects the 57 tests of
-`tests/test_min_max.py`.
+`suites/language/reducers/test_min_max.py`.
 
 Measured on Phase 1's result (`ae0c55eb27`): at `42d142acb4` the tests also carried 37 feature labels as marks
 (`var_boolean`, `cons_aggregate`, `correctness`, ...), which Phase 1 of the redesign removed. A `-k` word that is part
@@ -37,7 +37,7 @@ of one of those labels therefore selects fewer tests than it did there: `-k corr
 `-k diagnostic`, which matched the label `query_diagnostics`, 483 instead of 678.
 
 By default the tests run on 8 xdist workers. On 24 November 2026 the default run took 58 s for 8,512 tests on an
-8-core machine. `test_query_diagnostics_slow.py`, whose tests wait on solver time limits, is about 10% of the summed
+8-core machine. `suites/pipeline/s08_execution/test_slow_solves.py`, whose tests wait on solver time limits, is about 10% of the summed
 test time.
 
 ```bash
@@ -59,13 +59,13 @@ The suite runs under four modes, each set by one environment variable:
 | serializer | `DECIDB_VERIFY_SERIALIZER=1` | DuckDB serializes each bound plan, reads it back and runs the copy |
 | highs | `DECIDB_FORCE_SOLVER=highs` | DeciDB solves with HiGHS |
 
-DeciDB reads `DECIDB_FORCE_SOLVER` from its environment, so it reaches every query except those of a test that pins
-its own backend (`decidb_cli_gurobi`, `decidb_cli_highs`). The wrapper (`decidb_cli.py`) hands the other two to the
-DeciDB process that runs each query, as startup commands (`SET decide_direct_solve`, `PRAGMA verify_serializer`),
-and does the same for `DECIDB_TEST_DECIDE_DEBUG` (`SET decide_debug`; `chunk=1` makes the descent read one row at a
-time). Three helpers are exceptions: `execute_interactive` and `execute_interrupted` start DeciDB without these
-settings and without the serializer, and `execute_counting_cpu` skips the serializer. `dump_model` always runs with
-direct solve off, since only the solver path builds a model.
+DeciDB reads `DECIDB_FORCE_SOLVER` from its environment, so it reaches every query except those of a test that pins its
+own backend (`decidb_cli_gurobi`, `decidb_cli_highs`). The wrapper (`testkit/harness/cli.py`) hands the other two to the
+DeciDB process that runs each query, as startup commands (`SET decide_direct_solve`, `PRAGMA verify_serializer`), and
+does the same for `DECIDB_TEST_DECIDE_DEBUG` (`SET decide_debug`; `chunk=1` makes the descent read one row at a time).
+Three helpers are exceptions: `execute_interactive` and `execute_interrupted` start DeciDB without these settings and
+without the serializer, and `execute_counting_cpu` skips the serializer. `dump_model` always runs with direct solve off,
+since only the solver path builds a model.
 
 `test/decide/run_direct_matrix.sh` runs the four modes, each as `make decide-test`, and
 `build/release/test/unittest "[decidb]"`, and prints one line each; its logs go to `results/matrix_<time>/`.
@@ -160,9 +160,9 @@ lists the arms one run reaches and the other does not.
 
 ## Fuzzers
 
-`fuzz/` generates a query from each seed together with its reading in `tests/_anr_oracle.py`, runs it on the CLI and
+`fuzz/` generates a query from each seed together with its reading in `testkit/oracle/language.py`, runs it on the CLI and
 judges the answer against that reading. `make decide-test` runs a few seeds of each module
-(`tests/test_fuzz_smoke.py`). For more, from `test/decide`:
+(`suites/robustness/test_fuzz_smoke.py`). For more, from `test/decide`:
 
 ```bash
 .venv/bin/python -m fuzz nests --seed 1 --count 200
@@ -196,17 +196,15 @@ test/decide/
 ├── run_coverage.sh         # the suite with one coverage profile per test
 ├── conftest.py             # fixtures
 ├── pytest.ini              # registered markers, --strict-markers, pythonpath, the testkit plugins
-├── decidb_cli.py           # forwarder to testkit/: DeciDBCli is CheckedCli (testkit/cases/checked_cli.py)
 ├── suite_log.py            # compares two suite logs
 ├── coverage_plugin.py      # per-test coverage profiles, inert unless DECIDB_COVERAGE_DIR is set
 ├── coverage_report.py      # coverage report and comparison
 ├── testkit/                # the test kit: its layers, their import check (layers.py) and its plugins;
 │                           # the oracle cache is oracle/cache.py, and its session plugins/oracle_session.py
-├── solver/                 # forwarders to testkit/oracle/, which holds the gurobipy oracle solver
-├── comparison/             # forwarder to testkit/judge/answer.py: compare_solutions, objective and decision vector
 ├── golden/                 # golden model dumps: corpus, baselines, check and capture
 ├── fuzz/                   # differential fuzzers
-├── tests/                  # the tests, and their shared helper modules (tests/_*.py)
+├── suites/                 # the tests, one folder per kind of promise (language/, pipeline/, direct/,
+│                           # messages/, diagnose/, robustness/, workloads/, tooling/), with their support modules
 ├── tools/                  # scripts of the suite's redesign; migrate/ holds the codemods of its Phase 1,
 │                           # rehome.py the move of its Phase 3
 ├── _tpch_oracle.duckdb     # the oracle's TPC-H data (generated, gitignored)

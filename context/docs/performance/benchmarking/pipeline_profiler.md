@@ -121,7 +121,7 @@ Both are gitignored; keep the files a finding cites.
 
 ## Tests
 
-`test/decide/tests/test_pipeline_profile.py` checks query discovery and order, that every query resolves its
+`test/decide/suites/tooling/test_pipeline_profiler.py` checks query discovery and order, that every query resolves its
 placeholders, span summing and counter reading, the folding of `aggregate` events, that a span inside its own name
 counts once, that events outside the query markers are ignored, that no span belongs to two stages and every stage
 and counter has a CSV column, and that the objective check flags disagreeing optima and skips runs stopped at a limit.

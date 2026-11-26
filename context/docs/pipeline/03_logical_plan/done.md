@@ -235,7 +235,7 @@ Without it, *any* subquery written inside a nested DECIDE fails with
 deep, but equally a plain scalar subquery used as a bound inside a single nested
 clause, or one scaling its objective. Only the outermost `CreatePlan` escapes this,
 because it is not itself inside a flattening. Pinned by
-`test/decide/tests/test_nested_decide.py`.
+`test/decide/suites/language/sql_context/test_nested_decide.py`.
 
 ---
 
@@ -491,7 +491,7 @@ has to maintain per field:
 DECIDB_VERIFY_SERIALIZER=1 make decide-test
 ```
 
-`DECIDB_VERIFY_SERIALIZER=1` makes `test/decide/decidb_cli.py` attach the pragma to
+`DECIDB_VERIFY_SERIALIZER=1` makes `test/decide/testkit/harness/cli.py` attach the pragma to
 every non-interactive query it runs through shell startup commands, with the pragma's
 own result redirected away. Parsed DECIDE statements reparse from `ToString()`, with no
 second solve; see [`../01_parser/done.md`](../01_parser/done.md) §5. The two PTY-driven

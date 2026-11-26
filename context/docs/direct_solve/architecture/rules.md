@@ -74,7 +74,7 @@ has a `Summary()`, the fixed line `EXPLAIN` shows for it.
   values on the rows that read them; invalid objective coefficients (NaN, infinity); infeasibility. A NULL objective
   term is dropped, as `SUM` drops it in SQL (guide § NULL), so the solver answers there and a rule must too. Nothing is
   computed on a row a `when` drops (syntax reference §6.3): a value there must not raise, on either path
-  (`DecideOnKeptRows`, which makes the value NULL there, so its check passes; `test_direct_source_values.py` checks
+  (`DecideOnKeptRows`, which makes the value NULL there, so its check passes; `suites/direct/test_source_values.py` checks
   each place a rule masks). Silently answering where the solver refuses is a wrong answer. What
   the rule does **not** owe: the solver's choice among several errors in one query (any one of the applicable errors is
   enough), or a refusal over a number only the solver's own model computes. A square `k*(w*x + t)^2` expands to a
@@ -92,7 +92,7 @@ has a `Summary()`, the fixed line `EXPLAIN` shows for it.
   number beyond the exact range). A NULL value names the columns that are NULL on the failing row, so the plan carries
   the value's source columns to its check and builds the message per row. A new rule builds its errors with these
   functions and adds a test that compares the full text of `require` with `off`
-  (`test_direct_user_facing.py`).
+  (`suites/direct/test_user_facing.py`).
 
 ## Keep the layer lean
 
@@ -115,26 +115,26 @@ A rule exists to be a light shortcut. Before adding code to a rule or to the sha
 
 ## The standard tests every rule ships
 
-All run in `test/decide/tests/`. The output of any rule must be checkable by these; if a query shape has no standard
+All run in `test/decide/suites/`. The output of any rule must be checkable by these; if a query shape has no standard
 test, adding one is a task in that rule's `todo.md`.
 
-1. **Conformance suite** (`test_direct_rule_conformance.py`): add a `RuleFixture` in `_direct_rule_fixtures.py`. It
+1. **Conformance suite** (`suites/direct/test_rule_conformance.py`): add a `RuleFixture` in `suites/direct/rule_fixtures.py`. It
    checks schema and rows, the all-rows read, prepared-plan selection, serializer round trip, `EXPLAIN` and profiling,
    the `require` error, `off`, a forced backend, `DIAGNOSE`, and near misses. A rule that takes a `by` or `per` key adds
    a late error whose bad row sits in the last of many groups (`late_errors`), which fails a plan that checks a group
    above its blocking window; a few groups can pass by the luck of the hash order, so the cases use about 50. Each near
    miss must decline under `require` and answer under `auto` exactly as it does under `off`; one plain form per rule
    must apply.
-2. **Differential oracle test** (`test_direct_<id>_<slug>.py`: `test_direct_s1_uniform_matroid.py`,
-   `test_direct_a1_separable_box.py`): the rule adds its own file with its own case table, a function that builds the
-   oracle model from the rows, and a function that checks one DeciDB assignment against its constraints. The shared
-   scaffold is `_direct_oracle_common.py`: the fixture that lifts a forced backend, `run` and `outcome`, the `VALUES`
-   list builder, and `agree_with_oracle`, which runs the oracle model, the solver path (`off`) and the direct path
+2. **Differential oracle test** (`suites/direct/rules/test_<id>_<slug>.py`: `test_s1_uniform_matroid.py`,
+   `test_a1_separable_box.py`): the rule adds its own file with its own case table, a function that builds the oracle
+   model from the rows, and a function that checks one DeciDB assignment against its constraints. The shared scaffold is
+   `suites/direct/oracle_common.py`: the fixture that lifts a forced backend, `run` and `outcome`, the `VALUES` list
+   builder, and `agree_with_oracle`, which runs the oracle model, the solver path (`off`) and the direct path
    (`require`, so a query the rule does not apply to fails) and compares them. All three must agree: both DeciDB runs
    must satisfy every constraint and reach the oracle's objective, or all must say infeasible. Inputs with no oracle
    model (bad data) go in the error table, where `off` and `require` must both fail (the choice among several errors
-   need not match; a NULL or NaN message must), and values the oracle cannot hold (infinities, 2^53) go
-   in the boundary table, where direct is compared with the solver only. Add the shape inside parent queries too.
+   need not match; a NULL or NaN message must), and values the oracle cannot hold (infinities, 2^53) go in the boundary
+   table, where direct is compared with the solver only. Add the shape inside parent queries too.
 3. **C++ cases** (`test/common/`) for the rule's applicability condition and for the readers it relies on. Each
    decline branch of `CheckCondition` gets a case in `test_decidb_direct_decline.cpp`, which hands the rule the bound
    operator of a small planned query; `make decide-coverage` shows each new case reaching an arm no other case of the

@@ -29,7 +29,7 @@ Vocabulary
             two arms. Arms are identified by file, line and column of the condition plus the
             side, so they stay comparable between runs while the code does not change.
   category  one test function with its parameters stripped, e.g.
-            ``test_direct_a1_separable_box.py::test_a1_oracle_solver_and_direct_agree``.
+            ``test_a1_separable_box.py::test_a1_oracle_solver_and_direct_agree``.
             (A parametrized grid is one category.)
   unique    an arm that exactly one test (or exactly one category) reaches.
 
@@ -104,18 +104,18 @@ def cmd_slice(args) -> int:
             "pytest",
             "--collect-only",
             "-q",
-            "tests/test_direct_s1_uniform_matroid.py",
-            "tests/test_direct_a1_separable_box.py",
-            "tests/test_direct_rule_conformance.py",
+            "suites/direct/rules/test_s1_uniform_matroid.py",
+            "suites/direct/rules/test_a1_separable_box.py",
+            "suites/direct/test_rule_conformance.py",
         ],
         cwd=HERE,
         capture_output=True,
         text=True,
     ).stdout
     ids = [line for line in out.splitlines() if "::" in line]
-    s1 = [i for i in ids if "test_direct_s1_uniform_matroid.py" in i and "oracle_solver_and_direct_agree" in i]
-    a1 = [i for i in ids if "test_direct_a1_separable_box.py" in i]
-    conf = [i for i in ids if "test_direct_rule_conformance.py" in i]
+    s1 = [i for i in ids if "test_s1_uniform_matroid.py" in i and "oracle_solver_and_direct_agree" in i]
+    a1 = [i for i in ids if "test_a1_separable_box.py" in i]
+    conf = [i for i in ids if "test_rule_conformance.py" in i]
     for i in _evenly(s1, args.s1) + _evenly(a1, args.a1) + _evenly(conf, args.conformance):
         print(i)
     return 0

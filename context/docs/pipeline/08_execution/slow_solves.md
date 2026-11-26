@@ -222,7 +222,7 @@ live model env via `getenv_model`), `HighsSession` (`deterministic_naive.cpp`).
 
 ## Tests
 
-`test/decide/tests/test_query_diagnostics_slow.py` (both backends). Report block
+`test/decide/suites/pipeline/s08_execution/test_slow_solves.py` (both backends). Report block
 (`TestSlowCheckpointReport`): a 15-D knapsack (x=0 always feasible, optimum not provable
 in ~1s) drives path 1; a seeded random market-split (feasibility-hard, no incumbent
 within the limit) drives path 2; the report is checked free of solver jargon.
@@ -249,9 +249,9 @@ far away, so a fast stop after a ~1s SIGINT proves the *first solve itself* was 
 path would wait out ~19s). Assertions: the incumbent comes back with the **"stopped at your request"** wording (not
 "time limit") + caveat, rc 0, latency < 5s; an interrupt on the market-split (nothing found yet) raises the one
 interrupt error, never "time limit", and delivers no rows. The HiGHS tests assert the same, and
-`test_error_time_limit.py` interrupts HiGHS inside its objective clique partition.
+`suites/pipeline/s07_solver/test_time_limit.py` interrupts HiGHS inside its objective clique partition.
 
-Sibling failure (`test_diagnose_trigger.py::TestASiblingFailureIsNotACancellation`,
+Sibling failure (`suites/diagnose/test_trigger.py::TestASiblingFailureIsNotACancellation`,
 both backends): a composed query joins a live 599-row knapsack to a tiny infeasible
 DECIDE, and asserts the output names the infeasible clause with no "at your request"
 wording and no elapsed/peak-memory tail. The healthy side is sized deliberately — with

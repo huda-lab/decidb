@@ -124,4 +124,4 @@ materialization), `direct_plan_fragments.cpp` and `direct_source_reader.cpp` (th
 `direct_rule_driver.cpp`
 (pruning proof). The optimizer passes that run after DECIDE
 are covered for parent filter, join, aggregate, nested, and serializer cases by the parent-context rows in
-`test_direct_s1_uniform_matroid.py` and the pruning tests in `test_direct_user_facing.py`.
+`suites/direct/rules/test_s1_uniform_matroid.py` and the pruning tests in `suites/direct/test_user_facing.py`.
