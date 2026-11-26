@@ -385,9 +385,8 @@ the names of a test's marks: [`test/decide/README.md`](../../../test/decide/READ
 
 ## 6. Test Reference
 
-The test files in `test/decide/suites/` are the source of truth. The feature areas and
-their key files are in [README.md](README.md#feature-areas); what each area's tests
-cover is in [coverage.md](coverage.md).
+The test files in `test/decide/suites/` are the source of truth; [inventory.md](inventory.md) lists them by folder, and
+what each area's tests cover is in [coverage.md](coverage.md).
 
 ---
 

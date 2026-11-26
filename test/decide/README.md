@@ -2,10 +2,10 @@
 
 The pytest suite of DeciDB's DECIDE clause. A correctness test compares DeciDB's answer with an oracle that reads no
 SQL: a gurobipy model written for the test, a reference evaluator of the language (`testkit/oracle/language.py`,
-`suites/language/scope_oracle.py`) or enumeration (`testkit/oracle/brute_force.py`). How the suite judges an answer, its fixtures and
-how to add a test: [`context/docs/testing/oracle.md`](../../context/docs/testing/oracle.md). Which tests cover what:
-[`context/docs/testing/README.md`](../../context/docs/testing/README.md). The redesign of the suite, its gates and its
-phases: [`context/docs/testing/redesign.md`](../../context/docs/testing/redesign.md).
+`suites/language/scope_oracle.py`) or enumeration (`testkit/oracle/brute_force.py`). How the suite judges an answer, its
+fixtures and how to add a test: [`context/docs/testing/oracle.md`](../../context/docs/testing/oracle.md). Which tests
+cover what: [`context/docs/testing/inventory.md`](../../context/docs/testing/inventory.md). The redesign of the suite,
+its gates and its phases: [`context/docs/testing/redesign.md`](../../context/docs/testing/redesign.md).
 
 ## Running Tests
 
@@ -206,7 +206,7 @@ test/decide/
 ├── suites/                 # the tests, one folder per kind of promise (language/, pipeline/, direct/,
 │                           # messages/, diagnose/, robustness/, workloads/, tooling/), with their support modules
 ├── tools/                  # scripts of the suite's redesign; migrate/ holds the codemods of its Phase 1,
-│                           # rehome.py the move of its Phase 3
+│                           # rehome.py the move of its Phase 3; inventory.py writes context/docs/testing/inventory.md
 ├── _tpch_oracle.duckdb     # the oracle's TPC-H data (generated, gitignored)
 └── results/                # oracle_cache.v2.json and run logs (gitignored)
 ```

@@ -147,7 +147,7 @@ test/decide/
 │   └── tooling/       the framework's own tests
 ├── golden/  fuzz/     as at the start
 ├── run_tests.sh  run_direct_matrix.sh  run_coverage.sh  capture_suite_log.sh
-└── tools/             scripts of the redesign: migrate/ (Phase 1), rehome (Phase 3), inventory (Phase 7)
+└── tools/             scripts of the redesign: migrate/ (Phase 1), rehome and inventory (Phase 3; citations, Phase 7)
 ```
 
 The entry scripts and the `make` targets keep their names and paths. `test/decidb/*.test` (sqllogic) and
@@ -304,8 +304,9 @@ the suite is then partly tables, as at the start, but inside the new structure.
 - **Phase 6: cases as data** (2 to 4 weeks, one family at a time; TEST-22). The builder, the engine and the named
   datasets; the oldest families become case tables, each hand-built model checked against the language oracle before
   its test goes; about 40 TPC-H tests stay as workloads.
-- **Phase 7: completeness and recipes** (4 to 6 days; TEST-23). The tests that check DeciDB's lists against the
-  suite's, `cites=` and the generated inventory, a design page and a recipes page in this folder.
+- **Phase 7: completeness and recipes** (4 to 6 days; TEST-23). The tests that check DeciDB's lists against the suite's,
+  `cites=` and, in the generated inventory, what cites what and a gap list, a design page and a recipes page in this
+  folder.
 
 ## Rulings of 2026-11-24
 

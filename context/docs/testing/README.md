@@ -8,6 +8,7 @@ against independent solvers) and `test/common/` (C++).
 | [oracle.md](oracle.md) | How the suite works: the gurobipy oracle, comparison, fixtures, cache, markers, adding a test, and the golden model dumps |
 | [scope_suite.md](scope_suite.md) | The scoping language's suite (`per`, `when`, `by`): the scope oracle, the 784-cell grid, deck examples 1–8, the removed-spelling scanner |
 | [coverage.md](coverage.md) | What each feature area's tests cover, one section per area |
+| [inventory.md](inventory.md) | Generated: every folder of the suite, what it tests, and its files |
 | [redesign.md](redesign.md) | The redesign of the Python suite: why, the target layout, the gates, the phases and the rulings |
 | [todo.md](todo.md) | Open work on the suite: the phases of the redesign, and coverage gaps |
 
@@ -15,24 +16,8 @@ Coverage of direct solve is in each rule's `done.md` under [../direct_solve/rule
 
 ## Feature areas
 
-| Section of coverage.md | Feature | Key test files |
-|---|---|---|
-| Clause order | The two `DECIDE` clause positions (split / single-block) | `suites/language/sql_context/test_clause_order.py` |
-| Variable types | BOOL / INT / REAL, multi-variable | `suites/language/declarations/` (`test_mandatory_type.py`, `test_real_type.py`, `test_multiple_decisions.py`), `suites/workloads/test_knapsack.py` |
-| Keyed decisions | Keyed decisions (`DECIDE per K: x(TYPE)`) over joins | `suites/language/declarations/test_keyed_decisions.py` |
-| Query-wide decisions | Query-wide decisions (`DECIDE per (): x(TYPE)`) | `suites/language/declarations/test_query_wide_decisions.py`, `suites/language/declarations/test_query_wide_beside_reducer.py` |
-| Relation-qualified reducers | A reducer whose own key is a relation, `sum(per D: expr)` | `suites/language/reducers/test_inner_relation_key.py` |
-| Constraint operators | `=`, `<`, `<=`, `>`, `>=`, `<>`, BETWEEN, IN; per-row vs aggregate | `suites/language/constraints/` |
-| `when` | `when` in front of a constraint or the objective, and a reducer's own `when` | the `when` files of `suites/language/scopes/`, `suites/language/objectives/test_when.py`, `suites/language/reducers/test_inner_when.py` |
-| `per` constraints and two-level objectives | `per K:` constraints and `outer(per k: inner(e) by (k))` | the `per` files of `suites/language/scopes/`, `suites/language/objectives/test_two_level_form.py` |
-| MIN and MAX | MIN/MAX linearization (easy and hard directions, beside a `SUM`, two-level) | `suites/language/reducers/test_min_max.py`, `suites/language/objectives/test_two_level_form.py` |
-| AVG | AVG (execution-time coefficient scaling) | `suites/language/reducers/test_avg.py` |
-| ABS | ABS linearization | `suites/language/functions/test_abs.py` |
-| Bilinear terms | `x * y` (McCormick for Bool × anything, Q-matrix otherwise) | `suites/language/functions/test_bilinear.py` |
-| Quadratic programs | QP objectives, QCQP constraints | `suites/language/functions/test_quadratic_objectives.py`, `suites/language/functions/test_quadratic_constraints.py` |
-| Subqueries | Scalar and correlated subqueries as a constraint's bound | `suites/language/constraints/test_uncorrelated_subquery.py`, `suites/language/constraints/test_correlated_subquery.py` |
-| Errors | Parser errors, binder errors, infeasibility, solver-specific errors | `suites/messages/test_syntax_errors.py`, `test_semantic_errors.py`, `test_infeasible_and_unbounded.py`, `suites/pipeline/s07_solver/test_time_limit.py` |
-| Edge cases and data shapes | Boundary conditions, data shapes, scale, JOIN sources, EXPLAIN plan, objective shapes | `suites/robustness/test_edge_cases.py`, `suites/workloads/test_large_scale.py`, `suites/language/sql_context/test_joins.py`, `suites/messages/test_explain.py`, `suites/language/objectives/test_minimize.py`, `suites/language/objectives/test_coefficient_arithmetic.py` |
+Which tests cover what is [inventory.md](inventory.md), generated from the suite's folders and docstrings;
+[coverage.md](coverage.md) says why each area is tested as it is.
 
 ## Coverage quality levels
 

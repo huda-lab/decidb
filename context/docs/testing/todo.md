@@ -150,14 +150,15 @@ START, the commit the phase starts from.
   the tests (`RULE_FIXTURES`), and no test checks that the two agree.
 - **Change.** Larger than a day: split into day-sized tasks with their own ids when the phase starts. For each list
   DeciDB keeps, a test fails when the suite's matching list disagrees: the direct-solve rules (`direct_registry.cpp`
-  against `RULE_FIXTURES`); the solver backends and what each can solve (a conformance suite, one case per model
-  class, its expectation read from the capability table); reducers and the places a reducer may stand (the scope
-  grid, made general so a reducer is one entry); the documented errors (`../language/errors.md`, one case per row);
-  the settings (`decide_*`, `diagnose_decide_*`, one case each). Cases carry `cites=` (guide sections, decisions), and
-  a tool writes `inventory.md` in this folder: per guide section, decision and stage, the cases that cite it, and a
-  gap list of what nothing cites. `coverage.md` keeps its prose. This folder gets a design page (the layers, the
-  oracle ladder, the judge, the tiers) and a recipes page (how to add a construct, a rewrite, a rule, a backend, a
-  mode, an error, a DIAGNOSE finding, a reducer); `.claude/CLAUDE.md` § Testing and the skills point to them.
+  against `RULE_FIXTURES`); the solver backends and what each can solve (a conformance suite, one case per model class,
+  its expectation read from the capability table); reducers and the places a reducer may stand (the scope grid, made
+  general so a reducer is one entry); the documented errors (`../language/errors.md`, one case per row); the settings
+  (`decide_*`, `diagnose_decide_*`, one case each). Cases carry `cites=` (guide sections, decisions), and
+  `test/decide/tools/inventory.py`, which writes `inventory.md` in this folder since Phase 3, adds per guide section,
+  decision and stage the cases that cite it, and a gap list of what nothing cites. `coverage.md` keeps its prose. This
+  folder gets a design page (the layers, the oracle ladder, the judge, the tiers) and a recipes page (how to add a
+  construct, a rewrite, a rule, a backend, a mode, an error, a DIAGNOSE finding, a reducer); `.claude/CLAUDE.md` §
+  Testing and the skills point to them.
 - **Needs.** One evaluator (TEST-20).
 - **Done when.** Adding a rule, a backend, an error or a setting without a test fails a test. The gates Matrix and No
   product change. With the redesign merged into `master`, the scripts that ran once and their tests are deleted, with
