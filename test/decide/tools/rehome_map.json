@@ -321,7 +321,8 @@
       "test/decide/results",
       "test/decide/.venv",
       "test/decide/golden",
-      "test/decide/testkit/oracle/solvers/gurobi.py"
+      "test/decide/testkit/oracle/solvers/gurobi.py",
+      "context/docs/testing/inventory.md"
     ]
   }
 }
