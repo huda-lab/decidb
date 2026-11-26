@@ -160,5 +160,7 @@ START, the commit the phase starts from.
   mode, an error, a DIAGNOSE finding, a reducer); `.claude/CLAUDE.md` § Testing and the skills point to them.
 - **Needs.** One evaluator (TEST-20).
 - **Done when.** Adding a rule, a backend, an error or a setting without a test fails a test. The gates Matrix and No
-  product change. With the redesign merged into `master`, `test/decide/tools/migrate/` and its lines in the layouts of
-  `test/decide/README.md` and `oracle.md` are deleted: `git ls-files test/decide/tools/migrate` prints nothing.
+  product change. With the redesign merged into `master`, the scripts that ran once and their tests are deleted, with
+  their lines in the layouts of `test/decide/README.md` and `oracle.md`:
+  `git ls-files test/decide/tools/migrate 'test/decide/tools/rehome*' 'test/decide/*/test_tools_rehome.py'` prints
+  nothing.

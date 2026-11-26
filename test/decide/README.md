@@ -207,7 +207,8 @@ test/decide/
 ├── golden/                 # golden model dumps: corpus, baselines, check and capture
 ├── fuzz/                   # differential fuzzers
 ├── tests/                  # the tests, and their shared helper modules (tests/_*.py)
-├── tools/                  # scripts of the suite's redesign; migrate/ holds the codemods of its Phase 1
+├── tools/                  # scripts of the suite's redesign; migrate/ holds the codemods of its Phase 1,
+│                           # rehome.py the move of its Phase 3
 ├── _tpch_oracle.duckdb     # the oracle's TPC-H data (generated, gitignored)
 └── results/                # oracle_cache.v2.json and run logs (gitignored)
 ```

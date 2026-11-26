@@ -1,0 +1,717 @@
+diff --git a/Makefile b/Makefile
+index 6110f0a806..8acfe1f8a2 100644
+--- a/Makefile
++++ b/Makefile
+@@ -556,7 +556,7 @@ decide-golden:
+ 
+ # The Python suite against build/debug/decidb (make debug builds it), with the timing tests' budgets (time limits,
+ # interrupt delays, subprocess timeouts, latency and CPU bounds) multiplied by DECIDE_DEBUG_TIME_SCALE
+-# (test/decide/decidb_cli.py, scaled). The goldens are not run: they read the release build.
++# (test/decide/testkit/harness/config.py, scaled). The goldens are not run: they read the release build.
+ DECIDE_DEBUG_TIME_SCALE ?= 8
+ decide-test-debug:
+ 	DECIDB_EXE_PATH=$(PROJ_DIR)build/debug/decidb DECIDB_TEST_TIME_SCALE=$(DECIDE_DEBUG_TIME_SCALE) test/decide/run_tests.sh
+diff --git a/context/docs/language/scopes.md b/context/docs/language/scopes.md
+index 3e6fdfa18c..6b25b2c0b2 100644
+--- a/context/docs/language/scopes.md
++++ b/context/docs/language/scopes.md
+@@ -154,6 +154,6 @@ the model. The optimizer's work on large models is in `../pipeline/05_optimizer/
+ ## Tests
+ 
+ The scope suites, the `_scope_oracle.py` reference model and `_brute_force.py` are described in
+-`../testing/scope_suite.md`: `test/decide/tests/test_scope_*.py` and `test/decidb/test_scope_parser.test`.
++`../testing/scope_suite.md`: the scope suites under `test/decide/suites/` and `test/decidb/test_scope_parser.test`.
+ `test_scope_combinations.py` runs 784 cells against the oracle. `test_scope_old_forms.py` writes the old
+ spellings and checks each is a syntax error.
+diff --git a/context/docs/pipeline/03_logical_plan/done.md b/context/docs/pipeline/03_logical_plan/done.md
+index be3662b828..0e834548de 100644
+--- a/context/docs/pipeline/03_logical_plan/done.md
++++ b/context/docs/pipeline/03_logical_plan/done.md
+@@ -491,7 +491,7 @@ has to maintain per field:
+ DECIDB_VERIFY_SERIALIZER=1 make decide-test
+ ```
+ 
+-`DECIDB_VERIFY_SERIALIZER=1` makes `test/decide/decidb_cli.py` attach the pragma to
++`DECIDB_VERIFY_SERIALIZER=1` makes `test/decide/testkit/harness/cli.py` attach the pragma to
+ every non-interactive query it runs through shell startup commands, with the pragma's
+ own result redirected away. Parsed DECIDE statements reparse from `ToString()`, with no
+ second solve; see [`../01_parser/done.md`](../01_parser/done.md) §5. The two PTY-driven
+diff --git a/context/docs/pipeline/04_canonicalizer/done.md b/context/docs/pipeline/04_canonicalizer/done.md
+index 3799f20410..26aa499e22 100644
+--- a/context/docs/pipeline/04_canonicalizer/done.md
++++ b/context/docs/pipeline/04_canonicalizer/done.md
+@@ -891,4 +891,4 @@ or debug-only:
+ | Generated-constraint / rewritten-objective entry points | `src/planner/operator/decide/logical_decide.cpp` |
+ | Verification at physical-plan entry | `src/execution/physical_plan/plan_decide.cpp` |
+ | Canonical model corpus | `test/decide/golden/` |
+-| Behavior tests | `test/decide/tests/test_canonicalize_*.py` |
++| Behavior tests | `test/decide/suites/pipeline/s04_canonicalizer/` and `test/decide/suites/language/scopes/test_decision_beside_reducer.py` |
+diff --git a/context/docs/testing/README.md b/context/docs/testing/README.md
+index eb64eab744..4d1dccfe82 100644
+--- a/context/docs/testing/README.md
++++ b/context/docs/testing/README.md
+@@ -18,20 +18,20 @@ Coverage of direct solve is in each rule's `done.md` under [../direct_solve/rule
+ | Section of coverage.md | Feature | Key test files |
+ |---|---|---|
+ | Clause order | The two `DECIDE` clause positions (split / single-block) | `test_clause_order.py` |
+-| Variable types | BOOL / INT / REAL, multi-variable | `test_var_*.py` |
++| Variable types | BOOL / INT / REAL, multi-variable | `suites/language/declarations/` (`test_mandatory_type.py`, `test_real_type.py`, `test_multiple_decisions.py`), `suites/workloads/test_knapsack.py` |
+ | Keyed decisions | Keyed decisions (`DECIDE per K: x(TYPE)`) over joins | `test_keyed_scope.py` |
+ | Query-wide decisions | Query-wide decisions (`DECIDE per (): x(TYPE)`) | `test_global_scope.py`, `test_scalar_var_in_aggregate.py` |
+ | Relation-qualified reducers | A reducer whose own key is a relation, `sum(per D: expr)` | `test_qualified_reducer.py` |
+-| Constraint operators | `=`, `<`, `<=`, `>`, `>=`, `<>`, BETWEEN, IN; per-row vs aggregate | `test_cons_*.py` |
+-| `when` | `when` in front of a constraint or the objective, and a reducer's own `when` | `test_when_*.py`, `test_reducer_filter.py` |
+-| `per` constraints and two-level objectives | `per K:` constraints and `outer(per k: inner(e) by (k))` | `test_per_*.py` |
++| Constraint operators | `=`, `<`, `<=`, `>`, `>=`, `<>`, BETWEEN, IN; per-row vs aggregate | `suites/language/constraints/` |
++| `when` | `when` in front of a constraint or the objective, and a reducer's own `when` | the `when` files of `suites/language/scopes/`, `suites/language/objectives/test_when.py`, `test_reducer_filter.py` |
++| `per` constraints and two-level objectives | `per K:` constraints and `outer(per k: inner(e) by (k))` | the `per` files of `suites/language/scopes/`, `suites/language/objectives/test_two_level_form.py` |
+ | MIN and MAX | MIN/MAX linearization (easy and hard directions, beside a `SUM`, two-level) | `test_min_max.py`, `test_per_objective.py` |
+ | AVG | AVG (execution-time coefficient scaling) | `test_avg.py` |
+ | ABS | ABS linearization | `test_abs_linearization.py` |
+ | Bilinear terms | `x * y` (McCormick for Bool × anything, Q-matrix otherwise) | `test_bilinear.py` |
+ | Quadratic programs | QP objectives, QCQP constraints | `test_quadratic.py`, `test_quadratic_constraints.py` |
+ | Subqueries | Scalar and correlated subqueries as a constraint's bound | `test_cons_subquery.py`, `test_cons_correlated_subquery.py` |
+-| Errors | Parser errors, binder errors, infeasibility, solver-specific errors | `test_error_*.py` |
++| Errors | Parser errors, binder errors, infeasibility, solver-specific errors | `suites/messages/test_syntax_errors.py`, `test_semantic_errors.py`, `test_infeasible_and_unbounded.py`, `suites/pipeline/s07_solver/test_time_limit.py` |
+ | Edge cases and data shapes | Boundary conditions, data shapes, scale, JOIN sources, EXPLAIN plan, objective shapes | `test_edge_cases.py`, `test_large_scale.py`, `test_sql_joins.py`, `test_explain.py`, `test_obj_minimize.py`, `test_obj_complex_coeffs.py` |
+ 
+ ## Coverage quality levels
+diff --git a/context/docs/testing/coverage.md b/context/docs/testing/coverage.md
+index 8743756b3d..c18c0888b1 100644
+--- a/context/docs/testing/coverage.md
++++ b/context/docs/testing/coverage.md
+@@ -1127,7 +1127,7 @@ Categories covered in `test_error_binder.py` unless noted:
+ - `OR` between constraints, in every scope spelling, and data-only aggregates as
+   divisors (`TestRefusalsInEverySpelling`).
+ - The scope errors — an objective produced more than once, key errors — are in the
+-  `test_scope_*.py` suites ([`scope_suite.md`](scope_suite.md)).
++  scope suites ([`scope_suite.md`](scope_suite.md)).
+ 
+ ### Infeasibility detection
+ 
+diff --git a/context/docs/testing/oracle.md b/context/docs/testing/oracle.md
+index cffaa3840a..1b7957e333 100644
+--- a/context/docs/testing/oracle.md
++++ b/context/docs/testing/oracle.md
+@@ -55,54 +55,43 @@ comparison through the scope oracle, which reads it as the language does.
+ ```
+ test/decide/
+ ├── run_tests.sh               # Virtualenv manager + gurobipy pre-flight + test runner
+-├── decidb_cli.py              # Forwarder to testkit/: DeciDBCli is CheckedCli (testkit/cases/checked_cli.py)
+ ├── conftest.py                # Fixtures
+ ├── pytest.ini                 # Marker registration, --strict-markers, pythonpath, the testkit plugins
+ ├── requirements.txt           # duckdb, gurobipy, pytest
+ ├── _tpch_oracle.duckdb        # Vanilla TPC-H DB for duckdb_conn (gitignored)
+ ├── .gitignore
+ │
+-├── solver/                    # Forwarders to the Gurobi-only oracle solver in testkit/oracle/
+-│   ├── types.py               #   Forwarder to model.py: SolverResult, VarType, ObjSense, SolverStatus
+-│   ├── base.py                #   Forwarder to recorder.py: OracleSolver ABC
+-│   └── factory.py             #   Forwarder to recorder.py: get_solver returns an uncached RecordingSolver
+-│                              #   over Gurobi; ImportError without gurobipy
+-│
+-├── comparison/                # Forwarder to the judge of answers in testkit/judge/
+-│   └── compare.py             #   Forwarder to answer.py: compare_solutions
+-│
+ ├── testkit/                   # The test kit: its layers, their import check, and plugins/ (the skip audit, §3.8,
+ │                              # and the oracle cache's session, §3.4); oracle/ holds the oracle and its cache
+ │                              # (cache.py), and oracle/solvers/gurobi.py replays a model in gurobipy
+ ├── tools/                     # Scripts of the suite's redesign; migrate/ holds the Phase 1 codemods
+ ├── results/                   # oracle_cache.v2.json and run logs (gitignored)
+-└── tests/
+-    ├── _oracle_helpers.py     # Forwarder to testkit/oracle/encodings.py: shared primitives (group_indices,
+-    │                          # add_ne_indicator, add_in_domain, add_bool_and,
+-    │                          # emit_inner_max/min, emit_hard_inner_max/min)
+-    ├── _scope_oracle.py       # Reference evaluator of the per / when / by language (§3.9)
+-    ├── _scope_cases.py        # The deck's relations and shared helpers of the scope suites
+-    ├── _brute_force.py        # Forwarder to testkit/oracle/brute_force.py: enumeration reference (§3.9)
+-    ├── test_oracle_api_quadratic.py  # Smoke tests for the quadratic oracle API
+-    └── test_*.py              # Feature test files
++└── suites/                    # The tests, one folder per kind of promise
++    ├── language/              # What a query means: scope_oracle.py, the evaluator of per / when / by (§3.9),
++    │                          # scope_cases.py, the deck's relations and the scope suites' helpers, and cases.py,
++    │                          # the ANR fixtures
++    ├── pipeline/              # How each stage keeps its contract, one folder per stage
++    ├── direct/                # Direct solve; its helpers oracle_common.py, differential.py and rule_fixtures.py
++    ├── diagnose/              # DIAGNOSE; relation.py drives the DIAGNOSE relation
++    ├── messages/ robustness/ workloads/
++    └── tooling/               # The suite's own code: the test kit, the oracles, the CLI wrapper and the tools
+ ```
+ 
+ ---
+ 
+ ## 3. Infrastructure Components
+ 
+-### 3.1 Solver Abstraction (`solver/`)
++### 3.1 Solver Abstraction (`testkit/oracle/`)
+ 
+-The code lives in `test/decide/testkit/oracle/`. `solver/types.py` forwards to its `model.py`, and `solver/base.py`
+-and `solver/factory.py` to its `recorder.py`, so an old import path gives the same objects.
++The code lives in `test/decide/testkit/oracle/`.
+ 
+-**`types.py`** — Shared enums and result type:
++**`model.py`** — Shared enums and result type:
+ - `VarType`: BINARY, INTEGER, CONTINUOUS
+ - `ObjSense`: MAXIMIZE, MINIMIZE
+ - `SolverStatus`: OPTIMAL, INFEASIBLE, UNBOUNDED, etc.
+ - `SolverResult`: status, objective_value, variable_values dict
+ 
+-**`base.py`** — `OracleSolver` abstract base class:
++**`recorder.py`** — `OracleSolver` abstract base class:
+ ```python
+ create_model(name)
+ add_variable(name, var_type, lb=0.0, ub=None)
+@@ -133,16 +122,15 @@ objectives build a `QuadExpr`; quadratic constraints go through
+ `addQConstr`. Indicator constraints use `addGenConstrIndicator` — a
+ native implication that does not require a hand-picked Big-M.
+ 
+-**`factory.py`** — `get_solver()` returns a `RecordingSolver` over `GurobiBackend` with no cache, so each solve
++**`get_solver()` (`recorder.py`)** returns a `RecordingSolver` over `GurobiBackend` with no cache, so each solve
+ replays its model. If gurobipy is not installed, it raises `ImportError` with a clear message; a missing or expired
+ licence raises gurobipy's `GurobiError` when the first solve starts its environment. HiGHS is not a fallback
+ on the oracle side; the separate DeciDB CLI-side HiGHS backend documented
+ in `../pipeline/07_solver/done.md` is unrelated.
+ 
+-### 3.2 Comparison (`comparison/compare.py`)
++### 3.2 Comparison (`testkit/judge/answer.py`)
+ 
+-The code lives in `test/decide/testkit/judge/answer.py`, and `comparison/compare.py` forwards to it, so an old import
+-path gives the same objects.
++The code lives in `test/decide/testkit/judge/answer.py`.
+ 
+ **`compare_solutions(decidb_rows, decidb_cols, oracle_result, oracle_data, decide_var_names, coeff_fn=None, tolerance=1e-4, decidb_objective_fn=None) -> ComparisonResult`**
+ 
+@@ -605,9 +593,9 @@ finite bound, so a model that discarded a derivable bound would diff clean.
+ release. `make decide-test-debug` runs the Python suite against it (no goldens: they read the release build), with
+ `DECIDB_TEST_TIME_SCALE` set to `DECIDE_DEBUG_TIME_SCALE` (default 8). The wrapper multiplies every subprocess timeout by
+ the scale, and the timing tests multiply their time limits, interrupt delays and latency and CPU bounds by it through
+-`scaled()` (`test/decide/decidb_cli.py`). Unset, every budget is the one the test writes, so a release run is unchanged.
+-A debug build compiles the bundled HiGHS optimized and without its own NDEBUG-guarded checks, which re-derive a bound
+-on every domain change, sanitizers kept (`third_party/highs/CMakeLists.txt`). A debug build also applies DuckDB's
+-compressed materialization to every join and adds verification projections, so a plan test that walks operators looks
+-through single-child projections, and a test that reaches compression on release does so through a `DISTINCT` source,
+-which DuckDB compresses at any size.
++`scaled()` (`test/decide/testkit/harness/config.py`). Unset, every budget is the one the test writes, so a release run
++is unchanged. A debug build compiles the bundled HiGHS optimized and without its own NDEBUG-guarded checks, which
++re-derive a bound on every domain change, sanitizers kept (`third_party/highs/CMakeLists.txt`). A debug build also
++applies DuckDB's compressed materialization to every join and adds verification projections, so a plan test that walks
++operators looks through single-child projections, and a test that reaches compression on release does so through a
++`DISTINCT` source, which DuckDB compresses at any size.
+diff --git a/context/docs/testing/redesign.md b/context/docs/testing/redesign.md
+index f9d5396ca7..be4f56e015 100644
+--- a/context/docs/testing/redesign.md
++++ b/context/docs/testing/redesign.md
+@@ -170,7 +170,8 @@ and it goes when the branch goes. The folders show a reviewer which of the two a
+   values; DeciDB's objective equals the oracle's optimum. `judge_scoped` and `AnrModel.judge` already check one value
+   per class, every clause and the optimum. For a raw-model test the oracle records the model as plain data, so one
+   record is solved, evaluated on DeciDB's answer and hashed. Tolerances follow one policy; at the start they are
+-  `1e-4` (`compare.py`), `1e-6` (both reference evaluators), `1e-5` (the fuzzers) and `5e-2` (one quadratic helper).
++  `1e-4` (`compare_solutions`), `1e-6` (both reference evaluators), `1e-5` (the fuzzers) and `5e-2` (one quadratic
++  helper).
+ - **One oracle ladder.** A test uses the first rung that can state its problem: the language oracle (the reference
+   evaluator); brute force over small whole-number domains; a recorded raw model solved by gurobipy; a second path of
+   DeciDB, which says two paths agree and never that one is right; a stored baseline, which says something changed
+@@ -340,7 +341,8 @@ Two consequences, recorded with the rulings:
+ 
+ - The website's testing page quotes `test_var_boolean.py` with a stopwatch line that Phase 1 removes from the file
+   (`build_time = time.perf_counter() - t_build`, in `context/website_src/pages/docs/testing.html` and the built
+-  `context/website/docs/testing.html`). It is left for the website's own branch.
++  `context/website/docs/testing.html`). It is left for the website's own branch; the file is now
++  `suites/workloads/test_knapsack.py`.
+ - The website's testing page still puts the skip audit in `conftest.py`: the line "`test/decide/conftest.py`:
+   `_DECLARED_SKIPS`, the skip audit" of `context/website_src/pages/docs/testing.html:278` and of the built
+   `context/website/docs/testing.html:351`. Phase 2 moved the audit to `test/decide/testkit/plugins/skip_audit.py`,
+@@ -369,8 +371,8 @@ Two consequences, recorded with the rulings:
+   "`assert_infeasible` checks that DeciDB reports the query infeasible or unbounded" of
+   `context/website_src/pages/docs/testing.html:85` (built `context/website/docs/testing.html:158`), and the source
+   line "`test/decide/comparison/compare.py`: `compare_solutions`, `assert_infeasible`" of `testing.html:120-121`
+-  (built 193-194). `compare_solutions` lives in `test/decide/testkit/judge/answer.py`, to which `comparison/compare.py`
+-  forwards. It is left for the website's own branch.
++  (built 193-194). `compare_solutions` lives in `test/decide/testkit/judge/answer.py`. It is left for the website's
++  own branch.
+ - Three product changes would make the tests simpler. They touch `src/`, so they are outside the redesign: a
+   machine-readable line naming what answered a query (Gurobi, HiGHS or a direct rule), as the `DECIDB_STATUS` marker
+   does for the terminal status; a structured (JSON) model dump beside the text one; a listing of backends, rules and
+diff --git a/context/docs/testing/scope_suite.md b/context/docs/testing/scope_suite.md
+index 66ea93a0ce..31eb004cef 100644
+--- a/context/docs/testing/scope_suite.md
++++ b/context/docs/testing/scope_suite.md
+@@ -13,14 +13,16 @@ Tests live in:
+ - `test/decide/tests/_anr_oracle.py` — the reference evaluator for the full ANR language (variant signatures, nested reducers, frame selectors)
+ - `test/decide/tests/_anr_cases.py` — the ANR fixtures, each as SQL and as oracle expressions with its hand-computed answer
+ - `test/decide/tests/test_anr_oracle_selfcheck.py` — the checks that the ANR evaluator is right
+-- `test/decide/tests/test_scope_*.py` — one suite per part of the language
++- the scope suites, one per part of the language, under `test/decide/suites/`: `language/scopes/test_bare_clauses.py`, `test_combinations.py`, `test_deck_examples.py`, `test_scoped_constraints.py`; `language/declarations/test_keys.py`; `language/objectives/test_produced_once.py`; `language/reducers/test_by.py`, `test_inner_when_and_per.py`; `language/variants_null_empty/test_variant_signatures.py`, `test_variant_bounds_both_paths.py`; `messages/test_removed_spellings.py`; `diagnose/test_scoped_clauses.py`; `pipeline/s05_optimizer/test_value_rewrite.py`
+ 
+ - `test/decidb/test_scope_parser.test` — sqllogic: every spelling parses and binds (also inside a nested DECIDE; inside an ordinary subquery written in the clause it answers "is not supported"), quoted keywords as names, the exact parse errors, and the old spellings' syntax errors
+ 
+ The feature suites written in the same language are tracked in [coverage.md](coverage.md):
+-[`per`](coverage.md#per-constraints-and-two-level-objectives) (`test_per_*.py`), [`when`](coverage.md#when)
+-(`test_when_*.py`, `test_reducer_filter.py`), [keyed decisions](coverage.md#keyed-decisions) and
+-[query-wide decisions](coverage.md#query-wide-decisions).
++[`per`](coverage.md#per-constraints-and-two-level-objectives) (the `per` files of `suites/language/scopes/`,
++`suites/language/variants_null_empty/test_per_class_null_key_bound.py` and `test_per_class_null_key_by_group.py`, and
++`suites/language/objectives/test_two_level_form.py`), [`when`](coverage.md#when) (the `when` files of
++`suites/language/scopes/`, `suites/language/objectives/test_when.py`, `test_reducer_filter.py`), [keyed
++decisions](coverage.md#keyed-decisions) and [query-wide decisions](coverage.md#query-wide-decisions).
+ 
+ ## The reference pieces
+ 
+@@ -378,10 +380,10 @@ one group at a time. No test asserts an answer its docstring derives.
+ 
+ | Tier | Where |
+ |------|-------|
+-| Oracle (`_scope_oracle`) | declare, generation, reducer_by, reducer_inner, objective, value_rewrite, bare_clauses, combinations, deck_examples |
+-| Brute force (`_brute_force`) | bare_clauses, generation, reducer_by, reducer_inner, value_rewrite |
+-| ANR oracle (`_anr_oracle`) | anr_oracle_selfcheck, and every `test_anr_*.py` suite |
+-| Model dump | declare, generation, reducer_by, reducer_inner, objective, value_rewrite, deck_examples |
+-| Error / message pins | variants (the objective), old_forms, and the error cases of every suite |
+-| Output text pins | explain_diagnose, and the echo cases of generation and value_rewrite |
+-| Guards | `decidb_cli.py` |
++| Oracle (`_scope_oracle`) | `test_keys.py`, `test_scoped_constraints.py`, `test_by.py`, `test_inner_when_and_per.py`, `test_produced_once.py`, `test_value_rewrite.py`, `test_bare_clauses.py`, `test_combinations.py`, `test_deck_examples.py` |
++| Brute force (`_brute_force`) | `test_bare_clauses.py`, `test_scoped_constraints.py`, `test_by.py`, `test_inner_when_and_per.py`, `test_value_rewrite.py` |
++| ANR oracle (`_anr_oracle`) | `suites/tooling/test_language_oracle.py` and the suites that judge against it: `language/frames/`, `language/reducers/test_nested_reducers.py`, `language/variants_null_empty/test_variant_instances.py` and `test_distinct_constraints.py`, `pipeline/s06_formulation/test_helper_inlining.py`, `messages/test_skipped_instances.py`, `diagnose/test_variants_nests_and_frames.py`, `robustness/test_row_order.py` |
++| Model dump | `test_keys.py`, `test_scoped_constraints.py`, `test_by.py`, `test_inner_when_and_per.py`, `test_produced_once.py`, `test_value_rewrite.py`, `test_deck_examples.py` |
++| Error / message pins | `test_variant_signatures.py` (the objective), `test_removed_spellings.py`, and the error cases of every suite |
++| Output text pins | `diagnose/test_scoped_clauses.py`, and the echo cases of `test_scoped_constraints.py` and `test_value_rewrite.py` |
++| Guards | the warning rules and the leak guard (`testkit/harness/ledger.py`, `testkit/harness/output.py`) |
+diff --git a/test/decidb/test_scope_parser.test b/test/decidb/test_scope_parser.test
+index bc802cc948..2ee749bb47 100644
+--- a/test/decidb/test_scope_parser.test
++++ b/test/decidb/test_scope_parser.test
+@@ -22,7 +22,7 @@ INSERT INTO kw VALUES (1, 2, 3, 1, 5), (4, 5, 6, 2, 7);
+ 
+ # ---------------------------------------------------------------------------
+ # Scopes parse and bind (their meaning is tested in
+-# test/decide/tests/test_scope_*.py). A scope inside an ordinary SQL subquery
++# test/decide/suites/language/). A scope inside an ordinary SQL subquery
+ # written in the clause is not supported -- a Not implemented Error, which
+ # proves the parser accepted it there too.
+ # ---------------------------------------------------------------------------
+diff --git a/test/decide/README.md b/test/decide/README.md
+index 51a5df94b3..3f9994d208 100644
+--- a/test/decide/README.md
++++ b/test/decide/README.md
+@@ -23,7 +23,7 @@ make decide-setup                                # create or refresh the virtual
+ ```
+ 
+ `run_tests.sh` creates `test/decide/.venv/` on first run, installs `requirements.txt` into it, stops unless gurobipy
+-can start a Gurobi environment, and runs pytest on `tests/`; its arguments go to pytest. Pass `-k` or `-m` to run part
++can start a Gurobi environment, and runs pytest on `suites/`; its arguments go to pytest. Pass `-k` or `-m` to run part
+ of the suite.
+ 
+ `-k` matches text, ignoring case, in a test's name (its parameter id included), its file and folder, its class and
+@@ -59,13 +59,13 @@ The suite runs under four modes, each set by one environment variable:
+ | serializer | `DECIDB_VERIFY_SERIALIZER=1` | DuckDB serializes each bound plan, reads it back and runs the copy |
+ | highs | `DECIDB_FORCE_SOLVER=highs` | DeciDB solves with HiGHS |
+ 
+-DeciDB reads `DECIDB_FORCE_SOLVER` from its environment, so it reaches every query except those of a test that pins
+-its own backend (`decidb_cli_gurobi`, `decidb_cli_highs`). The wrapper (`decidb_cli.py`) hands the other two to the
+-DeciDB process that runs each query, as startup commands (`SET decide_direct_solve`, `PRAGMA verify_serializer`),
+-and does the same for `DECIDB_TEST_DECIDE_DEBUG` (`SET decide_debug`; `chunk=1` makes the descent read one row at a
+-time). Three helpers are exceptions: `execute_interactive` and `execute_interrupted` start DeciDB without these
+-settings and without the serializer, and `execute_counting_cpu` skips the serializer. `dump_model` always runs with
+-direct solve off, since only the solver path builds a model.
++DeciDB reads `DECIDB_FORCE_SOLVER` from its environment, so it reaches every query except those of a test that pins its
++own backend (`decidb_cli_gurobi`, `decidb_cli_highs`). The wrapper (`testkit/harness/cli.py`) hands the other two to the
++DeciDB process that runs each query, as startup commands (`SET decide_direct_solve`, `PRAGMA verify_serializer`), and
++does the same for `DECIDB_TEST_DECIDE_DEBUG` (`SET decide_debug`; `chunk=1` makes the descent read one row at a time).
++Three helpers are exceptions: `execute_interactive` and `execute_interrupted` start DeciDB without these settings and
++without the serializer, and `execute_counting_cpu` skips the serializer. `dump_model` always runs with direct solve off,
++since only the solver path builds a model.
+ 
+ `test/decide/run_direct_matrix.sh` runs the four modes, each as `make decide-test`, and
+ `build/release/test/unittest "[decidb]"`, and prints one line each; its logs go to `results/matrix_<time>/`.
+@@ -196,17 +196,15 @@ test/decide/
+ ├── run_coverage.sh         # the suite with one coverage profile per test
+ ├── conftest.py             # fixtures
+ ├── pytest.ini              # registered markers, --strict-markers, pythonpath, the testkit plugins
+-├── decidb_cli.py           # forwarder to testkit/: DeciDBCli is CheckedCli (testkit/cases/checked_cli.py)
+ ├── suite_log.py            # compares two suite logs
+ ├── coverage_plugin.py      # per-test coverage profiles, inert unless DECIDB_COVERAGE_DIR is set
+ ├── coverage_report.py      # coverage report and comparison
+ ├── testkit/                # the test kit: its layers, their import check (layers.py) and its plugins;
+ │                           # the oracle cache is oracle/cache.py, and its session plugins/oracle_session.py
+-├── solver/                 # forwarders to testkit/oracle/, which holds the gurobipy oracle solver
+-├── comparison/             # forwarder to testkit/judge/answer.py: compare_solutions, objective and decision vector
+ ├── golden/                 # golden model dumps: corpus, baselines, check and capture
+ ├── fuzz/                   # differential fuzzers
+-├── tests/                  # the tests, and their shared helper modules (tests/_*.py)
++├── suites/                 # the tests, one folder per kind of promise (language/, pipeline/, direct/,
++│                           # messages/, diagnose/, robustness/, workloads/, tooling/), with their support modules
+ ├── tools/                  # scripts of the suite's redesign; migrate/ holds the codemods of its Phase 1,
+ │                           # rehome.py the move of its Phase 3
+ ├── _tpch_oracle.duckdb     # the oracle's TPC-H data (generated, gitignored)
+diff --git a/test/decide/coverage_report.py b/test/decide/coverage_report.py
+index cdcd8fc001..6bf63504d4 100755
+--- a/test/decide/coverage_report.py
++++ b/test/decide/coverage_report.py
+@@ -29,7 +29,7 @@ Vocabulary
+             two arms. Arms are identified by file, line and column of the condition plus the
+             side, so they stay comparable between runs while the code does not change.
+   category  one test function with its parameters stripped, e.g.
+-            ``test_direct_a1_separable_box.py::test_a1_oracle_solver_and_direct_agree``.
++            ``test_a1_separable_box.py::test_a1_oracle_solver_and_direct_agree``.
+             (A parametrized grid is one category.)
+   unique    an arm that exactly one test (or exactly one category) reaches.
+ 
+@@ -104,18 +104,18 @@ def cmd_slice(args) -> int:
+             "pytest",
+             "--collect-only",
+             "-q",
+-            "tests/test_direct_s1_uniform_matroid.py",
+-            "tests/test_direct_a1_separable_box.py",
+-            "tests/test_direct_rule_conformance.py",
++            "suites/direct/rules/test_s1_uniform_matroid.py",
++            "suites/direct/rules/test_a1_separable_box.py",
++            "suites/direct/test_rule_conformance.py",
+         ],
+         cwd=HERE,
+         capture_output=True,
+         text=True,
+     ).stdout
+     ids = [line for line in out.splitlines() if "::" in line]
+-    s1 = [i for i in ids if "test_direct_s1_uniform_matroid.py" in i and "oracle_solver_and_direct_agree" in i]
+-    a1 = [i for i in ids if "test_direct_a1_separable_box.py" in i]
+-    conf = [i for i in ids if "test_direct_rule_conformance.py" in i]
++    s1 = [i for i in ids if "test_s1_uniform_matroid.py" in i and "oracle_solver_and_direct_agree" in i]
++    a1 = [i for i in ids if "test_a1_separable_box.py" in i]
++    conf = [i for i in ids if "test_rule_conformance.py" in i]
+     for i in _evenly(s1, args.s1) + _evenly(a1, args.a1) + _evenly(conf, args.conformance):
+         print(i)
+     return 0
+diff --git a/test/decide/pytest.ini b/test/decide/pytest.ini
+index 45520f4648..078a46580c 100644
+--- a/test/decide/pytest.ini
++++ b/test/decide/pytest.ini
+@@ -1,5 +1,5 @@
+ [pytest]
+-testpaths = tests
++testpaths = suites
+ pythonpath = .
+ addopts =
+     --strict-markers
+diff --git a/test/decide/run_coverage.sh b/test/decide/run_coverage.sh
+index 9321819e66..7b772c9651 100755
+--- a/test/decide/run_coverage.sh
++++ b/test/decide/run_coverage.sh
+@@ -41,7 +41,7 @@ fi
+ export DECIDB_EXE_PATH="${EXE}"
+ export DECIDB_COVERAGE_DIR="${OUT_DIR}"
+ # A test's profile is written when its CLI exits, under the LLVM_PROFILE_FILE of that test; a long-lived
+-# session (decidb_cli.py) is started once and killed, so it would write none.
++# session (testkit/harness/process.py) is started once and killed, so it would write none.
+ export DECIDB_TEST_REUSE_PROCESS=0
+ export PYTHONPATH="${SCRIPT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
+ 
+diff --git a/test/decide/run_tests.sh b/test/decide/run_tests.sh
+index 42855c59a5..ab721ca9a1 100755
+--- a/test/decide/run_tests.sh
++++ b/test/decide/run_tests.sh
+@@ -81,5 +81,5 @@ done
+ cd "${SCRIPT_DIR}"
+ # A fixed hash seed fixes the order of set iteration, which some oracle models are built in, and so their cache keys.
+ export PYTHONHASHSEED="${PYTHONHASHSEED:-0}"
+-exec "${VENV_DIR}/bin/python3" -m pytest tests/ -v \
++exec "${VENV_DIR}/bin/python3" -m pytest suites/ -v \
+     ${PARALLEL[@]+"${PARALLEL[@]}"} "$@"
+diff --git a/test/decide/testkit/harness/output.py b/test/decide/testkit/harness/output.py
+index a867528549..4a2c2f3b85 100644
+--- a/test/decide/testkit/harness/output.py
++++ b/test/decide/testkit/harness/output.py
+@@ -152,7 +152,7 @@ class DeciDBCliError(Exception):
+ def assert_no_internal_leak(result: subprocess.CompletedProcess[str], context: str, written: str = "") -> None:
+     """Fail if the CLI's combined output leaks internals to the user.
+ 
+-    ``result`` is a completed ``decidb_cli.execute_raw`` result; ``context``
++    ``result`` is a completed ``DeciDBCli.execute_raw`` result; ``context``
+     names the behaviour under test, so a failure says which path regressed.
+     ``written`` is the SQL that was run: a ``__name__`` it contains is the
+     user's own text (a value, an alias, the query echoed by an error), not a tag.
+diff --git a/test/decide/testkit/layers.py b/test/decide/testkit/layers.py
+index 41e3899106..869e9d893f 100644
+--- a/test/decide/testkit/layers.py
++++ b/test/decide/testkit/layers.py
+@@ -16,10 +16,10 @@ function to run when the function is called. It checks six rules (``Rule``) and
+   layer        each import, a relative one resolved first, reaches a layer its module's layer may use
+   third-party  a module outside the standard library and the kit is pytest, _pytest or xdist, imported in plugins/,
+                or gurobipy, imported inside a function of oracle/solvers/
+-  old path     no import of the suite's old paths (``_OLD_PATHS``), whose forwarders import the kit back
++  old path     no import of a module of the suite outside the kit (``_OLD_PATHS``): an old import path, a script or
++               the fuzzers
+   sys          no attribute ``path`` or ``modules``, read or written, of the name ``sys`` or of a name ``import sys as``
+-               binds, and no ``from sys import`` of either or of ``*``: only the forwarders, outside the kit, touch the
+-               import system
++               binds, and no ``from sys import`` of either or of ``*``: no module of the kit touches the import system
+   init         a package ``__init__`` imports nothing, so importing one module of a package runs no other module
+   cycle        module-level imports form no cycle: no strongly connected component of more than one module (Tarjan's
+                algorithm). An import inside a function body runs at the call, so it is no edge
+@@ -65,7 +65,7 @@ _THIRD_PARTY: Final[Mapping[str, tuple[str, bool]]] = MappingProxyType(
+     }
+ )
+ 
+-#: The suite's old import paths. Their forwarders import the kit, so an import of one from the kit could close a cycle.
++#: The suite's modules outside the kit, old import paths among them: the kit imports none of them.
+ _OLD_PATHS: Final = frozenset(
+     {
+         "decidb_cli",
+diff --git a/test/decide/testkit/plugins/oracle_session.py b/test/decide/testkit/plugins/oracle_session.py
+index 45537f0c53..3345cf24c8 100644
+--- a/test/decide/testkit/plugins/oracle_session.py
++++ b/test/decide/testkit/plugins/oracle_session.py
+@@ -94,8 +94,8 @@ def prune_refusal(
+     """The first reason not to prune the cache at the end of a run, or None when it may.
+ 
+     A run prunes only when asked, and then only with the whole picture of the entries the suite uses: it exited 0, after
+-    the skip audit; every worker reported; it ran ``tests/`` whole (``args``, each resolved against ``invocation_dir``,
+-    is exactly ``rootpath / "tests"``, and nothing is ignored); and no test was left out, by ``--lf``, by a deselection
++    the skip audit; every worker reported; it ran ``suites/`` whole (``args``, each resolved against ``invocation_dir``,
++    is exactly ``rootpath / "suites"``, and nothing is ignored); and no test was left out, by ``--lf``, by a deselection
+     (``-k``, ``-m``, ``--deselect``, stepwise) or by a stop before the end.
+     """
+     if not requested:
+@@ -104,7 +104,7 @@ def prune_refusal(
+         return f"exit status {exitstatus}"
+     if not complete:
+         return "a worker sent no report"
+-    if [(invocation_dir / arg).resolve() for arg in args] != [(rootpath / "tests").resolve()] or ignored:
++    if [(invocation_dir / arg).resolve() for arg in args] != [(rootpath / "suites").resolve()] or ignored:
+         return "not the whole suite"
+     if last_failed:
+         return "--lf given"
+diff --git a/test/decide/tests/test_cli_session_invalidated.py b/test/decide/tests/test_cli_session_invalidated.py
+index a0b522665e..6f26a20eaa 100644
+--- a/test/decide/tests/test_cli_session_invalidated.py
++++ b/test/decide/tests/test_cli_session_invalidated.py
+@@ -6,7 +6,7 @@ import time
+ 
+ import pytest
+ 
+-import decidb_cli
++from testkit.harness import config, process
+ 
+ #: Stands in for the CLI after a query raised an INTERNAL error: it reads the wrapper's commands, prints that
+ #: error and DuckDB's invalidated-database message on stderr, and then answers nothing, as the real shell does
+@@ -25,12 +25,12 @@ time.sleep(60)
+ def test_invalidated_database_fails_the_call_at_once(tmp_path, monkeypatch):
+     stub = tmp_path / "stub_cli.py"
+     stub.write_text(STUB)
+-    monkeypatch.setattr(decidb_cli, "_SESSIONS", {})
+-    # The test calls `_run_in_session`, which starts no session with reuse off (the coverage run sets it to 0).
+-    monkeypatch.delenv(decidb_cli._REUSE_ENV, raising=False)
++    monkeypatch.setattr(process, "_SESSIONS", {})
++    # The test calls `run_in_session`, which starts no session with reuse off (the coverage run sets it to 0).
++    monkeypatch.delenv(config.REUSE_ENV, raising=False)
+     started = time.monotonic()
+     with pytest.raises(RuntimeError, match="INTERNAL Error: stub failure") as raised:
+-        decidb_cli._run_in_session([sys.executable, str(stub)], "SELECT 1", None, mode="quote", timeout=6)
++        process.run_in_session([sys.executable, str(stub)], "SELECT 1", None, mode="quote", timeout=6)
+     assert time.monotonic() - started < 5
+     assert "database has been invalidated" in str(raised.value)
+-    assert not any(session.alive() for session in decidb_cli._SESSIONS.values())
++    assert not any(session.alive() for session in process._SESSIONS.values())
+diff --git a/test/decide/tests/test_testkit_harness.py b/test/decide/tests/test_testkit_harness.py
+index c180393a51..d9ba7402fe 100644
+--- a/test/decide/tests/test_testkit_harness.py
++++ b/test/decide/tests/test_testkit_harness.py
+@@ -1,6 +1,6 @@
+ """The test kit's harness (``testkit/harness``), its error checks (``testkit/judge/errors.py``), the wrapper the
+-fixtures return (``testkit/cases/checked_cli.py``), the plugin that checks the run's switches
+-(``testkit/plugins/run_config.py``) and the forwarder of the old import path ``decidb_cli``.
++fixtures return (``testkit/cases/checked_cli.py``) and the plugin that checks the run's switches
++(``testkit/plugins/run_config.py``).
+ 
+ No test starts DeciDB or reaches a query listener a run registered. A wrapper is built on a binary that is never run,
+ and its arguments are read without a process; the tests of ``process.run`` run the Python interpreter. A test that
+@@ -19,11 +19,9 @@ import subprocess
+ import sys
+ from pathlib import Path
+ from types import SimpleNamespace
+-from unittest import mock
+ 
+ import pytest
+ 
+-import decidb_cli
+ from testkit.cases.checked_cli import CheckedCli
+ from testkit.harness import process
+ from testkit.harness.cli import DeciDBCli
+@@ -504,40 +502,3 @@ def test_no_suite_log_listens_when_its_directory_is_unset_or_empty(monkeypatch,
+     assert process._LISTENERS == []
+     run_config.pytest_unconfigure(config)
+     assert process._LISTENERS == []
+-
+-
+-# ---------------------------------------------------------------------------
+-# The forwarder of decidb_cli
+-# ---------------------------------------------------------------------------
+-
+-
+-def test_the_old_path_names_the_checked_wrapper():
+-    assert decidb_cli.DeciDBCli is CheckedCli
+-
+-
+-def test_a_write_to_the_old_paths_session_pool_reaches_the_pool_in_use(monkeypatch):
+-    pool, fresh = process._SESSIONS, {}
+-    with monkeypatch.context() as patch:
+-        patch.setattr(decidb_cli, "_SESSIONS", fresh)
+-        assert process._SESSIONS is fresh and decidb_cli._SESSIONS is fresh
+-    assert process._SESSIONS is pool
+-
+-
+-def test_a_mock_patch_of_the_old_paths_session_pool_is_undone_in_the_pool_in_use(monkeypatch):
+-    # mock.patch undoes a name the forwarder's own dict lacks by deleting it, then writing the original back.
+-    pool, fresh = process._SESSIONS, {}
+-    monkeypatch.setattr(process, "_SESSIONS", pool)  # puts the pool back should the undo below fail
+-    with mock.patch.object(decidb_cli, "_SESSIONS", fresh):
+-        assert process._SESSIONS is fresh
+-    assert process._SESSIONS is pool
+-
+-
+-def test_the_old_path_keeps_any_other_name_to_itself(monkeypatch):
+-    marker = object()
+-    with monkeypatch.context() as patch:
+-        patch.setattr(decidb_cli, "_testkit_probe", marker, raising=False)
+-        assert decidb_cli._testkit_probe is marker and not hasattr(process, "_testkit_probe")
+-    # The undo deletes the name it added, from the forwarder's own dict.
+-    assert "_testkit_probe" not in vars(decidb_cli)
+-    with pytest.raises(AttributeError, match="^module 'decidb_cli' has no attribute '_no_such_name'$"):
+-        decidb_cli._no_such_name
+diff --git a/test/decide/tests/test_testkit_layers.py b/test/decide/tests/test_testkit_layers.py
+index 2d7594f1c1..5a98dab681 100644
+--- a/test/decide/tests/test_testkit_layers.py
++++ b/test/decide/tests/test_testkit_layers.py
+@@ -1,19 +1,16 @@
+-"""The test kit's import contract (``testkit/layers.py``): each rule on a tree that breaks it, and the kit itself; and
+-the suite's old import paths, which reach the kit.
++"""The test kit's import contract (``testkit/layers.py``): each rule on a tree that breaks it, and the kit itself.
+ 
+ A tree is ``CLEAN`` with some modules changed or added, written under ``tmp_path``. This process only parses a tree: no
+ test imports a module of one or starts DeciDB. One test runs ``python -m testkit.layers`` in a child process, on a tree
+ that holds a copy of the real ``layers.py``. A broken tree must be reported for its rule alone, at the module that
+ breaks it.
+ 
+-An old import path that is an alias (a Phase 2 forwarder) must be the kit's module itself, so a name, an enum above all,
+-is one object whichever path imported it. ``get_solver``, whose gurobipy probe the third-party rule puts in
+-``oracle/solvers/``, must still raise its old error where gurobipy cannot be imported.
++``get_solver``, whose gurobipy probe the third-party rule puts in ``oracle/solvers/``, must still raise its old error
++where gurobipy cannot be imported.
+ """
+ 
+ from __future__ import annotations
+ 
+-import importlib
+ import shutil
+ import subprocess
+ import sys
+@@ -23,7 +20,7 @@ import pytest
+ 
+ from testkit import layers
+ from testkit.layers import Rule, Violation, check
+-from testkit.oracle import language, model, recorder
++from testkit.oracle import language, recorder
+ 
+ from . import _scope_oracle
+ 
+@@ -182,39 +179,9 @@ def test_python_m_testkit_layers_exits_1_on_a_violation(tmp_path, changes, statu
+ 
+ 
+ # ---------------------------------------------------------------------------
+-# The old import paths
++# The scope oracle and the language oracle
+ # ---------------------------------------------------------------------------
+ 
+-#: Each old import path that is an alias, and the module of the kit it is.
+-ALIASES = {
+-    "solver.types": "testkit.oracle.model",
+-    "solver.base": "testkit.oracle.recorder",
+-    "solver.factory": "testkit.oracle.recorder",
+-    "tests._anr_oracle": "testkit.oracle.language",
+-    "tests._brute_force": "testkit.oracle.brute_force",
+-    "tests._number_range": "testkit.oracle.number_range",
+-    "tests._oracle_helpers": "testkit.oracle.encodings",
+-    "tests._output_helpers": "testkit.harness.output",
+-    "comparison.compare": "testkit.judge.answer",
+-    "tests._diagnostic_invariants": "testkit.judge.invariants",
+-}
+-
+-
+-@pytest.mark.parametrize(("old", "new"), list(ALIASES.items()), ids=list(ALIASES))
+-def test_an_old_import_path_is_the_module_of_the_kit(old, new):
+-    kit_module = importlib.import_module(new)
+-    package, _, name = old.rpartition(".")
+-    assert importlib.import_module(old) is kit_module
+-    # What ``from . import _anr_oracle`` reads: the attribute of the package.
+-    assert getattr(importlib.import_module(package), name) is kit_module
+-
+-
+-def test_an_enum_from_an_old_import_path_is_the_kits_enum():
+-    from solver.types import ObjSense
+-
+-    # An Enum compares its members by identity, so a sense read through one path equals it read through the other.
+-    assert ObjSense is model.ObjSense
+-
+ 
+ @pytest.mark.parametrize("name", ["RelationColumns", "key_value"])
+ def test_the_scope_oracle_names_the_key_objects_of_the_language_oracle(name):
+diff --git a/test/decide/tests/test_testkit_oracle.py b/test/decide/tests/test_testkit_oracle.py
+index db91b3115c..1753e91675 100644
+--- a/test/decide/tests/test_testkit_oracle.py
++++ b/test/decide/tests/test_testkit_oracle.py
+@@ -706,7 +706,7 @@ WHOLE = dict(
+     requested=True,
+     exitstatus=0,
+     complete=True,
+-    args=["tests/"],
++    args=["suites/"],
+     invocation_dir=Path("/repo/test/decide"),
+     rootpath=Path("/repo/test/decide"),
+     ignored=[],
+@@ -720,11 +720,11 @@ WHOLE = dict(
+ REFUSALS = [
+     pytest.param({"requested": False, "exitstatus": 1}, "not requested", id="not-requested"),
+     pytest.param({"exitstatus": 1, "complete": False}, "exit status 1", id="exit-status"),
+-    pytest.param({"complete": False, "args": ["tests/test_a.py"]}, "a worker sent no report", id="worker"),
+-    pytest.param({"args": ["tests/test_a.py"], "last_failed": True}, "not the whole suite", id="a-file"),
+-    pytest.param({"args": ["tests/", "tests/test_a.py::t"]}, "not the whole suite", id="a-node-id-too"),
++    pytest.param({"complete": False, "args": ["suites/test_a.py"]}, "a worker sent no report", id="worker"),
++    pytest.param({"args": ["suites/test_a.py"], "last_failed": True}, "not the whole suite", id="a-file"),
++    pytest.param({"args": ["suites/", "suites/test_a.py::t"]}, "not the whole suite", id="a-node-id-too"),
+     pytest.param({"args": ["."]}, "not the whole suite", id="another-directory"),
+-    pytest.param({"ignored": ["tests/test_a.py"], "last_failed": True}, "not the whole suite", id="ignored"),
++    pytest.param({"ignored": ["suites/test_a.py"], "last_failed": True}, "not the whole suite", id="ignored"),
+     pytest.param({"last_failed": True, "deselected": 3}, "--lf given", id="lf"),
+     pytest.param({"deselected": 3, "teardowns": 9}, "3 tests deselected", id="deselected"),
+     pytest.param({"teardowns": 9}, "not every test ran", id="stopped"),
+@@ -736,7 +736,7 @@ def test_prune_refusal_gives_the_first_reason_not_to_prune(changes, reason):
+     assert prune_refusal(**{**WHOLE, **changes}) == reason
+ 
+ 
+-@pytest.mark.parametrize("args", [["tests/"], ["tests"], ["/repo/test/decide/tests"], ["./tests/"]])
++@pytest.mark.parametrize("args", [["suites/"], ["suites"], ["/repo/test/decide/suites"], ["./suites/"]])
+ def test_a_complete_run_of_the_whole_suite_that_exits_0_may_prune(args):
+     assert prune_refusal(**{**WHOLE, "args": args}) is None
+ 
+@@ -780,7 +780,7 @@ def config_for(
+     *,
+     worker: str | None = None,
+     distributed: bool = False,
+-    args: Iterable[str] = ("tests/",),
++    args: Iterable[str] = ("suites/",),
+     invoked_in: str = "",
+     **options,
+ ) -> SimpleNamespace:
+@@ -986,10 +986,10 @@ def test_a_complete_distributed_run_may_prune(tmp_path):
+ #: What the session reads of its run, each with the reason it then gives: ``config_for``'s keywords, the exit status.
+ RUN_READS = [
+     pytest.param({}, 1, "exit status 1", id="exit-status"),
+-    pytest.param({"args": ["tests/test_a.py"]}, 0, "not the whole suite", id="args"),
+-    pytest.param({"args": ["."], "invoked_in": "tests"}, 0, None, id="invocation-dir"),
+-    pytest.param({"ignore": ["tests/test_a.py"]}, 0, "not the whole suite", id="ignore"),
+-    pytest.param({"ignore_glob": ["tests/x*"]}, 0, "not the whole suite", id="ignore-glob"),
++    pytest.param({"args": ["suites/test_a.py"]}, 0, "not the whole suite", id="args"),
++    pytest.param({"args": ["."], "invoked_in": "suites"}, 0, None, id="invocation-dir"),
++    pytest.param({"ignore": ["suites/test_a.py"]}, 0, "not the whole suite", id="ignore"),
++    pytest.param({"ignore_glob": ["suites/x*"]}, 0, "not the whole suite", id="ignore-glob"),
+     pytest.param({"lf": True}, 0, "--lf given", id="lf"),
+     # -p no:cacheprovider: the plugin that adds --lf is not loaded, so the run has no such option
+     pytest.param({"lf": ABSENT}, 0, None, id="cache-provider-blocked"),
