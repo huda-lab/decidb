@@ -21,6 +21,7 @@ from typing import Mapping, Sequence
 
 from solver.factory import get_solver
 from solver.types import ObjSense, SolverStatus
+from testkit.cases.sqltext import literal
 from tests._anr_oracle import AnrModel, Col, Const, Objective, ScopeError
 from tests._output_helpers import assert_no_internal_leak
 
@@ -68,16 +69,6 @@ def number(value) -> Text:
 
 def column(name: str) -> Text:
     return Text(f"t.{name}", Col(name))
-
-
-def literal(value) -> str:
-    if value is None:
-        return "NULL"
-    if isinstance(value, bool):
-        return "TRUE" if value else "FALSE"
-    if isinstance(value, str):
-        return "'" + value.replace("'", "''") + "'"
-    return repr(value)
 
 
 def stored(name: str, columns: Sequence[tuple[str, str]], rows: Sequence[Mapping]) -> str:

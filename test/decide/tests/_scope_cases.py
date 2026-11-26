@@ -15,6 +15,7 @@ import pytest
 
 from ._scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedObjective
 from solver.types import ObjSense
+from testkit.cases.sqltext import literal
 
 SHIPMENT_COLUMNS = ("shipmentID", "depotID", "demand", "priority", "dispatchDay", "transitDays", "status")
 DEPOT_COLUMNS = (
@@ -50,16 +51,6 @@ MINIMIZE_SHIP = ScopedObjective(ObjSense.MINIMIZE, (Reduce("sum", lambda r: {"sh
 def const(value):
     """A clause's constant term, the same for every row."""
     return lambda r: {CONSTANT: value}
-
-
-def literal(value) -> str:
-    if value is None:
-        return "NULL"
-    if isinstance(value, bool):
-        return "TRUE" if value else "FALSE"
-    if isinstance(value, str):
-        return "'" + value.replace("'", "''") + "'"
-    return str(value)
 
 
 def values(rows, alias: str, columns) -> str:
