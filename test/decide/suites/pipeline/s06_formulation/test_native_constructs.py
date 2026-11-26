@@ -13,12 +13,11 @@ capability flag has to meet before it goes in the table, and
 ``DECIDB_NATIVE_CONSTRUCTS`` is how it is checked on one machine: ``off`` forces every
 construct down its lowering path, ``force`` states every declared one natively.
 
-Native is not faster — measured, it is slower wherever the lowering is available, since
-a general constraint relates columns (so every member expression needs a pinned one)
-and states an equality (so the backend expands both directions). What it is, is
-*possible* where the lowering is not: a Big-M needs a finite bound on every contributing
-variable, and where none exists DeciDB refuses (see ``suites/pipeline/s06_formulation/test_unbounded_bigm.py``). A general
-constraint needs no bound at all.
+Native is not faster — measured, it is slower wherever the lowering is available, since a general constraint relates
+columns (so every member expression needs a pinned one) and states an equality (so the backend expands both directions).
+What it is, is *possible* where the lowering is not: a Big-M needs a finite bound on every contributing variable, and
+where none exists DeciDB refuses (see ``suites/pipeline/s06_formulation/test_unbounded_bigm.py``). A general constraint
+needs no bound at all.
 
 So for MIN/MAX native is the FALLBACK, taken per clause only where no Big-M exists.
 That is why its A/B runs ``force`` against ``off`` rather than the default against
@@ -334,9 +333,9 @@ def test_native_minmax_needs_no_bound(decidb_cli_gurobi):
     )
 
 
-# `<>` shapes that reach the gate. A clause whose range collapses to a plain inequality
-# never had a disjunction to state, so it takes neither arm — `suites/pipeline/s06_formulation/test_not_equal_range_collapse.py`
-# covers that boundary.
+# `<>` shapes that reach the gate. A clause whose range collapses to a plain inequality never had a disjunction to
+# state, so it takes neither arm — `suites/pipeline/s06_formulation/test_not_equal_range_collapse.py` covers that
+# boundary.
 _NOT_EQUAL_SHAPES = [
     ("per-row", "SUCH THAT x <= 9 AND x <> 5 MAXIMIZE SUM(x * c)", _sum_xc),
     ("per-row under when", "SUCH THAT x <= 9 AND when g = 'a': x <> 5 MAXIMIZE SUM(x * c)", _sum_xc),

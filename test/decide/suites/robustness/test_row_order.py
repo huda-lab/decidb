@@ -1,9 +1,9 @@
 """Row order: a query answers alike however its rows arrive.
 
-A relation has no row order, so nothing a clause generates may follow one. Every ``suites/language/cases.py`` case that runs through
-the engine runs here with the rows of each of its relations reordered in its own VALUES, the query otherwise unchanged,
-and is judged as its phase suite judges it: by the error its data raises, or by ``Case.model()`` and the optimum, so an
-alternate optimum passes.
+A relation has no row order, so nothing a clause generates may follow one. Every case of the ANR fixtures
+(``suites/language/cases.py``) that runs through the engine runs here with the rows of each of its relations reordered
+in its own VALUES, the query otherwise unchanged, and is judged as its phase suite judges it: by the error its data
+raises, or by ``Case.model()`` and the optimum, so an alternate optimum passes.
 
 The orders are seeded by the case's name. Each row of each relation comes first in one order and last in another, which
 makes it the first and the last row of every class it is in, and the rows between are shuffled; the reverse order flips

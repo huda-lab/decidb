@@ -8,8 +8,9 @@ flag column beside it (a row that is in no class has a NULL where the join compa
 - a key of such elements only, with a `when` that can drop rows, has one more column, compared with `=`, that is NULL on
   a dropped row.
 
-Each test reads the comparisons of the joins that give a row its class's or group's values from the plan. What the
-plans answer is the oracles' business (suites/language/variants_null_empty/test_per_class_null_key_bound.py, suites/pipeline/s05_optimizer/test_bound_side_tables.py, the rules' suites).
+Each test reads the comparisons of the joins that give a row its class's or group's values from the plan. What the plans
+answer is the oracles' business (suites/language/variants_null_empty/test_per_class_null_key_bound.py,
+suites/pipeline/s05_optimizer/test_bound_side_tables.py, the rules' suites).
 """
 
 import json

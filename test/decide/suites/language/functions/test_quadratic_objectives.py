@@ -1390,14 +1390,12 @@ def test_qp_entity_scoped_objective(decidb_cli, duckdb_conn, oracle_solver):
     and a cross-entity resource cap.
 
     Convex minimize QP, so runs on both Gurobi and HiGHS (placed in
-    ``suites/language/functions/test_quadratic_objectives.py`` rather than ``suites/language/functions/test_quadratic_constraints.py`` to
-    avoid the Gurobi-only `@_expect_gurobi` marker). Each distinct item gets
-    one REAL variable; the per-row squared deviation terms contribute to
-    that item's linear and quadratic coefficients. An aggregate ``SUM(x) <=
-    50`` cap couples entities — ``SUM(x)`` over join rows equals
-    ``3*x_A + 2*x_B + x_C`` (row-count-weighted by entity), so the cap
-    forces a trade-off across items rather than a decoupled per-entity
-    least-squares fit.
+    ``suites/language/functions/test_quadratic_objectives.py`` rather than
+    ``suites/language/functions/test_quadratic_constraints.py`` to avoid the Gurobi-only `@_expect_gurobi` marker). Each
+    distinct item gets one REAL variable; the per-row squared deviation terms contribute to that item's linear and
+    quadratic coefficients. An aggregate ``SUM(x) <= 50`` cap couples entities — ``SUM(x)`` over join rows equals
+    ``3*x_A + 2*x_B + x_C`` (row-count-weighted by entity), so the cap forces a trade-off across items rather than a
+    decoupled per-entity least-squares fit.
     """
     data_sql = """
         SELECT 'A' AS item, 10.0 AS target UNION ALL

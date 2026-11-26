@@ -6,7 +6,8 @@ lost a test. Each pattern in ``DECLARED_SKIPS`` is a skip we accept, with the re
 Anything else fails the run.
 
 Note what is *not* here: a skip taken because DeciDB refused a query. That is a property of the run, not of the host,
-and it hides expressivity regressions — see suites/language/objectives/test_two_level_form.py, which pins its backend instead.
+and it hides expressivity regressions — see suites/language/objectives/test_two_level_form.py, which pins its backend
+instead.
 
 ``pytest.ini`` loads this plugin with ``-p``. Its ``pytest_sessionfinish`` runs first among the implementations of that
 hook (``tryfirst``), so a later one reads the audit's verdict in ``session.exitstatus``.

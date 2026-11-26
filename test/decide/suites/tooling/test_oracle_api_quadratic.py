@@ -1,9 +1,9 @@
 """Smoke tests for the quadratic oracle API.
 
-These don't exercise DeciDB at all — they only verify that the oracle's
-set_quadratic_objective and add_quadratic_constraint (testkit/oracle/recorder.py,
-solved by testkit/oracle/solvers/gurobi.py) solve tiny hand-checked problems
-correctly, so downstream tests in suites/language/functions/test_quadratic_objectives.py / suites/language/functions/test_quadratic_constraints.py can rely on the API.
+These don't exercise DeciDB at all — they only verify that the oracle's set_quadratic_objective and
+add_quadratic_constraint (testkit/oracle/recorder.py, solved by testkit/oracle/solvers/gurobi.py) solve tiny
+hand-checked problems correctly, so downstream tests in suites/language/functions/test_quadratic_objectives.py /
+suites/language/functions/test_quadratic_constraints.py can rely on the API.
 """
 
 from __future__ import annotations

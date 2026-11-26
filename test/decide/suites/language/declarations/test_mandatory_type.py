@@ -7,8 +7,8 @@ Covers:
   - simple_test: a declaration with no type is a parser error naming the fix
 
 Positive ``x(INT)`` coverage lives in the constraint/objective suites
-(``suites/language/constraints/test_comparison_operators.py``, ``suites/language/constraints/test_in_domain.py``, ``suites/pipeline/s06_formulation/test_implied_bounds.py``,
-and others), so it is not duplicated here.
+(``suites/language/constraints/test_comparison_operators.py``, ``suites/language/constraints/test_in_domain.py``,
+``suites/pipeline/s06_formulation/test_implied_bounds.py``, and others), so it is not duplicated here.
 """
 
 

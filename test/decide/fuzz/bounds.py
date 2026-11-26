@@ -86,8 +86,9 @@ def holds_extremum(expr) -> bool:
 
 
 class BoundModel(AnrModel):
-    """``testkit/oracle/language.py``'s reading, where ``=`` refuses a group bound by two values (D85). A MIN or MAX under ``=`` says
-    infeasible instead, as its rewrite splits ``=`` in two (Q7 review, older false errors, finding 12)."""
+    """The language oracle's reading (``testkit/oracle/language.py``), where ``=`` refuses a group bound by two values
+    (D85). A MIN or MAX under ``=`` says infeasible instead, as its rewrite splits ``=`` in two (Q7 review, older false
+    errors, finding 12)."""
 
     def generate(self, clauses):
         instances = []

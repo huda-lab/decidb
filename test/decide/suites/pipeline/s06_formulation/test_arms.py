@@ -1,8 +1,9 @@
 """Branches of the formulation layer (`src/decidb/formulation/`) that a query reaches and no other test did.
 
-Each test names the branch it reaches. Integer models are judged against `testkit/oracle/brute_force.py` (every assignment of a small
-domain, no solver); a continuous one against the oracle solver; a refusal pins its text. Both backends run each
-query where the backend changes the path: the lowering (`DECIDB_NATIVE_CONSTRUCTS=off`) is the only path HiGHS has.
+Each test names the branch it reaches. Integer models are judged against `testkit/oracle/brute_force.py` (every
+assignment of a small domain, no solver); a continuous one against the oracle solver; a refusal pins its text. Both
+backends run each query where the backend changes the path: the lowering (`DECIDB_NATIVE_CONSTRUCTS=off`) is the only
+path HiGHS has.
 """
 
 import re

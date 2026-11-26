@@ -8,9 +8,10 @@ other helper that read it (``ChooseHelperForms``): in a nest of sums, under a MI
 where one row reads it and holds each instance once. The helper then has no column and no
 definition. A MIN or MAX helper is its member where every group has one (deck p. 112).
 
-Each case pins the model's size, worked out by hand in its docstring, and the answer,
-judged by ``testkit/oracle/language.py`` (which reads no SQL). The table is ``suites/language/frames/test_composition.py``'s:
-products A (three periods), B (two) and C (one), so `previous` misses at each timeline's start.
+Each case pins the model's size, worked out by hand in its docstring, and the answer, judged by
+``testkit/oracle/language.py`` (which reads no SQL). The table is the frame composition suite's
+(``suites/language/frames/test_composition.py``): products A (three periods), B (two) and C (one), so `previous` misses
+at each timeline's start.
 """
 
 import re

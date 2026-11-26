@@ -1,8 +1,8 @@
 """What the binder leaves to later stages, and the one answer each gets.
 
 The binder reads what only the parsed tree can show (names, casts, scopes, keys, a reducer's argument count and its
-body); whether a clause reads a decision, a frame's degree and a function's vocabulary are judged once, on the
-canonical bound tree (`DecideShapeCheck`). Answers are judged against every assignment (`testkit/oracle/brute_force.py`) or by the
+body); whether a clause reads a decision, a frame's degree and a function's vocabulary are judged once, on the canonical
+bound tree (`DecideShapeCheck`). Answers are judged against every assignment (`testkit/oracle/brute_force.py`) or by the
 scope oracle (`suites/language/scope_oracle.py`); a refusal names its kind and where it points (`assert_error_at`).
 """
 

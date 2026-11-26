@@ -9,11 +9,11 @@ DeciDB says so once on stderr, solves the model as it is, and returns the answer
     DECIDE: a very large or very small number may make this answer inaccurate.
 
 The check reads the finished solver-neutral model, the one DECIDB_DUMP_MODEL dumps, so it knows nothing of where a
-number came from. A nonzero objective coefficient of 1e-6 or less warns too (the optimality tolerance: moving its decision
-by 1 improves the objective by no more than that, so the solver may stop and report optimal). A query answered by a
-direct-solve rule builds no model, so these thresholds do not apply to it; N1 warns where its own arithmetic loses
-precision (`suites/direct/rules/test_n1_euclidean_ball.py`). An open bound (DECIDE_SOLVER_INFINITY, the default of a variable with no
-written bound) is not a number.
+number came from. A nonzero objective coefficient of 1e-6 or less warns too (the optimality tolerance: moving its
+decision by 1 improves the objective by no more than that, so the solver may stop and report optimal). A query answered
+by a direct-solve rule builds no model, so these thresholds do not apply to it; N1 warns where its own arithmetic loses
+precision (`suites/direct/rules/test_n1_euclidean_ball.py`). An open bound (DECIDE_SOLVER_INFINITY, the default of a
+variable with no written bound) is not a number.
 
 `DeciDBCli.execute(..., expect_number_range=...)` is how a test declares the warning: an undeclared line fails the
 test, and so does a declared one that is not printed exactly once per query run. Every case below runs on both

@@ -2,8 +2,8 @@
 
 A reducer over no rows is NULL, and a NULL that reaches a constraint unreduced skips that instance; a NULL objective
 term is dropped. So a `when` that keeps no row yields no constraint, and a group in which some reducer reads no row
-yields none. COUNT over no rows is 0, as in SQL. Every case is judged by `suites/language/scope_oracle.py`, which states the rule
-independently; a case direct solve takes also runs under `require`.
+yields none. COUNT over no rows is 0, as in SQL. Every case is judged by `suites/language/scope_oracle.py`, which states
+the rule independently; a case direct solve takes also runs under `require`.
 """
 
 import pytest

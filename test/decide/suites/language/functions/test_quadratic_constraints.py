@@ -516,7 +516,8 @@ def _run_syntax_variant(
 
 class TestQuadraticConstraintSyntax:
     """The POWER spelling of a square in a limit. The other spellings (`**`, a product of equal factors) are read to the
-    same product by ProductReader before the clause is, and are tested in `suites/language/functions/test_quadratic_objectives.py` and
+    same product by ProductReader before the clause is, and are tested in
+    `suites/language/functions/test_quadratic_objectives.py` and
     `suites/pipeline/s04_canonicalizer/test_product_normal_form.py`."""
 
     @_expect_gurobi

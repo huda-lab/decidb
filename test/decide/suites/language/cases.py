@@ -1,5 +1,5 @@
 """The ANR fixtures (F1-F21 and the edge cases beside them), each stated twice: as the query in the language
-and as ``testkit/oracle/language.py`` expressions, with the answer computed by hand.
+and as expressions of the language oracle (``testkit/oracle/language.py``), with the answer computed by hand.
 
 ``Case.phase`` is the first phase whose engine runs ``Case.sql``; until then a case is
 checked against the oracle alone (``suites/tooling/test_language_oracle.py``). Each phase's suite

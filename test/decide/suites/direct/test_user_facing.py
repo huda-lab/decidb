@@ -1,7 +1,7 @@
 """What a SQL user sees of direct solve besides the answer: the default mode, error wording, memory use, and policy.
 
-The answers themselves are checked in `suites/direct/rules/test_s1_uniform_matroid.py` and what every rule owes the user in
-the conformance suite, `suites/direct/test_rule_conformance.py`.
+The answers themselves are checked in `suites/direct/rules/test_s1_uniform_matroid.py` and what every rule owes the user
+in the conformance suite, `suites/direct/test_rule_conformance.py`.
 """
 
 import json
@@ -12,11 +12,10 @@ import math
 import pytest
 
 from testkit.judge.errors import assert_error_text
-from testkit.harness.output import error_kind
+from testkit.harness.output import INTERNAL_TAG_RE, error_kind
 
 from suites.direct.oracle_common import _allow_direct_path  # noqa: F401  (autouse fixture)
 from suites.direct.oracle_common import outcome, without_gurobi
-from testkit.harness.output import INTERNAL_TAG_RE
 
 
 def _source_query(scores, capacity, sense="MAXIMIZE"):

@@ -1,9 +1,9 @@
 """A NULL in a written key column puts the row in no group of that key (B1, deck p. 30).
 
-The row leaves only that key's groups: a reducer over another key still reads it. A keyed decision has no value on
-the row (its output is NULL); a reducer over the decision skips the row, and an unreduced use skips that instance.
-A relation key (`per D`) compares NULL as a value. Every test is judged by `suites/language/scope_oracle.py`, which states the rule
-independently.
+The row leaves only that key's groups: a reducer over another key still reads it. A keyed decision has no value on the
+row (its output is NULL); a reducer over the decision skips the row, and an unreduced use skips that instance. A
+relation key (`per D`) compares NULL as a value. Every test is judged by `suites/language/scope_oracle.py`, which states
+the rule independently.
 """
 
 import pytest

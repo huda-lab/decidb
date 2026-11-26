@@ -1,7 +1,7 @@
 """Differential fuzzers for the DECIDE evaluator: nests, frames, bounds and order keys.
 
-Each module generates a query from a seed together with its reading in ``testkit/oracle/language.py``. The runner runs the
-query on the CLI and judges the answer against that reading, so a later rewrite of the evaluator is measured against
+Each module generates a query from a seed together with its reading in ``testkit/oracle/language.py``. The runner runs
+the query on the CLI and judges the answer against that reading, so a later rewrite of the evaluator is measured against
 what the language defines and not against what the code did. From ``test/decide``::
 
     .venv/bin/python -m fuzz nests --seed 1 --count 200

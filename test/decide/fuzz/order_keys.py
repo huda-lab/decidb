@@ -42,7 +42,8 @@ NULL_ORDERS = {
 
 
 class OrderModel(AnrModel):
-    """``testkit/oracle/language.py``'s reading, over an order key that sorts as the session's collation and NULL order say."""
+    """The language oracle's reading (``testkit/oracle/language.py``), over an order key that sorts as the session's
+    collation and NULL order say."""
 
     @staticmethod
     def collate(collation: str, text: str) -> str:

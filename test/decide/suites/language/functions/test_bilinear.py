@@ -12,7 +12,8 @@ Covers:
   - Mixed linear + bilinear objectives
   - Bilinear with WHEN filter
   - Error rejection: a missing upper bound, a degree above two, HiGHS non-convex rejection
-  - Backward compatibility: a linear objective unchanged (the QP spellings are in suites/language/functions/test_quadratic_objectives.py)
+  - Backward compatibility: a linear objective unchanged (the QP spellings are in
+    suites/language/functions/test_quadratic_objectives.py)
 
 Cross-feature interactions (oracle-compared, module-level):
   - test_bilinear_per_group:           bilinear + `per` (McCormick aux per group)
@@ -789,7 +790,8 @@ class TestBilinearErrors:
 
 
 class TestBilinearBackwardCompat:
-    """Ensure an existing linear objective still works; the QP spellings are tested in `suites/language/functions/test_quadratic_objectives.py`."""
+    """Ensure an existing linear objective still works; the QP spellings are tested in
+    `suites/language/functions/test_quadratic_objectives.py`."""
 
     def test_linear_objective_still_works(
         self,

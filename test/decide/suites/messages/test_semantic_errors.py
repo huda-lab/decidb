@@ -10,9 +10,7 @@ from typing import NamedTuple
 
 import pytest
 
-from testkit.harness.output import DeciDBCliError
-
-from testkit.harness.output import assert_no_internal_leak
+from testkit.harness.output import DeciDBCliError, assert_no_internal_leak
 
 
 class TestBinderErrors:

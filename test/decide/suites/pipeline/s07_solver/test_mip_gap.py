@@ -1,7 +1,7 @@
 """The `decide_mip_gap` setting: the relative gap a DECIDE solve may stop at.
 
-The default, 0, proves the optimum. `suites/language/declarations/test_keyed_decisions.py::test_keyed_mixed_when_per` sets 1e-4 and is
-oracle-compared on both backends.
+The default, 0, proves the optimum. `suites/language/declarations/test_keyed_decisions.py::test_keyed_mixed_when_per`
+sets 1e-4 and is oracle-compared on both backends.
 """
 
 from __future__ import annotations

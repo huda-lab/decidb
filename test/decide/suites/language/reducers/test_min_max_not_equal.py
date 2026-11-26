@@ -1,7 +1,7 @@
 """`<>` on a MIN or MAX: the helper holds the extremum, and the row on it is the `<>` disjunction.
 
-Each answer is judged against every assignment of three whole-numbered decisions (`testkit/oracle/brute_force.py`), which states the
-clause as Python over the rows, from no solver.
+Each answer is judged against every assignment of three whole-numbered decisions (`testkit/oracle/brute_force.py`),
+which states the clause as Python over the rows, from no solver.
 """
 
 import pytest

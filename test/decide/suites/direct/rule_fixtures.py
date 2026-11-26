@@ -741,7 +741,7 @@ O1 = RuleFixture(
     # NOT NULL and never repeats here, but the catalog declares no key on it), a position that is computed, a third
     # constraint, and a `when` in a constraint and on the objective. A filter across both sides (a join, not a cross
     # product) and a position not declared NOT NULL need a source of their own, so they are
-    # `suites/direct/rules/test_o1_monge_assignment.py`'s.
+    # the O1 suite's (`suites/direct/rules/test_o1_monge_assignment.py`).
     near_misses=(
         ("x(BOOL)", "per n.n_name: SUM(x) by (n.n_name) = 1 AND per r: SUM(x) by (r) = 1", _O1_SQUARED),
         ("x(BOOL)", _O1_PER_SIDE, "MINIMIZE SUM(POWER(n.n_nationkey * 2 - r.r_regionkey, 2) * x)"),
@@ -808,10 +808,10 @@ S3 = RuleFixture(
     """,
     table_change="ALTER TABLE direct_s3_life ADD COLUMN extra INTEGER;",
     # Each is the plain form with one condition changed: a value per row in the objective (the general 0-1 knapsack), a
-    # strict bound over an integer weight, an objective `when` that is not the budget's (a two-value knapsack), a
-    # second constraint and a minimum with a maximized count (select every row). A weight of exactly 1 is S1's count,
-    # which `require` answers with S1, so it is no near miss here; `suites/direct/rules/test_s3_max_cardinality_knapsack.py` checks
-    # that S3 leaves it to S1.
+    # strict bound over an integer weight, an objective `when` that is not the budget's (a two-value knapsack), a second
+    # constraint and a minimum with a maximized count (select every row). A weight of exactly 1 is S1's count, which
+    # `require` answers with S1, so it is no near miss here; `suites/direct/rules/test_s3_max_cardinality_knapsack.py`
+    # checks that S3 leaves it to S1.
     near_misses=(
         ("x(BOOL)", "SUM(w*x) <= 4", "MAXIMIZE SUM(p*x)"),
         ("x(BOOL)", "SUM(wi*x) < 4", "MAXIMIZE SUM(x)"),

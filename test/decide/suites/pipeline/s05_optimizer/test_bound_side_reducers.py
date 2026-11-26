@@ -3,8 +3,8 @@
 `SUM(x*w) <= SUM(cap)`: the right side is a reducer over data. The DECIDE optimizer replaces it with the same DuckDB
 aggregate as a window over the reducer's own `by` groups of the rows the clause's `when` keeps, so the solver reads the
 exact value DuckDB computes. The left side here has a coefficient column, so no direct-solve rule applies and the solver
-path (`off`) is the one under test; the S1 suite (`suites/direct/rules/test_s1_uniform_matroid.py`) covers the same right sides under
-`require`.
+path (`off`) is the one under test; the S1 suite (`suites/direct/rules/test_s1_uniform_matroid.py`) covers the same
+right sides under `require`.
 
 Each case builds the oracle model from the raw rows, as the language reads a clause: every kept row bounds its left
 side's `by` group by the right side's value over its own `by` group of the kept rows, a NULL key in no group; equal
