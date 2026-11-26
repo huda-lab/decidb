@@ -68,8 +68,8 @@ test/decide/
 │   └── factory.py             #   Forwarder to recorder.py: get_solver returns an uncached RecordingSolver
 │                              #   over Gurobi; ImportError without gurobipy
 │
-├── comparison/
-│   └── compare.py             # compare_solutions, assert_infeasible
+├── comparison/                # Forwarder to the judge of answers in testkit/judge/
+│   └── compare.py             #   Forwarder to answer.py: compare_solutions
 │
 ├── testkit/                   # The test kit: its layers, their import check, and plugins/ (the skip audit, §3.8,
 │                              # and the oracle cache's session, §3.4); oracle/ holds the oracle and its cache
@@ -141,6 +141,9 @@ in `../pipeline/07_solver/done.md` is unrelated.
 
 ### 3.2 Comparison (`comparison/compare.py`)
 
+The code lives in `test/decide/testkit/judge/answer.py`, and `comparison/compare.py` forwards to it, so an old import
+path gives the same objects.
+
 **`compare_solutions(decidb_rows, decidb_cols, oracle_result, oracle_data, decide_var_names, coeff_fn=None, tolerance=1e-4, decidb_objective_fn=None) -> ComparisonResult`**
 
 Checks both the objective value and the decision-variable vector; every new
@@ -169,10 +172,6 @@ tolerance is `1e-4` for linear problems; QCQP with tight
 the constraint holds only up to Gurobi's feasibility tolerance (~1e-6), which
 propagates into the objective, while a real encoding bug differs by orders of
 magnitude. `tests/test_quadratic_constraints.py` is the in-place example.
-
-**`assert_infeasible(decidb_cli, sql)`** — Asserts that the SQL produces an
-`infeasible`/`unbounded` error from DeciDB. Compose it with an independent
-gurobipy check (see §3.6) to cross-verify on the oracle side.
 
 ### 3.3 Fixtures (`conftest.py`)
 

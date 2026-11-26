@@ -361,6 +361,12 @@ Two consequences, recorded with the rulings:
   `test/decide/testkit/oracle/recorder.py`. The line above it (`testing.html:125-126`, built 198-199) names
   `oracle_solver` among the fixtures of `test/decide/conftest.py`; it is now a fixture of
   `test/decide/testkit/plugins/oracle_session.py`. It is left for the website's own branch.
+- The website's testing page still names `assert_infeasible`, which Phase 2 deleted, having no caller: the sentence
+  "`assert_infeasible` checks that DeciDB reports the query infeasible or unbounded" of
+  `context/website_src/pages/docs/testing.html:85` (built `context/website/docs/testing.html:158`), and the source
+  line "`test/decide/comparison/compare.py`: `compare_solutions`, `assert_infeasible`" of `testing.html:120-121`
+  (built 193-194). `compare_solutions` lives in `test/decide/testkit/judge/answer.py`, to which `comparison/compare.py`
+  forwards. It is left for the website's own branch.
 - Three product changes would make the tests simpler. They touch `src/`, so they are outside the redesign: a
   machine-readable line naming what answered a query (Gurobi, HiGHS or a direct rule), as the `DECIDB_STATUS` marker
   does for the terminal status; a structured (JSON) model dump beside the text one; a listing of backends, rules and

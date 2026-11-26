@@ -195,6 +195,8 @@ ALIASES = {
     "tests._number_range": "testkit.oracle.number_range",
     "tests._oracle_helpers": "testkit.oracle.encodings",
     "tests._output_helpers": "testkit.harness.output",
+    "comparison.compare": "testkit.judge.answer",
+    "tests._diagnostic_invariants": "testkit.judge.invariants",
 }
 
 

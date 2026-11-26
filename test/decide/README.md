@@ -201,7 +201,7 @@ test/decide/
 ├── testkit/                # the test kit: its layers, their import check (layers.py) and its plugins;
 │                           # the oracle cache is oracle/cache.py, and its session plugins/oracle_session.py
 ├── solver/                 # forwarders to testkit/oracle/, which holds the gurobipy oracle solver
-├── comparison/             # compare_solutions: objective and decision vector
+├── comparison/             # forwarder to testkit/judge/answer.py: compare_solutions, objective and decision vector
 ├── golden/                 # golden model dumps: corpus, baselines, check and capture
 ├── fuzz/                   # differential fuzzers
 ├── tests/                  # the tests, and their shared helper modules (tests/_*.py)
