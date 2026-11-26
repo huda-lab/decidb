@@ -63,8 +63,7 @@ The plan is made in memory from the index's blobs; the working tree and the inde
   (``as`` left out when Y is the last name); ``from <name forwarder> import ...`` becomes one statement per module
   that holds the names, in order of first appearance, each name keeping the name it binds. Refused: ``import`` of an
   old module; a relative import of level 2 or more of one; a name the forwarder lacks; a module of an old package
-  that the map does not name; a comment inside a statement whose names change; a split statement that shares its
-  line.
+  that the map does not name; a statement whose names change that holds a comment or shares its line.
 - P4 paths, in a moved file: ``Path(__file__).resolve().parents[N]`` gets N plus the file's change in depth. Refused:
   an N that names a folder below ``root``, and any other use of the file's own ``__file__``.
 - P5 citations: in ``.py`` files only comments and docstrings, elsewhere the whole text; never inside a history
@@ -133,6 +132,10 @@ COLLECTED = ("test_*.py", "*_test.py")
 DOCSTRING_OWNERS = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 OWN_PARENTS = ("Path(__file__).resolve().parents", "pathlib.Path(__file__).resolve().parents")
 K_ARGUMENT = re.compile(r"-k\s+(\"[^\"]*\"|'[^']*'|[^\s`]+)")
+NAME_END = r"(?![\w-]|[./]\w)"
+"""Where a cited name ends: before no letter, digit, ``_`` or ``-``, and no ``.`` or ``/`` that one follows (an
+extension, an attribute, a deeper path). It is the right edge of the forms' ``(?<![\\w./-])``: a name inside a longer
+one never matches, and the period that ends a sentence is not part of the name."""
 LINE_SUFFIX = re.compile(r":(\d+)(?:-(\d+))?")
 LINK = re.compile(r"\]\(([^)\s#]*)#([^)\s]+)\)")
 HEADING = re.compile(r"#{1,6}[ \t]")
@@ -217,7 +220,7 @@ def map_problems(data: object) -> list[str]:
 
 def path_problems(data: dict) -> list[str]:
     """V1 for the paths: each a plain path from ``root``, each destination a ``.py`` file under ``new``."""
-    paths = [*data["files"], *data["same"], *data["new_tests"]]
+    paths = [*data["files"], *data["same"]]
     problems = [f"the map names {path!r}, which is not a plain path from root" for path in paths if not is_plain(path)]
     targets = [target for target in data["files"].values() if target is not None] + data["new_tests"]
     bad = [target for target in targets if not is_destination(target, data["new"])]
@@ -306,7 +309,7 @@ class Git:
             header = out[cursor:header_end].split()
             size = int(header[2]) if len(header) == 3 else -1
             found.append(out[header_end + 1 : header_end + 1 + size] if size >= 0 else None)
-            cursor = header_end + 1 + (size + 1 if size >= 0 else 0)
+            cursor = header_end + 1 + size + 1
         return found
 
 
@@ -322,14 +325,14 @@ def read_texts(git: Git, blobs: dict[str, str], paths: Iterable[str]) -> dict[st
     """The text of each of ``paths`` that ``blobs`` holds."""
     wanted = sorted(path for path in paths if path in blobs)
     found = git.contents([blobs[path] for path in wanted])
-    return {path: decoded(path, data or b"") for path, data in zip(wanted, found)}
+    return {path: decoded(path, data) for path, data in zip(wanted, found)}
 
 
 def former_text(git: Git, path: str) -> str | None:
     """A file the index no longer holds: from HEAD while its deletion is only staged, else from the commit before the
     one that deleted it."""
     commit = git.run("log", "-1", "--format=%H", "--", path).stdout.strip()
-    names = [f"HEAD:{path}", *([f"{commit}^:{path}"] if commit else [])]
+    names = [f"HEAD:{path}", f"{commit}^:{path}"]
     found = [data for data in git.contents(names) if data is not None]
     return decoded(path, found[0]) if found else None
 
@@ -507,8 +510,7 @@ def alias_target(body: list[ast.stmt]) -> str | None:
 
 def sets_module_class(tree: ast.Module) -> bool:
     """Whether a module swaps its own class (``sys.modules[__name__].__class__ = ...``), as a name forwarder does."""
-    assigned = [ast.unparse(statement) for statement in tree.body if isinstance(statement, ast.Assign)]
-    return any(text.startswith("sys.modules[__name__].__class__ = ") for text in assigned)
+    return any(ast.unparse(statement).startswith("sys.modules[__name__].__class__ = ") for statement in tree.body)
 
 
 def name_table(tree: ast.Module) -> dict[str, tuple[str, str]]:
@@ -583,9 +585,10 @@ def deleted_sources(git: Git, config: Config, texts: dict[str, str]) -> dict[str
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def patched_texts(git: Git, scope: Scope, patch: Path, folder: Path) -> tuple[dict[str, str], int]:
+def patched_texts(git: Git, scope: Scope, patch: Path, folder: Path) -> tuple[dict[str, str], dict[str, str], int]:
     """V7 and P2: the patch applied, all or nothing, to a temporary index read from HEAD; the text of each file it
-    changes, and its number of hunks. It may change files, and neither create nor delete one."""
+    changes, as HEAD holds it and as the patch leaves it, and its number of hunks. It may change files, and neither
+    create nor delete one."""
     try:
         text = patch.read_text(encoding="utf-8")
     except OSError as error:
@@ -606,7 +609,7 @@ def patched_texts(git: Git, scope: Scope, patch: Path, folder: Path) -> tuple[di
         raise Refused([f"{patch.name} does not apply to HEAD: {applied.stderr.strip().partition(chr(10))[0]}"])
     blobs = work.blobs()
     check([f"{patch.name} creates or deletes {path}" for path in sorted(set(head) ^ set(blobs))])
-    return read_texts(work, blobs, paths), len(HUNK.findall(text))
+    return read_texts(work, head, paths), read_texts(work, blobs, paths), len(HUNK.findall(text))
 
 
 def passages(config: Config, texts: dict[str, str]) -> tuple[dict[str, list[range]], list[str]]:
@@ -652,14 +655,15 @@ def test_names(statements: list[ast.stmt]) -> list[str]:
     return [function.name for function in functions if function.name.startswith("test")]
 
 
-def removal_problems(config: Config, texts: dict[str, str], patched: dict[str, str]) -> list[str]:
-    """V9: the patch removes exactly the tests of ``removed_tests`` and adds none."""
+def removal_problems(config: Config, head: dict[str, str], patched: dict[str, str]) -> list[str]:
+    """V9: the patch removes exactly the tests of ``removed_tests`` and adds none. ``head`` and ``patched`` hold each
+    file the patch changes, as HEAD holds it and as the patch leaves it."""
     declared = {node.split("[")[0] for node in config.removed_tests}
     removed: set[str] = set()
     problems = []
-    for path in sorted(path for path in patched if path in texts and collected(path)):
+    for path in sorted(path for path in patched if collected(path)):
         key = config.key(path) or path
-        old, new = test_ids(key, texts[path]), test_ids(key, patched[path])
+        old, new = test_ids(key, head[path]), test_ids(key, patched[path])
         problems += [f"{path}: the patch adds the test {node}" for node in sorted(new - old)]
         problems += [
             f"{path}: the patch removes {node}, which removed_tests does not name"
@@ -791,9 +795,9 @@ class ImportPass:
             if self.tables.is_old(alias.name):
                 self.refuse(node, f"imports {alias.name}, a module the move takes away")
 
-    def from_import(self, node: ast.ImportFrom, target: str | None) -> None:
+    def from_import(self, node: ast.ImportFrom, target: str) -> None:
         """One ``from ... import`` statement whose module is ``target``."""
-        if target is None or not self.tables.is_old(target):
+        if not self.tables.is_old(target):
             return
         if node.level > 1:
             self.refuse(node, f"imports {target} by a relative import of level {node.level}")
@@ -848,8 +852,8 @@ class ImportPass:
         indent = self.lines.text[self.lines.starts[node.lineno - 1] : start]
         if "#" in self.lines.text[start:end]:
             self.refuse(node, "a comment inside an import whose names change")
-        elif len(statements) > 1 and indent.strip():
-            self.refuse(node, "an import to split shares its line with other code")
+        elif indent.strip():
+            self.refuse(node, "an import whose names change shares its line with other code")
         else:
             self.edits.append((start, end, ("\n" + indent).join(statements)))
             self.counts[form] += 1
@@ -908,12 +912,9 @@ def trie(words: Iterable[str]) -> str:
 
 
 def trie_branch(node: dict[str, dict]) -> str:
-    """The regular expression of one node of a trie."""
-    branches = [re.escape(char) + trie_branch(child) for char, child in sorted(node.items()) if char]
-    if not branches:
-        return ""
-    joined = branches[0] if len(branches) == 1 else f"(?:{'|'.join(branches)})"
-    return f"(?:{joined})?" if "" in node else joined
+    """The regular expression of one node of a trie: its branches, optional where a word ends."""
+    branches = "|".join(re.escape(char) + trie_branch(child) for char, child in sorted(node.items()) if char)
+    return f"(?:{branches})" + ("?" if "" in node else "")
 
 
 def slug(heading: str) -> str:
@@ -924,22 +925,24 @@ def slug(heading: str) -> str:
 
 def citation_pattern(config: Config, tables: Tables, bases: list[str], outside: list[str]) -> re.Pattern[str]:
     """P5's forms as one regular expression, one named group per form, tried in order at each position that does not
-    follow a letter, digit, ``_``, ``.``, ``/`` or ``-``."""
+    follow a letter, digit, ``_``, ``.``, ``/`` or ``-``. A name ends at ``NAME_END``, but a module may go on with an
+    attribute, the attribute of a stem is never ``py`` (that is a file's base name), and a folder ends with its ``/``
+    (a folder the move empties is refused when no letter, digit or ``_`` follows)."""
     root, old = re.escape(config.root), re.escape(config.old)
     names, stems = trie(bases), trie(base[:-3] for base in bases)
     alternatives = {
-        "glob": rf"(?:{root}/)?{old}/[\w*]*\*[\w*]*\.py|(?:{root}/)?(?:{old}/)?test[\w*]*\*[\w*]*\.py",
-        "full": rf"{root}/{old}/(?P<full_base>{names})(?!\w)",
-        "unknown": rf"{root}/{old}/[\w.-]+",
+        "glob": rf"(?:(?:{root}/)?{old}/[\w*]*\*[\w*]*|(?:{root}/)?(?:{old}/)?test[\w*]*\*[\w*]*)\.py{NAME_END}",
+        "full": rf"{root}/{old}/(?P<full_base>{names}){NAME_END}",
+        "unknown": rf"{root}/{old}/[\w.-]*[\w-]",
         "folder": rf"{root}/{old}/",
-        "old_file": rf"{old}/(?P<old_file_base>{names})(?!\w)",
-        "outside": rf"(?:{root}/)?(?P<outside_path>{trie(outside)})(?!\w)",
-        "name_file": rf"(?:{root}/)?(?:{trie(tables.name_files)})(?!\w)",
+        "old_file": rf"{old}/(?P<old_file_base>{names}){NAME_END}",
+        "outside": rf"(?:{root}/)?(?P<outside_path>{trie(outside)}){NAME_END}",
+        "name_file": rf"(?:{root}/)?(?:{trie(tables.name_files)}){NAME_END}",
         "emptied_folder": rf"(?:{root}/)?(?:{trie(tables.folders)})/(?!\w)",
-        "base": rf"(?P<base_base>{names})(?!\w)",
-        "dotted": rf"(?:{trie(tables.modules)})(?!\w)",
-        "attr": rf"(?:{stems})(?=\.[A-Za-z_])",
-        "stem": rf"(?:{stems})(?!\w)",
+        "base": rf"(?P<base_base>{names}){NAME_END}",
+        "dotted": rf"(?:{trie(tables.modules)})(?=\.[A-Za-z_]|{NAME_END})",
+        "attr": rf"(?:{stems})(?=\.(?!py\b)[A-Za-z_])",
+        "stem": rf"(?:{stems}){NAME_END}",
     }
     body = "|".join(f"(?P<{name}>{pattern})" for name, pattern in alternatives.items())
     return re.compile(rf"(?<![\w./-])(?:{body})")
@@ -1061,13 +1064,13 @@ def python_segments(text: str, tree: ast.Module, lines: Lines) -> list[tuple[int
 def changed_anchors(path: str, before: str, after: str) -> set[tuple[str, str]]:
     """The anchors of the headings of a Markdown file whose text the plan changes (the pass keeps every line count)."""
     pairs = zip(before.split("\n"), after.split("\n")) if path.endswith(".md") else []
-    return {(path, slug(old)) for old, new in pairs if old != new and HEADING.match(old) and slug(old) != slug(new)}
+    return {(path, slug(old)) for old, new in pairs if HEADING.match(old) and slug(old) != slug(new)}
 
 
 def anchor_problems(anchors: set[tuple[str, str]], texts: dict[str, str]) -> list[str]:
     """A link to a heading whose text the plan rewrites would break: refused."""
     problems = []
-    for path, text in sorted(texts.items()) if anchors else []:
+    for path, text in sorted(texts.items()):
         for link in LINK.finditer(text):
             target = (
                 posixpath.normpath(posixpath.join(posixpath.dirname(path), link.group(1))) if link.group(1) else path
@@ -1193,7 +1196,7 @@ class FileResult:
 
     def is_changed(self) -> bool:
         """Whether a write changes or moves the file."""
-        return not self.is_listed() and (self.after != self.before or self.target != self.path)
+        return self.after != self.before or self.target != self.path
 
 
 @dataclass
@@ -1212,8 +1215,8 @@ class Plan:
         return [result for result in self.results if result.is_changed()]
 
     def has_changes(self) -> bool:
-        """Whether a write would change anything."""
-        return bool(self.moves or self.deletions or self.packages or self.changed())
+        """Whether a write would change anything (each move is a changed file)."""
+        return bool(self.deletions or self.packages or self.changed())
 
 
 class Planner:
@@ -1229,7 +1232,7 @@ class Planner:
         """Plan every file the scope names, every file the patch changes, and every move."""
         paths = [path for path in sorted(self.tree.texts) if self.is_planned(path)]
         results = {path: self.plan_file(path, None) for path in paths}
-        maps = {self.context.config.key(path): cited_map(results[path]) for path in self.moves if path in results}
+        maps = {self.context.config.key(path): cited_map(results[path]) for path in self.moves}
         results.update({path: self.plan_file(path, maps) for path, result in results.items() if result.cites_lines})
         check(self.problems(results))
         return Plan(self.before, self.moves, self.deletions(), list(results.values()), self.package_files())
@@ -1244,8 +1247,7 @@ class Planner:
     def problems(self, results: dict[str, FileResult]) -> list[str]:
         """The refusals of every file, and those of the links to a heading the plan rewrites."""
         problems = [problem for result in results.values() for problem in result.problems]
-        written = [result for result in results.values() if not result.is_listed()]
-        anchors = set().union(*(changed_anchors(r.path, r.patched, r.after) for r in written))
+        anchors = set().union(*(changed_anchors(r.path, r.patched, r.after) for r in results.values()))
         return problems + anchor_problems(anchors, {path: result.patched for path, result in results.items()})
 
     def deletions(self) -> list[str]:
@@ -1268,9 +1270,7 @@ class Planner:
         if result.kind is None:
             return result
         try:
-            edited = applied(result.patched, self.edits(result, line_maps))
-            if not result.is_listed() and not result.problems:
-                result.after = self.finished(result, edited)
+            result.after = self.finished(result, applied(result.patched, self.edits(result, line_maps)))
         except SyntaxError as error:
             result.problems.append(f"{path}:{error.lineno}: does not parse: {error.msg}")
         except Refused as refusal:
@@ -1404,7 +1404,7 @@ def replan_problems(context: Context, plan: Plan, tree: Tree) -> list[str]:
     left = [f"{result.target}: {form}" for result in again.results for form, count in result.counts.items() if count]
     if left:
         return [f"S2: a plan of the planned tree finds old names: {found}" for found in left]
-    more = [*again.moves, *again.deletions, *again.packages, *(result.target for result in again.changed())]
+    more = [*again.deletions, *again.packages, *(result.target for result in again.changed())]
     return [f"S3: a plan of the planned tree finds more to do: {path}" for path in more]
 
 
@@ -1519,8 +1519,7 @@ def restore_commands(config: Config) -> list[str]:
 
 
 def write_text(path: Path, text: str) -> None:
-    """Write a planned text."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """Write a planned text (git mv made its folder)."""
     path.write_bytes(text.encode("utf-8"))
 
 
@@ -1538,15 +1537,13 @@ def write_steps(git: Git, config: Config, plan: Plan) -> None:
     for source, target in sorted(plan.moves.items()):
         (git.repo / target).parent.mkdir(parents=True, exist_ok=True)
         git.run("mv", "--", source, target)
-    texts = {result.target: result.after for result in plan.changed() if result.after != result.before}
-    texts |= plan.packages
+    texts = {result.target: result.after for result in plan.changed()} | plan.packages
     for path, text in sorted(texts.items()):
         write_text(git.repo / path, text)
     if plan.deletions:
         git.run("rm", "-q", "--", *plan.deletions)
     remove_caches(git.repo, config)
-    if texts:
-        git.run("add", "--", *sorted(texts))
+    git.run("add", "--", *sorted(texts))
 
 
 def write(git: Git, config: Config, plan: Plan) -> None:
@@ -1592,13 +1589,11 @@ def read_tree(git: Git, config: Config, scope: Scope) -> tuple[Tree, dict[str, s
     return Tree(set(blobs), read_texts(git, blobs, wanted)), blobs
 
 
-def hand_edits(
-    git: Git, config: Config, scope: Scope, patch: Path, texts: dict[str, str]
-) -> tuple[dict[str, str], int]:
+def hand_edits(git: Git, config: Config, scope: Scope, patch: Path) -> tuple[dict[str, str], int]:
     """P2, V7 and V9, before the move: the texts the patch changes, and its number of hunks."""
     with tempfile.TemporaryDirectory() as folder:
-        patched, hunks = patched_texts(git, scope, patch, Path(folder))
-    check(removal_problems(config, texts, patched))
+        head, patched, hunks = patched_texts(git, scope, patch, Path(folder))
+    check(removal_problems(config, head, patched))
     return patched, hunks
 
 
@@ -1609,7 +1604,7 @@ def validated(git: Git, config: Config, patch: Path) -> Inputs:
     before = not is_started(config, tree.tracked)
     check(row_problems(config, git.repo, tree.tracked, before))
     tables = build_tables(config, deleted_sources(git, config, tree.texts), tree.tracked)
-    patched, hunks = hand_edits(git, config, scope, patch, tree.texts) if before else ({}, 0)
+    patched, hunks = hand_edits(git, config, scope, patch) if before else ({}, 0)
     tree.texts |= read_texts(git, blobs, [path for path in patched if path not in tree.texts])
     history, problems = passages(config, tree.texts | patched)
     check(problems)
