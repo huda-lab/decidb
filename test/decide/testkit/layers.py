@@ -9,14 +9,17 @@ The kit has four layers and a plugin package, each a package of ``testkit``; ``L
   plugins   the pytest plugins; may use every package of the kit
 
 ``testkit/__init__.py`` and this module are the meta layer, which uses the standard library only. The check parses every
-module under ``testkit/`` with ``ast`` and imports none of them. It checks six rules (``Rule``) and nothing else:
+module under ``testkit/`` with ``ast`` and imports none of them, as import-linter does. So it sees an import only as a
+statement, and ``sys.path`` and ``sys.modules`` only in the forms the sys rule names; it takes an import inside a
+function to run when the function is called. It checks six rules (``Rule``) and nothing else:
 
   layer        each import, a relative one resolved first, reaches a layer its module's layer may use
   third-party  a module outside the standard library and the kit is pytest, _pytest or xdist, imported in plugins/,
                or gurobipy, imported inside a function of oracle/solvers/
   old path     no import of the suite's old paths (``_OLD_PATHS``), whose forwarders import the kit back
-  sys          no attribute ``path`` or ``modules`` of the name ``sys``, read or written: only the forwarders, outside
-               the kit, touch the import system
+  sys          no attribute ``path`` or ``modules``, read or written, of the name ``sys`` or of a name ``import sys as``
+               binds, and no ``from sys import`` of either or of ``*``: only the forwarders, outside the kit, touch the
+               import system
   init         a package ``__init__`` imports nothing, so importing one module of a package runs no other module
   cycle        module-level imports form no cycle: no strongly connected component of more than one module (Tarjan's
                algorithm). An import inside a function body runs at the call, so it is no edge
@@ -81,6 +84,10 @@ _OLD_PATHS: Final = frozenset(
 
 #: The attributes of ``sys`` that hold the import system's state.
 _IMPORT_STATE: Final = frozenset({"path", "modules"})
+
+#: The names by which a ``from sys import`` reads the import system's state: ``path``, ``modules``, and ``*``, which
+#: binds both.
+_STATE_IMPORTS: Final = _IMPORT_STATE | {"*"}
 
 
 class Rule(StrEnum):
@@ -208,8 +215,8 @@ def _module_violations(module: _Module, imports: list[_Import]) -> Iterator[Viol
         broken = _broken_rule(module, found)
         if broken is not None:
             yield _violation(module, found.line, *broken)
-    for node in _sys_state(module.tree):
-        yield _violation(module, node.lineno, Rule.SYS, f"uses sys.{node.attr}")
+    for line, name in _sys_state(module.tree):
+        yield _violation(module, line, Rule.SYS, f"uses sys.{name}")
 
 
 def _broken_rule(module: _Module, found: _Import) -> tuple[Rule, str] | None:
@@ -248,12 +255,35 @@ def _layer(name: str) -> str:
     return package if package in LAYERS else _META
 
 
-def _sys_state(tree: ast.Module) -> Iterator[ast.Attribute]:
-    """Every attribute ``path`` or ``modules`` of the name ``sys`` in ``tree``, read or written."""
+def _sys_state(tree: ast.Module) -> Iterator[tuple[int, str]]:
+    """The line of each read or write of ``sys.path`` or ``sys.modules`` in ``tree``, and the attribute it reads.
+
+    The rule bans an API, as flake8-tidy-imports' banned-api does: a ``from sys import`` of either or of ``*``, and an
+    attribute ``path`` or ``modules`` of a name in ``_names_of_sys``.
+    """
+    names = _names_of_sys(tree)
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr in _IMPORT_STATE:
-            if isinstance(node.value, ast.Name) and node.value.id == "sys":
-                yield node
+        if isinstance(node, ast.ImportFrom) and node.module == "sys":
+            yield from ((node.lineno, alias.name) for alias in node.names if alias.name in _STATE_IMPORTS)
+        elif isinstance(node, ast.Attribute) and node.attr in _IMPORT_STATE:
+            if isinstance(node.value, ast.Name) and node.value.id in names:
+                yield node.lineno, node.attr
+
+
+def _names_of_sys(tree: ast.Module) -> set[str]:
+    """``sys``, and every name an ``import sys as`` binds in ``tree``, in any scope.
+
+    A banned-API check follows a name to the import that bound it. This one also counts the name ``sys`` bound in any
+    other way, by an assignment, a parameter or an import from another module, since no module uses the name ``sys``
+    for anything else.
+    """
+    return {"sys"} | {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+        if alias.name == "sys"
+    }
 
 
 def _cycle_violations(modules: Mapping[str, _Module], imports: Mapping[str, list[_Import]]) -> Iterator[Violation]:

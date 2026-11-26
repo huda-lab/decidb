@@ -32,12 +32,14 @@ HEAD = '"""A module of a tree."""\n\nfrom __future__ import annotations\n\n'
 
 #: A tree that keeps every rule. Each layer imports what it may, one import is relative, the meta layer imports the
 #: standard library alone, and gurobipy is imported inside a function of oracle/solvers/, in a ``try`` as an
-#: availability probe does: a function body holds every statement nested in it.
+#: availability probe does: a function body holds every statement nested in it. The meta layer reads an attribute of
+#: ``sys`` and imports a name from it, and ``harness/config.py`` reads ``os.path`` and imports ``path`` from ``os``:
+#: none of them is the import system's state.
 CLEAN = {
     "__init__.py": "",
-    "layers.py": "import ast\nimport sys\n",
+    "layers.py": "import ast\nimport sys\nfrom sys import exit\n\nNAMES = sys.stdlib_module_names\n",
     "harness/__init__.py": "",
-    "harness/config.py": "import os\n",
+    "harness/config.py": "import os\nfrom os import path\n\nHOME = path.join(os.path.expanduser('~'), '.decidb')\n",
     "harness/output.py": "import re\n\nfrom testkit.harness import config\n",
     "oracle/__init__.py": "",
     "oracle/model.py": "from enum import Enum\n",
@@ -61,8 +63,9 @@ CLEAN = {
 }
 
 #: Each rule, and a change to ``CLEAN`` that breaks it; a rule with several ways to break has one case for each. In
-#: "layer-meta", a module outside the five packages is in the meta layer. In "init", a package resolves a relative
-#: import against itself. In "cycle", importing a name reads the module that holds it.
+#: "layer-meta", a module outside the five packages is in the meta layer. In "sys-bound-otherwise", the name ``sys``
+#: comes from an import of another module. In "init", a package resolves a relative import against itself. In "cycle",
+#: importing a name reads the module that holds it.
 BROKEN = [
     pytest.param(Rule.LAYER, {"oracle/model.py": "from ..harness import config\n"}, id="layer"),
     pytest.param(Rule.LAYER, {"layers.py": "from testkit.harness import config\n"}, id="layer-meta"),
@@ -72,6 +75,22 @@ BROKEN = [
     pytest.param(Rule.OLD_PATH, {"judge/errors.py": "from decidb_cli import DeciDBCli\n"}, id="old-path"),
     pytest.param(Rule.SYS, {"harness/config.py": "import sys\n\nsys.path.insert(0, '.')\n"}, id="sys-path"),
     pytest.param(Rule.SYS, {"harness/config.py": "import sys\n\nsys.modules[__name__] = sys\n"}, id="sys-modules"),
+    pytest.param(
+        Rule.SYS,
+        {"harness/config.py": "import sys as interpreter\n\ninterpreter.path.insert(0, '.')\n"},
+        id="sys-under-another-name",
+    ),
+    pytest.param(
+        Rule.SYS,
+        {"harness/config.py": "from os import sys\n\nsys.modules[__name__] = sys\n"},
+        id="sys-bound-otherwise",
+    ),
+    pytest.param(
+        Rule.SYS,
+        {"harness/config.py": "from sys import modules\n\nmodules[__name__] = None\n"},
+        id="sys-modules-by-name",
+    ),
+    pytest.param(Rule.SYS, {"harness/config.py": "from sys import *\n\npath.insert(0, '.')\n"}, id="sys-star"),
     pytest.param(Rule.INIT, {"judge/__init__.py": "from . import errors\n"}, id="init"),
     pytest.param(Rule.CYCLE, {"harness/config.py": "from testkit.harness.output import parse\n"}, id="cycle"),
 ]
@@ -97,6 +116,21 @@ def test_a_tree_that_breaks_a_rule_is_reported_for_that_rule_alone(tmp_path, rul
     assert {(violation.rule, violation.path) for violation in violations} == {
         (rule, f"testkit/{module}") for module in changes
     }, violations
+
+
+@pytest.mark.parametrize(
+    ("body", "line", "attribute"),
+    [
+        ("from sys import (\n    exit,\n    modules as loaded,\n)\n", 5, "modules"),
+        ("import sys as interpreter\n\ninterpreter.path.insert(0, '.')\n", 7, "path"),
+    ],
+    ids=["from-import", "attribute"],
+)
+def test_a_sys_violation_is_at_the_line_that_reads_sys_and_names_its_attribute_not_the_alias(
+    tmp_path, body, line, attribute
+):
+    violation = Violation(path="testkit/harness/config.py", line=line, rule=Rule.SYS, message=f"uses sys.{attribute}")
+    assert check(write_tree(tmp_path, {"harness/config.py": body})) == [violation]
 
 
 def test_an_import_inside_a_function_is_no_edge_of_the_cycle_rule(tmp_path):
