@@ -7,9 +7,8 @@ query under a `decide_direct_solve` mode, running one in a process with no Gurob
 outcome of a query as a value to compare, the `VALUES` list for a table of records, `sql_literal` (the one spelling of a
 constant), and the "oracle, `off`, `require`" comparison itself.
 
-Test functions stay in their own files with their own names: `oracle_solver` caches each result under the test node id
-plus a hash of the test function's source, so moving a test or editing its body would re-run the oracle. Only helpers
-live here, and the helpers are not part of that hash.
+The oracle cache keys each result by the model the test builds (`testkit/oracle/cache.py`), so moving or renaming a test
+keeps its entries, and a change to its model solves it again.
 """
 
 import contextlib

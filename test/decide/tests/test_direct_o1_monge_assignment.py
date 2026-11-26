@@ -193,9 +193,9 @@ def _oracle_model(oracle_solver, case):
     pairs = {(i, j): f"x_{i}_{j}" for i in range(len(left)) for j in range(len(right))}
     for name in pairs.values():
         oracle_solver.add_variable(name, VarType.BINARY)
-    for distinct in set(left):
+    for distinct in dict.fromkeys(left):
         oracle_solver.add_constraint({n: 1.0 for (i, _), n in pairs.items() if left[i] == distinct}, "=", 1.0)
-    for distinct in set(right):
+    for distinct in dict.fromkeys(right):
         oracle_solver.add_constraint({n: 1.0 for (_, j), n in pairs.items() if right[j] == distinct}, "=", 1.0)
     sense = ObjSense.MAXIMIZE if case["sense"] == "MAXIMIZE" else ObjSense.MINIMIZE
     oracle_solver.set_objective(

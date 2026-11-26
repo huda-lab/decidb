@@ -68,8 +68,8 @@ Final report, at most 30 lines, these headings:
 FILES / BEHAVIOR / DECISIONS HIT / TESTS / FIXED ALONG THE WAY / FILED / SKIPPED / DOUBTS
 ```
 
-Then the `/orchestrate` working rules block (oracles, never loosen a test, never rename an oracle test, zsh, ranged
-formatting), minus "Do not commit".
+Then the `/orchestrate` working rules block (oracles, never loosen a test, zsh, ranged formatting), minus "Do not
+commit".
 
 ## 3. Launch
 

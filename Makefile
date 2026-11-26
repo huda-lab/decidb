@@ -549,7 +549,7 @@ decide-setup:
 # `test/decide/golden/capture.sh --solver <gurobi|highs>` and commit the new
 # baseline with the change that moved it.
 decide-test: decide-golden
-	test/decide/run_tests.sh
+	test/decide/run_tests.sh --oracle-prune
 
 decide-golden:
 	test/decide/golden/check.sh
@@ -562,12 +562,14 @@ decide-test-debug:
 	DECIDB_EXE_PATH=$(PROJ_DIR)build/debug/decidb DECIDB_TEST_TIME_SCALE=$(DECIDE_DEBUG_TIME_SCALE) test/decide/run_tests.sh
 
 # Deletes the run logs in test/decide/results/: the perf_*.json files of older runs (per-test timings, which nothing
-# reads) and the matrix_* folders of run_direct_matrix.sh. The oracle cache (oracle_cache.json) stays: it spares the
-# next run its solves. The suite_log_* folders of capture_suite_log.sh go only with SUITE_LOGS=1, because a suite log
-# can be the baseline of a comparison, and making it again means building its commit and capturing four modes.
+# reads) and the matrix_* folders of run_direct_matrix.sh. The oracle cache (oracle_cache.v2.json) goes only with
+# ORACLE_CACHE=1, because it spares the next run its solves. The suite_log_* folders of capture_suite_log.sh go only
+# with SUITE_LOGS=1, because a suite log can be the baseline of a comparison, and making it again means building its
+# commit and capturing four modes.
 decide-clean-results:
 	rm -f test/decide/results/perf_*.json
 	rm -rf test/decide/results/matrix_*/
+	$(if $(filter 1,$(ORACLE_CACHE)),rm -f test/decide/results/oracle_cache.v2.json)
 	$(if $(filter 1,$(SUITE_LOGS)),rm -rf test/decide/results/suite_log_*/)
 
 # Vendors HiGHS release HIGHS_VERSION into third_party/highs and reapplies its patch series (third_party/highs/README.md).

@@ -1,8 +1,9 @@
-"""Shared fixtures and configuration for DECIDE tests.
+"""Shared fixtures for DECIDE tests.
 
-Provides a CLI wrapper for the native decidb executable, a vanilla duckdb
-connection for oracle data fetching (via dbgen-generated TPC-H data) and an
-oracle solver instance (with transparent result caching).
+Provides a CLI wrapper for the native decidb executable and a vanilla duckdb
+connection for oracle data fetching (via dbgen-generated TPC-H data). The
+cached oracle solver, ``oracle_solver``, is a fixture of the plugin
+``testkit/plugins/oracle_session.py``, which holds the cache's state.
 
 Architecture
 ------------
@@ -24,10 +25,7 @@ import duckdb
 import pytest
 
 from solver.factory import get_solver
-from oracle_cache import OracleCache, CachedOracleSolver
-from oracle_cache import merge_worker_reports as merge_oracle_reports
 from testkit.cases.checked_cli import CheckedCli
-from testkit.plugins.workers import worker_id
 
 _TPCH_SF = 0.01
 
@@ -176,93 +174,3 @@ def _raw_oracle_solver():
         return get_solver()
     except ImportError:
         return None
-
-
-@pytest.fixture(scope="session")
-def _oracle_cache(decidb_db_path, request):
-    """Session-wide oracle result cache.
-
-    Persisting is deferred to ``pytest_sessionfinish``: only there is the exit
-    status known (a failed run must not GC) and only there can the controller
-    see every xdist worker's slice.
-    """
-    cache = OracleCache(decidb_db_path)
-    request.config._decidb_oracle_cache = cache
-    yield cache
-
-
-@pytest.fixture(scope="function")
-def oracle_solver(request, _raw_oracle_solver, _oracle_cache):
-    """Cache-aware oracle solver for the current test.
-
-    On first run (or after a test/db change) the real solver executes and
-    the result is written to results/oracle_cache.json.  Subsequent runs
-    return the cached value without invoking the solver at all.
-    """
-    if _raw_oracle_solver is None and _oracle_cache is None:
-        pytest.skip("No ILP solver available and no oracle cache")
-    return CachedOracleSolver(
-        _raw_oracle_solver,
-        request.node.nodeid,
-        request.function,
-        _oracle_cache,
-    )
-
-
-# ---------------------------------------------------------------------------
-# Session teardown: persist the oracle cache
-# ---------------------------------------------------------------------------
-
-
-def pytest_testnodedown(node, error):
-    """Collect an xdist worker's report as it shuts down (controller-side).
-
-    ``workeroutput`` rides the worker's shutdown event, so unlike a file the
-    worker drops on its way out it cannot race the controller's teardown.  A
-    worker that crashed and was replaced delivers no payload; that gap is
-    recorded so the GC can be skipped rather than pruning the entries only that
-    worker had visited.
-    """
-    config = node.config
-    reports = config.__dict__.setdefault("_decidb_worker_reports", [])
-    payload = getattr(node, "workeroutput", {}).get("decidb")
-    if error is not None or payload is None:
-        config.__dict__["_decidb_workers_incomplete"] = True
-        return
-    reports.append(payload)
-
-
-def pytest_sessionfinish(session, exitstatus):
-    config = session.config
-    cache = getattr(config, "_decidb_oracle_cache", None)
-
-    if worker_id(config) is not None:
-        # Worker: hand everything back, write nothing shared.
-        config.workeroutput["decidb"] = {
-            "oracle": cache.worker_report() if cache is not None else None,
-        }
-        return
-
-    # Controller — or a serial run, which is its own controller.
-    #
-    # GC only on a full, green, complete run.  A filtered run never visited the
-    # entries it would prune; a failed or worker-short run may be missing an
-    # accessed set entirely.  Pruning against an incomplete picture deletes live
-    # entries that then cost a real solve to rebuild.
-    is_full_run = not getattr(config.option, "markexpr", "") and not getattr(config.option, "keyword", "")
-    complete = not getattr(config, "_decidb_workers_incomplete", False)
-    gc = is_full_run and exitstatus == 0 and complete
-
-    reports = getattr(config, "_decidb_worker_reports", None)
-    if reports is None:
-        # Serial run: the one cache in this process is the whole picture.
-        if cache is not None:
-            cache.save(gc=gc)
-    else:
-        # Under xdist the controller runs no tests, so the fixture never fired
-        # here and the db path has to be resolved as the fixture would.
-        found = _find_decidb_db()
-        db_path = str(found) if found else None
-        oracle_reports = [r["oracle"] for r in reports if r.get("oracle")]
-        if db_path is not None and oracle_reports:
-            merge_oracle_reports(db_path, oracle_reports, gc=gc)

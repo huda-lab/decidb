@@ -95,8 +95,8 @@ PURE_CALLS = CLOCKS | {f"builtins.{name}" for name in ("abs", "float", "int", "l
 PURE_METHODS = {"replace": 2, "solver_name": 0}
 """Methods free of side effects when called on a value the module does not import, with exactly this many
 arguments, all string constants, and no keyword: ``str.replace(old, new)`` (``Path.replace`` takes one argument)
-and the oracle's ``solver_name()``, which only returns a name (oracle_cache.py, testkit/oracle/solvers/gurobi.py). A
-receiver resolved to an import never qualifies, so ``os.replace(a, b)`` is not free of side effects."""
+and the oracle's ``solver_name()``, which only returned a name (the oracle's solvers had it until Phase 2 removed it).
+A receiver resolved to an import never qualifies, so ``os.replace(a, b)`` is not free of side effects."""
 PURE_NODES = (
     ast.Attribute,
     ast.BinOp,

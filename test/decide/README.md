@@ -24,8 +24,7 @@ make decide-setup                                # create or refresh the virtual
 
 `run_tests.sh` creates `test/decide/.venv/` on first run, installs `requirements.txt` into it, stops unless gurobipy
 can start a Gurobi environment, and runs pytest on `tests/`; its arguments go to pytest. Pass `-k` or `-m` to run part
-of the suite: a run with neither counts as complete, and a complete run that passes prunes every oracle cache entry it
-did not use.
+of the suite.
 
 `-k` matches text, ignoring case, in a test's name (its parameter id included), its file and folder, its class and
 the names of the marks it carries. At `42d142acb4` the tests also carried 37 feature labels as marks (`var_boolean`,
@@ -81,20 +80,30 @@ package.
 
 ## Oracle Cache
 
-Oracle results are cached in `results/oracle_cache.json`, so the solver runs only when a test or the database
-changes. How an entry is keyed, invalidated and pruned: `context/docs/testing/oracle.md` §3.4; how the xdist workers
-hand their entries to one writer: the docstring of `oracle_cache.py`. An entry is keyed by the test's node id, so a
-renamed or moved oracle test solves again. To force a full re-solve:
+The oracle's results are cached in `results/oracle_cache.v2.json`, keyed by the model each test builds: the sha256 of
+the recorded model, its solve settings and the replay that solves it. Tests that build one model share its entry, a
+renamed or moved test keeps its entries, and a changed model, or a change to the replay's file
+(`testkit/oracle/solvers/gurobi.py`), solves again. `run_tests.sh` sets `PYTHONHASHSEED=0` unless the variable is set
+already, because a few tests build their model in the order of a set, and so their key. The format, the merge of the
+xdist workers' entries and the pruning rules: `context/docs/testing/oracle.md` §3.4. The cache of older commits,
+`results/oracle_cache.json`, keyed by node id, is no longer read or written.
+
+Only `make decide-test` prunes the cache, by passing `--oracle-prune`: when its run of the whole suite passes, it drops
+the entries no test of the run used. `run_direct_matrix.sh` runs `make decide-test` in each mode, so each mode prunes
+the models that only the other modes reach, and the next run that reaches one solves it again. Every other run keeps
+every entry: a focused run, a plain `run_tests.sh` and a capture. Each run ends with one line of counts, `DECIDE oracle
+cache: N lookups, N hits, N misses, N stored, N pruned, N conflicts (results/oracle_cache.v2.json)`, followed by
+`pruning done` or `pruning off: ` and the reason. `--oracle-cache=PATH` names another file. To force a full re-solve:
 
 ```bash
-rm test/decide/results/oracle_cache.json
+rm test/decide/results/oracle_cache.v2.json
 ```
 
 `test/decide/results/` also holds what runs leave there: the `matrix_<time>/` folders of `run_direct_matrix.sh`, the
 `suite_log_<hash>/` folders of `capture_suite_log.sh`, and the `perf_*.json` files of older runs.
-`make decide-clean-results` deletes the `perf_*.json` files and the `matrix_*` folders. It keeps the oracle cache, and
-the suite logs, since a suite log can be the baseline of a comparison; `make decide-clean-results SUITE_LOGS=1` deletes
-the suite logs too.
+`make decide-clean-results` deletes the `perf_*.json` files and the `matrix_*` folders. It keeps the oracle cache,
+which spares the next run its solves, and the suite logs, since a suite log can be the baseline of a comparison;
+`make decide-clean-results ORACLE_CACHE=1` deletes the oracle cache too, and `SUITE_LOGS=1` the suite logs.
 
 ## Golden Model Dumps
 
@@ -183,14 +192,14 @@ test/decide/
 ├── run_direct_matrix.sh    # the four modes and the C++ tests, one line each
 ├── capture_suite_log.sh    # capture the suite log in each mode; compare two logs
 ├── run_coverage.sh         # the suite with one coverage profile per test
-├── conftest.py             # fixtures and the oracle cache's session hooks
+├── conftest.py             # fixtures
 ├── pytest.ini              # registered markers, --strict-markers, pythonpath, the testkit plugins
 ├── decidb_cli.py           # forwarder to testkit/: DeciDBCli is CheckedCli (testkit/cases/checked_cli.py)
-├── oracle_cache.py         # oracle result cache
 ├── suite_log.py            # compares two suite logs
 ├── coverage_plugin.py      # per-test coverage profiles, inert unless DECIDB_COVERAGE_DIR is set
 ├── coverage_report.py      # coverage report and comparison
-├── testkit/                # the test kit: its layers, their import check (layers.py) and its plugins
+├── testkit/                # the test kit: its layers, their import check (layers.py) and its plugins;
+│                           # the oracle cache is oracle/cache.py, and its session plugins/oracle_session.py
 ├── solver/                 # forwarders to testkit/oracle/, which holds the gurobipy oracle solver
 ├── comparison/             # compare_solutions: objective and decision vector
 ├── golden/                 # golden model dumps: corpus, baselines, check and capture
@@ -198,5 +207,5 @@ test/decide/
 ├── tests/                  # the tests, and their shared helper modules (tests/_*.py)
 ├── tools/                  # scripts of the suite's redesign; migrate/ holds the codemods of its Phase 1
 ├── _tpch_oracle.duckdb     # the oracle's TPC-H data (generated, gitignored)
-└── results/                # oracle_cache.json and run logs (gitignored)
+└── results/                # oracle_cache.v2.json and run logs (gitignored)
 ```

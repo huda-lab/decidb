@@ -21,19 +21,21 @@ START, the commit the phase starts from.
   time of `decidb.db`. A test that takes another name or file solves again, which is why every oracle test keeps
   both, and the cache holds on one machine only.
 - **Change.** Larger than a day: split into day-sized tasks with their own ids when the phase starts. The shared code
-  goes into a package, `test/decide/testkit/`, and no test file changes: each old import path keeps working through a
-  small forwarding module. `harness/` (process, config, cli, output, ledger, suite log) splits `decidb_cli.py`, takes
-  the leak guard of `_output_helpers.py` and holds `RunConfig`, the one value that names a mode. `oracle/` takes
-  `solver/`, the cache, `_anr_oracle.py` and `_brute_force.py`; its facade records each model as plain data, and the
-  cache key is a hash of that record and the solve settings. `judge/` takes `compare.py`, `_diagnostic_invariants.py`
+  goes into a package, `test/decide/testkit/`, and no test file changes but one: each old import path keeps working
+  through a small forwarding module. `harness/` (process, config, cli, output, ledger, suite log) splits
+  `decidb_cli.py`, takes the leak guard of `_output_helpers.py` and holds `RunConfig`, the one value that names a mode.
+  `oracle/` takes `solver/`, the cache, `_anr_oracle.py` and `_brute_force.py`; its facade records each model as plain
+  data, and the cache key is a hash of that record and the solve settings. The one test file that changes is
+  `test_direct_o1_monge_assignment.py`, by two lines: its oracle model adds its rows in first-seen order instead of a
+  set's, so that the model's key is the same in every process. `judge/` takes `compare.py`, `_diagnostic_invariants.py`
   and the error-location code. `cases/sqltext.py` is the one value-to-SQL renderer. The three helper-module copies
   forward to it, each keeping its spelling, so every query keeps its SQL text; the three copies inside test files go
   with the import rewrite of TEST-19. `plugins/` takes the skip audit and the session hooks of `conftest.py`.
   `pytest.ini` sets `pythonpath`, and the `sys.path` edit goes.
 - **Done when.** The gates Matrix, Goldens, Same queries and No product change, with START's outcome total.
-  `git diff --stat START HEAD -- 'test/decide/tests/test_*.py'` prints nothing. A run with no
-  `results/oracle_cache.json` and a second run on the cache it wrote give the same outcomes, and their suite logs
-  compare as the gate Same queries accepts.
+  `git diff --stat START HEAD -- 'test/decide/tests/test_*.py' ':!test/decide/tests/test_testkit_*.py'` lists only
+  `test_direct_o1_monge_assignment.py`, with 2 lines changed. A run with no `results/oracle_cache.v2.json` and a second
+  run on the cache it wrote give the same outcomes, and their suite logs compare as the gate Same queries accepts.
 
 ## TEST-19 — Phase 3: re-home the tests
 
@@ -49,10 +51,8 @@ START, the commit the phase starts from.
   [redesign.md](redesign.md) § Target layout, each a Python package. A file loses its project word:
   `test_anr_frames.py` becomes `language/frames/test_frames.py`. Test function names stay. The three renderer copies
   inside test files give way to `cases/sqltext.py` as their imports are rewritten, each keeping its spelling. The
-  forwarding modules of TEST-18 go. The rule that an oracle test keeps its name and file leaves
-  `../direct_solve/framework/todo.md` and the `/phase` and `/orchestrate` skills. The script runs again on a newer
-  `master` in place of resolving conflicts by hand. The move is one commit, on a day agreed with the other developer,
-  merged the same day.
+  forwarding modules of TEST-18 go. The script runs again on a newer `master` in place of resolving conflicts by
+  hand. The move is one commit, on a day agreed with the other developer, merged the same day.
 - **Needs.** The content-keyed cache and the forwarding modules (TEST-18); the day of the move, agreed with the other
   developer.
 - **Done when.** The gates Matrix, Goldens, Same queries and No product change, with START's outcome total. The sorted

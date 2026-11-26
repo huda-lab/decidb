@@ -50,8 +50,7 @@ DuckDB conventions: PascalCase types and methods, snake_case variables and files
 
 **What to run:**
 
-- **While developing:** build, then `run_tests.sh -k <pattern>` over the tests the change touches. Always pass `-k` or
-  `-m`: a file-only run prunes the oracle cache.
+- **While developing:** build, then `run_tests.sh -k <pattern>` over the tests the change touches.
 - **At each commit:** `make decide-test` once. Exception: lane commits inside `/phase` run only their focused tests;
   the phase's one full gate covers them at combine. Add `unittest "[decidb]"` if the change touches C++ tests or the code
   they cover (serialization, the direct IR).

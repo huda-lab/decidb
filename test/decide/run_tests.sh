@@ -79,5 +79,7 @@ for arg in "$@"; do
 done
 
 cd "${SCRIPT_DIR}"
+# A fixed hash seed fixes the order of set iteration, which some oracle models are built in, and so their cache keys.
+export PYTHONHASHSEED="${PYTHONHASHSEED:-0}"
 exec "${VENV_DIR}/bin/python3" -m pytest tests/ -v \
     ${PARALLEL[@]+"${PARALLEL[@]}"} "$@"

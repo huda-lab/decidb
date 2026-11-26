@@ -130,11 +130,10 @@ test, adding one is a task in that rule's `todo.md`.
    oracle model from the rows, and a function that checks one DeciDB assignment against its constraints. The shared
    scaffold is `_direct_oracle_common.py`: the fixture that lifts a forced backend, `run` and `outcome`, the `VALUES`
    list builder, and `agree_with_oracle`, which runs the oracle model, the solver path (`off`) and the direct path
-   (`require`, so a query the rule does not apply to fails) and compares them. Keep test names stable, because the
-   oracle cache is keyed on the test node id and the test function's source. All three must agree: both DeciDB runs must
-   satisfy every constraint and reach the oracle's objective, or all must say infeasible. Inputs with no oracle model
-   (bad data) go in the error table, where `off` and `require` must both fail (the choice among several errors need not
-   match; a NULL or NaN message must), and values the oracle cannot hold (infinities, 2^53) go
+   (`require`, so a query the rule does not apply to fails) and compares them. All three must agree: both DeciDB runs
+   must satisfy every constraint and reach the oracle's objective, or all must say infeasible. Inputs with no oracle
+   model (bad data) go in the error table, where `off` and `require` must both fail (the choice among several errors
+   need not match; a NULL or NaN message must), and values the oracle cannot hold (infinities, 2^53) go
    in the boundary table, where direct is compared with the solver only. Add the shape inside parent queries too.
 3. **C++ cases** (`test/common/`) for the rule's applicability condition and for the readers it relies on. Each
    decline branch of `CheckCondition` gets a case in `test_decidb_direct_decline.cpp`, which hands the rule the bound

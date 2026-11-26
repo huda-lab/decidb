@@ -113,11 +113,6 @@ A few names stay as they are because renaming them would break something or beca
 - **Serialized names.** The plan serializer's property `"proof"` (id 209, `direct_result_adapter.cpp`; the field behind it
   is `condition`) and the extension name `decidb_direct_solve_result_v4` (`DIRECT_RESULT_EXTENSION`). Renaming either
   would stop older plans or database files from reading back.
-- **Oracle cache keys.** A Python test's cached oracle answer is keyed on its node id and its function's source, so
-  outside the direct-solve suites some test function and class names, parameter ids, and strings inside oracle test
-  bodies keep older wording. In `test_direct_user_facing.py` the same holds for
-  `test_a1_unused_wide_columns_stay_out_of_the_barrier_and_computed_errors_stay_in` and the four `test_second_read_*`
-  tests. Changing any of them means re-solving those tests with Gurobi.
 - **Benchmark flags.** `--pins` and the JSON key `pins` in `benchmark/decide/direct_solve/archive/profile_direct_s1_api.*`, because the
   measurement commands in `direct_solve/rules/s1_uniform_matroid/done.md` use them.
 - **Other meanings.** DuckDB's aggregate-state `Absorb`; "pin" (a test pins `require`) and "boundary" in their

@@ -19,8 +19,6 @@ solver path answers those queries, so none of them is wrong, only slower.
 - Do not loosen or delete a test to make it pass. If a test fails for a reason the task did not predict, stop and report
   it.
 - Tasks marked **Decision needed** have two or more reasonable answers. Ask the owner before coding.
-- The oracle tests cache solver results under the test's node id (`results/oracle_cache.json`). Do not rename a test
-  function or move it to another file unless the task says so; a miss re-runs Gurobi, which needs a licence.
 - The Bash tool is zsh. In `grep`, put `--include` flags before `-e PATTERN`; after a `--` they are read as file names.
 - Stop and ask also when a golden changes that the task did not name, or a user-facing message needs wording the
   doc does not give. A task that turns out to need the owner records its question as **Decision needed**.

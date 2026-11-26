@@ -283,9 +283,11 @@ the suite is then partly tables, as at the start, but inside the new structure.
   `git grep -n -e perf_tracker -e PerfTracker -e assert_optimal_match -- test ':!test/decide/tools/migrate'` finds
   nothing. The plan's step "register the tier markers" moved to Phase 5 (see the rulings).
 - **Phase 2: the test kit under the existing tests** (3 to 5 days; TEST-18). The shared code moves into the layers of
-  `testkit/` without touching a test file: each old import path keeps working through a forwarding module. The cache
-  becomes keyed by content, `cases/sqltext.py` becomes the one value-to-SQL renderer, and `pytest.ini` sets
-  `pythonpath`. Tests can then take another name or folder.
+  `testkit/` without touching a test file but one: each old import path keeps working through a forwarding module. The
+  cache becomes keyed by content, `cases/sqltext.py` becomes the one value-to-SQL renderer, and `pytest.ini` sets
+  `pythonpath`. Tests can then take another name or folder. The one test file that changes is
+  `test_direct_o1_monge_assignment.py`, by two lines: its oracle model adds its rows in first-seen order instead of a
+  set's, so that the model's key is the same in every process.
 - **Phase 3: re-home the tests** (2 to 3 days; TEST-19). One scripted commit moves every test file to its folder of
   the target layout, rewrites the imports and the citations, and deletes the forwarding modules. Test function names
   stay.
@@ -344,6 +346,21 @@ Two consequences, recorded with the rulings:
   `context/website_src/pages/docs/testing.html:122` and of the built `context/website/docs/testing.html:195`. Phase 2
   moved that file to `test/decide/testkit/oracle/solvers/gurobi.py`, and no file is left at the old path. It is left
   for the website's own branch.
+- The website's testing page still describes the oracle cache of node ids, in the section "The oracle cache"
+  (`context/website_src/pages/docs/testing.html:112-117`, built `context/website/docs/testing.html:185-190`). Phase 2
+  keys an entry by the model a test builds (`test/decide/testkit/oracle/cache.py`), so these statements are false:
+  an entry is keyed by the test's id and a hash of its source and the database file; a change to a test's body
+  invalidates its entry; on a hit the model-building calls do nothing (they are recorded and checked as on a miss); a
+  passing run of the whole suite removes the unused entries (only `make decide-test`, which passes `--oracle-prune`,
+  does); a focused run passes `-k` or `-m` to keep them (no run without `--oracle-prune` prunes). It is left for the
+  website's own branch.
+- The website's testing page still names the oracle cache's old file and class: the line
+  "`test/decide/oracle_cache.py`: `CachedOracleSolver`" of `context/website_src/pages/docs/testing.html:127` and of
+  the built `context/website/docs/testing.html:200`. Phase 2 deleted that file: the cache is
+  `test/decide/testkit/oracle/cache.py`, and the solver that consults it is `RecordingSolver` in
+  `test/decide/testkit/oracle/recorder.py`. The line above it (`testing.html:125-126`, built 198-199) names
+  `oracle_solver` among the fixtures of `test/decide/conftest.py`; it is now a fixture of
+  `test/decide/testkit/plugins/oracle_session.py`. It is left for the website's own branch.
 - Three product changes would make the tests simpler. They touch `src/`, so they are outside the redesign: a
   machine-readable line naming what answered a query (Gurobi, HiGHS or a direct rule), as the `DECIDB_STATUS` marker
   does for the terminal status; a structured (JSON) model dump beside the text one; a listing of backends, rules and

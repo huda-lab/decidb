@@ -56,8 +56,7 @@ comparison through the scope oracle, which reads it as the language does.
 test/decide/
 ├── run_tests.sh               # Virtualenv manager + gurobipy pre-flight + test runner
 ├── decidb_cli.py              # Forwarder to testkit/: DeciDBCli is CheckedCli (testkit/cases/checked_cli.py)
-├── conftest.py                # Fixtures, session hooks
-├── oracle_cache.py            # On-disk cache of oracle solve results
+├── conftest.py                # Fixtures
 ├── pytest.ini                 # Marker registration, --strict-markers, pythonpath, the testkit plugins
 ├── requirements.txt           # duckdb, gurobipy, pytest
 ├── _tpch_oracle.duckdb        # Vanilla TPC-H DB for duckdb_conn (gitignored)
@@ -66,15 +65,17 @@ test/decide/
 ├── solver/                    # Forwarders to the Gurobi-only oracle solver in testkit/oracle/
 │   ├── types.py               #   Forwarder to model.py: SolverResult, VarType, ObjSense, SolverStatus
 │   ├── base.py                #   Forwarder to recorder.py: OracleSolver ABC
-│   └── factory.py             #   Forwarder to recorder.py: get_solver returns GurobiSolver; ImportError otherwise
+│   └── factory.py             #   Forwarder to recorder.py: get_solver returns an uncached RecordingSolver
+│                              #   over Gurobi; ImportError without gurobipy
 │
 ├── comparison/
 │   └── compare.py             # compare_solutions, assert_infeasible
 │
-├── testkit/                   # The test kit: its layers, their import check, and plugins/ (the skip audit, §3.8);
-│                              # oracle/ holds the oracle, and oracle/solvers/gurobi.py wraps gurobipy
+├── testkit/                   # The test kit: its layers, their import check, and plugins/ (the skip audit, §3.8,
+│                              # and the oracle cache's session, §3.4); oracle/ holds the oracle and its cache
+│                              # (cache.py), and oracle/solvers/gurobi.py replays a model in gurobipy
 ├── tools/                     # Scripts of the suite's redesign; migrate/ holds the Phase 1 codemods
-├── results/                   # oracle_cache.json and run logs (gitignored)
+├── results/                   # oracle_cache.v2.json and run logs (gitignored)
 └── tests/
     ├── _oracle_helpers.py     # Forwarder to testkit/oracle/encodings.py: shared primitives (group_indices,
     │                          # add_ne_indicator, add_in_domain, add_bool_and,
@@ -99,7 +100,7 @@ and `solver/factory.py` to its `recorder.py`, so an old import path gives the sa
 - `VarType`: BINARY, INTEGER, CONTINUOUS
 - `ObjSense`: MAXIMIZE, MINIMIZE
 - `SolverStatus`: OPTIMAL, INFEASIBLE, UNBOUNDED, etc.
-- `SolverResult`: status, objective_value, variable_values dict, solve_time_seconds
+- `SolverResult`: status, objective_value, variable_values dict
 
 **`base.py`** — `OracleSolver` abstract base class:
 ```python
@@ -112,25 +113,29 @@ add_quadratic_constraint(linear, quadratic, sense, rhs, name="")
 add_indicator_constraint(indicator_var, indicator_val,
                          coeffs, sense, rhs, name="")          # Gurobi-native, Big-M-free
 solve(time_limit=60.0)                                         # Returns SolverResult
-solver_name()                                                  # "Gurobi"
 ```
 
 `quadratic` is a dict `{(var_i, var_j): coeff}`. Diagonal entries produce
 `x²`; off-diagonal produce bilinear `x·y`. Symmetric entries are
-de-duplicated by the backend. When any quadratic term is present the
-backend automatically sets `model.Params.NonConvex = 2`, which lets Gurobi
+merged by the recorder. When any quadratic term is present the
+replay sets `NonConvex = 2`, which lets Gurobi
 handle convex, concave, and non-convex QP/QCQP uniformly.
 
-**`testkit/oracle/solvers/gurobi.py`** — Wraps `gurobipy.Model` (gurobipy 12.x). Linear
+**`testkit/oracle/recorder.py`** — `RecordingSolver`, the one `OracleSolver`: each build call checks its arguments
+as the gurobipy wrapper did and records them in a `RecordedModel` (`testkit/oracle/model.py`); `solve()` answers from
+the cache (§3.4) when it holds the model's key, else from its backend.
+
+**`testkit/oracle/solvers/gurobi.py`** — `GurobiBackend` replays a recorded model in
+`gurobipy.Model` (gurobipy 12.x). Linear
 constraints are added with the `addConstr(tc)` form, since Gurobi 12 has no
 expression/sense/rhs overload. Quadratic
 objectives build a `QuadExpr`; quadratic constraints go through
 `addQConstr`. Indicator constraints use `addGenConstrIndicator` — a
 native implication that does not require a hand-picked Big-M.
 
-**`factory.py`** — `get_solver()` returns a `GurobiSolver`. If gurobipy is
-not installed or the Gurobi environment cannot start (missing/expired
-license), raises `ImportError` with a clear message. HiGHS is not a fallback
+**`factory.py`** — `get_solver()` returns a `RecordingSolver` over `GurobiBackend` with no cache, so each solve
+replays its model. If gurobipy is not installed, it raises `ImportError` with a clear message; a missing or expired
+licence raises gurobipy's `GurobiError` when the first solve starts its environment. HiGHS is not a fallback
 on the oracle side; the separate DeciDB CLI-side HiGHS backend documented
 in `../pipeline/07_solver/done.md` is unrelated.
 
@@ -180,36 +185,85 @@ gurobipy check (see §3.6) to cross-verify on the oracle side.
 | `decidb_cli_highs` | session | Same wrapper with `DECIDB_FORCE_SOLVER=highs`, for verifying HiGHS-specific error paths on a host where Gurobi is also linked |
 | `_oracle_db_path` | session | Path to `_tpch_oracle.duckdb`; auto-generated on first run via `CALL dbgen(sf=0.01)` against a vanilla duckdb connection |
 | `duckdb_conn` | function | Per-test read-only vanilla `duckdb` connection to `_tpch_oracle.duckdb` (no `decidb` Python package involved) |
-| `oracle_solver` | function | `CachedOracleSolver` wrapping a `GurobiSolver`; per-test so the cache can disambiguate multiple models per test |
+| `oracle_solver` | function | A `RecordingSolver` over `GurobiBackend` and the process's oracle cache (§3.4); a fixture of the plugin `testkit/plugins/oracle_session.py` |
 
 DeciDB and the oracle use two separate databases (`decidb.db` and
 `_tpch_oracle.duckdb`) generated with the same deterministic `dbgen`
 algorithm at the same scale factor, so the data is identical. The oracle
 side never touches the `decidb` Python package.
 
-### 3.4 Oracle Cache (`oracle_cache.py`)
+### 3.4 Oracle Cache (`testkit/oracle/cache.py`)
 
-Oracle solves are deterministic for a fixed (test source, database) pair, so the framework caches solver results on disk to amortize the oracle cost across reruns.
+The cache keeps the result of each model a test solved, keyed by the model itself, so a rerun solves only the models
+that changed.
 
-**File**: `test/decide/results/oracle_cache.json` (gitignored, generated on first run).
+**File**: `test/decide/results/oracle_cache.v2.json` (gitignored; written at the end of the first run). One entry per
+line, the keys sorted, so it diffs well:
 
-**Keying**: each entry is keyed by pytest node ID, with an `input_hash` derived from:
-- `inspect.getsource(test_fn)` — hash of the test function's source code.
-- DB checksum — `sha256("{size}:{mtime_ns}")[:16]` of `decidb.db`.
+```
+{"schema":2,"entries":{
+"<64 hex>":{"objective":12.5,"status":"OPTIMAL","values":[["x",1.0],["y",0.0]]},
+"<64 hex>":{"objective":null,"status":"INFEASIBLE","values":[]}
+}}
+```
 
-Changing either the test body or the underlying database invalidates only the affected entries.
+`values` keeps the order in which the variables were defined, so a hit returns them in the order a solve does. Only a
+definitive status is stored (`OPTIMAL`, `INFEASIBLE`, `UNBOUNDED`, `INF_OR_UNBD`): a time limit depends on the
+machine and an error is no answer, so both are solved again. A missing file, a file that does not parse and a file of
+another schema read as an empty cache, and the summary line says which. The cache of older commits,
+`results/oracle_cache.json`, keyed by node id, is neither read nor written.
 
-**Global invalidation**: the cache file stores the DB checksum at the top level. If the DB changes, the entire cache is dropped on next load.
+**Keying**: `RecordingSolver` (`testkit/oracle/recorder.py`) records each build call in a `RecordedModel`
+(`testkit/oracle/model.py`), each term naming its variable by position. At `solve()` the key is the sha256 of the
+model's canonical bytes: the variables (name, type, bounds), the constraints in call order, the objective, the time
+limit, the schema version, and the replay's name and digest, the sha256 of the text of
+`testkit/oracle/solvers/gurobi.py`. The labels, the model's name and the constraints' names, are not in the key. So:
+- tests that build the same model share its entry, and a renamed or moved test keeps its entries;
+- a changed model, or any edit to the replay's file, is solved again;
+- nothing about the test or the database is in the key: changed data changes the models a test builds from it;
+- a model built in the order of a set would change its key with the hash seed, so `run_tests.sh` sets
+  `PYTHONHASHSEED=0` unless the variable is set already.
 
-**GC**: on a full (unfiltered) test run that passes, `save(gc=True)` prunes entries that weren't accessed during the run. Filtered runs (`-k`, `-m`) and failed runs skip GC so unrelated entries survive. A test that skips is not accessed, so its entry is pruned and re-solved on the next run. How xdist workers report to one writer is in the docstring of [`test/decide/oracle_cache.py`](../../../test/decide/oracle_cache.py).
+**How it plugs in**: the `oracle_solver` fixture (`testkit/plugins/oracle_session.py`) is a `RecordingSolver` over
+`GurobiBackend` and the process's cache. Each build call checks its arguments on a hit as on a miss, so a mistake in a
+model fails at its call either way. A test that calls `create_model()` again builds another model, with its own key.
+At `solve()`:
+- **Hit** — the cached result, built anew; a hit needs neither gurobipy nor a licence;
+- **Miss** — `GurobiBackend` replays the model in gurobipy, and the result is stored. Where gurobipy does not import,
+  the test skips ("No ILP solver available and no oracle cache entry", a declared skip, §3.8).
 
-**How it plugs in**: `CachedOracleSolver` wraps the real `OracleSolver` as a drop-in replacement. `create_model()` consults the cache:
-- **Hit** — all subsequent model-building calls (`add_variable`, `add_constraint`, `set_objective`, `set_quadratic_objective`, `add_quadratic_constraint`, `add_indicator_constraint`) become no-ops; `solve()` returns the cached `SolverResult` instantly.
-- **Miss** — everything is delegated to the real solver; `solve()` stores the result before returning. If no real solver is available and the cache misses, the test is skipped with a clear message.
+Only `oracle_solver` uses the cache. The language oracles (§3.9) solve through `_raw_oracle_solver` and
+`get_solver()`, which cache nothing: `AnrModel` orders its rows by iterating sets of strings, so its keys would follow
+the hash seed.
 
-**Parametric loops**: a single test may call `create_model()` multiple times (e.g. looping over budgets). Each call gets a unique cache key by suffixing `#2`, `#3`, … so earlier solves don't shadow later ones.
+**Who writes**: each process loads the file at its first `oracle_solver` and never writes it. At the end of the
+session each xdist worker hands its report (the entries it stored, the keys it looked up, its hits and misses) to the
+controller in `workeroutput`, and the controller, or a serial run, merges the reports into the file. The merge reads
+the file again, keeps an entry already there over a different one and counts that as a conflict, and writes a
+temporary file that it then renames, so the file is always whole. The details are in the docstrings of
+`testkit/oracle/cache.py` and `testkit/plugins/oracle_session.py`.
 
-**Manual reset**: delete `test/decide/results/oracle_cache.json`. A full rerun will repopulate it.
+**Pruning**: only with `--oracle-prune`, which only `make decide-test` passes. Such a run drops the entries the file
+held when the run started that no test looked up, unless it finds a reason not to, in this order: `exit status N`
+(read after the skip audit; a stop at `-x` or `--maxfail`, or an interrupt, exits nonzero), `a worker sent no report`,
+`not the whole suite` (a file, a node id or another directory was given, or `--ignore`), `--lf given`,
+`N tests deselected` (`-k`, `-m`, `--deselect`, stepwise) and `not every test ran` (`--collect-only`, or any run
+that exits 0 before every collected test has run). `run_direct_matrix.sh` runs `make decide-test` in each mode, so
+each mode prunes the models that only the other modes reach, and the next run that reaches one solves it again. A
+test that skips before its solve looks nothing up, so a pruning run drops its entries unless another test builds
+the same model.
+
+**Summary**: every run ends with one line, `DECIDE oracle cache: N lookups, N hits, N misses, N stored, N pruned, N
+conflicts (results/oracle_cache.v2.json); pruning done`, or `pruning off: ` and the reason; when the merge found a
+conflict, a second line names up to five conflicting keys by their first 16 hex digits. Neither line holds `passed`,
+`failed` or `error`, the words the suite's scripts read as pytest's tally.
+
+**Options**: `--oracle-cache=PATH` names another file. `--oracle-provenance=DIR` appends a line per solve (the test,
+the model's number in it, the key, hit or miss, the result) to `DIR/<worker>.jsonl`, and a line per conflict to
+`DIR/conflicts.jsonl`. `--oracle-prune` asks for pruning.
+
+**Manual reset**: delete `test/decide/results/oracle_cache.v2.json`, or run `make decide-clean-results ORACLE_CACHE=1`.
+The next run solves every model again.
 
 ### 3.5 Shared oracle primitives (`tests/_oracle_helpers.py`)
 
@@ -432,10 +486,11 @@ bash run_tests.sh -k "test_my_new_query" -v
    For objectives in the millions, a relative tolerance might be more appropriate.
    No failures observed in practice.
 
-2. **Session-scoped stateful solver.** The `oracle_solver` fixture is per test, but
-   the gurobipy solver it wraps (`_raw_oracle_solver`) is session-scoped. Each
-   test calls `create_model()`, which resets state, but if a test crashes mid-model
-   the next test could inherit stale state.
+2. **Session-scoped recorder.** The `oracle_solver` fixture is a new recorder per
+   test, but `_raw_oracle_solver`, which `scope_solver` and `decidb_cli_gurobi`
+   request, is one recorder for the session. Each model starts with
+   `create_model()`, which drops what the previous model recorded, so a test that
+   failed mid-model leaves nothing the next model reads.
 
 3. **A crash stays in its query.** `decidb_cli` shells out to a fresh subprocess per
    call, so a DeciDB crash or internal error leaves no shared state behind.
