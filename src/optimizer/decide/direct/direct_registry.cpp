@@ -14,6 +14,7 @@ vector<unique_ptr<DirectSolveRule>> RegisteredDirectRules() {
 	rules.push_back(MakeO1MongeAssignmentRule());
 	rules.push_back(MakeS3MaxCardinalityKnapsackRule());
 	rules.push_back(MakeR4MaxMinFairnessRule());
+	rules.push_back(MakeR3QuadraticKnapsackRule());
 	return rules;
 }
 

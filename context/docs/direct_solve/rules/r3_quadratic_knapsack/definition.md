@@ -1,11 +1,9 @@
 # R3 — Continuous quadratic knapsack
 
-Catalogue status: Prototype.
+Catalogue status: Exact.
 
 > Any assignment with the same objective value is acceptable. Wherever this text describes a stable or deterministic
 > tie order, it describes the catalogue's construction, not a requirement on the result.
-
-Exact mathematical translation, but still a prototype because breakpoint ordering and final optimality checks need a complete numeric specification.
 
 ## Worked example
 
@@ -42,7 +40,7 @@ FROM items
 CROSS JOIN state;
 ```
 
-The general case uses one shared multiplier but allows different quadratic curvature, resource coefficients, and active bounds.
+The general case uses one shared multiplier but allows different targets, resource coefficients, and active bounds.
 
 ## Recognition
 
@@ -54,9 +52,9 @@ subject to lo_i \<= x_i \<= hi_i
 
 L \<= SUM(a_i\*x_i) \<= U
 
-with strictly positive d_i and a_i.
+with one constant curvature d \> 0 on every row and resource coefficients a_i of any sign.
 
-The objective must be separable and diagonal. A cross-term such as x_i\*x_j, a second shared resource, an integer decision, or nonpositive curvature does not belong to R3.
+The objective must be separable and diagonal. A cross-term such as x_i\*x_j, a second shared resource, an integer decision, nonpositive curvature, or a curvature that differs between rows does not belong to R3. A coefficient of either sign is admitted because a_i\*x_i(lambda) never increases with lambda: its slope is -a_i²/d.
 
 ## Supported variants
 
@@ -68,9 +66,10 @@ The objective must be separable and diagonal. A cross-term such as x_i\*x_j, a s
 | Exact resource equality | Solve directly for the required shared resource total. |
 | Decision reaches a bound | Keep it clamped while the remaining decisions continue responding. |
 | All decisions at upper or lower bounds | Emit that bound corner directly. |
-| Different curvature or resource coefficients | Each decision responds at its own rate to the same multiplier. |
-| Coincident breakpoints | Group their changes before scanning the next multiplier interval. |
-| Independent groups | Find one multiplier separately for each proved-disjoint component. |
+| Different resource coefficients | Each decision responds at its own rate to the same multiplier. |
+| Coincident breakpoints | Resource use is continuous in the multiplier, so a running sum over the sorted breakpoints gives it exactly at each of them, whatever the order of equal ones. |
+| Independent groups | Find one multiplier separately for each budget group (`by`, `per`, `when`). |
+| Infinite bounds | A decision with no bound on one side has no breakpoint there and keeps responding. |
 
 For a chosen multiplier lambda, every decision has the direct formula:
 
@@ -88,7 +87,7 @@ SQL:
 >
 > 4\. emits the multiplier value at which each decision enters or leaves its bounds;
 >
-> 5\. sorts and groups equal multiplier breakpoints;
+> 5\. sorts the breakpoints and takes a running sum of their changes of slope and offset;
 >
 > 6\. scans the intervals where total resource use is an affine function of the multiplier;
 >
@@ -116,22 +115,14 @@ The resulting assignment satisfies the stationarity, feasibility, bound, multipl
 
 ## Eligibility conditions
 
-> • Every decision is REAL with finite, nonempty bounds.
+> • There is one REAL decision per row, in a box whose ends may be infinite.
 >
-> • The objective is exactly a separable diagonal quadratic with strictly positive curvature and no cross-term or secondary objective.
+> • The objective is SUM parts of linear terms, per-row constants, and exactly one square k \* (w \* x + t)², convex once the part's sign and factor are applied, with k and w constants: one curvature for every row.
 >
-> • There is exactly one resource lower bound, upper bound, equality, or interval with finite, strictly positive coefficients.
+> • The square is on every row: it is under no `when`, and no value its part reads may be NULL. A constant, or a column that a directly scanned table declares NOT NULL, may not be NULL.
 >
-> • The required resource interval intersects the resource range reachable from the decision boxes.
+> • There is one resource budget: a lower bound, upper bound, equality, or interval, in any spelling, with coefficients of any sign, under one scope (`by`, `per`, `when`), and limits that are constants or values of the source rows.
 >
-> • Equal breakpoints are grouped before their combined change is applied.
+> • Empty boxes, crossing limits, and limits outside the reachable resource range produce DECIDE infeasibility.
 >
-> • Empty boxes or unreachable resource requirements produce DECIDE infeasibility.
->
-> • `when`, `per`, `by`, NULL, decision-identity, and output-mapping semantics are preserved.
->
-> • Breakpoint ordering, arithmetic error, final resource use, and all optimality residuals are certified under one DECIDE-compatible numeric policy.
-
-## Prototype limitations
-
-The multiplier construction is mathematically complete, but the numeric policy is not yet fully specified. Before enabling the rewrite, DeciDB must reliably order nearly equal breakpoints and certify the final resource, stationarity, multiplier-sign, and complementary-slackness residuals. If those checks cannot certify the assignment, the query must continue through the general solver.
+> • NULL, NaN, decision-identity, and output-mapping semantics are preserved. A value past the range of a DOUBLE raises; a division that loses precision warns (`DirectWarnIf`).

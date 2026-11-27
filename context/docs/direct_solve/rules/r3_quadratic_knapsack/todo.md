@@ -35,70 +35,6 @@ finds the `λ` where `S` meets the binding limit and clamps every row there.
   own `K` and makes `K = 0` reachable from data. R3 folds `k` and `w` to constants (`DirectFoldConstantSum`), as N1
   does, and declines a row-valued `w`. `SUM(POWER(x - target, 2))`, the common form, has `w = 1`.
 
-## R3-2 — Plain rule: one square per row, one query-wide budget
-
-- **Problem.** `MINIMIZE SUM(POWER(x - target, 2))` under `SUM(a*x) <= B` takes the solver path. A1 declines the
-  budget and R1 declines the square.
-- **Change.** Add rule R3 (`r3_quadratic_knapsack_rule.cpp`, `MakeR3QuadraticKnapsackRule()`). It applies to:
-  - one row-scoped `REAL` decision with its per-row box from `DirectReadBounds`, ends of either sign or infinite;
-  - one objective part from `DirectReadQuadraticPart`, with exactly one square, convex once the part's sign and factor
-    are applied, any linear terms in `x`, and per-row constants, and no `when` on the objective or the part;
-  - one budget from `DirectReadBudget` with constant limits in any spelling (`<=`, `>=`, `=`, `BETWEEN`, repeated
-    clauses), no `when`, no `by` and no `per`.
-
-  The plan:
-  1. Each row reads `b`, `a`, `lo` and `hi`.
-  2. One aggregate gives `S(0)` and the reachable spend `[S(+∞), S(−∞)]`. Its checks raise the solver's infeasible
-     error when the limits cross or miss the reachable spend, and when a box is empty.
-  3. If `S(0)` is inside the limits, then `λ = 0`. Otherwise the limit `S(0)` breaks is the target `T`.
-  4. Each row with `a ≠ 0` emits its finite breakpoints with their changes of slope and offset. One sort by `λ` and
-     one running sum (`DirectRunningSum`) give `S` at every breakpoint.
-  5. The piece that holds `T` gives `λ` by one division.
-  6. `λ` joins back as R1 joins its price, and each row's answer is the clamp.
-
-  A row the budget does not read (a NULL weight, `a = 0`) takes `CLAMP(-b / (2*K), lo, hi)`. `K > 0` on every row, so
-  no query is unbounded. NULL, NaN and infinite values raise or are skipped as on the solver, with the solver's
-  messages. Correct `definition.md` to match what the code proves: under D1 the catalogue status is Exact, with no
-  § Prototype limitations and no certification line under § Eligibility conditions; D2, D3 and D4 set the
-  eligibility lines on `a`, on missing squares and on curvature.
-- **Done when.**
-  - The three standard test sets of `rules.md` exist for R3:
-    - a `RuleFixture` in `_direct_rule_fixtures.py`;
-    - the oracle file `test_direct_r3_quadratic_knapsack.py`, whose check compares the amounts as well as the
-      objective, since strict convexity makes them unique;
-    - C++ decline cases for each `CheckCondition` branch, and R3's row in `EveryRuleWithItsShapes`.
-  - Oracle cases cover:
-    - a budget that does not bind;
-    - each limit spelling binding;
-    - an equality;
-    - rows clamped at each end;
-    - coincident breakpoints;
-    - weights of mixed sign and zero (D2);
-    - infinite box ends;
-    - the infeasible cases.
-  - The worked example returns 3 and 7 under `require`.
-  - Every other rule declines R3's shapes.
-  - `./test/decide/run_tests.sh -k "r3 or conformance"` and `build/release/test/unittest "[decidb]"` pass.
-
-## R3-3 — Budget per group, a `when` on the budget, and data limits
-
-- **Problem.** A `by` budget, a budget under a `when`, and a limit read from data take the solver path. R1 takes all
-  three.
-- **Change.** Each budget group finds its own `λ`. The breakpoint sort is partitioned by the group key, and `λ` joins
-  back on the key, as R1's price does. A row outside every budget (a `when`, a NULL key) takes its own clamped minimum.
-  Data limits come through `DirectBudget` as R1 reads them, so each group takes the MIN of its upper limit and the MAX
-  of its lower one.
-- **Needs.** R3-2.
-- **Done when.**
-  - Oracle cases cover:
-    - two groups, one binding and one not;
-    - a NULL key;
-    - a `when` on the clause and inside the sum;
-    - a data limit;
-    - a group that cannot reach its limit.
-  - The conformance fixture gains about 50 groups of `late_errors`.
-  - `./test/decide/run_tests.sh -k "r3 or conformance"` and `build/release/test/unittest "[decidb]"` pass.
-
 ## R3-4 — Several decisions in one budget
 
 - **Problem.** `DECIDE x(REAL), y(REAL)` with one square on each and one budget over both takes the solver path. R1
@@ -106,7 +42,6 @@ finds the `λ` where `S` meets the binding limit and clamps every row there.
 - **Change.** Each (row, decision) is one item with its own `b`, `a` and box. It emits its own breakpoints into the
   same sort and answers in its own column. A decision the budget does not name takes its own clamped minimum. Each
   decision has its own `K`, a constant (D4).
-- **Needs.** R3-3.
 - **Done when.**
   - Oracle cases cover two decisions with different `K`, a decision outside the budget, and both under a `by` budget.
   - `./test/decide/run_tests.sh -k "r3 or conformance"` and `build/release/test/unittest "[decidb]"` pass.

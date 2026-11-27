@@ -46,4 +46,9 @@ unique_ptr<DirectSolveRule> MakeS2LaminarMatroidRule();
 //! allocation).
 unique_ptr<DirectSolveRule> MakeR4MaxMinFairnessRule();
 
+//! The tenth direct-solve rule: one row-scoped REAL decision in a box under one budget `L <= SUM(a*x) <= U`,
+//! minimizing one square per row of one constant curvature plus linear terms, answered by the one budget price at which
+//! the clamped answers spend the limit (R3, the continuous quadratic knapsack).
+unique_ptr<DirectSolveRule> MakeR3QuadraticKnapsackRule();
+
 } // namespace duckdb

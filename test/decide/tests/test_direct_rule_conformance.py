@@ -35,6 +35,11 @@ def _raw(cli, sql, mode="require", expect_number_range=False):
     return cli.execute_raw(f"SET decide_direct_solve='{mode}'; {sql}", expect_number_range=expect_number_range)
 
 
+def _unboxed(plan):
+    """The plan's text with the box bars and spaces removed: the box wraps long lines, even inside a word."""
+    return "".join(plan.replace("│", " ").split())
+
+
 def _has_decide_operator(plan):
     # The operator's box title. A plain substring test would also match the DECIDE: prefix of the error text that
     # a direct plan carries.
@@ -77,7 +82,7 @@ def test_applying_rule_keeps_the_decide_schema_and_rows(decidb_cli, fixture):
     assert direct_columns == solver_columns
     assert direct_rows == solver_rows
     plan = _raw(decidb_cli, f"EXPLAIN {fixture.applies}").stdout
-    assert f"{fixture.rule}" in plan and not _has_decide_operator(plan)
+    assert fixture.rule in _unboxed(plan) and not _has_decide_operator(plan)
 
 
 @pytest.mark.correctness
@@ -90,7 +95,7 @@ def test_empty_source_gives_the_solvers_outcome(decidb_cli, fixture):
     assert _outcome(decidb_cli, fixture.empty_applies, "auto") == solver
     assert _outcome(decidb_cli, fixture.empty_applies, "require") == solver
     plan = _raw(decidb_cli, f"EXPLAIN {fixture.empty_applies}").stdout
-    assert f"{fixture.rule}" in plan and not _has_decide_operator(plan)
+    assert fixture.rule in _unboxed(plan) and not _has_decide_operator(plan)
 
 
 @pytest.mark.correctness
@@ -131,8 +136,7 @@ def test_serializer_explain_and_model_dump(decidb_cli, fixture, tmp_path):
     profile = _raw(decidb_cli, f"EXPLAIN ANALYZE {fixture.applies}").stdout
     for plan in (logical, physical, profile):
         assert "Direct solve rule" in plan and "Direct solve condition" in plan
-        # The box wraps long lines, even inside a word, so compare with the spaces removed.
-        text = "".join(plan.replace("│", " ").split())
+        text = _unboxed(plan)
         assert fixture.rule in text and "".join(fixture.condition.split()) in text, plan
         assert "Direct solve guards" not in plan
 
@@ -231,7 +235,7 @@ def test_plain_forms_of_the_near_misses_apply(decidb_cli, fixture, case):
     assert "decide_direct_solve is 'require'" not in required.stderr, (sql, required.stderr)
     assert "Direct solve" not in required.stderr, (sql, required.stderr)
     plan = _raw(decidb_cli, f"EXPLAIN {sql}", mode="require")
-    assert f"{fixture.rule}" in plan.stdout and not _has_decide_operator(plan.stdout), (sql, plan.stderr)
+    assert fixture.rule in _unboxed(plan.stdout) and not _has_decide_operator(plan.stdout), (sql, plan.stderr)
     # A direct plan may return the rows in another order than the solver path (the query has no ORDER BY).
     require, off, auto = (_outcome(decidb_cli, sql, mode) for mode in ("require", "off", "auto"))
     assert require[0] == off[0] == auto[0], (sql, require, off, auto)

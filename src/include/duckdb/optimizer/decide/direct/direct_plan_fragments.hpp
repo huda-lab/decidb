@@ -325,8 +325,8 @@ unique_ptr<BoundWindowExpression> DirectWindowExtremum(Optimizer &optimizer, con
                                                        unique_ptr<Expression> value);
 
 //! The hash counterpart of DirectWindowExtremum: the aggregate `name` over `argument` (null for COUNT(*)), on every
-//! row. `parameter` is a constant second argument for an aggregate that takes one (the fraction of `quantile_disc`),
-//! null for none. A rule adds it to a DirectAggregateStage.
+//! row. `parameter` is a second argument for an aggregate that takes one (the fraction of `quantile_disc`, the key of
+//! `arg_max`), null for none. A rule adds it to a DirectAggregateStage.
 unique_ptr<Expression> DirectHashAggregate(Optimizer &optimizer, const ExpressionBuilder &calc, const char *name,
                                            const ExprPtr &argument, const ExprPtr &parameter = nullptr);
 
