@@ -201,7 +201,9 @@ test/decide/
 ├── coverage_report.py      # coverage report and comparison
 ├── testkit/                # the test kit: its layers, their import check (layers.py) and its plugins;
 │                           # the oracle cache is oracle/cache.py, and its session plugins/oracle_session.py;
-│                           # the suite log's writer and compare are harness/suite_log.py
+│                           # the suite's named tolerances are oracle/tolerance.py, and oracle/evaluate.py
+│                           # reads a recorded model at an answer; the suite log's writer and compare are
+│                           # harness/suite_log.py
 ├── golden/                 # golden model dumps: corpus, baselines, check and capture
 ├── fuzz/                   # differential fuzzers
 ├── suites/                 # the tests, one folder per kind of promise (language/, pipeline/, direct/,

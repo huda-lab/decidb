@@ -63,7 +63,9 @@ test/decide/
 │
 ├── testkit/                   # The test kit: its layers, their import check, and plugins/ (the skip audit, §3.8,
 │                              # and the oracle cache's session, §3.4); oracle/ holds the oracle and its cache
-│                              # (cache.py), and oracle/solvers/gurobi.py replays a model in gurobipy
+│                              # (cache.py), the suite's named tolerances (tolerance.py, §3.2) and a recorded
+│                              # model read at an answer (evaluate.py, §3.2), and oracle/solvers/gurobi.py
+│                              # replays a model in gurobipy
 ├── tools/                     # Scripts of the suite's redesign; migrate/ holds the Phase 1 codemods
 ├── results/                   # oracle_cache.v2.json and run logs (gitignored)
 └── suites/                    # The tests, one folder per kind of promise
@@ -155,11 +157,69 @@ Returns a `ComparisonResult` with:
 - `decidb_objective`, `oracle_objective`, `decidb_vector`, `oracle_vector`.
 
 Raises `AssertionError` if objectives differ beyond `tolerance`. Typical
-tolerance is `1e-4` for linear problems; QCQP with tight
-`POWER(expr, 2) <= 0` (equality-via-quadratic) constraints may need `5e-2`:
+tolerance is `1e-4` (`ORACLE_GAP`) for linear problems; QCQP with tight
+`POWER(expr, 2) <= 0` (equality-via-quadratic) constraints may need `5e-2` (`SQUARE`):
 the constraint holds only up to Gurobi's feasibility tolerance (~1e-6), which
 propagates into the objective, while a real encoding bug differs by orders of
 magnitude. `suites/language/functions/test_quadratic_constraints.py` is the in-place example.
+
+**Named tolerances (`testkit/oracle/tolerance.py`).** Each name is a number, named by the source of error it allows
+for, so checks with one reason read one number. A check keeps its form and takes its number by name: the name whose
+value equals its number and whose reason fits its two sides. The names whose reason is the oracle
+(`ORACLE_INTEGRALITY`, `ORACLE_GAP`, `SQUARE`, `WHOLE`, `BIG_M`) fit only a check with the oracle on one side. A check
+that no name fits keeps its number.
+
+| Name | Value | The error it allows for |
+|---|---:|---|
+| `ULP` | 1e-12 | a direct-path closed form against the same formula in Python |
+| `FLOAT` | 1e-9 | the same numbers summed or evaluated in another order (SQL against Python, two plans); DeciDB's own allowance, `DECIDE_ROUNDED_BOX_RELATIVE_TOLERANCE` |
+| `SOLVER` | 1e-6 | DeciDB's feasibility and integrality tolerances and HiGHS's `mip_abs_gap`: a DeciDB solve against a literal, brute force, or another of DeciDB's paths or backends |
+| `ORACLE_INTEGRALITY` | 1e-5 | the oracle's integrality tolerance, Gurobi's default `IntFeasTol` |
+| `ORACLE_GAP` | 1e-4 | the oracle's MIP gap, Gurobi's default `MIPGap` |
+| `QUADRATIC` | 1e-3 | Gurobi's barrier stop on a quadratic constraint, where an exact 0 comes back as 0.001 |
+| `SQUARE` | 5e-2 | a square held at zero, which holds to the square root of the feasibility tolerance per term |
+| `WHOLE` | 0.5 | a whole-number objective against the oracle's, which can sit off a whole number by its integrality tolerance |
+| `BIG_M` | 1.0 | the oracle's integrality tolerance times a big-M near 1e5, which TPC-H's money brings to MIN/MAX and bilinear rows |
+
+Beside the nine names the module holds `L0`, the default of `decide_l0_tolerance` (`norm(e, 0)` counts a row when
+`|e| >= L0`), which `suites/tooling/test_testkit_judge.py` checks against the binary; a register of constants measured
+on one direct-solve rule's cases (`N1_BALL`, `N1_DIRECT_BALL`, `N1_OBJECTIVE`, `R4_OBJECTIVE`, `A2_SUBNORMAL`, and
+`N1_SOLVER`, twice `QUADRATIC`), kept at their measured values; and `TWO_GAPS`, the room of an objective where DeciDB
+and the oracle each stop within the oracle's gap of the optimum, `Rel(2 * ORACLE_GAP, QUADRATIC)`.
+
+The forms: `Abs(t)` holds when `|actual − expected| <= t`; `Scaled(t)` when the difference is at most
+`t · max(1, |expected|)`; `Rel(r, floor)` when it is at most `max(r · |expected|, floor)`, which is
+`pytest.approx(expected, rel=r, abs=floor)`. `holds(difference, sense, room)` decides a row, `difference` being its left
+side minus its right side: `<=`, `>=` and `=` hold within `room`; `<`, `>` and `<>` must clear 0 by more than `room`.
+With `room` = `SOLVER` it is the language oracle's rule (`AnrModel.holds`, `testkit/oracle/language.py`).
+
+**A recorded model at an answer (`testkit/oracle/evaluate.py`).** `evaluate(model, values, half_widths)` reads a
+`RecordedModel` at the values of its variables, given by name, and returns a `ModelEvaluation`:
+
+- A row whose variables all have a value becomes a `RowCheck`: its position, its label (else `row <i>`), its two sides,
+  its sense, its scale `max(1, |rhs|, Σ|term|)` and its room. The room is `SOLVER` times the scale (`QUADRATIC` on a
+  row with a quadratic term), plus the room rounding brings.
+- A row that reads a variable without a value (a helper the answer does not show) is pending.
+- An indicator row is checked only when its indicator is at its value within `SOLVER`; otherwise it is in neither
+  list.
+- The objective is its value at the values, with its rounding room. It is `None` while it reads a variable without a
+  value, and 0 when the model has no objective.
+- A value printed to `k` places stands for the interval of half-width `h = 0.5·10^-k` around it (interval arithmetic).
+  It moves a linear term `c·v` by up to `|c|·h` and a product `q·a·b` by up to `|q|·(|b|·hₐ + |a|·h_b + hₐ·h_b)`. Only
+  the half-widths given get room, so a rounding that is not declared gets none.
+- Where two variables share a name, the name's value goes to the newer one, as the replay reports values; the older
+  has none.
+
+`fixed_copy(model, values, half_widths, owned=, leave_out=)` is the model solved to find values for the helpers an
+answer does not show (a completion). Each owned variable is fixed: an INTEGER or BINARY one to `round(v)`; a continuous
+one to `v`, or, when it has a half-width, to the box `[v − h, v + h] ∩ [lb, ub]`. Each helper keeps its type and bounds,
+and the objective stays. Each row but those in `leave_out` moves out by its room over the terms of owned variables; an
+equality becomes the two rows of its range. `audit_fixed_copy` checks a copy by its properties: the model's variables
+in order with their types, each owned variable held within its rounding of its value, each helper as recorded. Anything
+else raises `RuntimeError`, since a copy that leaves an owned variable free lets the solver repair the answer.
+
+`with_flipped_sense`, `without_row`, `with_bound` and `with_flipped_objective` each change a model in one stated way,
+making a mutant of it (mutation testing). `suites/tooling/test_testkit_judge.py` tests both modules.
 
 ### 3.3 Fixtures (`conftest.py`)
 
