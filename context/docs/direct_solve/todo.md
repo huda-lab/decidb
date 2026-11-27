@@ -14,5 +14,4 @@ checklist and the standard tests). Remove its row here when its `todo.md` exists
 | D1 | [Block-diagonal decomposition](rules/d1_block_decomposition/definition.md) |
 | O2 | [Monge transportation problem](rules/o2_monge_transportation/definition.md) |
 | R2 | [Discrete separable convex resource allocation](rules/r2_discrete_resource_allocation/definition.md) |
-| R3 | [Continuous quadratic knapsack](rules/r3_quadratic_knapsack/definition.md) |
 | S4 | [Cardinality-constrained bottleneck knapsack](rules/s4_bottleneck_knapsack/definition.md) |

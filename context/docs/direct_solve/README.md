@@ -5,19 +5,20 @@ replaces the DECIDE node with ordinary DuckDB operators (sort, rank, filter) tha
 problem takes the existing solver path, unchanged. It is **on by default** (`decide_direct_solve = 'auto'`); `off` forces
 the solver and `require` raises an error when no rule applies.
 
-Eight problem classes work: **S1**, "choose K rows by score" (count bounds on one `BOOL` variable); **A1**, "each row
+Nine problem classes work: **S1**, "choose K rows by score" (count bounds on one `BOOL` variable); **A1**, "each row
 gets its best value in its own range" (per-row bounds on `BOOL`, `INT` or `REAL` decisions with a linear or one-square
 objective); **R1**, "fill one budget by value per unit" (one budget over `REAL` decisions); **N1**, "stay inside one sum
 of squares" (one `SUM(POWER(x, 2)) <= B` over a `REAL` decision, per group or over all rows); **A2**, "one shared value
 closest to every row" (one query-wide or keyed `REAL` decision under a squared, absolute or maximum absolute loss);
 **O1**, "match two tables one to one by position" (a `BOOL` per pair of a cross product, one pair per row of each side,
 under a distance or product cost); **S3**, "as many rows as fit one budget" (one `SUM(w*x) <= B` over a `BOOL`
-decision, maximizing the count, or the fewest rows that reach `SUM(w*x) >= B`, per group or over all rows); and **S2**,
+decision, maximizing the count, or the fewest rows that reach `SUM(w*x) >= B`, per group or over all rows); **S2**,
 "the best rows under nested quotas" (upper count quotas on one `BOOL` variable whose groups nest, such as departments
-inside divisions inside one overall cap). Each class's
+inside divisions inside one overall cap); and **R4**, "share one resource as fairly as possible" (a maximized `MIN` of
+served fractions under one budget over a `REAL` decision). Each class's
 `done.md` gives its speed against Gurobi; every class is faster than Gurobi at every size measured. N1 also answers
-without a Gurobi license, where the solver path refuses a quadratic limit. The other 11 classes in the catalogue are not
-started.
+without a Gurobi license, where the solver path refuses a quadratic limit. R3 is started (its
+[todo.md](rules/r3_quadratic_knapsack/todo.md)); the other 8 classes in the catalogue are not.
 
 ## Where to look
 
@@ -53,7 +54,7 @@ started.
 | [S4](rules/s4_bottleneck_knapsack/) | Cardinality-constrained bottleneck knapsack | Exact | Not started |
 | [R1](rules/r1_continuous_knapsack/) | Continuous (fractional) knapsack | Exact | **Works**, on by default, including per `by` group |
 | [R2](rules/r2_discrete_resource_allocation/) | Discrete separable convex resource allocation | Exact | Not started |
-| [R3](rules/r3_quadratic_knapsack/) | Continuous quadratic knapsack | Prototype | Not started |
+| [R3](rules/r3_quadratic_knapsack/) | Continuous quadratic knapsack | Prototype | Started: [todo.md](rules/r3_quadratic_knapsack/todo.md) |
 | [R4](rules/r4_max_min_fairness/) | Weighted max-min fair allocation | Exact | **Works**, on by default, including per `by` group |
 | [O1](rules/o1_monge_assignment/) | Monge assignment | Exact | **Works**, on by default |
 | [O2](rules/o2_monge_transportation/) | Monge transportation problem | Prototype | Not started |
