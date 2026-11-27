@@ -405,7 +405,9 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
     choice among equal optima are not guaranteed. Tests: `test_rhs_aggregate_window.py`, `test_bound_side_tables.py`.
 - **NULL values.** A NULL is skipped where it is read, as on the solver path (deck p. 50). A reducer's NULL summand
   arrives as the tests `DecideCanonicalizer::SkipNullData` added to its filter; the clause reader moves them out of
-  `part.filter` into the part's tests, and `GuardCoefficients` reads a coefficient as 0 on a row they fail, so the SUM
+  `part.filter` into the part's tests. It drops the test of a column a directly scanned table declares NOT NULL
+  (`DirectSourceFacts::not_null`), which passes on every row, so such a column guards nothing; the test of a value
+  computed from it stays, since a quotient is NULL where it divides by zero. `GuardCoefficients` reads a coefficient as 0 on a row they fail, so the SUM
   adds nothing for it: every coefficient, a square's weight and the implicit 1 of a term with no coefficient among
   them, each wrapped in a `BoundDecideNullGuardExpression` (a Decorator over the CASE) so a rule that needs the
   constant reads through it (`DecideUnguarded`). The guarded coefficients include the terms inside an ABS; a product

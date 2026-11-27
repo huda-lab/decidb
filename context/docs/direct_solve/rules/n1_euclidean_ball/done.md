@@ -25,7 +25,7 @@ One row-scoped `REAL` decision, with:
   plus an optional objective-level `when`. Terms: a row-valued coefficient times the decision, a per-row constant, and at
   most one square `k * (w * x + t)^2` with a constant `w` and a row-valued `t`, convex in the minimization: `k` is
   positive once the part's sign and factor are applied. A square under a `when`, or under the NULL guard of a nullable
-  `t`, leaves some rows without it, so every linear term must be in its part: K is then one constant on every row with
+  `t` (a column its table does not declare NOT NULL), leaves some rows without it, so every linear term must be in its part: K is then one constant on every row with
   a linear term. With a slope that differs between rows the objective has no square: the limit is then an ellipsoid,
   whose nearest point to a target is not a scaling of the target.
 

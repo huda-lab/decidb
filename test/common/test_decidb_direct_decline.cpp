@@ -65,6 +65,22 @@ const char *SOURCE_ROWS =
     " (3, 4.0::DOUBLE, 2, TRUE, 'c', 0.5::FLOAT)) t(id, w, cap, flag, name, f)";
 constexpr idx_t NAME_SLOT = 4;
 
+//! SOURCE_ROWS as a table that declares w and f NOT NULL: a test of either column for NULL passes on every row.
+const char *NOT_NULL_ROWS = "not_null_rows t";
+
+void CreateNotNullRows(Connection &con) {
+	REQUIRE_NO_FAIL(con.Query("CREATE TABLE not_null_rows (id INTEGER, w DOUBLE NOT NULL, cap INTEGER, flag BOOLEAN, "
+	                          "name VARCHAR, f FLOAT NOT NULL)"));
+	REQUIRE_NO_FAIL(con.Query("INSERT INTO not_null_rows VALUES (1, 2.0, 3, TRUE, 'a', 1.5), "
+	                          "(2, 1.0, 1, FALSE, 'b', 2.5), (3, 4.0, 2, TRUE, 'c', 0.5)"));
+}
+
+//! `shape` over `source` in place of SOURCE_ROWS.
+Shape Over(Shape shape, const char *source) {
+	shape.source = source;
+	return shape;
+}
+
 //! Offers the operator to `target`, after the edit, and records the answer. It always declines, so the query keeps its
 //! solver plan and EXPLAIN has nothing to run; an edited operator is no query, so the probe raises instead.
 class ProbeRule final : public DirectSolveRule {
@@ -919,6 +935,10 @@ duckdb::vector<Shape> N1AppliesShapes() {
 	                             "MINIMIZE SUM(when flag: POWER(x - w, 2))"));
 	shapes.push_back(N1Objective("a square under a WHEN, with its linear term in its part",
 	                             "MINIMIZE SUM(when flag: POWER(x - w, 2) + f*x)"));
+	// A column the table declares NOT NULL needs no NULL guard, so its square is on every row.
+	shapes.push_back(Over(N1Objective("a square of a NOT NULL column with a linear term elsewhere",
+	                                  "MINIMIZE SUM(POWER(x - w, 2)) + SUM(f*x)"),
+	                      NOT_NULL_ROWS));
 	return shapes;
 }
 
@@ -1032,18 +1052,24 @@ duckdb::vector<Shape> N1DeclineShapes() {
 	                             "MINIMIZE SUM(when flag: POWER(x, 2)) + SUM(f*x)"));
 	shapes.push_back(N1Objective("a square under a NULL guard with a linear term elsewhere",
 	                             "MINIMIZE SUM(POWER(x - w, 2)) + SUM(f*x)"));
+	// A quotient of a NOT NULL column is NULL where it divides by zero, so its guard stays.
+	shapes.push_back(Over(N1Objective("a square of a quotient of a NOT NULL column with a linear term elsewhere",
+	                                  "MINIMIZE SUM(POWER(x - w / 2, 2)) + SUM(f*x)"),
+	                      NOT_NULL_ROWS));
 	return shapes;
 }
 
 TEST_CASE("N1 applies to the forms of its class", "[decidb]") {
 	DuckDB db(nullptr);
 	Connection con(db);
+	CreateNotNullRows(con);
 	ExpectApplies(MakeN1EuclideanBallRule, con, N1AppliesShapes());
 }
 
 TEST_CASE("N1 declines each shape that is not exactly its class", "[decidb]") {
 	DuckDB db(nullptr);
 	Connection con(db);
+	CreateNotNullRows(con);
 	ExpectDeclines(MakeN1EuclideanBallRule, con, N1DeclineShapes());
 }
 
@@ -1857,6 +1883,7 @@ TEST_CASE("Every rule and every other rule never apply to the same query", "[dec
 	DuckDB db(nullptr);
 	Connection con(db);
 	CreateO1Tables(con);
+	CreateNotNullRows(con);
 	auto rows = EveryRuleWithItsShapes();
 
 	// The table holds exactly the rules the rule driver registers, so a rule added there and not here fails.

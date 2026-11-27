@@ -50,7 +50,7 @@ bool HasUnknownTerm(const vector<DecideSplitTerm> &terms, bool nested = false) {
 class DirectClauseReader {
 public:
 	DirectClauseReader(ClientContext &context_p, const LogicalDecide &decide_p)
-	    : context(context_p), decide(decide_p), splitter(context_p, decide_p) {
+	    : context(context_p), decide(decide_p), splitter(context_p, decide_p), source(decide_p) {
 		// The clauses are what the user wrote. After OptimizeDecide the operator holds a solver formulation instead.
 		D_ASSERT(!decide.optimized && !decide.num_auxiliary_vars);
 	}
@@ -59,17 +59,37 @@ private:
 	ClientContext &context;
 	const LogicalDecide &decide;
 	DecideTermSplitter splitter;
+	//! What the scanned tables declare: a column declared NOT NULL holds no NULL to skip.
+	DirectSourceFacts source;
 
 	//===--------------------------------------------------------------------===//
 	// Parts: one additive term of a left side or the objective
 	//===--------------------------------------------------------------------===//
 
-	//! `filter` without the tests DecideCanonicalizer::SkipNullData added, which move to `tests`; null when nothing
-	//! else is left.
-	static unique_ptr<Expression> TakeSkipNullTests(unique_ptr<Expression> filter,
-	                                                vector<unique_ptr<Expression>> &tests) {
+	//! Whether a test DecideCanonicalizer::SkipNullData added can fail. SkipNullData tests every column it reads; one
+	//! that a directly scanned table declares NOT NULL (DirectSourceFacts) passes on every row. A test the optimizer
+	//! has rewritten is read as one that can fail.
+	bool CanFail(const Expression &test) const {
+		if (test.GetExpressionType() != ExpressionType::OPERATOR_IS_NOT_NULL) {
+			return true;
+		}
+		auto &value = *test.Cast<BoundOperatorExpression>().children[0];
+		if (value.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+			return true;
+		}
+		auto &binding = value.Cast<BoundColumnRefExpression>().binding;
+		return std::find(source.not_null.begin(), source.not_null.end(), binding) == source.not_null.end();
+	}
+
+	//! `filter` without the tests DecideCanonicalizer::SkipNullData added; those that can fail move to `tests`. Null
+	//! when nothing else is left.
+	unique_ptr<Expression> TakeSkipNullTests(unique_ptr<Expression> filter,
+	                                         vector<unique_ptr<Expression>> &tests) const {
 		if (filter->GetExpressionClass() == ExpressionClass::BOUND_DECIDE_NULL_TEST) {
-			tests.push_back(std::move(filter->Cast<BoundDecideNullTestExpression>().test));
+			auto &test = filter->Cast<BoundDecideNullTestExpression>().test;
+			if (CanFail(*test)) {
+				tests.push_back(std::move(test));
+			}
 			return nullptr;
 		}
 		if (filter->GetExpressionType() != ExpressionType::CONJUNCTION_AND) {

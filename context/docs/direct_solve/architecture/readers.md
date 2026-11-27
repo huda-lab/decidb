@@ -17,7 +17,7 @@ operator.
 | The objective as additive parts | derived | `DirectReadObjective` |
 | The source columns | `decide.SourceBindings()` | the rule and the value predicates (`direct_expression.hpp`) |
 | The value checks | `decide.value_checks` | the rule driver alone |
-| What the plan below DECIDE declares | derived from DECIDE's child | `DirectSourceFacts`, built by the rule that wants it (O1) |
+| What the plan below DECIDE declares | derived from DECIDE's child | `DirectSourceFacts`, built by the rule that wants it (O1) and by the clause reader, whose NULL tests skip a NOT NULL column |
 
 A derived reading is made on demand: a rule tests the decisions first, which costs nothing, and calls a reader only
 when those tests pass. A query whose decisions fit no rule is never split.
