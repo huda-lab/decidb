@@ -484,6 +484,18 @@ bool DirectIsOneRowDecision(const LogicalDecide &decide, DirectDomain domain) {
 	       decide.bound.variable_scopes[0].scope == DecideVarScope::ROW && decide.bound.keyed_scopes.empty();
 }
 
+bool DirectAreRowDecisions(const LogicalDecide &decide, DirectDomain domain) {
+	if (!decide.bound.keyed_scopes.empty()) {
+		return false;
+	}
+	for (idx_t i = 0; i < decide.bound.variables.size(); i++) {
+		if (DirectDomainOf(decide, i) != domain || decide.bound.variable_scopes[i].scope != DecideVarScope::ROW) {
+			return false;
+		}
+	}
+	return true;
+}
+
 void DirectSplitFixes(const vector<DirectClause> &clauses, vector<const DirectClause *> &fixes,
                       vector<const DirectClause *> &others) {
 	for (auto &constraint : clauses) {

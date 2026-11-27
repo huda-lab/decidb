@@ -16,7 +16,7 @@ decision, maximizing the count, or the fewest rows that reach `SUM(w*x) >= B`, p
 "the best rows under nested quotas" (upper count quotas on one `BOOL` variable whose groups nest, such as departments
 inside divisions inside one overall cap); **R4**, "share one resource as fairly as possible" (a maximized `MIN` of
 served fractions under one budget over a `REAL` decision); and **R3**, "each row near its own target under one
-budget" (one square per row under one budget over a `REAL` decision). Each class's `done.md` gives its speed against
+budget" (one square per row and decision under one budget over `REAL` decisions). Each class's `done.md` gives its speed against
 Gurobi; every class measured is faster than Gurobi at every size measured, and R3's measurement is open (its
 [todo.md](rules/r3_quadratic_knapsack/todo.md)). N1 also answers without a Gurobi license, where the solver path
 refuses a quadratic limit. The other 8 classes in the catalogue are not started.

@@ -273,7 +273,7 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
   - **A count body, a decision and fixed rows.** `DirectReadCountBody` reads a SUM whose constant coefficients add up
     to exactly 1 or -1 (`DirectConstantSlope`) as a count and gives its sign; S1 takes such a body and S3 declines it,
     so the two rules are apart by one test. `DirectIsOneRowDecision` proves one decision of a domain per row (S1, S2,
-    S3 and O1 read `BOOL`, N1 `REAL`), and `DirectSplitFixes` splits the clauses into those that fix a row and the
+    S3 and O1 read `BOOL`, N1 `REAL`), `DirectAreRowDecisions` one or more (R1 and R3 read `REAL`), and `DirectSplitFixes` splits the clauses into those that fix a row and the
     coupling ones.
   - **A linear score** (`DirectLinearScore`): the objective of a ranked rule read as a signed sum of `SUM(coefficient
     * x)` terms (`Prove`), and its layout over the rows the rule reads: the score of a row (`Combined`), whether it can

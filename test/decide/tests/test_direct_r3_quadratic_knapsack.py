@@ -527,3 +527,120 @@ def test_r3_both_paths_raise_the_same_error(decidb_cli, name):
             )
         else:
             assert text in decidb_cli.execute_raw(f"SET decide_direct_solve='{mode}'; {sql}").stderr, mode
+
+
+# ---------------------------------------------------------------------------
+# Several decisions in one budget: each (row, decision) is one item.
+# ---------------------------------------------------------------------------
+
+# Rows (id, t, u, k): `x` is pulled toward t with curvature 1 and `y` toward u with curvature 3, both in [0, 10].
+TWO_DECISION_ROWS = ((1, 4.0, 1.0, "a"), (2, 8.0, 3.0, "a"), (3, 5.0, 6.0, "b"), (4, 2.0, 2.0, None))
+
+
+@dataclass(frozen=True)
+class TwoDecisionCase:
+    #: The budget clause, and the weight of x and of y in it.
+    budget: str
+    weights: tuple
+    #: (rows of a group, upper limit) from the rows.
+    groups: object
+
+
+def _one_group(limit):
+    return lambda rows: {(): (rows, limit)}
+
+
+def _by_k_groups(limit):
+    def groups(rows):
+        result = {}
+        for row in rows:
+            if row[3] is not None:
+                result.setdefault(row[3], ([], limit))[0].append(row)
+        return result
+
+    return groups
+
+
+TWO_DECISION_CASES = {
+    "two_curvatures_share_one_budget": TwoDecisionCase("SUM(x + 2 * y) <= 12", (1.0, 2.0), _one_group(12.0)),
+    "a_decision_outside_the_budget": TwoDecisionCase("SUM(x) <= 10", (1.0, 0.0), _one_group(10.0)),
+    "both_under_a_key": TwoDecisionCase("SUM(x + y) by (k) <= 5", (1.0, 1.0), _by_k_groups(5.0)),
+}
+
+
+def _two_decision_sql(case_):
+    values = ", ".join(f"({i}, {t}, {u}, {sql_literal(k, 'VARCHAR')})" for i, t, u, k in TWO_DECISION_ROWS)
+    return (
+        "CREATE OR REPLACE TEMP TABLE r3_two(id INTEGER, t DOUBLE NOT NULL, u DOUBLE NOT NULL, k VARCHAR); "
+        f"INSERT INTO r3_two VALUES {values}; "
+        "SELECT id, x, y FROM (FROM r3_two DECIDE x(REAL), y(REAL) SUCH THAT x BETWEEN 0 AND 10 AND "
+        f"y BETWEEN 0 AND 10 AND {case_.budget} MINIMIZE SUM(POWER(x - t, 2)) + SUM(3 * POWER(y - u, 2))) q ORDER BY id"
+    )
+
+
+def _two_decision_terms(row):
+    """(K, b) of x and of y on the row."""
+    _, t, u, _ = row
+    return (1.0, -2.0 * t), (3.0, -6.0 * u)
+
+
+def _solve_two_decisions(oracle_solver, case_):
+    oracle_solver.create_model("direct_r3_two_decisions")
+    linear, quadratic = {}, {}
+    for row in TWO_DECISION_ROWS:
+        for name, (k, b) in zip(("x", "y"), _two_decision_terms(row)):
+            variable = f"{name}_{row[0]}"
+            oracle_solver.add_variable(variable, VarType.CONTINUOUS, 0.0, 10.0)
+            quadratic[(variable, variable)] = k
+            linear[variable] = b
+    for index, (members, limit) in enumerate(case_.groups(TWO_DECISION_ROWS).values()):
+        weights = {}
+        for row in members:
+            for name, weight in zip(("x", "y"), case_.weights):
+                if weight != 0.0:
+                    weights[f"{name}_{row[0]}"] = weight
+        oracle_solver.add_constraint(weights, "<=", limit, name=f"budget_{index}")
+    oracle_solver.set_quadratic_objective(linear, quadratic, ObjSense.MINIMIZE)
+    return oracle_solver.solve()
+
+
+def _check_two_decisions(case_, rows, columns, oracle, mode):
+    assert columns == ["id", "x", "y"], mode
+    assert [row[0] for row in rows] == [row[0] for row in TWO_DECISION_ROWS], mode
+    values = {row[0]: (row[1], row[2]) for row in rows}
+    for x, y in values.values():
+        for value in (x, y):
+            assert -_FEASIBILITY_TOLERANCE <= value <= 10.0 + _FEASIBILITY_TOLERANCE, (mode, value)
+    for members, limit in case_.groups(TWO_DECISION_ROWS).values():
+        spent = sum(case_.weights[0] * values[row[0]][0] + case_.weights[1] * values[row[0]][1] for row in members)
+        assert spent <= limit + _FEASIBILITY_TOLERANCE * max(1.0, abs(limit)), (mode, spent, limit)
+    objective = 0.0
+    for row in TWO_DECISION_ROWS:
+        for value, (k, b) in zip(values[row[0]], _two_decision_terms(row)):
+            objective += k * value * value + b * value
+    expected = oracle.objective_value
+    assert abs(objective - expected) <= _OBJECTIVE_TOLERANCE * max(1.0, abs(expected)), (mode, objective, expected)
+    for row in TWO_DECISION_ROWS:
+        for name, value in zip(("x", "y"), values[row[0]]):
+            oracle_value = oracle.variable_values[f"{name}_{row[0]}"]
+            assert abs(value - oracle_value) <= _AMOUNT_TOLERANCE * max(1.0, abs(oracle_value)), (
+                mode,
+                name,
+                row[0],
+                value,
+                oracle_value,
+            )
+
+
+@pytest.mark.var_real
+@pytest.mark.cons_aggregate
+@pytest.mark.correctness
+@pytest.mark.parametrize("name", sorted(TWO_DECISION_CASES))
+def test_r3_several_decisions_agree_with_the_oracle(decidb_cli, oracle_solver, name):
+    case_ = TWO_DECISION_CASES[name]
+    oracle = _solve_two_decisions(oracle_solver, case_)
+
+    def check_assignment(rows, columns, mode):
+        _check_two_decisions(case_, rows, columns, oracle, mode)
+
+    agree_with_oracle(decidb_cli, _two_decision_sql(case_), oracle, check_assignment)

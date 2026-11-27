@@ -1907,14 +1907,23 @@ duckdb::vector<Shape> R3AppliesShapes() {
 	shapes.push_back({"the square apart from its target", "x(REAL)", R3_CONSTRAINTS,
 	                  "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * w * x)", nullptr});
 	shapes.push_back({"a constant target", "x(REAL)", R3_CONSTRAINTS, "MINIMIZE SUM(POWER(x - 1, 2))", nullptr});
+	// Several decisions: each has its own square, in one part or apart, and the budget may leave one out.
+	shapes.push_back(R3("two decisions in one budget", "x <= cap AND y <= 1 AND SUM(x + 2 * y) <= 5", nullptr,
+	                    "MINIMIZE SUM(POWER(x - w, 2)) + SUM(3 * POWER(y - f, 2))", "x(REAL), y(REAL)"));
+	shapes.push_back(R3("two squares of two decisions in one part", "x <= cap AND SUM(x + y) by (name) <= 5", nullptr,
+	                    "MINIMIZE SUM(POWER(x - w, 2) + POWER(y - f, 2))", "x(REAL), y(REAL)"));
+	shapes.push_back(R3("a decision the budget does not name", "x <= cap AND SUM(x) <= 5", nullptr,
+	                    "MINIMIZE SUM(POWER(x - w, 2)) + SUM(POWER(y - f, 2))", "x(REAL), y(REAL)"));
 	return shapes;
 }
 
 duckdb::vector<Shape> R3DeclineShapes() {
 	duckdb::vector<Shape> shapes;
 	// CheckCondition: the decision, and the readers of the clauses and the objective.
-	shapes.push_back(
-	    R3("two decisions", "x <= cap AND y <= 1 AND SUM(x) <= 5", nullptr, R3_OBJECTIVE, "x(REAL), y(REAL)"));
+	shapes.push_back(R3("a decision with no square", "x <= cap AND y <= 1 AND SUM(x) <= 5", nullptr, R3_OBJECTIVE,
+	                    "x(REAL), y(REAL)"));
+	shapes.push_back(R3("an INT decision beside a REAL one", "x <= cap AND y <= 1 AND SUM(x + y) <= 5", nullptr,
+	                    "MINIMIZE SUM(POWER(x - w, 2)) + SUM(POWER(y - f, 2))", "x(REAL), y(INT)"));
 	shapes.push_back(R3("an INT decision", R3_CONSTRAINTS, nullptr, R3_OBJECTIVE, "x(INT)"));
 	shapes.push_back(R3("a BOOL decision", R3_CONSTRAINTS, nullptr, R3_OBJECTIVE, "x(BOOL)"));
 	shapes.push_back(R3("a query-wide decision", R3_CONSTRAINTS, [](LogicalDecide &decide, ClientContext &context) {

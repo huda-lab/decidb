@@ -115,9 +115,9 @@ The resulting assignment satisfies the stationarity, feasibility, bound, multipl
 
 ## Eligibility conditions
 
-> • There is one REAL decision per row, in a box whose ends may be infinite.
+> • Every decision is REAL, one per row, each in a box whose ends may be infinite; an item is one decision on one row.
 >
-> • The objective is SUM parts of linear terms, per-row constants, and exactly one square k \* (w \* x + t)², convex once the part's sign and factor are applied, with k and w constants: one curvature for every row.
+> • The objective is SUM parts of linear terms, per-row constants, and exactly one square k \* (w \* x + t)² per decision, convex once the part's sign and factor are applied, with k and w constants: one curvature per decision for every row.
 >
 > • The square is on every row: it is under no `when`, and no value its part reads may be NULL. A constant, or a column that a directly scanned table declares NOT NULL, may not be NULL.
 >

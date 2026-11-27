@@ -342,6 +342,10 @@ const vector<DecideSplitTerm> *DirectFixedTerms(const DirectClause &constraint);
 //! S1, S2, S3, N1 and O1 read.
 bool DirectIsOneRowDecision(const LogicalDecide &decide, DirectDomain domain);
 
+//! Whether every decision of the problem is of `domain`, one per row, with no keyed scope: an item is one decision on
+//! one row, the shape R1 and R3 read.
+bool DirectAreRowDecisions(const LogicalDecide &decide, DirectDomain domain);
+
 //! Splits the constraints in order: the per-row clauses on the decision (DirectFixedTerms), which DirectReadFixedValues
 //! reads, go to `fixes`, and every other constraint goes to `others`.
 void DirectSplitFixes(const vector<DirectClause> &clauses, vector<const DirectClause *> &fixes,

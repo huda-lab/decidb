@@ -64,7 +64,7 @@ public:
 	                                                        ClientContext &context) const override {
 		vector<DirectClause> clauses;
 		DirectObjective objective;
-		if (!ProveDecision(decide) || !DirectReadClauses(context, decide, clauses) ||
+		if (!DirectAreRowDecisions(decide, DirectDomain::REAL) || !DirectReadClauses(context, decide, clauses) ||
 		    !DirectReadObjective(context, decide, objective)) {
 			return nullptr;
 		}
@@ -86,26 +86,11 @@ public:
 	                       const DirectApplicabilityCondition &candidate) const override;
 
 private:
-	bool ProveDecision(const LogicalDecide &decide) const;
 	bool ProveBounds(const LogicalDecide &decide, const vector<DirectClause> &clauses, ClientContext &context,
 	                 Condition &condition) const;
 	bool ProveObjective(const LogicalDecide &decide, const DirectObjective &objective, ClientContext &context,
 	                    Condition &condition) const;
 };
-
-//! Every decision is a row-scoped REAL decision: an item is one decision on one row.
-bool Rule::ProveDecision(const LogicalDecide &decide) const {
-	if (!decide.bound.keyed_scopes.empty()) {
-		return false;
-	}
-	for (idx_t i = 0; i < decide.bound.variables.size(); i++) {
-		if (DirectDomainOf(decide, i) != DirectDomain::REAL ||
-		    decide.bound.variable_scopes[i].scope != DecideVarScope::ROW) {
-			return false;
-		}
-	}
-	return true;
-}
 
 //! Each decision's box before any per-row bound, and the clauses the plan evaluates per row, from the shared reader.
 bool Rule::ProveBounds(const LogicalDecide &decide, const vector<DirectClause> &clauses, ClientContext &context,

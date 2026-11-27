@@ -35,17 +35,6 @@ finds the `λ` where `S` meets the binding limit and clamps every row there.
   own `K` and makes `K = 0` reachable from data. R3 folds `k` and `w` to constants (`DirectFoldConstantSum`), as N1
   does, and declines a row-valued `w`. `SUM(POWER(x - target, 2))`, the common form, has `w = 1`.
 
-## R3-4 — Several decisions in one budget
-
-- **Problem.** `DECIDE x(REAL), y(REAL)` with one square on each and one budget over both takes the solver path. R1
-  takes several decisions in one budget.
-- **Change.** Each (row, decision) is one item with its own `b`, `a` and box. It emits its own breakpoints into the
-  same sort and answers in its own column. A decision the budget does not name takes its own clamped minimum. Each
-  decision has its own `K`, a constant (D4).
-- **Done when.**
-  - Oracle cases cover two decisions with different `K`, a decision outside the budget, and both under a `by` budget.
-  - `./test/decide/run_tests.sh -k "r3 or conformance"` and `build/release/test/unittest "[decidb]"` pass.
-
 ## R3-5 — Benchmark
 
 - **Problem.** R3's cost against a hand plan and against Gurobi is unmeasured.
@@ -53,6 +42,5 @@ finds the `λ` where `S` meets the binding limit and clamps every row there.
   the weight read from columns. Measure R3's plan against the hand plan and in a Gurobi sweep, as N1's are measured.
   Also measure the planning time of a DECIDE query R3 declines, with direct solve on against off, which should be
   inside noise.
-- **Needs.** R3-4.
 - **Done when.** `benchmark/decide/direct_solve/run.py --queries r3 r3_groups` runs at the default sizes, and the
   figures are in R3's `done.md`.
