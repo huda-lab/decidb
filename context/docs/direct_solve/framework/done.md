@@ -53,6 +53,12 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
   `DirectReadScope` (one clause's scope) and `DirectSameScope` (two scopes alike); keys compare as sets
   (`DirectKeyWithin`, every expression of one is in the other, and `DirectSameKey`, within both ways), since the binder
   keeps one key entry per set of columns (`FindOrCreateDecideKey`).
+  `DirectReadBudget` reads every aggregate clause of a rule as one budget `L <= SUM(w*x) <= U` (`DirectBudget`): the
+  clauses share one scope (`DirectProveSharedScope`), are plain sums of linear terms with the same terms in the same
+  order (a `BETWEEN`, or the same sum compared twice), and each has a limit `DirectReadLimit` reads, a constant folded
+  into `[L, U]` or a value of the data kept for the plan. Every other clause is a bound on one decision. R1 reads its
+  budget with it; it stands beside the scope reader, in `direct_plan_fragments.hpp`, because a budget is a shared
+  scope with weights and limits, and `DirectSharedScope` lives there.
   - **A separable quadratic objective** (A1, N1 and A2: `a*x^2 + b*x` per decision) takes three fragments, in plan
     order. `DirectLayoutQuadraticPart` (P1) lays out a `DirectQuadraticPart` in the rule's first projection: its mask,
     the sum of its linear coefficients per decision, and for each square its weight `k`, slope `w` and constant `t` of
@@ -256,7 +262,7 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
     value of the data (`DirectDataLimit`: the comparison and a numeric expression over source columns that may raise,
     evaluated on the rows that read it as the solver evaluates it). The bound-side rewrite has made a limit in the
     aggregate shape a column with one value on every row of its group (below), so a rule reads it as it reads any
-    column. R1, S3 and N1 read their budget's limit with it. A count limit (S1) is read by `DirectReadCountLimit`, which is `DirectReadLimit` with
+    column. S3 and N1 read their budget's limit with it, and R1 through `DirectReadBudget`. A count limit (S1) is read by `DirectReadCountLimit`, which is `DirectReadLimit` with
     the body's sign: `SUM(-x) <= B` is `SUM(x) >= -B`, a constant negated when read and a data value negated by the
     plan.
     `DirectInclusiveRows` (a constant, at plan time) and `DirectInclusiveRowsExpr` (a value of the data, per row or per

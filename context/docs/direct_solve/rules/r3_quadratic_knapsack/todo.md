@@ -30,19 +30,6 @@ finds the `λ` where `S` meets the binding limit and clamps every row there.
   own `K` and makes `K = 0` reachable from data. R3 folds `k` and `w` to constants (`DirectFoldConstantSum`), as N1
   does, and declines a row-valued `w`. `SUM(POWER(x - target, 2))`, the common form, has `w = 1`.
 
-## R3-1 — Share R1's budget reader
-
-- **Problem.** R1 reads its budget in its own file (`ProveConstraints`, `ProveBudget`, `ProveBudgetClause`,
-  `ProveLimit`, `SameBudgetTerms` in `r1_continuous_knapsack_rule.cpp`). R3 needs the same reading, and a second user
-  is the point at which `rules.md` moves a helper to the shared files.
-- **Change.** Move the reading to `direct_bound_reader.cpp` as one reader, `DirectReadBudget`, which fills a
-  `DirectBudget`: the linear weights, the written clause, the constant interval `[lower, upper]`, the data limits and
-  the shared scope. It declines (returns false) exactly where R1 declines today. R1 calls it, and its `Condition`
-  holds a `DirectBudget`. List the reader in `../../framework/done.md` and in `../../architecture/readers.md`.
-  This is an Extract Function refactor: no behavior changes.
-- **Done when.** R1's code holds no budget reading. `./test/decide/run_tests.sh -k "r1 or conformance"` and
-  `build/release/test/unittest "[decidb]"` pass with no test edited.
-
 ## R3-2 — Plain rule: one square per row, one query-wide budget
 
 - **Problem.** `MINIMIZE SUM(POWER(x - target, 2))` under `SUM(a*x) <= B` takes the solver path. A1 declines the
@@ -69,7 +56,6 @@ finds the `λ` where `S` meets the binding limit and clamps every row there.
   messages. Correct `definition.md` to match what the code proves: under D1 the catalogue status is Exact, with no
   § Prototype limitations and no certification line under § Eligibility conditions; D2, D3 and D4 set the
   eligibility lines on `a`, on missing squares and on curvature.
-- **Needs.** R3-1.
 - **Done when.**
   - The three standard test sets of `rules.md` exist for R3:
     - a `RuleFixture` in `_direct_rule_fixtures.py`;

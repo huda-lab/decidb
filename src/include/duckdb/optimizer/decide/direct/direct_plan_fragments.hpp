@@ -401,6 +401,33 @@ bool DirectSameScope(const DirectSharedScope &a, const DirectSharedScope &b);
 bool DirectProveSharedScope(const LogicalDecide &decide, const vector<const DirectClause *> &clauses,
                             DirectSharedScope &scope);
 
+//! One budget `lower <= SUM(w0*x0 + w1*x1 + ...) <= upper` over the rows its scope covers: every aggregate clause of a
+//! rule read as one budget (R1, R3). It stands beside the scope reader because a budget is a shared scope with its
+//! weights and limits.
+struct DirectBudget {
+	//! Which rows the budget covers, and in which groups. Every clause of the budget has this scope.
+	DirectSharedScope scope;
+	//! The weight terms; a decision's weight is `sum(sign * coefficient)` over its terms, and zero when it has none.
+	DirectLinearPart weights;
+	//! The budget's first clause as a message names it: a number the plan computes from the budget past a DOUBLE names
+	//! it (DecideValueRole::TOO_LARGE), as the solver path names a number it computes.
+	DecideClauseRef written;
+	//! The constant limits: `<=` sets the upper one, `>=` the lower one, `=` both. A side with no limit is infinite.
+	//! Several constraints on the same weights are one budget, with the largest lower and the smallest upper limit,
+	//! counting the data limits below.
+	double lower = NEGATIVE_INFINITY;
+	double upper = POSITIVE_INFINITY;
+	//! The limits read from the data (DirectDataLimit).
+	vector<DirectDataLimit> data_limits;
+};
+
+//! Reads every aggregate clause of `clauses` as one budget. Each is a plain SUM of linear terms with the same terms in
+//! the same order (a `BETWEEN`, or two comparisons written apart) and the same scope (DirectProveSharedScope), against
+//! a limit DirectReadLimit reads. False when there is no aggregate clause, when a clause that is not one is not a
+//! bound on one decision (`singleton_row`), or when the aggregate clauses are not one budget.
+bool DirectReadBudget(const LogicalDecide &decide, ClientContext &context, const vector<DirectClause> &clauses,
+                      DirectBudget &budget);
+
 //! Appends to `input` a column that is true when some row `when` keeps in the row's group of `groups` has a class of
 //! `classes` (no NULL in a NO_GROUP element), and returns its binding in `flag`. The flag is the same on every row of
 //! a group. A clause `per K: C` reads each class's `by` group, so a group no class reaches has no instance (D5: a

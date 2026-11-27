@@ -37,27 +37,14 @@ constexpr const char *RULE_NAME = "R1_CONTINUOUS_KNAPSACK";
 static constexpr idx_t SOURCE_READS = 4;
 
 struct Condition final : DirectApplicabilityCondition {
-	//! Which rows the budget covers, and in which groups: a row whose `when` holds and whose `by` key has no NULL in a
-	//! NO_GROUP element (D5) belongs to the budget of its group; any other row is outside every budget. Every clause
-	//! of the budget has this scope. Without a `by` key: one budget for all the rows it covers.
-	DirectSharedScope scope;
+	//! The one budget (DirectReadBudget). A row whose `when` holds and whose `by` key has no NULL in a NO_GROUP element
+	//! (D5) belongs to the budget of its group; any other row is outside every budget. Without a `by` key: one budget
+	//! for all the rows it covers.
+	DirectBudget budget;
 	//! Each decision's box before any per-row bound (one per decision), and the per-row clauses the plan evaluates;
 	//! a clause names the decision it bounds.
 	vector<DirectDecisionBox> boxes;
 	vector<DirectBoundClause> clauses;
-	//! The budget's weight terms; a decision's weight is `sum(sign * coefficient)` over its terms, and zero when it has
-	//! none.
-	DirectLinearPart budget;
-	//! The budget's first clause as a message names it: a price, a room or a sum the plan computes past a DOUBLE names
-	//! it (DecideValueRole::TOO_LARGE), as the solver path names a number it computes.
-	DecideClauseRef budget_written;
-	//! The budget's constant limits: `<=` sets the upper one, `>=` the lower one, `=` both. A side with no limit is
-	//! infinite. Several constraints on the same weights are one budget, with the largest lower and smallest upper
-	//! limit, counting the data limits below.
-	double lower = NEGATIVE_INFINITY;
-	double upper = POSITIVE_INFINITY;
-	//! The limits of the budget read from the data (DirectDataLimit).
-	vector<DirectDataLimit> data_limits;
 	//! The objective's parts, each a signed, scaled sum of linear terms. None for no objective.
 	vector<DirectLinearPart> objective;
 	//! The rows each part reads (DirectObjectivePartKept), null for every row: any other row's value in it is 0.
@@ -77,14 +64,14 @@ public:
 	                                                        ClientContext &context) const override {
 		vector<DirectClause> clauses;
 		DirectObjective objective;
-		vector<const DirectClause *> budgets;
 		if (!ProveDecision(decide) || !DirectReadClauses(context, decide, clauses) ||
-		    !DirectReadObjective(context, decide, objective) || !ProveConstraints(clauses, budgets)) {
+		    !DirectReadObjective(context, decide, objective)) {
 			return nullptr;
 		}
 		auto condition = make_uniq<Condition>();
 		condition->source_reads = SOURCE_READS;
-		if (!ProveBudget(decide, context, budgets, *condition) || !ProveBounds(decide, clauses, context, *condition) ||
+		if (!DirectReadBudget(decide, context, clauses, condition->budget) ||
+		    !ProveBounds(decide, clauses, context, *condition) ||
 		    !ProveObjective(decide, objective, context, *condition)) {
 			return nullptr;
 		}
@@ -100,15 +87,6 @@ public:
 
 private:
 	bool ProveDecision(const LogicalDecide &decide) const;
-	bool ProveConstraints(const vector<DirectClause> &clauses, vector<const DirectClause *> &budgets) const;
-	bool ProveBudget(const LogicalDecide &decide, ClientContext &context, const vector<const DirectClause *> &budgets,
-	                 Condition &condition) const;
-	bool ProveBudgetScope(const LogicalDecide &decide, const vector<const DirectClause *> &budgets,
-	                      Condition &condition) const;
-	bool ProveBudgetClause(const LogicalDecide &decide, ClientContext &context, const DirectClause &ir_node,
-	                       Condition &condition, bool first) const;
-	bool ProveLimit(const LogicalDecide &decide, ClientContext &context, const DirectClause &ir_node,
-	                Condition &condition) const;
 	bool ProveBounds(const LogicalDecide &decide, const vector<DirectClause> &clauses, ClientContext &context,
 	                 Condition &condition) const;
 	bool ProveObjective(const LogicalDecide &decide, const DirectObjective &objective, ClientContext &context,
@@ -123,101 +101,6 @@ bool Rule::ProveDecision(const LogicalDecide &decide) const {
 	for (idx_t i = 0; i < decide.bound.variables.size(); i++) {
 		if (DirectDomainOf(decide, i) != DirectDomain::REAL ||
 		    decide.bound.variable_scopes[i].scope != DecideVarScope::ROW) {
-			return false;
-		}
-	}
-	return true;
-}
-
-//! The aggregate constraints are the budget's clauses (it is what keeps R1 apart from A1); the caller proves they are
-//! one budget. Every other constraint is a per-row bound on one decision: a constraint that reads two decisions links
-//! them, and stays with the solver.
-bool Rule::ProveConstraints(const vector<DirectClause> &clauses, vector<const DirectClause *> &budgets) const {
-	for (auto &ir_node : clauses) {
-		if (ir_node.Aggregate()) {
-			budgets.push_back(&ir_node);
-			continue;
-		}
-		if (!ir_node.singleton_row) {
-			return false;
-		}
-	}
-	return !budgets.empty();
-}
-
-//! The same linear terms, in the same order: a `BETWEEN`, or two comparisons written apart, are one budget.
-bool SameBudgetTerms(const DirectLinearPart &a, const DirectLinearPart &b) {
-	if (a.terms.size() != b.terms.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < a.terms.size(); i++) {
-		if (a.terms[i].decision != b.terms[i].decision || a.terms[i].sign != b.terms[i].sign ||
-		    !a.terms[i].coefficient->Equals(*b.terms[i].coefficient)) {
-			return false;
-		}
-	}
-	return true;
-}
-
-//! Every clause of the budget covers the same rows: the same group keys in the same order, and the same `when` (written
-//! on the clause or on the sum: both read as a membership of the budget). Records the scope the plan applies.
-bool Rule::ProveBudgetScope(const LogicalDecide &decide, const vector<const DirectClause *> &budgets,
-                            Condition &condition) const {
-	return DirectProveSharedScope(decide, budgets, condition.scope);
-}
-
-//! One clause of the budget: `SUM(w*x)`, a plain SUM of linear terms (its scope is proved by ProveBudgetScope), against
-//! a limit with `<=`, `>=` or `=`. The first clause sets the weights; each later one must have the same.
-bool Rule::ProveBudgetClause(const LogicalDecide &decide, ClientContext &context, const DirectClause &ir_node,
-                             Condition &condition, bool first) const {
-	// ProveBudgetScope has proved that every clause is a plain SUM.
-	auto sum = ir_node.PlainSum();
-	if (!DirectOnlyLinearTerms(sum->terms)) {
-		return false;
-	}
-	DirectLinearPart weights;
-	if (!DirectReadLinearPart(decide, context, *sum, ir_node.written, weights)) {
-		return false;
-	}
-	if (first) {
-		condition.budget = std::move(weights);
-	} else if (!SameBudgetTerms(condition.budget, weights)) {
-		return false;
-	}
-	return ProveLimit(decide, context, ir_node, condition);
-}
-
-//! The limit of a clause: a constant the solver reads as a number, folded into the budget's interval, or a value of the
-//! source row, kept for the plan to reduce per group (DirectReadLimit; AggregatePlanBuilder::GroupTotals).
-bool Rule::ProveLimit(const LogicalDecide &decide, ClientContext &context, const DirectClause &ir_node,
-                      Condition &condition) const {
-	DirectLimit limit;
-	if (!DirectReadLimit(decide, context, ir_node, limit)) {
-		return false;
-	}
-	if (!limit.constant) {
-		condition.data_limits.push_back(std::move(limit.data));
-		return true;
-	}
-	// The binder refuses `<`, `>` and `<>` over a REAL decision, so the comparison is `<=`, `>=` or `=`.
-	auto comparison = ir_node.Comparison();
-	if (DecideIsUpperBound(comparison)) {
-		condition.upper = std::min(condition.upper, limit.number);
-	}
-	if (DecideIsLowerBound(comparison)) {
-		condition.lower = std::max(condition.lower, limit.number);
-	}
-	return true;
-}
-
-bool Rule::ProveBudget(const LogicalDecide &decide, ClientContext &context, const vector<const DirectClause *> &budgets,
-                       Condition &condition) const {
-	if (!ProveBudgetScope(decide, budgets, condition)) {
-		return false;
-	}
-	condition.budget_written = budgets[0]->written;
-	for (idx_t i = 0; i < budgets.size(); i++) {
-		if (!ProveBudgetClause(decide, context, *budgets[i], condition, i == 0)) {
 			return false;
 		}
 	}
@@ -589,7 +472,7 @@ public:
 	//! (DirectSourceReader::Read) and `read_table_index` its table index; the proved expressions are re-pointed at it.
 	unique_ptr<LogicalOperator> Build(unique_ptr<LogicalOperator> read, idx_t read_table_index) {
 		read_index = read_table_index;
-		auto when = condition.scope.when ? OverState(*condition.scope.when) : nullptr;
+		auto when = condition.budget.scope.when ? OverState(*condition.budget.scope.when) : nullptr;
 		// The key is read on the rows of the read projection.
 		auto over_read = [&](const vector<DirectKeyElement> &proved) {
 			vector<DirectKeyElement> elements;
@@ -601,15 +484,15 @@ public:
 			}
 			return elements;
 		};
-		auto keys = over_read(condition.scope.keys);
+		auto keys = over_read(condition.budget.scope.keys);
 		unique_ptr<Expression> instance;
-		if (condition.scope.gated) {
-			auto classes = over_read(condition.scope.classes);
+		if (condition.budget.scope.gated) {
+			auto classes = over_read(condition.budget.scope.classes);
 			ColumnBinding flag;
 			read = DirectAddInstanceFlag(optimizer, std::move(read), when.get(), classes, keys, flag);
 			instance = calc.Out(calc.Col(LogicalType::BOOLEAN, flag));
 		}
-		auto state = DirectProjectScope(binder, std::move(read), condition.scope.Scoped(), when.get(), keys, {},
+		auto state = DirectProjectScope(binder, std::move(read), condition.budget.scope.Scoped(), when.get(), keys, {},
 		                                std::move(instance));
 		state_index = state.state_index;
 		plan = std::move(state.plan);
@@ -735,7 +618,7 @@ private:
 	//! `from` as the stage carries it on: every column that is set, read as itself.
 	RowColumns Forward(DirectProjectionStage &stage, const RowColumns &from) const {
 		RowColumns to;
-		to.carried = stage.Forward(from.carried, source_types, condition.scope.Scoped());
+		to.carried = stage.Forward(from.carried, source_types, condition.budget.scope.Scoped());
 		for (auto &limit : from.limits) {
 			to.limits.push_back(stage.Forward({limit}, {LogicalType::DOUBLE})[0]);
 		}
@@ -776,13 +659,13 @@ private:
 	Raw LayoutRawValues(const DirectCarried &from_scope) {
 		DirectProjectionStage p1(binder.GenerateTableIndex());
 		Raw raw;
-		auto scoped = condition.scope.Scoped();
+		auto scoped = condition.budget.scope.Scoped();
 		raw.rows.carried = p1.Forward(from_scope, source_types, scoped);
 		auto eligible = scoped ? BoolColumn(from_scope.eligible) : nullptr;
 		auto over_state = [&](const Expression &value) {
 			return OverState(value);
 		};
-		for (auto &limit : condition.data_limits) {
+		for (auto &limit : condition.budget.data_limits) {
 			auto value = calc.Cast(calc.Wrap(over_state(*limit.value)), LogicalType::DOUBLE);
 			raw.rows.limits.push_back(p1.Add(calc.Out(DecideOnKeptRows(calc, eligible, value))));
 		}
@@ -819,12 +702,12 @@ private:
 		}
 		for (idx_t k = 0; k < DecisionCount(); k++) {
 			ItemBindings item;
-			auto weights = DirectValuesOn(condition.budget, k);
+			auto weights = DirectValuesOn(condition.budget.weights, k);
 			auto weight = weights.empty() ? Zero() : calc.Wrap(DirectSumOf(optimizer, weights, over_state));
 			item.w = p1.Add(calc.Out(scoped ? calc.If(eligible, weight, Zero()) : weight));
 			raw.rows.items.push_back(item);
 			if (!weights.empty() && !DirectIsFiniteWhereKept(optimizer, weights)) {
-				raw.checks.push_back(number(item.w, condition.budget.names[k]));
+				raw.checks.push_back(number(item.w, condition.budget.weights.names[k]));
 			}
 			raw.values.emplace_back();
 			for (idx_t p = 0; p < condition.objective.size(); p++) {
@@ -947,7 +830,7 @@ private:
 			auto empty = DirectBoxIsEmpty(calc, l, u);
 			auto anchor = calc.If(empty, Zero(), calc.Min({calc.Max({Zero(), l}), u}));
 			auto free_of_budget = Equal(w, Zero());
-			if (condition.scope.Scoped()) {
+			if (condition.budget.scope.Scoped()) {
 				free_of_budget = calc.Any({free_of_budget, calc.Not(BoolColumn(from.carried.eligible))});
 			}
 			// Adding 0.0 turns -0.0 into 0.0, so prices that are equal sort and compare as equal.
@@ -955,7 +838,7 @@ private:
 			// The -infinity of an item outside the ranking is a mark, not a number computed: past a DOUBLE, a price
 			// names the budget.
 			checks.push_back(calc.Out(
-			    DecideNumberCheck(calc, calc.If(free_of_budget, NullDouble(), price), condition.budget_written)));
+			    DecideNumberCheck(calc, calc.If(free_of_budget, NullDouble(), price), condition.budget.written)));
 			item.empty = p4.Add(calc.Out(empty));
 			item.a = p4.Add(calc.Out(anchor));
 			item.wz = p4.Add(calc.Out(free_of_budget));
@@ -1040,9 +923,9 @@ class AggregatePlanBuilder : public ItemAlgebra {
 public:
 	AggregatePlanBuilder(const Condition &condition_p, Optimizer &optimizer_p, DirectSourceReader &reader_p)
 	    : ItemAlgebra(optimizer_p), condition(condition_p), binder(optimizer_p.binder), reader(reader_p) {
-		if (condition.scope.Scoped()) {
-			class_key =
-			    DirectClassKeyOf(condition.scope.keys, condition.scope.when != nullptr || condition.scope.gated);
+		if (condition.budget.scope.Scoped()) {
+			class_key = DirectClassKeyOf(condition.budget.scope.keys,
+			                             condition.budget.scope.when != nullptr || condition.budget.scope.gated);
 		}
 		// Every read computes the items of the row by the same stage: the reader holds it once when it copies the
 		// source, and builds it per read otherwise. The layout is the stage's last build, whose columns every read has.
@@ -1122,10 +1005,10 @@ private:
 	//! The budget's limits L and U in a group: the constants, or with a limit read from the data the group columns
 	//! stage 2 computes.
 	ExprPtr LowerOf(const vector<ColumnBinding> &limits) const {
-		return limits.empty() ? calc.Num(condition.lower) : DoubleColumn(limits[0]);
+		return limits.empty() ? calc.Num(condition.budget.lower) : DoubleColumn(limits[0]);
 	}
 	ExprPtr UpperOf(const vector<ColumnBinding> &limits) const {
-		return limits.empty() ? calc.Num(condition.upper) : DoubleColumn(limits[1]);
+		return limits.empty() ? calc.Num(condition.budget.upper) : DoubleColumn(limits[1]);
 	}
 
 	//! A new read of the source, as stage 1 computes it.
@@ -1151,9 +1034,9 @@ private:
 	//! +infinity is no bound, a lower limit of +infinity cannot be met. A group with no value (the aggregate over no
 	//! row) takes the constant alone, as LEAST and GREATEST skip a NULL.
 	ExprPtr LimitOf(bool upper, const vector<ExprPtr> &limits) const {
-		vector<ExprPtr> sides {calc.Num(upper ? condition.upper : condition.lower)};
+		vector<ExprPtr> sides {calc.Num(upper ? condition.budget.upper : condition.budget.lower)};
 		for (idx_t j = 0; j < limits.size(); j++) {
-			auto comparison = condition.data_limits[j].comparison;
+			auto comparison = condition.budget.data_limits[j].comparison;
 			if (upper ? DecideIsUpperBound(comparison) : DecideIsLowerBound(comparison)) {
 				sides.push_back(limits[j]);
 			}
@@ -1200,13 +1083,13 @@ private:
 			totals.push_back(DoubleColumn(sum));
 		}
 		// Outside a group the limits read nothing, and nothing computed from them is read.
-		auto in_group = condition.scope.Scoped() ? GroupExists(key) : nullptr;
+		auto in_group = condition.budget.scope.Scoped() ? GroupExists(key) : nullptr;
 		vector<ExprPtr> limits;
 		for (auto &value : limit_values) {
 			limits.push_back(DecideOnKeptRows(calc, in_group, DoubleColumn(value)));
 		}
 		auto lower = LimitOf(false, limits), upper = LimitOf(true, limits);
-		auto verdict = VerdictOf(totals, lower, upper, condition.scope.Scoped() ? GroupExists(key) : nullptr);
+		auto verdict = VerdictOf(totals, lower, upper, condition.budget.scope.Scoped() ? GroupExists(key) : nullptr);
 		auto has_rows = calc.Cmp(ExpressionType::COMPARE_GREATERTHAN, calc.Col(LogicalType::BIGINT, rows),
 		                         calc.Constant(Value::BIGINT(0)));
 		// The row checks, what the limits give (a NaN limit), then infeasible and unbounded. The checks of the numbers
@@ -1220,7 +1103,7 @@ private:
 		// a DOUBLE makes its sum so. The sums of the rooms at price zero are parts of these, and the running sums of
 		// stage 3 parts of the rooms.
 		for (auto slot : {TOTAL_S, TOTAL_SUP, TOTAL_SDN}) {
-			checks.push_back(DirectRaiseTooLarge(optimizer, totals[slot], condition.budget_written));
+			checks.push_back(DirectRaiseTooLarge(optimizer, totals[slot], condition.budget.written));
 		}
 		checks.push_back(DirectRaiseIf(calc, calc.Out(calc.And(has_rows, verdict.infeasible)),
 		                               DirectInfeasibleErrorPredicate(optimizer)));
@@ -1241,7 +1124,7 @@ private:
 		stage.columns.over = out.Add(verdict.over);
 		stage.columns.under = out.Add(verdict.under);
 		stage.columns.ok = out.Add(calc.Wrap(DirectAllHold(calc, std::move(checks))));
-		if (!condition.data_limits.empty()) {
+		if (!condition.budget.data_limits.empty()) {
 			stage.columns.limits.push_back(out.Add(lower));
 			stage.columns.limits.push_back(out.Add(upper));
 		}

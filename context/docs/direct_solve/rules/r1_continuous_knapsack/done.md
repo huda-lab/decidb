@@ -1,8 +1,9 @@
 # R1 (continuous knapsack) — what works today
 
 Code:
-`src/optimizer/decide/direct/r1_continuous_knapsack_rule.cpp`; its per-row bounds and the linear terms of the budget and
-the objective come from the shared reader in `direct_bound_reader.cpp`. Class definition and correctness argument:
+`src/optimizer/decide/direct/r1_continuous_knapsack_rule.cpp`; its per-row bounds and the linear terms of the objective
+come from the shared reader in `direct_bound_reader.cpp`, and its budget from `DirectReadBudget`
+(`direct_plan_fragments.cpp`). Class definition and correctness argument:
 [definition.md](definition.md).
 
 ## What it admits

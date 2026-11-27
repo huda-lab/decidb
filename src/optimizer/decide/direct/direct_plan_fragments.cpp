@@ -544,6 +544,82 @@ bool DirectProveSharedScope(const LogicalDecide &decide, const vector<const Dire
 	return true;
 }
 
+//! The same linear terms, in the same order: a `BETWEEN`, or two comparisons written apart, are one budget.
+static bool DirectSameBudgetTerms(const DirectLinearPart &a, const DirectLinearPart &b) {
+	if (a.terms.size() != b.terms.size()) {
+		return false;
+	}
+	for (idx_t i = 0; i < a.terms.size(); i++) {
+		if (a.terms[i].decision != b.terms[i].decision || a.terms[i].sign != b.terms[i].sign ||
+		    !a.terms[i].coefficient->Equals(*b.terms[i].coefficient)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+//! The limit of one clause: a constant the solver reads as a number, folded into the budget's interval, or a value of
+//! the source row, kept for the plan to reduce per group.
+static bool DirectReadBudgetLimit(const LogicalDecide &decide, ClientContext &context, const DirectClause &clause,
+                                  DirectBudget &budget) {
+	DirectLimit limit;
+	if (!DirectReadLimit(decide, context, clause, limit)) {
+		return false;
+	}
+	if (!limit.constant) {
+		budget.data_limits.push_back(std::move(limit.data));
+		return true;
+	}
+	// The binder refuses `<`, `>` and `<>` over a REAL decision, so the comparison is `<=`, `>=` or `=`.
+	auto comparison = clause.Comparison();
+	if (DecideIsUpperBound(comparison)) {
+		budget.upper = MinValue(budget.upper, limit.number);
+	}
+	if (DecideIsLowerBound(comparison)) {
+		budget.lower = MaxValue(budget.lower, limit.number);
+	}
+	return true;
+}
+
+//! One clause of the budget: `SUM(w*x)`, a plain SUM of linear terms (DirectProveSharedScope has proved it plain),
+//! against its limit. The first clause sets the weights; each later one must have the same.
+static bool DirectReadBudgetClause(const LogicalDecide &decide, ClientContext &context, const DirectClause &clause,
+                                   bool first, DirectBudget &budget) {
+	auto sum = clause.PlainSum();
+	DirectLinearPart weights;
+	if (!DirectOnlyLinearTerms(sum->terms) || !DirectReadLinearPart(decide, context, *sum, clause.written, weights)) {
+		return false;
+	}
+	if (first) {
+		budget.weights = std::move(weights);
+	} else if (!DirectSameBudgetTerms(budget.weights, weights)) {
+		return false;
+	}
+	return DirectReadBudgetLimit(decide, context, clause, budget);
+}
+
+bool DirectReadBudget(const LogicalDecide &decide, ClientContext &context, const vector<DirectClause> &clauses,
+                      DirectBudget &budget) {
+	vector<const DirectClause *> aggregates;
+	for (auto &clause : clauses) {
+		if (clause.Aggregate()) {
+			aggregates.push_back(&clause);
+		} else if (!clause.singleton_row) {
+			return false;
+		}
+	}
+	if (aggregates.empty() || !DirectProveSharedScope(decide, aggregates, budget.scope)) {
+		return false;
+	}
+	budget.written = aggregates[0]->written;
+	for (idx_t i = 0; i < aggregates.size(); i++) {
+		if (!DirectReadBudgetClause(decide, context, *aggregates[i], i == 0, budget)) {
+			return false;
+		}
+	}
+	return true;
+}
+
 unique_ptr<LogicalOperator> DirectAddInstanceFlag(Optimizer &optimizer, unique_ptr<LogicalOperator> input,
                                                   const Expression *when, const vector<DirectKeyElement> &classes,
                                                   const vector<DirectKeyElement> &groups, ColumnBinding &flag) {
