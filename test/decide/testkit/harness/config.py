@@ -1,10 +1,11 @@
-"""The run's switches: the names of the variables the kit reads, the one lookup of a mode variable at the call, and the
-one strict parse of the switches at configure time.
+"""The run's switches: the names of the variables the kit reads, the one lookup of a mode variable at the call, the one
+strict parse of the switches at configure time, and the mode a test names for its own queries.
 
 A wrapper reads a mode variable where it uses it, at the call (``mode_value``): its overlay when the overlay names the
 variable, else the environment. So a test that unsets a switch for itself (``monkeypatch.delenv``) runs the way it
 asks. ``RunConfig`` reads the run's switches once, when pytest configures (``testkit/plugins/run_config.py``): a
-misspelled switch stops the run there with one line, and the suite log's mode label comes from it.
+misspelled switch stops the run there with one line, and the suite log's mode label comes from it. A test that runs some
+queries under a mode of its own names it with ``Mode``, whose overlay ``DeciDBCli.under`` lays on a wrapper.
 """
 
 from __future__ import annotations
@@ -35,6 +36,10 @@ DIRECT_SOLVE_ENV: Final = "DECIDB_TEST_DIRECT_SOLVE"
 #: one row at a time. A test that sets ``decide_debug`` itself wins.
 DECIDE_DEBUG_ENV: Final = "DECIDB_TEST_DECIDE_DEBUG"
 
+#: Environment variable that says where DeciDB states a construct natively rather than lowering it (``Native``). DeciDB
+#: reads it itself, once per process (``src/decidb/solver/solver_registry.cpp``); unset, it is ``on``.
+NATIVE_CONSTRUCTS_ENV: Final = "DECIDB_NATIVE_CONSTRUCTS"
+
 #: Multiplies the time budgets of the tests (``scaled``), for a binary that runs slower than a release build, such as a
 #: debug one: every subprocess timeout of this wrapper, and the time limits, delays and bounds the timing tests write
 #: through ``scaled``. A positive number; unset, every budget is the one written.
@@ -63,6 +68,34 @@ class DirectSolve(StrEnum):
     OFF = "off"
     AUTO = "auto"
     REQUIRE = "require"
+
+
+class Native(StrEnum):
+    """A value of ``DECIDB_NATIVE_CONSTRUCTS``: every construct lowered (``off``), every construct the backend declares
+    stated natively (``force``), or the shipping policy, native only where the lowering has no Big-M (``on``)."""
+
+    OFF = "off"
+    FORCE = "force"
+    ON = "on"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Mode:
+    """The mode a test names for some of its queries: a forced backend, a direct-solve mode, a native-constructs
+    value. A field left ``None`` names nothing, so the wrapper keeps that variable as it has it."""
+
+    solver: Solver | None = None
+    direct: DirectSolve | None = None
+    native: Native | None = None
+
+    def to_env(self) -> dict[str, str]:
+        """The overlay that sets the fields this mode names: each field's variable, spelled as its member's value."""
+        fields = (
+            (FORCE_SOLVER_ENV, self.solver),
+            (DIRECT_SOLVE_ENV, self.direct),
+            (NATIVE_CONSTRUCTS_ENV, self.native),
+        )
+        return {name: member.value for name, member in fields if member is not None}
 
 
 class RunConfigError(ValueError):

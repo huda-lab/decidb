@@ -26,6 +26,8 @@ from testkit.harness.config import (
     DIRECT_SOLVE_ENV,
     FORCE_SOLVER_ENV,
     VERIFY_SERIALIZER_ENV,
+    DirectSolve,
+    Mode,
     mode_value,
 )
 from testkit.harness.output import (
@@ -101,6 +103,11 @@ class DeciDBCli:
         return type(self)(
             self.exe, self.db, env={**(self.env or {}), **extra}, verify_serializer=self.verify_serializer
         )
+
+    def under(self, mode: Mode) -> Self:
+        """A copy of this wrapper whose queries run under ``mode``: ``with_env(mode.to_env())``, so a variable
+        ``mode`` does not name stays as this wrapper has it."""
+        return self.with_env(mode.to_env())
 
     def with_verify_serializer(self) -> Self:
         """A copy of this wrapper that round-trips every bound plan through
@@ -274,7 +281,7 @@ class DeciDBCli:
         does the same).
         """
         sql = f"SET threads=1; {sql}"
-        cli = self.with_env({DIRECT_SOLVE_ENV: "off"})
+        cli = self.under(Mode(direct=DirectSolve.OFF))
         env = {**os.environ, **cli.env, "DECIDB_DUMP_MODEL": str(path)}
         proc = run(cli._argv("-c", sql), sql, timeout=timeout, env=env)
         errors = [

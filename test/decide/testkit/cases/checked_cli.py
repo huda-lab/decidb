@@ -12,7 +12,7 @@ from testkit.judge.errors import assert_error_output, assert_error_text
 
 
 class CheckedCli(DeciDBCli):
-    """``DeciDBCli`` with ``assert_error`` and ``assert_error_at``. Its copies (``with_env``,
+    """``DeciDBCli`` with ``assert_error`` and ``assert_error_at``. Its copies (``with_env``, ``under``,
     ``with_verify_serializer``, ``without_verify_serializer``) are ``CheckedCli`` too."""
 
     def assert_error(

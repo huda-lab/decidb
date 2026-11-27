@@ -26,6 +26,7 @@ import pytest
 
 from testkit.oracle.recorder import get_solver
 from testkit.cases.checked_cli import CheckedCli
+from testkit.harness.config import FORCE_SOLVER_ENV
 
 _TPCH_SF = 0.01
 
@@ -151,6 +152,25 @@ def decidb_cli_gurobi(decidb_exe_path, decidb_db_path, _raw_oracle_solver):
         decidb_db_path,
         env={"DECIDB_FORCE_SOLVER": "gurobi"},
     )
+
+
+@pytest.fixture
+def mode_cli(request):
+    """The CLI fixture the test's parametrization names, taken indirectly: ``decidb_cli``, ``decidb_cli_highs`` or
+    ``decidb_cli_gurobi``, as in ``@pytest.mark.parametrize("mode_cli", ["decidb_cli_highs", "decidb_cli_gurobi"],
+    indirect=["mode_cli"])``. The test gets that fixture's wrapper, with its skip, and its id is the fixture's name.
+    """
+    return request.getfixturevalue(request.param)
+
+
+@pytest.fixture
+def unforced_solver(monkeypatch):
+    """Lets DeciDB pick its own backend, whatever the run forces: ``DECIDB_FORCE_SOLVER`` is removed from the
+    environment until the test ends. A module whose tests need DeciDB's own choice declares it with
+    ``pytestmark = pytest.mark.usefixtures("unforced_solver")``: the direct-solve suites do, since a forced backend
+    leaves no direct path, which ``require`` refuses.
+    """
+    monkeypatch.delenv(FORCE_SOLVER_ENV, raising=False)
 
 
 @pytest.fixture(scope="session")
