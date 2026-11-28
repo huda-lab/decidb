@@ -208,6 +208,31 @@ void DirectRowBox(const ExpressionBuilder &calc, const ExprPtr &static_lower, do
 	lower = calc.If(rounded, calc.Min({lower, upper}), lower);
 }
 
+ExprPtr DirectDecisionFloor(const ExpressionBuilder &calc, const vector<DirectBoundClause> &clauses,
+                            const vector<DirectBoundColumns> &columns, idx_t decision, double static_lower) {
+	vector<ColumnBinding> lowering_whens;
+	for (idx_t j = 0; j < clauses.size(); j++) {
+		if (clauses[j].decision == decision && clauses[j].lifts_floor) {
+			D_ASSERT(columns[j].has_when);
+			lowering_whens.push_back(columns[j].when);
+		}
+	}
+	return DirectStaticFloor(calc, static_lower, lowering_whens);
+}
+
+void DirectDecisionRowBox(const ExpressionBuilder &calc, const vector<DirectBoundClause> &clauses,
+                          const vector<ColumnBinding> &clause_lowers, const vector<ColumnBinding> &clause_uppers,
+                          idx_t decision, const ExprPtr &floor, double static_upper, ExprPtr &lower, ExprPtr &upper) {
+	vector<ColumnBinding> lowers, uppers;
+	for (idx_t j = 0; j < clauses.size(); j++) {
+		if (clauses[j].decision == decision) {
+			lowers.push_back(clause_lowers[j]);
+			uppers.push_back(clause_uppers[j]);
+		}
+	}
+	DirectRowBox(calc, floor, static_upper, lowers, uppers, lower, upper);
+}
+
 ExprPtr DirectBoxIsEmpty(const ExpressionBuilder &calc, const ExprPtr &lower, const ExprPtr &upper) {
 	return calc.Any({calc.Cmp(ExpressionType::COMPARE_GREATERTHAN, lower, upper),
 	                 calc.Cmp(ExpressionType::COMPARE_EQUAL, lower, calc.Num(POSITIVE_INFINITY)),
@@ -446,6 +471,37 @@ bool DirectReadQuadraticPart(const LogicalDecide &decide, ClientContext &context
 	return true;
 }
 
+bool DirectFoldSquareFactor(ClientContext &context, const DirectWeightedForm &square, double &factor) {
+	double weight, slope;
+	if (!DirectFoldConstantSum(context, square.weight, weight) ||
+	    !DirectFoldConstantSum(context, square.inner.linear, slope)) {
+		return false;
+	}
+	factor = weight * (slope * slope);
+	return std::isfinite(factor);
+}
+
+bool DirectSquareIsConvex(ClientContext &context, const DirectQuadraticPart &part, const DirectWeightedForm &square) {
+	double factor;
+	if (!DirectFoldSquareFactor(context, square, factor)) {
+		return false;
+	}
+	double oriented = DirectOriented(part.linear, factor);
+	return std::isfinite(oriented) && oriented > 0.0;
+}
+
+bool DirectSquareOnSomeRows(const DirectQuadraticPart &part, const DirectWeightedForm &square) {
+	if (part.kept) {
+		return true;
+	}
+	for (auto &value : square.inner.linear) {
+		if (DecideIsGuarded(*value.expr)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 //===--------------------------------------------------------------------===//
 // Fixed values of a BOOL decision
 //===--------------------------------------------------------------------===//
@@ -480,8 +536,7 @@ const vector<DecideSplitTerm> *DirectFixedTerms(const DirectClause &constraint) 
 }
 
 bool DirectIsOneRowDecision(const LogicalDecide &decide, DirectDomain domain) {
-	return decide.bound.variables.size() == 1 && DirectDomainOf(decide, 0) == domain &&
-	       decide.bound.variable_scopes[0].scope == DecideVarScope::ROW && decide.bound.keyed_scopes.empty();
+	return decide.bound.variables.size() == 1 && DirectAreRowDecisions(decide, domain);
 }
 
 bool DirectAreRowDecisions(const LogicalDecide &decide, DirectDomain domain) {

@@ -22,6 +22,8 @@
 #include "duckdb/planner/operator/logical_comparison_join.hpp"
 #include "duckdb/planner/operator/logical_cross_product.hpp"
 #include "duckdb/planner/operator/logical_cteref.hpp"
+#include "duckdb/planner/operator/logical_dummy_scan.hpp"
+#include "duckdb/planner/operator/logical_expression_get.hpp"
 #include "duckdb/planner/operator/logical_filter.hpp"
 #include "duckdb/planner/operator/logical_materialized_cte.hpp"
 #include "duckdb/planner/operator/logical_projection.hpp"
@@ -620,6 +622,29 @@ bool DirectReadBudget(const LogicalDecide &decide, ClientContext &context, const
 	return true;
 }
 
+vector<ColumnBinding> DirectLayoutDataLimits(const ExpressionBuilder &calc, DirectProjectionStage &stage,
+                                             const DirectBudget &budget, const ExprPtr &eligible,
+                                             const std::function<unique_ptr<Expression>(const Expression &)> &over) {
+	vector<ColumnBinding> limits;
+	for (auto &limit : budget.data_limits) {
+		auto value = calc.Cast(calc.Wrap(over(*limit.value)), LogicalType::DOUBLE);
+		limits.push_back(stage.Add(calc.Out(DecideOnKeptRows(calc, eligible, value))));
+	}
+	return limits;
+}
+
+ExprPtr DirectBudgetLimit(const ExpressionBuilder &calc, const DirectBudget &budget, bool upper,
+                          const vector<ExprPtr> &limits) {
+	vector<ExprPtr> sides {calc.Num(upper ? budget.upper : budget.lower)};
+	for (idx_t j = 0; j < limits.size(); j++) {
+		auto comparison = budget.data_limits[j].comparison;
+		if (upper ? DecideIsUpperBound(comparison) : DecideIsLowerBound(comparison)) {
+			sides.push_back(limits[j]);
+		}
+	}
+	return upper ? calc.Min(sides) : calc.Max(sides);
+}
+
 unique_ptr<LogicalOperator> DirectAddInstanceFlag(Optimizer &optimizer, unique_ptr<LogicalOperator> input,
                                                   const Expression *when, const vector<DirectKeyElement> &classes,
                                                   const vector<DirectKeyElement> &groups, ColumnBinding &flag) {
@@ -754,6 +779,47 @@ DirectScopeState DirectProjectScopes(Binder &binder, unique_ptr<LogicalOperator>
 	projection->children.push_back(std::move(input));
 	state.plan = std::move(projection);
 	return state;
+}
+
+unique_ptr<Expression> DirectGateInstance(Optimizer &optimizer, const ExpressionBuilder &calc,
+                                          unique_ptr<LogicalOperator> &input, bool gated, const Expression *when,
+                                          const vector<DirectKeyElement> &classes,
+                                          const vector<DirectKeyElement> &groups) {
+	if (!gated) {
+		return nullptr;
+	}
+	ColumnBinding flag;
+	input = DirectAddInstanceFlag(optimizer, std::move(input), when, classes, groups, flag);
+	return calc.Out(calc.Col(LogicalType::BOOLEAN, flag));
+}
+
+DirectNumberedRows DirectCrossWithNumbers(Binder &binder, const ExpressionBuilder &calc,
+                                          unique_ptr<LogicalOperator> input, idx_t count) {
+	vector<vector<unique_ptr<Expression>>> numbers;
+	for (idx_t n = 0; n < count; n++) {
+		vector<unique_ptr<Expression>> row;
+		row.push_back(calc.Out(calc.Constant(Value::BIGINT(NumericCast<int64_t>(n)))));
+		numbers.push_back(std::move(row));
+	}
+	auto numbers_index = binder.GenerateTableIndex();
+	auto numbers_get =
+	    make_uniq<LogicalExpressionGet>(numbers_index, vector<LogicalType> {LogicalType::BIGINT}, std::move(numbers));
+	numbers_get->children.push_back(make_uniq<LogicalDummyScan>(binder.GenerateTableIndex()));
+	DirectNumberedRows result;
+	result.plan = LogicalCrossProduct::Create(std::move(input), std::move(numbers_get));
+	result.number = calc.Col(LogicalType::BIGINT, ColumnBinding(numbers_index, 0));
+	return result;
+}
+
+ExprPtr DirectPick(const ExpressionBuilder &calc, const ExprPtr &number, const vector<ExprPtr> &choices) {
+	D_ASSERT(!choices.empty());
+	auto chosen = choices.back();
+	for (idx_t n = choices.size() - 1; n-- > 0;) {
+		auto named =
+		    calc.Cmp(ExpressionType::COMPARE_EQUAL, number, calc.Constant(Value::BIGINT(NumericCast<int64_t>(n))));
+		chosen = calc.If(named, choices[n], chosen);
+	}
+	return chosen;
 }
 
 DirectScopeState DirectProjectScope(Binder &binder, unique_ptr<LogicalOperator> input, bool scoped,

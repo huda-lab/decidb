@@ -428,6 +428,19 @@ struct DirectBudget {
 bool DirectReadBudget(const LogicalDecide &decide, ClientContext &context, const vector<DirectClause> &clauses,
                       DirectBudget &budget);
 
+//! Each data limit of `budget` in `stage`, read as DOUBLE on the rows the budget covers (`eligible`, null for every
+//! row) and NULL elsewhere. `over` re-points a value of the source before it is read.
+vector<ColumnBinding> DirectLayoutDataLimits(const ExpressionBuilder &calc, DirectProjectionStage &stage,
+                                             const DirectBudget &budget, const ExprPtr &eligible,
+                                             const std::function<unique_ptr<Expression>(const Expression &)> &over);
+
+//! One side of the budget in a group: the constant limit and each data limit on that side (an equality is on both),
+//! with `limits` one value per data limit. A value is the number it is, however large (the solver loads a right side
+//! of 1e25 as that number), and an infinite one is infinite. A group with no value (the aggregate over no row) takes
+//! the constant alone, as LEAST and GREATEST skip a NULL.
+ExprPtr DirectBudgetLimit(const ExpressionBuilder &calc, const DirectBudget &budget, bool upper,
+                          const vector<ExprPtr> &limits);
+
 //! Appends to `input` a column that is true when some row `when` keeps in the row's group of `groups` has a class of
 //! `classes` (no NULL in a NO_GROUP element), and returns its binding in `flag`. The flag is the same on every row of
 //! a group. A clause `per K: C` reads each class's `by` group, so a group no class reaches has no instance (D5: a
@@ -480,6 +493,27 @@ struct DirectScopeInput {
 //! stay over the input's columns. `scopes` gives one entry per scope, and the state's `scopes` follows their order.
 DirectScopeState DirectProjectScopes(Binder &binder, unique_ptr<LogicalOperator> input, vector<DirectScopeInput> scopes,
                                      vector<unique_ptr<Expression>> extra);
+
+//! The `instance` a scope passes to DirectProjectScope: for a `gated` scope (`per K:`), the flag DirectAddInstanceFlag
+//! appends to `input`, over `when`, `classes` and `groups`; null otherwise, and `input` is left as it is.
+unique_ptr<Expression> DirectGateInstance(Optimizer &optimizer, const ExpressionBuilder &calc,
+                                          unique_ptr<LogicalOperator> &input, bool gated, const Expression *when,
+                                          const vector<DirectKeyElement> &classes,
+                                          const vector<DirectKeyElement> &groups);
+
+//! The unpivot of a fixed list of columns: `input` crossed with a constant relation of the numbers 0 to `count` - 1,
+//! one copy of each row per number, and `number` the copy's number (BIGINT). A projection over `plan` picks, per copy,
+//! the column the number names (DirectPick). DuckDB's own UNPIVOT is an UNNEST of lists, which costs more per item.
+struct DirectNumberedRows {
+	unique_ptr<LogicalOperator> plan;
+	ExprPtr number;
+};
+DirectNumberedRows DirectCrossWithNumbers(Binder &binder, const ExpressionBuilder &calc,
+                                          unique_ptr<LogicalOperator> input, idx_t count);
+
+//! `choices[n]` on the copy whose number is n (DirectCrossWithNumbers): a CASE over the number, the last choice in
+//! the ELSE.
+ExprPtr DirectPick(const ExpressionBuilder &calc, const ExprPtr &number, const vector<ExprPtr> &choices);
 
 //! A per-row bound read from the data: it must not be NULL on a row its clause keeps, nor NaN when `reject_nan`.
 struct DirectRowBound {

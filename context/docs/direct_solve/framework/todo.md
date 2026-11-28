@@ -61,3 +61,33 @@ solver path answers those queries, so none of them is wrong, only slower.
   the columns the rule names: a second forwarding helper, not the end of forwarding. It fits A1, A2 and N1 of the nine
   rules; measured, the helper adds 97 lines and A1's conversion removes 32, and the projection over the rules it fits
   is about 40 lines removed.
+
+## SQUARE-REACH — whether a square reaches every row, as a reader fact
+
+- **Problem.** N1 and R3 infer that a square misses some rows from a NULL guard on its slope
+  (`DirectSquareOnSomeRows`): the guard of a nullable value wraps every coefficient of the term. A guard that spared
+  the slope would leave the check blind.
+- **Change.** `DirectReadQuadraticPart` records per square whether it is on every row the objective reads, and N1 and
+  R3 read that fact.
+- **Decision needed.** It changes how D3 is decided, not only where. (agent, 2026-11-28): filed, not done; the shared
+  helper keeps the inference as it is.
+- **Done when.** `run_tests.sh -k "n1 or r3"` and `unittest "[decidb]"` pass.
+
+## ONE-PATH-UNPIVOT — R1's one-decision shortcut
+
+- **Problem.** R1 skips the cross product with the numbers relation when a row has one decision, a second route for
+  one shape; R3 always crosses, two events per item.
+- **Change.** Drop the shortcut so every R1 shape takes `DirectCrossWithNumbers`, or keep it as a measured gain.
+- **Decision needed.** It changes a measured plan (`r1`, `r1_global`). (agent, 2026-11-28): kept; measure
+  `run.py --compare --sf 1 --queries r1 r1_global` with and without it first.
+- **Done when.** The figures in R1's `done.md` are renewed and `run_tests.sh -k r1` passes.
+
+## NOT-NULL-FOLD — one place that drops a NULL test that cannot fail
+
+- **Problem.** Two mechanisms drop a NULL test that cannot fail: the direct clause reader for a column a directly
+  scanned table declares NOT NULL (`CanFail`), and `StatisticsPropagator::FoldSkipNullTests`, which runs after direct
+  solve. A NOT NULL column read through a projection or a CTE keeps its test in direct solve.
+- **Change.** Drop the test where `SkipNullData` adds it (`plan_decide.cpp`), from the same facts, so both paths read
+  one fact; or keep the reader's check.
+- **Decision needed.** Where the removal lives. (agent, 2026-11-28): kept in the reader.
+- **Done when.** `run_tests.sh -k "null or r3 or n1"` and `unittest "[decidb]"` pass.

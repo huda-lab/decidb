@@ -358,16 +358,10 @@ private:
 		}
 		for (idx_t d = 0; d < condition.decisions.size(); d++) {
 			// The default floor of 0 is lowered on the rows a clause with a lower bound under a `when` keeps.
-			vector<ColumnBinding> lowering_whens;
-			for (idx_t j = 0; j < condition.clauses.size(); j++) {
-				if (condition.clauses[j].decision == d && condition.clauses[j].lifts_floor) {
-					D_ASSERT(raw.clauses[j].has_when);
-					lowering_whens.push_back(raw.clauses[j].when);
-				}
-			}
-			auto floor = DirectStaticFloor(calc, condition.decisions[d].lower, lowering_whens);
-			bounds.floor.push_back(lowering_whens.empty() ? floor
-			                                              : calc.Col(LogicalType::DOUBLE, p2.Add(calc.Out(floor))));
+			auto floor = DirectDecisionFloor(calc, condition.clauses, raw.clauses, d, condition.decisions[d].lower);
+			bounds.floor.push_back(floor->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT
+			                           ? floor
+			                           : calc.Col(LogicalType::DOUBLE, p2.Add(calc.Out(floor))));
 		}
 		for (idx_t d = 0; d < condition.decisions.size(); d++) {
 			auto sum = DirectFoldQuadratic(optimizer, calc, condition.parts, raw.parts, d);
@@ -389,16 +383,9 @@ private:
 
 	void ComputeBox(DirectProjectionStage &p3, const Bounds &bounds, Box &box) const {
 		for (idx_t d = 0; d < condition.decisions.size(); d++) {
-			vector<ColumnBinding> clause_lowers, clause_uppers;
-			for (idx_t j = 0; j < condition.clauses.size(); j++) {
-				if (condition.clauses[j].decision == d) {
-					clause_lowers.push_back(bounds.lower[j]);
-					clause_uppers.push_back(bounds.upper[j]);
-				}
-			}
 			ExprPtr lower, upper;
-			DirectRowBox(calc, bounds.floor[d], condition.decisions[d].upper, clause_lowers, clause_uppers, lower,
-			             upper);
+			DirectDecisionRowBox(calc, condition.clauses, bounds.lower, bounds.upper, d, bounds.floor[d],
+			                     condition.decisions[d].upper, lower, upper);
 			box.lower.push_back(p3.Add(calc.Out(lower)));
 			box.upper.push_back(p3.Add(calc.Out(upper)));
 			box.a.push_back(p3.Add(calc.Out(calc.Col(LogicalType::DOUBLE, bounds.a[d]))));

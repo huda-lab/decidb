@@ -43,8 +43,7 @@ struct Condition final : DirectApplicabilityCondition {
 	DirectBudget budget;
 	//! Each decision's box before any per-row bound (one per decision), and the per-row clauses the plan evaluates;
 	//! a clause names the decision it bounds.
-	vector<DirectDecisionBox> boxes;
-	vector<DirectBoundClause> clauses;
+	DirectBoundReading bounds;
 	//! The objective's parts, each a signed, scaled sum of linear terms. None for no objective.
 	vector<DirectLinearPart> objective;
 	//! The rows each part reads (DirectObjectivePartKept), null for every row: any other row's value in it is 0.
@@ -71,7 +70,7 @@ public:
 		auto condition = make_uniq<Condition>();
 		condition->source_reads = SOURCE_READS;
 		if (!DirectReadBudget(decide, context, clauses, condition->budget) ||
-		    !ProveBounds(decide, clauses, context, *condition) ||
+		    !DirectReadBounds(decide, clauses, context, condition->bounds) ||
 		    !ProveObjective(decide, objective, context, *condition)) {
 			return nullptr;
 		}
@@ -86,23 +85,9 @@ public:
 	                       const DirectApplicabilityCondition &candidate) const override;
 
 private:
-	bool ProveBounds(const LogicalDecide &decide, const vector<DirectClause> &clauses, ClientContext &context,
-	                 Condition &condition) const;
 	bool ProveObjective(const LogicalDecide &decide, const DirectObjective &objective, ClientContext &context,
 	                    Condition &condition) const;
 };
-
-//! Each decision's box before any per-row bound, and the clauses the plan evaluates per row, from the shared reader.
-bool Rule::ProveBounds(const LogicalDecide &decide, const vector<DirectClause> &clauses, ClientContext &context,
-                       Condition &condition) const {
-	DirectBoundReading reading;
-	if (!DirectReadBounds(decide, clauses, context, reading)) {
-		return false;
-	}
-	condition.clauses = std::move(reading.clauses);
-	condition.boxes = std::move(reading.boxes);
-	return true;
-}
 
 //! The objective: signed, scaled `SUM(v*x)` parts, or none. Each coefficient must be a value of the source row.
 bool Rule::ProveObjective(const LogicalDecide &decide, const DirectObjective &objective, ClientContext &context,
@@ -470,13 +455,8 @@ public:
 			return elements;
 		};
 		auto keys = over_read(condition.budget.scope.keys);
-		unique_ptr<Expression> instance;
-		if (condition.budget.scope.gated) {
-			auto classes = over_read(condition.budget.scope.classes);
-			ColumnBinding flag;
-			read = DirectAddInstanceFlag(optimizer, std::move(read), when.get(), classes, keys, flag);
-			instance = calc.Out(calc.Col(LogicalType::BOOLEAN, flag));
-		}
+		auto instance = DirectGateInstance(optimizer, calc, read, condition.budget.scope.gated, when.get(),
+		                                   over_read(condition.budget.scope.classes), keys);
 		auto state = DirectProjectScope(binder, std::move(read), condition.budget.scope.Scoped(), when.get(), keys, {},
 		                                std::move(instance));
 		state_index = state.state_index;
@@ -582,7 +562,7 @@ private:
 	vector<ColumnBinding> top;
 	RowColumns last;
 	idx_t DecisionCount() const {
-		return condition.boxes.size();
+		return condition.bounds.boxes.size();
 	}
 
 	//! A copy of a proved expression, re-pointed at the scope projection when there is one, else at the read.
@@ -650,15 +630,12 @@ private:
 		auto over_state = [&](const Expression &value) {
 			return OverState(value);
 		};
-		for (auto &limit : condition.budget.data_limits) {
-			auto value = calc.Cast(calc.Wrap(over_state(*limit.value)), LogicalType::DOUBLE);
-			raw.rows.limits.push_back(p1.Add(calc.Out(DecideOnKeptRows(calc, eligible, value))));
-		}
+		raw.rows.limits = DirectLayoutDataLimits(calc, p1, condition.budget, eligible, over_state);
 		auto number = [&](ColumnBinding binding, const DecideNumberNames &names) {
 			return DecideNumberCheck(calc, DoubleColumn(binding), names);
 		};
-		for (idx_t j = 0; j < condition.clauses.size(); j++) {
-			auto &clause = condition.clauses[j];
+		for (idx_t j = 0; j < condition.bounds.clauses.size(); j++) {
+			auto &clause = condition.bounds.clauses[j];
 			auto on_kept = [&](ExprPtr value) {
 				return clause.when ? DecideOnKeptRows(
 				                         calc, calc.Wrap(DecideActiveWhen(calc, OverState(*clause.when).get())), value)
@@ -774,20 +751,17 @@ private:
 	RowColumns AddBox(const RowColumns &from, const vector<DirectBoundColumns> &clause_bounds) {
 		DirectProjectionStage p3(binder.GenerateTableIndex());
 		auto rows = Forward(p3, from);
+		vector<ColumnBinding> clause_lowers, clause_uppers;
+		for (auto &bound : clause_bounds) {
+			clause_lowers.push_back(bound.lower);
+			clause_uppers.push_back(bound.upper);
+		}
 		for (idx_t k = 0; k < DecisionCount(); k++) {
-			vector<ColumnBinding> clause_lowers, clause_uppers, lowering_whens;
-			for (idx_t j = 0; j < condition.clauses.size(); j++) {
-				if (condition.clauses[j].decision == k) {
-					clause_lowers.push_back(clause_bounds[j].lower);
-					clause_uppers.push_back(clause_bounds[j].upper);
-					if (condition.clauses[j].lifts_floor) {
-						lowering_whens.push_back(clause_bounds[j].when);
-					}
-				}
-			}
+			auto &clauses = condition.bounds.clauses;
+			auto floor = DirectDecisionFloor(calc, clauses, clause_bounds, k, condition.bounds.boxes[k].lower);
 			ExprPtr lower, upper;
-			DirectRowBox(calc, DirectStaticFloor(calc, condition.boxes[k].lower, lowering_whens),
-			             condition.boxes[k].upper, clause_lowers, clause_uppers, lower, upper);
+			DirectDecisionRowBox(calc, clauses, clause_lowers, clause_uppers, k, floor, condition.bounds.boxes[k].upper,
+			                     lower, upper);
 			rows.items[k].l = p3.Add(calc.Out(lower));
 			rows.items[k].u = p3.Add(calc.Out(upper));
 		}
@@ -1013,22 +987,6 @@ private:
 		return items;
 	}
 
-	//! One side of the budget in a group: the constant limit and each data limit on that side (an equality is on both).
-	//! A value is the number it is, however
-	//! large (the solver loads a right side of 1e25 as that number), and an infinite one is infinite: an upper limit of
-	//! +infinity is no bound, a lower limit of +infinity cannot be met. A group with no value (the aggregate over no
-	//! row) takes the constant alone, as LEAST and GREATEST skip a NULL.
-	ExprPtr LimitOf(bool upper, const vector<ExprPtr> &limits) const {
-		vector<ExprPtr> sides {calc.Num(upper ? condition.budget.upper : condition.budget.lower)};
-		for (idx_t j = 0; j < limits.size(); j++) {
-			auto comparison = condition.budget.data_limits[j].comparison;
-			if (upper ? DecideIsUpperBound(comparison) : DecideIsLowerBound(comparison)) {
-				sides.push_back(limits[j]);
-			}
-		}
-		return upper ? calc.Min(sides) : calc.Max(sides);
-	}
-
 	//! Stage 2. The aggregate sums stage 1's values over the group (the sums of TotalInputs, the number of rows, the
 	//! value of each limit read from the data, which is one in each group, and whether every row's checks held: a NaN
 	//! or an infinity raises in the row's stage). The projection after it gives the group's limits L and U, and tests
@@ -1073,7 +1031,8 @@ private:
 		for (auto &value : limit_values) {
 			limits.push_back(DecideOnKeptRows(calc, in_group, DoubleColumn(value)));
 		}
-		auto lower = LimitOf(false, limits), upper = LimitOf(true, limits);
+		auto lower = DirectBudgetLimit(calc, condition.budget, false, limits);
+		auto upper = DirectBudgetLimit(calc, condition.budget, true, limits);
 		auto verdict = VerdictOf(totals, lower, upper, condition.budget.scope.Scoped() ? GroupExists(key) : nullptr);
 		auto has_rows = calc.Cmp(ExpressionType::COMPARE_GREATERTHAN, calc.Col(LogicalType::BIGINT, rows),
 		                         calc.Constant(Value::BIGINT(0)));
@@ -1151,38 +1110,20 @@ private:
 		}
 		// One item per decision: the row's plan is crossed with a constant relation that numbers the decisions, and
 		// each item takes the price and room of the decision its number names.
-		vector<ColumnBinding> price_columns, room_columns;
-		vector<vector<unique_ptr<Expression>>> numbers;
+		vector<ExprPtr> price_columns, room_columns;
 		for (idx_t k = 0; k < prices.size(); k++) {
-			price_columns.push_back(narrowed.Add(prices[k]));
-			room_columns.push_back(narrowed.Add(rooms[k]));
-			vector<unique_ptr<Expression>> row;
-			row.push_back(calc.Out(calc.Constant(Value::BIGINT(NumericCast<int64_t>(k)))));
-			numbers.push_back(std::move(row));
+			price_columns.push_back(DoubleColumn(narrowed.Add(prices[k])));
+			room_columns.push_back(DoubleColumn(narrowed.Add(rooms[k])));
 		}
-		auto numbers_index = binder.GenerateTableIndex();
-		auto numbers_get = make_uniq<LogicalExpressionGet>(numbers_index, vector<LogicalType> {LogicalType::BIGINT},
-		                                                   std::move(numbers));
-		numbers_get->children.push_back(make_uniq<LogicalDummyScan>(binder.GenerateTableIndex()));
 		auto crossed =
-		    LogicalCrossProduct::Create(items.Repoint(narrowed.Finish(std::move(items.plan))), std::move(numbers_get));
-		auto number = calc.Col(LogicalType::BIGINT, ColumnBinding(numbers_index, 0));
-		auto pick = [&](const vector<ColumnBinding> &values) {
-			auto chosen = DoubleColumn(values.back());
-			for (idx_t k = values.size() - 1; k > 0; k--) {
-				auto named = calc.Cmp(ExpressionType::COMPARE_EQUAL, number,
-				                      calc.Constant(Value::BIGINT(NumericCast<int64_t>(k - 1))));
-				chosen = calc.If(named, DoubleColumn(values[k - 1]), chosen);
-			}
-			return chosen;
-		};
+		    DirectCrossWithNumbers(binder, calc, items.Repoint(narrowed.Finish(std::move(items.plan))), prices.size());
 		DirectProjectionStage out(binder.GenerateTableIndex());
 		for (idx_t i = 0; i < class_key.types.size(); i++) {
 			narrow.key.push_back(out.Add(KeyColumn(i, item_key)));
 		}
-		narrow.price = out.Add(pick(price_columns));
-		narrow.rooms = out.Add(pick(room_columns));
-		narrow.plan = out.Finish(std::move(crossed));
+		narrow.price = out.Add(DirectPick(calc, crossed.number, price_columns));
+		narrow.rooms = out.Add(DirectPick(calc, crossed.number, room_columns));
+		narrow.plan = out.Finish(std::move(crossed.plan));
 		return narrow;
 	}
 

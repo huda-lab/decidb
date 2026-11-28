@@ -32,41 +32,11 @@ struct Condition final : DirectApplicabilityCondition {
 	DirectBudget budget;
 	//! Each decision's box before any per-row bound, and the per-row clauses the plan evaluates; a clause names the
 	//! decision it bounds.
-	vector<DirectDecisionBox> boxes;
-	vector<DirectBoundClause> clauses;
+	DirectBoundReading bounds;
 	vector<DirectQuadraticPart> parts;
 	//! The objective as a message names it: a number computed from it past a DOUBLE names it.
 	DecideClauseRef objective_written;
 };
-
-//! The square is on every row the objective reads: its part has no `when` (its own or the objective's), and no NULL
-//! guard wraps its slope. The guard of a value that may be NULL in the square's part wraps every coefficient of the
-//! term, the slope `w` of `k*(w*x + t)^2` among them (GuardCoefficients), so a guarded `w` is how a row without the
-//! square shows here. Such a row has no curvature and its spend jumps at one price, which this class does not cover
-//! (D3).
-static bool SquareOnEveryRow(const DirectQuadraticPart &part, const DirectWeightedForm &square) {
-	if (part.kept) {
-		return false;
-	}
-	for (auto &value : square.inner.linear) {
-		if (DecideIsGuarded(*value.expr)) {
-			return false;
-		}
-	}
-	return true;
-}
-
-//! The square's factor `k * w^2`, oriented as a minimization, is one positive constant (D4): its weight and its slope
-//! fold to constants, so every row has the same curvature K in the square's decision.
-static bool SquareIsConvex(ClientContext &context, const DirectQuadraticPart &part, const DirectWeightedForm &square) {
-	double weight, slope;
-	if (!DirectFoldConstantSum(context, square.weight, weight) ||
-	    !DirectFoldConstantSum(context, square.inner.linear, slope)) {
-		return false;
-	}
-	double oriented = DirectOriented(part.linear, weight * (slope * slope));
-	return std::isfinite(oriented) && oriented > 0.0;
-}
 
 class Rule final : public DirectSolveRule {
 public:
@@ -86,7 +56,7 @@ public:
 		condition->source_reads = 2;
 		condition->objective_written = objective.written;
 		if (!DirectReadBudget(decide, context, clauses, condition->budget) ||
-		    !ProveBoxes(decide, clauses, context, *condition) ||
+		    !DirectReadBounds(decide, clauses, context, condition->bounds) ||
 		    !ProveObjective(decide, objective, context, *condition)) {
 			return nullptr;
 		}
@@ -101,26 +71,14 @@ public:
 	                       const DirectApplicabilityCondition &candidate) const override;
 
 private:
-	bool ProveBoxes(const LogicalDecide &decide, const vector<DirectClause> &clauses, ClientContext &context,
-	                Condition &condition) const;
 	bool ProveObjective(const LogicalDecide &decide, const DirectObjective &objective, ClientContext &context,
 	                    Condition &condition) const;
 };
 
-//! Each decision's box before any per-row bound, and the clauses the plan evaluates per row, from the shared reader.
-bool Rule::ProveBoxes(const LogicalDecide &decide, const vector<DirectClause> &clauses, ClientContext &context,
-                      Condition &condition) const {
-	DirectBoundReading reading;
-	if (!DirectReadBounds(decide, clauses, context, reading)) {
-		return false;
-	}
-	condition.boxes = std::move(reading.boxes);
-	condition.clauses = std::move(reading.clauses);
-	return true;
-}
-
 //! `SUM` parts of linear terms, per-row constants and exactly one square per decision, on every row and convex. The
-//! squares are what keep R3 apart from R1, which reads linear terms alone.
+//! squares are what keep R3 apart from R1, which reads linear terms alone. A row without the square has no curvature
+//! and its spend jumps at one price, which this class does not cover (D3). Each square's factor `k * w^2` is one
+//! positive constant (D4), so every row has the same curvature K in the square's decision.
 bool Rule::ProveObjective(const LogicalDecide &decide, const DirectObjective &objective, ClientContext &context,
                           Condition &condition) const {
 	vector<bool> has_square(decide.bound.variables.size(), false);
@@ -131,7 +89,8 @@ bool Rule::ProveObjective(const LogicalDecide &decide, const DirectObjective &ob
 		}
 		for (auto &square : read.squares) {
 			auto decision = square.inner.decision;
-			if (has_square[decision] || !SquareOnEveryRow(read, square) || !SquareIsConvex(context, read, square)) {
+			if (has_square[decision] || DirectSquareOnSomeRows(read, square) ||
+			    !DirectSquareIsConvex(context, read, square)) {
 				return false;
 			}
 			has_square[decision] = true;
@@ -185,6 +144,10 @@ public:
 	    : condition(condition_p), optimizer(optimizer_p), binder(optimizer_p.binder), calc(optimizer_p.context),
 	      source_bindings(source_bindings_p), source_types(source_types_p) {
 		D_ASSERT(source_bindings.size() == source_types.size());
+		auto &scope = condition.budget.scope;
+		if (scope.Scoped()) {
+			class_key = DirectClassKeyOf(scope.keys, scope.when != nullptr || scope.gated);
+		}
 	}
 
 	//! The class plan over the first read `rows`: the group key's columns, then the group's price and whether its
@@ -280,6 +243,13 @@ private:
 	ExpressionBuilder calc;
 	vector<ColumnBinding> source_bindings;
 	vector<LogicalType> source_types;
+	//! The group key (DirectClassKeyOf); empty when the budget is unscoped.
+	DirectClassKey class_key;
+
+	//! The type of the group key's column `i`.
+	LogicalType KeyType(idx_t i) const {
+		return class_key.types[i];
+	}
 
 	ExprPtr Double(ColumnBinding binding) const {
 		return calc.Col(LogicalType::DOUBLE, binding);
@@ -297,12 +267,8 @@ private:
 	//! The scope of a read of the source: [W0] and the scope projection, which both reads take.
 	DirectScopeState ScopeOf(unique_ptr<LogicalOperator> rows) const {
 		auto &scope = condition.budget.scope;
-		unique_ptr<Expression> instance;
-		if (scope.gated) {
-			ColumnBinding flag;
-			rows = DirectAddInstanceFlag(optimizer, std::move(rows), scope.when.get(), scope.classes, scope.keys, flag);
-			instance = calc.Out(calc.Col(LogicalType::BOOLEAN, flag));
-		}
+		auto instance =
+		    DirectGateInstance(optimizer, calc, rows, scope.gated, scope.when.get(), scope.classes, scope.keys);
 		return DirectProjectScope(binder, std::move(rows), Scoped(), scope.when.get(), scope.keys, {},
 		                          std::move(instance));
 	}
@@ -313,25 +279,12 @@ private:
 		return index == DConstants::INVALID_INDEX ? expr.Copy() : DirectOverProjection(expr, source_bindings, index);
 	}
 
-	//! The limit on one side: the constant one and, per group, the data limits on that side (one value in each group;
-	//! a NULL skips its instance, which LEAST and GREATEST read as no limit).
-	ExprPtr LimitOf(bool upper, const vector<ColumnBinding> &limits) const {
-		vector<ExprPtr> sides {calc.Num(upper ? condition.budget.upper : condition.budget.lower)};
-		for (idx_t j = 0; j < limits.size(); j++) {
-			auto comparison = condition.budget.data_limits[j].comparison;
-			if (upper ? DecideIsUpperBound(comparison) : DecideIsLowerBound(comparison)) {
-				sides.push_back(Double(limits[j]));
-			}
-		}
-		return upper ? calc.Min(sides) : calc.Max(sides);
-	}
-
 	//===------------------------------------------------------------------===//
 	// P1-P4: the row's values
 	//===------------------------------------------------------------------===//
 
 	idx_t DecisionCount() const {
-		return condition.boxes.size();
+		return condition.bounds.boxes.size();
 	}
 
 	//! The scope, then P1-P4, over one read: every raw value on the rows that read it (a row a `when` drops reads
@@ -350,8 +303,8 @@ private:
 		// P1: raw values.
 		DirectProjectionStage p1(binder.GenerateTableIndex());
 		auto carried1 = p1.Forward(from_scope, source_types, Scoped());
-		auto clauses =
-		    DirectLayoutBoundClauses(optimizer, calc, p1, condition.clauses, source_bindings, over_state, checks);
+		auto clauses = DirectLayoutBoundClauses(optimizer, calc, p1, condition.bounds.clauses, source_bindings,
+		                                        over_state, checks);
 		vector<DirectQuadraticColumns> parts;
 		for (auto &part : condition.parts) {
 			parts.push_back(
@@ -372,11 +325,7 @@ private:
 				checks.push_back(std::move(check));
 			}
 		}
-		vector<ColumnBinding> limits1;
-		for (auto &limit : condition.budget.data_limits) {
-			auto value = calc.Cast(calc.Wrap(over_state(*limit.value)), LogicalType::DOUBLE);
-			limits1.push_back(p1.Add(calc.Out(DecideOnKeptRows(calc, eligible, value))));
-		}
+		auto limits1 = DirectLayoutDataLimits(calc, p1, condition.budget, eligible, over_state);
 		auto plan = p1.Finish(std::move(state.plan));
 
 		// P2: each clause's ends, each decision's static floor, K, b and a, and the check on every raw value.
@@ -384,7 +333,7 @@ private:
 		auto carried2 = p2.Forward(carried1, source_types, Scoped());
 		auto limits2 = p2.Forward(limits1, vector<LogicalType>(limits1.size(), LogicalType::DOUBLE));
 		vector<ColumnBinding> clause_lowers, clause_uppers;
-		for (idx_t j = 0; j < condition.clauses.size(); j++) {
+		for (idx_t j = 0; j < condition.bounds.clauses.size(); j++) {
 			ExprPtr lower, upper;
 			DirectClauseBounds(calc, clauses[j], lower, upper);
 			clause_lowers.push_back(p2.Add(calc.Out(lower)));
@@ -394,15 +343,11 @@ private:
 		vector<ExprPtr> floors;
 		for (idx_t d = 0; d < decisions; d++) {
 			// The static floor reads the `when` of each clause that lowers it, a column of P1.
-			vector<ColumnBinding> lowering_whens;
-			for (idx_t j = 0; j < condition.clauses.size(); j++) {
-				if (condition.clauses[j].decision == d && condition.clauses[j].lifts_floor) {
-					D_ASSERT(clauses[j].has_when);
-					lowering_whens.push_back(clauses[j].when);
-				}
-			}
-			auto floor = DirectStaticFloor(calc, condition.boxes[d].lower, lowering_whens);
-			floors.push_back(lowering_whens.empty() ? floor : Double(p2.Add(calc.Out(floor))));
+			auto floor =
+			    DirectDecisionFloor(calc, condition.bounds.clauses, clauses, d, condition.bounds.boxes[d].lower);
+			floors.push_back(floor->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT
+			                     ? floor
+			                     : Double(p2.Add(calc.Out(floor))));
 			auto sum = DirectFoldQuadratic(optimizer, calc, condition.parts, parts, d);
 			if (sum.linear) {
 				checks.push_back(DirectRaiseTooLarge(optimizer, sum.linear, condition.objective_written));
@@ -421,15 +366,9 @@ private:
 		auto limits3 = p3.Forward(limits2, vector<LogicalType>(limits2.size(), LogicalType::DOUBLE));
 		vector<ColumnBinding> lo3, hi3, k3, b3, a3;
 		for (idx_t d = 0; d < decisions; d++) {
-			vector<ColumnBinding> lowers, uppers;
-			for (idx_t j = 0; j < condition.clauses.size(); j++) {
-				if (condition.clauses[j].decision == d) {
-					lowers.push_back(clause_lowers[j]);
-					uppers.push_back(clause_uppers[j]);
-				}
-			}
 			ExprPtr lower, upper;
-			DirectRowBox(calc, floors[d], condition.boxes[d].upper, lowers, uppers, lower, upper);
+			DirectDecisionRowBox(calc, condition.bounds.clauses, clause_lowers, clause_uppers, d, floors[d],
+			                     condition.bounds.boxes[d].upper, lower, upper);
 			lo3.push_back(p3.Add(calc.Out(lower)));
 			hi3.push_back(p3.Add(calc.Out(upper)));
 			k3.push_back(p3.Add(calc.Out(Double(k2[d]))));
@@ -477,9 +416,10 @@ private:
 	// P5 and E: the items' breakpoints, as events
 	//===------------------------------------------------------------------===//
 
-	//! The columns P5 gives one item: its two breakpoints and the change each makes to S's intercept and slope.
-	struct ItemEvents {
-		ColumnBinding leave, reach, leave_intercept, reach_intercept, leave_slope, reach_slope;
+	//! The columns P5 gives the row's events, event 2*d being item d's leave and 2*d + 1 its reach: each event's price
+	//! and the change it makes to S's intercept and slope.
+	struct RowEvents {
+		vector<ExprPtr> prices, intercepts, slopes;
 	};
 
 	//! P5 gives each item its two breakpoints and E unpivots them into two events per item. As the price falls toward
@@ -497,10 +437,10 @@ private:
 		DirectProjectionStage p5(binder.GenerateTableIndex());
 		vector<ColumnBinding> keys5;
 		for (idx_t i = 0; i < values.carried.keys.size(); i++) {
-			keys5.push_back(p5.Add(calc.Out(calc.Col(values.carried.key.types[i], values.carried.keys[i]))));
+			keys5.push_back(p5.Add(calc.Out(calc.Col(KeyType(i), values.carried.keys[i]))));
 		}
 		auto limits5 = p5.Forward(values.limits, vector<LogicalType>(values.limits.size(), LogicalType::DOUBLE));
-		vector<ItemEvents> items;
+		RowEvents row_events;
 		vector<ExprPtr> spends, highests, lowests, start_intercepts, start_slopes;
 		for (auto &item : values.items) {
 			auto a = Double(item.a);
@@ -529,14 +469,15 @@ private:
 				return calc.If(moves, calc.Mul(a, end), calc.Mul(a, unpriced));
 			};
 			auto ar = calc.Mul(a, r);
-			ItemEvents events;
-			events.leave = p5.Add(calc.Out(breakpoint(left)));
-			events.reach = p5.Add(calc.Out(breakpoint(right)));
-			events.leave_intercept = p5.Add(calc.Out(at(left, calc.Mul(a, calc.Sub(c, left)))));
-			events.reach_intercept = p5.Add(calc.Out(at(right, calc.Mul(a, calc.Sub(right, c)))));
-			events.leave_slope = p5.Add(calc.Out(at(left, calc.Neg(ar))));
-			events.reach_slope = p5.Add(calc.Out(at(right, ar)));
-			items.push_back(events);
+			auto add = [&](vector<ExprPtr> &columns, ExprPtr value) {
+				columns.push_back(Double(p5.Add(calc.Out(value))));
+			};
+			add(row_events.prices, breakpoint(left));
+			add(row_events.prices, breakpoint(right));
+			add(row_events.intercepts, at(left, calc.Mul(a, calc.Sub(c, left))));
+			add(row_events.intercepts, at(right, calc.Mul(a, calc.Sub(right, c))));
+			add(row_events.slopes, at(left, calc.Neg(ar)));
+			add(row_events.slopes, at(right, ar));
 			auto free_from_start = calc.And(moves, calc.Not(calc.Fn("isfinite", left)));
 			spends.push_back(calc.Mul(a, unpriced));
 			highests.push_back(spend_at(left));
@@ -560,52 +501,28 @@ private:
 		auto rows = p5.Finish(std::move(values.plan));
 
 		// E: the row crossed with its event numbers; event 2*d is item d's leave, event 2*d + 1 its reach.
-		auto event_count = 2 * items.size();
-		vector<vector<unique_ptr<Expression>>> numbers;
-		for (idx_t n = 0; n < event_count; n++) {
-			vector<unique_ptr<Expression>> row;
-			row.push_back(calc.Out(calc.Constant(Value::BIGINT(NumericCast<int64_t>(n)))));
-			numbers.push_back(std::move(row));
-		}
-		auto numbers_index = binder.GenerateTableIndex();
-		auto numbers_get = make_uniq<LogicalExpressionGet>(numbers_index, vector<LogicalType> {LogicalType::BIGINT},
-		                                                   std::move(numbers));
-		numbers_get->children.push_back(make_uniq<LogicalDummyScan>(binder.GenerateTableIndex()));
-		auto crossed = LogicalCrossProduct::Create(std::move(rows), std::move(numbers_get));
-		auto number = calc.Col(LogicalType::BIGINT, ColumnBinding(numbers_index, 0));
-		auto is = [&](idx_t n) {
-			return calc.Cmp(ExpressionType::COMPARE_EQUAL, number,
-			                calc.Constant(Value::BIGINT(NumericCast<int64_t>(n))));
-		};
-		// The value of event `number`: `leave` of its item for an even number, `reach` for an odd one.
-		auto pick = [&](ColumnBinding ItemEvents::*leave, ColumnBinding ItemEvents::*reach) {
-			auto value = Double(items.back().*reach);
-			for (idx_t n = event_count - 1; n-- > 0;) {
-				auto &item = items[n / 2];
-				value = calc.If(is(n), Double(n % 2 == 0 ? item.*leave : item.*reach), value);
-			}
-			return value;
-		};
+		auto crossed = DirectCrossWithNumbers(binder, calc, std::move(rows), row_events.prices.size());
 		auto on_first = [&](ColumnBinding value) {
-			return calc.If(is(0), Double(value), zero);
+			auto first = calc.Cmp(ExpressionType::COMPARE_EQUAL, crossed.number, calc.Constant(Value::BIGINT(0)));
+			return calc.If(first, Double(value), zero);
 		};
 
 		EventColumns events;
 		DirectProjectionStage e(binder.GenerateTableIndex());
 		for (idx_t i = 0; i < keys5.size(); i++) {
-			events.keys.push_back(e.Add(calc.Out(calc.Col(values.carried.key.types[i], keys5[i]))));
+			events.keys.push_back(e.Add(calc.Out(calc.Col(KeyType(i), keys5[i]))));
 		}
 		events.limits = e.Forward(limits5, vector<LogicalType>(limits5.size(), LogicalType::DOUBLE));
-		events.price = e.Add(calc.Out(pick(&ItemEvents::leave, &ItemEvents::reach)));
-		events.intercept = e.Add(calc.Out(pick(&ItemEvents::leave_intercept, &ItemEvents::reach_intercept)));
-		events.slope = e.Add(calc.Out(pick(&ItemEvents::leave_slope, &ItemEvents::reach_slope)));
+		events.price = e.Add(calc.Out(DirectPick(calc, crossed.number, row_events.prices)));
+		events.intercept = e.Add(calc.Out(DirectPick(calc, crossed.number, row_events.intercepts)));
+		events.slope = e.Add(calc.Out(DirectPick(calc, crossed.number, row_events.slopes)));
 		events.spend = e.Add(calc.Out(on_first(spend)));
 		events.highest = e.Add(calc.Out(on_first(highest)));
 		events.lowest = e.Add(calc.Out(on_first(lowest)));
 		events.start_intercept = e.Add(calc.Out(on_first(start_intercept)));
 		events.start_slope = e.Add(calc.Out(on_first(start_slope)));
 		events.valid = e.Add(calc.Out(Boolean(valid)));
-		events.plan = e.Finish(std::move(crossed));
+		events.plan = e.Finish(std::move(crossed.plan));
 		return events;
 	}
 
@@ -619,7 +536,7 @@ private:
 	WindowColumns Window(EventColumns events) const {
 		vector<ExprPtr> partitions;
 		for (idx_t i = 0; i < events.keys.size(); i++) {
-			partitions.push_back(calc.Col(GroupKeyType(i), events.keys[i]));
+			partitions.push_back(calc.Col(KeyType(i), events.keys[i]));
 		}
 		auto window_index = binder.GenerateTableIndex();
 		auto window = make_uniq<LogicalWindow>(window_index);
@@ -658,15 +575,6 @@ private:
 		return result;
 	}
 
-	//! The type of the group key's column `i`.
-	LogicalType GroupKeyType(idx_t i) const {
-		return ClassKey().types[i];
-	}
-	DirectClassKey ClassKey() const {
-		auto &scope = condition.budget.scope;
-		return DirectClassKeyOf(scope.keys, scope.when != nullptr || scope.gated);
-	}
-
 	//===------------------------------------------------------------------===//
 	// Q: the target, and S at each event
 	//===------------------------------------------------------------------===//
@@ -677,8 +585,12 @@ private:
 	//! least T: the last such price starts the piece that holds T.
 	TargetColumns Targets(WindowColumns window) const {
 		auto &events = window.events;
-		auto lower = LimitOf(false, window.limits);
-		auto upper = LimitOf(true, window.limits);
+		vector<ExprPtr> limits;
+		for (auto &limit : window.limits) {
+			limits.push_back(Double(limit));
+		}
+		auto lower = DirectBudgetLimit(calc, condition.budget, false, limits);
+		auto upper = DirectBudgetLimit(calc, condition.budget, true, limits);
 		auto spend = Double(window.spend);
 		auto target = calc.If(calc.Cmp(ExpressionType::COMPARE_GREATERTHAN, spend, upper), upper,
 		                      calc.If(calc.Cmp(ExpressionType::COMPARE_LESSTHAN, spend, lower), lower, NullDouble()));
@@ -691,7 +603,7 @@ private:
 		TargetColumns result;
 		DirectProjectionStage q(binder.GenerateTableIndex());
 		for (idx_t i = 0; i < events.keys.size(); i++) {
-			result.keys.push_back(q.Add(calc.Out(calc.Col(GroupKeyType(i), events.keys[i]))));
+			result.keys.push_back(q.Add(calc.Out(calc.Col(KeyType(i), events.keys[i]))));
 		}
 		result.price = q.Add(calc.Out(price));
 		// NULL where the event has no price or no target.
@@ -721,7 +633,7 @@ private:
 		DirectAggregateStage stage(binder);
 		GroupColumns result;
 		for (idx_t i = 0; i < targets.keys.size(); i++) {
-			result.keys.push_back(stage.Group(calc.Out(calc.Col(GroupKeyType(i), targets.keys[i]))));
+			result.keys.push_back(stage.Group(calc.Out(calc.Col(KeyType(i), targets.keys[i]))));
 		}
 		auto any = [&](ColumnBinding value) {
 			return stage.Add(DirectHashAggregate(optimizer, calc, "any_value", Double(value)));
@@ -771,9 +683,9 @@ private:
 
 		vector<ExprPtr> key_columns;
 		for (auto &key : group.keys) {
-			key_columns.push_back(calc.Col(GroupKeyType(key_columns.size()), key));
+			key_columns.push_back(calc.Col(KeyType(key_columns.size()), key));
 		}
-		auto present = Scoped() ? DirectClassPresent(calc, ClassKey(), key_columns) : calc.Bool(true);
+		auto present = Scoped() ? DirectClassPresent(calc, class_key, key_columns) : calc.Bool(true);
 		auto has_rows = calc.Cmp(ExpressionType::COMPARE_GREATERTHAN, calc.Col(LogicalType::BIGINT, group.rows),
 		                         calc.Constant(Value::BIGINT(0)));
 		auto infeasible = calc.Any({calc.Cmp(ExpressionType::COMPARE_GREATERTHAN, lower, upper),

@@ -49,7 +49,8 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
   `DirectProjectionStage`, which gives every column its binding as it is added and becomes a `LogicalProjection` over a
   child. S1, R1, N1 and S3 also share `DirectProveSharedScope` (the clauses read together have one `by` key, `per`
   classes and `when`, else the rule declines; each rule's condition holds the `DirectSharedScope` it proves) and
-  `DirectAddInstanceFlag` (a `per K:` clause has no instance in a `by` group that no kept class reaches, D5). The proof is the composition of
+  `DirectAddInstanceFlag` (a `per K:` clause has no instance in a `by` group that no kept class reaches, D5), which
+  `DirectGateInstance` adds for a gated scope and hands to the scope projection. The proof is the composition of
   `DirectReadScope` (one clause's scope) and `DirectSameScope` (two scopes alike); keys compare as sets
   (`DirectKeyWithin`, every expression of one is in the other, and `DirectSameKey`, within both ways), since the binder
   keeps one key entry per set of columns (`FindOrCreateDecideKey`).
@@ -57,8 +58,12 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
   clauses share one scope (`DirectProveSharedScope`), are plain sums of linear terms with the same terms in the same
   order (a `BETWEEN`, or the same sum compared twice), and each has a limit `DirectReadLimit` reads, a constant folded
   into `[L, U]` or a value of the data kept for the plan. Every other clause is a bound on one decision. R1 reads its
-  budget with it; it stands beside the scope reader, in `direct_plan_fragments.hpp`, because a budget is a shared
-  scope with weights and limits, and `DirectSharedScope` lives there.
+  budget with it, and R3; it stands beside the scope reader, in `direct_plan_fragments.hpp`, because a budget is a
+  shared scope with weights and limits, and `DirectSharedScope` lives there. In the plan, `DirectLayoutDataLimits`
+  reads each data limit on the rows the budget covers, and `DirectBudgetLimit` gives one side of the budget in a group.
+  `DirectCrossWithNumbers` and `DirectPick` are the unpivot of a fixed list of columns: the row crossed with a constant
+  relation of numbers, and a CASE that picks the column a number names (R1's decisions, R3's events). DuckDB's own
+  UNPIVOT is an `UNNEST` of lists, which costs more per item (R1 `done.md`).
   - **A separable quadratic objective** (A1, N1 and A2: `a*x^2 + b*x` per decision) takes three fragments, in plan
     order. `DirectLayoutQuadraticPart` (P1) lays out a `DirectQuadraticPart` in the rule's first projection: its mask,
     the sum of its linear coefficients per decision, and for each square its weight `k`, slope `w` and constant `t` of
@@ -233,20 +238,21 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
   - **Per-row bounds on a decision.** A per-row bound is read by the solver path's own classifier
     (`DecideReadSingletonRow`, stored on the `DirectClause` as `singleton_row` and `bound`), so direct solve admits the
     values the solver admits, as DuckDB evaluates the comparison (D64). A per-row constraint is read as a bound only
-    when the classifier read it as a bound on one decision (`singleton_row`). `DirectReadBounds` folds
-    `variable_bound`s into each decision's static box (default `[0, inf)`, a BOOL kept in `{0, 1}`, ends of magnitude
-    1e20 or more infinite): the written `(sense, k)` into a box the domain check reads, the admitted ends into the box
-    the answer reads. Every other bound is a per-row clause carrying the classifier's admitted `lower` and `upper`
-    expressions. `DirectStaticFloor` lowers a decision's static floor on the rows where a lower bound under a `when`
-    replaces the default of 0. `DirectClauseBounds` reads one clause's two ends on a row (no bound on a row its `when`
-    drops), and `DirectRowBox` intersects them with the box. A floor above the top by rounding alone is closed onto
-    the top, as the model builder closes every column once its box is final (stage 06), with the same
+    when the classifier read it as a bound on one decision (`singleton_row`). `DirectReadBounds` folds `variable_bound`s
+    into each decision's static box (default `[0, inf)`, a BOOL kept in `{0, 1}`, ends of magnitude 1e20 or more
+    infinite): the written `(sense, k)` into a box the domain check reads, the admitted ends into the box the answer
+    reads. Every other bound is a per-row clause carrying the classifier's admitted `lower` and `upper` expressions.
+    `DirectStaticFloor` lowers a decision's static floor on the rows where a lower bound under a `when` replaces the
+    default of 0. `DirectClauseBounds` reads one clause's two ends on a row (no bound on a row its `when` drops), and
+    `DirectRowBox` intersects them with the box; `DirectDecisionFloor` and `DirectDecisionRowBox` apply the two to one
+    decision, from the clauses that name it (A1, R1, R3). A floor above the top by rounding alone is closed onto the
+    top, as the model builder closes every column once its box is final (stage 06), with the same
     `DECIDE_ROUNDED_BOX_RELATIVE_TOLERANCE`, so A1, A2 and R1 answer such a box as the solver does
     (`test_rounded_box_is_one_point_on_the_direct_plan`). `DirectBoxIsEmpty` is true on a row whose box no value
     satisfies. `DirectRowBox` leaves a static end that is infinite out of the `GREATEST` (lower) or `LEAST` (upper): an
     infinite end clamps nothing, because −∞ is `GREATEST`'s identity and +∞ is `LEAST`'s for every value but NaN, and a
-    NaN bound has raised before the box is read. A box with no other end on that side is the constant ±∞. The floor of
-    a decision that no `when` can lower is the constant itself, so the plan carries no column for it.
+    NaN bound has raised before the box is read. A box with no other end on that side is the constant ±∞. The floor of a
+    decision that no `when` can lower is the constant itself, so the plan carries no column for it.
   - **Fixed values of a `BOOL` decision.** `DirectReadFixedValues` (S1 and S3) reads each per-row clause on the decision
     (`DirectFixedTerms`: `x = 1`, `2 * x >= 1`, `x <= flag`, `x <> c`, under an optional `when`) as the set of {0, 1} it
     allows, into a condition per clause that fixes a row to 1 and one that fixes it to 0; a row that allows neither
@@ -303,7 +309,10 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
   - **Policy stays in the rule.** Each rule keeps its own policy around the readers, and no rule keeps a copy of one.
     S1 declines a filtered part, a non-linear term, a second decision and a coefficient that may raise beside other
     terms, and flattens the part per term. N1 and A2 fold the objective square's slope with `DirectFoldConstantSum`; A1
-    and N1 fold its weight the same way and so decline one read from the data, which A2 takes.
+    and N1 fold its weight the same way and so decline one read from the data, which A2 takes. N1 and R3 share the
+    square's tests: `DirectSquareIsConvex` (its factor `k*w^2` folds to one constant, positive once oriented, through
+    `DirectFoldSquareFactor`) and `DirectSquareOnSomeRows` (a `when` on its part, or a NULL guard on its slope, leaves
+    some row without it).
 - **`ExpressionBuilder`** (`decide_expression_builder.hpp`, in `optimizer/decide/` beside the passes that use it too;
   Fowler's Expression Builder) is a small fluent helper over bound expressions that passes them as `ExprPtr`. It is
   the one way the direct-solve code, the bound-side rewrite, the ABS rewrite and singleton-row folding build an

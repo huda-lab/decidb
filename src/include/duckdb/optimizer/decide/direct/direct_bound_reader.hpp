@@ -118,6 +118,17 @@ void DirectRowBox(const ExpressionBuilder &calc, const ExprPtr &static_lower, do
                   const vector<ColumnBinding> &clause_lowers, const vector<ColumnBinding> &clause_uppers,
                   ExprPtr &lower, ExprPtr &upper);
 
+//! DirectStaticFloor of `decision`: its static lower end, lowered by the `when` of each of its clauses with
+//! `lifts_floor`. `columns` are the clauses' columns, one per clause in `clauses`.
+ExprPtr DirectDecisionFloor(const ExpressionBuilder &calc, const vector<DirectBoundClause> &clauses,
+                            const vector<DirectBoundColumns> &columns, idx_t decision, double static_lower);
+
+//! DirectRowBox of `decision`: `floor` (DirectDecisionFloor) and its static upper end, intersected with the ends of
+//! the clauses that name it. `clause_lowers` and `clause_uppers` hold one end per clause in `clauses`.
+void DirectDecisionRowBox(const ExpressionBuilder &calc, const vector<DirectBoundClause> &clauses,
+                          const vector<ColumnBinding> &clause_lowers, const vector<ColumnBinding> &clause_uppers,
+                          idx_t decision, const ExprPtr &floor, double static_upper, ExprPtr &lower, ExprPtr &upper);
+
 //! True on a row where no value of the decision satisfies its box: the lower end is above the upper, the lower end is
 //! +infinity, or the upper end is -infinity.
 ExprPtr DirectBoxIsEmpty(const ExpressionBuilder &calc, const ExprPtr &lower, const ExprPtr &upper);
@@ -313,6 +324,20 @@ struct DirectQuadraticPart {
 //! admits, and which signs, is the rule's to check on `out`.
 bool DirectReadQuadraticPart(const LogicalDecide &decide, ClientContext &context, const DirectPart &part,
                              const DecideClauseRef &clause, DirectQuadraticPart &out);
+
+//! `weight * w^2` of a square, where its weight and its inner slope `w` fold to constants (DirectFoldConstantSum);
+//! false otherwise, or when the product is not finite. A weight read from the data is not one.
+bool DirectFoldSquareFactor(ClientContext &context, const DirectWeightedForm &square, double &factor);
+
+//! The square of `part`, oriented as a minimization (DirectOriented), has one positive constant factor: every row has
+//! the same curvature in the square's decision.
+bool DirectSquareIsConvex(ClientContext &context, const DirectQuadraticPart &part, const DirectWeightedForm &square);
+
+//! The square may be absent on some rows the objective reads: its part has a `when` (its own or the objective's), or a
+//! NULL guard wraps its slope. The guard of a value that may be NULL in the square's part wraps every coefficient of
+//! the term, the slope `w` of `k*(w*x + t)^2` among them (GuardCoefficients), so a guarded `w` is how a row without the
+//! square shows here: a guard that spared `w` would leave this blind.
+bool DirectSquareOnSomeRows(const DirectQuadraticPart &part, const DirectWeightedForm &square);
 
 //! The rows an objective part reads: those the objective's `when` and the part's own both keep, over the source, or
 //! null for every row. A row they drop (a false or NULL `when`) has no coefficient in the part, which a rule reads as

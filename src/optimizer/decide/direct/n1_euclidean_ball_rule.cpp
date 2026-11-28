@@ -51,19 +51,6 @@ struct Condition final : DirectApplicabilityCondition {
 	bool has_square = false;
 };
 
-//! `weight * w^2` of a square, where its weight and its inner slope `w` fold to constants; false otherwise. A weight
-//! read from the data is not one: the rule declines it here. The objective's square takes this factor; the limit's does
-//! not (ProveLimitClause).
-bool FoldSquareFactor(ClientContext &context, const DirectWeightedForm &square, double &factor) {
-	double weight, slope;
-	if (!DirectFoldConstantSum(context, square.weight, weight) ||
-	    !DirectFoldConstantSum(context, square.inner.linear, slope)) {
-		return false;
-	}
-	factor = weight * (slope * slope);
-	return std::isfinite(factor);
-}
-
 class Rule final : public DirectSolveRule {
 public:
 	const char *Name() const override {
@@ -173,31 +160,13 @@ bool Rule::ProveBox(const LogicalDecide &decide, const vector<DirectClause> &cla
 	return true;
 }
 
-//! The square of an objective part: its factor folds to one constant, and it is convex.
-static bool SquareIsConvex(ClientContext &context, const DirectQuadraticPart &part) {
-	double factor;
-	if (!FoldSquareFactor(context, part.squares[0], factor)) {
-		return false;
-	}
-	double oriented = DirectOriented(part.linear, factor);
-	return std::isfinite(oriented) && oriented > 0.0;
-}
-
-//! K is one constant on every row with a linear term. A `when`, or a NULL a guard skips, leaves a row with no square,
-//! so a square on some rows must share its part with every linear term. Every part reads the decision (the binder
-//! refuses one that does not), so a part beside it has a linear term, or is the square's part.
-//!
-//! The NULL guard of a nullable `t` in `(w*x + t)^2` wraps every coefficient of the term (GuardCoefficients), `w` among
-//! them, so a guarded `w` is how the square's absence on a row shows here. This reads that reach: a guard that spared
-//! `w` would leave the square on every row and this check blind to it.
+//! K is one constant on every row with a linear term. A `when`, or a NULL a guard skips, leaves a row with no square
+//! (DirectSquareOnSomeRows), so a square on some rows must share its part with every linear term. Every part reads the
+//! decision (the binder refuses one that does not), so a part beside it has a linear term, or is the square's part.
 static bool SquareCoversEveryLinearTerm(const vector<DirectQuadraticPart> &parts) {
-	for (auto &square : parts) {
-		bool on_some_rows = !square.squares.empty() && square.kept;
-		for (auto &term : square.squares) {
-			for (auto &inner : term.inner.linear) {
-				on_some_rows = on_some_rows || DecideIsGuarded(*inner.expr);
-			}
-		}
+	for (auto &part : parts) {
+		// A part holds at most one square (ProveObjective).
+		bool on_some_rows = !part.squares.empty() && DirectSquareOnSomeRows(part, part.squares[0]);
 		if (on_some_rows && parts.size() > 1) {
 			return false;
 		}
@@ -214,7 +183,8 @@ bool Rule::ProveObjective(const LogicalDecide &decide, const DirectObjective &ob
 			return false;
 		}
 		if (!read.squares.empty()) {
-			if (condition.has_square || read.squares.size() > 1 || !SquareIsConvex(context, read)) {
+			if (condition.has_square || read.squares.size() > 1 ||
+			    !DirectSquareIsConvex(context, read, read.squares[0])) {
 				return false;
 			}
 			condition.has_square = true;
@@ -465,13 +435,8 @@ private:
 
 	//! The scope of a read of the source: [W0] and the scope projection, which both reads take.
 	DirectScopeState ScopeOf(unique_ptr<LogicalOperator> rows) const {
-		unique_ptr<Expression> instance;
-		if (condition.scope.gated) {
-			ColumnBinding flag;
-			rows = DirectAddInstanceFlag(optimizer, std::move(rows), condition.scope.when.get(),
-			                             condition.scope.classes, condition.scope.keys, flag);
-			instance = calc.Out(calc.Col(LogicalType::BOOLEAN, flag));
-		}
+		auto instance = DirectGateInstance(optimizer, calc, rows, condition.scope.gated, condition.scope.when.get(),
+		                                   condition.scope.classes, condition.scope.keys);
 		return DirectProjectScope(binder, std::move(rows), condition.scope.Scoped(), condition.scope.when.get(),
 		                          condition.scope.keys, {}, std::move(instance));
 	}
