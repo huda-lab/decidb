@@ -109,6 +109,8 @@ TWO_GROUPS = (
 )
 # A `when` that is false leaves its row out of the budget: its 3 is not part of the budget's spend.
 OUTSIDE_WHEN = (_row(1, 1.6), _row(2, 1.6), _row(3, 2.7, f=False))
+# Under a lower limit, rows a `when` drops (targets of 0.2, so 0) take none of the units the budget's rows owe.
+OUTSIDE_WHEN_BELOW = (_row(1, 0.2, f=False), _row(2, 0.2, f=False), _row(3, 1.4), _row(4, 1.4), _row(5, 1.4))
 WHEN_AND_KEYS = (
     _row(1, 1.6, k="a"),
     _row(2, 1.6, k="a"),
@@ -247,6 +249,7 @@ BUDGETS = {
     "per": Budget("per k: SUM(x) <= 5", _limits(None, 5)),
     "per_by": Budget("per k: SUM(x) by (k) <= 3", _limits(None, 3), _by_k),
     "when": Budget("when f: SUM(x) <= 3", _limits(None, 3), _where_f(_everyone)),
+    "when_ge": Budget("when f: SUM(x) >= 5", _limits(5, None), _where_f(_everyone)),
     "sum_when": Budget("SUM(when f: x) <= 3", _limits(None, 3), _where_f(_everyone)),
     "when_by": Budget("when f: SUM(x) by (k) <= 2", _limits(None, 2), _where_f(_by_k)),
     # Limits read from the data.
@@ -356,6 +359,7 @@ add("groups_per_class", TWO_GROUPS, budget="per")
 add("groups_per_class_and_key", TWO_GROUPS, budget="per_by")
 add("when_rows_it_drops_are_outside_the_budget", OUTSIDE_WHEN, budget="when")
 add("when_inside_the_sum", OUTSIDE_WHEN, budget="sum_when")
+add("when_rows_it_drops_take_no_unit_owed", OUTSIDE_WHEN_BELOW, budget="when_ge")
 add("when_and_a_key", WHEN_AND_KEYS, budget="when_by")
 # Limits read from the data.
 add("data_limit_one_budget_takes_the_tightest", DATA_LIMITS, budget="data_upper")

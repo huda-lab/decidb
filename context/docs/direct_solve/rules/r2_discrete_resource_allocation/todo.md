@@ -34,12 +34,19 @@ A budget that does not bind takes `T` as the sum of the items' own whole-number 
   best count whatever the budget, so no item runs off to infinity; R2 admits infinite ends as R3 does, and
   `definition.md` drops the finite-domain condition.
 - **D6 — strict limits and `<>` (agent, 2026-11-28).** A whole sum meets a strict limit as the next whole number
-  inside it (`DecideStrictBound`), so `SUM(x) < 10` is `SUM(x) <= 9`. Of two limits on one side the tighter holds,
-  and of two equal ones the strict. A `<>` on the sum bounds no side, so the shared budget reader declines it for every
-  rule that reads a budget.
+  inside it, so `SUM(x) < 10` is `SUM(x) <= 9`, a constant limit and one read from the data alike. Of two constant
+  limits on one side the tighter holds, and of two equal ones the strict. A `<>` on the sum bounds no side, so the
+  shared budget reader declines it for every rule that reads a budget.
 - **D7 — the range error past 2^53 (agent, 2026-11-28).** A floor past 2^53 raises the whole-number range error, as A1
   does (`DirectCheckWholeAnswer`), though the solver path may call such a query unbounded: the direct path cannot
   return the answer exactly and says so at the decision.
+- **D8 — limits rounded in the class plan (agent, 2026-11-28).** Every limit of a whole sum, constant or read from the
+  data, is rounded where the class plan reads it (`DirectBudgetLimit`), one path for both: a data limit has no value
+  before the plan runs, and rounding the constants apart would be a second path for the same shape.
+- **D9 — an item the price does not move takes its whole minimum (agent, 2026-11-28).** A row outside every budget (a
+  NULL key, a `when` that is false) has `r = 0` and no target, and takes `CLAMP(CEIL(c - 1/2), lo, hi)`, its optimum
+  with no budget. It shares no group with the budget's rows, so it never takes a unit owed and adds nothing to a
+  group's floors.
 
 ## R2-3 — Several decisions and a common coefficient
 

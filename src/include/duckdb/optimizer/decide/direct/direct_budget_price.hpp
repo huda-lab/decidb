@@ -22,9 +22,9 @@ struct DirectPricedProblem {
 	vector<DirectQuadraticPart> parts;
 	//! The objective as a message names it: a number computed from it past a DOUBLE names it.
 	DecideClauseRef objective_written;
-	//! The decisions are whole-numbered (R2), with whole box ends and whole budget limits: the unpriced answer of an
-	//! item is its whole-numbered minimum, and DirectPriceRows floors each answer at the price and says which units are
-	//! still owed (DirectPricedRows).
+	//! The decisions are whole-numbered (R2), with whole box ends: the class plan rounds each budget limit to the whole
+	//! numbers the sum can take, the unpriced answer of an item is its whole-numbered minimum, and DirectPriceRows
+	//! floors each answer at the price and says which units are still owed (DirectPricedRows).
 	bool whole = false;
 };
 
