@@ -113,21 +113,29 @@ public:
 		}
 		vector<ExprPtr> next_costs;
 		for (auto &item : values.items) {
-			auto unclamped = calc.Sub(Double(item.c), calc.Mul(price, Double(item.r)));
-			auto answer = calc.Max({Double(item.lo), calc.Min({Double(item.hi), unclamped})});
+			auto c = Double(item.c);
+			auto lo = Double(item.lo);
+			auto hi = Double(item.hi);
+			auto answer = calc.Max({lo, calc.Min({hi, calc.Sub(c, calc.Mul(price, Double(item.r)))})});
 			if (problem.whole) {
-				// The box's ends are whole, so the floor stays in the box. The item's next unit costs
-				// `K*(2*floor + 1) + b = 2*K*(floor - c) + K`, so with one K on every item `floor - c` orders the
-				// items by it; an item at its upper end has none.
-				answer = calc.Fn("floor", answer);
-				auto below_top = calc.Cmp(ExpressionType::COMPARE_LESSTHAN, answer, Double(item.hi));
-				next_costs.push_back(calc.If(below_top, calc.Sub(answer, Double(item.c)), NullDouble()));
+				// An item the price does not move (r = 0: outside every budget, or a weight too small to move it)
+				// takes its whole minimum. Every other item takes its floor at the price; the box's ends are whole, so
+				// the floor stays in the box. Its next unit costs `K*(2*floor + 1) + b = 2*K*(floor - c) + K`, so with
+				// one K on every item `floor - c` orders the items by it; an item at its upper end has none.
+				auto moves = calc.Cmp(ExpressionType::COMPARE_NOTEQUAL, Double(item.r), calc.Num(0.0));
+				answer = calc.If(moves, calc.Fn("floor", answer), Unpriced(c, lo, hi));
+				auto below_top = calc.Cmp(ExpressionType::COMPARE_LESSTHAN, answer, hi);
+				next_costs.push_back(calc.If(below_top, calc.Sub(answer, c), NullDouble()));
 			}
 			// Adding 0.0 turns -0.0 into 0.0.
 			result.answers.push_back(p6.Add(calc.Out(calc.Add(answer, calc.Num(0.0)))));
 		}
 		result.valid = p6.Add(calc.Out(Boolean(joined.answers.back())));
 		if (problem.whole) {
+			for (idx_t i = 0; i < carried.keys.size(); i++) {
+				result.keys.push_back(p6.Add(calc.Out(calc.Col(KeyType(i), carried.keys[i]))));
+				result.key_types.push_back(KeyType(i));
+			}
 			result.target = p6.Add(calc.Out(Double(joined.answers[1])));
 			for (auto &cost : next_costs) {
 				result.next_costs.push_back(p6.Add(calc.Out(cost)));
@@ -203,6 +211,12 @@ private:
 	}
 	bool Scoped() const {
 		return problem.budget.scope.Scoped();
+	}
+	//! An item's answer with no price: its minimum `c` clamped to its box, and for a whole item its whole minimum,
+	//! every unit that costs less than 0, `CEIL(c - 1/2)`.
+	ExprPtr Unpriced(const ExprPtr &c, const ExprPtr &lo, const ExprPtr &hi) const {
+		auto own = problem.whole ? calc.Fn("ceil", calc.Sub(c, calc.Num(0.5))) : c;
+		return calc.Max({lo, calc.Min({hi, own})});
 	}
 
 	//! The scope of a read of the source: [W0] and the scope projection, which both reads take.
@@ -392,9 +406,7 @@ private:
 			auto rising = calc.Cmp(ExpressionType::COMPARE_GREATERTHAN, r, zero);
 			auto left = calc.If(rising, hi, lo);
 			auto right = calc.If(rising, lo, hi);
-			// A whole item's own minimum takes each unit that costs less than 0: CEIL(c - 1/2).
-			auto own = problem.whole ? calc.Fn("ceil", calc.Sub(c, calc.Num(0.5))) : c;
-			auto unpriced = calc.Max({lo, calc.Min({hi, own})});
+			auto unpriced = Unpriced(c, lo, hi);
 			auto finite = [&](const ExprPtr &end) {
 				return calc.And(moves, calc.Fn("isfinite", end));
 			};
@@ -531,8 +543,8 @@ private:
 		for (auto &limit : window.limits) {
 			limits.push_back(Double(limit));
 		}
-		auto lower = DirectBudgetLimit(calc, problem.budget, false, limits);
-		auto upper = DirectBudgetLimit(calc, problem.budget, true, limits);
+		auto lower = DirectBudgetLimit(calc, problem.budget, false, limits, problem.whole);
+		auto upper = DirectBudgetLimit(calc, problem.budget, true, limits, problem.whole);
 		auto spend = Double(window.spend);
 		auto target = calc.If(calc.Cmp(ExpressionType::COMPARE_GREATERTHAN, spend, upper), upper,
 		                      calc.If(calc.Cmp(ExpressionType::COMPARE_LESSTHAN, spend, lower), lower, NullDouble()));

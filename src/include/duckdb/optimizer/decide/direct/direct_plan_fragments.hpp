@@ -442,9 +442,10 @@ vector<ColumnBinding> DirectLayoutDataLimits(const ExpressionBuilder &calc, Dire
 //! One side of the budget in a group: the constant limit and each data limit on that side (an equality is on both),
 //! with `limits` one value per data limit. A value is the number it is, however large (the solver loads a right side
 //! of 1e25 as that number), and an infinite one is infinite. A group with no value (the aggregate over no row) takes
-//! the constant alone, as LEAST and GREATEST skip a NULL.
+//! the constant alone, as LEAST and GREATEST skip a NULL. Over `whole` decisions each limit is first rounded to the
+//! whole numbers the sum can take: an upper one down, a lower one up, a strict one past itself.
 ExprPtr DirectBudgetLimit(const ExpressionBuilder &calc, const DirectBudget &budget, bool upper,
-                          const vector<ExprPtr> &limits);
+                          const vector<ExprPtr> &limits, bool whole = false);
 
 //! Appends to `input` a column that is true when some row `when` keeps in the row's group of `groups` has a class of
 //! `classes` (no NULL in a NO_GROUP element), and returns its binding in `flag`. The flag is the same on every row of

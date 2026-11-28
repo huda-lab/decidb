@@ -50,13 +50,17 @@ unique_ptr<LogicalOperator> DirectPriceClasses(const DirectPricedProblem &proble
 struct DirectPricedRows {
 	unique_ptr<LogicalOperator> plan;
 	vector<ColumnBinding> source;
-	//! Each decision's answer at its group's price, a DOUBLE: clamped to its box, and for whole decisions floored.
+	//! Each decision's answer at its group's price, a DOUBLE: clamped to its box, and for whole decisions floored, or
+	//! the whole minimum where the price does not move the item.
 	vector<ColumnBinding> answers;
 	ColumnBinding valid;
-	//! Whole decisions only. The units the group's items take, T. The floors fall short of it by fewer units than the
-	//! items left with a fraction, and the units owed go one each to the items whose next unit costs least: with one
-	//! curvature K on every item, `next_costs` orders them (a DOUBLE per decision, NULL where the item is at its upper
-	//! end).
+	//! Whole decisions only. The group key's columns (none for a budget over every row), of `key_types`.
+	vector<ColumnBinding> keys;
+	vector<LogicalType> key_types;
+	//! The units the group's items take, T, NULL on a row in no group. The floors fall short of it by fewer units than
+	//! the items left with a fraction, and the units owed go one each to the items whose next unit costs least: with
+	//! one curvature K on every item, `next_costs` orders them (a DOUBLE per decision, NULL where the item is at its
+	//! upper end).
 	ColumnBinding target;
 	vector<ColumnBinding> next_costs;
 };

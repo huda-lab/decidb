@@ -11,10 +11,11 @@ One `INT` decision on each row (`DirectIsOneRowDecision`), with:
 - **A box.** Per-row bounds from `DirectReadBounds`, constants or values of the row, the default `[0, ∞)` included,
   and infinite ends (D5). The solver path folds a bound into whole ends before any rule reads it, so `x <= 2.5` is
   `x <= 2`, and a bound read from a column never lowers the default floor of 0.
-- **One budget over every row.** `L <= SUM(x) <= U` in any spelling (`<=`, `>=`, `=`, `BETWEEN`, `<`, `>`, clauses
-  written apart), the only aggregate clauses, with constant limits. Each limit is rounded to the whole numbers the sum
-  can take: an upper limit down, a lower one up, and a strict one past itself (`SUM(x) < 10` is `SUM(x) <= 9`). Of
-  equal limits on one side, a strict one holds.
+- **One budget, in any scope.** `L <= SUM(x) <= U` in any spelling (`<=`, `>=`, `=`, `BETWEEN`, `<`, `>`, clauses
+  written apart), the only aggregate clauses, over every row, per `by` group, `per K:` or under a `when` (outside or
+  inside the sum), with limits constant or read from the data (the tightest of a group's applies). Each limit is
+  rounded to the whole numbers the sum can take: an upper limit down, a lower one up, and a strict one past itself
+  (`SUM(x) < 10` is `SUM(x) <= 9`). Of equal constant limits on one side, a strict one holds.
 - **One objective,** read as R3 reads it (`DirectReadPricedObjective`): `SUM` parts of linear terms, per-row
   constants and exactly one square `k*(w*x + t)^2`, on every row and convex, with `k` and `w` constants (D2). One
   curvature `K = k*w²` on every row. `SUM(POWER(x - target, 2))` is the common form; a square that reads a column the
@@ -22,26 +23,28 @@ One `INT` decision on each row (`DirectIsOneRowDecision`), with:
 
 ## What it does not admit (falls back to the solver)
 
-A `REAL` or `BOOL` decision, several decisions, a decision of the whole query or of a key, a budget per `by` group,
-`per K:` or under a `when` (R2-2), a limit read from the data (R2-2), a weight other than 1 (R2-3), a `<>` on the sum,
-which bounds no side, and every objective R3 declines. The C++ decline cases (`test_decidb_direct_decline.cpp`,
-`R2DeclineShapes`) name each.
+A `REAL` or `BOOL` decision, several decisions, a decision of the whole query or of a key, a weight other than 1 (R2-3),
+a `<>` on the sum, which bounds no side, and every objective R3 declines. The C++ decline cases
+(`test_decidb_direct_decline.cpp`, `R2DeclineShapes`) name each.
 
 ## The answer
 
-Each row orients as minimize `K*x^2 + b*x`, and its q-th unit costs `K*(2q - 1) + b`, which grows with q.
+Each row orients as minimize `K*x^2 + b*x`, and its q-th unit costs `K*(2q - 1) + b`, which grows with q. Each group
+is answered on its own, at its own price. A row outside every budget (a NULL key, a `when` that is false) takes its
+own whole minimum, `CLAMP(CEIL(c - 1/2), lo, hi)`.
 
-1. **The target.** Each row's own whole minimum takes every unit that costs less than 0, `CLAMP(CEIL(c - 1/2), lo,
-   hi)` with `c = -b/(2K)`. Their sum is the unpriced spend. When it breaks a limit, that limit is the target `T`;
-   otherwise `T` is the unpriced spend itself. The test is on the whole minima, not R3's continuous ones: targets of
-   1.4 on three rows spend 4.2 continuously and 3 in whole units, so `SUM(x) <= 4` does not bind.
+1. **The target.** Each row's own whole minimum takes every unit that costs less than 0, `CLAMP(CEIL(c - 1/2), lo, hi)`
+   with `c = -b/(2K)`. Their sum over the group is the unpriced spend. When it breaks a limit, that limit is the target
+   `T`; otherwise `T` is the unpriced spend itself. A group whose limits are all NULL has no budget, and its rows take
+   their own whole minima. The test is on the whole minima, not R3's continuous ones: targets of 1.4 on three rows spend
+   4.2 continuously and 3 in whole units, so `SUM(x) <= 4` does not bind.
 2. **The price.** R3's search finds the continuous price `λ` at which the rows' continuous answers sum to `T`, on
    either side of 0 (targets of 0.6 on three rows under `SUM(x) <= 2` need a price below 0).
 3. **The floor.** Each row takes `FLOOR(CLAMP(c - λ*r, lo, hi))`, every unit that costs at most `-λ - K`. With one `K`
    on every row the floor is a threshold, and the units still owed, `T` less the floors' sum, are fewer than the rows
    left with a fraction. Each such row's next unit costs less than any row's second next unit.
-4. **The units owed.** The rows are ranked by their next unit's cost, and the first `T` less the floors' sum take one
-   more. A row at its upper end has no next unit and ranks last.
+4. **The units owed.** The group's rows are ranked by their next unit's cost, and the first `T` less the floors' sum
+   take one more. A row at its upper end has no next unit and ranks last.
 
 Every unit taken costs no more than every unit left, so the answer is the `T` cheapest units, an optimum. Units that
 cost the same are interchangeable: which tied rows take the last units follows the window's sort, and may differ from
@@ -59,12 +62,12 @@ falls below the normal range. The floors' sum is a `DOUBLE`, exact while it stay
 ## How it works
 
 R3's two reads (`DirectPriceClasses`, `DirectPriceRows` with `DirectPricedProblem::whole`): the first gives the price
-and `T`, and the second joins them back and floors each row, with its next unit's cost as `floor - c` (the cost is
-`2K*(floor - c) + K`, so with one `K` the order is the same). Over that, R2's own stages:
+and `T` of each group, and the second joins them back and floors each row, with its next unit's cost as `floor - c` (the
+cost is `2K*(floor - c) + K`, so with one `K` the order is the same). Over that, R2's own stages:
 
-1. **P7.** The floor, its next cost, `T`, and the checks: the class plan's and the floor's range.
-2. **W.** One window in order of the next cost: each row's rank (`ROW_NUMBER`) and the floors' sum, framed over every
-   row so that both share one sort.
+1. **P7.** The group key, the floor, its next cost, `T`, and the checks: the class plan's and the floor's range.
+2. **W.** One window over each group in order of the next cost: each row's rank (`ROW_NUMBER`) and the floors' sum,
+   framed over the group so that both share one sort.
 3. **A.** `x = floor + 1` where the rank is within `T` less the floors' sum, else the floor, cast to the decision's
    type.
 
@@ -78,8 +81,10 @@ the result a parent reads.
   worked example (a tie), a budget that binds for the continuous answers only and one that binds for the whole answers
   only, rounded targets, every unit owed tied, each limit spelling, limits that are no whole number, strict ones and
   strict ones beside a tighter or looser limit, box ends of a half read from a column, an equality between two whole
-  numbers, clamped rows, open, free and negative boxes, the objective forms, fifty rows, the infeasible cases, three
-  parent queries, and the error cases on both paths.
+  numbers, clamped rows, open, free and negative boxes, groups with a price each (where one rank over all rows would
+  give a unit to the wrong group), `per K:`, a `when` outside and inside the sum and with a key, rows outside every
+  budget, data limits from either side, fractional and strict, the objective forms, fifty rows, the infeasible cases,
+  three parent queries, and the error cases on both paths.
 - `test_direct_rule_conformance.py` (`R2` in `_direct_rule_fixtures.py`): schema, prepared plans, serialization,
   EXPLAIN, near misses, and errors on the last of 5,000 rows, the whole-number range error among them.
 - `test_decidb_direct_decline.cpp`: `R2AppliesShapes`, `R2DeclineShapes`, and R2's row in `EveryRuleWithItsShapes`.

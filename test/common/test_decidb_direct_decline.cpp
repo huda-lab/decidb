@@ -2020,6 +2020,13 @@ duckdb::vector<Shape> R2AppliesShapes() {
 	shapes.push_back(R2("a strict limit from below", "x <= cap AND SUM(x) > 1"));
 	shapes.push_back(R2("a strict limit beside an equal one", "x <= cap AND SUM(x) <= 5 AND SUM(x) < 5"));
 	shapes.push_back(R2("a limit that is no whole number", "x <= cap AND SUM(x) <= 4.5"));
+	// The scope and limits read from the data.
+	shapes.push_back(R2("a key", "x <= cap AND SUM(x) by (name) <= 5"));
+	shapes.push_back(R2("a WHEN", "x <= cap AND when flag: SUM(x) <= 5"));
+	shapes.push_back(R2("a WHEN inside the sum", "x <= cap AND SUM(when flag: x) <= 5"));
+	shapes.push_back(R2("a per", "x <= cap AND per name: SUM(x) by (name) <= 5"));
+	shapes.push_back(R2("a limit read from the data", "x <= cap AND SUM(x) <= cap"));
+	shapes.push_back(R2("a strict limit read from the data", "x <= cap AND SUM(x) > cap"));
 	// The box.
 	shapes.push_back(R2("a free box", "x >= -1e30 AND SUM(x) <= 5"));
 	shapes.push_back(R2("the default box", "SUM(x) <= 5"));
@@ -2049,10 +2056,7 @@ duckdb::vector<Shape> R2DeclineShapes() {
 	shapes.push_back(R2("no aggregate clause", "x <= cap"));
 	shapes.push_back(R2("a constant limit that is no bound", "x <= cap AND SUM(x) <> 5"));
 	shapes.push_back(R2("a limit of the data that is no bound", "x <= cap AND SUM(x) <> cap"));
-	// ProveBudget: one budget over every row, of weight 1 and constant limits.
-	shapes.push_back(R2("a key", "x <= cap AND SUM(x) by (name) <= 5"));
-	shapes.push_back(R2("a WHEN", "x <= cap AND when flag: SUM(x) <= 5"));
-	shapes.push_back(R2("a limit read from the data", "x <= cap AND SUM(x) <= cap"));
+	// ProveWeight: a weight of 1.
 	shapes.push_back(R2("a constant weight of 2", "x <= cap AND SUM(2 * x) <= 5"));
 	shapes.push_back(R2("a weight of -1", "x <= cap AND SUM(-x) >= -5"));
 	shapes.push_back(R2("a column weight", "x <= cap AND SUM(w * x) <= 5"));

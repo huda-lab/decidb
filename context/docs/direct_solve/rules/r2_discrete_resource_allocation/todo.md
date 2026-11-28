@@ -41,17 +41,6 @@ A budget that does not bind takes `T` as the sum of the items' own whole-number 
   does (`DirectCheckWholeAnswer`), though the solver path may call such a query unbounded: the direct path cannot
   return the answer exactly and says so at the decision.
 
-## R2-2 — Groups, `when`, `per` and data limits
-
-- **Problem.** R2 reads one budget over every row, with constant limits (`done.md` § What it does not admit).
-- **Change.** Admit the budget scopes R3 admits (`by`, `per K:`, `when`) and limits read from the data, through the
-  shared scope and budget fragments. The window that ranks the units owed runs per group (D4), and a data limit is
-  rounded per group as a constant one is (`WholeLimit`). A row outside every budget takes its own whole minimum,
-  `CLAMP(CEIL(c - 1/2), lo, hi)`, not the floor at a price.
-- **Needs.** Nothing.
-- **Done when.** Oracle cases for each scope, a row outside every budget, and a data limit from either side pass:
-  `run_tests.sh -k "r2 or conformance"`.
-
 ## R2-3 — Several decisions and a common coefficient
 
 - **Problem.** R2 reads one decision with weight 1.
@@ -72,5 +61,5 @@ A budget that does not bind takes `T` as the sum of the items' own whole-number 
 - **Problem.** R2's cost against a hand plan and against Gurobi is unmeasured.
 - **Change.** Add `r2` and `r2_groups` to `benchmark/decide/direct_solve/queries/` and `hand/`, and measure them as
   R3's are measured: `run.py --compare --sf 1` and a Gurobi sweep at sf 0.125 to 1.
-- **Needs.** R2-2.
+- **Needs.** Nothing.
 - **Done when.** The figures are in R2's `done.md`.

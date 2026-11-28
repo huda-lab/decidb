@@ -1164,23 +1164,24 @@ R2 = RuleFixture(
     """,
     table_change="ALTER TABLE direct_r2_life ADD COLUMN extra INTEGER;",
     # Each is the plain form (`x <= cap AND SUM(x) <= 5`, `MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)`) with one
-    # condition changed: a weight read from the data, a constant weight of 2, a budget per key, a limit read from the
-    # data, a `<>`, and a square that reads a column the source may hold NULL in.
+    # condition changed: a weight read from the data, a constant weight of 2, a `<>`, and a square that reads a column
+    # the source may hold NULL in.
     near_misses=(
         ("x(INT)", "x <= cap AND SUM(w*x) <= 5", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
         ("x(INT)", "x <= cap AND SUM(2*x) <= 5", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
-        ("x(INT)", "x <= cap AND SUM(x) by (id) <= 5", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
-        ("x(INT)", "x <= cap AND SUM(x) <= lim", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
         ("x(INT)", "x <= cap AND SUM(x) <> 5", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
         ("x(INT)", "x <= cap AND SUM(x) <= 5", "MINIMIZE SUM(POWER(x - p, 2))"),
     ),
     # Forms that look like near misses and apply, each with one optimum: an equality over a box from 1, a strict
-    # limit, a lower limit maximized, and a free box under an equality with a constant factor.
+    # limit, a lower limit maximized, a free box under an equality with a constant factor, a budget per key, and a
+    # limit read from the data.
     near_miss_applies=(
         ("x(INT)", "x BETWEEN 1 AND cap AND SUM(x) = 7", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
         ("x(INT)", "x <= cap AND SUM(x) < 6", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
         ("x(INT)", "x <= cap AND SUM(x) >= 9", "MAXIMIZE SUM(2 * p * x) - SUM(POWER(x, 2))"),
         ("x(INT)", "x >= -1e30 AND SUM(x) = 5", "MINIMIZE SUM(3 * POWER(x, 2)) - SUM(p * x)"),
+        ("x(INT)", "x <= cap AND SUM(x) by (id) <= 5", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
+        ("x(INT)", "x <= cap AND SUM(x) <= lim", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
     ),
     near_miss_source="FROM (VALUES (1, 2.3::DOUBLE, 2.0::DOUBLE, 5.0::DOUBLE, 6.0::DOUBLE), "
     "(2, 4.6::DOUBLE, 3.0::DOUBLE, 6.0::DOUBLE, 6.0::DOUBLE)) t(id,p,w,cap,lim)",

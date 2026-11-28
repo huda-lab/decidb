@@ -122,8 +122,10 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
     meets the limit the unpriced answers break: two events per item (`DirectCrossWithNumbers`), a running sum in order
     of price and a hash aggregate on the group key. The second read joins it (group-then-join) and clamps each item at
     its group's price. For whole-numbered decisions (`whole`, R2) the unpriced answers are the items' whole minima,
-    the class plan also gives the whole-number target T, and the second read floors each answer and gives each item's
-    next unit's cost, from which R2 hands out the units still owed.
+    each limit is rounded to the whole numbers the sum can take (`DirectBudgetLimit`: an upper one down, a lower one
+    up, a strict one past itself), the class plan also gives the whole-number target T, and the second read floors
+    each answer (an item the price does not move, outside every budget, takes its whole minimum) and gives each item's
+    next unit's cost and the group key, from which R2 hands out the units still owed in each group.
   - **Held rows** (`DirectHeldRows`): a stage that holds every row before the first leaves, DuckDB's materialized CTE
     used as a pipeline breaker (an Eager Spool in SQL Server, a Material node in PostgreSQL): a `LogicalMaterializedCTE`
     with `CTE_MATERIALIZE_ALWAYS` over a naming projection, read by one `LogicalCTERef`, and a `ColumnBindingReplacer`

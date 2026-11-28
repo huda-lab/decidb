@@ -2,12 +2,14 @@
 the direct path.
 
 Every case is one DECIDE query with one `INT` decision `x` on each row, in a box, under one budget `L <= SUM(x) <= U`
-over every row with constant limits, minimizing a sum of one square per row and linear terms. The rows are a temporary
+(possibly per group, under a `when`, or with a limit read from the data), minimizing a sum of one square per row and
+linear terms. The rows are a temporary
 table that declares the target and the linear coefficient NOT NULL: a square that reads a nullable column is missing on
 the rows where it is NULL, which R2 declines as R3 does. A parent query reads the same problem with the square written
 apart from its target. The oracle builds its own model from the raw rows, from the targets, ends and limits each case
 states in Python (never from DeciDB's reading of the SQL): one integer variable per row and one linear constraint per
-side of the budget, under the expanded quadratic objective. DeciDB then runs the query with `decide_direct_solve='off'`
+side of each budget, under the expanded quadratic objective. A limit that is no whole number goes to the oracle as it
+is, and its integer variables round it; a strict one goes as the whole number it admits. DeciDB then runs the query with `decide_direct_solve='off'`
 (the solver) and `'require'` (direct solve; a query the rule does not apply to fails instead of quietly using the
 solver). The case passes when all three agree:
 
@@ -53,13 +55,16 @@ COLUMNS = (
     ("lo", "DOUBLE"),  # the lower end of the box
     ("hi", "DOUBLE"),  # the upper end of the box
     ("s", "DOUBLE NOT NULL"),  # a linear coefficient of the objective
+    ("k", "VARCHAR"),  # the group key
+    ("f", "BOOLEAN"),  # `when` membership
+    ("l", "DOUBLE"),  # a budget limit read from the data
 )
 NAMES = [name for name, _ in COLUMNS]
 TYPES = {name: declared.removesuffix(" NOT NULL") for name, declared in COLUMNS}
 
 
-def _row(id, t, lo=0.0, hi=10.0, s=0.0):
-    return dict(id=id, t=t, lo=lo, hi=hi, s=s)
+def _row(id, t, lo=0.0, hi=10.0, s=0.0, k=None, f=True, l=None):
+    return dict(id=id, t=t, lo=lo, hi=hi, s=s, k=k, f=f, l=l)
 
 
 # The worked example of the class: A in [0, 3] wants 2 and B in [0, 4] wants 4, and the two sum to 5. A = 2, B = 3
@@ -93,6 +98,40 @@ CAPPED_HALF = (_row(1, 5.0, hi=2.5), _row(2, 5.0, hi=2.5), _row(3, 0.0))
 # Lower ends of 1.5 read from a column: rows 1 and 2 start at 2, and an upper limit takes units from row 3.
 FLOORED_HALF = (_row(1, 0.0, lo=1.5), _row(2, 0.0, lo=1.5), _row(3, 9.0))
 # Fifty rows with targets spread over [-3, 12] and boxes of several widths.
+# Groups: each has a price of its own, a NULL key is in no budget and takes its own whole minimum (2.7 rounds to 3),
+# and a rank over all rows would give group a's unit owed to group b, whose next units cost less.
+TWO_GROUPS = (
+    _row(1, 1.6, k="a"),
+    _row(2, 1.6, k="a"),
+    _row(3, 1.9, k="b"),
+    _row(4, 1.9, k="b"),
+    _row(5, 2.7, k=None),
+)
+# A `when` that is false leaves its row out of the budget: its 3 is not part of the budget's spend.
+OUTSIDE_WHEN = (_row(1, 1.6), _row(2, 1.6), _row(3, 2.7, f=False))
+WHEN_AND_KEYS = (
+    _row(1, 1.6, k="a"),
+    _row(2, 1.6, k="a"),
+    _row(3, 2.7, f=False, k="a"),
+    _row(4, 1.9, k="b"),
+    _row(5, 2.7, k=None),
+)
+# Limits read from the data, no whole numbers: the tightest of a group applies, and a group of NULLs has no budget.
+DATA_LIMITS = (
+    _row(1, 1.6, k="a", l=3.5),
+    _row(2, 1.6, k="a", l=4.9),
+    _row(3, 1.6, k="b", l=2.5),
+    _row(4, 1.2, k="b", l=2.5),
+    _row(5, 0.6, k="c", l=None),
+)
+# Whole limits read from the data, where a strict limit admits one unit less (or more) than its number.
+DATA_WHOLE = (
+    _row(1, 1.6, k="a", l=3.0),
+    _row(2, 1.6, k="a", l=4.0),
+    _row(3, 1.6, k="b", l=2.0),
+    _row(4, 1.2, k="b", l=2.0),
+    _row(5, 0.6, k="c", l=None),
+)
 MANY = tuple(
     _row(i, round(-3.0 + (i * 7.31) % 15.0, 2), lo=float(i % 3), hi=float(4 + i % 9), s=round((i % 5) * 0.37, 2))
     for i in range(1, 51)
@@ -111,8 +150,10 @@ def _values(rows):
 @dataclass(frozen=True)
 class Budget:
     sql: str
-    #: (lower, upper) limits on SUM(x), None for no limit on a side: the whole numbers the clauses admit.
-    limits: tuple
+    #: (the rows of a group, all rows) -> (lower, upper) limits of the group, None for no limit on a side.
+    limits: object
+    #: row -> the key of the group whose budget holds the row, or None when no budget holds it.
+    group: object = lambda row: ()
 
 
 @dataclass(frozen=True)
@@ -130,41 +171,91 @@ class Objective:
     terms: object
 
 
+def _limits(lower, upper):
+    return lambda members, rows: (lower, upper)
+
+
+def _data(pick, side, strict=False):
+    """The tightest data limit of a group on one side, `pick` being min or max; a strict one as the whole number past
+    it, as the sum is whole."""
+
+    def limits(members, rows):
+        values = [row["l"] for row in members if row["l"] is not None]
+        if strict:
+            values = [math.ceil(v) - 1 if side == "upper" else math.floor(v) + 1 for v in values]
+        limit = pick(values) if values else None
+        return (None, limit) if side == "upper" else (limit, None)
+
+    return limits
+
+
+def _data_and_strict_two(members, rows):
+    values = [row["l"] for row in members if row["l"] is not None]
+    return (None, min(values + [2]))
+
+
+def _by_k(row):
+    return None if row["k"] is None else (row["k"],)
+
+
+def _everyone(row):
+    return ()
+
+
+def _where_f(group):
+    return lambda row: group(row) if row["f"] else None
+
+
 BUDGETS = {
-    "le": Budget("SUM(x) <= 10", (None, 10)),
-    "le4": Budget("SUM(x) <= 4", (None, 4)),
-    "le2": Budget("SUM(x) <= 2", (None, 2)),
-    "eq2": Budget("SUM(x) = 2", (2, 2)),
-    "eq5": Budget("SUM(x) = 5", (5, 5)),
-    "loose": Budget("SUM(x) <= 1000", (None, 1000)),
-    "ge": Budget("SUM(x) >= 20", (20, None)),
-    "eq": Budget("SUM(x) = 12", (12, 12)),
-    "between_upper_binds": Budget("SUM(x) BETWEEN 2 AND 10", (2, 10)),
-    "between_lower_binds": Budget("SUM(x) BETWEEN 18 AND 30", (18, 30)),
-    "repeated": Budget("SUM(x) <= 10 AND SUM(x) >= 2", (2, 10)),
-    "crossing": Budget("SUM(x) <= 1 AND SUM(x) >= 2", (2, 1)),
+    "le": Budget("SUM(x) <= 10", _limits(None, 10)),
+    "le4": Budget("SUM(x) <= 4", _limits(None, 4)),
+    "le2": Budget("SUM(x) <= 2", _limits(None, 2)),
+    "eq2": Budget("SUM(x) = 2", _limits(2, 2)),
+    "eq5": Budget("SUM(x) = 5", _limits(5, 5)),
+    "loose": Budget("SUM(x) <= 1000", _limits(None, 1000)),
+    "ge": Budget("SUM(x) >= 20", _limits(20, None)),
+    "eq": Budget("SUM(x) = 12", _limits(12, 12)),
+    "between_upper_binds": Budget("SUM(x) BETWEEN 2 AND 10", _limits(2, 10)),
+    "between_lower_binds": Budget("SUM(x) BETWEEN 18 AND 30", _limits(18, 30)),
+    "repeated": Budget("SUM(x) <= 10 AND SUM(x) >= 2", _limits(2, 10)),
+    "crossing": Budget("SUM(x) <= 1 AND SUM(x) >= 2", _limits(2, 1)),
     # A limit that is no whole number rounds toward the feasible side, and a strict one steps past it.
-    "fraction_upper": Budget("SUM(x) <= 9.5", (None, 9)),
-    "fraction_lower": Budget("SUM(x) >= 18.5", (19, None)),
-    "strict_upper": Budget("SUM(x) < 10", (None, 9)),
-    "strict_lower": Budget("SUM(x) > 19", (20, None)),
-    "strict_fraction": Budget("SUM(x) < 9.5", (None, 9)),
+    "fraction_upper": Budget("SUM(x) <= 9.5", _limits(None, 9)),
+    "fraction_lower": Budget("SUM(x) >= 18.5", _limits(19, None)),
+    "strict_upper": Budget("SUM(x) < 10", _limits(None, 9)),
+    "strict_lower": Budget("SUM(x) > 19", _limits(20, None)),
+    "strict_fraction": Budget("SUM(x) < 9.5", _limits(None, 9)),
     # Of two equal limits on one side, the strict one holds.
-    "strict_and_not": Budget("SUM(x) <= 10 AND SUM(x) < 10", (None, 9)),
-    "not_and_strict": Budget("SUM(x) < 10 AND SUM(x) <= 10", (None, 9)),
+    "strict_and_not": Budget("SUM(x) <= 10 AND SUM(x) < 10", _limits(None, 9)),
+    "not_and_strict": Budget("SUM(x) < 10 AND SUM(x) <= 10", _limits(None, 9)),
     # Of two limits on one side, the tighter one holds, strict or not.
-    "strict_looser": Budget("SUM(x) < 12 AND SUM(x) <= 10", (None, 10)),
-    "strict_looser_after": Budget("SUM(x) <= 10 AND SUM(x) < 12", (None, 10)),
-    "strict_tighter": Budget("SUM(x) <= 12 AND SUM(x) < 10", (None, 9)),
-    "strict_tighter_after": Budget("SUM(x) < 10 AND SUM(x) <= 12", (None, 9)),
-    "ge7": Budget("SUM(x) >= 7", (7, None)),
-    "le8": Budget("SUM(x) <= 8", (None, 8)),
+    "strict_looser": Budget("SUM(x) < 12 AND SUM(x) <= 10", _limits(None, 10)),
+    "strict_looser_after": Budget("SUM(x) <= 10 AND SUM(x) < 12", _limits(None, 10)),
+    "strict_tighter": Budget("SUM(x) <= 12 AND SUM(x) < 10", _limits(None, 9)),
+    "strict_tighter_after": Budget("SUM(x) < 10 AND SUM(x) <= 12", _limits(None, 9)),
+    "ge7": Budget("SUM(x) >= 7", _limits(7, None)),
+    "le8": Budget("SUM(x) <= 8", _limits(None, 8)),
     # An equality that is no whole number has no whole answer.
-    "eq_fraction": Budget("SUM(x) = 11.5", (12, 11)),
-    "le_minus4": Budget("SUM(x) <= -4", (None, -4)),
-    "ge_minus3": Budget("SUM(x) >= -3", (-3, None)),
-    "many": Budget("SUM(x) = 200", (200, 200)),
-    "many_le": Budget("SUM(x) <= 140", (None, 140)),
+    "eq_fraction": Budget("SUM(x) = 11.5", _limits(12, 11)),
+    "le_minus4": Budget("SUM(x) <= -4", _limits(None, -4)),
+    "ge_minus3": Budget("SUM(x) >= -3", _limits(-3, None)),
+    "many": Budget("SUM(x) = 200", _limits(200, 200)),
+    "many_le": Budget("SUM(x) <= 140", _limits(None, 140)),
+    # Scopes.
+    "by": Budget("SUM(x) by (k) <= 3", _limits(None, 3), _by_k),
+    # `per k:` with no `by` states the budget of every row once per class of k: one budget over all rows.
+    "per": Budget("per k: SUM(x) <= 5", _limits(None, 5)),
+    "per_by": Budget("per k: SUM(x) by (k) <= 3", _limits(None, 3), _by_k),
+    "when": Budget("when f: SUM(x) <= 3", _limits(None, 3), _where_f(_everyone)),
+    "sum_when": Budget("SUM(when f: x) <= 3", _limits(None, 3), _where_f(_everyone)),
+    "when_by": Budget("when f: SUM(x) by (k) <= 2", _limits(None, 2), _where_f(_by_k)),
+    # Limits read from the data.
+    "data_upper": Budget("SUM(x) <= l", _data(min, "upper")),
+    "by_data_upper": Budget("SUM(x) by (k) <= l", _data(min, "upper"), _by_k),
+    "by_data_lower": Budget("SUM(x) by (k) >= l", _data(max, "lower"), _by_k),
+    "by_data_strict_upper": Budget("SUM(x) by (k) < l", _data(min, "upper", strict=True), _by_k),
+    "by_data_strict_lower": Budget("SUM(x) by (k) > l", _data(max, "lower", strict=True), _by_k),
+    "data_and_strict_constant": Budget("SUM(x) <= l AND SUM(x) < 3", _data_and_strict_two),
 }
 
 
@@ -259,6 +350,20 @@ add("linear_part_beside_the_square", LINEAR, objective="linear_part")
 add("linear_term_inside_the_square_part", LINEAR, objective="linear_inside")
 add("square_apart_from_its_target", THREE, objective="apart")
 # Many rows.
+# Scopes.
+add("groups_each_have_a_price", TWO_GROUPS, budget="by")
+add("groups_per_class", TWO_GROUPS, budget="per")
+add("groups_per_class_and_key", TWO_GROUPS, budget="per_by")
+add("when_rows_it_drops_are_outside_the_budget", OUTSIDE_WHEN, budget="when")
+add("when_inside_the_sum", OUTSIDE_WHEN, budget="sum_when")
+add("when_and_a_key", WHEN_AND_KEYS, budget="when_by")
+# Limits read from the data.
+add("data_limit_one_budget_takes_the_tightest", DATA_LIMITS, budget="data_upper")
+add("data_limit_per_group_rounds_down", DATA_LIMITS, budget="by_data_upper")
+add("data_limit_from_below_per_group_rounds_up", DATA_LIMITS, budget="by_data_lower")
+add("data_limit_strict_per_group", DATA_WHOLE, budget="by_data_strict_upper")
+add("data_limit_strict_from_below_per_group", DATA_WHOLE, budget="by_data_strict_lower")
+add("data_limit_beside_a_strict_constant", DATA_LIMITS, budget="data_and_strict_constant")
 add("fifty_rows_equality", MANY, budget="many")
 add("fifty_rows_upper_limit", MANY, budget="many_le", objective="linear_part")
 
@@ -299,10 +404,21 @@ def _coefficients(case_, row):
     return k * m * m, -2.0 * k * m * row["t"] + s
 
 
+def _groups(case_):
+    """The budgets that exist: {key: (rows, lower, upper)}. A group with no limit on either side has no budget."""
+    budget = BUDGETS[case_.budget]
+    members = {}
+    for row in case_.rows:
+        key = budget.group(row)
+        if key is not None:
+            members.setdefault(key, []).append(row)
+    groups = {key: (rows, *budget.limits(rows, case_.rows)) for key, rows in members.items()}
+    return {key: group for key, group in groups.items() if group[1] is not None or group[2] is not None}
+
+
 def _solve_with_oracle(oracle_solver, case_):
     oracle_solver.create_model("direct_r2_discrete_resource_allocation")
     box = BOXES[case_.box]
-    lower, upper = BUDGETS[case_.budget].limits
     linear, quadratic = {}, {}
     for row in case_.rows:
         name = f"x_{row['id']}"
@@ -311,11 +427,12 @@ def _solve_with_oracle(oracle_solver, case_):
         a, b = _coefficients(case_, row)
         quadratic[(name, name)] = a
         linear[name] = b
-    weights = {f"x_{row['id']}": 1.0 for row in case_.rows}
-    if lower is not None:
-        oracle_solver.add_constraint(weights, ">=", lower, name="budget_lower")
-    if upper is not None:
-        oracle_solver.add_constraint(weights, "<=", upper, name="budget_upper")
+    for index, (members, lower, upper) in enumerate(_groups(case_).values()):
+        weights = {f"x_{row['id']}": 1.0 for row in members}
+        if lower is not None:
+            oracle_solver.add_constraint(weights, ">=", lower, name=f"budget_{index}_lower")
+        if upper is not None:
+            oracle_solver.add_constraint(weights, "<=", upper, name=f"budget_{index}_upper")
     oracle_solver.set_quadratic_objective(linear, quadratic, ObjSense.MINIMIZE)
     return oracle_solver.solve()
 
@@ -331,10 +448,10 @@ def _check_assignment(case_, rows, columns, oracle, mode):
         low, high = box.ends(source)
         assert low is None or value >= math.ceil(low), (mode, value, low)
         assert high is None or value <= math.floor(high), (mode, value, high)
-    lower, upper = BUDGETS[case_.budget].limits
-    spent = sum(values.values())
-    assert lower is None or spent >= lower, (mode, spent, lower)
-    assert upper is None or spent <= upper, (mode, spent, upper)
+    for key, (members, lower, upper) in _groups(case_).items():
+        spent = sum(values[source["id"]] for source in members)
+        assert lower is None or spent >= lower, (mode, key, spent, lower)
+        assert upper is None or spent <= upper, (mode, key, spent, upper)
     objective = 0.0
     for source in case_.rows:
         a, b = _coefficients(case_, source)

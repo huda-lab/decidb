@@ -642,13 +642,25 @@ vector<ColumnBinding> DirectLayoutDataLimits(const ExpressionBuilder &calc, Dire
 	return limits;
 }
 
+//! A limit on a whole sum as the whole number on its feasible side, and a strict one as the next past it:
+//! `SUM(x) < 10` is `SUM(x) <= 9`, and `SUM(x) < 9.5` is too. An infinite limit stays infinite.
+static ExprPtr WholeLimit(const ExpressionBuilder &calc, const ExprPtr &limit, bool upper, bool strict) {
+	auto rounded = calc.Fn(upper == strict ? "ceil" : "floor", limit);
+	return strict ? calc.Add(rounded, calc.Num(upper ? -1.0 : 1.0)) : rounded;
+}
+
 ExprPtr DirectBudgetLimit(const ExpressionBuilder &calc, const DirectBudget &budget, bool upper,
-                          const vector<ExprPtr> &limits) {
-	vector<ExprPtr> sides {calc.Num(upper ? budget.upper : budget.lower)};
+                          const vector<ExprPtr> &limits, bool whole) {
+	auto side = [&](ExprPtr limit, bool strict) {
+		return whole ? WholeLimit(calc, limit, upper, strict) : limit;
+	};
+	vector<ExprPtr> sides {
+	    side(calc.Num(upper ? budget.upper : budget.lower), upper ? budget.upper_strict : budget.lower_strict)};
+	auto strict = upper ? ExpressionType::COMPARE_LESSTHAN : ExpressionType::COMPARE_GREATERTHAN;
 	for (idx_t j = 0; j < limits.size(); j++) {
 		auto comparison = budget.data_limits[j].comparison;
 		if (upper ? DecideIsUpperBound(comparison) : DecideIsLowerBound(comparison)) {
-			sides.push_back(limits[j]);
+			sides.push_back(side(limits[j], comparison == strict));
 		}
 	}
 	return upper ? calc.Min(sides) : calc.Max(sides);

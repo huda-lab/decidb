@@ -17,8 +17,7 @@ any task.
 - [ ] R3-6 Sum the group totals outside the window — direct_solve/rules/r3_quadratic_knapsack/todo.md § R3-6
 
 ## 3. Rule R2 (one lane)
-- [ ] R2-2 Groups, when, per and data limits — direct_solve/rules/r2_discrete_resource_allocation/todo.md § R2-2
 - [ ] R2-3 Several decisions and a common coefficient — direct_solve/rules/r2_discrete_resource_allocation/todo.md § R2-3
 
-## 4. Measurement (needs: 3)
+## 4. Measurement
 - [ ] R2-4 Benchmark against hand plan and Gurobi — direct_solve/rules/r2_discrete_resource_allocation/todo.md § R2-4

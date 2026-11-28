@@ -1,8 +1,5 @@
 #include "duckdb/optimizer/decide/direct/direct_rules.hpp"
 
-#include <cmath>
-
-#include "duckdb/common/decide_numeric_policy.hpp"
 #include "duckdb/optimizer/decide/direct/direct_budget_price.hpp"
 #include "duckdb/optimizer/decide/direct/direct_runtime_checks.hpp"
 #include "duckdb/optimizer/decide/direct/direct_source_reader.hpp"
@@ -19,8 +16,8 @@ namespace direct_r2_discrete_resource_allocation {
 
 constexpr const char *RULE_NAME = "R2_DISCRETE_RESOURCE_ALLOCATION";
 
-//! What CheckCondition proved: one row-scoped INT decision and a priced budget over it (DirectPricedProblem, whole)
-//! that covers every row, with weight 1 and constant limits rounded to the whole numbers the sum can take.
+//! What CheckCondition proved: one row-scoped INT decision and a priced budget over it (DirectPricedProblem, whole),
+//! in any scope, with weight 1.
 struct Condition final : DirectApplicabilityCondition {
 	DirectPricedProblem problem;
 	//! The decision's name, which the whole-number range error quotes, where it is declared, which the error points at,
@@ -30,27 +27,11 @@ struct Condition final : DirectApplicabilityCondition {
 	LogicalType output_type;
 };
 
-//! A constant limit as the whole number a whole sum must meet: rounded toward the feasible side, and past it when the
-//! limit is strict (DecideStrictBound). An infinite limit stays infinite.
-double WholeLimit(double limit, bool strict, bool upper) {
-	if (strict) {
-		return DecideStrictBound(!upper, limit);
-	}
-	return upper ? std::floor(limit) : std::ceil(limit);
-}
-
-//! One budget over every row, `L <= SUM(x) <= U`, with constant limits: the weight on the decision folds to 1. A
-//! scope, a limit of the data and another weight are R2-2's and R2-3's.
-bool ProveBudget(ClientContext &context, DirectBudget &budget) {
+//! The budget's weight on the decision folds to 1 (another weight is R2-3's). The class plan rounds its limits to the
+//! whole numbers the sum can take (DirectBudgetLimit).
+bool ProveWeight(ClientContext &context, const DirectBudget &budget) {
 	double weight;
-	if (budget.scope.Scoped() || !budget.data_limits.empty() ||
-	    !DirectFoldConstantSum(context, DirectValuesOn(budget.weights, 0), weight) || weight != 1.0) {
-		return false;
-	}
-	budget.lower = WholeLimit(budget.lower, budget.lower_strict, false);
-	budget.upper = WholeLimit(budget.upper, budget.upper_strict, true);
-	budget.lower_strict = budget.upper_strict = false;
-	return true;
+	return DirectFoldConstantSum(context, DirectValuesOn(budget.weights, 0), weight) && weight == 1.0;
 }
 
 class Rule final : public DirectSolveRule {
@@ -72,7 +53,7 @@ public:
 		auto &problem = condition->problem;
 		problem.whole = true;
 		problem.objective_written = objective.written;
-		if (!DirectReadBudget(decide, context, clauses, problem.budget) || !ProveBudget(context, problem.budget) ||
+		if (!DirectReadBudget(decide, context, clauses, problem.budget) || !ProveWeight(context, problem.budget) ||
 		    !DirectReadBounds(decide, clauses, context, problem.bounds) ||
 		    !DirectReadPricedObjective(decide, objective, context, problem)) {
 			return nullptr;
@@ -96,11 +77,13 @@ public:
 //===--------------------------------------------------------------------===//
 
 //! The units still owed, over the second read priced by the class plan (DirectPricedRows): each item holds its floor
-//! at the price, and the first `T - SUM(floor)` items in order of their next unit's cost take one more.
+//! at its group's price, and the first `T - SUM(floor)` items of the group in order of their next unit's cost take
+//! one more.
 //!
-//!   P7  the source columns, the floor, its next cost and T, and the checks: the class plan's and the floor's range
-//!   W   one window in order of the next cost: each item's rank (ROW_NUMBER, so ties take the sort's order, D4) and
-//!       the floors' sum, framed over every row so that it shares the rank's sort
+//!   P7  the source columns, the group key, the floor, its next cost and T, and the checks: the class plan's and the
+//!       floor's range
+//!   W   one window over each group in order of the next cost: each item's rank (ROW_NUMBER, so ties take the sort's
+//!       order, D4) and the floors' sum, framed over the group so that it shares the rank's sort
 //!   A   the source columns, x, and the column of the checks
 //!
 //! The window holds every row before it gives one, and the checks stand below it.
@@ -116,6 +99,7 @@ public:
 		// P7.
 		DirectProjectionStage p7(binder.GenerateTableIndex());
 		auto source = p7.Forward(priced.source, source_types);
+		auto keys = p7.Forward(priced.keys, priced.key_types);
 		auto floor = Double(priced.answers[0]);
 		auto floored = p7.Add(calc.Out(floor));
 		auto cost = p7.Add(calc.Out(Double(priced.next_costs[0])));
@@ -130,6 +114,9 @@ public:
 		// W: hand-built, as the builder has no operation for a window.
 		auto window = make_uniq<LogicalWindow>(binder.GenerateTableIndex());
 		auto by_cost = [&](BoundWindowExpression &expression) {
+			for (idx_t i = 0; i < keys.size(); i++) {
+				expression.partitions.push_back(calc.Out(calc.Col(priced.key_types[i], keys[i])));
+			}
 			expression.orders.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST, calc.Out(Double(cost)));
 		};
 		auto rank =
@@ -145,8 +132,8 @@ public:
 		auto total_column = Double(ColumnBinding(window->window_index, 1));
 		window->children.push_back(std::move(plan));
 
-		// A: an item ranked within the units owed takes one more. The checks below the window raised for a floor
-		// past the exact range, so the cast holds.
+		// A: an item ranked within the units owed takes one more; a row in no group has no T, and takes none. The
+		// checks below the window raised for a floor past the exact range, so the cast holds.
 		DirectProjectionStage a(binder.GenerateTableIndex());
 		for (idx_t i = 0; i < source.size(); i++) {
 			a.Add(calc.Out(calc.Col(source_types[i], source[i])));
