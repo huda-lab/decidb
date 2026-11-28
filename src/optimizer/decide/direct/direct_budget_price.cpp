@@ -102,22 +102,37 @@ public:
 		auto &carried = values.carried;
 		auto joined =
 		    DirectJoinClassAnswers(binder, std::move(values.plan), carried.keys, carried.key, std::move(classes));
-		D_ASSERT(joined.answers.size() == 2);
+		D_ASSERT(joined.answers.size() == (problem.whole ? 3 : 2));
 		// A row in no group has no price, and its r is 0.
 		auto price = calc.Coalesce({Double(joined.answers[0]), calc.Num(0.0)});
 
+		DirectPricedRows result;
 		DirectProjectionStage p6(binder.GenerateTableIndex());
 		for (idx_t i = 0; i < source_bindings.size(); i++) {
-			p6.Add(calc.Out(calc.Col(source_types[i], carried.source[i])));
+			result.source.push_back(p6.Add(calc.Out(calc.Col(source_types[i], carried.source[i]))));
 		}
+		vector<ExprPtr> next_costs;
 		for (auto &item : values.items) {
 			auto unclamped = calc.Sub(Double(item.c), calc.Mul(price, Double(item.r)));
 			auto answer = calc.Max({Double(item.lo), calc.Min({Double(item.hi), unclamped})});
+			if (problem.whole) {
+				// The box's ends are whole, so the floor stays in the box. The item's next unit costs
+				// `K*(2*floor + 1) + b = 2*K*(floor - c) + K`, so with one K on every item `floor - c` orders the
+				// items by it; an item at its upper end has none.
+				answer = calc.Fn("floor", answer);
+				auto below_top = calc.Cmp(ExpressionType::COMPARE_LESSTHAN, answer, Double(item.hi));
+				next_costs.push_back(calc.If(below_top, calc.Sub(answer, Double(item.c)), NullDouble()));
+			}
 			// Adding 0.0 turns -0.0 into 0.0.
-			p6.Add(calc.Out(calc.Add(answer, calc.Num(0.0))));
+			result.answers.push_back(p6.Add(calc.Out(calc.Add(answer, calc.Num(0.0)))));
 		}
-		p6.Add(calc.Out(Boolean(joined.answers[1])));
-		DirectPricedRows result;
+		result.valid = p6.Add(calc.Out(Boolean(joined.answers.back())));
+		if (problem.whole) {
+			result.target = p6.Add(calc.Out(Double(joined.answers[1])));
+			for (auto &cost : next_costs) {
+				result.next_costs.push_back(p6.Add(calc.Out(cost)));
+			}
+		}
 		result.plan = p6.Finish(std::move(joined.plan));
 		return result;
 	}
@@ -377,7 +392,9 @@ private:
 			auto rising = calc.Cmp(ExpressionType::COMPARE_GREATERTHAN, r, zero);
 			auto left = calc.If(rising, hi, lo);
 			auto right = calc.If(rising, lo, hi);
-			auto unpriced = calc.Max({lo, calc.Min({hi, c})});
+			// A whole item's own minimum takes each unit that costs less than 0: CEIL(c - 1/2).
+			auto own = problem.whole ? calc.Fn("ceil", calc.Sub(c, calc.Num(0.5))) : c;
+			auto unpriced = calc.Max({lo, calc.Min({hi, own})});
 			auto finite = [&](const ExprPtr &end) {
 				return calc.And(moves, calc.Fn("isfinite", end));
 			};
@@ -622,6 +639,10 @@ private:
 			c.Add(calc.Out(key_columns[i]));
 		}
 		c.Add(calc.Out(price));
+		if (problem.whole) {
+			// The units the group's items take: the limit the unpriced spend breaks, or that spend itself.
+			c.Add(calc.Out(calc.Coalesce({target, Double(group.spend)})));
+		}
 		vector<unique_ptr<Expression>> checks;
 		// A group of no row holds no check.
 		checks.push_back(calc.Out(calc.Coalesce({Boolean(group.valid), calc.Bool(true)})));

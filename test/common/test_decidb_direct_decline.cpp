@@ -1991,6 +1991,94 @@ TEST_CASE("R3 declines each shape that is not exactly its class", "[decidb]") {
 	ExpectDeclines(MakeR3QuadraticKnapsackRule, con, R3DeclineShapes());
 }
 
+//===--------------------------------------------------------------------===//
+// R2
+//===--------------------------------------------------------------------===//
+
+const char *R2_CONSTRAINTS = "x <= cap AND SUM(x) <= 5";
+
+//! An R2 shape over NOT_NULL_ROWS, as R3's are: an INT decision whose square of w or f is on every row.
+Shape R2(const string &branch, const string &constraints, Edit edit = nullptr, const string &objective = R3_OBJECTIVE,
+         const string &declaration = "x(INT)") {
+	return R3(branch, constraints, std::move(edit), objective, declaration);
+}
+
+//! A shape whose constraints are the plain ones and whose objective is the one the case is about.
+Shape R2Objective(const string &branch, const string &objective) {
+	return R2(branch, R2_CONSTRAINTS, nullptr, objective);
+}
+
+duckdb::vector<Shape> R2AppliesShapes() {
+	duckdb::vector<Shape> shapes;
+	shapes.push_back(R2("the plain form", R2_CONSTRAINTS));
+	// The budget: every spelling of its limits, strict ones and those that are no whole number among them.
+	shapes.push_back(R2("a limit from below", "x <= cap AND SUM(x) >= 2"));
+	shapes.push_back(R2("an equal limit", "x <= cap AND SUM(x) = 4"));
+	shapes.push_back(R2("a BETWEEN limit", "x <= cap AND SUM(x) BETWEEN 1 AND 5"));
+	shapes.push_back(R2("limits written apart", "x <= cap AND SUM(x) <= 5 AND SUM(x) >= 1"));
+	shapes.push_back(R2("a strict limit", "x <= cap AND SUM(x) < 5"));
+	shapes.push_back(R2("a strict limit from below", "x <= cap AND SUM(x) > 1"));
+	shapes.push_back(R2("a strict limit beside an equal one", "x <= cap AND SUM(x) <= 5 AND SUM(x) < 5"));
+	shapes.push_back(R2("a limit that is no whole number", "x <= cap AND SUM(x) <= 4.5"));
+	// The box.
+	shapes.push_back(R2("a free box", "x >= -1e30 AND SUM(x) <= 5"));
+	shapes.push_back(R2("the default box", "SUM(x) <= 5"));
+	// The objective.
+	shapes.push_back(R2Objective("a factor on the square", "MINIMIZE SUM(3 * POWER(x - w, 2))"));
+	shapes.push_back(R2Objective("a slope in the square", "MINIMIZE SUM(POWER(2 * x - w, 2))"));
+	shapes.push_back(R2Objective("a concave square, maximized", "MAXIMIZE SUM(-POWER(x - w, 2))"));
+	shapes.push_back(R2Objective("a linear part", "MINIMIZE SUM(POWER(x - w, 2)) + SUM(f*x)"));
+	// Over a source that declares nothing NOT NULL, a square that reads no column is on every row.
+	shapes.push_back({"the square apart from its target", "x(INT)", R2_CONSTRAINTS,
+	                  "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * w * x)", nullptr});
+	shapes.push_back({"a constant target", "x(INT)", R2_CONSTRAINTS, "MINIMIZE SUM(POWER(x - 1, 2))", nullptr});
+	return shapes;
+}
+
+duckdb::vector<Shape> R2DeclineShapes() {
+	duckdb::vector<Shape> shapes;
+	// CheckCondition: the decision.
+	shapes.push_back(R2("a REAL decision", R2_CONSTRAINTS, nullptr, R3_OBJECTIVE, "x(REAL)"));
+	shapes.push_back(R2("a BOOL decision", R2_CONSTRAINTS, nullptr, R3_OBJECTIVE, "x(BOOL)"));
+	shapes.push_back(R2("two INT decisions", "x <= cap AND y <= 1 AND SUM(x + y) <= 5", nullptr,
+	                    "MINIMIZE SUM(POWER(x - w, 2)) + SUM(POWER(y - f, 2))", "x(INT), y(INT)"));
+	shapes.push_back(R2("a query-wide decision", R2_CONSTRAINTS, [](LogicalDecide &decide, ClientContext &context) {
+		decide.bound.variable_scopes[0].scope = DecideVarScope::GLOBAL;
+	}));
+	// DirectReadBudget: a `<>` bounds no side.
+	shapes.push_back(R2("no aggregate clause", "x <= cap"));
+	shapes.push_back(R2("a constant limit that is no bound", "x <= cap AND SUM(x) <> 5"));
+	shapes.push_back(R2("a limit of the data that is no bound", "x <= cap AND SUM(x) <> cap"));
+	// ProveBudget: one budget over every row, of weight 1 and constant limits.
+	shapes.push_back(R2("a key", "x <= cap AND SUM(x) by (name) <= 5"));
+	shapes.push_back(R2("a WHEN", "x <= cap AND when flag: SUM(x) <= 5"));
+	shapes.push_back(R2("a limit read from the data", "x <= cap AND SUM(x) <= cap"));
+	shapes.push_back(R2("a constant weight of 2", "x <= cap AND SUM(2 * x) <= 5"));
+	shapes.push_back(R2("a weight of -1", "x <= cap AND SUM(-x) >= -5"));
+	shapes.push_back(R2("a column weight", "x <= cap AND SUM(w * x) <= 5"));
+	// DirectReadPricedObjective.
+	shapes.push_back(R2Objective("a linear objective", "MINIMIZE SUM(w*x)"));
+	shapes.push_back(R2Objective("a square of a nullable column", "MINIMIZE SUM(POWER(x - cap, 2))"));
+	shapes.push_back(R2Objective("two squares in two parts", "MINIMIZE SUM(POWER(x - w, 2)) + SUM(POWER(x - f, 2))"));
+	shapes.push_back(R2Objective("a maximized convex square", "MAXIMIZE SUM(POWER(x - w, 2))"));
+	shapes.push_back(R2Objective("a row-valued factor on the square", "MINIMIZE SUM(w * POWER(x - 1, 2))"));
+	return shapes;
+}
+
+TEST_CASE("R2 applies to the forms of its class", "[decidb]") {
+	DuckDB db(nullptr);
+	Connection con(db);
+	CreateNotNullRows(con);
+	ExpectApplies(MakeR2DiscreteResourceAllocationRule, con, R2AppliesShapes());
+}
+
+TEST_CASE("R2 declines each shape that is not exactly its class", "[decidb]") {
+	DuckDB db(nullptr);
+	Connection con(db);
+	CreateNotNullRows(con);
+	ExpectDeclines(MakeR2DiscreteResourceAllocationRule, con, R2DeclineShapes());
+}
+
 //! One direct-solve rule and every shape it applies to, keyed shapes included. A new rule adds one row.
 struct RuleShapes {
 	MakeRule make_rule;
@@ -2014,6 +2102,7 @@ duckdb::vector<RuleShapes> EveryRuleWithItsShapes() {
 	rows.push_back({MakeO1MongeAssignmentRule, O1AppliesShapes()});
 	rows.push_back({MakeR4MaxMinFairnessRule, R4AppliesShapes()});
 	rows.push_back({MakeR3QuadraticKnapsackRule, R3AppliesShapes()});
+	rows.push_back({MakeR2DiscreteResourceAllocationRule, R2AppliesShapes()});
 	return rows;
 }
 

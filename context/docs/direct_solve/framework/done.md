@@ -57,8 +57,10 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
   `DirectReadBudget` reads every aggregate clause of a rule as one budget `L <= SUM(w*x) <= U` (`DirectBudget`): the
   clauses share one scope (`DirectProveSharedScope`), are plain sums of linear terms with the same terms in the same
   order (a `BETWEEN`, or the same sum compared twice), and each has a limit `DirectReadLimit` reads, a constant folded
-  into `[L, U]` or a value of the data kept for the plan. Every other clause is a bound on one decision. R1 reads its
-  budget with it, and R3; it stands beside the scope reader, in `direct_plan_fragments.hpp`, because a budget is a
+  into `[L, U]` or a value of the data kept for the plan. A strict constant limit, which the binder admits only over
+  whole-numbered decisions, is marked strict (`lower_strict`, `upper_strict`; of equal limits on a side the strict one
+  holds), and a `<>` declines, since it bounds no side. Every other clause is a bound on one decision. R1 reads its
+  budget with it, R3 and R2; it stands beside the scope reader, in `direct_plan_fragments.hpp`, because a budget is a
   shared scope with weights and limits, and `DirectSharedScope` lives there. In the plan, `DirectLayoutDataLimits`
   reads each data limit on the rows the budget covers, and `DirectBudgetLimit` gives one side of the budget in a group.
   `DirectCrossWithNumbers` and `DirectPick` are the unpivot of a fixed list of columns: the row crossed with a constant
@@ -119,7 +121,9 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
     read finds each group's price, the point where the spend, continuous and affine between the items' breakpoints,
     meets the limit the unpriced answers break: two events per item (`DirectCrossWithNumbers`), a running sum in order
     of price and a hash aggregate on the group key. The second read joins it (group-then-join) and clamps each item at
-    its group's price.
+    its group's price. For whole-numbered decisions (`whole`, R2) the unpriced answers are the items' whole minima,
+    the class plan also gives the whole-number target T, and the second read floors each answer and gives each item's
+    next unit's cost, from which R2 hands out the units still owed.
   - **Held rows** (`DirectHeldRows`): a stage that holds every row before the first leaves, DuckDB's materialized CTE
     used as a pipeline breaker (an Eager Spool in SQL Server, a Material node in PostgreSQL): a `LogicalMaterializedCTE`
     with `CTE_MATERIALIZE_ALWAYS` over a naming projection, read by one `LogicalCTERef`, and a `ColumnBindingReplacer`
@@ -178,7 +182,9 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
   sentence, so the driver hands a rule no state errors. `DirectCheckNumber` checks a raw value a projection computes,
   naming the number as the user wrote it (`DecideNumberNames`), and is null when no value it is made of can fail (Number
   messages, below); `DirectRaiseTooLarge` checks a number computed from values checked before it and raises at the
-  clause. Both gate on one BOOLEAN per row, `isfinite(number)`, and raise through `__internal_decide_invalid_value`,
+  clause. `DirectCheckWholeAnswer` checks a whole-number answer against 2^53 (`DirectWithinExactRange`, the solver
+  path's `DecideRoundedAnswerWithin`) and raises its error, character for character, at the decision's declaration
+  (A1, R2). Both gate on one BOOLEAN per row, `isfinite(number)`, and raise through `__internal_decide_invalid_value`,
   which reads its place from its own expression, in the arm that raises only, as a `CASE` evaluates a branch only where
   it is chosen, so a row that passes computes no message. An `=` bound that takes two values raises through
   `__internal_decide_bound_disagreement`, built by the solver path's message builder. Every check that raises is built

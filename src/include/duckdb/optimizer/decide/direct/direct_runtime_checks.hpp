@@ -56,6 +56,17 @@ unique_ptr<Expression> DirectCheckNumber(Optimizer &optimizer, ColumnBinding num
 //! that is false or NULL, not an error, makes the whole false. No checks join to true.
 unique_ptr<Expression> DirectAllHold(const ExpressionBuilder &calc, vector<unique_ptr<Expression>> checks);
 
+//! `abs(round(value)) <= 2^53`, the SQL spelling of `DecideRoundedAnswerWithin(value, -2^53, 2^53)`: the test the
+//! solver path applies to a whole-number answer (a DOUBLE) on its way into a BIGINT column. Callers test finiteness
+//! first, so an infinite or NaN value never reaches it.
+unique_ptr<Expression> DirectWithinExactRange(const ExpressionBuilder &calc, const ExprPtr &value);
+
+//! The check of a whole-number answer `value` of the decision `name`: true within the exact range
+//! (DirectWithinExactRange), and otherwise the solver's error for it, character for character, pointing at the
+//! decision's `declaration`, with the value rounded and printed as the solver prints it (`%.0f`).
+unique_ptr<Expression> DirectCheckWholeAnswer(const ExpressionBuilder &calc, const ExprPtr &value, const string &name,
+                                              optional_idx declaration);
+
 //! DECIDE's infeasibility error, as a BOOLEAN expression that raises it when evaluated.
 unique_ptr<Expression> DirectInfeasibleErrorPredicate(Optimizer &optimizer);
 

@@ -564,21 +564,30 @@ static bool DirectSameBudgetTerms(const DirectLinearPart &a, const DirectLinearP
 //! the source row, kept for the plan to reduce per group.
 static bool DirectReadBudgetLimit(const LogicalDecide &decide, ClientContext &context, const DirectClause &clause,
                                   DirectBudget &budget) {
+	auto comparison = clause.Comparison();
+	bool upper = DecideIsUpperBound(comparison);
+	bool lower = DecideIsLowerBound(comparison);
 	DirectLimit limit;
-	if (!DirectReadLimit(decide, context, clause, limit)) {
+	if ((!upper && !lower) || !DirectReadLimit(decide, context, clause, limit)) {
 		return false;
 	}
 	if (!limit.constant) {
 		budget.data_limits.push_back(std::move(limit.data));
 		return true;
 	}
-	// The binder refuses `<`, `>` and `<>` over a REAL decision, so the comparison is `<=`, `>=` or `=`.
-	auto comparison = clause.Comparison();
-	if (DecideIsUpperBound(comparison)) {
-		budget.upper = MinValue(budget.upper, limit.number);
+	bool strict = comparison == ExpressionType::COMPARE_LESSTHAN || comparison == ExpressionType::COMPARE_GREATERTHAN;
+	// The tighter of two limits on a side, and of two equal ones the strict.
+	auto tighten = [&](double &side, bool &side_strict, bool tighter) {
+		if (tighter || (limit.number == side && strict)) {
+			side = limit.number;
+			side_strict = strict;
+		}
+	};
+	if (upper) {
+		tighten(budget.upper, budget.upper_strict, limit.number < budget.upper);
 	}
-	if (DecideIsLowerBound(comparison)) {
-		budget.lower = MaxValue(budget.lower, limit.number);
+	if (lower) {
+		tighten(budget.lower, budget.lower_strict, limit.number > budget.lower);
 	}
 	return true;
 }

@@ -22,6 +22,10 @@ struct DirectPricedProblem {
 	vector<DirectQuadraticPart> parts;
 	//! The objective as a message names it: a number computed from it past a DOUBLE names it.
 	DecideClauseRef objective_written;
+	//! The decisions are whole-numbered (R2), with whole box ends and whole budget limits: the unpriced answer of an
+	//! item is its whole-numbered minimum, and DirectPriceRows floors each answer at the price and says which units are
+	//! still owed (DirectPricedRows).
+	bool whole = false;
 };
 
 //! Reads `objective` into `problem.parts`: `SUM` parts of linear terms, per-row constants and exactly one square per
@@ -33,16 +37,28 @@ bool DirectReadPricedObjective(const LogicalDecide &decide, const DirectObjectiv
                                DirectPricedProblem &problem);
 
 //! The class plan of a priced budget over the first read `rows` (DirectPriceRows reads the second): the group key's
-//! columns, then the group's price and whether its checks held, one row per group.
+//! columns, then the group's price, for whole decisions the group's whole-number target T, and whether its checks
+//! held, one row per group.
 unique_ptr<LogicalOperator> DirectPriceClasses(const DirectPricedProblem &problem, Optimizer &optimizer,
                                                const vector<ColumnBinding> &source_bindings,
                                                const vector<LogicalType> &source_types,
                                                unique_ptr<LogicalOperator> rows);
 
-//! The second read of a priced budget, joined with its class plan (DirectPriceClasses).
+//! The second read of a priced budget, joined with its class plan (DirectPriceClasses): the source columns, then each
+//! decision's answer, then the column that keeps the class plan's checks live, then for whole decisions the target
+//! and each item's next cost.
 struct DirectPricedRows {
-	//! The source columns, then each decision's answer, then the column that keeps the class plan's checks live.
 	unique_ptr<LogicalOperator> plan;
+	vector<ColumnBinding> source;
+	//! Each decision's answer at its group's price, a DOUBLE: clamped to its box, and for whole decisions floored.
+	vector<ColumnBinding> answers;
+	ColumnBinding valid;
+	//! Whole decisions only. The units the group's items take, T. The floors fall short of it by fewer units than the
+	//! items left with a fraction, and the units owed go one each to the items whose next unit costs least: with one
+	//! curvature K on every item, `next_costs` orders them (a DOUBLE per decision, NULL where the item is at its upper
+	//! end).
+	ColumnBinding target;
+	vector<ColumnBinding> next_costs;
 };
 
 //! The second read `rows` of a priced budget joined with its class plan `classes`, as group-then-join

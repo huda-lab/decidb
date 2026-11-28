@@ -2,6 +2,7 @@
 
 #include <limits>
 
+#include "duckdb/common/decide_numeric_policy.hpp"
 #include "duckdb/common/decide_value_messages.hpp"
 #include "duckdb/optimizer/decide/direct/direct_bound_reader.hpp"
 #include "duckdb/optimizer/decide/direct/direct_expression.hpp"
@@ -43,6 +44,22 @@ unique_ptr<Expression> DirectAllHold(const ExpressionBuilder &calc, vector<uniqu
 		chain = calc.If(calc.Wrap(std::move(checks[i - 1])), chain, calc.Bool(false));
 	}
 	return calc.Out(chain);
+}
+
+unique_ptr<Expression> DirectWithinExactRange(const ExpressionBuilder &calc, const ExprPtr &value) {
+	return calc.Out(calc.Cmp(ExpressionType::COMPARE_LESSTHANOREQUALTO, calc.Fn("abs", calc.Fn("round", value)),
+	                         calc.Num(DECIDE_MAX_EXACT_INTEGER)));
+}
+
+unique_ptr<Expression> DirectCheckWholeAnswer(const ExpressionBuilder &calc, const ExprPtr &value, const string &name,
+                                              optional_idx declaration) {
+	// The name is filled in now and the value, rounded as the solver rounds it (half away from zero), at run time.
+	vector<ExprPtr> parts {calc.Constant(Value(DecideWholeNumberRangeBefore(name))),
+	                       calc.Fn("printf", calc.Constant(Value("%.0f")), calc.Fn("round", value))};
+	auto error =
+	    calc.Cast(calc.RaiseInvalidValue(DecideValueRole::INTEGER_ANSWER, calc.Fn("concat", parts), declaration),
+	              LogicalType::BOOLEAN);
+	return DirectRaiseUnless(calc, DirectWithinExactRange(calc, value), calc.Out(error));
 }
 
 unique_ptr<Expression> DirectInfeasibleErrorPredicate(Optimizer &optimizer) {

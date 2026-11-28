@@ -1124,7 +1124,95 @@ R3 = RuleFixture(
 )
 
 
-RULE_FIXTURES = (S1, S2, A1, R1, N1, A2, O1, S3, R4, R3)
+def _r2_late_error(constraints_sql, t_sql="4.2", hi_sql="10.0"):
+    """A 5,000-row problem whose last row is invalid, with the square apart from its target (R3's D3). Rows 0 to 4998
+    are ordinary."""
+    return f"""
+        FROM (SELECT i, {t_sql} AS t, {hi_sql} AS hi FROM range(5000) t(i)) s
+        DECIDE x(INT) SUCH THAT {constraints_sql} MINIMIZE SUM(POWER(x, 2)) - SUM(2 * t * x)
+        """
+
+
+R2 = RuleFixture(
+    rule="R2_DISCRETE_RESOURCE_ALLOCATION",
+    condition="min SUM(K*x^2 + b*x), x whole, l <= x <= u, L <= SUM(x) <= U",
+    # Targets 4.2 and 7.6 in [0, 10], and at most 10 in all, give 3 and 7, the one optimum. The square is written
+    # apart from the target, so it reads no nullable column.
+    applies="""
+        SELECT id, t, x FROM (
+            FROM (VALUES (1, 4.2::DOUBLE), (2, 7.6::DOUBLE)) v(id, t)
+            DECIDE x(INT) SUCH THAT x BETWEEN 0 AND 10 AND SUM(x) <= 10
+            MINIMIZE SUM(POWER(x, 2)) - SUM(2 * t * x)
+        ) q ORDER BY id
+    """,
+    empty_applies="""
+        SELECT id, t, x FROM (
+            FROM (SELECT * FROM (VALUES (1, 4.2::DOUBLE), (2, 7.6::DOUBLE)) v(id, t) WHERE false) v
+            DECIDE x(INT) SUCH THAT x BETWEEN 0 AND 10 AND SUM(x) <= 10
+            MINIMIZE SUM(POWER(x, 2)) - SUM(2 * t * x)
+        ) q ORDER BY id
+    """,
+    table_setup="""
+        CREATE TEMP TABLE direct_r2_life(id INTEGER, t DOUBLE NOT NULL);
+        INSERT INTO direct_r2_life VALUES (1,4.2),(2,7.6);
+    """,
+    table_applies="""
+        SELECT id,x FROM (
+            FROM direct_r2_life DECIDE x(INT)
+            SUCH THAT x BETWEEN 0 AND 10 AND SUM(x)<=10 MINIMIZE SUM(POWER(x-t,2))
+        ) q
+    """,
+    table_change="ALTER TABLE direct_r2_life ADD COLUMN extra INTEGER;",
+    # Each is the plain form (`x <= cap AND SUM(x) <= 5`, `MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)`) with one
+    # condition changed: a weight read from the data, a constant weight of 2, a budget per key, a limit read from the
+    # data, a `<>`, and a square that reads a column the source may hold NULL in.
+    near_misses=(
+        ("x(INT)", "x <= cap AND SUM(w*x) <= 5", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
+        ("x(INT)", "x <= cap AND SUM(2*x) <= 5", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
+        ("x(INT)", "x <= cap AND SUM(x) by (id) <= 5", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
+        ("x(INT)", "x <= cap AND SUM(x) <= lim", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
+        ("x(INT)", "x <= cap AND SUM(x) <> 5", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
+        ("x(INT)", "x <= cap AND SUM(x) <= 5", "MINIMIZE SUM(POWER(x - p, 2))"),
+    ),
+    # Forms that look like near misses and apply, each with one optimum: an equality over a box from 1, a strict
+    # limit, a lower limit maximized, and a free box under an equality with a constant factor.
+    near_miss_applies=(
+        ("x(INT)", "x BETWEEN 1 AND cap AND SUM(x) = 7", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
+        ("x(INT)", "x <= cap AND SUM(x) < 6", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
+        ("x(INT)", "x <= cap AND SUM(x) >= 9", "MAXIMIZE SUM(2 * p * x) - SUM(POWER(x, 2))"),
+        ("x(INT)", "x >= -1e30 AND SUM(x) = 5", "MINIMIZE SUM(3 * POWER(x, 2)) - SUM(p * x)"),
+    ),
+    near_miss_source="FROM (VALUES (1, 2.3::DOUBLE, 2.0::DOUBLE, 5.0::DOUBLE, 6.0::DOUBLE), "
+    "(2, 4.6::DOUBLE, 3.0::DOUBLE, 6.0::DOUBLE, 6.0::DOUBLE)) t(id,p,w,cap,lim)",
+    near_miss_column="id",
+    late_errors=(
+        # Errors R2 raises, on the last of 5,000 rows: an empty box, a NaN target, a budget no assignment meets, and
+        # an answer past the whole numbers a DOUBLE holds exactly.
+        (
+            _r2_late_error("x BETWEEN 0 AND hi AND SUM(x) <= 30000", hi_sql="CASE WHEN i=4999 THEN -1.0 ELSE 10.0 END"),
+            "infeasible",
+        ),
+        (
+            _r2_late_error(
+                "x BETWEEN 0 AND hi AND SUM(x) <= 30000", t_sql="CASE WHEN i=4999 THEN 'NaN'::DOUBLE ELSE 4.2 END"
+            ),
+            At("2 * t * x"),
+        ),
+        (_r2_late_error("x BETWEEN 0 AND hi AND SUM(x) >= 60000"), "infeasible"),
+        (
+            _r2_late_error(
+                "x <= hi AND SUM(x) <= 1e18",
+                t_sql="CASE WHEN i=4999 THEN 1e17 ELSE 4.2 END",
+                hi_sql="CASE WHEN i=4999 THEN 1e30 ELSE 10.0 END",
+            ),
+            "past 2^53",
+        ),
+    ),
+    late_column="i",
+)
+
+
+RULE_FIXTURES = (S1, S2, A1, R1, N1, A2, O1, S3, R4, R3, R2)
 
 
 # Bounds S1 applies that the oracle checks, as (constraint, the bound's value over the source

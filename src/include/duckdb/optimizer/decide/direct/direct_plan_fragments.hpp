@@ -417,6 +417,10 @@ struct DirectBudget {
 	//! counting the data limits below.
 	double lower = NEGATIVE_INFINITY;
 	double upper = POSITIVE_INFINITY;
+	//! Whether the constant limit on the side is strict (`>`, `<`), which the binder admits only over whole-numbered
+	//! decisions; of equal limits on one side, a strict one is the tighter.
+	bool lower_strict = false;
+	bool upper_strict = false;
 	//! The limits read from the data (DirectDataLimit).
 	vector<DirectDataLimit> data_limits;
 };
@@ -424,7 +428,8 @@ struct DirectBudget {
 //! Reads every aggregate clause of `clauses` as one budget. Each is a plain SUM of linear terms with the same terms in
 //! the same order (a `BETWEEN`, or two comparisons written apart) and the same scope (DirectProveSharedScope), against
 //! a limit DirectReadLimit reads. False when there is no aggregate clause, when a clause that is not one is not a
-//! bound on one decision (`singleton_row`), or when the aggregate clauses are not one budget.
+//! bound on one decision (`singleton_row`), when the aggregate clauses are not one budget, or when one is a `<>`,
+//! which bounds no side.
 bool DirectReadBudget(const LogicalDecide &decide, ClientContext &context, const vector<DirectClause> &clauses,
                       DirectBudget &budget);
 

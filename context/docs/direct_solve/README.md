@@ -5,7 +5,7 @@ replaces the DECIDE node with ordinary DuckDB operators (sort, rank, filter) tha
 problem takes the existing solver path, unchanged. It is **on by default** (`decide_direct_solve = 'auto'`); `off` forces
 the solver and `require` raises an error when no rule applies.
 
-Ten problem classes work: **S1**, "choose K rows by score" (count bounds on one `BOOL` variable); **A1**, "each row
+Eleven problem classes work: **S1**, "choose K rows by score" (count bounds on one `BOOL` variable); **A1**, "each row
 gets its best value in its own range" (per-row bounds on `BOOL`, `INT` or `REAL` decisions with a linear or one-square
 objective); **R1**, "fill one budget by value per unit" (one budget over `REAL` decisions); **N1**, "stay inside one sum
 of squares" (one `SUM(POWER(x, 2)) <= B` over a `REAL` decision, per group or over all rows); **A2**, "one shared value
@@ -15,11 +15,12 @@ under a distance or product cost); **S3**, "as many rows as fit one budget" (one
 decision, maximizing the count, or the fewest rows that reach `SUM(w*x) >= B`, per group or over all rows); **S2**,
 "the best rows under nested quotas" (upper count quotas on one `BOOL` variable whose groups nest, such as departments
 inside divisions inside one overall cap); **R4**, "share one resource as fairly as possible" (a maximized `MIN` of
-served fractions under one budget over a `REAL` decision); and **R3**, "each row near its own target under one
-budget" (one square per row and decision under one budget over `REAL` decisions). Each class's `done.md` gives its speed against
-Gurobi; every class measured is faster than Gurobi at every size measured, and R3's measurement is open (its
-[todo.md](rules/r3_quadratic_knapsack/todo.md)). N1 also answers without a Gurobi license, where the solver path
-refuses a quadratic limit. The other 8 classes in the catalogue are not started.
+served fractions under one budget over a `REAL` decision); **R3**, "each row near its own target under one
+budget" (one square per row and decision under one budget over `REAL` decisions); and **R2**, the same over whole
+numbers (one square per row under one budget over every row of an `INT` decision). Each class's `done.md` gives its
+speed against Gurobi; every class measured is faster than Gurobi at every size measured, and R2's measurement is open
+(its [todo.md](rules/r2_discrete_resource_allocation/todo.md)). N1 also answers without a Gurobi license, where the
+solver path refuses a quadratic limit. The other 7 classes in the catalogue are not started.
 
 ## Where to look
 
@@ -54,7 +55,7 @@ refuses a quadratic limit. The other 8 classes in the catalogue are not started.
 | [S3](rules/s3_max_cardinality_knapsack/) | Maximum-cardinality knapsack | Exact | **Works**, on by default, including per `by` group |
 | [S4](rules/s4_bottleneck_knapsack/) | Cardinality-constrained bottleneck knapsack | Exact | Not started |
 | [R1](rules/r1_continuous_knapsack/) | Continuous (fractional) knapsack | Exact | **Works**, on by default, including per `by` group |
-| [R2](rules/r2_discrete_resource_allocation/) | Discrete separable convex resource allocation | Exact | Not started |
+| [R2](rules/r2_discrete_resource_allocation/) | Discrete separable convex resource allocation | Exact | **Works**, on by default, one budget over every row |
 | [R3](rules/r3_quadratic_knapsack/) | Continuous quadratic knapsack | Exact | **Works**, on by default, including per `by` group |
 | [R4](rules/r4_max_min_fairness/) | Weighted max-min fair allocation | Exact | **Works**, on by default, including per `by` group |
 | [O1](rules/o1_monge_assignment/) | Monge assignment | Exact | **Works**, on by default |

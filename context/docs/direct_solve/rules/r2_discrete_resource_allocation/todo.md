@@ -1,8 +1,8 @@
 # R2 (discrete separable convex resource allocation) — open work
 
 R2 splits a whole number of units among `INT` decisions that each want to be near their own best value, a convex
-penalty per row. The class is in [definition.md](definition.md). How to work and the checks are in
-`../../framework/todo.md` § How to work any task; a new rule follows `../../architecture/rules.md` § Adding a rule.
+penalty per row. What works is in [done.md](done.md) and the class in [definition.md](definition.md). How to work
+and the checks are in `../../framework/todo.md` § How to work any task.
 
 R2 is R3 over the integers. Oriented as a minimization, each item's objective is `K*x^2 + b*x` with `K > 0`, and its
 q-th unit costs `K*(2q - 1) + b`, which grows with q. The plan takes R3's continuous price `λ` for a whole-number
@@ -34,32 +34,20 @@ A budget that does not bind takes `T` as the sum of the items' own whole-number 
   best count whatever the budget, so no item runs off to infinity; R2 admits infinite ends as R3 does, and
   `definition.md` drops the finite-domain condition.
 
-## R2-1 — Plain rule: one square per row, one query-wide unit budget
-
-- **Problem.** `MINIMIZE SUM(POWER(x - target, 2))` under `SUM(x) = B` over an `INT` decision takes the solver path.
-- **Change.** Add rule R2 (`r2_discrete_resource_allocation_rule.cpp`, `MakeR2DiscreteResourceAllocationRule()`). It
-  applies to one row-scoped `INT` decision with its per-row box (`DirectReadBounds`), one objective read as R3 reads it (`DirectReadQuadraticPart`, `DirectSquareIsConvex`, `DirectSquareOnSomeRows`), and one
-  budget from `DirectReadBudget` with weight 1 on the decision and constant limits in any spelling, query-wide. The
-  plan is R3's with each answer floored and the units owed ranked by their next unit's cost (D1, D4).
-- **Done when.** The three standard test sets of `rules.md` exist for R2 (fixture, oracle file
-  `test_direct_r2_discrete_resource_allocation.py` comparing the objective, C++ decline cases and R2's row in
-  `EveryRuleWithItsShapes`), with oracle cases for a budget that does not bind, an equality, ties at the price,
-  positive and negative lower ends, an infeasible total, an open box, strict limits, and a whole-number total that
-  binds where the continuous one does not, on either side. `run_tests.sh -k "r2 or conformance"` and
-  `unittest "[decidb]"` pass.
-
 ## R2-2 — Groups, `when`, `per` and data limits
 
-- **Problem.** R2-1 reads one query-wide budget.
+- **Problem.** R2 reads one budget over every row, with constant limits (`done.md` § What it does not admit).
 - **Change.** Admit the budget scopes R3 admits (`by`, `per K:`, `when`) and limits read from the data, through the
-  shared scope and budget fragments; the tie order of D4 runs per group.
-- **Needs.** R2-1.
-- **Done when.** Oracle cases for each scope and a data limit from either side pass:
+  shared scope and budget fragments. The window that ranks the units owed runs per group (D4), and a data limit is
+  rounded per group as a constant one is (`WholeLimit`). A row outside every budget takes its own whole minimum,
+  `CLAMP(CEIL(c - 1/2), lo, hi)`, not the floor at a price.
+- **Needs.** Nothing.
+- **Done when.** Oracle cases for each scope, a row outside every budget, and a data limit from either side pass:
   `run_tests.sh -k "r2 or conformance"`.
 
 ## R2-3 — Several decisions and a common coefficient
 
-- **Problem.** R2-1 reads one decision with weight 1.
+- **Problem.** R2 reads one decision with weight 1.
 - **Change.** Admit several `INT` decisions per row, each an item (`DirectAreRowDecisions`), and the constant common
   coefficient of D3.
 - **Decision needed — two curvatures in one budget.** The floor at R3's price takes the units that cost at most
@@ -68,7 +56,7 @@ A budget that does not bind takes `T` as the sum of the items' own whole-number 
   under `SUM(x) = 7`: R3's price gives 1.6, 1.6, 1.6, 2.2, the floor and the cheapest next units give 2, 2, 1, 2
   (objective 8.14), and the optimum is 2, 2, 2, 1 (7.54). The choices: decline decisions of unequal `K`, or search the
   whole-number price itself (a repair not yet designed).
-- **Needs.** R2-1.
+- **Needs.** Nothing.
 - **Done when.** Oracle cases for two decisions in one budget, a coefficient that divides the limit and one that does
   not, pass: `run_tests.sh -k "r2 or conformance"`.
 

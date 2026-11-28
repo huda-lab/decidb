@@ -51,4 +51,10 @@ unique_ptr<DirectSolveRule> MakeR4MaxMinFairnessRule();
 //! the clamped answers spend the limit (R3, the continuous quadratic knapsack).
 unique_ptr<DirectSolveRule> MakeR3QuadraticKnapsackRule();
 
+//! The eleventh direct-solve rule: one row-scoped INT decision in a box under one budget `L <= SUM(x) <= U` over every
+//! row, minimizing one square per row of one constant curvature plus linear terms, answered by R3's price, each answer
+//! floored there, and the units still owed given to the items whose next unit costs least (R2, discrete separable
+//! convex resource allocation).
+unique_ptr<DirectSolveRule> MakeR2DiscreteResourceAllocationRule();
+
 } // namespace duckdb

@@ -425,30 +425,6 @@ private:
 		answers.valid_data = p4.Add(calc.Out(calc.Col(LogicalType::BOOLEAN, box.valid_data)));
 	}
 
-	//! The answer rounded as the solver rounds it (`round`, half away from zero).
-	unique_ptr<Expression> RoundedAnswer(ColumnBinding value) const {
-		return calc.Out(calc.Fn("round", calc.Col(LogicalType::DOUBLE, value)));
-	}
-
-	//! `abs(round(value)) <= 2^53`, the SQL spelling of `DecideRoundedAnswerWithin(value, -2^53, 2^53)`, the test the
-	//! solver path applies to an answer on its way into a BIGINT column. Callers test finiteness first, so an infinite
-	//! or NaN value never reaches it.
-	unique_ptr<Expression> WithinExactRange(ColumnBinding value) const {
-		return calc.Out(calc.Cmp(ExpressionType::COMPARE_LESSTHANOREQUALTO,
-		                         calc.Fn("abs", calc.Wrap(RoundedAnswer(value))), calc.Num(DECIDE_MAX_EXACT_INTEGER)));
-	}
-
-	//! The solver's error for an answer beyond the exact range, character for character, pointing at the decision's
-	//! declaration: the name is filled in now and the value (`%.0f` of the rounded answer, as the solver prints it) at
-	//! run time.
-	unique_ptr<Expression> OutOfRangeError(const Decision &decision, ColumnBinding value) const {
-		vector<ExprPtr> parts {calc.Constant(Value(DecideWholeNumberRangeBefore(decision.name))),
-		                       calc.Fn("printf", calc.Constant(Value("%.0f")), calc.Wrap(RoundedAnswer(value)))};
-		return calc.Out(calc.Cast(
-		    calc.RaiseInvalidValue(DecideValueRole::INTEGER_ANSWER, calc.Fn("concat", parts), decision.declaration),
-		    LogicalType::BOOLEAN));
-	}
-
 	//! The condition every row must meet. It is true, or the row raises the error that applies: a coefficient the
 	//! arithmetic made non-finite, an empty box, an improvement without limit, or a whole number the answer cannot hold
 	//! exactly. Every raw value was checked in P2 and arrives as `valid_data`. A row that passes them all may warn
@@ -468,8 +444,9 @@ private:
 			    DirectRaiseUnless(calc, calc.Out(calc.Fn("isfinite", calc.Col(LogicalType::DOUBLE, answers.value[d]))),
 			                      DirectUnboundedErrorPredicate(optimizer)));
 			if (DirectIsWholeNumbered(condition.decisions[d].domain)) {
-				checks.push_back(DirectRaiseUnless(calc, WithinExactRange(answers.value[d]),
-				                                   OutOfRangeError(condition.decisions[d], answers.value[d])));
+				auto &decision = condition.decisions[d];
+				checks.push_back(DirectCheckWholeAnswer(calc, calc.Col(LogicalType::DOUBLE, answers.value[d]),
+				                                        decision.name, decision.declaration));
 			}
 		}
 		vector<ExprPtr> imprecise;
@@ -488,7 +465,8 @@ private:
 			return calc.Out(calc.Col(LogicalType::DOUBLE, value));
 		}
 		auto column = calc.Col(LogicalType::DOUBLE, value);
-		auto finite = calc.If(calc.Fn("isfinite", column), calc.Wrap(WithinExactRange(value)), calc.Bool(false));
+		auto finite =
+		    calc.If(calc.Fn("isfinite", column), calc.Wrap(DirectWithinExactRange(calc, column)), calc.Bool(false));
 		return calc.Out(
 		    calc.If(finite, calc.Cast(column, prepared.output_type), calc.Constant(Value(prepared.output_type))));
 	}
