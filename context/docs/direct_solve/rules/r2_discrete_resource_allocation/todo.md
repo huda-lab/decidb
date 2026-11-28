@@ -4,50 +4,48 @@ R2 splits a whole number of units among `INT` decisions that each want to be nea
 penalty per row. The class is in [definition.md](definition.md). How to work and the checks are in
 `../../framework/todo.md` § How to work any task; a new rule follows `../../architecture/rules.md` § Adding a rule.
 
-R2 is R3 over the integers. Oriented as a minimization, each row's objective is `K*x^2 + b*x` with `K > 0`, and the
-q-th unit above the lower end costs `K*(2q - 1) + b + 2*K*lo`, which grows with q. For a price `λ` an item takes every
-unit that costs less than `λ`, a count in closed form: `CLAMP(CEIL((λ - b) / (2*K) - 1/2), lo, hi)`. The price runs
-the other way from R3's: there a higher price spends less, here a higher price buys more units, so `S(λ)`, the units
-taken, is a step function that does not decrease with `λ`. The plan finds the price at which
-`S` reaches the limit, gives every item its units below that price, and hands the units still owed to the items whose
-next unit costs exactly that price, in a fixed order.
+R2 is R3 over the integers. Oriented as a minimization, each item's objective is `K*x^2 + b*x` with `K > 0`, and its
+q-th unit costs `K*(2q - 1) + b`, which grows with q. The plan takes R3's continuous price `λ` for a whole-number
+target `T` and floors each item's continuous answer there, `FLOOR(CLAMP(c - λ*r, lo, hi))`. With one `K` on every item
+the floor takes every unit that costs at most `-λ - K` and no other, and the units still owed, `T` less the floors'
+sum, are fewer than the items left with a fraction; each such item's next unit costs less than any item's second
+next unit. So each item takes at most one more unit, and the units owed go to the items whose next unit costs least.
+A budget that does not bind takes `T` as the sum of the items' own whole-number minima, at price 0, the same path.
 
-## Decisions to settle before R2-1
+## Rulings
 
-- **D1 — construction. Decision needed.** The catalogue emits one row per legal unit (`range(lo + 1, hi + 1)`) and
-  ranks them. That costs the sum of the box widths, and a box of `[0, 10^9]` is a billion rows. The price construction
-  above costs two events per item, as R3's does, and shares R3's plan (`DirectCrossWithNumbers`, the running sum, the
-  group price). (agent, 2026-11-28): recommend the price construction; it is R3's plan with one rounding step and a
-  ranked prefix at the price.
-- **D2 — which penalties. Decision needed.** Squares (`POWER(x - t, 2)`, R3's reading) have marginals in closed form.
-  `ABS(x - t)` is discrete-convex too, with marginals of -1 and +1 and every unit at one price tied. (agent,
-  2026-11-28): recommend squares only, with D4 of R3 (one constant curvature per decision); `ABS` is a later task.
-- **D3 — the resource. Decision needed.** The definition admits one common positive coefficient after exact scaling
-  (`SUM(2*x) <= 9` is `SUM(x) <= 4`). (agent, 2026-11-28): recommend a constant coefficient `c > 0` folded at plan time,
-  the limit divided and rounded toward the feasible side, and an equality whose quotient is not a whole number raised
-  as infeasible, as the solver finds it. A coefficient read from the data is a weighted problem, not R2, and declines.
-- **D4 — ties at the price. Decision needed.** Units that cost exactly the price are interchangeable for the
-  objective, so any split is optimal, but the plan must give one answer on every run. (agent, 2026-11-28): recommend
-  `ROW_NUMBER()` over the tied units, ordered by the source row's columns, so equal rows are the only ones whose order
-  is free, and their answers are then equal as a multiset. The oracle compares the objective only, since amounts are
-  not unique.
-- **D5 — an open box. Decision needed.** `INT` defaults to `[0, ∞)`. Under `SUM(x) = 5` every item is bounded by the
-  budget; under `SUM(x) <= 5` with a minimization that wants more units it is too. (agent, 2026-11-28): recommend
-  admitting an infinite end whenever the budget bounds the units on that side, and declining otherwise, as A1 declines
-  an unbounded square.
+- **D1 — the price construction (owner, 2026-11-28).** The catalogue emits one row per legal unit
+  (`range(lo + 1, hi + 1)`) and ranks them, which costs the sum of the box widths: a box of `[0, 10^9]` is a billion
+  rows. R2 instead finds R3's price, two events per item, with R3's plan (`DirectCrossWithNumbers`, the running sum,
+  the group price), floors each item's answer at it, and gives the units still owed to the cheapest next units.
+- **D2 — squares only (owner, 2026-11-28).** Squares (`POWER(x - t, 2)`, R3's reading) have marginals in closed form,
+  with R3's D4: one constant curvature per decision. `ABS(x - t)` is discrete-convex too, but its marginals are -1 and
+  +1, so nearly every unit ties at one price; it is a later task.
+- **D3 — a constant coefficient of either sign (owner, 2026-11-28).** `SUM(c*x)` with a nonzero constant `c` is folded
+  at plan time: the limits are divided by `c` (a negative `c` swaps them) and each is rounded toward the feasible side,
+  so `SUM(2*x) <= 9` is `SUM(x) <= 4`. An equality whose quotient is not a whole number (`SUM(2*x) = 9`) raises
+  infeasible, as the solver finds it. A coefficient read from the data is a weighted problem, not R2, and declines.
+- **D4 — ties ranked by the window that cuts (owner, 2026-11-28).** Each item has at most one unit owed, so a tie at
+  the cut is among items, and which tied items take the units does not change the objective. One window over the
+  second read ranks the items by their next unit's cost (ROW_NUMBER), with no extra sort key, and the first `T` less
+  the floors' sum take a unit, as S1 ranks its rows; `../../architecture/policy.md` states that a tied query may return
+  a different, equally optimal assignment than the solver, and the oracle compares the objective.
+- **D5 — open boxes admitted (owner, 2026-11-28).** `INT` defaults to `[0, ∞)`. With `K > 0` every item has a finite
+  best count whatever the budget, so no item runs off to infinity; R2 admits infinite ends as R3 does, and
+  `definition.md` drops the finite-domain condition.
 
 ## R2-1 — Plain rule: one square per row, one query-wide unit budget
 
 - **Problem.** `MINIMIZE SUM(POWER(x - target, 2))` under `SUM(x) = B` over an `INT` decision takes the solver path.
-- **Change.** Add rule R2 (`r2_discrete_resource_allocation_rule.cpp`, `MakeR2DiscreteResourceAllocationRule()`),
-  after D1 to D5 are settled. It applies to one row-scoped `INT` decision with its per-row box (`DirectReadBounds`), one
-  objective read as R3 reads it (`DirectReadQuadraticPart`, `DirectSquareIsConvex`, `DirectSquareOnSomeRows`), and one
+- **Change.** Add rule R2 (`r2_discrete_resource_allocation_rule.cpp`, `MakeR2DiscreteResourceAllocationRule()`). It
+  applies to one row-scoped `INT` decision with its per-row box (`DirectReadBounds`), one objective read as R3 reads it (`DirectReadQuadraticPart`, `DirectSquareIsConvex`, `DirectSquareOnSomeRows`), and one
   budget from `DirectReadBudget` with weight 1 on the decision and constant limits in any spelling, query-wide. The
-  plan is R3's with the count rounded and the ranked prefix at the price (D1, D4).
+  plan is R3's with each answer floored and the units owed ranked by their next unit's cost (D1, D4).
 - **Done when.** The three standard test sets of `rules.md` exist for R2 (fixture, oracle file
   `test_direct_r2_discrete_resource_allocation.py` comparing the objective, C++ decline cases and R2's row in
   `EveryRuleWithItsShapes`), with oracle cases for a budget that does not bind, an equality, ties at the price,
-  positive and negative lower ends, an infeasible total, and each D5 side. `run_tests.sh -k "r2 or conformance"` and
+  positive and negative lower ends, an infeasible total, an open box, strict limits, and a whole-number total that
+  binds where the continuous one does not, on either side. `run_tests.sh -k "r2 or conformance"` and
   `unittest "[decidb]"` pass.
 
 ## R2-2 — Groups, `when`, `per` and data limits
@@ -64,6 +62,12 @@ next unit costs exactly that price, in a fixed order.
 - **Problem.** R2-1 reads one decision with weight 1.
 - **Change.** Admit several `INT` decisions per row, each an item (`DirectAreRowDecisions`), and the constant common
   coefficient of D3.
+- **Decision needed — two curvatures in one budget.** The floor at R3's price takes the units that cost at most
+  `-λ - K`, a threshold of each item's own `K`. With two curvatures the thresholds differ, and an item may need two
+  more units while another gives one back. Three items with `K = 10` and target 1.7 and one with `K = 1` and target 3.2,
+  under `SUM(x) = 7`: R3's price gives 1.6, 1.6, 1.6, 2.2, the floor and the cheapest next units give 2, 2, 1, 2
+  (objective 8.14), and the optimum is 2, 2, 2, 1 (7.54). The choices: decline decisions of unequal `K`, or search the
+  whole-number price itself (a repair not yet designed).
 - **Needs.** R2-1.
 - **Done when.** Oracle cases for two decisions in one budget, a coefficient that divides the limit and one that does
   not, pass: `run_tests.sh -k "r2 or conformance"`.

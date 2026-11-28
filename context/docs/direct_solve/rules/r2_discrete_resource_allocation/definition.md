@@ -67,13 +67,13 @@ With stable tie ordering, this example returns A = 2 and B = 3.
 
 After normalization:
 
-> • every decision is INT with one contiguous finite interval;
+> • every decision is INT with one contiguous interval;
 >
 > • the objective is a sum of independent discrete-convex penalties, or the equivalent maximization of separable concave benefits;
 >
 > • successive marginal penalties never decrease;
 >
-> • one shared resource counts all units with the same positive coefficient after exact scaling;
+> • one shared resource counts all units with the same nonzero coefficient after exact scaling;
 >
 > • there is no other coupling constraint or objective term.
 
@@ -89,7 +89,7 @@ Unequal resource coefficients create a weighted integer problem rather than R2. 
 | Concave-benefit maximization | Rank marginal benefits from largest to smallest. |
 | Positive lower bounds | Start from the lower bounds and allocate only the additional units. |
 | Common resource multiplier | Scale it out only when the resulting total is an exact legal integer. |
-| Tied marginals | Order by decision identity and increment number so predecessors come first. |
+| Tied marginals | Any order among items tied at the price; each item has at most one tied unit. |
 | Independent groups | Expand and rank units separately for each proved-disjoint component. |
 
 For an upper resource bound, a zero or positive marginal penalty does not improve a minimization objective, so SQL may stop before using the complete allowance.
@@ -124,17 +124,17 @@ An equality fixes the number of selected increments. An upper bound selects only
 
 ## Eligibility conditions
 
-> • Every decision is INT with a finite, nonempty contiguous integer domain.
+> • Every decision is INT with a nonempty contiguous integer domain; an infinite end is allowed, since a square with a
+> positive curvature bounds each item's best count.
 >
 > • The objective is exactly separable discrete-convex minimization or the equivalent concave-benefit maximization.
 >
 > • Marginal penalties are nondecreasing for every decision.
 >
-> • The component has exactly one resource constraint with one common positive coefficient after exact scaling.
+> • The component has exactly one resource constraint with one common nonzero constant coefficient after exact
+> scaling.
 >
 > • Equality scaling proves that the required total is an exact integer.
->
-> • SQL emits one marginal row for every legal increment and preserves predecessor ordering.
 >
 > • Empty domains or unreachable exact totals produce DECIDE infeasibility.
 >
