@@ -96,7 +96,7 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
     group's rows ranked by one column builds its plan with it, as a Template Method: the builder fixes the plan and the
     rule gives the steps that differ (the order, its columns, the windows over the order, the prefix columns, the prefix
     size, the group's verdict, whether a row is chosen). S1 ranks by score and keeps the best k, S3 by weight and keeps
-    the longest run within the budget; S2, S4 and R2 take the same shape. The builder holds a list of levels, finest
+    the longest run within the budget; S2 and S4 take the same shape. The builder holds a list of levels, finest
     first, each with its scope, its key and its rank; S1 and S3 build one. Level k > 0 ranks, over its
     own partition and the rule's order, only the rows level k-1 keeps (`ROW_NUMBER` partitioned by the group and
     `Keeps(k-1)`, the AND of the finer levels' `WithinLimit`), which is the exact greedy for nested quotas; a window of
@@ -113,6 +113,13 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
     the scope gate on each level's verdict. Every window of W1 takes the rank's partition and order, with a frame over
     the whole partition where it aggregates the group, so DuckDB sorts once per level and W1 runs on every thread: an
     empty `OVER ()` would run on one.
+  - **Priced budget** (`DirectPricedProblem`, `DirectPriceClasses`, `DirectPriceRows`, `direct_budget_price.hpp`):
+    one budget priced over separable squares, the plan R3 answers with. `DirectReadPricedObjective` reads its
+    objective (one convex square per decision, on every row, with one constant curvature). The class plan over a first
+    read finds each group's price, the point where the spend, continuous and affine between the items' breakpoints,
+    meets the limit the unpriced answers break: two events per item (`DirectCrossWithNumbers`), a running sum in order
+    of price and a hash aggregate on the group key. The second read joins it (group-then-join) and clamps each item at
+    its group's price.
   - **Held rows** (`DirectHeldRows`): a stage that holds every row before the first leaves, DuckDB's materialized CTE
     used as a pipeline breaker (an Eager Spool in SQL Server, a Material node in PostgreSQL): a `LogicalMaterializedCTE`
     with `CTE_MATERIALIZE_ALWAYS` over a naming projection, read by one `LogicalCTERef`, and a `ColumnBindingReplacer`

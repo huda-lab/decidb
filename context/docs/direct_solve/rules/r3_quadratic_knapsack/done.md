@@ -1,6 +1,7 @@
 # R3 (continuous quadratic knapsack) — what works today
 
-Code: `src/optimizer/decide/direct/r3_quadratic_knapsack_rule.cpp`. Class definition: [definition.md](definition.md).
+Code: `src/optimizer/decide/direct/r3_quadratic_knapsack_rule.cpp`, and the plan in `direct_budget_price.cpp`
+(framework `done.md` § Priced budget). Class definition: [definition.md](definition.md).
 The budget comes from `DirectReadBudget` (`direct_plan_fragments.cpp`), as R1's does.
 
 ## What it admits
