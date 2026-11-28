@@ -54,7 +54,7 @@ bound raise the solver's messages at the value. An empty source returns no rows,
 solver path itself may call such a query unbounded instead.
 
 **Numbers.** As R3's (its D1): no certification pass, and the framework's one number-range warning where a quotient
-falls below the normal range.
+falls below the normal range. The floors' sum is a `DOUBLE`, exact while it stays within 2^53.
 
 ## How it works
 
@@ -76,9 +76,10 @@ the result a parent reads.
 - `test_direct_r2_discrete_resource_allocation.py`: an independent Gurobi oracle (integer variables), the solver path
   and the direct path agree on the objective, with every answer a whole number in its box and the budget met, for the
   worked example (a tie), a budget that binds for the continuous answers only and one that binds for the whole answers
-  only, rounded targets, every unit owed tied, each limit spelling, limits that are no whole number and strict ones,
-  an equality between two whole numbers, clamped rows, open, free and negative boxes, the objective forms, fifty rows,
-  the infeasible cases, three parent queries, and the error cases on both paths.
+  only, rounded targets, every unit owed tied, each limit spelling, limits that are no whole number, strict ones and
+  strict ones beside a tighter or looser limit, box ends of a half read from a column, an equality between two whole
+  numbers, clamped rows, open, free and negative boxes, the objective forms, fifty rows, the infeasible cases, three
+  parent queries, and the error cases on both paths.
 - `test_direct_rule_conformance.py` (`R2` in `_direct_rule_fixtures.py`): schema, prepared plans, serialization,
   EXPLAIN, near misses, and errors on the last of 5,000 rows, the whole-number range error among them.
 - `test_decidb_direct_decline.cpp`: `R2AppliesShapes`, `R2DeclineShapes`, and R2's row in `EveryRuleWithItsShapes`.

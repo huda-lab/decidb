@@ -33,6 +33,13 @@ A budget that does not bind takes `T` as the sum of the items' own whole-number 
 - **D5 — open boxes admitted (owner, 2026-11-28).** `INT` defaults to `[0, ∞)`. With `K > 0` every item has a finite
   best count whatever the budget, so no item runs off to infinity; R2 admits infinite ends as R3 does, and
   `definition.md` drops the finite-domain condition.
+- **D6 — strict limits and `<>` (agent, 2026-11-28).** A whole sum meets a strict limit as the next whole number
+  inside it (`DecideStrictBound`), so `SUM(x) < 10` is `SUM(x) <= 9`. Of two limits on one side the tighter holds,
+  and of two equal ones the strict. A `<>` on the sum bounds no side, so the shared budget reader declines it for every
+  rule that reads a budget.
+- **D7 — the range error past 2^53 (agent, 2026-11-28).** A floor past 2^53 raises the whole-number range error, as A1
+  does (`DirectCheckWholeAnswer`), though the solver path may call such a query unbounded: the direct path cannot
+  return the answer exactly and says so at the decision.
 
 ## R2-2 — Groups, `when`, `per` and data limits
 

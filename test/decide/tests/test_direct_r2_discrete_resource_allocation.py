@@ -88,6 +88,10 @@ LINEAR = (_row(1, 4.0, s=2.5), _row(2, 8.0, s=-3.0), _row(3, 5.0, s=0.0))
 # Infeasible: an empty box, and a budget no assignment reaches.
 EMPTY_BOX = (_row(1, 4.0, lo=3.0, hi=2.0), _row(2, 8.0))
 NARROW = (_row(1, 4.0, hi=1.0), _row(2, 8.0, hi=1.5))
+# Upper ends of 2.5 read from a column: rows 1 and 2 stop at 2, and a lower limit sends the rest to row 3.
+CAPPED_HALF = (_row(1, 5.0, hi=2.5), _row(2, 5.0, hi=2.5), _row(3, 0.0))
+# Lower ends of 1.5 read from a column: rows 1 and 2 start at 2, and an upper limit takes units from row 3.
+FLOORED_HALF = (_row(1, 0.0, lo=1.5), _row(2, 0.0, lo=1.5), _row(3, 9.0))
 # Fifty rows with targets spread over [-3, 12] and boxes of several widths.
 MANY = tuple(
     _row(i, round(-3.0 + (i * 7.31) % 15.0, 2), lo=float(i % 3), hi=float(4 + i % 9), s=round((i % 5) * 0.37, 2))
@@ -148,6 +152,13 @@ BUDGETS = {
     # Of two equal limits on one side, the strict one holds.
     "strict_and_not": Budget("SUM(x) <= 10 AND SUM(x) < 10", (None, 9)),
     "not_and_strict": Budget("SUM(x) < 10 AND SUM(x) <= 10", (None, 9)),
+    # Of two limits on one side, the tighter one holds, strict or not.
+    "strict_looser": Budget("SUM(x) < 12 AND SUM(x) <= 10", (None, 10)),
+    "strict_looser_after": Budget("SUM(x) <= 10 AND SUM(x) < 12", (None, 10)),
+    "strict_tighter": Budget("SUM(x) <= 12 AND SUM(x) < 10", (None, 9)),
+    "strict_tighter_after": Budget("SUM(x) < 10 AND SUM(x) <= 12", (None, 9)),
+    "ge7": Budget("SUM(x) >= 7", (7, None)),
+    "le8": Budget("SUM(x) <= 8", (None, 8)),
     # An equality that is no whole number has no whole answer.
     "eq_fraction": Budget("SUM(x) = 11.5", (12, 11)),
     "le_minus4": Budget("SUM(x) <= -4", (None, -4)),
@@ -223,6 +234,10 @@ add("strict_lower_limit", THREE, budget="strict_lower")
 add("strict_fractional_limit", THREE, budget="strict_fraction")
 add("strict_limit_after_an_equal_one", THREE, budget="strict_and_not")
 add("strict_limit_before_an_equal_one", THREE, budget="not_and_strict")
+add("looser_strict_limit_before_a_tighter_one", THREE, budget="strict_looser")
+add("looser_strict_limit_after_a_tighter_one", THREE, budget="strict_looser_after")
+add("tighter_strict_limit_after_a_looser_one", THREE, budget="strict_tighter")
+add("tighter_strict_limit_before_a_looser_one", THREE, budget="strict_tighter_after")
 add("equality_between_whole_numbers_is_infeasible", THREE, budget="eq_fraction")
 # The box.
 add("box_between", THREE, box="between")
@@ -233,6 +248,8 @@ add("box_free_upper_limit_binds", NEGATIVE, box="free", budget="le_minus4")
 add("box_constant", THREE, box="constant")
 add("box_below_zero", NEGATIVE, box="below_zero", budget="le_minus4")
 add("box_empty_is_infeasible", EMPTY_BOX)
+add("box_fractional_upper_end_from_a_column", CAPPED_HALF, budget="ge7")
+add("box_fractional_lower_end_from_a_column", FLOORED_HALF, budget="le8")
 add("budget_out_of_reach_is_infeasible", NARROW, budget="ge")
 # The objective.
 add("square_weighted", THREE, objective="weighted")
