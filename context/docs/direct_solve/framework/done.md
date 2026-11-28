@@ -1,8 +1,8 @@
 # Shared engine — what exists today
 
-Latest full run, 2026-11-22: `test/decide/run_direct_matrix.sh`, 8,514 tests in each suite (auto, off, serializer,
-highs), all passed; the Gurobi and HiGHS goldens are identical. C++ `build/release/test/unittest "[decidb]"` 11,510
-assertions in 114 cases. A debug build, 2026-11-22: `make decide-test-debug` 8,514 passed (8,500 in the full run, the
+Latest full run, 2026-11-28: `test/decide/run_direct_matrix.sh`, 8,589 tests in each suite; auto, off and highs all
+passed, and serializer passed 8,586: three HiGHS time-limit tests failed on a loaded machine and pass by name.
+C++ `build/release/test/unittest "[decidb]"` 13,775 assertions in 128 cases. A debug build, 2026-11-22: `make decide-test-debug` 8,514 passed (8,500 in the full run, the
 other 14 by name once two debug-only checks matched the code), its C++ suite 11,510 assertions in 114 cases, no
 assertion, ASan or UBSan report. It is the baseline for every direct-solve task and rule. Design: `../architecture/`.
 

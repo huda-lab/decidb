@@ -72,6 +72,45 @@ The second read joins each row to its group's price and clamps each item. The pl
 every event in the aggregate before the group's checks run, and the join builds on the groups, so an error raises
 however little of the result a parent reads.
 
+## Performance
+
+Queries `r3` (one budget) and `r3_groups` (a budget per supplier) in `benchmark/decide/direct_solve/queries/`, over
+TPC-H `partsupp`: ship close to `ps_availqty` with at most 5,000 per offer, under a budget on `SUM(ps_supplycost *
+ship)`, the target and the weight read from columns.
+
+**Against a hand-written plan.** `run.py --compare --sf 1 --queries r3 r3_groups` (800,000 rows, best of 5, machine
+load 12 to 20 on 11 cores). Each comparator in `hand/` runs the same breakpoint search and carries the rule's value
+checks and number-range warning; on this data the least spend is 0, so it folds the infeasible check:
+
+| query | direct CPU ms | hand CPU ms | ratio | direct latency ms | hand latency ms |
+|---|---:|---:|---:|---:|---:|
+| r3 | 1,022.9 | 1,056.5 | 0.97 | 911.6 | 227.8 |
+| r3_groups | 1,199.7 | 891.3 | 1.35 | 178.7 | 124.6 |
+
+DECIDE planning adds 1.2 ms. The answers are identical. The CPU is the hand plan's, but `r3`'s latency is four times
+the hand plan's: the plan does not run in parallel (1.01 times faster on all threads than on one, against 3.37 for the
+hand plan). The likely cause is its one window over the unpartitioned events, which also takes the group totals
+(`SUM(...) OVER ()`) where the hand plan sums them in an aggregate apart. R3-6 in `todo.md` settles it.
+
+**On a query no rule takes.** The direct-solve check (`optimizer.direct.analyze`, every registered rule) takes
+0.47 ms on a query R3 nearly admits (its square under a `when`) and reads no data, so it is the same at every size.
+R4's near miss (a lower bound of 1) takes 1.4 times as long on the same machine, above the 0.14 ms that
+`architecture/rules.md` and R4's `done.md` record.
+
+**Against Gurobi.** `run.py --sf 0.125 0.25 0.5 1 --queries r3 r3_groups --modes direct gurobi`: a fresh `decidb`
+process per run, median of 3, every objective agreeing. The run below had a machine load of 10 to 20:
+
+| query | decisions | direct s | Gurobi s | speedup |
+|---|---:|---:|---:|---:|
+| r3 | 100,000 | 0.163 | 0.194 | 1.2x |
+| r3 | 800,000 | 1.028 | 1.275 | 1.2x |
+| r3_groups | 100,000 | 0.091 | 0.236 | 2.6x |
+| r3_groups | 800,000 | 0.354 | 1.625 | 4.6x |
+
+A second run at a load of 5, with 9.4 GB of swap in use, took four to five times as long on both sides and gave the
+same ratios: `r3` 1.1 times at every size, `r3_groups` 2.1 times at 100,000 decisions to 7.2 times at 800,000.
+Gurobi's time grows with the rows, as the plan's does. `r3`'s ratio is the latency of the hand-plan comparison above.
+
 ## Verified by
 
 - `test_direct_r3_quadratic_knapsack.py`: an independent Gurobi oracle, the solver path and the direct path agree on the
