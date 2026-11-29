@@ -2,6 +2,8 @@
 
 A frame is computed before its clause's instances are settled. A NULL ``per`` key can leave an anchor without an
 instance, so its payload, fallback or range error must travel with the value until a surviving consumer reads it.
+
+Cites: guide §5.6, guide §6.2, D5.
 """
 
 import pytest

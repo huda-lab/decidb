@@ -11,6 +11,8 @@ comparison's instance is skipped, the member dropped, the objective's term dropp
 skips a NULL it reads, as SQL's aggregate does. A frame on the bound side of a clause over groups, or inside a
 reducer of a bound, is not supported yet (F19, F21). The exact parse errors are
 ``test/decidb/test_frame_parser.test``'s, the round trips ``test_decidb_plan_serialization.cpp``'s.
+
+Cites: guide §5.6, D5, D68, D72, D73, D75, D78, D79, D80, D82, D84, D85, D86, D89.
 """
 
 import re

@@ -9,6 +9,8 @@ adds to define an auxiliary a member reads is no instance of its clause, and sta
 an instance is skipped. Every case below is judged by ``testkit/oracle/language.py``, which reads no SQL,
 on both solvers where the shape has two formulations: a product ``C`` with one period
 makes a reducer over ``previous`` absent there.
+
+Cites: guide §5.6, D67, D68, D70, D73, D75, D82, D84, D87, D88.
 """
 
 import pytest
