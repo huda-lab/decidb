@@ -3,6 +3,8 @@
 A reducer skips a NULL summand by default, as SQL does. COALESCE imputes a value instead:
 data-only COALESCE/IFNULL nodes are evaluated by DuckDB as coefficient atoms,
 while the same operators over a DECIDE variable remain unsupported.
+
+Cites: guide §3, D67.
 """
 
 import pytest

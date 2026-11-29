@@ -4,6 +4,8 @@ The row leaves only that key's groups: a reducer over another key still reads it
 row (its output is NULL); a reducer over the decision skips the row, and an unreduced use skips that instance. A
 relation key (`per D`) compares NULL as a value. Every test is judged by the language oracle
 (`testkit/cases/scoped.py`), which states the rule independently.
+
+Cites: guide §6.2, guide §7.2, D5.
 """
 
 import pytest

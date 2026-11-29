@@ -8,6 +8,8 @@ Each case runs on data where the key fixes every value (one variant per class) a
 data where it does not, and is judged by `testkit.cases.scoped.ScopedModel`. The objective is
 produced once, so a value with a second value over its kept rows is an error (D72),
 naming it in the user's SQL only (§10.1).
+
+Cites: guide §7.1, D67, D70, D71, D72, D83, S3.
 """
 
 import pytest

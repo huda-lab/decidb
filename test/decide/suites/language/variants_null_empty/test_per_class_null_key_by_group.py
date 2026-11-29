@@ -8,6 +8,8 @@ rows (D6): a composed MIN/MAX (`per k: max(x) + min(x) <= b`) has its one row on
 Each test builds the oracle model from the raw rows, as the language reads the clause: one constraint per class, over
 every row of that class's group. The solver path (`off`) and the direct rules (`require`: S1 for BOOL, R1 for REAL)
 must both answer as the oracle does.
+
+Cites: guide §6.2, D5, D6.
 """
 
 import math

@@ -372,7 +372,7 @@ The suite's own code: the test kit, the oracles, the CLI wrapper, the suite log,
 - `test_testkit_sqltext.py`: The one value-to-SQL renderer (``testkit/cases/sqltext.py``): the text of each kind of value it knows, without a type and with one, and the error for a value of any other type.
 - `test_testkit_tiers.py`: The tier rule (``testkit/plugins/tiers.py``): each clause on a stand-in test, and ``-m`` on the marks its hook adds.
 - `test_testkit_twins.py`: The twins (``testkit/plugins/twins.py``): the namespace a twin module gets, the outcomes of a twin, the strict branch of ``compare_solutions`` inside ``strictly()`` (``testkit/judge/strict.py``), and the solves ``observe_solves()`` hears (``testkit/oracle/recorder.py``).
-- `test_tools_citations.py`: The suite's citations: each rule of tools/citations.py on a small tree, and context/docs/testing/citations.md, which must be what the tool writes from this suite.
+- `test_tools_citations.py`: The suite's citations: each rule of tools/citations.py on a small tree, context/docs/testing/citations.md, which must be what the tool writes from this suite, and a Cites: paragraph in each test module of suites/language/.
 - `test_tools_inventory.py`: The suite's inventory: each rule of tools/inventory.py on a small tree, and context/docs/testing/inventory.md, which must be what the tool writes from this suite.
 - `test_tools_migrate_p4.py`: Phase 4's codemods (``tools/migrate/p4_*.py``): each one's ``--self-test``, which runs the codemod on its probe inputs, in throwaway folders and git repositories, and passes when every probe gives its expected result.
 - `test_tools_rehome.py`: The script that re-homes the tests (``tools/rehome.py``), run on small git repositories of its own.

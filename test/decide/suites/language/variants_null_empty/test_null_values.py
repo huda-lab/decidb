@@ -9,6 +9,8 @@ the direct-solve rule files; the scope readings in `testkit/oracle/language.py`.
 
 Every test builds the model the rule defines in Python, solves it with the oracle, and checks DeciDB's answer is
 feasible for it and reaches its optimum.
+
+Cites: guide §3, guide §7.2, D67.
 """
 
 import os

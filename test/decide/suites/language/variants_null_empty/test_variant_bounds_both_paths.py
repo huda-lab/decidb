@@ -3,6 +3,8 @@
 tightest bound. The solver path (`off`) and the direct path (`require`, S1) read the same classes -- a relation's NULL
 column is a class of its own, a column key's NULL row is in none, a collated key groups under its collation -- over a
 single table and over a join, and answer alike.
+
+Cites: guide §7.1, guide §10, D70, S3.
 """
 
 import pytest

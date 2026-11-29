@@ -7,6 +7,8 @@ key (`per D`) compares NULL as a value: a NULL in a column of `D` is a class, an
 Each test builds the oracle model from the raw rows, as the language reads the clause: one constraint over every kept
 row for each class, with that class's bound; a row in no class gives none. The solver path (`off`) and the direct rules
 (`require`: S1 for BOOL, R1 for REAL) must both answer as the oracle does.
+
+Cites: guide §6.2, guide §7.2, D5, D6.
 """
 
 import math

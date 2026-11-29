@@ -6,6 +6,8 @@ its decisions by instance, its reducers' ``by`` keys. Every phase-1 fixture of
 ``suites/language/cases.py`` runs through DeciDB and is judged by ``testkit/oracle/language.py``, which reads no SQL;
 the shape of the model is pinned where the rows shape makes one row per instance; and
 EXPLAIN ANALYZE and DIAGNOSE name the variants.
+
+Cites: guide §7.1, D5, D67, D70, D71, D72, D83.
 """
 
 import pytest

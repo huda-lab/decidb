@@ -5,6 +5,8 @@ decision stands in its signature (a query-wide or a keyed decision is the same o
 instances are its distinct signatures, as `per ():` makes them, and the model holds one row for each. A clause that
 reads a per-row decision differs on every row and keeps a row of its own. Judged by the scope oracle
 (`testkit/cases/scoped.py`), which states every constraint, and by the model's size.
+
+Cites: guide §6.2, guide §7.1.
 """
 
 import pytest
