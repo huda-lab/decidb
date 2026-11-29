@@ -1,0 +1,5 @@
+def test_l(a, b):
+    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
+    assert a <= 5 + 1e-4 \
+        and b >= 0
+    assert a <= 1e-4  # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP

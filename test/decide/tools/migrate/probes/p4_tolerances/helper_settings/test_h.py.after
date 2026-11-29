@@ -1,0 +1,23 @@
+from testkit.oracle.tolerance import N1_SOLVER, QUADRATIC, SQUARE
+
+
+def _close(a, e, weight=5e-2, *, tol=SQUARE):
+    assert abs(a - e) <= tol
+
+
+def _fixed(a, e):
+    assert abs(a - e) <= QUADRATIC
+
+
+def _pair(a, e, limit):
+    assert abs(a - e) <= limit
+
+
+LIMIT: float = N1_SOLVER
+
+
+def test_h(a, e):
+    _close(a, e)
+    _close(a, e, tol=QUADRATIC)
+    _fixed(a, e)
+    _pair(a, e, LIMIT)

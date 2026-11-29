@@ -1,0 +1,9 @@
+{
+  "exit": 1,
+  "stdout": [
+    "test_a.py: renamed 8, kept with a comment 0",
+    "Parts that take their function's default: 1",
+    "Dry run: 1 files would change"
+  ],
+  "stderr": []
+}

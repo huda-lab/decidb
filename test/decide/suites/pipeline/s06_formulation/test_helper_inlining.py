@@ -56,6 +56,7 @@ from suites.language.frames.test_composition import (
 )
 from testkit.oracle.model import ObjSense, VarType
 from testkit.harness.config import Mode, Native
+from testkit.oracle.tolerance import QUADRATIC, SOLVER
 
 Y = Var("y")
 ROWS = table_rows(EDGE, EDGE_ROWS)
@@ -513,8 +514,8 @@ def test_the_achievable_objective_counts_an_inlined_helpers_constants(mode_cli, 
     )
     achieved = float(next(row["amount"] for row in findings if row["edit_source"] == "achievable_objective"))
     # The repair's amount is read as displayed (1.33333), so the oracle's optimum is too.
-    assert achieved == pytest.approx(expected.objective, abs=1e-3)
-    assert achieved == pytest.approx(12.5, abs=1e-6)  # 7.5 of it the windows' constants
+    assert achieved == pytest.approx(expected.objective, abs=QUADRATIC)
+    assert achieved == pytest.approx(12.5, abs=SOLVER)  # 7.5 of it the windows' constants
 
 
 @BOTH_SOLVERS

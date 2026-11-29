@@ -1,0 +1,2 @@
+file	line	kind	role	setting	src	names	effect
+test_p.py	2	compare	equal	|a - e| <= 1	D~O	abs BIG_M	same

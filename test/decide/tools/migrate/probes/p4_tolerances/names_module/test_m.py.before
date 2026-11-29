@@ -1,0 +1,3 @@
+def test_m(a, e):
+    assert abs(a - e) <= 2e-6
+    assert abs(a - e) <= 1

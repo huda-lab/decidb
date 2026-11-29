@@ -16,6 +16,7 @@ import pytest
 from testkit.oracle.model import VarType, ObjSense
 from testkit.judge.answer import compare_solutions
 from testkit.oracle.encodings import add_bool_and, add_ne_indicator, group_indices
+from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 
 
 _VALUES_4 = "VALUES ('a', 10), ('b', 5), ('c', 8), ('d', 3)"
@@ -584,7 +585,7 @@ def test_avg_no_decide_var(decidb_cli):
     """
     )
     ci = {c: i for i, c in enumerate(cols)}
-    assert abs(rows[0][ci["avg_val"]] - 6.5) < 1e-6, f"Expected AVG=6.5, got {rows[0][ci['avg_val']]}"
+    assert abs(rows[0][ci["avg_val"]] - 6.5) < SOLVER, f"Expected AVG=6.5, got {rows[0][ci['avg_val']]}"
 
 
 def test_an_avg_that_reads_no_row_is_dropped_from_the_objective(decidb_cli, oracle_solver):
@@ -632,7 +633,7 @@ def test_avg_of_squares_in_a_constraint_divides_by_the_row_count(decidb_cli_guro
     oracle_solver.set_objective({name: 1.0 for name in names}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     rows, _ = decidb_cli_gurobi.execute(sql)
-    assert [row[1] for row in rows] == pytest.approx([result.variable_values[name] for name in names], abs=1e-4)
+    assert [row[1] for row in rows] == pytest.approx([result.variable_values[name] for name in names], abs=ORACLE_GAP)
 
 
 def test_avg_of_squares_in_the_objective_divides_by_the_row_count(decidb_cli, oracle_solver):
@@ -658,4 +659,4 @@ def test_avg_of_squares_in_the_objective_divides_by_the_row_count(decidb_cli, or
     )
     result = oracle_solver.solve()
     rows, _ = decidb_cli.execute(sql)
-    assert [row[1] for row in rows] == pytest.approx([result.variable_values[name] for name in names], abs=1e-4)
+    assert [row[1] for row in rows] == pytest.approx([result.variable_values[name] for name in names], abs=ORACLE_GAP)

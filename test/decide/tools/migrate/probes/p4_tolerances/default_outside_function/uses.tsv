@@ -1,0 +1,2 @@
+file	line	kind	role	setting	src	names	effect
+test_g.py	3	compare	bound	slack 1e-6		abs SOLVER	same

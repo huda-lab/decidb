@@ -53,6 +53,7 @@ import tempfile
 
 import pytest
 from testkit.harness.config import Mode, Native
+from testkit.oracle.tolerance import SOLVER
 
 _FIXTURE = "(VALUES (1, 3.0), (2, 7.0), (3, 5.0)) v(id, target)"
 
@@ -270,7 +271,7 @@ def test_minmax_native_and_lowered_agree(decidb_cli_gurobi, name, clause, object
     """
     native = objective(_solve_grouped(decidb_cli_gurobi, clause, {"DECIDB_NATIVE_CONSTRUCTS": "force"}))
     lowered = objective(_solve_grouped(decidb_cli_gurobi, clause, {"DECIDB_NATIVE_CONSTRUCTS": "off"}))
-    assert abs(native - lowered) <= 1e-6, f"{name}: native {native} != lowered {lowered}"
+    assert abs(native - lowered) <= SOLVER, f"{name}: native {native} != lowered {lowered}"
 
 
 def test_minmax_prefers_the_lowering_when_a_big_m_exists(decidb_cli_gurobi):
@@ -351,7 +352,7 @@ def test_not_equal_native_and_lowered_agree(decidb_cli_gurobi, name, clause, obj
     """`z==0 => LHS <= K-1` / `z==1 => LHS >= K+1` must mean the Big-M pair."""
     native = objective(_solve_grouped(decidb_cli_gurobi, clause))
     lowered = objective(_solve_grouped(decidb_cli_gurobi, clause, {"DECIDB_NATIVE_CONSTRUCTS": "off"}))
-    assert abs(native - lowered) <= 1e-6, f"{name}: native {native} != lowered {lowered}"
+    assert abs(native - lowered) <= SOLVER, f"{name}: native {native} != lowered {lowered}"
 
 
 def test_native_not_equal_needs_no_bound(decidb_cli_gurobi):

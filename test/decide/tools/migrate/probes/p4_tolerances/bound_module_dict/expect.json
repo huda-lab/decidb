@@ -1,0 +1,7 @@
+{
+  "exit": 2,
+  "stdout": [],
+  "stderr": [
+    "test_w.py:5: WHOLE is already bound in its scope"
+  ]
+}

@@ -1,0 +1,3 @@
+def check(a, tol=1e-6):
+    SOLVER = "the name inside"
+    return a <= tol, SOLVER

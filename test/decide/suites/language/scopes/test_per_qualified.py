@@ -19,6 +19,7 @@ These tests pin down both:
 from testkit.oracle.model import VarType, ObjSense
 from testkit.judge.answer import compare_solutions
 from testkit.oracle.encodings import group_indices
+from testkit.oracle.tolerance import SOLVER
 
 
 def test_per_single_qualified_column_in_constraint(decidb_cli, duckdb_conn, oracle_solver):
@@ -164,9 +165,9 @@ def test_per_multi_column_mixed_qualified_and_bare(decidb_cli):
         return sum(float(r[1]) for r in rows if r[-1] == 1)
 
     assert (
-        abs(obj_value(bare_rows) - obj_value(mixed1_rows)) < 1e-6
+        abs(obj_value(bare_rows) - obj_value(mixed1_rows)) < SOLVER
     ), "Mixed-qualifier PER produced a different objective than bare PER"
-    assert abs(obj_value(bare_rows) - obj_value(mixed2_rows)) < 1e-6, (
+    assert abs(obj_value(bare_rows) - obj_value(mixed2_rows)) < SOLVER, (
         "Mixed-qualifier PER (other order) produced a different objective " "than bare PER"
     )
 
@@ -192,7 +193,7 @@ def test_per_qualified_equivalent_to_unqualified(decidb_cli):
 
     obj_bare = sum(float(r[1]) for r in bare_rows if r[-1] == 1)
     obj_qual = sum(float(r[1]) for r in qual_rows if r[-1] == 1)
-    assert abs(obj_bare - obj_qual) < 1e-6, (
+    assert abs(obj_bare - obj_qual) < SOLVER, (
         f"Qualified PER changed the objective: bare={obj_bare}, " f"qualified={obj_qual}"
     )
 

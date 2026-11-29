@@ -44,6 +44,7 @@ import pytest
 
 from testkit.harness.output import DeciDBCliError
 from testkit.harness.config import Mode, Native
+from testkit.oracle.tolerance import QUADRATIC
 
 # Three rows is enough for every shape here; the point is the model, not the data.
 _ROWS = "(VALUES (1),(2),(3)) t(id)"
@@ -152,6 +153,7 @@ def test_derived_bound_still_answers(decidb_cli):
     )
     ci = {c: i for i, c in enumerate(cols)}
     xs = [float(r[ci["x"]]) for r in rows]
+    # DeciDB against a literal: no oracle side, so not ORACLE_GAP
     assert abs(max(xs) - 5.0) <= 1e-4, f"expected max(x)=5, got {xs}"
 
     rows, cols = lowering.execute(
@@ -164,7 +166,7 @@ def test_derived_bound_still_answers(decidb_cli):
     )
     ci = {c: i for i, c in enumerate(cols)}
     xs = [float(r[ci["x"]]) for r in rows]
-    assert abs(sum(xs) - 16.0) <= 1e-3, f"expected SUM=16, got {xs}"
+    assert abs(sum(xs) - 16.0) <= QUADRATIC, f"expected SUM=16, got {xs}"
 
 
 def test_abs_auxiliary_box_is_derived(decidb_cli):

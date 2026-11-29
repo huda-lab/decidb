@@ -43,6 +43,7 @@ from suites.language.scope_cases import (
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.judge.answer import judge_language
 from testkit.harness.config import Mode, Native
+from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 
 X = Var("x")
 MAXIMIZE_X = Objective(ObjSense.MAXIMIZE, reduce("sum", X))
@@ -59,7 +60,7 @@ def _judged(cli, solver, sql, rows, decisions, clauses, objective=MAXIMIZE_X):
     expected = model.solve(solver, clauses, objective)
     assert expected.status == SolverStatus.OPTIMAL, expected.status
     reached = judge_language(model, answer(cli, sql, model.warnings(clauses, objective)), clauses, objective)
-    assert reached == pytest.approx(expected.objective, abs=1e-6)
+    assert reached == pytest.approx(expected.objective, abs=SOLVER)
     return reached
 
 
@@ -83,7 +84,7 @@ def test_the_engine_answers_each_fixture(scope_solver, decidb_cli, case):
     expected = case.optimum
     if expected is None:
         expected = model.solve(scope_solver, case.clauses, case.objective).objective
-    assert reached == pytest.approx(expected, abs=1e-6)
+    assert reached == pytest.approx(expected, abs=SOLVER)
 
 
 @pytest.mark.parametrize("case", _named([F1_MAX, F1_SUM]))
@@ -96,7 +97,7 @@ def test_the_answer_does_not_depend_on_how_many_rows_the_descent_reads_at_once(s
         model, answer(decidb_cli, "SET decide_debug = 'chunk=1'; " + case.sql), case.clauses, case.objective
     )
     expected = model.solve(scope_solver, case.clauses, case.objective).objective
-    assert reached == pytest.approx(expected, abs=1e-6)
+    assert reached == pytest.approx(expected, abs=SOLVER)
 
 
 @pytest.mark.parametrize(
@@ -166,7 +167,7 @@ def test_a_nested_extremum_under_a_max_takes_its_push(scope_solver, tmp_path, de
     assert expected.objective == pytest.approx(35)
     result = decidb_cli.execute_raw(sql)
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-    assert judge_language(model, answer(decidb_cli, sql), clauses, objective) == pytest.approx(35, abs=1e-6)
+    assert judge_language(model, answer(decidb_cli, sql), clauses, objective) == pytest.approx(35, abs=SOLVER)
     dump = decidb_cli.under(Mode(native=Native.OFF)).dump_model(sql, tmp_path / "m.dump")
     assert dump_counts(dump) == {"num_vars": 9, "num_rows": 7}
     assert "bin=1" not in dump, dump
@@ -300,7 +301,7 @@ def test_grid_cell(decidb_cli, scope_solver, declaration, nest):
         return
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
     assert judge_language(model, answer(decidb_cli, sql), clauses, MAXIMIZE_X) == pytest.approx(
-        expected.objective, abs=1e-4
+        expected.objective, abs=ORACLE_GAP
     )
 
 
@@ -347,7 +348,7 @@ def test_a_data_reducer_inside_a_nest(decidb_cli, scope_solver, nest):
     assert_no_internal_leak(result, f"data nest {nest_sql}")
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
     assert judge_language(model, answer(decidb_cli, sql), clauses, MAXIMIZE_X) == pytest.approx(
-        expected.objective, abs=1e-4
+        expected.objective, abs=ORACLE_GAP
     )
 
 
@@ -474,7 +475,7 @@ def test_a_factor_on_a_nest_reading_a_data_reducer(decidb_cli, scope_solver, cla
     assert_no_internal_leak(result, clause_sql)
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
     assert judge_language(model, answer(decidb_cli, sql), clauses, MAXIMIZE_X) == pytest.approx(
-        expected.objective, abs=1e-6
+        expected.objective, abs=SOLVER
     )
     assert expected.objective == optimum
 
@@ -609,7 +610,9 @@ def test_a_constant_bound_on_a_nest(decidb_cli, scope_solver, sense, outer, inne
         assert "is infeasible" in result.stderr, (solved.status, result.stderr)
         return
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-    assert judge_language(model, answer(decidb_cli, sql), clauses, goal) == pytest.approx(solved.objective, abs=1e-4)
+    assert judge_language(model, answer(decidb_cli, sql), clauses, goal) == pytest.approx(
+        solved.objective, abs=ORACLE_GAP
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -689,7 +692,7 @@ def test_a_negative_bound_on_a_nest_over_negative_terms(scope_solver, mode_cli, 
     result = cli.execute_raw(sql)
     assert_no_internal_leak(result, "a negative bound on a nest")
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-    assert judge_language(model, answer(cli, sql), clauses, goal) == pytest.approx(expected.objective, abs=1e-6)
+    assert judge_language(model, answer(cli, sql), clauses, goal) == pytest.approx(expected.objective, abs=SOLVER)
 
 
 @BOTH_SOLVERS
@@ -714,7 +717,7 @@ def test_a_max_objective_over_group_averages(scope_solver, mode_cli):
     assert_no_internal_leak(result, "a MAX objective over group averages")
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
     # group b: (3 + 4 * 8 + 0) / 3, above group a's (1 + 4 * 6 - 2 * 0) / 3
-    assert judge_language(model, answer(cli, sql), clauses, goal) == pytest.approx(35 / 3, abs=1e-6)
+    assert judge_language(model, answer(cli, sql), clauses, goal) == pytest.approx(35 / 3, abs=SOLVER)
 
 
 def test_an_inner_avg_divides_by_its_members(decidb_cli, scope_solver):
@@ -953,7 +956,7 @@ def test_an_inlined_group_average_stays_apart_from_another(scope_solver, decidb_
     goal = Objective(ObjSense.MAXIMIZE, objective)
     clauses = [clause(le(X, Col("v"))), clause(le(reduce("sum", X), 10))]
     model = AnrModel(table_rows(columns, rows), [Decision("x")])
-    assert judge_language(model, answer(decidb_cli, sql), clauses, goal) == pytest.approx(optimum, abs=1e-6)
+    assert judge_language(model, answer(decidb_cli, sql), clauses, goal) == pytest.approx(optimum, abs=SOLVER)
 
 
 # ---------------------------------------------------------------------------
@@ -1009,7 +1012,7 @@ def test_abs_over_a_nested_reducer(scope_solver, mode_cli, clause_sql, body, opt
     result = cli.execute_raw(sql)
     assert_no_internal_leak(result, clause_sql)
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-    assert judge_language(model, answer(cli, sql), clauses, MAXIMIZE_X) == pytest.approx(optimum, abs=1e-6)
+    assert judge_language(model, answer(cli, sql), clauses, MAXIMIZE_X) == pytest.approx(optimum, abs=SOLVER)
 
 
 #: Each class of g holds two rows, so a value read once per row of a class, not once per class, counts twice.
@@ -1165,6 +1168,7 @@ def test_a_square_in_an_objective_nest_is_summed_in_the_other_order(mode_cli, ob
     result = cli.execute_raw(sql)
     assert_no_internal_leak(result, objective)
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
+    # DeciDB against a literal: no oracle side, so not ORACLE_INTEGRALITY
     assert [row["x"] for row in answer(cli, sql)] == pytest.approx(expected, abs=1e-5)
 
 

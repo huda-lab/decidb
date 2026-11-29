@@ -1,0 +1,41 @@
+"""Compare forms."""
+
+from testkit.oracle.tolerance import BIG_M, FLOAT, ORACLE_INTEGRALITY, QUADRATIC, SOLVER, ULP, WHOLE
+
+TOL = SOLVER
+
+
+def other():
+    TOL = 1e-6
+    return TOL
+
+
+def check(a, e, tol=FLOAT):
+    return abs(a - e) <= tol
+
+
+def given(a, e, tol):
+    return abs(a - e) <= tol
+
+
+def test_c(a, e, mode):
+    eps = ORACLE_INTEGRALITY
+    assert abs(a - e) <= SOLVER or mode == "x"
+    assert a >= e - TOL
+    assert -SOLVER <= a
+    assert abs(a - e) <= SOLVER * max(1.0, abs(e))
+    assert abs(a - 0.5) <= WHOLE
+    assert abs(a - 0.0) <= WHOLE
+    assert a <= 0.5
+    assert abs(a) <= 0.5
+    assert abs(a - e) <= max(QUADRATIC, 0.5 * abs(e))
+    assert abs(a - e) <= BIG_M * max(1, abs(e))
+    assert abs(a - e) <= eps
+    tolerance = ULP if mode == "x" else FLOAT
+    assert a <= e + tolerance
+    grow_tol = SOLVER
+    grow_tol = max(grow_tol, SOLVER)
+    assert a <= e + grow_tol
+    tol = 1e-6
+    check = lambda x, tol: abs(x) <= tol
+    return check

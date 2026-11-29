@@ -1,0 +1,6 @@
+def SQUARE(x):
+    return x * x
+
+
+def test_bd(a, e):
+    assert abs(a - e) <= 5e-2

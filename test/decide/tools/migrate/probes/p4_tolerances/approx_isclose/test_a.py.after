@@ -1,0 +1,13 @@
+import math
+
+import pytest
+from testkit.oracle.tolerance import FLOAT, ORACLE_GAP, SOLVER, ULP
+
+
+def test_a(x, y):
+    assert x == pytest.approx(y, abs=SOLVER)
+    assert x == pytest.approx(y, rel=ORACLE_GAP, abs=ORACLE_GAP)
+    assert x == pytest.approx(y, FLOAT, ULP)
+    assert x == pytest.approx(y)
+    assert x == pytest.approx(y, abs=SOLVER), str(dict(abs=1e-6))
+    assert math.isclose(x, y, rel_tol=FLOAT, abs_tol=SOLVER)

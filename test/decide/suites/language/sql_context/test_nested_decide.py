@@ -29,6 +29,7 @@ lexer -- documented above that group below.
 import pytest
 
 from testkit.oracle.model import ObjSense, VarType
+from testkit.oracle.tolerance import SOLVER
 
 
 # The inner problem: two integers capped at 4, maximized. The outer problem reads
@@ -90,7 +91,7 @@ def test_nested_decide_then_outer_when_oracle(decidb_cli, oracle_solver):
     rows, _ = decidb_cli.execute(_outer(_INNER, trailing_when=True))
     assert len(rows) == 2
     expected = _oracle_objective(oracle_solver, trailing_when=True)
-    assert abs(_objective(rows) - expected) < 1e-6, f"DeciDB={_objective(rows)}, Oracle={expected}"
+    assert abs(_objective(rows) - expected) < SOLVER, f"DeciDB={_objective(rows)}, Oracle={expected}"
 
 
 def test_nested_split_order_inner_then_outer_when(decidb_cli, oracle_solver):
@@ -102,7 +103,7 @@ def test_nested_split_order_inner_then_outer_when(decidb_cli, oracle_solver):
     rows, _ = decidb_cli.execute(_outer(_INNER_SPLIT_ORDER, trailing_when=True))
     assert len(rows) == 2
     expected = _oracle_objective(oracle_solver, trailing_when=True)
-    assert abs(_objective(rows) - expected) < 1e-6, f"DeciDB={_objective(rows)}, Oracle={expected}"
+    assert abs(_objective(rows) - expected) < SOLVER, f"DeciDB={_objective(rows)}, Oracle={expected}"
 
 
 def test_nested_decide_without_outer_when(decidb_cli, oracle_solver):
@@ -110,7 +111,7 @@ def test_nested_decide_without_outer_when(decidb_cli, oracle_solver):
     rows, _ = decidb_cli.execute(_outer(_INNER, trailing_when=False))
     assert len(rows) == 2
     expected = _oracle_objective(oracle_solver, trailing_when=False)
-    assert abs(_objective(rows) - expected) < 1e-6, f"DeciDB={_objective(rows)}, Oracle={expected}"
+    assert abs(_objective(rows) - expected) < SOLVER, f"DeciDB={_objective(rows)}, Oracle={expected}"
 
 
 def test_case_when_after_a_nested_clause_lexes_as_sql(decidb_cli):
@@ -213,7 +214,7 @@ def test_three_levels_of_decide_nesting(decidb_cli, oracle_solver):
         oracle_solver,
         [(4.0, None, -3.0), (1e6, "budget", 0.0), (9.0, "budget", 0.0)],
     )
-    assert abs(_objective(rows) - expected) < 1e-6, f"DeciDB={_objective(rows)}, Oracle={expected}"
+    assert abs(_objective(rows) - expected) < SOLVER, f"DeciDB={_objective(rows)}, Oracle={expected}"
 
 
 def test_plain_subquery_inside_a_nested_decide_constraint(decidb_cli, oracle_solver):
@@ -226,7 +227,7 @@ def test_plain_subquery_inside_a_nested_decide_constraint(decidb_cli, oracle_sol
     rows, _ = decidb_cli.execute(_outer(inner, trailing_when=False))
     assert len(rows) == 2
     expected = _oracle_chain(oracle_solver, [(1e6, 7.0, 0.0), (9.0, "budget", 0.0)])
-    assert abs(_objective(rows) - expected) < 1e-6, f"DeciDB={_objective(rows)}, Oracle={expected}"
+    assert abs(_objective(rows) - expected) < SOLVER, f"DeciDB={_objective(rows)}, Oracle={expected}"
 
 
 def test_plain_subquery_inside_a_nested_decide_objective(decidb_cli, oracle_solver):
@@ -241,7 +242,7 @@ def test_plain_subquery_inside_a_nested_decide_objective(decidb_cli, oracle_solv
     # Scaling a maximization by a positive constant does not move its argmax, so
     # the inner clause still reports 6 and budgets the outer one at 6.
     expected = _oracle_chain(oracle_solver, [(3.0, None, 0.0), (9.0, "budget", 0.0)])
-    assert abs(_objective(rows) - expected) < 1e-6, f"DeciDB={_objective(rows)}, Oracle={expected}"
+    assert abs(_objective(rows) - expected) < SOLVER, f"DeciDB={_objective(rows)}, Oracle={expected}"
 
 
 # A refusal of the inner clause used to reach the user as the outer query's error: DuckDB

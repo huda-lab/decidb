@@ -15,6 +15,7 @@ from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from suites.language.scope_oracle import CONSTANT, GLOBAL, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
 from testkit.oracle.model import ObjSense
+from testkit.oracle.tolerance import ORACLE_GAP
 
 
 def test_query_wide_decision_beside_data_reducer(decidb_cli):
@@ -83,7 +84,7 @@ def test_row_scoped_decision_beside_data_reducer_answers(decidb_cli, scope_solve
     """,
     )
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -121,7 +122,7 @@ def test_keyed_decision_beside_global_reducer_answers(decidb_cli, duckdb_conn, s
     """,
     )
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -148,7 +149,7 @@ def test_row_varying_coefficient_on_query_wide_decision_beside_reducer_answers(d
     """,
     )
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 

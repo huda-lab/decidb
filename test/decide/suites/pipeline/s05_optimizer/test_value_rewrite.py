@@ -52,6 +52,7 @@ from suites.language.scope_oracle import (
 )
 from testkit.oracle.model import ObjSense, VarType
 from testkit.harness.config import DirectSolve, Mode, Native
+from testkit.oracle.tolerance import ORACLE_GAP
 
 #: The decision as a tuple term of a clause.
 X = lambda r: {"ship": 1}  # noqa: E731
@@ -77,7 +78,7 @@ def _ship_query(
 def _judged(cli, solver, sql, model, clauses, objective=MAXIMIZE_SHIP):
     result = aligned(answer(cli, sql), model)
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective), abs=1e-4
+        model.solve_scoped(solver, clauses, objective), abs=ORACLE_GAP
     )
     return [row["ship"] for row in result]
 
@@ -268,7 +269,7 @@ def test_a_term_beside_a_reducer_is_one_row_per_group_when_the_by_key_determines
     ]
     result = aligned(answer(cli, sql), model)
     assert model.judge_scoped(result, clauses, MAXIMIZE_SHIP) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, MAXIMIZE_SHIP), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, MAXIMIZE_SHIP), abs=ORACLE_GAP
     )
 
 

@@ -34,6 +34,7 @@ from suites.diagnose.test_variants_nests_and_frames import _achievable, _finding
 from testkit.oracle.model import SolverStatus, VarType
 from testkit.judge.answer import judge_language
 from testkit.harness.config import DirectSolve, Mode
+from testkit.oracle.tolerance import SOLVER
 
 #: One row of a VALUES list, and the list itself, which runs to the list's closing parenthesis. A cell is a literal, so
 #: a row holds no parenthesis but in a string, and the rows are written `(VALUES (..), (..))` on one line. A list
@@ -100,7 +101,7 @@ def _judge(cli, solver, case: Case, sql: str) -> None:
     expected = case.optimum
     if expected is None:
         expected = model.solve(solver, case.clauses, case.objective).objective
-    assert reached == pytest.approx(expected, abs=1e-6)
+    assert reached == pytest.approx(expected, abs=SOLVER)
 
 
 WHEN_COLUMNS = ("id", "p")

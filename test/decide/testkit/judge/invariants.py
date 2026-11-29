@@ -46,6 +46,7 @@ re-spelling reuses the query's own names and numbers, so it passes on its own.
 from __future__ import annotations
 
 import re
+from testkit.oracle.tolerance import FLOAT, SOLVER
 
 #: Identifiers and numeric literals, the two token kinds that must be grounded.
 #: Everything else a rendered clause can contain — operators, parentheses, commas —
@@ -110,7 +111,7 @@ def _magnitude_is_grounded(value: float, query_numbers: list[float]) -> bool:
     `-SUM(s) - cap <= -demand`). So a magnitude, not a signed value, is what has to
     be grounded; the renderer owns the sign.
     """
-    return any(abs(abs(value) - abs(q)) <= 1e-9 * max(1.0, abs(q)) for q in query_numbers)
+    return any(abs(abs(value) - abs(q)) <= FLOAT * max(1.0, abs(q)) for q in query_numbers)
 
 
 def assert_no_internal_names(text: str, context: str) -> None:
@@ -208,7 +209,7 @@ def assert_backends_agree(results_by_backend: dict[str, dict], context: str) -> 
         assert (
             ref_obj is not None
             and cur_obj is not None
-            and (abs(float(ref_obj) - float(cur_obj)) <= 1e-6 * max(1.0, abs(float(ref_obj))))
+            and (abs(float(ref_obj) - float(cur_obj)) <= SOLVER * max(1.0, abs(float(ref_obj))))
         ), (
             f"{reference} and {other} promise a different payoff for repairing the "
             f"same query — {context}. The tie must break on achievable objective, so "

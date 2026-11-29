@@ -16,6 +16,7 @@ import pytest
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
 from testkit.oracle.model import ObjSense, VarType
+from testkit.oracle.tolerance import ORACLE_GAP
 
 
 # Deterministic knapsack: 4 unit-weight-10 items, unique optimum in every case.
@@ -116,7 +117,7 @@ def test_rhs_count_is_group_aware(decidb_cli, scope_solver):
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": r["profit"]}),))
     result = answer(decidb_cli, _DATA.format(cons="per grp: sum(x) by (grp) <= count(*) by (grp) - 1") + " ORDER BY id")
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 

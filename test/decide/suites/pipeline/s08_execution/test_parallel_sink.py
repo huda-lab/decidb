@@ -13,6 +13,7 @@ from suites.language.scope_cases import scope_solver  # noqa: F401 -- scope_solv
 from testkit.harness.output import RESULT_MODE as _RESULT_MODE, parse_quote_rows as _parse_quote_rows
 from testkit.harness.process import run as _run
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 
 #: A scan hands a thread whole row groups, and DuckDB's Parquet writer writes none smaller than 2048 rows: 8400 rows
 #: are five groups, so up to four threads each buffer rows of their own.
@@ -246,4 +247,4 @@ def test_descents_merged_from_real_threads_reach_the_optimum(decidb_cli, scope_s
     result = _answer(cli, sql)
     assert [row["id"] for row in result] == [row["id"] for row in rows]
     reached = sum(weight * answered[decision] for weight, answered in zip(weights, result))
-    assert reached == pytest.approx(expected.objective_value, abs=1e-4, rel=1e-6)
+    assert reached == pytest.approx(expected.objective_value, abs=ORACLE_GAP, rel=SOLVER)

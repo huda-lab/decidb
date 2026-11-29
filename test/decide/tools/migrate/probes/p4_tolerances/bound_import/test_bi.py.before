@@ -1,0 +1,5 @@
+from fractions import Fraction as WHOLE
+
+
+def test_bi(a, e):
+    assert abs(a - e) <= 0.5

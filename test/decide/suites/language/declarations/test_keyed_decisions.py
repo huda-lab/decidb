@@ -21,6 +21,7 @@ from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.oracle.encodings import add_ne_indicator
 from suites.language.scope_cases import scope_solver  # noqa: F401 -- a fixture
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.tolerance import ORACLE_GAP, QUADRATIC, SOLVER
 
 
 # ---------------------------------------------------------------------------
@@ -103,7 +104,7 @@ def test_keyed_nation_selection(decidb_cli, duckdb_conn, oracle_solver):
         acctbal = float(row[2])
         decidb_obj += nation_values.get(nkey, 0) * acctbal
 
-    assert abs(decidb_obj - oracle_obj) < 1e-4, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
+    assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
 
 
 # ---------------------------------------------------------------------------
@@ -183,7 +184,7 @@ def test_keyed_consistency(decidb_cli, duckdb_conn, oracle_solver):
     oracle_result = oracle_solver.solve()
     decidb_obj = sum(nation_values.get(nkey, 0) * nation_acctbal.get(nkey, 0.0) for nkey in nation_ids)
     assert (
-        abs(decidb_obj - oracle_result.objective_value) < 1e-4
+        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
@@ -256,7 +257,9 @@ def test_keyed_integer(decidb_cli, duckdb_conn, oracle_solver):
     oracle_obj = oracle_result.objective_value
 
     decidb_obj = sum(nation_values.get(nkey, 0) * nation_acctbal.get(nkey, 0.0) for nkey in nation_ids)
-    assert abs(decidb_obj - oracle_obj) < 1e-4, f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_obj:.4f}"
+    assert (
+        abs(decidb_obj - oracle_obj) < ORACLE_GAP
+    ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_obj:.4f}"
 
 
 # ---------------------------------------------------------------------------
@@ -347,7 +350,7 @@ def test_keyed_mixed_with_row_scoped(decidb_cli, duckdb_conn, oracle_solver):
     oracle_result = oracle_solver.solve()
     decidb_obj = sum(int(row[2]) * cust_acctbal.get(int(row[0]), 0.0) for row in decidb_result)
     assert (
-        abs(decidb_obj - oracle_result.objective_value) < 1e-4
+        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
@@ -415,7 +418,7 @@ def test_keyed_with_when(decidb_cli, duckdb_conn, oracle_solver):
     oracle_result = oracle_solver.solve()
     decidb_obj = float(sum(int(row[2]) for row in decidb_result))
     assert (
-        abs(decidb_obj - oracle_result.objective_value) < 1e-4
+        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
@@ -527,7 +530,9 @@ def test_keyed_with_per(decidb_cli, duckdb_conn, oracle_solver):
     oracle_obj = oracle_result.objective_value
 
     decidb_obj = sum(nation_values.get(nkey, 0) * nation_acctbal.get(nkey, 0.0) for nkey in nation_ids)
-    assert abs(decidb_obj - oracle_obj) < 1e-4, f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_obj:.4f}"
+    assert (
+        abs(decidb_obj - oracle_obj) < ORACLE_GAP
+    ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_obj:.4f}"
 
 
 # ---------------------------------------------------------------------------
@@ -568,6 +573,7 @@ def test_keyed_with_max(decidb_cli, duckdb_conn, oracle_solver):
         keep = int(row[3])
         acctbal = float(row[2])
         if keep == 1:
+            # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
             assert acctbal <= 8000 + 1e-4, f"MAX constraint violated: keepN=1 and c_acctbal={acctbal} > 8000"
 
     # Oracle: MAX easy case → if any customer in nation n has acctbal > 8000,
@@ -599,7 +605,7 @@ def test_keyed_with_max(decidb_cli, duckdb_conn, oracle_solver):
     oracle_result9 = oracle_solver.solve()
     decidb_obj9 = float(sum(int(row[3]) for row in decidb_result))
     assert (
-        abs(decidb_obj9 - oracle_result9.objective_value) < 1e-4
+        abs(decidb_obj9 - oracle_result9.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj9:.4f}, Oracle={oracle_result9.objective_value:.4f}"
 
 
@@ -649,6 +655,7 @@ def test_keyed_with_avg(decidb_cli, duckdb_conn, oracle_solver):
     n_total = len(data)
     weighted_sum = sum(nation_values.get(int(row[0]), 0) * float(row[1]) for row in data)
     avg_val = weighted_sum / n_total
+    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
     assert avg_val <= 3000 + 1e-4, f"AVG constraint violated: AVG(keepN * c_acctbal) = {avg_val:.2f} > 3000"
 
     # Oracle: AVG rewrite → SUM(keepN * acctbal) <= 3000 * n_total
@@ -679,7 +686,7 @@ def test_keyed_with_avg(decidb_cli, duckdb_conn, oracle_solver):
     oracle_result = oracle_solver.solve()
     decidb_obj = float(sum(int(row[2]) for row in decidb_result))
     assert (
-        abs(decidb_obj - oracle_result.objective_value) < 1e-4
+        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
@@ -732,6 +739,7 @@ def test_keyed_when_per_triple(decidb_cli, duckdb_conn, oracle_solver):
             region_sums[region] = region_sums.get(region, 0.0) + keep * acctbal
 
     for region, total in region_sums.items():
+        # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
         assert total <= 50000 + 1e-4, f"WHEN+PER constraint violated: region '{region}' sum={total:.2f} > 50000"
 
     # Oracle: BINARY var per nation; constraint uses only high-balance rows (WHEN filter)
@@ -775,7 +783,9 @@ def test_keyed_when_per_triple(decidb_cli, duckdb_conn, oracle_solver):
     oracle_obj = oracle_result.objective_value
 
     decidb_obj = sum(nation_values.get(nkey, 0) * nation_acctbal_all.get(nkey, 0.0) for nkey in nation_ids)
-    assert abs(decidb_obj - oracle_obj) < 1e-4, f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_obj:.4f}"
+    assert (
+        abs(decidb_obj - oracle_obj) < ORACLE_GAP
+    ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_obj:.4f}"
 
 
 # ---------------------------------------------------------------------------
@@ -823,7 +833,7 @@ def test_keyed_ne_constraint(decidb_cli, duckdb_conn, oracle_solver):
     keepN_idx = cols.index("keepN")
     decidb_obj = sum(int(row[keepN_idx]) for row in result)
     assert (
-        abs(decidb_obj - res.objective_value) <= 1e-6
+        abs(decidb_obj - res.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
@@ -859,6 +869,7 @@ def test_keyed_max_hard_case(decidb_cli, duckdb_conn, oracle_solver):
         (float(row[acctbal_idx]) for row in result if int(row[keepN_idx]) == 1),
         default=0.0,
     )
+    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
     assert max_selected >= 5000 - 1e-4, f"MAX >= 5000 constraint violated: max selected acctbal = {max_selected:.2f}"
 
     # Oracle: MAX hard case → at least one nation with max_acctbal >= 5000 selected.
@@ -904,7 +915,7 @@ def test_keyed_max_hard_case(decidb_cli, duckdb_conn, oracle_solver):
     oracle_result14 = oracle_solver.solve()
     decidb_obj14 = float(sum(int(row[keepN_idx]) for row in result))
     assert (
-        abs(decidb_obj14 - oracle_result14.objective_value) < 1e-4
+        abs(decidb_obj14 - oracle_result14.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj14:.4f}, Oracle={oracle_result14.objective_value:.4f}"
 
 
@@ -1025,6 +1036,7 @@ def test_keyed_mixed_when_per(
             region = str(row[region_idx])
             region_sums[region] = region_sums.get(region, 0.0) + int(row[x_idx]) * ab
     for region, total in region_sums.items():
+        # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
         assert total <= 15000 + 1e-4, f"WHEN+PER violated for region '{region}': {total:.2f} > 15000"
 
 
@@ -1104,7 +1116,7 @@ def test_keyed_when_on_objective(decidb_cli, duckdb_conn, oracle_solver):
     oracle_result = oracle_solver.solve()
     decidb_obj = sum(nation_values.get(nkey, 0) * nation_acctbal_pos.get(nkey, 0.0) for nkey in nation_ids)
     assert (
-        abs(decidb_obj - oracle_result.objective_value) < 1e-4
+        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
@@ -1201,7 +1213,7 @@ def test_keyed_multi_column_per(decidb_cli, duckdb_conn, oracle_solver):
     oracle_result = oracle_solver.solve()
     decidb_obj = sum(nation_values.get(nkey, 0) * nation_acctbal.get(nkey, 0.0) for nkey in nation_ids)
     assert (
-        abs(decidb_obj - oracle_result.objective_value) < 1e-4
+        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
@@ -1246,6 +1258,7 @@ def test_keyed_min_easy_case(decidb_cli, duckdb_conn, oracle_solver):
     # Verify MIN constraint: all rows with keepN=1 have acctbal >= 0
     for row in result:
         if int(row[keepN_idx]) == 1:
+            # a zero threshold: no oracle side, so not ORACLE_GAP
             assert float(row[acctbal_idx]) >= -1e-4, f"MIN >= 0 violated: keepN=1 but acctbal={row[acctbal_idx]}"
 
     # Oracle: MIN easy case → nations where any customer has acctbal < 0 are blocked.
@@ -1282,7 +1295,7 @@ def test_keyed_min_easy_case(decidb_cli, duckdb_conn, oracle_solver):
     oracle_result19 = oracle_solver.solve()
     decidb_obj19 = float(sum(int(row[keepN_idx]) for row in result))
     assert (
-        abs(decidb_obj19 - oracle_result19.objective_value) < 1e-4
+        abs(decidb_obj19 - oracle_result19.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj19:.4f}, Oracle={oracle_result19.objective_value:.4f}"
 
 
@@ -1360,7 +1373,7 @@ def test_keyed_avg_per(decidb_cli, duckdb_conn, oracle_solver):
     oracle_result20 = oracle_solver.solve()
     decidb_obj20 = float(sum(int(row[keepN_idx]) for row in result))
     assert (
-        abs(decidb_obj20 - oracle_result20.objective_value) < 1e-4
+        abs(decidb_obj20 - oracle_result20.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj20:.4f}, Oracle={oracle_result20.objective_value:.4f}"
 
 
@@ -1419,7 +1432,7 @@ def test_keyed_ne_per(decidb_cli, duckdb_conn, oracle_solver):
     keepN_idx = cols.index("keepN")
     decidb_obj = sum(int(row[keepN_idx]) for row in result)
     assert (
-        abs(decidb_obj - res.objective_value) <= 1e-6
+        abs(decidb_obj - res.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
@@ -1465,7 +1478,7 @@ def test_keyed_between_constraint(decidb_cli, duckdb_conn, oracle_solver):
     keepN_idx = cols.index("keepN")
     decidb_obj = sum(int(row[keepN_idx]) for row in result)
     assert (
-        abs(decidb_obj - res.objective_value) <= 1e-6
+        abs(decidb_obj - res.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
@@ -1572,7 +1585,7 @@ def test_keyed_two_tables(decidb_cli, duckdb_conn, oracle_solver):
     oracle_result22 = oracle_solver.solve()
     decidb_obj22 = float(sum(int(row[keepN_idx]) for row in result))
     assert (
-        abs(decidb_obj22 - oracle_result22.objective_value) < 1e-4
+        abs(decidb_obj22 - oracle_result22.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj22:.4f}, Oracle={oracle_result22.objective_value:.4f}"
 
 
@@ -1644,7 +1657,7 @@ def test_keyed_equality_constraint(
     keepN_idx = cols.index("keepN")
     decidb_obj = sum(int(row[keepN_idx]) for row in result)
     assert (
-        abs(decidb_obj - res.objective_value) <= 1e-6
+        abs(decidb_obj - res.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
@@ -1686,8 +1699,8 @@ def test_keyed_is_real(decidb_cli, duckdb_conn, oracle_solver):
     # Sanity: per-row constraint budget<=1000 and total<=5000
     budgets = [float(row[budget_idx]) for row in result]
     for b in budgets:
-        assert 0.0 <= b <= 1000.0 + 1e-6
-    assert sum(budgets) <= 5000.0 + 1e-4
+        assert 0.0 <= b <= 1000.0 + SOLVER
+    assert sum(budgets) <= 5000.0 + 1e-4  # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
 
     # Oracle: one continuous var per nation in region<=2, ub=1000, SUM<=5000
     data = duckdb_conn.execute(
@@ -1717,7 +1730,7 @@ def test_keyed_is_real(decidb_cli, duckdb_conn, oracle_solver):
 
     decidb_obj = sum(float(row[nkey_idx]) * float(row[budget_idx]) for row in result)
     assert (
-        abs(decidb_obj - oracle_result.objective_value) < 1e-3
+        abs(decidb_obj - oracle_result.objective_value) < QUADRATIC
     ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
@@ -1804,7 +1817,7 @@ def test_keyed_hard_min_max(decidb_cli, duckdb_conn, oracle_solver):
 
     decidb_obj = sum(int(row[qty_idx]) for row in result)
     assert (
-        abs(decidb_obj - oracle_result.objective_value) < 1e-4
+        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
     ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
@@ -1841,7 +1854,7 @@ def test_keyed_abs(decidb_cli, duckdb_conn, oracle_solver):
 
     # Verify ABS constraint
     abs_sum = sum(abs(float(row[acctbal_idx]) * int(row[keepN_idx]) - 3000.0) for row in result)
-    assert abs_sum <= 50000.0 + 1e-3
+    assert abs_sum <= 50000.0 + QUADRATIC
 
     # Oracle: one keepN_n per nation; per-row aux_i >= |acctbal_i*keepN_{n(i)} - 3000|
     data = duckdb_conn.execute(
@@ -1898,7 +1911,7 @@ def test_keyed_abs(decidb_cli, duckdb_conn, oracle_solver):
 
     decidb_obj = sum(int(row[keepN_idx]) for row in result)
     assert (
-        abs(decidb_obj - oracle_result.objective_value) < 1e-4
+        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
     ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
@@ -1923,7 +1936,7 @@ def test_keyed_abs_over_a_distinct_source(decidb_cli, duckdb_conn, oracle_solver
     keepN_idx = cols.index("keepN")
     acctbal_idx = cols.index("c_acctbal")
     abs_sum = sum(abs(float(row[acctbal_idx]) * int(row[keepN_idx]) - 3000.0) for row in result)
-    assert abs_sum <= 50000.0 + 1e-3
+    assert abs_sum <= 50000.0 + QUADRATIC
 
     data = duckdb_conn.execute(
         """
@@ -1957,7 +1970,7 @@ def test_keyed_abs_over_a_distinct_source(decidb_cli, duckdb_conn, oracle_solver
 
     decidb_obj = sum(int(row[keepN_idx]) for row in result)
     assert (
-        abs(decidb_obj - oracle_result.objective_value) < 1e-4
+        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
     ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
@@ -2031,7 +2044,7 @@ def test_keyed_when_min_max_triple(decidb_cli, duckdb_conn, oracle_solver):
 
     decidb_obj = sum(int(row[keepN_idx]) for row in result)
     assert (
-        abs(decidb_obj - oracle_result.objective_value) < 1e-4
+        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
     ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
@@ -2102,7 +2115,7 @@ def test_keyed_ne_oracle(decidb_cli, duckdb_conn, oracle_solver):
 
     decidb_obj = sum(int(row[nkey_idx]) * int(row[qty_idx]) for row in result)
     assert (
-        abs(decidb_obj - oracle_result.objective_value) < 1e-4
+        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
     ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
 
 
@@ -2245,7 +2258,7 @@ def test_keyed_subquery_per_three_way(decidb_cli, duckdb_conn, oracle_solver):
         else:
             nation_to_keep[nkey] = k
     decidb_obj = sum(nation_to_keep.values())
-    assert abs(decidb_obj - res.objective_value) < 1e-6, f"DeciDB={decidb_obj}, Oracle={res.objective_value}"
+    assert abs(decidb_obj - res.objective_value) < SOLVER, f"DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
 # ---------------------------------------------------------------------------
@@ -2392,7 +2405,7 @@ def test_keyed_three_way_join_per_region(decidb_cli, duckdb_conn, oracle_solver)
     ac_idx = decidb_cols.index("c_acctbal")
     decidb_obj = sum(int(row[keep_idx]) * float(row[ac_idx]) for row in decidb_rows)
     assert (
-        abs(decidb_obj - res.objective_value) < 1e-4
+        abs(decidb_obj - res.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
@@ -2690,7 +2703,7 @@ def test_keyed_perrow_linear_lhs(decidb_cli, duckdb_conn, oracle_solver):
     for r in data:
         decidb_obj += nation_values.get(int(r[1]), 0) * float(r[2])
     assert (
-        abs(decidb_obj - result.objective_value) < 1e-4
+        abs(decidb_obj - result.objective_value) < ORACLE_GAP
     ), f"Entity-scoped per-row linear LHS: DeciDB={decidb_obj}, oracle={result.objective_value}"
 
 

@@ -29,6 +29,7 @@ from testkit.judge.answer import compare_solutions
 from testkit.oracle.encodings import add_in_domain
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 
 
 def test_signed_linear(decidb_cli, duckdb_conn, oracle_solver):
@@ -293,7 +294,7 @@ def test_signed_default_preserved(decidb_cli, duckdb_conn, oracle_solver):
     # Independent invariant: every default-typed y must be non-negative.
     yi = decidb_cols.index("y")
     assert all(
-        float(r[yi]) >= -1e-6 for r in decidb_result
+        float(r[yi]) >= -SOLVER for r in decidb_result
     ), "default variable y went negative — the non-negative default was not preserved"
 
 
@@ -457,7 +458,8 @@ def test_signed_norm_l1_parity(decidb_cli):
     xi1, xi2 = c1.index("x"), c2.index("x")
     v1 = sum(abs(float(r[xi1])) for r in r1)
     v2 = sum(abs(float(r[xi2])) for r in r2)
-    assert v1 == pytest.approx(v2, abs=1e-4)
+    assert v1 == pytest.approx(v2, abs=1e-4)  # DeciDB against DeciDB: no oracle side, so not ORACLE_GAP
+    # DeciDB against a literal: no oracle side, so not ORACLE_GAP
     assert v1 == pytest.approx(3.0, abs=1e-4)  # min L1 with sum fixed at -3
 
 
@@ -482,7 +484,7 @@ def test_signed_integer_fractional_lower_bound(scope_solver, mode_cli, bound):
         DECIDE x(INT) SUCH THAT x <= cap AND x >= {bound} MINIMIZE SUM(x) ORDER BY id""",
     )
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -521,7 +523,7 @@ def test_signed_extremum_bounded_by_a_column(scope_solver, mode_cli, shift):
         DECIDE x(INT) SUCH THAT x >= -2 AND x <= cap - {shift} AND MAX(x) > 0 MINIMIZE SUM(x) ORDER BY id""",
     )
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -594,7 +596,7 @@ class _Lift:
             value = seen.setdefault(self.instance(row), shown[row["id"]])
             assert shown[row["id"]] == pytest.approx(value), shown
         total = sum(seen.values()) if self.once else sum(shown[r["id"]] for r in self.rows)
-        assert total == pytest.approx(result.objective_value, abs=1e-4), shown
+        assert total == pytest.approx(result.objective_value, abs=ORACLE_GAP), shown
 
 
 def _lift_check(cli, scope_solver, case):

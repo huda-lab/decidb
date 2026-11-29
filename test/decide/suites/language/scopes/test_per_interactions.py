@@ -28,6 +28,7 @@ import pytest
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.tolerance import BIG_M, FLOAT, ORACLE_GAP, QUADRATIC, SOLVER, WHOLE
 
 
 # ============================================================================
@@ -104,7 +105,7 @@ def test_per_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
     decidb_obj = sum(int(row[ci["x"]]) * float(row[ci["l_extendedprice"]]) for row in decidb_result)
-    assert abs(decidb_obj - result.objective_value) <= 1.0, (
+    assert abs(decidb_obj - result.objective_value) <= BIG_M, (
         f"Objective mismatch: DeciDB={decidb_obj:.2f}, " f"Oracle={result.objective_value:.2f}"
     )
 
@@ -199,7 +200,7 @@ def test_per_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
     decidb_obj = sum(int(row[ci["x"]]) * float(row[ci["l_extendedprice"]]) for row in decidb_result)
-    assert abs(decidb_obj - result.objective_value) <= 1.0, (
+    assert abs(decidb_obj - result.objective_value) <= BIG_M, (
         f"Objective mismatch: DeciDB={decidb_obj:.2f}, " f"Oracle={result.objective_value:.2f}"
     )
 
@@ -211,7 +212,7 @@ def test_per_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
         qty = float(row[ci["l_quantity"]])
         by_grp.setdefault(flag, []).append(x_val * qty)
     for g, vals in by_grp.items():
-        assert min(vals) <= K + 1e-6, f"Group {g} MIN(x*qty)={min(vals)} > {K} — per-group MIN<=K violated"
+        assert min(vals) <= K + SOLVER, f"Group {g} MIN(x*qty)={min(vals)} > {K} — per-group MIN<=K violated"
 
 
 # ============================================================================
@@ -302,7 +303,7 @@ def test_per_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
     decidb_obj = sum(int(row[ci["x"]]) * float(row[ci["l_extendedprice"]]) for row in decidb_result)
-    assert abs(decidb_obj - result.objective_value) <= 1.0, (
+    assert abs(decidb_obj - result.objective_value) <= BIG_M, (
         f"Objective mismatch: DeciDB={decidb_obj:.2f}, " f"Oracle={result.objective_value:.2f}"
     )
 
@@ -314,7 +315,7 @@ def test_per_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
         qty = float(row[ci["l_quantity"]])
         by_grp.setdefault(flag, []).append(x_val * qty)
     for g, vals in by_grp.items():
-        assert abs(max(vals) - K) <= 1e-6, f"Group {g} MAX(x*qty)={max(vals)} != {K} — per-group MAX=K violated"
+        assert abs(max(vals) - K) <= SOLVER, f"Group {g} MAX(x*qty)={max(vals)} != {K} — per-group MAX=K violated"
 
 
 # ============================================================================
@@ -399,7 +400,7 @@ def test_per_abs_aggregate(decidb_cli, oracle_solver):
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
     decidb_obj = sum(float(row[ci["x"]]) for row in decidb_result)
-    assert abs(decidb_obj - result.objective_value) <= 1e-4, (
+    assert abs(decidb_obj - result.objective_value) <= ORACLE_GAP, (
         f"Objective mismatch: DeciDB={decidb_obj:.6f}, " f"Oracle={result.objective_value:.6f}"
     )
 
@@ -411,6 +412,7 @@ def test_per_abs_aggregate(decidb_cli, oracle_solver):
         target = float(row[ci["target"]])
         by_grp[g] = by_grp.get(g, 0.0) + abs(x_val - target)
     for g, total in by_grp.items():
+        # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
         assert total <= K + 1e-4, f"Group {g} SUM|x-target|={total:.6f} > {K} — per-group constraint violated"
 
 
@@ -490,7 +492,7 @@ def test_per_multi_variable(decidb_cli, oracle_solver):
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
     decidb_obj = sum(int(row[ci["x"]]) * int(row[ci["w"]]) + int(row[ci["y"]]) for row in decidb_result)
-    assert abs(decidb_obj - result.objective_value) <= 0.5, (
+    assert abs(decidb_obj - result.objective_value) <= WHOLE, (
         f"Objective mismatch: DeciDB={decidb_obj}, " f"Oracle={result.objective_value:.0f}"
     )
 
@@ -585,7 +587,7 @@ def test_when_per_multi_variable(decidb_cli, oracle_solver):
     decidb_obj = sum(
         int(row[ci["x"]]) * int(row[ci["w"]]) + int(row[ci["y"]]) * int(row[ci["v"]]) for row in decidb_result
     )
-    assert abs(decidb_obj - result.objective_value) <= 0.5, (
+    assert abs(decidb_obj - result.objective_value) <= WHOLE, (
         f"Objective mismatch: DeciDB={decidb_obj}, " f"Oracle={result.objective_value:.0f}"
     )
 
@@ -598,7 +600,7 @@ def test_when_per_multi_variable(decidb_cli, oracle_solver):
             contrib = int(row[ci["x"]]) * w + int(row[ci["y"]]) * v
             by_grp_active[grp] = by_grp_active.get(grp, 0.0) + contrib
     for g, total in by_grp_active.items():
-        assert total <= 18 + 1e-9, f"Group {g} WHEN-filtered SUM(x*w+y*v)={total} > 18 — constraint violated"
+        assert total <= 18 + FLOAT, f"Group {g} WHEN-filtered SUM(x*w+y*v)={total} > 18 — constraint violated"
 
 
 # ============================================================================
@@ -672,7 +674,7 @@ def test_qp_objective_per_constraint(
     decidb_obj = sum(
         (float(row[ci["x"]]) - float(row[ci["target"]])) ** 2 - float(row[ci["target"]]) ** 2 for row in decidb_result
     )
-    assert abs(decidb_obj - result.objective_value) <= 1e-3, (
+    assert abs(decidb_obj - result.objective_value) <= QUADRATIC, (
         f"QP+PER objective mismatch: DeciDB={decidb_obj:.6f}, " f"Oracle={result.objective_value:.6f}"
     )
 
@@ -682,7 +684,7 @@ def test_qp_objective_per_constraint(
         g = str(row[ci["grp"]])
         by_grp[g] = by_grp.get(g, 0.0) + float(row[ci["x"]])
     for g, total in by_grp.items():
-        assert total >= 5 - 1e-6, f"Group {g} SUM(x)={total:.4f} < 5 — PER constraint violated"
+        assert total >= 5 - SOLVER, f"Group {g} SUM(x)={total:.4f} < 5 — PER constraint violated"
 
 
 # ============================================================================
@@ -737,7 +739,7 @@ def test_per_single_row_groups(decidb_cli, oracle_solver):
     x_idx = decidb_cols.index("x")
     decidb_obj = sum(int(r[x_idx]) * float(r[val_idx]) for r in decidb_rows)
     assert (
-        abs(decidb_obj - result.objective_value) <= 1e-6
+        abs(decidb_obj - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
 
 
@@ -797,7 +799,7 @@ def test_per_zero_coefficient_group(decidb_cli, oracle_solver):
     x_idx = decidb_cols.index("x")
     decidb_obj = sum(int(r[x_idx]) for r in decidb_rows)
     assert (
-        abs(decidb_obj - result.objective_value) <= 1e-6
+        abs(decidb_obj - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
 
 
@@ -841,5 +843,5 @@ def test_per_null_group_with_when(decidb_cli, scope_solver):
     ]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": r["val"]}),))
     assert model.judge_scoped(answer(decidb_cli, sql), clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-6
+        model.solve_scoped(scope_solver, clauses, objective), abs=SOLVER
     )

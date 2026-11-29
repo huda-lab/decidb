@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "stdout": [
+    "test_m.py: renamed 1",
+    "Rows that name no constant of tolerance.py or change no value: 3"
+  ],
+  "stderr": []
+}

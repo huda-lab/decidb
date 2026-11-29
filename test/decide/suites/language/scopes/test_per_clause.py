@@ -21,6 +21,7 @@ from testkit.judge.answer import compare_solutions
 from testkit.oracle.encodings import group_indices as _group_indices, add_ne_bigm as _add_ne_bigm
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.tolerance import ORACLE_GAP
 
 
 def test_per_basic(decidb_cli, duckdb_conn, oracle_solver):
@@ -340,7 +341,7 @@ def test_per_null_group_key(decidb_cli, scope_solver, scope, when):
     ]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": r["val"]}),))
     assert model.judge_scoped(answer(decidb_cli, sql), clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 

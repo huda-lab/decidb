@@ -41,6 +41,7 @@ from testkit.oracle.model import ObjSense, VarType
 from suites.direct.differential import error_class
 from suites.direct.oracle_common import agree_with_oracle, outcome as _run_all, run as _run, sql_literal, values_clause
 from testkit.oracle.number_range import writes_number_out_of_range
+from testkit.oracle.tolerance import A2_SUBNORMAL, FLOAT, ORACLE_INTEGRALITY, ULP
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -253,7 +254,7 @@ def _check_ruled_point(mode, center, ruled, key):
     ruled one, and prints 0.0 for it, never -0.0."""
     if mode != "require":
         return
-    assert center == pytest.approx(ruled, abs=1e-9, rel=1e-9), (mode, key, center, ruled)
+    assert center == pytest.approx(ruled, abs=FLOAT, rel=FLOAT), (mode, key, center, ruled)
     assert center != 0.0 or math.copysign(1.0, center) == 1.0, (mode, key, "-0.0 must print as 0.0")
 
 
@@ -339,13 +340,13 @@ def _check_assignment(case_, rows, columns, oracle, mode):
         assert len(centers[key]) == 1, (mode, "every row of a class carries its one shared center", key, centers[key])
         center = next(iter(centers[key]))
         lower, upper = _interval(case_, members)
-        assert lower - 1e-9 <= center <= upper + 1e-9, (mode, center, lower, upper)
+        assert lower - FLOAT <= center <= upper + FLOAT, (mode, center, lower, upper)
         a, b = _totals(case_, members)
         total += a * center * center + b * center
         sign = -1.0 if case_.objective.maximize else 1.0
         _check_ruled_point(mode, center, _ruled_point(sign * a, sign * b, lower, upper), key)
     expected = oracle.objective_value
-    assert abs(total - expected) <= 1e-5 * max(1.0, abs(expected)), (mode, total, expected)
+    assert abs(total - expected) <= ORACLE_INTEGRALITY * max(1.0, abs(expected)), (mode, total, expected)
 
 
 def _agree(decidb_cli, oracle_solver, case_, wrap="plain", modes=("off", "require")):
@@ -707,8 +708,8 @@ def test_a2_a_filter_on_the_result_does_not_shrink_the_problem(decidb_cli):
     for mode in ("off", "require"):
         rows = _run(decidb_cli, filtered, mode)[0]
         assert [row[0] for row in rows] == [1, 2], mode
-        assert all(abs(row[1] - full[0][1]) < 1e-9 for row in rows), (mode, rows, full)
-    assert abs(full[0][1] - sum(row["v"] for row in case_.rows) / len(case_.rows)) < 1e-9
+        assert all(abs(row[1] - full[0][1]) < FLOAT for row in rows), (mode, rows, full)
+    assert abs(full[0][1] - sum(row["v"] for row in case_.rows) / len(case_.rows)) < FLOAT
 
 
 def test_a2_empty_source_returns_no_rows_whatever_the_bounds_say(decidb_cli):
@@ -928,7 +929,7 @@ def _all_close(left, right):
     for a_row, b_row in zip(left[1], right[1]):
         for a, b in zip(a_row, b_row):
             if isinstance(a, float) and isinstance(b, float):
-                if abs(a - b) > 1e-9 * max(1.0, abs(a)):
+                if abs(a - b) > FLOAT * max(1.0, abs(a)):
                     return False
             elif a != b:
                 return False
@@ -966,7 +967,7 @@ def _one_row(objective):
 )
 def test_a2_coefficients_that_keep_their_precision_are_silent(decidb_cli, objective, unscaled):
     direct = _run(decidb_cli, _one_row(objective), "require")[0][0][0]
-    assert direct == pytest.approx(_run(decidb_cli, _one_row(unscaled), "require")[0][0][0], abs=1e-12)
+    assert direct == pytest.approx(_run(decidb_cli, _one_row(unscaled), "require")[0][0][0], abs=ULP)
 
 
 @pytest.mark.parametrize(
@@ -1391,7 +1392,7 @@ def _ruled_absolute(case_, members, lower, upper):
     candidates = [c for c in candidates if lower <= c <= upper]
     value = {c: sum(_abs_values(case_, members, c)) for c in candidates}
     best = min(value.values())
-    return min((c for c in candidates if value[c] <= best + 1e-9 * max(1.0, abs(best))), key=lambda c: (abs(c), c))
+    return min((c for c in candidates if value[c] <= best + FLOAT * max(1.0, abs(best))), key=lambda c: (abs(c), c))
 
 
 def _ruled_midpoint(case_, members, lower, upper):
@@ -1417,11 +1418,11 @@ def _check_abs_assignment(case_, rows, columns, oracle, mode):
     ruled = _ruled_midpoint if case_.objective.kind == "max" else _ruled_absolute
     for key, members in classes.items():
         lower, upper = _interval(case_, members)
-        assert lower - 1e-9 <= centers[key] <= upper + 1e-9, (mode, centers[key], lower, upper)
+        assert lower - FLOAT <= centers[key] <= upper + FLOAT, (mode, centers[key], lower, upper)
         _check_ruled_point(mode, centers[key], ruled(case_, members, lower, upper), key)
     total = _abs_objective_at(case_, centers)
     expected = oracle.objective_value
-    assert abs(total - expected) <= 1e-5 * max(1.0, abs(expected)), (mode, total, expected)
+    assert abs(total - expected) <= ORACLE_INTEGRALITY * max(1.0, abs(expected)), (mode, total, expected)
 
 
 def _agree_abs(decidb_cli, oracle_solver, case_, wrap="plain"):
@@ -1570,7 +1571,7 @@ def test_a2_values_that_sum_past_a_double_raise_too_large_on_both_paths(decidb_c
 )
 def test_a2_centers_that_keep_their_precision_are_silent(decidb_cli, objective):
     assert _run(decidb_cli, _one_row(objective), "require")[0][0][0] == pytest.approx(
-        0.3333333333333333e-200, abs=1e-215
+        0.3333333333333333e-200, abs=A2_SUBNORMAL
     )
 
 
@@ -1601,9 +1602,9 @@ def test_a2_centers_near_the_double_limit_have_no_overflow(decidb_cli, objective
         f"SUCH THAT c >= -1e30 AND c <= 1e30 {objective}) q ORDER BY id"
     )
     expected = min(values) / 2.0 + max(values) / 2.0 if "MAX" in objective else sorted(values)[1]
-    assert expected == pytest.approx(1.65e308, rel=1e-12)
+    assert expected == pytest.approx(1.65e308, rel=ULP)
     answers = [row[1] for row in _run(decidb_cli, sql, "require")[0]]
-    assert answers == [pytest.approx(expected, rel=1e-12)] * 3
+    assert answers == [pytest.approx(expected, rel=ULP)] * 3
 
 
 # name -> (sql, error class of direct solve, error class of the solver). Both raise, and a NaN or infinite value reads

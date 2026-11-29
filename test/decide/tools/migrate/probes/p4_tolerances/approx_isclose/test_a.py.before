@@ -1,0 +1,12 @@
+import math
+
+import pytest
+
+
+def test_a(x, y):
+    assert x == pytest.approx(y, abs=1e-6)
+    assert x == pytest.approx(y, rel=1e-4, abs=1e-4)
+    assert x == pytest.approx(y, 1e-9, 1e-12)
+    assert x == pytest.approx(y)
+    assert x == pytest.approx(y, abs=1e-6), str(dict(abs=1e-6))
+    assert math.isclose(x, y, rel_tol=1e-9, abs_tol=1e-6)

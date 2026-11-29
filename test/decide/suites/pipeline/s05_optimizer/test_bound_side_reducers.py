@@ -20,6 +20,7 @@ import pytest
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import agree_with_oracle, outcome, run
+from testkit.oracle.tolerance import FLOAT, SOLVER
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -143,9 +144,9 @@ def _agree(cli, oracle_solver, rows, constraint, limits, warnings=()):
         assert set(chosen) == set(names), mode
         for members, limit in constraints:
             used = sum(weight[i] * chosen[i] for i in members)
-            assert used <= limit + 1e-9, (mode, members, used, limit)
+            assert used <= limit + FLOAT, (mode, members, used, limit)
         value = sum(row[5] * chosen[row[0]] for row in rows)
-        assert math.isclose(value, oracle.objective_value, abs_tol=1e-6), (mode, value, oracle.objective_value)
+        assert math.isclose(value, oracle.objective_value, abs_tol=SOLVER), (mode, value, oracle.objective_value)
 
     # A limit of 1e6 or more is a right-hand side of the model the solver is handed.
     large = any(limit is not None and abs(limit) >= 1e6 for _, limit in limits)
@@ -290,7 +291,7 @@ def test_rhs_subquery_that_is_null_skips_the_bound_on_both_paths(decidb_cli, ora
     def check_assignment(result, columns, mode):
         assert columns == ["id", "x"], mode
         value = sum(profits[row[0]] * row[1] for row in result)
-        assert math.isclose(value, oracle.objective_value, abs_tol=1e-6), (mode, value, oracle.objective_value)
+        assert math.isclose(value, oracle.objective_value, abs_tol=SOLVER), (mode, value, oracle.objective_value)
 
     # The solver path alone says the clause constrains nothing.
     warnings = [f"'SUM(x) {op} (SELECT NULL::INTEGER)' constrains nothing"]

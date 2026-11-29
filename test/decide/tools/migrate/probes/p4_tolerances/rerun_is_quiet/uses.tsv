@@ -1,0 +1,4 @@
+file	line	kind	role	setting	src	names	effect
+test_r.py	5	compare	equal	|a - e| <= 1e-6	D~L	abs SOLVER	same
+test_r.py	6	compare	equal	|a - e| <= 0.0001	D~D	abs ORACLE_GAP	same
+test_r.py	8	compare	equal	|a - e| <= 0.0001	D~D	abs ORACLE_GAP	same

@@ -20,6 +20,7 @@ from suites.language.scope_cases import (  # noqa: F401 -- scope_solver is a fix
 )
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
 from testkit.oracle.model import ObjSense
+from testkit.oracle.tolerance import ORACLE_GAP
 
 COLUMNS = ("id", "cap", "g", "v")
 ROWS = ((1, 3, "A", 2), (2, 5, "A", 3), (3, 7, "B", 5), (4, 4, "B", 4))
@@ -115,7 +116,7 @@ def test_a_data_term_beside_the_decisions_is_in_the_objectives_value(
     achieved = float(next(row["amount"] for row in findings if row["edit_source"] == "achievable_objective"))
     clauses = [CAP_BOUND, Scoped((Reduce("sum", X),), ">=", (const(100 - float(repair["amount"])),))]
     model = ScopedModel(table_rows(COLUMNS, ROWS), [Decision("x")])
-    assert achieved == pytest.approx(model.solve_scoped(scope_solver, clauses, objective), abs=1e-4)
+    assert achieved == pytest.approx(model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP)
 
 
 def test_a_data_term_that_takes_two_values_is_a_second_objective(decidb_cli):

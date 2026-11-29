@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "stdout": [
+    "test_c.py: renamed 14, kept with a comment 0",
+    "Parts whose value is no literal (an expression): 4"
+  ],
+  "stderr": []
+}

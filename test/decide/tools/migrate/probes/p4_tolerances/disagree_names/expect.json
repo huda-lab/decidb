@@ -1,0 +1,7 @@
+{
+  "exit": 2,
+  "stdout": [],
+  "stderr": [
+    "test_dn.py:1: the uses of one literal disagree: L0 (fits), ORACLE_GAP (fits)"
+  ]
+}

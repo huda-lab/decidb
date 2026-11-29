@@ -92,3 +92,23 @@ test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_twins.py --self-te
 
 The dry run, `--write`, the exit status and `--self-test` follow the contract above. `suites/tooling/
 test_tools_migrate_p4.py` runs the `--self-test` of each Phase 4 codemod.
+
+## Phase 4: tolerance names
+
+`p4_tolerances.py` gives each tolerance literal of the tests the name of `testkit/oracle/tolerance.py` whose value it
+equals and whose reason fits the use, and adds one `from testkit.oracle.tolerance import ...` per file. A literal whose
+only equal name is one of the oracle's (`ORACLE_INTEGRALITY`, `ORACLE_GAP`, `SQUARE`, `WHOLE`, `BIG_M`) in a use with
+no oracle on either side keeps its number and gains a comment that says so. Its input is the uses table, which the
+tolerance map derives from the tree the script runs on (`--uses`); the rules are in the script's docstring.
+
+```bash
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_tolerances.py test/decide --uses USES.tsv   # dry run
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_tolerances.py test/decide --uses USES.tsv --write
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_tolerances.py --self-test   # the probes
+```
+
+It follows the contract above: a dry run by default, `--write` on a tree with no unstaged change, exit 0, 1 or 2, and
+`--self-test` on the probes in `probes/p4_tolerances/` (each a `uses.tsv` beside its `*.before` inputs, with its own
+`tolerance.py.module` where it needs other names). It also stops (exit 2) at a name the module, or a function around
+the literal, already binds, and at a row whose node is not on its line, which shows the table was derived from another
+tree.

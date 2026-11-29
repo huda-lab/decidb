@@ -1,0 +1,6 @@
+SQUARED = "POWER(x, 2)"
+SQUARE = f"MINIMIZE SUM({SQUARED} * x)"
+
+
+def test_o(a, e):
+    assert abs(a - e) <= 5e-2

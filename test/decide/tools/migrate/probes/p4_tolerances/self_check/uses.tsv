@@ -1,0 +1,2 @@
+file	line	kind	role	setting	src	names	effect
+test_q.py	2	compare	bound	slack 0.0001		abs ORACLE_GAP	same

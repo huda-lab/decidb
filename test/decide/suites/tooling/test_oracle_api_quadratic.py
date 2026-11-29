@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.oracle.tolerance import ORACLE_GAP, QUADRATIC
 
 
 def test_convex_min_unconstrained(oracle_solver):
@@ -25,8 +26,8 @@ def test_convex_min_unconstrained(oracle_solver):
     )
     r = oracle_solver.solve()
     assert r.status == SolverStatus.OPTIMAL
-    assert abs(r.objective_value - 0.0) < 1e-4
-    assert abs(r.variable_values["x"] - 3.0) < 1e-4
+    assert abs(r.objective_value - 0.0) < ORACLE_GAP
+    assert abs(r.variable_values["x"] - 3.0) < ORACLE_GAP
 
 
 def test_concave_max_negated(oracle_solver):
@@ -41,8 +42,8 @@ def test_concave_max_negated(oracle_solver):
     )
     r = oracle_solver.solve()
     assert r.status == SolverStatus.OPTIMAL
-    assert abs(r.objective_value - 0.0) < 1e-4
-    assert abs(r.variable_values["x"] - 5.0) < 1e-4
+    assert abs(r.objective_value - 0.0) < ORACLE_GAP
+    assert abs(r.variable_values["x"] - 5.0) < ORACLE_GAP
 
 
 def test_nonconvex_max_square(oracle_solver):
@@ -60,8 +61,8 @@ def test_nonconvex_max_square(oracle_solver):
     )
     r = oracle_solver.solve()
     assert r.status == SolverStatus.OPTIMAL
-    assert abs(r.objective_value - 16.0) < 1e-4
-    assert abs(r.variable_values["x"] - 4.0) < 1e-4
+    assert abs(r.objective_value - 16.0) < ORACLE_GAP
+    assert abs(r.variable_values["x"] - 4.0) < ORACLE_GAP
 
 
 def test_quadratic_constraint(oracle_solver):
@@ -81,7 +82,7 @@ def test_quadratic_constraint(oracle_solver):
     oracle_solver.set_objective({"x": 1.0, "y": 1.0}, ObjSense.MAXIMIZE)
     r = oracle_solver.solve()
     assert r.status == SolverStatus.OPTIMAL
-    assert abs(r.objective_value - math.sqrt(2)) < 1e-3
+    assert abs(r.objective_value - math.sqrt(2)) < QUADRATIC
 
 
 def test_bilinear_objective(oracle_solver):
@@ -100,6 +101,6 @@ def test_bilinear_objective(oracle_solver):
     )
     r = oracle_solver.solve()
     assert r.status == SolverStatus.OPTIMAL
-    assert abs(r.objective_value - 1.0) < 1e-4
-    assert abs(r.variable_values["x"] - 1.0) < 1e-3
-    assert abs(r.variable_values["y"] - 1.0) < 1e-3
+    assert abs(r.objective_value - 1.0) < ORACLE_GAP
+    assert abs(r.variable_values["x"] - 1.0) < QUADRATIC
+    assert abs(r.variable_values["y"] - 1.0) < QUADRATIC

@@ -30,6 +30,7 @@ from testkit.judge.answer import judge_rows
 from testkit.oracle.encodings import emit_hard_inner_max, emit_hard_inner_min
 from suites.language.scope_cases import answer, dump_counts, scope_solver, table  # noqa: F401
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.tolerance import ORACLE_GAP
 
 
 def _add_exact_abs(oracle, d_name, x_name, offset, big_m, tag):
@@ -106,12 +107,13 @@ def test_abs_negated_term_needs_bigm(decidb_cli, duckdb_conn, oracle_solver):
     ci = {c: i for i, c in enumerate(decidb_cols)}
     decidb_obj = sum(float(r[ci["a"]]) + float(r[ci["b"]]) for r in decidb_rows)
     assert (
-        abs(decidb_obj - result.objective_value) <= 1e-4
+        abs(decidb_obj - result.objective_value) <= ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
     # The sign-blind formulation is feasible-but-wrong rather than an error, so
     # assert the constraint actually holds row by row.
     for r in decidb_rows:
         av, bv, qv = float(r[ci["a"]]), float(r[ci["b"]]), float(r[ci["l_quantity"]])
+        # DeciDB against a literal: no oracle side, so not ORACLE_GAP
         assert abs(av - 3.0) <= abs(bv - qv) + 1e-4, f"constraint violated: |{av}-3| > |{bv}-{qv}|"
 
 
@@ -159,8 +161,9 @@ def test_composed_minmax_negated_reducer(decidb_cli, duckdb_conn, oracle_solver)
     sum_x = sum(float(r[ci["x"]]) for r in decidb_rows)
     max_y = max(float(r[ci["y"]]) for r in decidb_rows)
     assert (
-        abs(sum_x - result.objective_value) <= 1e-4
+        abs(sum_x - result.objective_value) <= ORACLE_GAP
     ), f"Objective mismatch: DeciDB={sum_x:.6f}, Oracle={result.objective_value:.6f}"
+    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
     assert sum_x <= max_y + 1e-4, f"constraint violated: SUM(x)={sum_x} > MAX(y)={max_y}"
 
 
@@ -205,8 +208,9 @@ def test_leading_negative_reducer(decidb_cli, duckdb_conn, oracle_solver):
     sum_x = sum(float(r[ci["x"]]) for r in decidb_rows)
     max_x = max(float(r[ci["x"]]) for r in decidb_rows)
     assert (
-        abs(sum_x - result.objective_value) <= 1e-4
+        abs(sum_x - result.objective_value) <= ORACLE_GAP
     ), f"Objective mismatch: DeciDB={sum_x:.6f}, Oracle={result.objective_value:.6f}"
+    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
     assert max_x >= 3.0 - 1e-4, f"constraint violated: MAX(x)={max_x} < 3"
 
 
@@ -253,7 +257,7 @@ def test_composed_minmax_objective_subtraction(decidb_cli, oracle_solver):
     picked = [float(r[ci["v"]]) * int(r[ci["x"]]) for r in decidb_rows]
     decidb_obj = max(picked) - min(picked)
     assert (
-        abs(decidb_obj - result.objective_value) <= 1e-4
+        abs(decidb_obj - result.objective_value) <= ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
 
@@ -307,7 +311,7 @@ def test_negated_extremum_answers(decidb_cli, scope_solver, clause, agg, multipl
     objective = ScopedObjective(ObjSense[sense], (Reduce("sum", lambda r: {"x": r["w"]}),))
     result = answer(decidb_cli, _sign_sql(clause, sense))
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -322,7 +326,7 @@ def test_negated_extremum_per_group(decidb_cli, scope_solver):
     objective = ScopedObjective(ObjSense.MINIMIZE, (Reduce("sum", lambda r: {"x": r["w"]}),))
     result = answer(decidb_cli, _sign_sql("per g: -max(x) by (g) <= -3", "MINIMIZE"))
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -409,7 +413,7 @@ def test_maximize_an_extremum_and_minimize_its_negation_are_one_problem(
 
     for text in (maximized, negated):
         assert model.judge_scoped(answer(decidb_cli, sql(text)), clauses, objective) == pytest.approx(
-            expected, abs=1e-4
+            expected, abs=ORACLE_GAP
         )
     assert decidb_cli.dump_model(sql(maximized), tmp_path / "maximized.txt") == decidb_cli.dump_model(
         sql(negated), tmp_path / "negated.txt"

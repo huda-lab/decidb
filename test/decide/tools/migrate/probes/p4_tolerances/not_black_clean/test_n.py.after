@@ -1,0 +1,6 @@
+import pytest
+from testkit.oracle.tolerance import SOLVER
+
+
+def test_n(a,e):
+    assert a == pytest.approx(e, abs=SOLVER)

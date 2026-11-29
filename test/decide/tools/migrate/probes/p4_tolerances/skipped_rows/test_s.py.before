@@ -1,0 +1,4 @@
+def test_s(a, e, res):
+    assert abs(a - e) <= 1e-2
+    tol = max(1e-3, 2e-4 * abs(res))
+    assert abs(a - e) <= tol

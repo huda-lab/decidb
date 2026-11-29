@@ -1,0 +1,7 @@
+{
+  "exit": 2,
+  "stdout": [],
+  "stderr": [
+    "test_q.py: self-check: the edited tree is not the planned one"
+  ]
+}

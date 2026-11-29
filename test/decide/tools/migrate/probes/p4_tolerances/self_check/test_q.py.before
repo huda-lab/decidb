@@ -1,0 +1,3 @@
+def test_q(v):
+    assert v <= len("""a
+""") + 1e-4  # a note

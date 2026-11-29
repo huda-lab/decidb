@@ -1,0 +1,5 @@
+file	line	kind	role	setting	src	names	effect
+test_m.py	2	compare	equal	|a - e| <= 2e-6	D~L	abs TWICE	same
+test_m.py	2	compare	equal	|a - e| <= 2e-6	D~L	abs UNKNOWN	same
+test_m.py	3	compare	equal	|a - e| <= 1	D~L	abs FLAG	same
+test_m.py	3	compare	equal	|a - e| <= 1	D~L	abs PLAIN	same

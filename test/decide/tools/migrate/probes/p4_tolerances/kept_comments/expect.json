@@ -1,0 +1,7 @@
+{
+  "exit": 1,
+  "stdout": [
+    "test_k.py: renamed 1, kept with a comment 10"
+  ],
+  "stderr": []
+}

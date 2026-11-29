@@ -14,6 +14,7 @@ from testkit.judge.answer import judge_rows
 from testkit.oracle.encodings import add_in_domain
 from suites.language.scope_cases import answer, dump_counts
 from testkit.harness.config import DirectSolve, Mode
+from testkit.oracle.tolerance import SOLVER
 
 
 def _common_lineitem(duckdb_conn, where_clause):
@@ -443,7 +444,7 @@ def test_real_in_oracle(decidb_cli, duckdb_conn, oracle_solver):
     x_idx = decidb_cols.index("x")
     allowed = {0.5, 1.5, 2.75}
     for row in decidb_rows:
-        assert any(abs(float(row[x_idx]) - a) < 1e-6 for a in allowed), f"x={row[x_idx]} not in {allowed}"
+        assert any(abs(float(row[x_idx]) - a) < SOLVER for a in allowed), f"x={row[x_idx]} not in {allowed}"
 
     compare_solutions(
         decidb_rows,

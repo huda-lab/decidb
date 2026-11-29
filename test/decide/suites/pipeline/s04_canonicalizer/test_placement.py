@@ -47,6 +47,7 @@ from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.oracle.encodings import emit_hard_inner_max
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 
 
 def test_aggregate_vs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
@@ -100,9 +101,9 @@ def test_aggregate_vs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     xi, yi, qi = cols.index("x"), cols.index("y"), cols.index("l_quantity")
     lhs = sum(int(r[xi]) * float(r[qi]) for r in rows)
     rhs = sum(int(r[yi]) * float(r[qi]) for r in rows)
-    assert lhs <= rhs + 1e-6, f"constraint violated: {lhs} > {rhs}"
+    assert lhs <= rhs + SOLVER, f"constraint violated: {lhs} > {rhs}"
     assert (
-        abs(lhs - result.objective_value) < 1e-4
+        abs(lhs - result.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={lhs}, Oracle={result.objective_value}"
 
 
@@ -183,12 +184,12 @@ def test_data_term_left_of_reducer(decidb_cli, duckdb_conn, oracle_solver):
 
     ci, xi = cols.index("cap"), cols.index("x")
     cap_value = float(rows[0][ci])
-    assert all(abs(float(r[ci]) - cap_value) < 1e-6 for r in rows), "cap is not query-wide"
+    assert all(abs(float(r[ci]) - cap_value) < SOLVER for r in rows), "cap is not query-wide"
     total_x = sum(int(r[xi]) for r in rows)
     for i in range(n):
-        assert data[i][0] - total_x <= cap_value + 1e-6, f"tuple {i} violated: {data[i][0]} - {total_x} > {cap_value}"
+        assert data[i][0] - total_x <= cap_value + SOLVER, f"tuple {i} violated: {data[i][0]} - {total_x} > {cap_value}"
     assert (
-        abs(cap_value - result.objective_value) < 1e-4
+        abs(cap_value - result.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={cap_value}, Oracle={result.objective_value}"
 
 
@@ -242,9 +243,9 @@ def test_composed_reducer_as_bound(decidb_cli, duckdb_conn, oracle_solver):
     xi, qi = cols.index("x"), cols.index("l_quantity")
     picked = [float(r[qi]) for r in rows if int(r[xi]) == 1]
     total = sum(picked)
-    assert total <= (max(picked) if picked else 0.0) + 30.0 + 1e-6, f"constraint violated: SUM={total}"
+    assert total <= (max(picked) if picked else 0.0) + 30.0 + SOLVER, f"constraint violated: SUM={total}"
     assert (
-        abs(total - result.objective_value) < 1e-4
+        abs(total - result.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={total}, Oracle={result.objective_value}"
 
 
@@ -348,5 +349,5 @@ def test_row_scoped_decision_as_aggregate_bound_answers(decidb_cli, scope_solver
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 1}),))
     assert len(result) == 10
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )

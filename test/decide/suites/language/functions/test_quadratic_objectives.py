@@ -30,6 +30,7 @@ from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 from suites.direct.oracle_common import without_gurobi
 from testkit.harness.config import DirectSolve, Mode
+from testkit.oracle.tolerance import QUADRATIC
 
 
 # ---------------------------------------------------------------------------
@@ -47,7 +48,7 @@ def _solve_and_compare(
     assert result.status == SolverStatus.OPTIMAL, f"Oracle failed to solve: status={result.status}"
     decidb_obj = decidb_obj_fn(decidb_rows, decidb_cols)
     diff = abs(decidb_obj - result.objective_value)
-    assert diff <= 1e-3, (
+    assert diff <= QUADRATIC, (
         f"QP objective mismatch: DeciDB={decidb_obj:.6f}, " f"Oracle={result.objective_value:.6f}, diff={diff:.6f}"
     )
 
@@ -871,7 +872,7 @@ class TestQuadraticErrors:
             - float(r[ci["b"]]) ** 2
             for r in rows
         )
-        assert actual == pytest.approx(result.objective_value, abs=1e-3)
+        assert actual == pytest.approx(result.objective_value, abs=QUADRATIC)
 
     def test_qp_self_product_of_power_rejected(self, decidb_cli):
         # POWER(x, 2) * POWER(x, 2) = x^4 — identical-children self-product with
@@ -1426,7 +1427,7 @@ def test_qp_entity_scoped_objective(decidb_cli, duckdb_conn, oracle_solver):
         it = row[item_idx]
         xv = float(row[x_idx])
         if it in item_x:
-            assert item_x[it] == pytest.approx(xv, abs=1e-3), f"item {it} has inconsistent x: {item_x[it]} vs {xv}"
+            assert item_x[it] == pytest.approx(xv, abs=QUADRATIC), f"item {it} has inconsistent x: {item_x[it]} vs {xv}"
         else:
             item_x[it] = xv
 
@@ -2122,7 +2123,7 @@ def test_maximizing_a_square_is_answered_on_gurobi(decidb_cli_gurobi, objective,
     rows, cols = decidb_cli_gurobi.execute(sql)
     xs = [float(r[cols.index("x")]) for r in rows]
     value = (sum(xs) - 3.0) ** 2 if objective.startswith("power") else sum((x - 3.0) ** 2 for x in xs)
-    assert value == pytest.approx(optimum, abs=1e-3)
+    assert value == pytest.approx(optimum, abs=QUADRATIC)
 
 
 @pytest.mark.parametrize("objective", ["power(sum(x) - 3, 2)", "sum(power(x - 3, 2))"])

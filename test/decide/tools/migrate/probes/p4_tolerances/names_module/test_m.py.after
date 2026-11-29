@@ -1,0 +1,6 @@
+from testkit.oracle.tolerance import TWICE
+
+
+def test_m(a, e):
+    assert abs(a - e) <= TWICE
+    assert abs(a - e) <= 1

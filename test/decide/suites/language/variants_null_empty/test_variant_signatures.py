@@ -24,6 +24,7 @@ from suites.language.scope_cases import (
 )  # noqa: F401
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
 from testkit.oracle.model import ObjSense
+from testkit.oracle.tolerance import SOLVER
 
 #: A second East depot whose capacity differs within its region.
 EAST_SPLIT = (DEPOTS[0], ("D2", "East", "CA", 40, 12, 0.2, 0.6, 60), DEPOTS[2])
@@ -75,7 +76,7 @@ def _answers(
     statements = [DEMAND_BOUND, *clauses]
     expected = model.solve_scoped(solver, statements, MAXIMIZE_SHIP)
     rows = aligned(answer(cli, sql), model)
-    assert model.judge_scoped(rows, statements, MAXIMIZE_SHIP) == pytest.approx(expected, abs=1e-6)
+    assert model.judge_scoped(rows, statements, MAXIMIZE_SHIP) == pytest.approx(expected, abs=SOLVER)
     return expected
 
 

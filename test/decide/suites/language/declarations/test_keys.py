@@ -43,6 +43,7 @@ from suites.language.scope_oracle import (
     SumClause,
 )
 from testkit.oracle.model import ObjSense, VarType
+from testkit.oracle.tolerance import ORACLE_GAP
 
 # Shipments joined to their depots: five result rows, three depots in two regions.
 SHIPMENT_COLUMNS = ("shipmentID", "depotID", "customerID", "demand")
@@ -659,7 +660,7 @@ def test_per_decision_in_a_qualified_reducer_answers(decidb_cli, scope_solver):
         ORDER BY shipmentID""",
     )
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -683,5 +684,5 @@ def test_keyed_decision_beside_a_reducer_answers(decidb_cli, scope_solver):
         ORDER BY shipmentID""",
     )
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )

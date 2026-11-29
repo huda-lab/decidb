@@ -57,6 +57,7 @@ from suites.language.scope_cases import (
 )  # noqa: F401 -- fixture
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.judge.answer import judge_language
+from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 
 T = table(
     "t", ("id", "product", "period", "demand", "price"), ((1, "A", 1, 5, 2.5), (2, "A", 2, 6, 1.5), (3, "B", 1, 7, 0.5))
@@ -325,7 +326,7 @@ class TestPoint:
         expected = case.optimum
         if expected is None:
             expected = model.solve(scope_solver, case.clauses, case.objective).objective
-        assert reached == pytest.approx(expected, abs=1e-6)
+        assert reached == pytest.approx(expected, abs=SOLVER)
 
     @pytest.mark.parametrize(
         "case, frame_rows",
@@ -355,7 +356,7 @@ def _judged(cli, solver, sql, rows, decisions, clauses, objective):
     warnings = model.warnings(clauses, objective)
     assert result.returncode == 0 and not cli.settle_warnings(result.stderr, warnings).strip(), result.stderr
     reached = judge_language(model, answer(cli, sql, warnings), clauses, objective)
-    assert reached == pytest.approx(expected.objective, abs=1e-6)
+    assert reached == pytest.approx(expected.objective, abs=SOLVER)
     return reached
 
 
@@ -1317,7 +1318,7 @@ class TestRange:
         expected = case.optimum
         if expected is None:
             expected = model.solve(scope_solver, case.clauses, case.objective).objective
-        assert reached == pytest.approx(expected, abs=1e-6)
+        assert reached == pytest.approx(expected, abs=SOLVER)
 
     @pytest.mark.parametrize(
         "start_sql, end_sql, every, policy_name, cyclic",
@@ -2137,13 +2138,13 @@ def test_a_frame_over_decisions_in_a_quadratic_term(
     rows = answer(decidb_cli_gurobi, sql)
     x = [row["x"] for row in rows]
     if expected is not None:
-        assert x == pytest.approx(expected, abs=1e-4), x
+        assert x == pytest.approx(expected, abs=1e-4), x  # DeciDB against a literal: no oracle side, so not ORACLE_GAP
     if objective_value is not None and "y" in decide:
         y_sql = sql.replace("SELECT id, x", "SELECT DISTINCT t.product, y", 1).replace("ORDER BY id", "ORDER BY 1")
         y = [row["y"] for row in answer(decidb_cli_gurobi, y_sql)]
-        assert sum(x) + sum(y) == pytest.approx(objective_value, abs=1e-4), (x, y)
+        assert sum(x) + sum(y) == pytest.approx(objective_value, abs=ORACLE_GAP), (x, y)
     elif objective_value is not None:
-        assert sum(x) == pytest.approx(objective_value, abs=1e-4), x
+        assert sum(x) == pytest.approx(objective_value, abs=ORACLE_GAP), x
     decidb_cli_highs.assert_error_at(
         sql, kind="Not implemented Error", at=refused_at, word="is not supported on this installation"
     )
@@ -2164,7 +2165,7 @@ def test_a_range_under_a_max_takes_its_push(scope_solver, decidb_cli):
     assert model.solve(scope_solver, clauses, objective).objective == pytest.approx(6)
     result = decidb_cli.execute_raw(sql)
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-    assert judge_language(model, answer(decidb_cli, sql), clauses, objective) == pytest.approx(6, abs=1e-6)
+    assert judge_language(model, answer(decidb_cli, sql), clauses, objective) == pytest.approx(6, abs=SOLVER)
 
 
 class TestFieldsByKeys:

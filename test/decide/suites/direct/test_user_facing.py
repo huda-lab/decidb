@@ -16,6 +16,7 @@ from testkit.harness.output import error_kind
 
 from suites.direct.oracle_common import outcome, without_gurobi
 from testkit.harness.output import INTERNAL_TAG_RE
+from testkit.oracle.tolerance import FLOAT, N1_OBJECTIVE, SOLVER
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -1448,7 +1449,7 @@ def test_second_read_reaches_the_row_id_through_the_ctes_around_the_plan(decidb_
     direct, _ = _run(decidb_cli.with_verify_serializer(), setup + query)
     solver, _ = _run(decidb_cli, setup + query, mode="off")
     assert direct[0][0] == _LATE_MATERIALIZATION_ROWS
-    assert direct[0][0] == solver[0][0] and math.isclose(direct[0][1], solver[0][1], rel_tol=1e-9)
+    assert direct[0][0] == solver[0][0] and math.isclose(direct[0][1], solver[0][1], rel_tol=FLOAT)
 
 
 def test_second_read_leaves_a_column_the_rule_reads_in_the_single_read(decidb_cli):
@@ -1551,7 +1552,7 @@ def test_n1_pipelined_plan_reads_the_table_twice_whatever_the_parent_reads(decid
     direct, _ = _run(decidb_cli, setup + query)
     solver, _ = _run(decidb_cli_gurobi, setup + query, mode="off")
     assert direct[0][0] == solver[0][0] == _LATE_MATERIALIZATION_ROWS
-    assert math.isclose(direct[0][1], solver[0][1], rel_tol=5e-6)
+    assert math.isclose(direct[0][1], solver[0][1], rel_tol=N1_OBJECTIVE)
 
 
 def test_a2_pipelined_plan_reads_the_table_twice_whatever_the_parent_reads(decidb_cli):
@@ -1566,7 +1567,7 @@ def test_a2_pipelined_plan_reads_the_table_twice_whatever_the_parent_reads(decid
     direct, _ = _run(decidb_cli, setup + query)
     solver, _ = _run(decidb_cli, setup + query, mode="off")
     assert direct[0][0] == solver[0][0] == _LATE_MATERIALIZATION_ROWS
-    assert math.isclose(direct[0][1], solver[0][1], rel_tol=1e-6)
+    assert math.isclose(direct[0][1], solver[0][1], rel_tol=SOLVER)
 
 
 def _scans_and_solver_answers(cli, setup, query, scans):

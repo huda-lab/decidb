@@ -1,0 +1,12 @@
+def test_k(a, e, v1, v2):
+    assert abs(a - e) <= 1e-4
+    assert abs(v1 - v2) <= 1e-4  # same plan twice
+    assert abs(v1 - v2) <= 1e-4 or abs(v1 - v2 - 1) <= 1e-4
+    assert abs(a - e) <= 1e-4 and abs(v1 - e) <= 1e-4 and abs(v2 - e) <= 1e-4 and abs(a - v1) <= 1e-4
+    assert v1 <= v2 + 1e-4
+    assert v1 <= GAP_TOL
+    assert abs(v1 - v2) <= GAP_TOL
+    assert abs(a - e) <= 1e-5
+
+
+GAP_TOL = 1e-4

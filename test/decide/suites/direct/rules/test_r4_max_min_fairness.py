@@ -26,14 +26,15 @@ import pytest
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import agree_with_oracle, outcome, run, sql_literal, values_clause
+from testkit.oracle.tolerance import R4_OBJECTIVE, SOLVER
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
 
 BIG = 1e30  # the oracle reads a bound this large as none
 
-_FEASIBILITY_TOLERANCE = 1e-6
-_OBJECTIVE_TOLERANCE = 5e-6
+_FEASIBILITY_TOLERANCE = SOLVER
+_OBJECTIVE_TOLERANCE = R4_OBJECTIVE
 
 # ---------------------------------------------------------------------------
 # Data

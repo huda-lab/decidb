@@ -13,6 +13,7 @@ import pytest
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
+from testkit.oracle.tolerance import FLOAT
 
 BENCHMARK = Path(__file__).resolve().parents[4] / "benchmark" / "decide" / "direct_solve"
 
@@ -40,4 +41,4 @@ def test_the_comparator_gives_the_answer_of_the_direct_plan(decidb_cli, name):
     hand, _ = decidb_cli.execute(f"SET threads=1; {parent % RUNNER.load_hand(name)}")
     assert direct[0][0] == hand[0][0] > 0
     for a, b in zip(direct[0][1:], hand[0][1:]):
-        assert a == pytest.approx(b, rel=1e-9, abs=1e-9), (direct, hand)
+        assert a == pytest.approx(b, rel=FLOAT, abs=FLOAT), (direct, hand)

@@ -45,6 +45,7 @@ from testkit.oracle.solvers.gurobi import REPLAY_DIGEST, REPLAY_NAME, GurobiBack
 from testkit.plugins import oracle_session
 from testkit.plugins.oracle_session import prune_refusal, summary_lines
 from testkit.plugins.workers import is_distributed
+from testkit.oracle.tolerance import QUADRATIC, SOLVER
 
 #: §5.3's pinned example: its canonical bytes with the backend ("fake", "00000000"), and their sha256.
 PINNED_BYTES = (
@@ -1147,7 +1148,7 @@ def replay(backend: GurobiBackend, build) -> SolverResult:
 
 def solved(status: SolverStatus, objective: float, **values: float) -> SolverResult:
     """What a replay that found this optimum returns, within Gurobi's tolerances."""
-    return SolverResult(status, pytest.approx(objective, abs=1e-6), pytest.approx(values, abs=1e-6))
+    return SolverResult(status, pytest.approx(objective, abs=SOLVER), pytest.approx(values, abs=SOLVER))
 
 
 def linear_model(solver: RecordingSolver, *, label: str = "") -> None:
@@ -1181,8 +1182,8 @@ def test_the_replay_solves_a_quadratic_constraint_with_linear_and_bilinear_terms
     found = replay(backend, build)
     assert found.status == SolverStatus.OPTIMAL
     assert (found.objective_value, found.variable_values["x"]) == (
-        pytest.approx(5.0, rel=1e-4),
-        pytest.approx(2.0, rel=1e-4),
+        pytest.approx(5.0, rel=1e-4),  # DeciDB against a literal: no oracle side, so not ORACLE_GAP
+        pytest.approx(2.0, rel=1e-4),  # DeciDB against a literal: no oracle side, so not ORACLE_GAP
     )
 
 
@@ -1196,7 +1197,7 @@ def test_the_replay_solves_an_indicator_constraint(backend, value, objective):
         solver.add_indicator_constraint("z", value, {"x": 1}, "<=", 2)
         solver.set_objective({"x": 1, "z": 9 if value else -3}, ObjSense.MAXIMIZE)
 
-    assert replay(backend, build).objective_value == pytest.approx(objective, abs=1e-6)
+    assert replay(backend, build).objective_value == pytest.approx(objective, abs=SOLVER)
 
 
 def test_a_quadratic_objectives_constant_is_its_objcon(backend):
@@ -1209,8 +1210,8 @@ def test_a_quadratic_objectives_constant_is_its_objcon(backend):
     found = replay(backend, build)
     assert found.status == SolverStatus.OPTIMAL
     assert (found.objective_value, found.variable_values["x"]) == (
-        pytest.approx(0.0, abs=1e-5),
-        pytest.approx(3.0, abs=1e-3),
+        pytest.approx(0.0, abs=1e-5),  # DeciDB against a literal: no oracle side, so not ORACLE_INTEGRALITY
+        pytest.approx(3.0, abs=QUADRATIC),
     )
 
 

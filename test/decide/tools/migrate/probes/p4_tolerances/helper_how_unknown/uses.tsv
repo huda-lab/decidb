@@ -1,0 +1,2 @@
+file	line	kind	role	setting	src	names	effect
+test_v.py	6	helper_call	equal	_close() by magic -> 0.05 (def test_v.py:1)	D~O	abs SQUARE	same

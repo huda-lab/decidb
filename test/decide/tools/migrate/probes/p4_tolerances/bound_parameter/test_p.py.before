@@ -1,0 +1,2 @@
+def test_p(a, e, BIG_M):
+    assert abs(a - e) <= 1.0

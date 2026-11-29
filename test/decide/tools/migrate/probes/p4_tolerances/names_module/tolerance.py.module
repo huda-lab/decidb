@@ -1,0 +1,7 @@
+from typing import Final
+
+BASE: Final = 1e-6
+TWICE: Final = 2 * BASE
+UNKNOWN: Final = 2 * ELSEWHERE
+FLAG: Final = True
+PLAIN = 1.0

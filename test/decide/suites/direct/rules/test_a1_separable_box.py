@@ -42,6 +42,7 @@ from testkit.oracle.model import ObjSense, VarType
 from suites.direct.differential import error_class
 from suites.direct.oracle_common import agree_with_oracle, outcome as _run_all, run as _run, sql_literal, values_clause
 from testkit.oracle.number_range import writes_number_out_of_range
+from testkit.oracle.tolerance import FLOAT, ORACLE_GAP
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -338,7 +339,7 @@ def _check_assignment(case_, rows, columns, oracle, mode):
                 assert isinstance(value, float), (mode, decision, value)
             else:
                 assert isinstance(value, int) and not isinstance(value, bool), (mode, decision, value)
-            assert lower - 1e-9 <= value <= upper + 1e-9, (mode, source["id"], decision, value, (lower, upper))
+            assert lower - FLOAT <= value <= upper + FLOAT, (mode, source["id"], decision, value, (lower, upper))
             a, b = case_.objective.coefficients(source).get(decision, (0.0, 0.0))
             total += a * value * value + b * value
             minimum_a, minimum_b = (-a, -b) if case_.objective.maximize else (a, b)
@@ -346,7 +347,7 @@ def _check_assignment(case_, rows, columns, oracle, mode):
                 ruled = _ruled_end(domain, minimum_a, minimum_b, lower, upper)
                 assert value == ruled, (mode, source["id"], decision, value, ruled, (lower, upper))
     expected = oracle.objective_value
-    assert abs(total - expected) <= 1e-4 * max(1.0, abs(expected)), (mode, total, expected)
+    assert abs(total - expected) <= ORACLE_GAP * max(1.0, abs(expected)), (mode, total, expected)
 
 
 def _agree(decidb_cli, oracle_solver, case_, wrap="plain"):
@@ -1067,7 +1068,7 @@ def _all_close(left, right):
     for a_row, b_row in zip(left[1], right[1]):
         for a, b in zip(a_row, b_row):
             if isinstance(a, float) and isinstance(b, float):
-                if abs(a - b) > 1e-9 * max(1.0, abs(a)):
+                if abs(a - b) > FLOAT * max(1.0, abs(a)):
                     return False
             elif a != b:
                 return False

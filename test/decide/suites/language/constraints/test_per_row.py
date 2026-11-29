@@ -10,6 +10,7 @@ from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.answer import compare_solutions
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 
 
 def test_q07_row_wise_bounds(decidb_cli, duckdb_conn, oracle_solver):
@@ -141,7 +142,7 @@ def test_reversed_bound_comparisons_are_normalized(decidb_cli, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
     assert (
-        abs(sum(xs) - result.objective_value) <= 1e-6
+        abs(sum(xs) - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={sum(xs)}, Oracle={result.objective_value}"
 
 
@@ -363,7 +364,7 @@ def test_perrow_strict_lt_with_offset(decidb_cli, duckdb_conn, scope_solver):
     clauses = [Scoped((lambda r: {"x": 1, CONSTANT: 3},), "<", (lambda r: {CONSTANT: 10},))]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": r["ps_availqty"]}),))
     assert model.judge_scoped(answer(decidb_cli, sql), clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 

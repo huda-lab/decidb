@@ -17,6 +17,7 @@ import pytest
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import agree_with_oracle, sql_literal
+from testkit.oracle.tolerance import SOLVER
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -73,9 +74,9 @@ def _agree(cli, oracle_solver, rows, shape):
         assert set(chosen) == {row[0] for row in rows}, mode
         for group in reached:
             used = sum(weight(row) * chosen[row[0]] for row in rows if row[1] == group)
-            assert used <= bound + 1e-6, (mode, group, used)
+            assert used <= bound + SOLVER, (mode, group, used)
         value = sum(row[4] * chosen[row[0]] for row in rows)
-        assert math.isclose(value, oracle.objective_value, abs_tol=1e-6), (mode, value, oracle.objective_value)
+        assert math.isclose(value, oracle.objective_value, abs_tol=SOLVER), (mode, value, oracle.objective_value)
 
     agree_with_oracle(cli, _sql(rows, shape), oracle, check_assignment)
 
@@ -122,7 +123,7 @@ def test_a_composed_min_max_holds_only_with_a_class(decidb_cli, oracle_solver, c
         if class_row is not None:
             assert max(chosen.values()) + min(chosen.values()) <= 1, (mode, chosen)
         value = sum(v * chosen[i] for i, _, v in rows)
-        assert math.isclose(value, oracle.objective_value, abs_tol=1e-6), (mode, value, oracle.objective_value)
+        assert math.isclose(value, oracle.objective_value, abs_tol=SOLVER), (mode, value, oracle.objective_value)
 
     agree_with_oracle(decidb_cli, sql, oracle, check_assignment, modes=("off",))
 
@@ -180,8 +181,8 @@ def test_a_nan_on_a_row_in_no_class_is_read_by_no_reducer(decidb_cli, oracle_sol
         elif shape == "max_objective":
             value = max(sums)
         else:
-            assert sum(sums) <= -1.5 + 1e-6, (mode, sums)
+            assert sum(sums) <= -1.5 + SOLVER, (mode, sums)
             value = sum(chosen.values())
-        assert math.isclose(value, oracle.objective_value, abs_tol=1e-6), (mode, value, oracle.objective_value)
+        assert math.isclose(value, oracle.objective_value, abs_tol=SOLVER), (mode, value, oracle.objective_value)
 
     agree_with_oracle(decidb_cli, sql, oracle, check_assignment, modes=("off",))

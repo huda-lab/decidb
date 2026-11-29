@@ -9,6 +9,7 @@ import re
 import pytest
 
 from testkit.judge.answer import judge_rows
+from testkit.oracle.tolerance import FLOAT
 
 _ROWS = "(VALUES (1, -2), (2, 3), (3, -1)) t(id, c)"
 _DATA = (-2, 3, -1)
@@ -108,7 +109,7 @@ def test_a_composed_clause_reads_an_avg_beside_a_sum_and_a_max(decidb_cli_gurobi
             lambda a: sum(a[f"y{i}"] for i in range(3))
             + max(a[f"y{i}"] for i in range(3))
             + sum(a[f"y{i}"] for i in range(3)) / 3
-            <= 14 + 1e-9,
+            <= 14 + FLOAT,
             lambda a: sum(a[f"y{i}"] for i in range(3)),
         )
 

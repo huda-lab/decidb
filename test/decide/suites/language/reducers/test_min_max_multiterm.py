@@ -40,6 +40,7 @@ from testkit.oracle.encodings import (
     emit_inner_min,
     group_indices,
 )
+from testkit.oracle.tolerance import QUADRATIC
 
 
 LINEITEM_FILTER = "l_orderkey <= 10"
@@ -533,7 +534,7 @@ def test_per_outer_min_entity_scoped(decidb_cli, duckdb_conn, oracle_solver):
         group_sums[seg] = group_sums.get(seg, 0.0) + int(row[keep_i]) * float(row[acct_i])
     decidb_obj = min(group_sums.values())
 
-    assert abs(decidb_obj - result.objective_value) < 1e-3, (
+    assert abs(decidb_obj - result.objective_value) < QUADRATIC, (
         f"Objective mismatch: DeciDB={decidb_obj:.4f}, " f"Oracle={result.objective_value:.4f}"
     )
 

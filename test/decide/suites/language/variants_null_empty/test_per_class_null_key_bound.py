@@ -16,6 +16,7 @@ import pytest
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import agree_with_oracle, run, sql_literal
+from testkit.oracle.tolerance import SOLVER
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -78,9 +79,9 @@ def _agree(cli, oracle_solver, rows, shape, bound="cap"):
         assert set(chosen) == {row[0] for row in rows}, mode
         used = sum(weight(row) * chosen[row[0]] for row in rows)
         for name, limit in limits.items():
-            assert used <= limit + 1e-6, (mode, name, used, limit)
+            assert used <= limit + SOLVER, (mode, name, used, limit)
         value = sum(row[3] * chosen[row[0]] for row in rows)
-        assert math.isclose(value, oracle.objective_value, abs_tol=1e-6), (mode, value, oracle.objective_value)
+        assert math.isclose(value, oracle.objective_value, abs_tol=SOLVER), (mode, value, oracle.objective_value)
 
     agree_with_oracle(cli, _sql(rows, shape, bound), oracle, check_assignment)
 
@@ -143,6 +144,6 @@ def test_a_relation_key_with_a_null_column_still_forms_its_class(decidb_cli, ora
         chosen = {row[0]: row[1] for row in result}
         assert sum(chosen.values()) <= 1, (mode, chosen)
         value = sum(values[i] * chosen[i] for i in values)
-        assert math.isclose(value, oracle.objective_value, abs_tol=1e-6), (mode, value, oracle.objective_value)
+        assert math.isclose(value, oracle.objective_value, abs_tol=SOLVER), (mode, value, oracle.objective_value)
 
     agree_with_oracle(decidb_cli, sql, oracle, check_assignment)

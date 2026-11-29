@@ -14,6 +14,7 @@ import pytest
 from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer
 from testkit.harness.config import DirectSolve, Mode
+from testkit.oracle.tolerance import SOLVER
 
 
 @pytest.fixture
@@ -109,7 +110,7 @@ def test_propagation_multivar_knapsack(decidb_cli):
     rows, cols = decidb_cli.execute(sql)
     ci = {n: i for i, n in enumerate(cols)}
     obj = sum(float(r[ci["x"]]) + 2 * float(r[ci["y"]]) for r in rows)
-    assert abs(obj - 7.0) <= 1e-6, f"expected 7, got {obj}"
+    assert abs(obj - 7.0) <= SOLVER, f"expected 7, got {obj}"
 
 
 def test_propagation_skips_zero_coefficient_row(decidb_cli):
@@ -127,7 +128,7 @@ def test_propagation_skips_zero_coefficient_row(decidb_cli):
     rows, cols = decidb_cli.execute(sql)
     ci = {n: i for i, n in enumerate(cols)}
     total = sum(float(r[ci["x"]]) for r in rows)
-    assert abs(total - 105.0) <= 1e-6, f"expected 105, got {total}"
+    assert abs(total - 105.0) <= SOLVER, f"expected 105, got {total}"
 
 
 def test_propagation_enables_mccormick_bilinear(decidb_cli):
@@ -145,7 +146,7 @@ def test_propagation_enables_mccormick_bilinear(decidb_cli):
     rows, cols = decidb_cli.execute(sql)
     ci = {n: i for i, n in enumerate(cols)}
     obj = sum(float(r[ci["b"]]) * float(r[ci["x"]]) for r in rows)
-    assert abs(obj - 10.0) <= 1e-6, f"expected 10, got {obj}"
+    assert abs(obj - 10.0) <= SOLVER, f"expected 10, got {obj}"
 
 
 def test_propagation_skips_negative_coefficient(decidb_cli):
@@ -165,7 +166,7 @@ def test_propagation_skips_negative_coefficient(decidb_cli):
     rows, cols = decidb_cli.execute(sql)
     ci = {n: i for i, n in enumerate(cols)}
     obj = sum(float(r[ci["x"]]) for r in rows)
-    assert abs(obj - 7.0) <= 1e-6, f"expected 7, got {obj}"
+    assert abs(obj - 7.0) <= SOLVER, f"expected 7, got {obj}"
 
 
 def test_propagation_skips_when_excluded_constraint(decidb_cli):
@@ -185,7 +186,7 @@ def test_propagation_skips_when_excluded_constraint(decidb_cli):
     rows, cols = decidb_cli.execute(sql)
     ci = {n: i for i, n in enumerate(cols)}
     total = sum(float(r[ci["x"]]) for r in rows)
-    assert abs(total - 105.0) <= 1e-6, f"expected 105, got {total}"
+    assert abs(total - 105.0) <= SOLVER, f"expected 105, got {total}"
 
 
 @pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])

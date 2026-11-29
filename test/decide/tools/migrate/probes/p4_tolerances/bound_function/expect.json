@@ -1,0 +1,7 @@
+{
+  "exit": 2,
+  "stdout": [],
+  "stderr": [
+    "test_f.py:4: BIG_M is already bound in its scope"
+  ]
+}

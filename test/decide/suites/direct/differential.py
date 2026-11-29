@@ -12,6 +12,7 @@ import re
 import pytest
 
 from testkit.harness.output import DeciDBCliError
+from testkit.oracle.tolerance import SOLVER
 
 # (pattern, class). The first match wins; anything unmatched compares by text.
 ERROR_CLASSES = [
@@ -75,7 +76,7 @@ def compare_direct_with_solver(cli, generate, rng, cases, min_applies_share=0.7,
             assert direct_objective == solver_objective, f"objective differs\n{sql}"
         else:
             assert direct_objective == pytest.approx(
-                solver_objective, rel=1e-6, abs=1e-6
+                solver_objective, rel=SOLVER, abs=SOLVER
             ), f"objective differs: direct {direct_objective} vs solver {solver_objective}\n{sql}"
     # Guard against a generator drifting into vacuity: most rule-shaped queries must
     # reach the direct path and a meaningful share must succeed on both paths.

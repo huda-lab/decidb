@@ -31,6 +31,7 @@ from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import answer, dump_counts, scope_solver, table, table_rows  # noqa: F401 -- fixture
 from testkit.oracle.model import ObjSense, SolverStatus
 from testkit.judge.answer import judge_language
+from testkit.oracle.tolerance import SOLVER
 
 X = Var("x")
 MAXIMIZE_X = Objective(ObjSense.MAXIMIZE, reduce("sum", X))
@@ -46,7 +47,7 @@ def _judged(cli, solver, sql, rows, decisions, clauses, objective=MAXIMIZE_X):
     expected = model.solve(solver, clauses, objective)
     assert expected.status == SolverStatus.OPTIMAL, expected.status
     reached = judge_language(model, answer(cli, sql, model.warnings(clauses, objective)), clauses, objective)
-    assert reached == pytest.approx(expected.objective, abs=1e-6)
+    assert reached == pytest.approx(expected.objective, abs=SOLVER)
     return reached
 
 
@@ -69,7 +70,7 @@ def test_the_engine_answers_each_fixture(decidb_cli, scope_solver, case):
     expected = case.optimum
     if expected is None:
         expected = model.solve(scope_solver, case.clauses, case.objective).objective
-    assert reached == pytest.approx(expected, abs=1e-6)
+    assert reached == pytest.approx(expected, abs=SOLVER)
 
 
 # ---------------------------------------------------------------------------

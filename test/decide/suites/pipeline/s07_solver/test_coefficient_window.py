@@ -50,6 +50,7 @@ import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.harness.config import DirectSolve, Mode
+from testkit.oracle.tolerance import FLOAT, SOLVER
 
 
 # `SUM(w * x)` over two rows, as both DeciDB SQL and an oracle model. The weight and the
@@ -83,7 +84,7 @@ def test_a_tiny_coefficient_is_not_dropped(decidb_cli_highs, oracle_solver):
     result = _weighted_sum_oracle(oracle_solver, "tiny_cap", 1e-9, 5.0, "<=", 1.0, ObjSense.MAXIMIZE)
 
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(r[1] for r in rows) == pytest.approx(result.objective_value, rel=1e-9)
+    assert sum(r[1] for r in rows) == pytest.approx(result.objective_value, rel=FLOAT)
 
 
 def test_a_tiny_coefficient_on_a_floor_is_not_rounded_away(decidb_cli_highs, oracle_solver):
@@ -101,7 +102,7 @@ def test_a_tiny_coefficient_on_a_floor_is_not_rounded_away(decidb_cli_highs, ora
     result = _weighted_sum_oracle(oracle_solver, "tiny_floor", 1e-9, 1e10, ">=", 1.0, ObjSense.MINIMIZE)
 
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(r[1] for r in rows) == pytest.approx(result.objective_value, rel=1e-6)
+    assert sum(r[1] for r in rows) == pytest.approx(result.objective_value, rel=SOLVER)
 
 
 def test_a_large_data_coefficient_loads(decidb_cli_highs, oracle_solver):
@@ -110,7 +111,7 @@ def test_a_large_data_coefficient_loads(decidb_cli_highs, oracle_solver):
     result = _weighted_sum_oracle(oracle_solver, "large_cap", 1e16, 5.0, "<=", 1e20, ObjSense.MAXIMIZE)
 
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(r[1] for r in rows) == pytest.approx(result.objective_value, rel=1e-9)
+    assert sum(r[1] for r in rows) == pytest.approx(result.objective_value, rel=FLOAT)
 
 
 # `MAX(x) >= 3` closes over a Big-M taken from `x`'s own span, so the bound below puts a
@@ -134,8 +135,8 @@ def test_a_generated_big_m_above_the_ceiling_loads(decidb_cli_highs):
     below, _ = decidb_cli_highs.execute(_BIG_M_SQL.format(box="900000000000000"), expect_number_range=True)
     above, _ = decidb_cli_highs.execute(_BIG_M_SQL.format(box="4000000000000000"), expect_number_range=True)
 
-    assert [r[1] for r in below] == pytest.approx([9e14, 9e14], rel=1e-9)
-    assert [r[1] for r in above] == pytest.approx([4e15, 4e15], rel=1e-9)
+    assert [r[1] for r in below] == pytest.approx([9e14, 9e14], rel=FLOAT)
+    assert [r[1] for r in above] == pytest.approx([4e15, 4e15], rel=FLOAT)
 
 
 # The three weighted-sum queries (tiny cap, tiny floor, large cap) are the SQL of the three tests above, which hold
@@ -156,7 +157,7 @@ def test_the_backends_agree_across_the_window(decidb_cli_highs, decidb_cli_gurob
     highs_rows, _ = decidb_cli_highs.execute(sql, expect_number_range=large)
     gurobi_rows, _ = decidb_cli_gurobi.execute(sql, expect_number_range=large)
 
-    assert sum(r[1] for r in highs_rows) == pytest.approx(sum(r[1] for r in gurobi_rows), rel=1e-6)
+    assert sum(r[1] for r in highs_rows) == pytest.approx(sum(r[1] for r in gurobi_rows), rel=SOLVER)
 
 
 def test_a_heavy_row_diagnosis_names_a_repair(decidb_cli_highs):
@@ -223,7 +224,7 @@ def test_a_bound_past_infinity_on_the_open_side_still_solves(decidb_cli_highs, d
     highs_rows, _ = decidb_cli_highs.execute(sql, expect_number_range=True)
     gurobi_rows, _ = decidb_cli_gurobi.execute(sql, expect_number_range=True)
 
-    assert sum(r[1] for r in highs_rows) == pytest.approx(sum(r[1] for r in gurobi_rows), rel=1e-9)
+    assert sum(r[1] for r in highs_rows) == pytest.approx(sum(r[1] for r in gurobi_rows), rel=FLOAT)
 
 
 @pytest.mark.parametrize("clause", ["SUM(x) >= 1e40", "SUM(x) <= -1e40", "SUM(x) >= 1e30"])
@@ -370,7 +371,7 @@ def test_a_column_or_objective_outside_the_window_is_solved(decidb_cli_highs, or
     assert result.status == SolverStatus.OPTIMAL
     for c, names in enumerate(columns):
         expected = [result.variable_values[v] for v in names]
-        assert [r[1 + c] for r in rows] == pytest.approx(expected, rel=1e-6, abs=1e-6), rows
+        assert [r[1 + c] for r in rows] == pytest.approx(expected, rel=SOLVER, abs=SOLVER), rows
 
 
 @pytest.mark.parametrize(

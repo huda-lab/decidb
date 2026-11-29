@@ -27,6 +27,7 @@ from testkit.harness.output import assert_no_internal_leak
 
 from . import known
 from testkit.judge.answer import judge_language
+from testkit.oracle.tolerance import ORACLE_INTEGRALITY
 
 MODULES = ("nests", "frames", "bounds", "order_keys")
 DIRECT_MODES = ("off", "auto")
@@ -34,7 +35,7 @@ DIRECT_MODES = ("off", "auto")
 #: The header the shell prints in front of every error.
 _ERROR_HEADER = re.compile(r"^[A-Za-z ]*Error:", re.MULTILINE)
 _TIMEOUT = 60.0
-_TOLERANCE = 1e-5
+_TOLERANCE = ORACLE_INTEGRALITY
 
 
 def decidb_exe() -> str:

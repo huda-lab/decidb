@@ -1,0 +1,13 @@
+import pytest
+from testkit.oracle.tolerance import SOLVER
+
+
+def helper():
+    return 1
+
+
+import math
+
+
+def test_li(a, e):
+    assert a == pytest.approx(e, abs=SOLVER) and math.isfinite(a)

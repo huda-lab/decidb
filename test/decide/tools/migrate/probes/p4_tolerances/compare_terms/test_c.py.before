@@ -1,0 +1,39 @@
+"""Compare forms."""
+
+TOL = 1e-6
+
+
+def other():
+    TOL = 1e-6
+    return TOL
+
+
+def check(a, e, tol=1e-9):
+    return abs(a - e) <= tol
+
+
+def given(a, e, tol):
+    return abs(a - e) <= tol
+
+
+def test_c(a, e, mode):
+    eps = 1e-5
+    assert abs(a - e) <= 1e-6 or mode == "x"
+    assert a >= e - TOL
+    assert -1e-6 <= a
+    assert abs(a - e) <= 1e-6 * max(1.0, abs(e))
+    assert abs(a - 0.5) <= 0.5
+    assert abs(a - 0.0) <= 0.5
+    assert a <= 0.5
+    assert abs(a) <= 0.5
+    assert abs(a - e) <= max(1e-3, 0.5 * abs(e))
+    assert abs(a - e) <= 1.0 * max(1, abs(e))
+    assert abs(a - e) <= eps
+    tolerance = 1e-12 if mode == "x" else 1e-9
+    assert a <= e + tolerance
+    grow_tol = 1e-6
+    grow_tol = max(grow_tol, 1e-6)
+    assert a <= e + grow_tol
+    tol = 1e-6
+    check = lambda x, tol: abs(x) <= tol
+    return check

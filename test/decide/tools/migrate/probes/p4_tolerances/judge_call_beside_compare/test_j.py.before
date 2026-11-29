@@ -1,0 +1,5 @@
+import pytest
+
+
+def test_j(a, e):
+    assert a <= e + 1e-4 and a == pytest.approx(e, abs=1e-4)

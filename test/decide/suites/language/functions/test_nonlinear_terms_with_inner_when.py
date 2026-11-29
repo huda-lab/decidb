@@ -27,6 +27,7 @@ import re
 
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.oracle.tolerance import QUADRATIC, SQUARE
 
 
 def _expect_gurobi(func):
@@ -47,7 +48,7 @@ def _expect_gurobi(func):
     return wrapper
 
 
-def _solve_and_compare(oracle_solver, decidb_obj, tol=5e-2):
+def _solve_and_compare(oracle_solver, decidb_obj, tol=SQUARE):
     """Solve the oracle, assert its objective matches DeciDB's within tol.
     Looser tolerance than the linear suite because QP/QCQP solutions sit
     on the solver's feasibility boundary and can drift by ~1e-6 in
@@ -198,7 +199,7 @@ def test_bilinear_constraint_with_when(decidb_cli, oracle_solver):
     xi = cols.index("x")
     yi = cols.index("y")
     decidb_obj = sum(float(r[xi]) * float(r[yi]) for r in rows)
-    _solve_and_compare(oracle_solver, decidb_obj, tol=1e-3)
+    _solve_and_compare(oracle_solver, decidb_obj, tol=QUADRATIC)
 
 
 def test_bilinear_constraint_with_when_and_constant_offset(decidb_cli, oracle_solver):
@@ -245,7 +246,7 @@ def test_bilinear_constraint_with_when_and_constant_offset(decidb_cli, oracle_so
     xi = cols.index("x")
     yi = cols.index("y")
     decidb_obj = sum(float(r[xi]) * float(r[yi]) for r in rows)
-    _solve_and_compare(oracle_solver, decidb_obj, tol=1e-3)
+    _solve_and_compare(oracle_solver, decidb_obj, tol=QUADRATIC)
 
 
 # ===========================================================================
@@ -317,4 +318,4 @@ def test_composed_sum_plus_min_with_when(decidb_cli, oracle_solver):
     id_to_v = {row[0]: row[1] for row in data}
     id_idx = cols.index("id")
     decidb_obj = sum(float(r[xi]) * id_to_v[r[id_idx]] for r in rows)
-    _solve_and_compare(oracle_solver, decidb_obj, tol=1e-3)
+    _solve_and_compare(oracle_solver, decidb_obj, tol=QUADRATIC)

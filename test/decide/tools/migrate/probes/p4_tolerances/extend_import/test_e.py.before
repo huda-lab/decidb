@@ -1,0 +1,9 @@
+"""An existing import of tolerance.py."""
+
+from testkit.oracle.tolerance import SOLVER, TWO_GAPS, Abs as AbsForm, FLOAT as F, holds
+
+
+def test_e(a, e):
+    assert holds(a - e, "<=", 1e-6)
+    assert abs(a - e) <= 1e-6
+    assert abs(a - e) <= 1e-9 * AbsForm(1.0).value + F

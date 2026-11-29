@@ -1,0 +1,7 @@
+import pytest
+from testkit.oracle.tolerance import ORACLE_GAP
+
+
+def test_j(a, e):
+    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
+    assert a <= e + 1e-4 and a == pytest.approx(e, abs=ORACLE_GAP)

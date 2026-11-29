@@ -1,0 +1,17 @@
+file	line	kind	role	setting	src	names	effect
+test_c.py	12	compare	equal	|a - e| <= 1e-9	P~P	abs FLOAT	same
+test_c.py	16	compare	equal	|a - e| <= tol	P~P	abs FLOAT	same
+test_c.py	21	compare	equal	|a - e| <= 1e-6	D~L	abs SOLVER	same
+test_c.py	22	compare	bound	slack 1e-6		abs SOLVER	same
+test_c.py	23	compare	bound	slack 1e-6		abs SOLVER	same
+test_c.py	24	compare	equal	|a - e| <= 1e-6*max(1,|x|)	D~L	scaled SOLVER	same
+test_c.py	25	compare	equal	|a - e| <= 0.5	D~O	abs WHOLE	same
+test_c.py	26	compare	equal	|a - e| <= 0.5	D~O	abs WHOLE	same
+test_c.py	27	compare	bound	slack 0.5	D~O	abs WHOLE	same
+test_c.py	28	compare	zero	zero threshold 0.5	D~O	abs WHOLE	same
+test_c.py	29	compare	equal	|a - e| <= max(0.001, ...)	D~O	abs QUADRATIC	same
+test_c.py	36	compare	bound	slack 1e-6		abs SOLVER	same
+test_c.py	38	compare	zero	zero threshold tol		abs SOLVER	same
+test_c.py	30	compare	equal	|a - e| <= 1*max(1,|x|)	D~O	scaled BIG_M	same
+test_c.py	31	compare	equal	|a - e| <= 1e-5	D~O	abs ORACLE_INTEGRALITY	same
+test_c.py	33	compare	bound	slack t, t by mode		abs ULP; abs FLOAT	same

@@ -21,6 +21,7 @@ import pytest
 from suites.direct.oracle_common import outcome
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
+from testkit.oracle.tolerance import N1_SOLVER, SOLVER
 
 _LITERALS = {
     "inf": "'Infinity'::{type}",
@@ -165,10 +166,10 @@ N1_SLOTS = {
 N1_CASES = [pytest.param(slot, value, id=f"{slot}-{value}") for slot, spec in N1_SLOTS.items() for value in spec[4]]
 
 # Gurobi stops a quadratic limit at its barrier tolerance, where an exact 0 comes back as 0.001.
-_N1_SOLVER_TOLERANCE = 2e-3
+_N1_SOLVER_TOLERANCE = N1_SOLVER
 
 
-def _same(first, second, abs_tol=1e-6):
+def _same(first, second, abs_tol=SOLVER):
     """Equal outcomes: the same error class, or the same rows (to the solver's numerical tolerance)."""
     if first[0] != second[0]:
         return False

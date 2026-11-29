@@ -18,6 +18,7 @@ import csv
 import io
 
 from testkit.oracle.model import VarType, ObjSense
+from testkit.oracle.tolerance import ORACLE_GAP, QUADRATIC
 
 
 # ---------------------------------------------------------------------------
@@ -74,7 +75,7 @@ def test_scalar_shared_bound(decidb_cli, duckdb_conn, oracle_solver):
     cap_value = cap_values.pop()
 
     decidb_obj = sum(int(row[1]) for row in decidb_result) - 20.0 * cap_value
-    assert abs(decidb_obj - oracle_obj) < 1e-4, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
+    assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
 
 
 # ---------------------------------------------------------------------------
@@ -119,7 +120,7 @@ def test_scalar_objective_coefficient_applied_once(decidb_cli, oracle_solver):
 
     cap_value = int(decidb_result[0][2])
     decidb_obj = 2.0 * cap_value - sum(int(row[1]) for row in decidb_result)
-    assert abs(decidb_obj - oracle_obj) < 1e-4, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
+    assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
 
 
 # ---------------------------------------------------------------------------
@@ -278,7 +279,7 @@ def test_scalar_times_data_inside_reducer_is_weighted_by_row_data(decidb_cli, du
     oracle_solver.set_objective({"cap": 1.0}, ObjSense.MAXIMIZE)
     oracle_cap = oracle_solver.solve().objective_value
 
-    assert abs(cap_value - oracle_cap) < 1e-4, f"cap mismatch: DeciDB={cap_value}, Oracle={oracle_cap}"
+    assert abs(cap_value - oracle_cap) < ORACLE_GAP, f"cap mismatch: DeciDB={cap_value}, Oracle={oracle_cap}"
 
 
 def test_scalar_plus_row_scoped_term_inside_reducer_is_legal(decidb_cli):
@@ -416,7 +417,7 @@ def test_scalar_with_abs_per_row_constraint(decidb_cli, oracle_solver):
         assert abs(int(r[x_idx]) - cap_value) <= 2, "ABS constraint violated"
 
     decidb_obj = sum(int(r[x_idx]) for r in rows) - 5.0 * cap_value
-    assert abs(decidb_obj - oracle_obj) < 1e-4, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
+    assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
 
 
 def test_scalar_with_quadratic_constraint(decidb_cli_gurobi, oracle_solver):
@@ -456,7 +457,7 @@ def test_scalar_with_quadratic_constraint(decidb_cli_gurobi, oracle_solver):
     for r in rows:
         assert (int(r[x_idx]) - cap_value) ** 2 <= 4, "quadratic constraint violated"
     decidb_obj = sum(int(r[x_idx]) for r in rows) - 5.0 * cap_value
-    assert abs(decidb_obj - oracle_obj) < 1e-4, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
+    assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
 
 
 def test_scalar_with_bilinear_per_row_constraint(decidb_cli, oracle_solver):
@@ -503,7 +504,7 @@ def test_scalar_with_bilinear_per_row_constraint(decidb_cli, oracle_solver):
     for r in rows:
         assert int(r[b_idx]) * cap_value <= 4, "bilinear constraint violated"
     decidb_obj = sum(int(r[b_idx]) for r in rows) + cap_value
-    assert abs(decidb_obj - oracle_obj) < 1e-4, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
+    assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
 
 
 def test_scalar_with_not_equal(decidb_cli):
@@ -586,7 +587,7 @@ def test_scalar_as_aggregate_rhs(decidb_cli, oracle_solver):
         cap_value == 12 and total_x == 12
     ), f"expected the interior optimum cap=12, SUM(x)=12; got cap={cap_value}, SUM(x)={total_x}"
     decidb_obj = 3.0 * total_x - 2.0 * cap_value
-    assert abs(decidb_obj - oracle_obj) < 1e-4, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
+    assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
 
 
 def test_scalar_as_aggregate_rhs_with_per(decidb_cli, duckdb_conn, oracle_solver):
@@ -636,7 +637,7 @@ def test_scalar_as_aggregate_rhs_with_per(decidb_cli, duckdb_conn, oracle_solver
         assert total <= cap_value, f"group {g}: SUM(x)={total} exceeds cap={cap_value}"
     assert cap_value == 12, f"expected the interior optimum cap=12, got {cap_value}"
     decidb_obj = 3.0 * sum(int(r[x_idx]) for r in rows) - 2.0 * cap_value
-    assert abs(decidb_obj - oracle_obj) < 1e-4, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
+    assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
 
 
 # ---------------------------------------------------------------------------
@@ -736,7 +737,7 @@ def test_scalar_inside_norm_is_weighted_per_row(decidb_cli, duckdb_conn, oracle_
         oracle_cap != collapsed and oracle_cap != unweighted
     ), "fixture no longer separates the correct weighting from the misreadings"
 
-    assert abs(cap_value - oracle_cap) < 1e-4, f"cap mismatch: DeciDB={cap_value}, Oracle={oracle_cap}"
+    assert abs(cap_value - oracle_cap) < ORACLE_GAP, f"cap mismatch: DeciDB={cap_value}, Oracle={oracle_cap}"
     assert sum(abs(d * cap_value - 3) for d in data) <= 85, "L1 norm bound violated"
 
 
@@ -786,12 +787,13 @@ def test_scalar_inside_quadratic_objective_is_weighted_per_row(decidb_cli, duckd
     oracle_solver.set_quadratic_objective(linear, quad, ObjSense.MINIMIZE, constant=constant)
     oracle_result = oracle_solver.solve()
 
+    # a separation margin: no oracle side, so not WHOLE
     assert abs(cap_value - 4.0) > 0.5, "cap landed on the row-count-weighted optimum; the data weight was lost"
 
     oracle_cap = oracle_result.variable_values["cap"]
-    assert abs(cap_value - oracle_cap) < 1e-4, f"cap mismatch: DeciDB={cap_value}, Oracle={oracle_cap}"
+    assert abs(cap_value - oracle_cap) < ORACLE_GAP, f"cap mismatch: DeciDB={cap_value}, Oracle={oracle_cap}"
 
     decidb_obj = sum((float(d) * cap_value - 4.0) ** 2 for d in data)
     assert (
-        abs(decidb_obj - oracle_result.objective_value) < 1e-3
+        abs(decidb_obj - oracle_result.objective_value) < QUADRATIC
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_result.objective_value}"

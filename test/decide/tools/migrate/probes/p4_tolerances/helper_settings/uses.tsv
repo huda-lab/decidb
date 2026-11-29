@@ -1,0 +1,6 @@
+file	line	kind	role	setting	src	names	effect
+test_h.py	17	helper_call	equal	_close() default -> 0.05 (def test_h.py:1)	D~O	abs SQUARE	same
+test_h.py	17	helper_call	equal	_close() tol=0.001 -> 0.001 (def test_h.py:1)	D~O	abs QUADRATIC	same
+test_h.py	18	helper_call	equal	_close() tol=0.001 -> 0.001 (def test_h.py:1)	D~O	abs QUADRATIC	same
+test_h.py	19	helper_call	equal	_fixed() fixed in the body (test_h.py:6) -> 0.001 (def test_h.py:5)	D~O	abs QUADRATIC	same
+test_h.py	20	helper_call	equal	_pair() positional LIMIT -> 0.002 (def test_h.py:9)	D~O	abs N1_SOLVER (2*QUADRATIC)	same

@@ -27,6 +27,7 @@ from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import agree_with_oracle, outcome, run, sql_literal
+from testkit.oracle.tolerance import SOLVER
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -215,7 +216,7 @@ def _check_assignment(case, oracle, rows, columns, mode):
             selected = sum(row[4] for row in rows if tuple(row[part]) == distinct)
             assert selected == 1, (mode, distinct, selected)
     cost = sum(_coefficient(case, row[1], row[3]) * row[4] for row in rows)
-    assert cost == pytest.approx(oracle.objective_value, abs=1e-6), (mode, cost, oracle.objective_value)
+    assert cost == pytest.approx(oracle.objective_value, abs=SOLVER), (mode, cost, oracle.objective_value)
 
 
 def _agree(decidb_cli, oracle_solver, name, wrap="plain"):
@@ -457,7 +458,7 @@ def _check_keyed_assignment(case, oracle, rows, columns, mode):
             selected = sum(row[4] for row in rows if same(row[part]) == distinct)
             assert selected == 1, (mode, distinct, selected)
     cost = sum(_coefficient(case, row[1], row[3]) * row[4] for row in rows)
-    assert cost == pytest.approx(oracle.objective_value, abs=1e-6), (mode, cost, oracle.objective_value)
+    assert cost == pytest.approx(oracle.objective_value, abs=SOLVER), (mode, cost, oracle.objective_value)
 
 
 @pytest.mark.parametrize("name", sorted(KEYED_CASES))

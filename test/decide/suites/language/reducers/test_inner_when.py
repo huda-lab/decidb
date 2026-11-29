@@ -28,6 +28,7 @@ from suites.language.scope_cases import (
     table_rows,
 )  # noqa: F401 -- scope_solver is a fixture
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.tolerance import ORACLE_GAP
 
 
 # ---------------------------------------------------------------------------
@@ -1295,7 +1296,9 @@ def test_keyed_aggregate_local_when(decidb_cli, duckdb_conn, oracle_solver):
 
     oracle_obj = result.objective_value
     decidb_obj_val = sum(float(r[keep_col]) for r in rows)
-    assert abs(oracle_obj - decidb_obj_val) < 1e-4, f"Objective mismatch: oracle={oracle_obj}, decidb={decidb_obj_val}"
+    assert (
+        abs(oracle_obj - decidb_obj_val) < ORACLE_GAP
+    ), f"Objective mismatch: oracle={oracle_obj}, decidb={decidb_obj_val}"
 
 
 def test_aggregate_local_when_objective_atomic_comparison(decidb_cli, duckdb_conn, oracle_solver):
@@ -1653,7 +1656,7 @@ def _judge_row_varying_factor(cli, solver, clause_sql, factor, rhs):
     """,
     )
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective), abs=1e-4
+        model.solve_scoped(solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -1757,7 +1760,7 @@ def _judged_members(cli, solver, sql, rows, clauses, sense):
     objective = ScopedObjective(sense, (_SUM_X,))
     result = answer(cli, sql)
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective), abs=1e-4
+        model.solve_scoped(solver, clauses, objective), abs=ORACLE_GAP
     )
     return [row["x"] for row in result]
 

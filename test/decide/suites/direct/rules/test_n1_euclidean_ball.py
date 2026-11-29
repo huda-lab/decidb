@@ -38,16 +38,17 @@ from testkit.oracle.model import ObjSense, VarType
 from testkit.judge.errors import assert_error_text
 
 from suites.direct.oracle_common import agree_with_oracle, outcome, run, sql_literal, values_clause, without_gurobi
+from testkit.oracle.tolerance import N1_BALL, N1_DIRECT_BALL, N1_OBJECTIVE, QUADRATIC, ULP
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
 
 BIG = 1e30  # the oracle reads a bound this large as none
 
-_BALL_TOLERANCE = 1e-7
-_DIRECT_BALL_TOLERANCE = 1e-14
-_BOX_TOLERANCE = 1e-5
-_OBJECTIVE_TOLERANCE = 5e-6
+_BALL_TOLERANCE = N1_BALL
+_DIRECT_BALL_TOLERANCE = N1_DIRECT_BALL
+_BOX_TOLERANCE = 1e-5  # a zero threshold: no oracle side, so not ORACLE_INTEGRALITY
+_OBJECTIVE_TOLERANCE = N1_OBJECTIVE
 
 # ---------------------------------------------------------------------------
 # Data
@@ -761,7 +762,7 @@ def test_n1_formula_stays_in_range_where_the_squares_do(decidb_cli, scale, facto
     # ball of radius 5 / sqrt(q). Gurobi returns x = 0 on each (done.md § Differences from the solver), so this is not
     # a comparison with the solver.
     sql = _two_rows(f"3 * {scale}", f"4 * {scale}", _max_25(factor))
-    assert _direct_values(decidb_cli, sql) == pytest.approx([3.0 / math.sqrt(q), 4.0 / math.sqrt(q)], rel=1e-12)
+    assert _direct_values(decidb_cli, sql) == pytest.approx([3.0 / math.sqrt(q), 4.0 / math.sqrt(q)], rel=ULP)
 
 
 @FACTORS
@@ -849,7 +850,7 @@ def test_n1_a_zero_answer_has_no_sign(decidb_cli, factor, q):
 
 def _on_the_ball(values, q, limit):
     """Whether sqrt(q) * |x| is the radius sqrt(limit), to rounding. `hypot` stays in range where the squares do not."""
-    return math.sqrt(q) * math.hypot(*values) == pytest.approx(math.sqrt(limit), rel=1e-12)
+    return math.sqrt(q) * math.hypot(*values) == pytest.approx(math.sqrt(limit), rel=ULP)
 
 
 def test_n1_a_data_limit_over_a_small_factor_has_a_ball_though_b_over_q_passes_a_double(decidb_cli):
@@ -962,7 +963,7 @@ def test_n1_weights_from_1e_150_to_1e150_are_the_unit_problem_scaled(decidb_cli,
     # Both rows sit on the ball: the sum of q * x^2 is the limit, written as a norm so that no square leaves the range.
     q = (q_of(weight), q_of(weight * ratio))
     assert math.hypot(*(math.sqrt(factor) * value for factor, value in zip(q, values))) == pytest.approx(
-        math.sqrt(5.0), rel=1e-12
+        math.sqrt(5.0), rel=ULP
     ), values
 
 
@@ -975,7 +976,7 @@ def test_n1_weights_from_1e_150_to_1e150_are_the_unit_problem_scaled(decidb_cli,
 def test_n1_weights_the_solver_answers_agree_with_it(decidb_cli, spelling, scale):
     limit, ratio, _, _ = _WEIGHT_SPELLINGS[spelling]
     sql = _weighted_pair(scale, ratio, limit)
-    assert _direct_values(decidb_cli, sql) == pytest.approx(_solver_values(decidb_cli, sql), rel=1e-3)
+    assert _direct_values(decidb_cli, sql) == pytest.approx(_solver_values(decidb_cli, sql), rel=QUADRATIC)
 
 
 @FACTORS
@@ -1078,15 +1079,15 @@ def test_n1_warns_again_on_each_query(decidb_exe_path):
 def test_n1_large_limit_answers_as_the_solver_does(decidb_cli, limit, factor, q):
     sql = _two_rows("3", "4", f"SUM({factor}POWER(x, 2)) <= {limit} MAXIMIZE SUM(s * x)")
     direct = _direct_values(decidb_cli, sql)
-    assert direct == pytest.approx(_solver_values(decidb_cli, sql, float(limit) >= 4.5e9), rel=1e-3)
-    assert sum(q * value**2 for value in direct) == pytest.approx(float(limit), rel=1e-12)
+    assert direct == pytest.approx(_solver_values(decidb_cli, sql, float(limit) >= 4.5e9), rel=QUADRATIC)
+    assert sum(q * value**2 for value in direct) == pytest.approx(float(limit), rel=ULP)
 
 
 @FACTORS
 def test_n1_scale_stays_in_range_where_the_limit_over_h_does_not(decidb_cli, factor, q):
     # B / h is 1e319 here: the scale is computed as sqrt(B) / sqrt(h), which is 3e159.
     sql = _two_rows("6e-151", "8e-151", f"SUM({factor}POWER(x, 2)) <= 1e19 MAXIMIZE SUM(s * x)")
-    assert sum(q * value**2 for value in _direct_values(decidb_cli, sql)) == pytest.approx(1e19, rel=1e-12)
+    assert sum(q * value**2 for value in _direct_values(decidb_cli, sql)) == pytest.approx(1e19, rel=ULP)
 
 
 @FACTORS
@@ -1096,7 +1097,7 @@ def test_n1_data_limit_past_the_solvers_infinity_is_a_number_to_both_paths(decid
         "SELECT x FROM (FROM (VALUES (1, 3.0::DOUBLE, 1e25::DOUBLE), (2, 4.0::DOUBLE, 1e25::DOUBLE)) t(id, s, l) "
         f"DECIDE x(REAL) SUCH THAT SUM({factor}POWER(x, 2)) <= l MAXIMIZE SUM(s * x)) q ORDER BY id"
     )
-    assert _direct_values(decidb_cli, sql) == pytest.approx(_solver_values(decidb_cli, sql, True), rel=1e-3)
+    assert _direct_values(decidb_cli, sql) == pytest.approx(_solver_values(decidb_cli, sql, True), rel=QUADRATIC)
 
 
 _INFINITE_LIMIT = (
@@ -1108,7 +1109,7 @@ _INFINITE_LIMIT = (
 def test_n1_infinite_limit_on_a_square_keeps_the_target(decidb_cli):
     sql = _INFINITE_LIMIT.format(objective="MINIMIZE SUM(POWER(x - s, 2))")
     assert _direct_values(decidb_cli, sql) == [3.0, 4.0]
-    assert _solver_values(decidb_cli, sql) == pytest.approx([3.0, 4.0], abs=1e-3)
+    assert _solver_values(decidb_cli, sql) == pytest.approx([3.0, 4.0], abs=QUADRATIC)
 
 
 def test_n1_infinite_limit_with_an_improving_row_is_unbounded(decidb_cli):

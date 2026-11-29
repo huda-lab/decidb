@@ -29,6 +29,7 @@ optimum is 6.
 """
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
+from testkit.oracle.tolerance import SOLVER
 
 
 # qty^2 = 1, 4, 9, 16 -- with a budget of 10 the best subset is {1, 9}, worth 1+5 = 6.
@@ -71,11 +72,11 @@ def test_power_over_data_is_a_coefficient(decidb_cli, oracle_solver):
     ci = {c: i for i, c in enumerate(cols)}
     decidb_obj = sum(int(r[ci["x"]]) * float(r[ci["w"]]) for r in rows)
     assert (
-        abs(decidb_obj - result.objective_value) <= 1e-6
+        abs(decidb_obj - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     # The constraint as written actually holds, with POWER applied.
     lhs = sum(int(r[ci["x"]]) * (qty**2) for r, (_, qty, _) in zip(rows, _ROWS))
-    assert lhs <= _CAP + 1e-6, f"user-written constraint violated: {lhs} > {_CAP}"
+    assert lhs <= _CAP + SOLVER, f"user-written constraint violated: {lhs} > {_CAP}"
 
 
 def test_power_over_data_matches_explicit_product(decidb_cli):
@@ -126,7 +127,7 @@ def test_power_over_data_exponent_three(decidb_cli, oracle_solver):
     ci = {c: i for i, c in enumerate(cols)}
     decidb_obj = sum(int(r[ci["x"]]) * float(r[ci["w"]]) for r in rows)
     assert (
-        abs(decidb_obj - result.objective_value) <= 1e-6
+        abs(decidb_obj - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
 
 
@@ -153,4 +154,5 @@ def test_power_over_decide_variable_still_gated_in_constraint(decidb_cli_gurobi)
     # Four rows, each x within 2 +/- of 2 with the squared deviations summing to <= 4:
     # the symmetric optimum is x_i = 3 for every row.
     for r in rows:
+        # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
         assert float(r[ci["x"]]) <= 3.0 + 1e-4, f"quadratic constraint not enforced: x={r[ci['x']]}"

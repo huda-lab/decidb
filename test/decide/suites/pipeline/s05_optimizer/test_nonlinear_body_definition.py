@@ -335,6 +335,7 @@ def test_maximize_sum_max_power_per_is_not_a_sum_of_squares(decidb_cli_gurobi, o
     xs = [f"x_{i}" for i in range(len(_TARGETS))]
     old = _sum_of_squares_answer(oracle_solver, xs, _TARGETS, "<=", 20.0, ObjSense.MAXIMIZE)
     old_score = true_objective([(r[0], r[1], r[2], x) for r, x in zip(_TARGETS, old)], ["id", "grp", "target", "x"])
+    # a separation margin: no oracle side, so not BIG_M
     assert abs(old_score - result.objective_value) > 1.0, (old_score, result.objective_value)
 
 
@@ -367,6 +368,7 @@ def test_minimize_sum_min_power_per_is_not_a_sum_of_squares(decidb_cli_gurobi, o
     old_score = true_objective(
         [(r[0], r[1], r[2], x) for r, x in zip(_UNIT_TARGETS, old)], ["id", "grp", "target", "x"]
     )
+    # a separation margin: no oracle side, so not BIG_M
     assert abs(old_score - result.objective_value) > 1.0, (old_score, result.objective_value)
 
 

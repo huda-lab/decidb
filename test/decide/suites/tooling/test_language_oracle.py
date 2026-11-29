@@ -70,6 +70,7 @@ from suites.language.scopes.test_combinations import (
 )
 from testkit.oracle.model import ObjSense, SolverStatus
 from testkit.judge.answer import judge_language
+from testkit.oracle.tolerance import SOLVER
 
 X = Var("x")
 
@@ -95,7 +96,7 @@ def test_generated_instances(case):
 def test_optimum(case, scope_solver):
     solution = case.model().solve(scope_solver, case.clauses, case.objective)
     assert solution.status == SolverStatus.OPTIMAL, f"{case.name}: {solution.status}"
-    assert solution.objective == pytest.approx(case.optimum, abs=1e-6)
+    assert solution.objective == pytest.approx(case.optimum, abs=SOLVER)
 
 
 @pytest.mark.parametrize("case", _named(c for c in CASES if c.status != SolverStatus.OPTIMAL))
@@ -187,7 +188,7 @@ def test_enumeration_agrees_with_the_solved_model(case, scope_solver):
     exhaustive = model.brute_force(case.clauses, case.objective, case.domains)
     assert exhaustive.status == solved.status
     if solved.status == SolverStatus.OPTIMAL:
-        assert exhaustive.objective == pytest.approx(solved.objective, abs=1e-6)
+        assert exhaustive.objective == pytest.approx(solved.objective, abs=SOLVER)
         assert model.feasible(model.generate(case.clauses), solved.values)
 
 
@@ -255,7 +256,7 @@ def test_agrees_with_the_scope_oracle_on_the_grid(scope_solver, declaration, fro
     old, new = _both(scope_solver, table_rows(COLUMNS, ROWS), [DECISIONS[declaration]], clauses, MAXIMIZE_X)
     if not isinstance(old, Exception):
         assert not isinstance(new, Exception), f"the scope oracle answers, so the answer is its: {new}"
-        assert new.status == SolverStatus.OPTIMAL and new.objective == pytest.approx(old, abs=1e-6)
+        assert new.status == SolverStatus.OPTIMAL and new.objective == pytest.approx(old, abs=SOLVER)
     else:
         assert isinstance(new, ScopeError) and new.kind == old.kind, f"{old.kind} expected, got {new}"
 
@@ -283,7 +284,7 @@ def test_the_two_level_objective_is_a_nested_reducer(scope_solver, outer, inner,
     objective = scope.ScopedObjective(sense, (scope.Nested(outer, ("g",), inner, lambda r: {"x": 1}),))
     old, new = _both(scope_solver, rows, [scope.Decision("x")], bounds, objective)
     assert not isinstance(old, Exception) and not isinstance(new, Exception)
-    assert new.objective == pytest.approx(old, abs=1e-6)
+    assert new.objective == pytest.approx(old, abs=SOLVER)
 
 
 # ---------------------------------------------------------------------------
@@ -300,7 +301,7 @@ def test_todays_engine_agrees(decidb_cli, case):
         return
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
     reached = judge_language(case.model(), answer(decidb_cli, case.sql), case.clauses, case.objective)
-    assert reached == pytest.approx(case.optimum, abs=1e-6)
+    assert reached == pytest.approx(case.optimum, abs=SOLVER)
 
 
 # ---------------------------------------------------------------------------

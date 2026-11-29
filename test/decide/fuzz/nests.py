@@ -35,6 +35,7 @@ from testkit.oracle.language import (
 )
 
 from .runner import Case, Reference, Text, column, inline, number, stored
+from testkit.oracle.tolerance import FLOAT
 
 COLUMNS = (
     ("id", "INT"),
@@ -273,7 +274,7 @@ def binding(rng: random.Random, model: AnrModel, scoped, goal: Objective, domain
     held = model.generate(list(before))
     draws = ({atom: rng.choice(list(domains[atom.name])) for atom in free} for _ in range(DRAWS))
     others = (model.evaluate(form, values) for values in draws if model.feasible(held, values))
-    other = next((value for value in others if abs(value - optimum) > 1e-9), optimum)
+    other = next((value for value in others if abs(value - optimum) > FLOAT), optimum)
     if sense == "=":
         return sense, round(other)
     if sense == "<>":

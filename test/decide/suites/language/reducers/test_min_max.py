@@ -47,6 +47,7 @@ from testkit.judge.answer import compare_solutions
 from testkit.oracle.encodings import emit_inner_max, emit_inner_min
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.tolerance import BIG_M, ORACLE_GAP, SOLVER, WHOLE
 
 
 # ============================================================================
@@ -138,7 +139,7 @@ def test_max_leq_with_expr(decidb_cli, duckdb_conn, oracle_solver):
     ci = {name: i for i, name in enumerate(decidb_cols)}
     decidb_count = sum(1 for row in decidb_result if int(row[ci["x"]]) == 1)
     assert (
-        abs(decidb_count - result.objective_value) <= 0.5
+        abs(decidb_count - result.objective_value) <= WHOLE
     ), f"Objective mismatch: DeciDB selected {decidb_count}, Oracle={result.objective_value:.0f}"
 
 
@@ -277,7 +278,7 @@ def test_minimize_max_objective(decidb_cli, duckdb_conn, oracle_solver):
     ci = {name: i for i, name in enumerate(decidb_cols)}
     decidb_max = max(int(row[ci["x"]]) * float(row[ci["l_quantity"]]) for row in decidb_result)
     assert (
-        abs(decidb_max - result.objective_value) <= 0.5
+        abs(decidb_max - result.objective_value) <= WHOLE
     ), f"Objective mismatch: DeciDB MAX={decidb_max:.2f}, Oracle={result.objective_value:.2f}"
 
 
@@ -332,7 +333,7 @@ def test_maximize_min_objective(decidb_cli, duckdb_conn, oracle_solver):
     ci = {name: i for i, name in enumerate(decidb_cols)}
     decidb_min = min(int(row[ci["x"]]) * float(row[ci["l_quantity"]]) for row in decidb_result)
     assert (
-        abs(decidb_min - result.objective_value) <= 0.5
+        abs(decidb_min - result.objective_value) <= WHOLE
     ), f"Objective mismatch: DeciDB MIN={decidb_min:.2f}, Oracle={result.objective_value:.2f}"
 
 
@@ -405,7 +406,7 @@ def test_maximize_max_objective(decidb_cli, duckdb_conn, oracle_solver):
     ci = {name: i for i, name in enumerate(decidb_cols)}
     decidb_max = max(int(row[ci["x"]]) * float(row[ci["l_extendedprice"]]) for row in decidb_result)
     assert (
-        abs(decidb_max - result.objective_value) <= 1.0
+        abs(decidb_max - result.objective_value) <= BIG_M
     ), f"Objective mismatch: DeciDB MAX={decidb_max:.2f}, Oracle={result.objective_value:.2f}"
 
 
@@ -462,7 +463,7 @@ def test_maximize_max_mixed_sign_coefficient(decidb_cli):
     rows, cols = decidb_cli.execute(sql)
     ci = {name: i for i, name in enumerate(cols)}
     obj = max(float(r[ci["c"]]) * float(r[ci["x"]]) for r in rows)
-    assert abs(obj - 10.0) <= 1e-6, f"expected MAX(c*x)=10, got {obj}"
+    assert abs(obj - 10.0) <= SOLVER, f"expected MAX(c*x)=10, got {obj}"
 
 
 # ----------------------------------------------------------------------------
@@ -556,7 +557,7 @@ def test_maximize_max_row_varying_constant(decidb_cli, oracle_solver):
 
     expected = _oracle_max_x_plus_c(oracle_solver, "max_row_constant", 0.0)
     assert (
-        abs(obj - expected.objective_value) <= 1e-6
+        abs(obj - expected.objective_value) <= SOLVER
     ), f"objective mismatch: DeciDB MAX(x+c)={obj}, oracle={expected.objective_value}"
 
 
@@ -573,7 +574,7 @@ def test_maximize_composed_max_row_varying_constant(decidb_cli, oracle_solver):
 
     expected = _oracle_max_x_plus_c(oracle_solver, "composed_max_row_constant", 0.001)
     assert (
-        abs(obj - expected.objective_value) <= 1e-6
+        abs(obj - expected.objective_value) <= SOLVER
     ), f"objective mismatch: DeciDB={obj}, oracle={expected.objective_value}"
 
 
@@ -599,7 +600,7 @@ def test_maximize_max_max_per_mixed_sign(decidb_cli):
     rows, cols = decidb_cli.execute(sql)
     ci = {name: i for i, name in enumerate(cols)}
     obj = max(float(r[ci["c"]]) * float(r[ci["x"]]) for r in rows)
-    assert abs(obj - 10.0) <= 1e-6, f"expected MAX(MAX(c*x))=10, got {obj}"
+    assert abs(obj - 10.0) <= SOLVER, f"expected MAX(MAX(c*x))=10, got {obj}"
 
 
 def test_min_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
@@ -820,7 +821,7 @@ def test_minimize_min_objective(decidb_cli, duckdb_conn, oracle_solver):
     ci = {name: i for i, name in enumerate(decidb_cols)}
     decidb_min_val = min(int(row[ci["x"]]) for row in decidb_result)
     assert (
-        abs(decidb_min_val - result.objective_value) <= 0.5
+        abs(decidb_min_val - result.objective_value) <= WHOLE
     ), f"Objective mismatch: DeciDB MIN={decidb_min_val}, Oracle={result.objective_value:.0f}"
 
 
@@ -950,7 +951,7 @@ def test_minimize_max_integer(decidb_cli, duckdb_conn, oracle_solver):
     ci = {name: i for i, name in enumerate(decidb_cols)}
     decidb_max = max(int(row[ci["x"]]) for row in decidb_result)
     assert (
-        abs(decidb_max - result.objective_value) <= 0.5
+        abs(decidb_max - result.objective_value) <= WHOLE
     ), f"Objective mismatch: DeciDB MAX={decidb_max}, Oracle={result.objective_value:.0f}"
 
 
@@ -1191,7 +1192,7 @@ def test_composed_minmax_hard_max_constraint(decidb_cli):
     ci = {c: i for i, c in enumerate(cols)}
     chosen = [float(r[ci["v"]]) for r in rows if int(r[ci["x"]]) == 1]
     assert len(chosen) == 1, f"expected exactly 1 row, got {chosen}"
-    assert sum(chosen) + max(chosen) >= 40 - 1e-6
+    assert sum(chosen) + max(chosen) >= 40 - SOLVER
 
 
 def test_composed_minmax_subtraction(decidb_cli):
@@ -1247,7 +1248,7 @@ def test_composed_minmax_scalar_mult_hard_min(decidb_cli):
     )
     ci = {c: i for i, c in enumerate(cols)}
     obj = sum(float(r[ci["v"]]) for r in rows if int(r[ci["x"]]) == 1)
-    assert abs(obj - 10.0) <= 1e-6, f"expected obj 10 (row1 only), got {obj}"
+    assert abs(obj - 10.0) <= SOLVER, f"expected obj 10 (row1 only), got {obj}"
 
 
 def test_composed_minmax_scalar_mult_hard_max(decidb_cli):
@@ -1273,7 +1274,7 @@ def test_composed_minmax_scalar_mult_hard_max(decidb_cli):
     n_sel = sum(xv for _, xv in chosen)
     assert n_sel == 1, f"expected exactly 1 row (scalar 2 applied), got {chosen}"
     sel_v = [v for v, xv in chosen if xv == 1]
-    assert sum(sel_v) + 2 * max(sel_v) >= 25 - 1e-6
+    assert sum(sel_v) + 2 * max(sel_v) >= 25 - SOLVER
 
 
 @pytest.mark.parametrize(
@@ -1306,7 +1307,7 @@ def test_max_against_a_reducer_bound(decidb_cli, scope_solver, sense, objective)
     """,
     )
     assert model.judge_scoped(result, clauses, objective_terms) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective_terms), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective_terms), abs=ORACLE_GAP
     )
 
 
@@ -1342,7 +1343,7 @@ def test_composed_minmax_per_scope_answers(decidb_cli, scope_solver):
     """,
     )
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -1365,7 +1366,7 @@ def test_composed_minmax_subquery_rhs_answers(decidb_cli, scope_solver):
     """,
     )
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -1394,7 +1395,7 @@ def test_composed_minmax_column_rhs_answers(decidb_cli, scope_solver):
     """,
     )
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -1430,7 +1431,7 @@ def test_composed_minmax_front_when_answers(decidb_cli, scope_solver):
     """,
     )
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -1505,7 +1506,7 @@ def test_composed_minmax_outer_equality_max(decidb_cli, oracle_solver):
     # The equality itself, restated on the returned rows.
     ci = {c: i for i, c in enumerate(cols)}
     picked = [float(r[ci["v"]]) for r in rows if int(r[ci["x"]]) == 1]
-    assert abs(sum(picked) + max(picked) - 19.0) < 1e-6
+    assert abs(sum(picked) + max(picked) - 19.0) < SOLVER
 
 
 def test_composed_minmax_outer_equality_min(decidb_cli):
@@ -1532,7 +1533,7 @@ def test_composed_minmax_outer_equality_min(decidb_cli):
     got = {int(r[ci["id"]]): int(r[ci["x"]]) for r in rows}
     assert got == {1: 2, 2: 1, 3: 1}, f"expected x = (2, 1, 1), got {got}"
     total = sum(float(r[ci["v"]]) * got[int(r[ci["id"]])] for r in rows)
-    assert abs(total + min(float(r[ci["v"]]) * got[int(r[ci["id"]])] for r in rows) - 37.0) < 1e-6
+    assert abs(total + min(float(r[ci["v"]]) * got[int(r[ci["id"]])] for r in rows) - 37.0) < SOLVER
 
 
 def test_composed_minmax_between_is_supported(decidb_cli):
@@ -1557,7 +1558,7 @@ def test_composed_minmax_between_is_supported(decidb_cli):
     chosen = [float(r[ci["v"]]) for r in rows if int(r[ci["x"]]) == 1]
     assert chosen == [5.0], f"expected only v=5 selected, got {chosen}"
     total = sum(chosen) + max(chosen)
-    assert 5 - 1e-6 <= total <= 12 + 1e-6, f"BETWEEN bound violated: {total}"
+    assert 5 - SOLVER <= total <= 12 + SOLVER, f"BETWEEN bound violated: {total}"
 
 
 def test_composed_minmax_equality_via_degenerate_between(decidb_cli):
@@ -1582,7 +1583,7 @@ def test_composed_minmax_equality_via_degenerate_between(decidb_cli):
     ci = {c: i for i, c in enumerate(cols)}
     chosen = sorted(float(r[ci["v"]]) for r in rows if int(r[ci["x"]]) == 1)
     assert chosen == [5.0, 7.0], f"expected v in {{5, 7}}, got {chosen}"
-    assert abs(sum(chosen) + max(chosen) - 19.0) < 1e-6
+    assert abs(sum(chosen) + max(chosen) - 19.0) < SOLVER
 
 
 # ----- Composed MIN/MAX in objectives -----
@@ -1719,7 +1720,7 @@ def test_composed_minmax_objective_hard_max(decidb_cli):
     ci = {c: i for i, c in enumerate(cols)}
     chosen = [float(r[ci["v"]]) for r in rows if int(r[ci["x"]]) == 1]
     assert set(chosen) == {10.0, 5.0}, f"expected both rows, got {chosen}"
-    assert abs((sum(chosen) + max(chosen)) - 25.0) <= 1e-6
+    assert abs((sum(chosen) + max(chosen)) - 25.0) <= SOLVER
 
 
 def test_composed_minmax_objective_hard_min(decidb_cli):

@@ -29,6 +29,7 @@ from typing import Callable, Mapping, Sequence
 from testkit.oracle.recorder import RecordingSolver
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.oracle.language import RelationColumns, key_value  # noqa: F401 -- part of the statement API
+from testkit.oracle.tolerance import SOLVER
 
 Row = Mapping[str, object]
 #: One row's linear terms: decision name -> coefficient.
@@ -39,7 +40,7 @@ PER_ROW = None
 #: `per ()`: one decision for the whole query.
 GLOBAL = ()
 
-_TOLERANCE = 1e-6
+_TOLERANCE = SOLVER
 
 
 @dataclass(frozen=True)

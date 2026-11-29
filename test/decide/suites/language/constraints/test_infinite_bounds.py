@@ -62,6 +62,7 @@ Neither backend reads such a row, so neither can turn it into another verdict: G
 import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
+from testkit.oracle.tolerance import SOLVER
 
 
 def test_infinite_bound_survives_the_rebuilt_rhs(decidb_cli, duckdb_conn, oracle_solver):
@@ -101,7 +102,7 @@ def test_infinite_bound_survives_the_rebuilt_rhs(decidb_cli, duckdb_conn, oracle
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
     assert (
-        abs(rebuilt_obj - result.objective_value) < 1e-6
+        abs(rebuilt_obj - result.objective_value) < SOLVER
     ), f"Objective mismatch: DeciDB={rebuilt_obj}, Oracle={result.objective_value}"
 
 
@@ -196,7 +197,7 @@ def test_vacuous_minmax_bound_drops(decidb_cli, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
     assert (
-        abs(unconstrained - result.objective_value) < 1e-6
+        abs(unconstrained - result.objective_value) < SOLVER
     ), f"Objective mismatch: DeciDB={unconstrained}, Oracle={result.objective_value}"
 
 
@@ -367,7 +368,7 @@ def test_data_reducer_bound_is_classified_per_group(decidb_cli, oracle_solver):
     assert result.status == SolverStatus.OPTIMAL
     total = sum(sum(v) for v in mixed.values())
     assert (
-        abs(total - result.objective_value) < 1e-6
+        abs(total - result.objective_value) < SOLVER
     ), f"Objective mismatch: DeciDB={total}, Oracle={result.objective_value}"
 
 

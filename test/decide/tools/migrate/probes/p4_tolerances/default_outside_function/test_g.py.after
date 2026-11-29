@@ -1,0 +1,6 @@
+from testkit.oracle.tolerance import SOLVER
+
+
+def check(a, tol=SOLVER):
+    SOLVER = "the name inside"
+    return a <= tol, SOLVER

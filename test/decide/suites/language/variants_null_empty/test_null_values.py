@@ -17,12 +17,13 @@ import subprocess
 import pytest
 
 from testkit.oracle.model import ObjSense, VarType
+from testkit.oracle.tolerance import ORACLE_INTEGRALITY, SOLVER
 
 # id, c (NULL on row 2), p
 ROWS = ((1, 2.0, 5.0), (2, None, 4.0), (3, 1.0, 3.0))
 SOURCE = "FROM (VALUES (1, 2.0, 5.0), (2, NULL::DOUBLE, 4.0), (3, 1.0, 3.0)) t(id, c, p)"
 KEPT = [(i, c, p) for i, c, p in ROWS if c is not None]
-TOLERANCE = 1e-6
+TOLERANCE = SOLVER
 
 
 def _answer(cli, select, decide, warnings=()):
@@ -85,7 +86,7 @@ def test_a_null_coefficient_in_a_square_skips_its_instance(decidb_cli_gurobi, or
         oracle_solver, "null_square_coefficient", [(f"x_{i}", VarType.CONTINUOUS, 0, 5) for i, _, _ in ROWS], build
     )
     assert all((c * answer[i]["x"]) ** 2 <= 4.0 + TOLERANCE for i, c, _ in KEPT)
-    assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(optimum, rel=1e-5)
+    assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(optimum, rel=ORACLE_INTEGRALITY)
 
 
 def test_a_null_factor_on_a_squared_sum_skips_the_clause(decidb_cli_gurobi, oracle_solver):

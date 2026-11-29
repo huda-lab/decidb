@@ -1,0 +1,5 @@
+WHOLE = dict(args=1)
+
+
+def test_w(a, e):
+    assert abs(a - e) <= 0.5

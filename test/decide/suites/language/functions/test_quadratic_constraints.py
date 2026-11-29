@@ -22,6 +22,7 @@ import pytest
 
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.oracle.tolerance import QUADRATIC, SQUARE
 
 
 def _expect_gurobi(func, _retries=3):
@@ -67,7 +68,7 @@ def _expect_gurobi(func, _retries=3):
     return wrapper
 
 
-def _assert_oracle_obj(oracle_solver, decidb_obj, tol=5e-2):
+def _assert_oracle_obj(oracle_solver, decidb_obj, tol=SQUARE):
     """Solve the oracle and assert its objective matches ``decidb_obj``.
 
     The tolerance is looser than the linear suite's 1e-4 because QCQP
@@ -122,7 +123,7 @@ def test_aggregate_quadratic_constraint_data_only_offset(decidb_cli):
     x_idx = cols.index("x")
     expected = {1: 1.0, 2: 2.0}
     for row in rows:
-        assert float(row[x_idx]) == pytest.approx(expected[int(row[id_idx])], abs=1e-3)
+        assert float(row[x_idx]) == pytest.approx(expected[int(row[id_idx])], abs=QUADRATIC)
 
 
 # ===================================================================
@@ -878,7 +879,7 @@ class TestQuadraticConstraintInteractions:
         active_col = cols.index("active")
         for r in rows:
             if int(r[active_col]) == 0:
-                assert abs(float(r[x_col]) - 100.0) <= 1e-3, (
+                assert abs(float(r[x_col]) - 100.0) <= QUADRATIC, (
                     f"Inactive row should be unconstrained at upper bound, "
                     f"got x={r[x_col]} for id={r[cols.index('id')]}"
                 )
@@ -1353,7 +1354,7 @@ class TestReducerInsideAProductFactor:
         )
         # (s - 3)^2 <= 4  <=>  s^2 - 6 s <= -5
         oracle_solver.add_quadratic_constraint({"s": -6.0}, {("s", "s"): 1.0}, "<=", -5.0, name="square")
-        _assert_oracle_obj(oracle_solver, self._total(rows, cols), tol=1e-3)
+        _assert_oracle_obj(oracle_solver, self._total(rows, cols), tol=QUADRATIC)
 
     def test_square_of_a_group_sum_minus_a_constant(self, decidb_cli_gurobi, oracle_solver):
         """`power(sum(x) by (g) - 3, 2) <= 4`: each group's total lies in [1, 5], so the answer is 3 + 5."""
@@ -1361,7 +1362,7 @@ class TestReducerInsideAProductFactor:
         _reducer_factor_model(oracle_solver, "square_of_a_group_sum")
         for g in _group_sums(oracle_solver):
             oracle_solver.add_quadratic_constraint({f"s_{g}": -6.0}, {(f"s_{g}", f"s_{g}"): 1.0}, "<=", -5.0)
-        _assert_oracle_obj(oracle_solver, self._total(rows, cols), tol=1e-3)
+        _assert_oracle_obj(oracle_solver, self._total(rows, cols), tol=QUADRATIC)
 
     def test_sum_of_squares_over_a_group_maximum(self, decidb_cli_gurobi, oracle_solver):
         """`sum(power(max(x) by (g) - 1, 2)) <= 2`: every row of a group reads that group's maximum."""
@@ -1375,7 +1376,7 @@ class TestReducerInsideAProductFactor:
             quadratic[(f"m_{g}", f"m_{g}")] = quadratic.get((f"m_{g}", f"m_{g}"), 0.0) + 1.0
             rhs -= 1.0
         oracle_solver.add_quadratic_constraint(linear, quadratic, "<=", rhs, name="squares")
-        _assert_oracle_obj(oracle_solver, self._total(rows, cols), tol=1e-3)
+        _assert_oracle_obj(oracle_solver, self._total(rows, cols), tol=QUADRATIC)
 
     def test_sum_of_a_group_maximum_plus_one_times_a_decision(self, decidb_cli_gurobi, oracle_solver):
         """`sum((max(x) by (g) + 1) * x) <= 10`: a helper plus a constant, times a decision."""
@@ -1385,4 +1386,4 @@ class TestReducerInsideAProductFactor:
         linear = {f"x_{i}": 1.0 for i, _, _ in _REDUCER_FACTOR_ROWS}
         quadratic = {(f"m_{g}", f"x_{i}"): 1.0 for i, g, _ in _REDUCER_FACTOR_ROWS}
         oracle_solver.add_quadratic_constraint(linear, quadratic, "<=", 10.0, name="products")
-        _assert_oracle_obj(oracle_solver, self._total(rows, cols), tol=1e-3)
+        _assert_oracle_obj(oracle_solver, self._total(rows, cols), tol=QUADRATIC)

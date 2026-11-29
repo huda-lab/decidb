@@ -1,0 +1,2 @@
+file	line	kind	role	setting	src	names	effect
+test_i.py	5	compare	equal	|a - e| <= 1e-6	D~L	abs SOLVER	same

@@ -1,0 +1,5 @@
+from testkit.oracle.tolerance import SOLVER
+
+
+def test_i(a, e):
+    assert abs(a - e) <= SOLVER

@@ -1,0 +1,10 @@
+from testkit.oracle.tolerance import BIG_M
+
+
+def big(a):
+    BIG_M = 20.0
+    return a <= BIG_M
+
+
+def test_b(a, e):
+    assert abs(a - e) <= BIG_M

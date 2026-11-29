@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "stdout": [
+    "Changed files left as edited (not Black-clean before): 1",
+    "  test_n.py"
+  ],
+  "stderr": []
+}

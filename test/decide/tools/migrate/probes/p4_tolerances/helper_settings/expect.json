@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "stdout": [
+    "test_h.py: renamed 4, kept with a comment 0",
+    "Parts that take their function's default: 1"
+  ],
+  "stderr": []
+}

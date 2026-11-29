@@ -25,6 +25,7 @@ from suites.language.scope_oracle import (
     ScopedObjective,
 )
 from testkit.oracle.model import ObjSense
+from testkit.oracle.tolerance import ORACLE_GAP
 
 #: Two groups of `g`, two of `h` crossing them, a condition that drops row 2, a per-row
 #: bound `v` and a per-`g` constant `cap`.
@@ -127,4 +128,4 @@ def test_grid_cell(decidb_cli, scope_solver, declaration, front, body, agg, inne
     assert "is not supported" not in result.stderr, f"items 3 to 5 handle every cell; got:\n{result.stderr}"
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
     rows = aligned(answer(decidb_cli, sql), model, "id")
-    assert model.judge_scoped(rows, clauses, MAXIMIZE_X) == pytest.approx(expected, abs=1e-4)
+    assert model.judge_scoped(rows, clauses, MAXIMIZE_X) == pytest.approx(expected, abs=ORACLE_GAP)

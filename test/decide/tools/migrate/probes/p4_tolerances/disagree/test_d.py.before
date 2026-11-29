@@ -1,0 +1,6 @@
+TOL = 1e-4
+
+
+def test_d(a, e, v1, v2):
+    assert abs(a - e) <= TOL
+    assert abs(v1 - v2) <= TOL

@@ -15,6 +15,7 @@ import pytest
 from testkit.oracle.model import ObjSense, VarType
 from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer, dump_counts
+from testkit.oracle.tolerance import L0, QUADRATIC, SOLVER
 
 # Sole-norm objective so the achieved norm value *is* the objective (unique at
 # the optimum even when the assignment is not). l_orderkey <= 3 keeps it small.
@@ -38,7 +39,7 @@ def test_norm_l1_matches_sum_abs(decidb_cli):
     r2, c2 = decidb_cli.execute(_BASE.format(obj="SUM(ABS(new_qty - l_quantity))"))
     v1 = sum(abs(d) for d in _devs(r1, c1))
     v2 = sum(abs(d) for d in _devs(r2, c2))
-    assert v1 == pytest.approx(v2, abs=1e-4)
+    assert v1 == pytest.approx(v2, abs=1e-4)  # DeciDB against DeciDB: no oracle side, so not ORACLE_GAP
 
 
 def test_norm_l2_matches_sum_power(decidb_cli):
@@ -46,7 +47,7 @@ def test_norm_l2_matches_sum_power(decidb_cli):
     r2, c2 = decidb_cli.execute(_BASE.format(obj="SUM(POWER(new_qty - l_quantity, 2))"))
     v1 = sum(d * d for d in _devs(r1, c1))
     v2 = sum(d * d for d in _devs(r2, c2))
-    assert v1 == pytest.approx(v2, abs=1e-3)
+    assert v1 == pytest.approx(v2, abs=QUADRATIC)
 
 
 def test_norm_linf_matches_max_abs(decidb_cli):
@@ -54,7 +55,7 @@ def test_norm_linf_matches_max_abs(decidb_cli):
     r2, c2 = decidb_cli.execute(_BASE.format(obj="MAX(ABS(new_qty - l_quantity))"))
     v1 = max(abs(d) for d in _devs(r1, c1))
     v2 = max(abs(d) for d in _devs(r2, c2))
-    assert v1 == pytest.approx(v2, abs=1e-4)
+    assert v1 == pytest.approx(v2, abs=1e-4)  # DeciDB against DeciDB: no oracle side, so not ORACLE_GAP
 
 
 def test_norm_l0_matches_handrolled(decidb_cli):
@@ -68,8 +69,8 @@ def test_norm_l0_matches_handrolled(decidb_cli):
         MINIMIZE SUM(z)
     """
     r2, c2 = decidb_cli.execute(hand)
-    n1 = sum(1 for d in _devs(r1, c1) if abs(d) > 1e-6)
-    n2 = sum(1 for d in _devs(r2, c2) if abs(d) > 1e-6)
+    n1 = sum(1 for d in _devs(r1, c1) if abs(d) > SOLVER)
+    n2 = sum(1 for d in _devs(r2, c2) if abs(d) > SOLVER)
     assert n1 == n2
 
 
@@ -87,7 +88,7 @@ def test_norm_l0_count_constraint(decidb_cli):
         MINIMIZE SUM(ABS(new_qty - l_quantity))
     """
     rows, cols = decidb_cli.execute(sql)
-    changed = sum(1 for d in _devs(rows, cols) if abs(d) > 1e-6)
+    changed = sum(1 for d in _devs(rows, cols) if abs(d) > SOLVER)
     assert changed <= 2
 
 
@@ -95,8 +96,8 @@ def test_norm_l0_auto_m_matches_explicit(decidb_cli):
     """norm(e, 0) (auto, data-driven M) matches explicit norm(e, 0, M) with a safe M."""
     auto, ca = decidb_cli.execute(_BASE.format(obj="norm(new_qty - l_quantity, 0)"))
     exp, ce = decidb_cli.execute(_BASE.format(obj="norm(new_qty - l_quantity, 0, 1000)"))
-    n_auto = sum(1 for d in _devs(auto, ca) if abs(d) > 1e-6)
-    n_exp = sum(1 for d in _devs(exp, ce) if abs(d) > 1e-6)
+    n_auto = sum(1 for d in _devs(auto, ca) if abs(d) > SOLVER)
+    n_exp = sum(1 for d in _devs(exp, ce) if abs(d) > SOLVER)
     assert n_auto == n_exp
 
 
@@ -122,6 +123,7 @@ def test_norm_linf_spellings_agree(decidb_cli, spelling):
     """'infinity' and 'max' name the same order as 'inf' (BindFunction's order check lets all three through)."""
     r1, c1 = decidb_cli.execute(_BASE.format(obj="norm(new_qty - l_quantity, 'inf')"))
     r2, c2 = decidb_cli.execute(_BASE.format(obj=f"norm(new_qty - l_quantity, '{spelling}')"))
+    # DeciDB against DeciDB: no oracle side, so not ORACLE_GAP
     assert max(abs(d) for d in _devs(r2, c2)) == pytest.approx(max(abs(d) for d in _devs(r1, c1)), abs=1e-4)
 
 
@@ -159,6 +161,7 @@ def test_norm_with_when_objective(decidb_cli):
         ok, nq, lq = cols.index("l_orderkey"), cols.index("new_qty"), cols.index("l_quantity")
         return sum(abs(float(r[nq]) - float(r[lq])) for r in rows if int(r[ok]) == 1)
 
+    # DeciDB against DeciDB: no oracle side, so not ORACLE_GAP
     assert val(r1, c1) == pytest.approx(val(r2, c2), abs=1e-4)
 
 
@@ -179,14 +182,14 @@ def test_norm_with_per_constraint(decidb_cli):
     r2, c2 = decidb_cli.execute(plain_sql)
     tot1 = sum(float(r[c1.index("new_qty")]) for r in r1)
     tot2 = sum(float(r[c2.index("new_qty")]) for r in r2)
-    assert tot1 == pytest.approx(tot2, abs=1e-4)
+    assert tot1 == pytest.approx(tot2, abs=1e-4)  # DeciDB against DeciDB: no oracle side, so not ORACLE_GAP
     # per-group total deviation must respect the cap of 5
     ok, nq, lq = c1.index("l_orderkey"), c1.index("new_qty"), c1.index("l_quantity")
     by_grp = {}
     for r in r1:
         by_grp[int(r[ok])] = by_grp.get(int(r[ok]), 0.0) + abs(float(r[nq]) - float(r[lq]))
     for v in by_grp.values():
-        assert v <= 5 + 1e-4
+        assert v <= 5 + 1e-4  # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
 
 
 # --- HiGHS backend (L2 is a QP, L0 is a MILP — confirm both backends agree) ---
@@ -196,11 +199,11 @@ def test_norm_on_highs(decidb_cli_highs):
     # L1
     r1, c1 = decidb_cli_highs.execute(_BASE.format(obj="norm(new_qty - l_quantity, 1)"))
     r2, c2 = decidb_cli_highs.execute(_BASE.format(obj="SUM(ABS(new_qty - l_quantity))"))
-    assert sum(abs(d) for d in _devs(r1, c1)) == pytest.approx(sum(abs(d) for d in _devs(r2, c2)), abs=1e-3)
+    assert sum(abs(d) for d in _devs(r1, c1)) == pytest.approx(sum(abs(d) for d in _devs(r2, c2)), abs=QUADRATIC)
     # L2 (QP on HiGHS)
     r3, c3 = decidb_cli_highs.execute(_BASE.format(obj="norm(new_qty - l_quantity, 2)"))
     r4, c4 = decidb_cli_highs.execute(_BASE.format(obj="SUM(POWER(new_qty - l_quantity, 2))"))
-    assert sum(d * d for d in _devs(r3, c3)) == pytest.approx(sum(d * d for d in _devs(r4, c4)), abs=1e-3)
+    assert sum(d * d for d in _devs(r3, c3)) == pytest.approx(sum(d * d for d in _devs(r4, c4)), abs=QUADRATIC)
     # L0 (MILP on HiGHS)
     r5, c5 = decidb_cli_highs.execute(_BASE.format(obj="norm(new_qty - l_quantity, 0, 100)"))
     assert r5  # solved and returned rows
@@ -276,7 +279,7 @@ def test_norm_l0_maximize_not_inflated(decidb_cli):
     """
     )
     xi = cols.index("x")
-    assert all(abs(float(r[xi])) < 1e-4 for r in rows)
+    assert all(abs(float(r[xi])) < L0 for r in rows)
     # ... and demanding even one nonzero is then infeasible (count cannot exceed 0).
     decidb_cli.assert_error(
         """
@@ -301,7 +304,7 @@ def test_norm_l0_lower_bound_feasible_is_honest(decidb_cli):
     """
     )
     xi = cols.index("x")
-    nonzeros = sum(1 for r in rows if abs(float(r[xi])) >= 1e-4)
+    nonzeros = sum(1 for r in rows if abs(float(r[xi])) >= L0)
     assert nonzeros >= 2
 
 
@@ -353,7 +356,7 @@ def _qty(rows, cols):
     return [float(r[i]) for r in rows]
 
 
-def _assert_same_objective(cli, norm_obj, hand_obj, score, tol=1e-3):
+def _assert_same_objective(cli, norm_obj, hand_obj, score, tol=QUADRATIC):
     """The norm spelling must reach the same objective value as the hand-written one."""
     r1, c1 = cli.execute(_MIXED.format(obj=norm_obj))
     r2, c2 = cli.execute(_MIXED.format(obj=hand_obj))
@@ -423,8 +426,8 @@ def test_norm_l0_in_arithmetic_objective(decidb_cli):
         MINIMIZE SUM(z) + 0.001 * SUM(new_qty)
     """
     r2, c2 = decidb_cli.execute(hand)
-    n1 = sum(1 for d in _devs(r1, c1) if abs(d) > 1e-6)
-    n2 = sum(1 for d in _devs(r2, c2) if abs(d) > 1e-6)
+    n1 = sum(1 for d in _devs(r1, c1) if abs(d) > SOLVER)
+    n2 = sum(1 for d in _devs(r2, c2) if abs(d) > SOLVER)
     assert n1 == n2
 
 
@@ -442,6 +445,7 @@ _CAPPED = """
 
 def test_norm_scaled_constraint(decidb_cli):
     rows, cols = decidb_cli.execute(_CAPPED.format(cons="2 * norm(new_qty - l_quantity, 1) <= 100"))
+    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
     assert 2 * sum(abs(d) for d in _devs(rows, cols)) <= 100 + 1e-4
     hand, hc = decidb_cli.execute(_CAPPED.format(cons="2 * SUM(ABS(new_qty - l_quantity)) <= 100"))
 
@@ -449,19 +453,20 @@ def test_norm_scaled_constraint(decidb_cli):
         nq, lq = c.index("new_qty"), c.index("l_quantity")
         return sum(float(x[nq]) * float(x[lq]) for x in r)
 
-    assert obj(rows, cols) == pytest.approx(obj(hand, hc), abs=1e-3)
+    assert obj(rows, cols) == pytest.approx(obj(hand, hc), abs=QUADRATIC)
 
 
 def test_norm_offset_constraint(decidb_cli):
     """A constant added to the norm on the left of the comparison."""
     rows, cols = decidb_cli.execute(_CAPPED.format(cons="norm(new_qty - l_quantity, 1) + 5 <= 100"))
+    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
     assert sum(abs(d) for d in _devs(rows, cols)) + 5 <= 100 + 1e-4
 
 
 def test_norm_scaled_l0_constraint(decidb_cli):
     """A scaled L0 count cap: at most three rows may move."""
     rows, cols = decidb_cli.execute(_CAPPED.format(cons="2 * norm(new_qty - l_quantity, 0, 1000) <= 6"))
-    assert sum(1 for d in _devs(rows, cols) if abs(d) > 1e-4) <= 3
+    assert sum(1 for d in _devs(rows, cols) if abs(d) > L0) <= 3
 
 
 def test_norm_in_arithmetic_on_highs(decidb_cli_highs):
@@ -590,5 +595,5 @@ def test_norm_l0_beside_a_reducer_with_a_constant_term(decidb_cli, oracle_solver
     oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(3)}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     rows, _ = decidb_cli.execute(sql)
-    assert sum(row[1] for row in rows) == pytest.approx(result.objective_value, abs=1e-3)
-    assert sum(1 for row in rows if row[1] > 1e-6) <= 2
+    assert sum(row[1] for row in rows) == pytest.approx(result.objective_value, abs=QUADRATIC)
+    assert sum(1 for row in rows if row[1] > SOLVER) <= 2

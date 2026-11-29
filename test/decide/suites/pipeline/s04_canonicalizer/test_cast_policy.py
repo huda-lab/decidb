@@ -30,6 +30,7 @@ import io
 import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
+from testkit.oracle.tolerance import ORACLE_GAP
 
 
 def _solve_cast_lid_case(decidb_cli, duckdb_conn, value_sql, limit_sql):
@@ -136,10 +137,11 @@ def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver):
     ci = {c: i for i, c in enumerate(decidb_cols)}
     decidb_obj = sum(float(r[ci["x"]]) for r in decidb_rows)
     assert (
-        abs(decidb_obj - result.objective_value) <= 1e-4
+        abs(decidb_obj - result.objective_value) <= ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
     # The bound migrated across the relation, so check it holds as written.
     filtered = sum(float(r[ci["x"]]) for r in decidb_rows if float(r[ci["l_quantity"]]) > 25.0)
+    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
     assert filtered + bound <= 60.0 + 1e-4, f"constraint violated: {filtered} + {bound} > 60"
 
 
@@ -187,7 +189,7 @@ def test_cast_lid_negated_reducer(decidb_cli, duckdb_conn, oracle_solver):
     ci = {c: i for i, c in enumerate(decidb_cols)}
     decidb_obj = sum(float(r[ci["x"]]) for r in decidb_rows)
     assert (
-        abs(decidb_obj - result.objective_value) <= 1e-4
+        abs(decidb_obj - result.objective_value) <= ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
 
 

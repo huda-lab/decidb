@@ -7,6 +7,7 @@ per-row path, so `(10 - x) <= y` (meaning `x + y >= 10`) was treated as
 """
 
 import pytest
+from testkit.oracle.tolerance import SOLVER
 
 
 def _xy_sums(rows, cols):
@@ -26,13 +27,14 @@ _Q = """
 def test_const_led_lhs_with_rhs_var_enforced(decidb_cli):
     """(10 - x) <= y  ⇒  x + y >= 10 on every row (constant not dropped)."""
     rows, cols = decidb_cli.execute(_Q.format(cons="(10 - x) <= y"))
-    assert all(s >= 10 - 1e-6 for s in _xy_sums(rows, cols))
+    assert all(s >= 10 - SOLVER for s in _xy_sums(rows, cols))
 
 
 def test_const_led_matches_decide_led_form(decidb_cli):
     """The data-led form matches its algebraic equivalent `x + y >= 10`."""
     a, ca = decidb_cli.execute(_Q.format(cons="(10 - x) <= y"))
     b, cb = decidb_cli.execute(_Q.format(cons="x + y >= 10"))
+    # DeciDB against DeciDB: no oracle side, so not ORACLE_GAP
     assert sum(_xy_sums(a, ca)) == pytest.approx(sum(_xy_sums(b, cb)), abs=1e-4)
 
 
@@ -48,4 +50,4 @@ def test_data_column_led_lhs_with_rhs_var_enforced(decidb_cli):
     rows, cols = decidb_cli.execute(sql)
     qi, xi, yi = cols.index("l_quantity"), cols.index("x"), cols.index("y")
     for r in rows:
-        assert float(r[xi]) + float(r[yi]) >= float(r[qi]) - 1e-6
+        assert float(r[xi]) + float(r[yi]) >= float(r[qi]) - SOLVER

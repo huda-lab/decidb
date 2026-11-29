@@ -6,6 +6,7 @@ Covers:
 
 from testkit.oracle.model import VarType, ObjSense
 from testkit.judge.answer import compare_solutions
+from testkit.oracle.tolerance import SOLVER
 
 
 def test_q04_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver):
@@ -113,5 +114,5 @@ def test_per_constraint_with_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver
     x_idx = decidb_cols.index("x")
     decidb_obj = sum(int(r[x_idx]) for r in decidb_rows)
     assert (
-        abs(decidb_obj - result.objective_value) <= 1e-6
+        abs(decidb_obj - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"

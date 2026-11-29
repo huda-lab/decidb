@@ -36,6 +36,7 @@ from suites.direct.differential import error_class
 from testkit.oracle.number_range import writes_number_out_of_range
 from suites.direct.oracle_common import agree_with_oracle
 from suites.direct.oracle_common import outcome as _run_all, run as _run, sql_literal, values_clause
+from testkit.oracle.tolerance import FLOAT, ORACLE_GAP, SOLVER
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -319,7 +320,7 @@ def _check_assignment(case_, rows, columns, oracle, mode):
         value = result[1]
         assert isinstance(value, float), (mode, source["id"], value)
         lower, upper = _box(case_, source)
-        assert lower - 1e-9 * max(1.0, abs(lower)) <= value <= upper + 1e-9 * max(1.0, abs(upper)), (
+        assert lower - FLOAT * max(1.0, abs(lower)) <= value <= upper + FLOAT * max(1.0, abs(upper)), (
             mode,
             source["id"],
             value,
@@ -328,10 +329,10 @@ def _check_assignment(case_, rows, columns, oracle, mode):
         spend += _weight(case_, source) * value
         total += _value(case_, source) * value
     lower, upper = _limits(case_)
-    assert spend <= upper + 1e-6 * max(1.0, abs(upper)), (mode, spend, upper)
-    assert spend >= lower - 1e-6 * max(1.0, abs(lower)), (mode, spend, lower)
+    assert spend <= upper + SOLVER * max(1.0, abs(upper)), (mode, spend, upper)
+    assert spend >= lower - SOLVER * max(1.0, abs(lower)), (mode, spend, lower)
     expected = oracle.objective_value
-    assert abs(total - expected) <= 1e-4 * max(1.0, abs(expected)), (mode, total, expected)
+    assert abs(total - expected) <= ORACLE_GAP * max(1.0, abs(expected)), (mode, total, expected)
 
 
 def _agree(decidb_cli, oracle_solver, case_, wrap="plain", modes=("off", "require")):
@@ -924,7 +925,7 @@ def _check_scoped_assignment(case_, rows, columns, oracle, mode):
         value = result[1]
         assert isinstance(value, float), (mode, source["id"], value)
         lower, upper = _scoped_box(source)
-        assert lower - 1e-9 * max(1.0, abs(lower)) <= value <= upper + 1e-9 * max(1.0, abs(upper)), (
+        assert lower - FLOAT * max(1.0, abs(lower)) <= value <= upper + FLOAT * max(1.0, abs(upper)), (
             mode,
             source["id"],
             value,
@@ -936,9 +937,9 @@ def _check_scoped_assignment(case_, rows, columns, oracle, mode):
         total += objective.value(source) * value
     lower, upper = case_.limits
     for key, used in spend.items():
-        assert lower - 1e-6 * max(1.0, abs(lower)) <= used <= upper + 1e-6 * max(1.0, abs(upper)), (mode, key, used)
+        assert lower - SOLVER * max(1.0, abs(lower)) <= used <= upper + SOLVER * max(1.0, abs(upper)), (mode, key, used)
     expected = oracle.objective_value
-    assert abs(total - expected) <= 1e-4 * max(1.0, abs(expected)), (mode, total, expected)
+    assert abs(total - expected) <= ORACLE_GAP * max(1.0, abs(expected)), (mode, total, expected)
 
 
 # Rows of the groups a, b and c, whose budgets bind at different prices. Under `<= 6` and MAXIMIZE, a fills row 1 to 3
@@ -1369,7 +1370,7 @@ def _check_data_budget_assignment(case_, rows, columns, oracle, mode):
                 break
             amount = result[position]
             assert isinstance(amount, float), (mode, source["id"], amount)
-            assert -1e-9 <= amount <= source["cap"] + 1e-9 * max(1.0, source["cap"]), (mode, source["id"], amount)
+            assert -FLOAT <= amount <= source["cap"] + FLOAT * max(1.0, source["cap"]), (mode, source["id"], amount)
             if key is not None:
                 spend[key] = spend.get(key, 0.0) + source[weight] * amount
             total += source[value] * amount
@@ -1384,7 +1385,7 @@ def _check_data_budget_assignment(case_, rows, columns, oracle, mode):
                 assert comparison == ">=" or used <= bound + slack, (mode, key, used, bound)
                 assert comparison == "<=" or used >= bound - slack, (mode, key, used, bound)
     expected = oracle.objective_value
-    assert abs(total - expected) <= 1e-4 * max(1.0, abs(expected)), (mode, total, expected)
+    assert abs(total - expected) <= ORACLE_GAP * max(1.0, abs(expected)), (mode, total, expected)
 
 
 # A column: the group's smallest limit rules a `<=`, so the whole input shares the smallest of all six (5).
@@ -1926,7 +1927,7 @@ def _all_close(left, right):
     for a_row, b_row in zip(left[1], right[1]):
         for a, b in zip(a_row, b_row):
             if isinstance(a, float) and isinstance(b, float):
-                if abs(a - b) > 1e-9 * max(1.0, abs(a)):
+                if abs(a - b) > FLOAT * max(1.0, abs(a)):
                     return False
             elif a != b:
                 return False
@@ -2360,8 +2361,8 @@ def test_r1_sources_over_a_stored_table_agree_with_the_solver(decidb_cli, name, 
     direct = _run(decidb_cli, sql, "require")[0][0]
     solver = _run(decidb_cli, sql, "off")[0][0]
     assert direct[0] == solver[0] > 0
-    assert direct[2] == pytest.approx(solver[2], rel=1e-9)
-    assert direct[3] == pytest.approx(solver[3], rel=1e-9)
+    assert direct[2] == pytest.approx(solver[2], rel=FLOAT)
+    assert direct[3] == pytest.approx(solver[3], rel=FLOAT)
 
 
 def test_r1_a_source_with_a_correlated_subquery_agrees_with_the_solver(decidb_cli):
@@ -2375,8 +2376,8 @@ def test_r1_a_source_with_a_correlated_subquery_agrees_with_the_solver(decidb_cl
     direct = _run(decidb_cli, sql, "require")[0][0]
     solver = _run(decidb_cli, sql, "off")[0][0]
     assert direct[0] == solver[0] == 2000
-    assert direct[2] == pytest.approx(solver[2], rel=1e-9)
-    assert direct[3] == pytest.approx(solver[3], rel=1e-9)
+    assert direct[2] == pytest.approx(solver[2], rel=FLOAT)
+    assert direct[3] == pytest.approx(solver[3], rel=FLOAT)
 
 
 def test_r1_a_volatile_source_is_read_once(decidb_cli):
@@ -2392,13 +2393,13 @@ def test_r1_a_volatile_source_is_read_once(decidb_cli):
     rows = _run(decidb_cli, sql, "require")[0]
     assert len(rows) == 300
     assert all(0 <= x <= 3.0 for _, _, _, x in rows)
-    assert sum(w * x for _, w, _, x in rows) <= 400 + 1e-6
+    assert sum(w * x for _, w, _, x in rows) <= 400 + SOLVER
     budget, best = 400.0, 0.0
     for _, w, v, _ in sorted(rows, key=lambda row: row[2] / row[1], reverse=True):
         take = min(3.0, budget / w)
         best += v * take
         budget -= w * take
-    assert sum(v * x for _, _, v, x in rows) == pytest.approx(best, rel=1e-9)
+    assert sum(v * x for _, _, v, x in rows) == pytest.approx(best, rel=FLOAT)
 
 
 # Items tied at the price share what the budget leaves them in proportion to their room: every tied item moves the same
@@ -2473,7 +2474,7 @@ def test_r1_duplicate_rows_stay_separate_rows(decidb_cli):
     sql = DUPLICATE_ROWS
     rows, _ = _run(decidb_cli, sql, "require")
     assert len(rows) == 4 and [row[0] for row in rows] == [1, 2, 2, 3]
-    assert sum(row[1] * w for row, w in zip(rows, (1.0, 1.0, 1.0, 2.0))) <= 8.0 + 1e-9
+    assert sum(row[1] * w for row, w in zip(rows, (1.0, 1.0, 1.0, 2.0))) <= 8.0 + FLOAT
     solver, _ = _run(decidb_cli, sql, "off")
     values = {1: 2.0, 2: 3.0, 3: 1.0}
     assert sum(values[row[0]] * row[1] for row in rows) == pytest.approx(sum(values[row[0]] * row[1] for row in solver))
@@ -2618,16 +2619,16 @@ def _check_pieces(case_, rows, columns, oracle, mode):
             value = result[1 + d]
             assert isinstance(value, float), (mode, source["id"], d, value)
             cap = source[f"cap{d}"]
-            assert -1e-9 <= value <= cap + 1e-9 * max(1.0, abs(cap)), (mode, source["id"], d, value, cap)
+            assert -FLOAT <= value <= cap + FLOAT * max(1.0, abs(cap)), (mode, source["id"], d, value, cap)
             if d in _on(case_, "budget_on"):
                 key = _piece_key(case_, source)
                 spend[key] = spend.get(key, 0.0) + weights[d] * value
             total += values[d] * value
     lower, upper = case_.limits
     for key, used in spend.items():
-        assert lower - 1e-6 * max(1.0, abs(lower)) <= used <= upper + 1e-6 * max(1.0, abs(upper)), (mode, key, used)
+        assert lower - SOLVER * max(1.0, abs(lower)) <= used <= upper + SOLVER * max(1.0, abs(upper)), (mode, key, used)
     expected = oracle.objective_value
-    assert abs(total - expected) <= 1e-4 * max(1.0, abs(expected)), (mode, total, expected)
+    assert abs(total - expected) <= ORACLE_GAP * max(1.0, abs(expected)), (mode, total, expected)
 
 
 def _agree_pieces(decidb_cli, oracle_solver, case_):

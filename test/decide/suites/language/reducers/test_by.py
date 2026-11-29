@@ -39,6 +39,7 @@ from suites.language.scope_cases import (
 from suites.language.scope_oracle import CONSTANT, GLOBAL, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
 from testkit.oracle.model import ObjSense, VarType
 from testkit.judge.answer import judge_language
+from testkit.oracle.tolerance import ORACLE_GAP
 
 
 def _ship_query(clause: str, sense: str = "MAXIMIZE", shipments=SHIPMENTS, depots=DEPOTS) -> str:
@@ -979,7 +980,7 @@ def test_a_decision_beside_max_in_the_objective_counts_once(mode_cli, scope_solv
         ORDER BY shipmentID""",
     )
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
     assert {row["s"] for row in result} == {7}
 
@@ -1018,7 +1019,7 @@ def test_real_bound_side_values(decidb_cli, scope_solver):
     objective = ScopedObjective(ObjSense.MINIMIZE, (Reduce("sum", lambda r: {"reserve": 1}),))
     result = aligned(answer(decidb_cli, sql), model)
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 

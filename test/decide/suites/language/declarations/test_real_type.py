@@ -11,6 +11,7 @@ Covers:
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.answer import compare_solutions
+from testkit.oracle.tolerance import ORACLE_GAP
 
 
 def test_real_basic(decidb_cli, duckdb_conn, oracle_solver):
@@ -312,11 +313,13 @@ def test_real_fractional_readback(decidb_cli, oracle_solver):
 
     x_idx = decidb_cols.index("x")
     decidb_sum = sum(float(r[x_idx]) for r in decidb_rows)
+    # DeciDB against a literal: no oracle side, so not ORACLE_GAP
     assert abs(decidb_sum - 10.5) <= 1e-4, f"Readback lost fractional precision: SUM(x)={decidb_sum}, expected 10.5"
     assert (
-        abs(decidb_sum - result.objective_value) <= 1e-4
+        abs(decidb_sum - result.objective_value) <= ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_sum}, Oracle={result.objective_value}"
     # Structural check: at least one value must be genuinely fractional.
+    # a separation margin: no oracle side, so not ORACLE_GAP
     has_fractional = any(abs(float(r[x_idx]) - round(float(r[x_idx]))) > 1e-4 for r in decidb_rows)
     assert has_fractional, f"No fractional value in readback; got x={[r[x_idx] for r in decidb_rows]}"
 

@@ -18,6 +18,7 @@ from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.answer import compare_solutions
 
 from testkit.oracle.encodings import add_ne_indicator
+from testkit.oracle.tolerance import QUADRATIC, SOLVER
 
 # A strict inequality over a REAL decision is refused at bind time: the declared
 # type settles it without reading a row, so the message names the variable and
@@ -362,7 +363,7 @@ def test_sum_not_equal_with_when_binding(decidb_cli, oracle_solver):
     ci = {name: i for i, name in enumerate(cols)}
     decidb_obj = sum(int(r[ci["x"]]) * int(r[ci["value"]]) for r in rows)
     assert (
-        abs(decidb_obj - res.objective_value) <= 1e-6
+        abs(decidb_obj - res.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
@@ -410,7 +411,7 @@ def test_sum_not_equal_no_when_binding(decidb_cli, oracle_solver):
     ci = {name: i for i, name in enumerate(cols)}
     decidb_obj = sum(int(r[ci["x"]]) * int(r[ci["value"]]) for r in rows)
     assert (
-        abs(decidb_obj - res.objective_value) <= 1e-6
+        abs(decidb_obj - res.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
@@ -690,7 +691,7 @@ def test_bilinear_bool_int_strict_oracle(decidb_cli, oracle_solver):
     # Integer-valued objective — no tolerance slack needed.
     assert decidb_obj < 5, f"strict `< 5` violated: DeciDB SUM(b*n) = {decidb_obj}"
     assert (
-        abs(decidb_obj - res.objective_value) <= 1e-6
+        abs(decidb_obj - res.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
@@ -748,7 +749,7 @@ def test_bilinear_int_int_strict_oracle(decidb_cli, oracle_solver):
     decidb_obj = sum(int(r[x_col]) * int(r[y_col]) for r in rows)
     assert decidb_obj < 10, f"strict `< 10` violated: DeciDB SUM(x*y) = {decidb_obj}"
     assert (
-        abs(decidb_obj - res.objective_value) <= 1e-6
+        abs(decidb_obj - res.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
@@ -797,7 +798,7 @@ def test_integer_sum_strict_lt_oracle(decidb_cli, duckdb_conn, oracle_solver):
     price_col = cols.index("l_extendedprice")
     decidb_obj = sum(int(r[x_col]) * float(r[price_col]) for r in rows)
     assert (
-        abs(decidb_obj - res.objective_value) <= 1e-3
+        abs(decidb_obj - res.objective_value) <= QUADRATIC
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
@@ -841,7 +842,7 @@ def test_abs_integer_strict_oracle(decidb_cli, oracle_solver):
     decidb_sum_abs = sum(abs(int(r[x_col]) - 2) for r in rows)
     assert decidb_sum_abs < 4, f"strict `< 4` violated: SUM(|x-2|) = {decidb_sum_abs}"
     assert (
-        abs(decidb_obj - res.objective_value) <= 1e-6
+        abs(decidb_obj - res.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
@@ -891,7 +892,7 @@ def test_integer_perrow_strict_oracle(decidb_cli, duckdb_conn, oracle_solver):
     price_col = cols.index("l_extendedprice")
     decidb_obj = sum(int(r[x_col]) * float(r[price_col]) for r in rows)
     assert (
-        abs(decidb_obj - res.objective_value) <= 1e-3
+        abs(decidb_obj - res.objective_value) <= QUADRATIC
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 
@@ -1061,7 +1062,7 @@ def test_sum_not_equal_mixed_sign_coeffs(decidb_cli, oracle_solver):
     assert decidb_signed_sum != 0, f"NE constraint violated: DeciDB SUM(x*cost) = 0"
     decidb_obj = sum(int(r[ci["x"]]) * int(r[ci["val"]]) for r in rows)
     assert (
-        abs(decidb_obj - res.objective_value) <= 1e-6
+        abs(decidb_obj - res.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
 

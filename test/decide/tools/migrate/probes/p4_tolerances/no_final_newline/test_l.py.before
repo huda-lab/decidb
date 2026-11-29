@@ -1,0 +1,4 @@
+def test_l(a, b):
+    assert a <= 5 + 1e-4 \
+        and b >= 0
+    assert a <= 1e-4

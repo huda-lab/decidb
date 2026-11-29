@@ -1,0 +1,7 @@
+file	line	kind	role	setting	src	names	effect
+test_a.py	7	approx	equal	approx(abs=1e-6)	D~L	abs SOLVER	same
+test_a.py	8	approx	equal	approx(rel=0.0001, abs=0.0001)	D~O	rel ORACLE_GAP; abs ORACLE_GAP	same
+test_a.py	9	approx	equal	approx(rel=1e-9, abs=1e-12)	D~L	rel FLOAT; abs ULP	same
+test_a.py	10	approx	equal	approx() default (rel 1e-6, abs 1e-12)	D~L	rel SOLVER	same
+test_a.py	11	approx	equal	approx(abs=1e-6)	D~L	abs SOLVER	same
+test_a.py	12	isclose	equal	isclose(rel_tol=1e-9, abs_tol=1e-6)	D~L	rel_tol FLOAT; abs_tol SOLVER	same

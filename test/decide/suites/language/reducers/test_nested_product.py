@@ -45,6 +45,7 @@ Covers:
 import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
+from testkit.oracle.tolerance import SOLVER
 
 
 # The columns are deliberately DECIMAL(2,1): `price + x` widens to DECIMAL(3,1),
@@ -118,11 +119,11 @@ def test_nested_product_oracle(decidb_cli, oracle_solver):
     ci = {c: i for i, c in enumerate(cols)}
     decidb_obj = sum(int(r[ci["x"]]) * float(r[ci["q"]]) for r in rows)
     assert (
-        abs(decidb_obj - result.objective_value) <= 1e-6
+        abs(decidb_obj - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     # And the constraint as the user wrote it actually holds.
     lhs = sum(float(r[ci["q"]]) * (price + int(r[ci["x"]])) for r, (_, _, price) in zip(rows, _ROWS))
-    assert lhs <= _CAP + 1e-6, f"user-written constraint violated: {lhs} > {_CAP}"
+    assert lhs <= _CAP + SOLVER, f"user-written constraint violated: {lhs} > {_CAP}"
 
 
 def test_nested_product_subtraction(decidb_cli, oracle_solver):
@@ -161,10 +162,10 @@ def test_nested_product_subtraction(decidb_cli, oracle_solver):
     ci = {c: i for i, c in enumerate(cols)}
     decidb_obj = sum(int(r[ci["x"]]) * float(r[ci["q"]]) for r in rows)
     assert (
-        abs(decidb_obj - result.objective_value) <= 1e-6
+        abs(decidb_obj - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     lhs = sum(float(r[ci["q"]]) * (price - int(r[ci["x"]])) for r, (_, _, price) in zip(rows, _ROWS))
-    assert lhs >= bound - 1e-6, f"user-written constraint violated: {lhs} < {bound}"
+    assert lhs >= bound - SOLVER, f"user-written constraint violated: {lhs} < {bound}"
 
 
 def test_nested_product_scaled_reducer(decidb_cli):
@@ -190,7 +191,7 @@ def test_nested_product_scaled_reducer(decidb_cli):
     )
     ci = {c: i for i, c in enumerate(cols)}
     obj = sum(int(r[ci["x"]]) * float(r[ci["q"]]) for r in rows)
-    assert abs(obj - 4.0) <= 1e-6, f"expected objective 4, got {obj}"
+    assert abs(obj - 4.0) <= SOLVER, f"expected objective 4, got {obj}"
 
 
 # One case per physical storage of the operand: int32 (DECIMAL(9,2)), int64 (DECIMAL(18,2)) and double. The table's own
@@ -217,4 +218,4 @@ def test_nested_product_narrow_decimal_widths(decidb_cli, decl):
     )
     ci = {c: i for i, c in enumerate(cols)}
     obj = sum(int(r[ci["x"]]) * float(r[ci["q"]]) for r in rows)
-    assert abs(obj - 4.0) <= 1e-6, f"{decl}: expected objective 4, got {obj}"
+    assert abs(obj - 4.0) <= SOLVER, f"{decl}: expected objective 4, got {obj}"

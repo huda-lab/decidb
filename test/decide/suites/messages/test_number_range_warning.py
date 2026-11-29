@@ -49,6 +49,7 @@ from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 from testkit.oracle.number_range import LARGE_COEFFICIENT, LARGE_TOTAL
 from testkit.oracle.encodings import add_ne_indicator
+from testkit.oracle.tolerance import FLOAT, ORACLE_GAP, ORACLE_INTEGRALITY, SOLVER, WHOLE
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -131,7 +132,7 @@ def test_a_number_in_a_linear_position_warns_from_its_threshold(oracle_solver, p
     result = _linear_oracle(oracle_solver, f"number_{position}_{n}", **arguments)
 
     assert result.status == SolverStatus.OPTIMAL
-    assert arguments["objective"] * sum(xs) == pytest.approx(result.objective_value, rel=1e-6, abs=1e-6)
+    assert arguments["objective"] * sum(xs) == pytest.approx(result.objective_value, rel=SOLVER, abs=SOLVER)
 
 
 # IsSmallObjectiveCoefficient: the threshold itself (`<=`) of either sign, the first number over it, and the zero it
@@ -179,7 +180,7 @@ def test_a_large_quadratic_objective_coefficient_warns(oracle_solver, mode_cli):
 
     assert result.status == SolverStatus.OPTIMAL
     value = sum(2e6 * x * x - 999999.0 * x for x in xs)
-    assert value == pytest.approx(result.objective_value, rel=1e-5)
+    assert value == pytest.approx(result.objective_value, rel=ORACLE_INTEGRALITY)
 
 
 # name -> (the clause that holds the number out of range, the oracle's linear part, Q coefficient and right-hand side).
@@ -211,7 +212,7 @@ def test_a_large_quadratic_constraint_number_warns(decidb_cli_gurobi, oracle_sol
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(xs) == pytest.approx(result.objective_value, rel=1e-4, abs=1e-6)
+    assert sum(xs) == pytest.approx(result.objective_value, rel=ORACLE_GAP, abs=SOLVER)
 
 
 # name -> (the clause, the coefficient of each x in the oracle's row, the value the sum must differ from, the sense).
@@ -241,7 +242,7 @@ def test_a_large_indicator_number_warns(decidb_cli_gurobi, oracle_solver, row):
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(xs) == pytest.approx(result.objective_value, abs=0.5)
+    assert sum(xs) == pytest.approx(result.objective_value, abs=WHOLE)
 
 
 @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
@@ -263,7 +264,7 @@ def test_a_big_m_derived_over_the_threshold_warns_where_it_exists(oracle_solver,
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(xs) == pytest.approx(result.objective_value, abs=0.5)
+    assert sum(xs) == pytest.approx(result.objective_value, abs=WHOLE)
 
 
 @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
@@ -287,7 +288,7 @@ def test_a_number_just_under_each_threshold_is_silent(oracle_solver, mode_cli):
     )
 
     assert result.status == SolverStatus.OPTIMAL
-    assert 999999.0 * sum(xs) == pytest.approx(result.objective_value, rel=1e-6)
+    assert 999999.0 * sum(xs) == pytest.approx(result.objective_value, rel=SOLVER)
 
 
 # name -> (the bounds written, the oracle's lower bound). Nothing else in a case is large, and the row is a floor so that
@@ -317,7 +318,7 @@ def test_open_bounds_are_silent(oracle_solver, name, mode_cli):
     )
 
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(xs) == pytest.approx(result.objective_value, rel=1e-6)
+    assert sum(xs) == pytest.approx(result.objective_value, rel=SOLVER)
 
 
 @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
@@ -357,7 +358,7 @@ def test_two_decide_nodes_that_both_warn_print_one_line(decidb_cli, oracle_solve
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(xs) == pytest.approx(result.objective_value, abs=0.5)
+    assert sum(xs) == pytest.approx(result.objective_value, abs=WHOLE)
 
 
 @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
@@ -438,8 +439,8 @@ def test_a_row_is_satisfied_within_the_feasibility_tolerance(mode_cli):
     cli = mode_cli
     query = "SELECT id, x FROM (VALUES (1), (2), (3)) t(id) DECIDE x(REAL) SUCH THAT x >= 0 AND x <= 0.5 AND SUM(x) >= {n} MINIMIZE SUM(x)"
     xs = _values(cli, query.format(n="1.5000005"), expect_number_range=False)
-    assert sum(xs) == pytest.approx(1.5000005, abs=1e-9)
-    assert max(xs) - 0.5 <= 1e-6
+    assert sum(xs) == pytest.approx(1.5000005, abs=FLOAT)
+    assert max(xs) - 0.5 <= SOLVER
     cli.assert_error(query.format(n="1.5000015"), match="(?i)infeasible", expect_number_range=False)
 
 
@@ -466,7 +467,7 @@ def test_an_integer_column_is_integral_within_the_integrality_tolerance(mode_cli
         (
             point
             for point in itertools.product(range(7), repeat=3)
-            if all(sum(a * v for a, v in zip(coefficients, point)) <= limit + 1e-9 for coefficients, limit in rows)
+            if all(sum(a * v for a, v in zip(coefficients, point)) <= limit + FLOAT for coefficients, limit in rows)
         ),
         key=lambda point: point[0] + 2 * point[1] + 2 * point[2],
     )

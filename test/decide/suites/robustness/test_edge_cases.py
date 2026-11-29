@@ -15,6 +15,7 @@ import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.answer import compare_solutions
+from testkit.oracle.tolerance import BIG_M, FLOAT, SOLVER
 
 
 def test_single_row(decidb_cli, duckdb_conn, oracle_solver):
@@ -362,7 +363,7 @@ def test_avg_per_constraint_with_empty_group(decidb_cli, duckdb_conn, oracle_sol
     # Group A enforces AVG(x*val) <= 8, i.e. SUM(x*val over flag rows) <= 8 * 3 = 24.
     a_rows = [r for r in rows if r[grp_idx] == 'A']
     a_when_sum = sum(float(r[val_idx]) * int(r[x_idx]) for r in a_rows)
-    assert a_when_sum <= 24.0 + 1e-6, f"Group A AVG cap violated: SUM={a_when_sum} > 24"
+    assert a_when_sum <= 24.0 + SOLVER, f"Group A AVG cap violated: SUM={a_when_sum} > 24"
 
 
 def test_feasibility_no_objective(decidb_cli, duckdb_conn, oracle_solver):
@@ -390,6 +391,7 @@ def test_feasibility_no_objective(decidb_cli, duckdb_conn, oracle_solver):
     assert total_x == 2, f"SUM(x) = {total_x}, expected 2"
 
     weighted_sum = sum(int(row[x_idx]) * float(row[val_idx]) for row in result)
+    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
     assert weighted_sum <= 50 + 1e-4, f"SUM(x*val) = {weighted_sum} > 50"
 
 
@@ -481,6 +483,7 @@ def test_feasibility_per(decidb_cli, duckdb_conn, oracle_solver):
     for grp, total in by_grp.items():
         assert total == 1, f"Group {grp} SUM(x)={total} but PER constraint requires exactly 1"
     weighted = sum(int(r[x_idx]) * float(r[val_idx]) for r in rows)
+    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
     assert weighted <= 35 + 1e-4, f"DeciDB violates global budget: SUM(x*val)={weighted} > 35"
 
 
@@ -523,7 +526,7 @@ def test_null_coefficients(decidb_cli, oracle_solver):
     picked = {int(r[id_idx]): int(r[x_idx]) for r in decidb_rows}
     assert sum(weights[i] * x for i, x in picked.items() if weights[i] is not None) <= 15.0
     decidb_obj = sum(values[i] * x for i, x in picked.items() if values[i] is not None)
-    assert abs(decidb_obj - result.objective_value) <= 1e-6, (decidb_obj, result.objective_value)
+    assert abs(decidb_obj - result.objective_value) <= SOLVER, (decidb_obj, result.objective_value)
 
 
 def test_all_zero_objective(decidb_cli, oracle_solver):
@@ -565,12 +568,12 @@ def test_all_zero_objective(decidb_cli, oracle_solver):
     from testkit.oracle.model import SolverStatus
 
     assert result.status == SolverStatus.OPTIMAL
-    assert abs(result.objective_value) <= 1e-9, f"Oracle objective should be 0, got {result.objective_value}"
+    assert abs(result.objective_value) <= FLOAT, f"Oracle objective should be 0, got {result.objective_value}"
 
     val_idx = decidb_cols.index("val")
     x_idx = decidb_cols.index("x")
     decidb_obj = sum(int(r[x_idx]) * float(r[val_idx]) for r in decidb_rows)
-    assert abs(decidb_obj) <= 1e-9, f"DeciDB objective should be 0, got {decidb_obj}"
+    assert abs(decidb_obj) <= FLOAT, f"DeciDB objective should be 0, got {decidb_obj}"
     # Feasibility: at least one row picked (per SUM(x) >= 1).
     total_x = sum(int(r[x_idx]) for r in decidb_rows)
     assert total_x >= 1, f"SUM(x)={total_x} violates feasibility constraint"
@@ -806,7 +809,7 @@ def test_large_coefficient_numeric_stability(decidb_cli, duckdb_conn, oracle_sol
         data,
         ["x"],
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("val")])},
-        tolerance=1.0,  # 1e9 coefficients → absolute tolerance scaled accordingly
+        tolerance=BIG_M,  # 1e9 coefficients → absolute tolerance scaled accordingly
     )
 
 
@@ -841,6 +844,7 @@ def test_gurobi_highs_agree_on_objective(decidb_cli_highs, decidb_cli_gurobi):
     g_ci = {name: i for i, name in enumerate(gurobi_cols)}
     highs_obj = sum(float(r[h_ci["cost"]]) * int(r[h_ci["b"]]) for r in highs_rows)
     gurobi_obj = sum(float(r[g_ci["cost"]]) * int(r[g_ci["b"]]) for r in gurobi_rows)
+    # DeciDB against DeciDB: no oracle side, so not ORACLE_GAP
     assert abs(highs_obj - gurobi_obj) <= 1e-4, f"Solver disagreement: HiGHS={highs_obj}, Gurobi={gurobi_obj}"
 
 
@@ -906,7 +910,7 @@ def test_rounded_box_is_one_point(decidb_cli, oracle_solver, case):
     xs = [float(r[cols.index("x")]) for r in rows]
     assert len(xs) == n
     obj = max(xs) if "MAX(x)" in objective else sum(xs)
-    assert abs(obj - result.objective_value) <= 1e-6 * max(
+    assert abs(obj - result.objective_value) <= SOLVER * max(
         1.0, abs(result.objective_value)
     ), f"Objective mismatch: DeciDB={obj}, Oracle={result.objective_value}"
 
@@ -946,6 +950,6 @@ def test_rounded_box_is_one_point_on_the_direct_plan(decidb_cli, oracle_solver, 
     rows, cols = decidb_cli.execute(query)
     xs = [float(r[cols.index("x")]) for r in rows]
     assert len(xs) == n
-    assert abs(sum(xs) - result.objective_value) <= 1e-6 * max(
+    assert abs(sum(xs) - result.objective_value) <= SOLVER * max(
         1.0, abs(result.objective_value)
     ), f"Objective mismatch: DeciDB={sum(xs)}, Oracle={result.objective_value}"

@@ -10,6 +10,7 @@ Covers:
 
 from testkit.oracle.model import VarType, ObjSense
 from testkit.judge.answer import compare_solutions
+from testkit.oracle.tolerance import SOLVER
 
 
 def test_when_aggregate_string_equality(decidb_cli, duckdb_conn, oracle_solver):
@@ -326,7 +327,7 @@ def test_when_constraint_ordering_invariance(decidb_cli):
     for rb, ra in zip(sorted_before, sorted_after):
         for i in range(len(rb)):
             try:
-                assert abs(float(rb[i]) - float(ra[i])) < 1e-6, f"Ordering changed results: before={rb} vs after={ra}"
+                assert abs(float(rb[i]) - float(ra[i])) < SOLVER, f"Ordering changed results: before={rb} vs after={ra}"
             except (ValueError, TypeError):
                 assert rb[i] == ra[i], f"Ordering changed results: before={rb} vs after={ra}"
 
@@ -366,6 +367,7 @@ def test_when_null_condition_column(decidb_cli, duckdb_conn, oracle_solver):
         if flag == 'R':
             when_sum += int(row[x_idx]) * float(row[val_idx])
 
+    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
     assert when_sum <= 20 + 1e-4, f"when constraint violated: when flag='R': sum(x*val) = {when_sum} > 20"
 
     # Verify NULL rows still appear in result (not dropped entirely)
@@ -435,5 +437,5 @@ def test_when_is_not_null_predicate(decidb_cli, oracle_solver):
     x_idx = decidb_cols.index("x")
     decidb_obj = sum(int(r[x_idx]) * float(r[val_idx]) for r in decidb_rows)
     assert (
-        abs(decidb_obj - result.objective_value) <= 1e-6
+        abs(decidb_obj - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"

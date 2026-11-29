@@ -47,6 +47,7 @@ from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
 from testkit.harness.config import DirectSolve, Mode
+from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 
 
 def _agrees_with_oracle(cli, solver, sql, rows, clauses, objective=None):
@@ -57,7 +58,7 @@ def _agrees_with_oracle(cli, solver, sql, rows, clauses, objective=None):
     objective = objective or ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 1}),))
     result = answer(cli, sql)
     assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective), abs=1e-4
+        model.solve_scoped(solver, clauses, objective), abs=ORACLE_GAP
     )
     return result
 
@@ -169,11 +170,11 @@ def test_scaled_max_constraint(decidb_cli, oracle_solver):
     ci = {c: i for i, c in enumerate(cols)}
     decidb_obj = sum(int(r[ci["x"]]) for r in rows)
     assert (
-        abs(decidb_obj - result.objective_value) <= 1e-6
+        abs(decidb_obj - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     # And the constraint the user wrote actually holds.
     for r in rows:
-        assert 2.0 * int(r[ci["x"]]) * float(r[ci["v"]]) <= 10.0 + 1e-6
+        assert 2.0 * int(r[ci["x"]]) * float(r[ci["v"]]) <= 10.0 + SOLVER
 
 
 def test_scaled_max_in_composed_constraint(decidb_cli, oracle_solver):
@@ -212,12 +213,12 @@ def test_scaled_max_in_composed_constraint(decidb_cli, oracle_solver):
     ci = {c: i for i, c in enumerate(cols)}
     decidb_obj = sum(int(r[ci["x"]]) for r in rows)
     assert (
-        abs(decidb_obj - result.objective_value) <= 1e-6
+        abs(decidb_obj - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     xs = {int(r[ci["id"]]): int(r[ci["x"]]) for r in rows}
     vs = dict(data)
     lhs = sum(xs.values()) + 2.0 * max(xs[i] * vs[i] for i in xs)
-    assert lhs <= 12.0 + 1e-6, f"constraint violated: {lhs} > 12"
+    assert lhs <= 12.0 + SOLVER, f"constraint violated: {lhs} > 12"
 
 
 def test_negative_scale_on_max_constraint(decidb_cli, scope_solver):
@@ -930,7 +931,7 @@ def test_unknown_sign_factor_in_composed_constraint(decidb_cli, scope_solver):
         ],
     )
     xs = [int(r["x"]) for r in rows]
-    assert sum(xs) + 3 * max(xs) <= 12 + 1e-6, f"constraint violated: {xs}"
+    assert sum(xs) + 3 * max(xs) <= 12 + SOLVER, f"constraint violated: {xs}"
 
 
 def test_unknown_sign_factor_on_minmax_objective(decidb_cli, scope_solver):
@@ -998,7 +999,7 @@ def test_scaled_composed_minmax_over_a_join(decidb_cli, scope_solver):
     )
     pairs = [(float(r["v"]), int(r["x"])) for r in rows]
     lhs = sum(x for _, x in pairs) + 2 * max(v * x for v, x in pairs)
-    assert lhs <= 12 + 1e-6, f"constraint violated: {pairs} gives {lhs}"
+    assert lhs <= 12 + SOLVER, f"constraint violated: {pairs} gives {lhs}"
 
 
 def test_decision_factor_in_objective_rejected(decidb_cli):
@@ -1057,7 +1058,7 @@ def test_composed_minmax_term_divided_by_constant(decidb_cli, scope_solver):
     )
     pairs = [(float(r["w"]), int(r["x"])) for r in rows]
     lhs = sum(x for _, x in pairs) + max(w * x for w, x in pairs) / 2.0
-    assert lhs <= 12 + 1e-6, f"constraint violated: {pairs} gives {lhs}"
+    assert lhs <= 12 + SOLVER, f"constraint violated: {pairs} gives {lhs}"
 
 
 # ---------------------------------------------------------------------------

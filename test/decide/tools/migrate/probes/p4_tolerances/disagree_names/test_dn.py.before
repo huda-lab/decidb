@@ -1,0 +1,6 @@
+TOL = 1e-4
+
+
+def test_dn(rows, a, e):
+    assert sum(1 for r in rows if abs(r) > TOL) <= 3
+    assert abs(a - e) <= TOL

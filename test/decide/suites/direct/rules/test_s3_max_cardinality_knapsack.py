@@ -35,6 +35,7 @@ from suites.direct.differential import error_class
 from suites.direct.oracle_common import agree_with_oracle
 from suites.direct.oracle_common import outcome as _outcome, run as _run, sql_literal, values_clause
 from testkit.oracle.number_range import writes_number_out_of_range
+from testkit.oracle.tolerance import SOLVER
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -657,7 +658,7 @@ def _check_assignment(case, rows, columns, oracle, mode):
     assert all(chosen in case.allowed(row) for row, chosen in zip(case.rows, selected)), (mode, selected)
     _check_budgets(case, selected)
     counted = sum(chosen for row, chosen in zip(case.rows, selected) if case.counted(row))
-    assert math.isclose(case.factor * counted, oracle.objective_value, abs_tol=1e-6), (
+    assert math.isclose(case.factor * counted, oracle.objective_value, abs_tol=SOLVER), (
         mode,
         counted,
         oracle.objective_value,

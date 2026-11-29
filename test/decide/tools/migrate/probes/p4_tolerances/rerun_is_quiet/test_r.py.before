@@ -1,0 +1,8 @@
+from testkit.oracle.tolerance import SOLVER
+
+
+def test_r(a, e):
+    assert abs(a - e) <= SOLVER
+    assert abs(a - e) <= 1e-4  # DeciDB against DeciDB: no oracle side, so not ORACLE_GAP
+    # DeciDB against DeciDB: no oracle side, so not ORACLE_GAP
+    assert abs(a - e) <= 1e-4  # a note

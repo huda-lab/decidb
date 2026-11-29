@@ -1,0 +1,6 @@
+file	line	kind	role	setting	src	names	effect
+test_s.py	2	compare	equal	|a - e| <= 0.01	D~O	abs QUADRATIC	tighter
+test_s.py	4	compare	equal	|a - e| <= max(1e-3, 2e-4*|e|)	D~O	abs max(QUADRATIC, 2*ORACLE_GAP*|e|)	same
+test_s.py	2	round_sql	round	ROUND(x, 2)		abs SOLVER	same
+test_s.py	4	compare	equal	|a - e| <= tol	D~O	abs NOT_A_NAME	same
+test_s.py	4	compare	equal	|a - e| <= tol	D~O	abs TWO_GAPS	same

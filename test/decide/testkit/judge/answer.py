@@ -29,7 +29,7 @@ from types import MappingProxyType
 from typing import Callable, Final, Hashable, TypeAlias
 
 from testkit.oracle.model import SolverResult, SolverStatus
-from testkit.oracle.tolerance import FLOAT, Abs, Scaled, Tolerance
+from testkit.oracle.tolerance import FLOAT, ORACLE_GAP, Abs, Scaled, Tolerance
 
 
 def _sortable(val):
@@ -92,7 +92,7 @@ def compare_solutions(
     oracle_data: list[tuple],
     decide_var_names: list[str],
     coeff_fn: Callable[[tuple], dict[str, float]] | None = None,
-    tolerance: float = 1e-4,
+    tolerance: float = ORACLE_GAP,
     decidb_objective_fn: Callable[[list[tuple], list[str]], float] | None = None,
 ) -> ComparisonResult:
     """Compare DeciDB output against the oracle solution.

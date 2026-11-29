@@ -19,6 +19,7 @@ from suites.language.scope_cases import (
 )  # noqa: F401 -- fixture
 from suites.language.scope_oracle import CONSTANT, GLOBAL, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
 from testkit.oracle.model import ObjSense
+from testkit.oracle.tolerance import ORACLE_GAP
 
 COLUMNS = ("id", "a", "b", "g", "c")
 #: Twelve rows in three groups of `g`, with `c` constant in each group: a bound that agrees between rows.
@@ -50,7 +51,7 @@ def _sizes(cli, tmp_path, sql):
 def _judged(cli, solver, sql, decisions, clauses, objective=MAXIMIZE_X):
     model = ScopedModel(table_rows(COLUMNS, ROWS), decisions)
     assert model.judge_scoped(answer(cli, sql), clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective), abs=1e-4
+        model.solve_scoped(solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -131,7 +132,7 @@ def test_classes_that_agree_on_what_a_clause_reads_are_one_row(decidb_cli, scope
     objective = ScopedObjective(ObjSense.MAXIMIZE, (lambda r: {"s": 1, "u": 1},))
     model = ScopedModel(table_rows(KEYED_COLUMNS, rows), [Decision("s", GLOBAL), Decision("u", GLOBAL)])
     assert model.judge_scoped(answer(decidb_cli, sql), clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -150,5 +151,5 @@ def test_classes_that_differ_in_a_field_their_key_holds_stay_two_rows(decidb_cli
     objective = ScopedObjective(ObjSense.MAXIMIZE, (lambda r: {"s": 1, "u": 1},))
     model = ScopedModel(table_rows(KEYED_COLUMNS, rows), [Decision("s", GLOBAL), Decision("u", GLOBAL)])
     assert model.judge_scoped(answer(decidb_cli, sql), clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
     )

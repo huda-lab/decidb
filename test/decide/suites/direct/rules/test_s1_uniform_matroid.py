@@ -43,6 +43,7 @@ from suites.direct.differential import error_class
 from suites.direct.oracle_common import agree_with_oracle, outcome as _outcome, run as _run, sql_literal
 from testkit.oracle.number_range import writes_number_out_of_range
 from suites.direct.oracle_common import values_clause
+from testkit.oracle.tolerance import FLOAT
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -821,7 +822,7 @@ def _s1_constraints(case):
     return names, constraints
 
 
-def _violations(constraints, values, tolerance=1e-9):
+def _violations(constraints, values, tolerance=FLOAT):
     """The constraints an assignment (name -> value) breaks."""
     broken = []
     for coefficients, op, rhs in constraints:

@@ -16,6 +16,7 @@ from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.judge.answer import judge_assignment as judge, judge_rows
 from testkit.oracle.brute_force import optimum
 from testkit.harness.config import Mode, Native
+from testkit.oracle.tolerance import FLOAT, ORACLE_GAP, SOLVER
 
 _INFINITY = "CAST('Infinity' AS DOUBLE)"
 _MINUS_INFINITY = "CAST('-Infinity' AS DOUBLE)"
@@ -79,7 +80,7 @@ def test_product_of_two_forms_that_each_carry_a_constant(decidb_cli_gurobi, orac
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
     actual = sum((r["x"] + 1) * (r["y"] + 2) - w * r["x"] - w * r["y"] for r, w in zip(rows, weights))
-    assert actual == pytest.approx(result.objective_value, rel=1e-4, abs=1e-4)
+    assert actual == pytest.approx(result.objective_value, rel=ORACLE_GAP, abs=ORACLE_GAP)
 
 
 def test_strict_greater_than_over_a_quadratic_clause(decidb_cli_gurobi, decidb_cli_highs, oracle_solver):
@@ -100,7 +101,7 @@ def test_strict_greater_than_over_a_quadratic_clause(decidb_cli_gurobi, decidb_c
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
     assert sum(r["x"] ** 2 for r in rows) > 20
-    assert sum(r["x"] for r in rows) == pytest.approx(result.objective_value, abs=1e-6)
+    assert sum(r["x"] for r in rows) == pytest.approx(result.objective_value, abs=SOLVER)
     _refused(
         decidb_cli_highs,
         sql,
@@ -129,7 +130,7 @@ def test_quadratic_clause_whose_linear_terms_cancel_across_rows(decidb_cli_gurob
     oracle_solver.set_objective({"z": 1.0}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-    assert rows[0]["z"] == pytest.approx(result.objective_value, abs=1e-4)
+    assert rows[0]["z"] == pytest.approx(result.objective_value, abs=ORACLE_GAP)
 
 
 def test_quadratic_clause_whose_square_terms_cancel_across_rows(decidb_cli_gurobi, oracle_solver):
@@ -151,7 +152,7 @@ def test_quadratic_clause_whose_square_terms_cancel_across_rows(decidb_cli_gurob
     oracle_solver.set_objective({"z": 1.0}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-    assert rows[0]["z"] == pytest.approx(result.objective_value, abs=1e-4)
+    assert rows[0]["z"] == pytest.approx(result.objective_value, abs=ORACLE_GAP)
 
 
 def test_aggregate_over_a_query_wide_decision_and_a_data_term(decidb_cli_gurobi, decidb_cli_highs):
@@ -448,7 +449,7 @@ def test_composed_clause_with_an_avg_term(decidb_cli_gurobi, decidb_cli_highs):
             cli,
             "avg(x) + max(y) <= 4",
             _XY,
-            lambda a: (a["x0"] + a["x1"] + a["x2"]) / 3 + max(a["y0"], a["y1"], a["y2"]) <= 4 + 1e-9,
+            lambda a: (a["x0"] + a["x1"] + a["x2"]) / 3 + max(a["y0"], a["y1"], a["y2"]) <= 4 + FLOAT,
         )
 
 

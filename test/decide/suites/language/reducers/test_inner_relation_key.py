@@ -24,6 +24,7 @@ Covers:
 import pytest
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import VarType, ObjSense
+from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 
 
 # ---------------------------------------------------------------------------
@@ -161,13 +162,13 @@ def test_qualified_and_unqualified_diverge(decidb_cli, duckdb_conn, oracle_solve
     q_obj = sum((n + 1) * q_keep.get(n, 0) for n in nation_ids)
     u_obj = sum((n + 1) * row_count[n] * u_keep.get(n, 0) for n in nation_ids)
 
-    assert abs(q_obj - solve_oracle(lambda n: float(n + 1), "q")) < 1e-4
-    assert abs(u_obj - solve_oracle(lambda n: float((n + 1) * row_count[n]), "u")) < 1e-4
+    assert abs(q_obj - solve_oracle(lambda n: float(n + 1), "q")) < ORACLE_GAP
+    assert abs(u_obj - solve_oracle(lambda n: float((n + 1) * row_count[n]), "u")) < ORACLE_GAP
 
     # The two forms are different optimization problems: scoring the unqualified
     # solution under the qualified objective must not beat the qualified optimum.
     u_under_q = sum((n + 1) * u_keep.get(n, 0) for n in nation_ids)
-    assert q_obj <= u_under_q + 1e-6
+    assert q_obj <= u_under_q + SOLVER
 
     # On this fixture they land on different nation sets. If a data change makes the
     # two optima coincide the test stops proving anything, so pin it rather than let
@@ -236,9 +237,9 @@ def test_three_relation_composite_qualifier_differs_from_single_and_unqualified(
     composite_obj = sum(acctbal[ck] * order_count[ck] * composite_keep.get(ck, 0) for ck in custkeys)
     unqualified_obj = sum(acctbal[ck] * row_count[ck] * unqualified_keep.get(ck, 0) for ck in custkeys)
 
-    assert abs(single_obj - solve_oracle(lambda ck: acctbal[ck], "single")) < 1e-4
-    assert abs(composite_obj - solve_oracle(lambda ck: acctbal[ck] * order_count[ck], "composite")) < 1e-4
-    assert abs(unqualified_obj - solve_oracle(lambda ck: acctbal[ck] * row_count[ck], "unqualified")) < 1e-4
+    assert abs(single_obj - solve_oracle(lambda ck: acctbal[ck], "single")) < ORACLE_GAP
+    assert abs(composite_obj - solve_oracle(lambda ck: acctbal[ck] * order_count[ck], "composite")) < ORACLE_GAP
+    assert abs(unqualified_obj - solve_oracle(lambda ck: acctbal[ck] * row_count[ck], "unqualified")) < ORACLE_GAP
 
     # Genuinely three different optimization problems, not just three spellings of
     # the same one. Composite vs. single-relation lands on a different 10-customer
@@ -250,7 +251,7 @@ def test_three_relation_composite_qualifier_differs_from_single_and_unqualified(
         composite_keep != single_keep
     ), "composite and single-relation qualifiers chose the same solution; retune the fixture"
     assert (
-        abs(composite_obj - unqualified_obj) > 1e-4
+        abs(composite_obj - unqualified_obj) > 1e-4  # a separation margin: no oracle side, so not ORACLE_GAP
     ), "composite and unqualified objectives coincided; retune the fixture"
 
 
@@ -294,7 +295,7 @@ def test_qualified_avg_denominator_is_distinct_entities(decidb_cli, duckdb_conn,
 
     decidb_obj = sum((n + 1) * keep.get(n, 0) for n in nation_ids) / denominator
     assert (
-        abs(decidb_obj - oracle.objective_value) < 1e-4
+        abs(decidb_obj - oracle.objective_value) < ORACLE_GAP
     ), f"AVG objective mismatch: DeciDB={decidb_obj}, Oracle={oracle.objective_value}"
 
 
@@ -388,7 +389,7 @@ def test_qualified_reducer_in_constraint(decidb_cli, duckdb_conn, oracle_solver)
 
     decidb_obj = sum(acctbal_total[n] * keep.get(n, 0) for n in nation_ids)
     assert (
-        abs(decidb_obj - oracle.objective_value) < 1e-4
+        abs(decidb_obj - oracle.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle.objective_value}"
 
 
@@ -460,7 +461,7 @@ def test_mixed_qualified_and_unqualified_objective(decidb_cli, duckdb_conn, orac
 
     decidb_obj = sum((1000.0 + acctbal_total[n]) * keep.get(n, 0) for n in nation_ids)
     assert (
-        abs(decidb_obj - oracle.objective_value) < 1e-4
+        abs(decidb_obj - oracle.objective_value) < ORACLE_GAP
     ), f"Mixed objective mismatch: DeciDB={decidb_obj}, Oracle={oracle.objective_value}"
 
 
@@ -502,7 +503,7 @@ def test_qualified_reducer_scalar_times_entity_data_is_weighted_and_deduplicated
     oracle_solver.set_objective({"cap": 1.0}, ObjSense.MAXIMIZE)
     oracle_cap = oracle_solver.solve().objective_value
 
-    assert abs(cap_value - oracle_cap) < 1e-4, f"cap mismatch: DeciDB={cap_value}, Oracle={oracle_cap}"
+    assert abs(cap_value - oracle_cap) < ORACLE_GAP, f"cap mismatch: DeciDB={cap_value}, Oracle={oracle_cap}"
 
 
 # ---------------------------------------------------------------------------
@@ -573,7 +574,7 @@ def test_foreign_column_inside_qualified_reducer_is_one_value_per_variant(decidb
     )
     keep = _keep_by_nation(result, nation_col=1, keep_col=2)
     reached = sum(weights[nation] * kept for nation, kept in keep.items())
-    assert reached == pytest.approx(sum(min(0.0, weight) for weight in weights.values()), abs=1e-6)
+    assert reached == pytest.approx(sum(min(0.0, weight) for weight in weights.values()), abs=SOLVER)
 
 
 def test_row_scoped_decision_inside_qualified_reducer_is_one_value_per_row(decidb_cli):
@@ -933,6 +934,6 @@ def test_qualified_reducer_as_a_bound(decidb_cli, duckdb_conn, oracle_solver):
 
     decidb_obj = sum(n * keep.get(n, 0) for n in nation_ids)
     assert (
-        abs(decidb_obj - oracle.objective_value) < 1e-4
+        abs(decidb_obj - oracle.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle.objective_value}"
     assert sum(keep.values()) == 2, f"row-weighted bound would admit all four nations, got {keep}"

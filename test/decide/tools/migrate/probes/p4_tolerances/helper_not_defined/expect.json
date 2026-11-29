@@ -1,0 +1,7 @@
+{
+  "exit": 2,
+  "stdout": [],
+  "stderr": [
+    "test_x.py:6: _close is not defined at test_x.py:2"
+  ]
+}

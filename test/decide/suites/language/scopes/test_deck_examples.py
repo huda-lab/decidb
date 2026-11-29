@@ -32,6 +32,7 @@ from suites.language.scope_cases import (
 )  # noqa: F401 -- scope_solver is a fixture
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
 from testkit.oracle.model import ObjSense, VarType
+from testkit.oracle.tolerance import ORACLE_GAP
 
 DECISIONS = [Decision("ship"), Decision("reserve", ("depotID",), VarType.CONTINUOUS)]
 
@@ -179,7 +180,7 @@ def test_deck_example(decidb_cli, scope_solver, tmp_path, written, explicit, cla
     clauses = [SHIP_BOUND, clause]
     result = aligned(answer(decidb_cli, sql), model)
     assert model.judge_scoped(result, clauses, oracle_objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, oracle_objective), abs=1e-4
+        model.solve_scoped(scope_solver, clauses, oracle_objective), abs=ORACLE_GAP
     )
 
 

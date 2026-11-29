@@ -1,0 +1,2 @@
+file	line	kind	role	setting	src	names	effect
+test_bd.py	6	compare	equal	|a - e| <= 0.05	D~O	abs SQUARE	same

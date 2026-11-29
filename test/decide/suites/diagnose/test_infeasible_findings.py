@@ -26,6 +26,7 @@ from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from suites.diagnose import relation as _diagnose_relation
 from testkit.judge.invariants import assert_backends_agree, assert_edits_are_users_text
 from testkit.harness.config import Mode, Native
+from testkit.oracle.tolerance import QUADRATIC, SOLVER
 
 
 _BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
@@ -1327,7 +1328,7 @@ class TestDiagnosticsRelation:
         edit = _attrs(rows, "clause", "POWER(x,2) <= 4")
         assert edit["suggested_change"].startswith("POWER(x,2) <= 100")
         # amount ≈ 96 (10² − 4), allowing for solver tolerance.
-        assert abs(float(edit["amount"]) - 96.0) < 1e-3
+        assert abs(float(edit["amount"]) - 96.0) < QUADRATIC
         assert not [r for r in rows if "CAST(lo AS DOUBLE)" in r["subject"]]
         assert not [r for r in rows if r["attribute"] == "amount" and float(r["value"]) == 0.0]
         _apply_reported_fix(cli, sql, rows)
@@ -1344,7 +1345,7 @@ class TestDiagnosticsRelation:
         rows = _rows(_diagnose(cli, sql))
         edits = _clause_edits(rows)
         assert [e["subject"] for e in edits] == ["power(x - 20, 2) <= 4"], rows
-        assert float(edits[0]["amount"]) == pytest.approx(21.0, abs=1e-3)
+        assert float(edits[0]["amount"]) == pytest.approx(21.0, abs=QUADRATIC)
         _apply_reported_fix(cli, sql, rows, {"power(x - 20, 2) <= 4": "power(x - 20, 2) <= 4"})
 
         expanded = [r for r in _flat(_diagnose(cli, sql, scope="expanded")) if r["edit_source"] == "expanded_row"]
@@ -2637,7 +2638,7 @@ class TestRepairsTheModelCanReach:
 
         rows = _rows(_diagnose(cli, sql))
         reported = float(_attrs(rows, "model", "NULL")["achievable_objective"])
-        assert reported >= witness_objective - 1e-6 * max(1.0, abs(witness_objective)), (
+        assert reported >= witness_objective - SOLVER * max(1.0, abs(witness_objective)), (
             f"the diagnosis promises {reported}, but `{before}` → `{after}` alone reaches "
             f"{witness_objective}:\n{sql}\n{rows}"
         )
@@ -2812,7 +2813,7 @@ class TestPrintedRepairIsTrue:
         )
         expected = oracle_solver.solve()
         assert expected.status == SolverStatus.OPTIMAL
-        assert float(flat[1]["amount"]) == pytest.approx(expected.objective_value, rel=1e-6)
+        assert float(flat[1]["amount"]) == pytest.approx(expected.objective_value, rel=SOLVER)
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_an_objective_constant_past_a_double_reports_an_infinite_objective(self, mode_cli):

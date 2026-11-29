@@ -61,6 +61,7 @@ from typing import Callable, Iterable, Iterator, Mapping, Sequence
 
 from testkit.oracle.recorder import RecordingSolver
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.oracle.tolerance import SOLVER
 
 Row = Mapping[str, object]
 #: A key: row columns and ``RelationColumns`` (``per D``), or a function of the row
@@ -76,7 +77,7 @@ CONSTANT = ""
 #: Largest number of positions one range frame may request (``decide_frame_limit``).
 FRAME_LIMIT = 100_000
 
-_TOLERANCE = 1e-6
+_TOLERANCE = SOLVER
 _DIGITS = 9
 
 

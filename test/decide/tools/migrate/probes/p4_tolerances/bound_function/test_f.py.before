@@ -1,0 +1,4 @@
+def test_f(a, e):
+    BIG_M = 20.0  # qty max 10
+    assert a <= 3.0 + BIG_M
+    assert abs(a - e) <= 1.0
