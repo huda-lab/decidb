@@ -5,6 +5,8 @@ against independent solvers) and `test/common/` (C++).
 
 | File | Holds |
 |---|---|
+| [design.md](design.md) | How the suite is built: the kit's layers, the oracle ladder, the judges, cases, modes, tiers, the lists that check themselves and the generated pages |
+| [recipes.md](recipes.md) | What to touch for each kind of change (a construct, a rewrite, a rule, a backend, a mode, an error, a setting, a DIAGNOSE finding, a reducer), the test that fails until it is done, and the command |
 | [oracle.md](oracle.md) | How the suite works: the gurobipy oracle, comparison, fixtures, cache, markers, adding a test, and the golden model dumps |
 | [scope_suite.md](scope_suite.md) | The scoping language's suite (`per`, `when`, `by`): the scope oracle, the 784-cell grid, deck examples 1–8, the removed-spelling scanner |
 | [coverage.md](coverage.md) | Why each feature area is tested as it is, one section per area |
@@ -17,8 +19,10 @@ Coverage of direct solve is in each rule's `done.md` under [../direct_solve/rule
 
 ## Feature areas
 
-Which tests cover what is [inventory.md](inventory.md), generated from the suite's folders and docstrings;
-[coverage.md](coverage.md) says why each area is tested as it is.
+Which tests cover what is [inventory.md](inventory.md), generated from the suite's folders and docstrings; which
+guide sections, decisions and stages they pin, and which nothing pins, is [citations.md](citations.md), generated from
+the tests' `Cites:` paragraphs and `cites=` records; [coverage.md](coverage.md) says why each area is tested as it is.
+[recipes.md](recipes.md) says what to add for each kind of change.
 
 ## Coverage quality levels
 
@@ -55,5 +59,8 @@ shared primitives are in `test/decide/testkit/oracle/encodings.py`.
 
 ## Keeping this folder current
 
-When a change touches a tested area, read its section of `coverage.md` and the gaps in `todo.md` first. After adding
-tests, update the section; a closed gap leaves `todo.md` in the same change.
+When a change touches a tested area, read its section of `coverage.md`, its recipe in `recipes.md` and the gaps in
+`todo.md` and `citations.md` first. After adding or moving tests, rerun both generators and commit their pages
+(`test/decide/.venv/bin/python test/decide/tools/inventory.py` and
+`test/decide/.venv/bin/python test/decide/tools/citations.py`), and update the section when the reason an area is
+tested as it is changes; a closed gap leaves `todo.md` in the same change.

@@ -359,9 +359,25 @@ the suite is then partly tables, as at the start, but inside the new structure.
   case, and the old tests beside their cases under 9 mutants in the four modes. No arm lost waits for the owner, with
   the same queries on the same binary as its substitute. The lines fall by less than a quarter, so no further family
   converts (decision D10 of the phase): TEST-22 keeps the families open, and a new test may use `RawCase`.
-- **Phase 7: completeness and recipes** (4 to 6 days; TEST-23). The tests that check DeciDB's lists against the suite's,
-  `cites=` and, in the generated inventory, what cites what and a gap list, a design page and a recipes page in this
-  folder.
+- **Phase 7: completeness and recipes** (TEST-23). For five lists DeciDB keeps, a test fails when the suite's
+  matching list disagrees: the direct-solve rules, read from the binary's `RULE_NAME` strings and the **Works** rows of
+  `../direct_solve/README.md`, against `RULE_FIXTURES` (`suites/direct/test_rule_list.py`); the settings of
+  `duckdb_settings()` against `SETTINGS` (`suites/messages/test_settings.py`); each row of `../language/errors.md`
+  §1-§4 against a case that raises it, the test that reaches it or why no query does
+  (`suites/messages/test_documented_errors.py`); the solver backends and model classes of the source text against
+  the capability table of `../pipeline/07_solver/done.md` § Capabilities, each cell solved and judged or refused
+  with its cause (`suites/pipeline/s07_solver/test_backend_conformance.py`); and the one-parameter aggregates of
+  `duckdb_functions()` against a grid of 8 reducers at 20 places, each cell judged by the language oracle or raising
+  its documented refusal (`suites/language/reducers/test_reducer_grid.py`). `testkit/cases/doc_tables.py` is the one
+  reader of their doc tables. A test cites in a `Cites:` paragraph of a docstring or with `cites=` on a case record,
+  and `tools/citations.py` writes [citations.md](citations.md), per guide section, decision and stage the tests that
+  cite it and the gaps; the 82 language modules cite in their docstrings, and a test fails on one that does not.
+  [coverage.md](coverage.md) keeps its prose and names no test; [design.md](design.md) and [recipes.md](recipes.md)
+  join this folder. Its 7 test files hold 480 tests in each mode, all in `ci` but the 7 Gurobi cells. No existing
+  test changes but by a docstring paragraph. Gates: Matrix and No product change; for the old tests, Same queries over
+  START's files, every START id and `-k` selection kept, and the proof that the 82 edited modules equal START's once
+  docstrings are dropped (their syntax trees compared). Adding a rule, a backend, a model class, an error, a setting
+  or a reducer without its entry fails a named test, each tried by an edit in a clone.
 
 ## Rulings of 2026-11-24
 

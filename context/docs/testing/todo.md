@@ -1,8 +1,9 @@
 # Testing — open work
 
 Open work on the test suite: the phases of its redesign, one task each, and coverage gaps, one section each. Coverage
-that exists is in [coverage.md](coverage.md) and [scope_suite.md](scope_suite.md); the redesign's design, gates and
-rulings are in [redesign.md](redesign.md). How to work and the checks:
+that exists is in [inventory.md](inventory.md) (the tests of each folder) and [citations.md](citations.md) (what they
+pin, and the gaps), and why it is tested as it is in [coverage.md](coverage.md) and [scope_suite.md](scope_suite.md);
+the redesign's design, gates and rulings are in [redesign.md](redesign.md). How to work and the checks:
 [`../direct_solve/framework/todo.md`](../direct_solve/framework/todo.md) § How to work any task in these todo files.
 
 Each phase task is larger than a day: when its phase starts, it is split into day-sized tasks with their own ids. A
@@ -133,29 +134,51 @@ START, the commit the phase starts from.
 
 ## TEST-23 — Phase 7: completeness and recipes
 
-- **Problem.** The suite cannot say what it covers. `coverage.md` and `scope_suite.md` are written by hand (1,234 and
-  387 lines). Of the 63 decisions in `../language/decisions.md`, 23 are named by no test; only reading every test
-  tells whether they are tested. Of the lists the product keeps, only the direct-solve rules have a matching list in
-  the tests (`RULE_FIXTURES`), and no test checks that the two agree.
-- **Change.** Larger than a day: split into day-sized tasks with their own ids when the phase starts. For each list
-  DeciDB keeps, a test fails when the suite's matching list disagrees: the direct-solve rules (`direct_registry.cpp`
-  against `RULE_FIXTURES`); the solver backends and what each can solve (a conformance suite, one case per model class,
-  its expectation read from the capability table); reducers and the places a reducer may stand (the scope grid, made
-  general so a reducer is one entry); the documented errors (`../language/errors.md`, one case per row); the settings
-  (`decide_*`, `diagnose_decide_*`, one case each). Cases carry `cites=` (guide sections, decisions), and
-  `test/decide/tools/inventory.py`, which writes `inventory.md` in this folder since Phase 3, adds per guide section,
-  decision and stage the cases that cite it, and a gap list of what nothing cites. `coverage.md` keeps its prose. This
-  folder gets a design page (the layers, the oracle ladder, the judge, the tiers) and a recipes page (how to add a
-  construct, a rewrite, a rule, a backend, a mode, an error, a DIAGNOSE finding, a reducer); `.claude/CLAUDE.md` §
-  Testing and the skills point to them.
+- **Problem.** The case tables of the old tests carry no `cites=`, so [citations.md](citations.md) knows them only
+  through their modules' docstrings, and 39 guide sections, decisions and stages are cited by no test (its § Gaps).
+  The scripts that ran once before the redesign stay in the tree, with their test, until the redesign reaches
+  `master`.
+- **Change, done.** Five lists DeciDB keeps are checked against the suite's: the direct-solve rules, the settings, the
+  documented errors, the solver backends with the model classes each takes, and the reducers with the places each may
+  stand. Citations attach by `Cites:` paragraphs and `cites=`, and `tools/citations.py` writes citations.md;
+  coverage.md keeps its prose; [design.md](design.md) and [recipes.md](recipes.md) join this folder
+  ([`redesign.md`](redesign.md) § Phases).
+- **Change, still open.**
+  - Per-case `cites=` on the old tables (`Case` of `suites/language/cases.py`, the case records of
+    `suites/direct/rules/`, the `RawCase` tables of Phase 6): a field there changes old test code, so it waits for
+    those tables to be stated as Phase 6's cases (TEST-22). `tools/citations.py` reads any call's `cites=` and needs no
+    change then.
+  - The `norm(e, 2)` and `norm(e, 0)` entries of the reducer grid, once the language oracle states a square and a count
+    of nonzeros.
+  - The 39 refs of citations.md § Gaps. Most are pinned by tests outside `suites/language/` (DIAGNOSE, EXPLAIN, the
+    parser), whose modules cite in their docstrings as the language modules do.
+  - Docstrings whose references are stale, each a docstring fix: `test_variant_instances.py` cites D77 for data terms
+    "summed into one" (D77 is the frame rule, and D83 says the opposite); `test_scoped_constraints.py` calls a `when`
+    that keeps no row an error (D4, retired; D68 says no constraint); `test_deck_examples.py` cites D8 and D18, both
+    retired; `test_per_clause.py` says NULL keys form "a class of their own" where its test asserts no class;
+    `test_correlated_subquery.py` cites "B.5 / D3", and D3 is the clause-shapes ruling; "paper §3.2.1" in
+    `test_column_as_bound.py` and `test_correlated_subquery.py` is the paper's numbering, and the "§10.2" of
+    `test_by.py` and `test_bare_clauses.py` and the "§10.1" of `test_variant_signatures.py` name no guide section;
+    the table of `guide.md` §7.2 gives D81 for "a row in no class … raises nothing", and D81 is the two-level
+    objective. The folder line of `suites/pipeline/s07_solver/__init__.py` does not name the backend conformance
+    suite.
+  - The CI oracle cache: 74 lookups (66 models) of the reducer grid and the 3 HiGHS "solves" models of the conformance
+    suite miss `test/decide/ci/oracle_cache.v2.json`, so a `ci` run solves them live, inside the bundled licence's
+    limits. `make decide-ci-cache` on a host with a full licence adds them.
+  - The Gurobi cells of the conformance suite skip as "Gurobi not available" only where gurobipy is missing: with
+    gurobipy and no licence, `decidb_cli_gurobi` does not skip, and they fail as every test on that fixture does.
+    They are outside `ci`.
+  - `.claude/CLAUDE.md` § Testing, `AGENTS.md` § Testing and the orchestrate and phase skills point to recipes.md and
+    design.md.
 - **Left by Phase 5.** No test reaches DIAGNOSE's `rigid_conflict` kind (`suites/diagnose/relation.py` reads it), so
-  the smoke tier has no case for it. `.claude/CLAUDE.md` § Testing points to the tiers once the recipes page exists.
+  the smoke tier has no case for it. `.claude/CLAUDE.md` § Testing points to the tiers, which design.md § Tiers
+  describes.
 - **Left by Phase 4.** Three readings that only the language oracle states, and that DeciDB follows, have no test that
   pins them: a NULL in the objective's signature stops the query, a sum with no contributing row skips its clause, and
   an objective over zero rows gives an empty result.
-- **Needs.** One evaluator (TEST-20).
-- **Done when.** Adding a rule, a backend, an error or a setting without a test fails a test. The gates Matrix and No
-  product change. With the redesign merged into `master`, the scripts that ran once and their tests are deleted, with
-  their lines in the layouts of `test/decide/README.md` and `oracle.md`:
+- **Needs.** The redesign merged into `master` (TEST-19), for the deletion; Phase 6's cases on the old tables (TEST-22),
+  for their `cites=`.
+- **Done when.** The gates Matrix and No product change. With the redesign merged into `master`, the scripts that ran
+  once and their tests are deleted, with their lines in the layouts of `test/decide/README.md` and `oracle.md`:
   `git ls-files test/decide/tools/migrate 'test/decide/tools/rehome*' 'test/decide/*/test_tools_rehome.py'` prints
   nothing.
