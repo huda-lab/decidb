@@ -157,6 +157,7 @@ def test_the_int32_boundary_reads_back_exactly(decidb_cli, oracle_solver):
     assert rows[0][1] == result.objective_value == boundary
 
 
+@pytest.mark.smoke
 def test_an_int_decision_is_a_bigint_column(decidb_cli):
     """The widening as the user meets it: `DECIDE x(INT)` yields a BIGINT column."""
     rows, _ = decidb_cli.execute(

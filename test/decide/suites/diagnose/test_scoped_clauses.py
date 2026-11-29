@@ -525,6 +525,7 @@ def test_an_infinity_norm_echo_pastes_back(decidb_cli):
     assert pasted.returncode == 0 and not pasted.stderr.strip(), pasted.stderr
 
 
+@pytest.mark.smoke
 def test_a_per_key_equal_to_the_by_key_reports_once_per_group(decidb_cli):
     """`per t.region: ... by (t.region)`: the class is the group."""
     findings = _findings(_diagnose(decidb_cli, "per t.region: sum(x) by (t.region) >= 100"))
@@ -612,6 +613,7 @@ def test_a_group_keeps_its_name_when_a_later_clause_reads_its_key_on_more_rows(d
     assert findings == [("t.region = 'W'", "NULL", 85, "expanded_group", change.format(15))]
 
 
+@pytest.mark.smoke
 def test_the_query_scope_still_folds_a_clause_into_one_edit(decidb_cli):
     """The default scope reports one clause-level edit with no group, as before."""
     findings = _findings(_diagnose(decidb_cli, "per t.depot: sum(x) by (t.region) >= 100", scope="query"))
@@ -697,6 +699,7 @@ def test_a_bound_folded_into_a_column_box_reports_per_class(decidb_cli, clause, 
     assert len(folded) == 1 and folded[0][0] == "NULL" and folded[0][1] == "NULL", folded
 
 
+@pytest.mark.smoke
 def test_a_keyed_decision_bound_reports_per_class(decidb_cli):
     """`per t.region: y >= 0` on `y` declared per region is folded into y's column box too;
     its classes are still the regions, each held below its caps' sum less 100."""

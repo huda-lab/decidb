@@ -1316,6 +1316,7 @@ def test_a1_a_constant_problem_raises_however_little_of_the_result_is_read(decid
     assert _run(decidb_cli, empty, "require")[0] == []
 
 
+@pytest.mark.smoke
 def test_a1_nested_decisions_agree(decidb_cli):
     # The outer DECIDE reads the inner decision's answer as data, so the inner plan's types and bindings must be exact.
     sql = """

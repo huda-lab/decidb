@@ -113,6 +113,7 @@ def test_per_row_lower_bound(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
+@pytest.mark.smoke
 def test_reversed_bound_comparisons_are_normalized(decidb_cli, oracle_solver):
     """Equivalent reversed comparisons (`K >= x`, `K <= x`, `K >= SUM(x)`)
     bind as the canonical DECIDE-LHS forms. The bounds must hold per row, and the

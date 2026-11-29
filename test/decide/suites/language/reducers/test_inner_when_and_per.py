@@ -95,6 +95,7 @@ def test_inner_per_charges_a_depot_once_across_its_shipments(decidb_cli, scope_s
     assert [row["open"] for row in result] == [0, 0, 1, 1, 1]
 
 
+@pytest.mark.smoke
 def test_an_inner_per_takes_a_by(decidb_cli):
     """`sum(per D: e) by (Γ)` reads its `by` group, which opens D2 and D3 alone."""
     sql = f"""
@@ -223,6 +224,7 @@ def test_an_inner_key_takes_one_value_per_variant(decidb_cli, scope_solver):
     assert [ship for _, ship in rows] == [10, 20, 30, 15, 0]
 
 
+@pytest.mark.smoke
 def test_a_when_in_front_leaves_the_groups_it_keeps_no_row_of_out(decidb_cli):
     """D1 and D3 have no shipment on hold, so only D2's group is bounded."""
     rows, _ = decidb_cli.execute(_open_query("when S.status = 'hold' per D.depotID: sum(ship) by (D.depotID) <= 3"))

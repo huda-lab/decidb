@@ -41,6 +41,7 @@ def test_product_not_equal_refusal_quotes_the_scope(decidb_cli, scope):
     )
 
 
+@pytest.mark.smoke
 def test_drop_label_quotes_the_scope(decidb_cli):
     """`MakeDropEdit`: the clause offered for removal keeps its `when` and `per`."""
     sql = f"""SELECT id, x FROM (VALUES (1, true, 'a'), (2, true, 'a')) t(id, p, g)
@@ -63,6 +64,7 @@ def test_virtual_offset_label_and_suggestion_quote_the_scope(decidb_cli):
     assert findings["when p: x >= cap"]["suggested_change"] == "when p: x >= cap - 4", text
 
 
+@pytest.mark.smoke
 def test_unreachable_bound_label_quotes_the_scope(decidb_cli):
     """`CollectUnreachableClauses`: the clause named as out of reach keeps its scope."""
     sql = """WITH data AS (SELECT 0 AS g, -1e1000::DOUBLE AS cap, true AS p UNION ALL

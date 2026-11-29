@@ -302,6 +302,7 @@ def test_sum_negative_coeffs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
+@pytest.mark.smoke
 def test_perrow_not_equal(decidb_cli):
     """x <> 3 — per-row not-equal constraint."""
     result, _ = decidb_cli.execute(

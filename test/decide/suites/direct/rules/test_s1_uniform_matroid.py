@@ -977,6 +977,7 @@ def test_s1_agrees_inside_a_parent_context(decidb_cli, oracle_solver, base, wrap
     _agree(decidb_cli, oracle_solver, S1_CASES[base], wrap)
 
 
+@pytest.mark.smoke
 def test_s1_nested_decisions_agree(decidb_cli, oracle_solver):
     """A second DECIDE reads the first one's x. The first problem has a unique optimum (distinct
     scores, top 2), so the oracle's x can feed the second problem's coefficients."""

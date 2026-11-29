@@ -86,6 +86,7 @@ def test_a_clause_left_with_no_instance_warns(decidb_cli, clause_sql, warning):
     assert warnings == [warning] and not rest.strip(), result.stderr
 
 
+@pytest.mark.smoke
 def test_a_clause_that_skips_some_instances_counts_them(decidb_cli):
     """A, B and C each start with a period that has no previous one: 3 of 6 instances are
     skipped, which EXPLAIN ANALYZE says under the clause. The clause still constrains,

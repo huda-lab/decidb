@@ -1123,6 +1123,7 @@ def test_n1_infinite_limit_with_an_improving_row_is_unbounded(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.smoke
 def test_n1_answers_on_a_machine_with_no_gurobi(decidb_exe_path, tmp_path):
     # The refusal of a quadratic limit is raised when the solver plan is built, after a rule applied and replaced it. The
     # solver's refusal is what `off` still raises, which shows Gurobi really is unavailable to this process.

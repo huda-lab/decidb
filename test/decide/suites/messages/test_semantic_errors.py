@@ -55,6 +55,7 @@ class TestBinderErrors:
             at="x IN (1,2,3)",
         )
 
+    @pytest.mark.smoke
     def test_is_null_unsupported(self, decidb_cli):
         """IS NULL is not supported in SUCH THAT."""
         decidb_cli.assert_error_at(

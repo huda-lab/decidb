@@ -809,6 +809,7 @@ def test_bool_decision_factor_per_row_in_the_objective_is_refused(decidb_cli):
     )
 
 
+@pytest.mark.smoke
 def test_int_decision_factor_in_the_objective_stays_refused(decidb_cli):
     """Only a Boolean factor is lifted in the objective: an INT one is not convex."""
     decidb_cli.assert_error_at(

@@ -6,7 +6,10 @@ sets 1e-4 and is oracle-compared on both backends.
 
 from __future__ import annotations
 
+import pytest
 
+
+@pytest.mark.smoke
 def test_negative_mip_gap_rejected(decidb_cli):
     decidb_cli.assert_error("SET decide_mip_gap = -1e-4;", match=r"decide_mip_gap must be >= 0")
 

@@ -407,6 +407,7 @@ def test_a2_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
     _agree(decidb_cli, oracle_solver, A2_CASES[name])
 
 
+@pytest.mark.smoke
 def test_a2_the_worked_example_returns_the_mean(decidb_cli):
     # 2, 4 and 9 have the mean 5, and `center BETWEEN 0 AND 10` holds it.
     sql = (

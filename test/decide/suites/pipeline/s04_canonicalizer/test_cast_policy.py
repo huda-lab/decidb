@@ -506,6 +506,7 @@ def test_data_cast_in_objective_is_evaluated_before_double_ingress(decidb_cli):
     assert chosen == {1: 1, 2: 0}, chosen
 
 
+@pytest.mark.smoke
 def test_data_cast_in_constraint_coefficient_is_preserved(decidb_cli):
     """Erasing the INTEGER cast would admit both rows instead of only id=2."""
     rows, cols = decidb_cli.execute(

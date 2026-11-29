@@ -2435,6 +2435,7 @@ def test_r1_tied_items_with_infinite_rooms_share_what_the_finite_rooms_leave_eve
     assert [row[1] for row in direct] == pytest.approx([2.0, 4.0, 2.0])
 
 
+@pytest.mark.smoke
 def test_r1_nested_decisions_agree(decidb_cli):
     # The outer DECIDE reads the inner decision's answer as data, so the inner plan's types and bindings must be exact.
     sql = """

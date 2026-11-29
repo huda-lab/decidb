@@ -720,6 +720,7 @@ def test_a_max_objective_over_group_averages(scope_solver, mode_cli):
     assert judge_language(model, answer(cli, sql), clauses, goal) == pytest.approx(35 / 3, abs=SOLVER)
 
 
+@pytest.mark.smoke
 def test_an_inner_avg_divides_by_its_members(decidb_cli, scope_solver):
     """`avg(per t.h: sum(x) by (t.g, t.h)) by (t.g)`: group 'a' holds two h classes, so the
     average is half the two sums, whatever the rows; 'b' one class, its sum."""

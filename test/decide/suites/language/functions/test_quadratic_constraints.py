@@ -521,6 +521,7 @@ class TestQuadraticConstraintSyntax:
     `suites/language/functions/test_quadratic_objectives.py` and
     `suites/pipeline/s04_canonicalizer/test_product_normal_form.py`."""
 
+    @pytest.mark.smoke
     @_expect_gurobi
     def test_power_form(self, decidb_cli, oracle_solver):
         _run_syntax_variant(

@@ -508,6 +508,7 @@ def test_unqualified_using_column_is_the_kept_side(decidb_cli, tmp_path):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.smoke
 def test_result_types(decidb_cli):
     """A keyed decision returns the type of its declaration: INT as BIGINT, BOOL as
     INTEGER, REAL as DOUBLE."""

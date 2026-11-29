@@ -146,6 +146,7 @@ def _apply_reported_fix(cli, sql, rows, subject_to_sql=None, expect_number_range
 class TestDiagnoseRelationShape:
     """The relation itself: its columns, its types, and the fact that it composes."""
 
+    @pytest.mark.smoke
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_relation_has_fixed_schema(self, mode_cli):
         cli = mode_cli
@@ -179,6 +180,7 @@ class TestDiagnoseRelationShape:
         assert flat[0]["scope"] == "row"
         assert flat[0]["group"] in ("", "NULL")
 
+    @pytest.mark.smoke
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_a_feasible_query_returns_one_row_saying_so(self, mode_cli):
         """No separate output path for a query that worked: one row, state = feasible."""
@@ -236,6 +238,7 @@ class TestDiagnoseRelationShape:
         result = cli.execute_script(".mode csv\nDIAGNOSE SELECT 1 AS a;\n")
         assert "decide clause" in result.stderr.lower()
 
+    @pytest.mark.smoke
     @pytest.mark.parametrize(
         "cli_fixture, mode_cli", [(fixture, fixture) for fixture in _BACKENDS], ids=_BACKENDS, indirect=["mode_cli"]
     )
@@ -2834,6 +2837,7 @@ class TestPrintedRepairIsTrue:
         rows, _ = cli.execute(sql.replace("x <= 5", flat[0]["suggested_change"]))
         assert rows
 
+    @pytest.mark.smoke
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_a_repair_whose_objective_is_unbounded_says_so_on_both_backends(self, mode_cli, oracle_solver):
         """BUG-31: once the floor on the BOOL `x` is loosened, the uncapped `y` lets the

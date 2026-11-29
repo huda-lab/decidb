@@ -964,6 +964,7 @@ class TestPointShapes:
             word="the frame finds 2 rows at t.product = 'A', t.period = 1",
         )
 
+    @pytest.mark.smoke
     def test_the_objective_reads_one_position(self, decidb_cli, scope_solver):
         """D72: `at(first: x) over (t.period)` reads one row, so the objective is one value."""
         rows = ((1, "A", 1, 4, 2), (2, "A", 2, 6, 1), (3, "A", 3, 1, 3))
@@ -1042,6 +1043,7 @@ class TestPointErrors:
             word=f"per {key} does not determine the timeline t.product: {key} = 1 spans t.product = 'A', 'B'",
         )
 
+    @pytest.mark.smoke
     def test_the_objective_falls_back_once(self, decidb_cli):
         """D82: two rows of one position that both reach the `else` read it at their own row,
         5 and 2 here, so the objective would be two values."""

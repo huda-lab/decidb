@@ -297,6 +297,7 @@ def test_a_reducer_reads_the_kept_rows_only(decidb_cli, scope_solver):
     assert [row["ship"] for row in result] == [10, 20, 16, 15, 16]
 
 
+@pytest.mark.smoke
 def test_null_condition_drops_the_row(decidb_cli, scope_solver):
     shipments = (SHIPMENTS[0], (2, "D1", 20, None, 1, 3, "active")) + SHIPMENTS[2:]
     sql = _ship_query("when S.priority: ship <= 1", shipments)

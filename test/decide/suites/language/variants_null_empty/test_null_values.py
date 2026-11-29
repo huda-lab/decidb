@@ -108,6 +108,7 @@ def test_a_null_factor_on_a_squared_sum_skips_the_clause(decidb_cli_gurobi, orac
     assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(optimum)
 
 
+@pytest.mark.smoke
 def test_avg_divides_by_the_rows_it_keeps(decidb_cli, oracle_solver):
     """Row 2's `c*x` is NULL, so AVG reads rows 1 and 3 and divides by 2."""
     answer = _answer(decidb_cli, "x", "DECIDE x(REAL) SUCH THAT x <= 5 AND AVG(c*x) <= 1.5 MAXIMIZE SUM(p*x)")

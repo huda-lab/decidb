@@ -381,6 +381,7 @@ NULL_KEY_BOTH_SIDES = _case(
 )
 
 
+@pytest.mark.smoke
 def test_o1_monge_duplicate_rows_with_a_null_key_on_both_sides_are_one_class_each(decidb_cli, oracle_solver):
     case = NULL_KEY_BOTH_SIDES
     oracle = _oracle_model(oracle_solver, case)

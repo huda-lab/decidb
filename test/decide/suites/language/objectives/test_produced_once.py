@@ -284,6 +284,7 @@ def test_two_level_form(decidb_cli, scope_solver, outer, inner, sense):
     )
 
 
+@pytest.mark.smoke
 def test_two_level_form_over_nullable_data(decidb_cli, scope_solver):
     """A NULL weight makes its row's term NULL, so the row is read by no term: it is in no group (`c` holds only such a
     row, so it has no group), and a group keeps its other rows. Every term of the objective carries that filter."""

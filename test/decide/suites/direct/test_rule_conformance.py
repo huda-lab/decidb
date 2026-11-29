@@ -231,6 +231,7 @@ def test_plain_forms_of_the_near_misses_apply(decidb_cli, fixture, case):
     assert sorted(require[1], key=str) == sorted(off[1], key=str) == sorted(auto[1], key=str), (sql, require, off)
 
 
+@pytest.mark.smoke
 @pytest.mark.parametrize(
     "fixture, mode_cli",
     [(fixture, fixture.forced_backend_cli) for fixture in RULE_FIXTURES[:1]],

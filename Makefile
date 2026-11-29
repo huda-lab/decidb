@@ -1,4 +1,4 @@
-.PHONY: all opt unit clean debug release test unittest allunit benchmark docs doxygen format sqlite decide-setup decide-test decide-test-debug decide-golden decide-clean-results decide-coverage decide-coverage-build decide-bench decide-bench-setup decide-bench-manual decide-view grammar grammar-build
+.PHONY: all opt unit clean debug release test unittest allunit benchmark docs doxygen format sqlite decide-setup decide-test decide-test-debug decide-golden decide-smoke decide-clean-results decide-coverage decide-coverage-build decide-bench decide-bench-setup decide-bench-manual decide-view grammar grammar-build
 
 all: release
 opt: release
@@ -553,6 +553,10 @@ decide-test: decide-golden
 
 decide-golden:
 	test/decide/golden/check.sh
+
+# The smoke tier, serially: under xdist every worker would collect the whole suite first.
+decide-smoke:
+	DECIDE_TEST_JOBS=0 test/decide/run_tests.sh -m smoke
 
 # The Python suite against build/debug/decidb (make debug builds it), with the timing tests' budgets (time limits,
 # interrupt delays, subprocess timeouts, latency and CPU bounds) multiplied by DECIDE_DEBUG_TIME_SCALE

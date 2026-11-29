@@ -147,6 +147,7 @@ def test_a_value_the_key_does_not_fix_is_a_variant(
     assert _answers(decidb_cli, scope_solver, clause_sql, [clause], varying) == optima[1]
 
 
+@pytest.mark.smoke
 def test_only_kept_rows_are_compared(decidb_cli):
     """D2's capacity differs from D1's, but `when` keeps only D1 and D3 in their regions."""
     rows, _ = decidb_cli.execute(

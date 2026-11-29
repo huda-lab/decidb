@@ -168,6 +168,7 @@ def test_a_written_bound_with_no_data_repairs_before_a_data_floor(decidb_cli, cl
     assert "sum(x) >= cap + 40" not in attrs, attrs
 
 
+@pytest.mark.smoke
 def test_a_data_bound_with_a_decision_reports_per_row_when_expanded(decidb_cli):
     """A data bound is a profile over its rows, as `x <= cap` is, not one knob the rows share.
 
@@ -183,6 +184,7 @@ def test_a_data_bound_with_a_decision_reports_per_row_when_expanded(decidb_cli):
     assert all(r["row"] != "NULL" for r in rows), rows
 
 
+@pytest.mark.smoke
 def test_paper_figure_3_keeps_its_repair(decidb_cli):
     """Capacity and demand both read data, so the tier ties and 25 on capacity beats 50 on demand."""
     attrs, _ = _diagnostics(

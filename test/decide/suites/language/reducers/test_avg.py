@@ -636,6 +636,7 @@ def test_avg_of_squares_in_a_constraint_divides_by_the_row_count(decidb_cli_guro
     assert [row[1] for row in rows] == pytest.approx([result.variable_values[name] for name in names], abs=ORACLE_GAP)
 
 
+@pytest.mark.smoke
 def test_avg_of_squares_in_the_objective_divides_by_the_row_count(decidb_cli, oracle_solver):
     """`MINIMIZE AVG(POWER(x - value, 2))` is the sum of squares over the row count; with `x <= 6` each x is its value
     where it fits and 6 where it does not."""

@@ -14,6 +14,7 @@ the repository root:
 
 ```bash
 make decide-test                                 # the golden model check, then the whole suite
+make decide-smoke                                # the smoke tier, serially, in seconds
 ./test/decide/run_tests.sh                       # the suite alone
 ./test/decide/run_tests.sh -k bilinear           # tests whose name or file holds the text
 ./test/decide/run_tests.sh -k test_q01_knapsack_binary
@@ -29,13 +30,15 @@ make decide-setup                                # create or refresh the virtual
 can start a Gurobi environment, and runs pytest on `suites/`; its arguments go to pytest. Pass `-k` or `-m` to run part
 of the suite.
 
-Three tier marks select by what a test needs. `timing` is written on the tests that wait on a real clock. The other two
-are set at collection by a rule over each test's fixtures, parameters, folder and code (`testkit/plugins/tiers.py`,
-whose docstring holds the rule): `workloads` marks the tests that read the generated TPC-H copy (`_oracle_db_path`) or
-live under `suites/workloads/`, and `ci` the tests that run as the CI workflow runs them, with DeciDB on HiGHS,
-gurobipy's own licence, no network and no real clock. A test that pins Gurobi, unsets the forced backend
-(`_allow_direct_path`) or sets the backend in its own code stays out of `ci`. No mark leaves a test out of a run that
-does not ask for one.
+Four tier marks select by what a test needs. `timing` is written on the tests that wait on a real clock, and `smoke` on
+one case of each section of `context/docs/language/guide.md`, each direct-solve rule, each error phase of
+`context/docs/language/errors.md` and each DIAGNOSE kind a test reaches; `make decide-smoke` runs them serially, and
+needs a Gurobi licence as `make decide-test` does. The other two are set at collection by a rule over each test's
+fixtures, parameters, folder and code (`testkit/plugins/tiers.py`, whose docstring holds the rule): `workloads` marks
+the tests that read the generated TPC-H copy (`_oracle_db_path`) or live under `suites/workloads/`, and `ci` the tests
+that run as the CI workflow runs them, with DeciDB on HiGHS, gurobipy's own licence, no network and no real clock. A
+test that pins Gurobi, unsets the forced backend (`unforced_solver`) or sets the backend in its own code stays out of
+`ci`. No mark leaves a test out of a run that does not ask for one.
 
 `-k` matches text, ignoring case, in a test's name (its parameter id included), its file and folder, its class and the
 names of the marks it carries. To run one file, name it: `-k test_min_max.py` selects the 57 tests of

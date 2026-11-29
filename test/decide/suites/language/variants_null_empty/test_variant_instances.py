@@ -78,6 +78,7 @@ def test_the_engine_answers_each_fixture(decidb_cli, scope_solver, case):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.smoke
 @pytest.mark.parametrize("case, rows", [pytest.param(F10_SUM, 2, id="F10_sum")])
 def test_a_class_is_one_instance_per_variant(decidb_cli, case, rows):
     """D83: `a + b` reads the fields `a` and `b` (deck pp. 81, 110), so F10's class is two

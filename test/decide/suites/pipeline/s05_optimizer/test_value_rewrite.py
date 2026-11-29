@@ -1078,6 +1078,7 @@ def test_a_helper_that_can_be_fractional_takes_no_step(decidb_cli, op):
     assert decidb_cli.execute(_ship_query("ship + sum(ship + 0.5) by (D.region) >= 40"))[0]
 
 
+@pytest.mark.smoke
 def test_the_rewritten_clause_keeps_its_variants(decidb_cli, scope_solver):
     """The signature is read on the clause as written (D70): `ship` is per row, and the `by`
     key varies inside a region, so `per D.region` is one instance per row, each bounded by

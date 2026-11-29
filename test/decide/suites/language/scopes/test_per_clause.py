@@ -279,6 +279,7 @@ def test_per_not_equal_varying_bound_keeps_every_exclusion(decidb_cli, oracle_so
     assert actual_sum == 6, f"expected the optimum strictly between 3 and 7, got {actual_sum}"
 
 
+@pytest.mark.smoke
 def test_per_not_equal_varying_bound_under_per_key_is_two_exclusions(decidb_cli):
     """The `per grp:` spelling of the clause above is one instance per variant of the class
     (D70): the class's total excludes 3 and 7 alike, so the optimum is 6 again."""
@@ -460,6 +461,7 @@ def test_real_between_per_oracle(decidb_cli, duckdb_conn, oracle_solver):
     )
 
 
+@pytest.mark.smoke
 def test_a_when_leaves_rows_out_of_the_one_row_per_class(decidb_cli, oracle_solver):
     """`when f = 1 per depot: r <= cap` is one bound per depot, read on the depot's kept row: D1's kept row (cap 5) and
     D2's (cap 7). The rows `when` drops (ids 2 and 4, with other caps) are in no class of the clause, and `cap` is

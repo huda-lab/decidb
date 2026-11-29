@@ -153,6 +153,7 @@ def test_bound_side_reducers_each_read_their_own_group(decidb_cli, scope_solver)
     _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
+@pytest.mark.smoke
 def test_a_null_by_key_is_no_group(decidb_cli, scope_solver):
     """Rows 4 and 5 have no region: they are in no group, so no limit binds them."""
     rows = ((1, "a", 10), (2, "a", 20), (3, "b", 30), (4, None, 15), (5, None, 25))
@@ -306,6 +307,7 @@ def test_a_by_key_with_a_subquery(decidb_cli, scope_solver, key, oracle_key):
     _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
+@pytest.mark.smoke
 def test_tightest_bound_per_group_without_per(decidb_cli, scope_solver):
     """With no `per`, a varying bound is one constraint per row, which is the group's
     tightest bound (§6.2); `=` cannot hold two values, and `<>` excludes every one."""

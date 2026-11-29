@@ -8,6 +8,8 @@ Covers:
   - Constant coefficient in SUM with WHEN
 """
 
+import pytest
+
 from testkit.oracle.model import VarType, ObjSense
 from testkit.judge.answer import compare_solutions
 from testkit.oracle.tolerance import SOLVER
@@ -375,6 +377,7 @@ def test_when_null_condition_column(decidb_cli, duckdb_conn, oracle_solver):
     assert len(null_rows) == 2, f"Expected 2 NULL-flag rows in result, got {len(null_rows)}"
 
 
+@pytest.mark.smoke
 def test_when_is_not_null_predicate(decidb_cli, oracle_solver):
     """when (col IS NOT NULL): — explicit IS NOT NULL predicate in a `when`.
 

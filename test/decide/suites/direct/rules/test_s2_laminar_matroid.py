@@ -601,6 +601,7 @@ def _selected(decidb_cli, case):
     return {row[0] for row in rows if row[5] == 1}
 
 
+@pytest.mark.smoke
 def test_s2_applies_to_the_definitions_example_and_the_counter_example(decidb_cli):
     """The cases below the oracle checks apply S2 itself, not the solver, and give the answers the definition names."""
     for name in ("definition_example", "definition_example_as_written", "independent_ranks_are_wrong"):

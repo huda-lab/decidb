@@ -512,6 +512,7 @@ def test_a_literal_past_a_double_on_one_decision_names_its_clause_on_both_paths(
     assert error_kind(direct) == error_kind(_stderr(decidb_cli, _huge_query(decide), "off"))
 
 
+@pytest.mark.smoke
 @pytest.mark.parametrize("mode", ["off"])
 def test_a_literal_past_a_double_in_the_objective_names_it_on_the_solver_path(decidb_cli_highs, mode):
     # HiGHS: the solver path either way.

@@ -553,6 +553,8 @@ the names of a test's marks: [`test/decide/README.md`](../../../test/decide/READ
 time limit or an interrupt: those of `suites/pipeline/s07_solver/test_time_limit.py`
 and `suites/pipeline/s08_execution/test_slow_solves.py`, and
 `test_an_interrupt_stops_the_bottom_up_evaluation` (`-m "not timing"` leaves them out).
+`smoke` marks one case of each guide section, each direct-solve rule, each error phase
+and each DIAGNOSE kind a test reaches (`make decide-smoke` runs them serially).
 `workloads` and `ci` are set at collection by the rule of `testkit/plugins/tiers.py`:
 `workloads` marks the tests that read the generated TPC-H copy (`_oracle_db_path`) or
 live under `suites/workloads/`, and `ci` every other test that neither waits on a real

@@ -332,6 +332,7 @@ def test_many_large_numbers_print_one_line(mode_cli):
     _values(mode_cli, sql, expect_number_range=True)
 
 
+@pytest.mark.smoke
 def test_two_decide_nodes_that_both_warn_print_one_line(decidb_cli, oracle_solver):
     """The inner DECIDE is an N1 problem whose scores make h leave the normal range, so a direct plan warns from its own
     arithmetic (the solver path warns on the same query too, with DECIDB_TEST_DIRECT_SOLVE=off or a forced backend). The

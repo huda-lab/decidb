@@ -5,6 +5,8 @@ Covers:
   - order_selection: SUM(x) <= count_limit
 """
 
+import pytest
+
 from testkit.oracle.model import VarType, ObjSense
 from testkit.judge.answer import compare_solutions
 
@@ -258,6 +260,7 @@ def test_aggregate_bound_may_subtract(decidb_cli):
         ), f"bound `{bound}` did not behave like `{same_as}`"
 
 
+@pytest.mark.smoke
 def test_sum_body_data_only_offset_plain(decidb_cli):
     """`SUM(x + cost) <= K` subtracts SUM(cost), not just the scalar literals."""
     rows, cols = decidb_cli.execute(

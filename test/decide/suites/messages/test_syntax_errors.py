@@ -55,6 +55,7 @@ class TestParserErrors:
         """The query has its SUCH THAT, so nothing may claim otherwise: the parser reports the token it stopped at."""
         decidb_cli.assert_error(query, match=r'syntax error at or near "y"')
 
+    @pytest.mark.smoke
     def test_missing_decide_variable(self, decidb_cli):
         """DECIDE without a variable name."""
         decidb_cli.assert_error(

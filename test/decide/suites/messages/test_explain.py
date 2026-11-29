@@ -741,6 +741,7 @@ def test_composed_minmax_clause_does_not_vanish(decidb_cli):
     assert "max(x)becomesahelperdecision" in packed, _plan_text(out)
 
 
+@pytest.mark.smoke
 def test_objective_layers_render_too(decidb_cli):
     """The objective shares the renderer, so it gets the same account."""
     sql = """

@@ -684,6 +684,7 @@ def test_s3_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
 # The same problem inside a parent query. A join in the source, which the rule reads through, is checked against the
 # oracle. A parent that counts, filters or limits the result still gets the answer of the whole problem: its rows share
 # one budget, so a row's answer depends on rows the parent drops.
+@pytest.mark.smoke
 def test_s3_agrees_with_the_oracle_over_a_joined_source(decidb_cli, oracle_solver):
     _agree(decidb_cli, oracle_solver, CASES["worked_example_reversed"], wrap="joined_source")
 

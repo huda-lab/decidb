@@ -598,6 +598,7 @@ def test_r4_agrees_inside_a_parent_query(decidb_cli, oracle_solver, base, wrap):
     _agree(decidb_cli, oracle_solver, R4_CASES[base], wrap=wrap)
 
 
+@pytest.mark.smoke
 def test_r4_the_worked_example_gives_three_and_six(decidb_cli):
     sql = _sql(R4_CASES["worked_example_the_budget_binds"])
     for mode in ("off", "require"):

@@ -1172,6 +1172,7 @@ def test_a_forced_solver_the_installation_lacks_is_refused(decidb_exe_path, tmp_
     )
 
 
+@pytest.mark.smoke
 def test_an_unknown_direct_solve_mode_is_rejected(decidb_cli):
     result = decidb_cli.execute_raw("SET decide_direct_solve='sometimes'")
     assert "decide_direct_solve must be off, auto, or require" in result.stderr, result.stderr

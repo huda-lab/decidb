@@ -17,6 +17,8 @@ Covers:
 import csv
 import io
 
+import pytest
+
 from testkit.oracle.model import VarType, ObjSense
 from testkit.oracle.tolerance import ORACLE_GAP, QUADRATIC
 
@@ -160,6 +162,7 @@ def test_scalar_is_one_column_regardless_of_cardinality(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.smoke
 def test_scalar_value_repeated_on_every_row(decidb_cli):
     """ "A scalar assignment is repeated on every output row" (paper §3.1)."""
     sql = """
@@ -324,6 +327,7 @@ def test_scalar_still_usable_as_identifier(decidb_cli):
     assert len(rows) > 0, "SCALAR should still lex as an identifier"
 
 
+@pytest.mark.smoke
 def test_query_wide_decision_beside_a_column_named_scalar(decidb_cli):
     """A query-wide decision (`per (): cap(INT)`) beside an output column named
     `scalar`, an ordinary identifier (language/guide.md §1.2)."""
@@ -645,6 +649,7 @@ def test_scalar_as_aggregate_rhs_with_per(decidb_cli, duckdb_conn, oracle_solver
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.smoke
 def test_unbounded_scalar_reports_a_single_instance(decidb_cli):
     """An unbounded scalar has one instance, so the finding names the decision and its
     direction and stops — no count and no categorical slice, because there is no subset
