@@ -68,31 +68,32 @@ START, the commit the phase starts from.
 - **Needs.** The owner.
 - **Done when.** The owner's choice is made and, for a switch, its gates pass; the coverage compare shows no arm lost.
 
-## TEST-21 — Phase 5: tiers and CI
+## TEST-21 — Phase 5: the first run on GitHub and the C++ tests with no Gurobi
 
-- **Problem.** No test runs in CI. Three of the four GitHub workflows build DeciDB and run one DECIDE query per
-  platform; the fourth deploys the website. The Python suite, the C++ tests and the sqllogic tests run only on a
-  developer's machine, because the oracle needs a Gurobi licence (`run_tests.sh` stops without one). The suite has no
-  fast subset for a sanity check, and a run cannot leave out the tests that wait on a real clock, which fail on a
-  loaded machine.
-- **Change.** Larger than a day: split into day-sized tasks with their own ids when the phase starts. Tier markers:
-  `smoke` (one case per guide section, direct rule, error phase and DIAGNOSE kind), `timing` (the tests that wait on
-  a real clock), `workloads` (TPC-H), `extended` (many fuzz seeds, respellings of built cases, the debug build,
-  coverage; for nightly and release runs) and `ci` (the hermetic part, on HiGHS). `test/decide/pytest.ini` registers
-  each one with the first test that carries it, since a registration that no test uses is dead configuration.
-  `make decide-smoke` runs the smoke tier. The matrix reads its modes from one file. A workflow on every push builds
-  on Linux, runs the C++ and sqllogic tests, then the hermetic Python tests with DeciDB forced onto HiGHS. The oracle
-  side takes the cheapest source that works on GitHub's runners: brute force, the content-keyed cache committed, or
-  the size-limited licence that ships with the `gurobipy` package, once its limits are confirmed to cover the hermetic
-  models.
-- **Left by Phase 4.** The harness assumes Gurobi for a run with no forced backend (`DeciDBCli.warning_backend`,
-  `testkit/harness/cli.py`), and `fuzz/runner.py`'s `solver_of` picks a backend the same way; a run on a machine with
-  no Gurobi needs both to read the backend DeciDB chose. The language oracle orders a model's rows by the order it
-  builds them, so a scope test's solve has no stable key and is not cached.
-- **Needs.** The content-keyed cache (TEST-18) and the layout of TEST-19.
-- **Done when.** A push runs the `ci` tier green on Linux with no licence; `make decide-smoke` takes under 10 s; each
-  marker `pytest.ini` registers selects at least one test (from `test/decide`,
-  `.venv/bin/python -m pytest --collect-only -q -m <marker>`). The gates Matrix and No product change.
+- **Problem.** Phase 5's tiers, `make decide-smoke`, `modes.sh`, `make decide-extended` and the workflow
+  `.github/workflows/decide-tests.yml` are in (`redesign.md` § Phases), and three parts wait for the owner.
+  - The workflow has never run: it runs on a push, which only the owner makes. Its first run decides what a local
+    stand-in cannot, such as a failure that shows only on Linux or a cache entry whose key differs there.
+  - With no Gurobi, 9 of the 126 C++ cases of `unittest "[decidb]"` fail, so the workflow's first step fails as it
+    stands. Eight are the direct-solve cases of `test/common/test_decidb_direct_decline.cpp` that plan quadratic
+    shapes (the A1, A2, N1, R1 and R4 "declines each shape" and "applies to the forms" cases, and "Every rule and
+    every other rule never apply to the same query"): HiGHS refuses a quadratic constraint, so the query fails before
+    the rule is offered. The ninth is `test/decidb/test_frame_parser.test:60`, whose query has two optimal answers,
+    (6, 0, 7) and (0, 6, 7), and whose expected result is the one Gurobi picks.
+  - `make decide-extended` has no nightly host.
+- **Change.** The owner chooses how the C++ step runs with no Gurobi: a Catch2 tag on the cases that need Gurobi,
+  which the workflow leaves out (`"[decidb]~[gurobi]"`), with the frame test's query given one optimum; or the step
+  runs on a host with a licence. Then the owner's push, the first run's junit read with the owner, and a nightly host
+  for `make decide-extended`.
+- **Left by Phase 5.** The 3,504 tests that take `unforced_solver` stay out of `ci`, since DeciDB picks Gurobi
+  wherever it is licensed; the tier rule can read a mode the test declares in place of that clause once the direct
+  suites name the backend they need. The harness assumes Gurobi for a run with no forced backend
+  (`DeciDBCli.warning_backend`, `testkit/harness/cli.py`), and `fuzz/runner.py`'s `solver_of` picks a backend the
+  same way. The language oracle orders a model's rows by the order it builds them, so a scope test's solve has no
+  stable key and is not cached.
+- **Needs.** The owner.
+- **Done when.** A push runs the workflow green on Linux with no licence, and a nightly `make decide-extended` is set
+  up.
 
 ## TEST-22 — Phase 6: cases as data
 
@@ -125,6 +126,8 @@ START, the commit the phase starts from.
   - The 42 cases of `suites/direct/rules/test_s1_uniform_matroid.py` (30) and `test_s2_laminar_matroid.py` (12) whose
     oracle finds them infeasible: `agree_with_oracle` checks DeciDB's error and calls no `compare_solutions`, so their
     twins run them as they are. A case that states its expected status needs no twin.
+- **Left by Phase 5.** The respellings of built cases join `make decide-extended`, and a TPC-H test that moves to
+  `suites/workloads/` takes `workloads` from its folder.
 - **Left by Phase 4.** The constraint check reaches only the tests that call `compare_solutions`, through their twins.
   The tests that judge a raw model inline (337 functions) or through `agree_with_oracle` (61) get it as cases, whose
   alignment of rows to the oracle's variables a case states. Expectations that depend on the mode, direct-solve
@@ -151,6 +154,8 @@ START, the commit the phase starts from.
   folder gets a design page (the layers, the oracle ladder, the judge, the tiers) and a recipes page (how to add a
   construct, a rewrite, a rule, a backend, a mode, an error, a DIAGNOSE finding, a reducer); `.claude/CLAUDE.md` §
   Testing and the skills point to them.
+- **Left by Phase 5.** No test reaches DIAGNOSE's `rigid_conflict` kind (`suites/diagnose/relation.py` reads it), so
+  the smoke tier has no case for it. `.claude/CLAUDE.md` § Testing points to the tiers once the recipes page exists.
 - **Left by Phase 4.** Three readings that only the language oracle states, and that DeciDB follows, have no test that
   pins them: a NULL in the objective's signature stops the query, a sum with no contributing row skips its clause, and
   an objective over zero rows gives an empty result. And `suites/language/scope_oracle.py` stays as long as the tests of
