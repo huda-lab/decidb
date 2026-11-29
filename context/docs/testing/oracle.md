@@ -571,8 +571,8 @@ gurobipy by starting a Gurobi environment (catches an expired or
 unreadable licence up front), and then invokes pytest. On a host with no
 licence file, gurobipy starts on its own size-limited licence, so
 `run_tests.sh` goes on, and a model past its limits fails at its solve
-([`test/decide/README.md`](../../../test/decide/README.md) § CI). The `decidb` Python package is
-not a dependency — DECIDE queries run via the native CLI executable, not
+([`test/decide/README.md`](../../../test/decide/README.md) § The Oracle and Its Licence).
+The `decidb` Python package is not a dependency — DECIDE queries run via the native CLI executable, not
 an in-process binding.
 
 ---
@@ -594,7 +594,7 @@ and each DIAGNOSE kind a test reaches (`make decide-smoke` runs them serially).
 `workloads` marks the tests that read the generated TPC-H copy (`_oracle_db_path`) or
 live under `suites/workloads/`, and `ci` every other test that neither waits on a real
 clock, carries `large_scale`, pins Gurobi, unsets the forced backend (`unforced_solver`) nor names it in its
-code, so the CI workflow runs it with DeciDB on HiGHS. No marker leaves a test out of a
+code, so it runs with DeciDB on HiGHS. No marker leaves a test out of a
 run that does not select by it.
 
 ---

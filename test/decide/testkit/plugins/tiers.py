@@ -3,10 +3,10 @@ reads what a test is made of: its fixtures, its parameters, its folder and the n
 
 - ``workloads``: the test reads the generated TPC-H copy (``_oracle_db_path``, which vanilla DuckDB builds with
   ``CALL dbgen`` on first use) or lives under ``suites/workloads/``.
-- ``ci``: the test runs as the CI workflow runs it, with DeciDB on HiGHS, gurobipy's own size-limited licence, no
+- ``ci``: the test runs with DeciDB on HiGHS, gurobipy's own size-limited licence, no
   network and no real clock. Every test that is not a workload is in ``ci`` unless one of these holds:
 
-  - it carries ``timing``: it waits on a real clock, which a shared runner does not keep;
+  - it carries ``timing``: it waits on a real clock, which a loaded host does not keep;
   - it carries ``large_scale``: its oracle model, built from thousands of rows and solved live, is past the limits of
     gurobipy's size-limited licence;
   - it pins Gurobi: it takes ``decidb_cli_gurobi`` as a fixture, a parameter of it names Gurobi (``gurobi`` or that

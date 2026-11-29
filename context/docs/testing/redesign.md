@@ -326,23 +326,17 @@ the suite is then partly tables, as at the start, but inside the new structure.
   order and its outcome in the four modes; the side-by-side run gives the adapters and START's judges equal results on
   the suite's answers and on broken copies of them, the mutants of every reference are caught, and each query reaches
   DeciDB with START's command line and environment.
-- **Phase 5: tiers and CI** (TEST-21). Five marks select parts of the suite, and none leaves a test out of a run
+- **Phase 5: tiers.** Five marks select parts of the suite, and none leaves a test out of a run
   that does not ask for it. `timing` (43 tests) and `smoke` (63 picks, one case per guide section, direct-solve rule,
   error phase and tested DIAGNOSE kind, and the strict twin of one of them: 64) are written on the tests;
   `large_scale` (10) marks the oracle-checked tests on thousands of rows. `workloads` (712) and `ci` (5,119 of 10,282)
   come from a rule over each test's fixtures, parameters, folder and code (`testkit/plugins/tiers.py`): `ci` leaves
   out a test that pins Gurobi, unsets the forced backend (`unforced_solver`), sets the backend in its own code, waits
   on a real clock, is `large_scale` or is a workload. `make decide-smoke` runs the smoke tier serially in about 4 s.
-  `test/decide/modes.sh` is the one list of the four modes, which the matrix and the suite log's capture read. The
-  workflow `.github/workflows/decide-tests.yml` builds on Linux on every push and runs the C++ and sqllogic tests and
-  the `ci` tier with DeciDB on HiGHS; the oracle answers from gurobipy's bundled licence for the models built live
-  and from `test/decide/ci/oracle_cache.v2.json` (191 entries, written by `make decide-ci-cache`) for the recorded
-  ones. `make decide-extended` runs many fuzz seeds and the suite on the debug build. Gates: Matrix, Goldens, Same
-  queries and No product change; every test keeps its id and outcome in the four modes; each changed test file
-  differs only by its marks; every `-k` pattern of the repository selects the same tests; and a local stand-in for
-  the runner (a fresh clone, no licence file, a new venv under the workflow's pins, only the committed cache) passes
-  the `ci` tier with no skip and no cache miss. In that stand-in 9 of the 126 C++ cases fail with no Gurobi, so the
-  workflow's C++ step waits for the owner (TEST-21).
+  `test/decide/modes.sh` is the one list of the four modes, which the matrix and the suite log's capture read.
+  `make decide-extended` runs many fuzz seeds and the suite on the debug build. Gates: Matrix, Goldens, Same queries
+  and No product change; every test keeps its id and outcome in the four modes; each changed test file differs only
+  by its marks; and every `-k` pattern of the repository selects the same tests.
 - **Phase 6: cases as data** (TEST-22). The trial is the `when`, `var` and `obj` family.
   `testkit/cases/case.py` holds `RawCase`, a hand-written query with the function that fills its recorded model.
   `testkit/cases/engine.py` runs a case in its old test's order: execute, fetch, `create_model`, model, `solve()`, and
@@ -391,7 +385,8 @@ was settled the same day: `master`, `origin/master` and the redesign's branch al
 - **Built cases.** By default a meaning test states its case once, for the SQL and the oracle; a spelling test keeps
   its hand-written SQL.
 - **One evaluator.** `_scope_oracle` retires behind the language oracle once both judge every scope test alike.
-- **CI.** A workflow that needs no Gurobi licence runs the hermetic tests on every push.
+- **CI.** None for now (the owner, 2026-11-29); the `ci` tier marks the tests a host with no full Gurobi licence
+  runs.
 - **The big move.** Phase 3 is one scripted commit, on a day agreed with the other developer, merged the same day.
 - **Defects.** Each defect the stricter judge finds goes to [`../issues/bugs.md`](../issues/bugs.md), its test
   becomes a strict expected failure naming it, and the product is fixed on another branch.

@@ -86,10 +86,9 @@ Five marks select parts of the suite, and none leaves a test out of a run that d
 that waits on a real clock), `smoke` (one case per guide section, direct-solve rule, error phase and tested DIAGNOSE
 kind; `make decide-smoke`) and `large_scale` are written on the tests. `workloads` (the TPC-H copy, or
 `suites/workloads/`) and `ci` come from a rule over each test's fixtures, parameters, folder and code,
-`plugins/tiers.py`, whose docstring holds the rule: `ci` is every test that runs as the CI workflow runs it (DeciDB on
-HiGHS, gurobipy's bundled licence, no network, no real clock). A test that pins Gurobi, unsets the forced backend or
-names `DECIDB_FORCE_SOLVER` in its code is outside `ci`. `.github/workflows/decide-tests.yml` runs the tier on every
-push (`test/decide/README.md` § CI).
+`plugins/tiers.py`, whose docstring holds the rule: `ci` is every test that runs with DeciDB on HiGHS,
+gurobipy's bundled licence, no network and no real clock. A test that pins Gurobi, unsets the forced backend or
+names `DECIDB_FORCE_SOLVER` in its code is outside `ci`.
 
 ## Lists that check themselves
 

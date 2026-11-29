@@ -61,33 +61,6 @@ START, the commit the phase starts from.
 - **Needs.** The owner.
 - **Done when.** The coverage compare shows no arm lost.
 
-## TEST-21 — Phase 5: the first run on GitHub and the C++ tests with no Gurobi
-
-- **Problem.** Phase 5's tiers, `make decide-smoke`, `modes.sh`, `make decide-extended` and the workflow
-  `.github/workflows/decide-tests.yml` are in (`redesign.md` § Phases), and three parts wait for the owner.
-  - The workflow has never run: it runs on a push, which only the owner makes. Its first run decides what a local
-    stand-in cannot, such as a failure that shows only on Linux or a cache entry whose key differs there.
-  - With no Gurobi, 9 of the 126 C++ cases of `unittest "[decidb]"` fail, so the workflow's first step fails as it
-    stands. Eight are the direct-solve cases of `test/common/test_decidb_direct_decline.cpp` that plan quadratic
-    shapes (the A1, A2, N1, R1 and R4 "declines each shape" and "applies to the forms" cases, and "Every rule and
-    every other rule never apply to the same query"): HiGHS refuses a quadratic constraint, so the query fails before
-    the rule is offered. The ninth is `test/decidb/test_frame_parser.test:60`, whose query has two optimal answers,
-    (6, 0, 7) and (0, 6, 7), and whose expected result is the one Gurobi picks.
-  - `make decide-extended` has no nightly host.
-- **Change.** The owner chooses how the C++ step runs with no Gurobi: a Catch2 tag on the cases that need Gurobi,
-  which the workflow leaves out (`"[decidb]~[gurobi]"`), with the frame test's query given one optimum; or the step
-  runs on a host with a licence. Then the owner's push, the first run's junit read with the owner, and a nightly host
-  for `make decide-extended`.
-- **Left by Phase 5.** The 3,504 tests that take `unforced_solver` stay out of `ci`, since DeciDB picks Gurobi
-  wherever it is licensed; the tier rule can read a mode the test declares in place of that clause once the direct
-  suites name the backend they need. The harness assumes Gurobi for a run with no forced backend
-  (`DeciDBCli.warning_backend`, `testkit/harness/cli.py`), and `fuzz/runner.py`'s `solver_of` picks a backend the
-  same way. The language oracle orders a model's rows by the order it builds them, so a scope test's solve has no
-  stable key and is not cached.
-- **Needs.** The owner.
-- **Done when.** A push runs the workflow green on Linux with no licence, and a nightly `make decide-extended` is set
-  up.
-
 ## TEST-22 — Phase 6: cases as data
 
 - **Problem.** In the oldest families a test states its problem two or three times by hand: the SQL, the same
@@ -162,9 +135,6 @@ START, the commit the phase starts from.
     the table of `guide.md` §7.2 gives D81 for "a row in no class … raises nothing", and D81 is the two-level
     objective. The folder line of `suites/pipeline/s07_solver/__init__.py` does not name the backend conformance
     suite.
-  - The CI oracle cache: 74 lookups (66 models) of the reducer grid and the 3 HiGHS "solves" models of the conformance
-    suite miss `test/decide/ci/oracle_cache.v2.json`, so a `ci` run solves them live, inside the bundled licence's
-    limits. `make decide-ci-cache` on a host with a full licence adds them.
   - The Gurobi cells of the conformance suite skip as "Gurobi not available" only where gurobipy is missing: with
     gurobipy and no licence, `decidb_cli_gurobi` does not skip, and they fail as every test on that fixture does.
     They are outside `ci`.
