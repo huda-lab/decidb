@@ -13,11 +13,11 @@ same sum over its terms.
 ``fixed_copy`` is the model a completion solves to find values for the helpers. It fixes every owned variable, an
 INTEGER or BINARY one to ``round(v)``, a continuous one to ``v``, or, when its value is printed rounded, boxes it to
 ``[v - h, v + h] ∩ [lb, ub]``. Helpers keep their types and bounds, and the objective stays. Every row but those left
-out is kept with its right-hand side moved out by ``SOLVER`` (``QUADRATIC`` on a quadratic row) times
-``max(1, |rhs|, Σ|term|)`` over the terms whose variables are all owned, an equality becoming the range around its
-right-hand side. ``audit_fixed_copy`` checks a copy: each owned variable fixed to its value or boxed within its
-rounding, each helper with its recorded bounds; anything else is a ``RuntimeError``, since a copy that leaves an owned
-variable free lets the solver repair the answer.
+out is kept as recorded with ``moved_out=False``; otherwise its right-hand side moves out by ``SOLVER`` (``QUADRATIC``
+on a quadratic row) times ``max(1, |rhs|, Σ|term|)`` over the terms whose variables are all owned, an equality becoming
+the range around its right-hand side. ``audit_fixed_copy`` checks a copy: each owned variable fixed to its value or
+boxed within its rounding, each helper with its recorded bounds; anything else is a ``RuntimeError``, since a copy that
+leaves an owned variable free lets the solver repair the answer.
 
 ``with_flipped_sense``, ``without_row``, ``with_bound`` and ``with_flipped_objective`` each change a model in one
 stated way, making a mutant of it (mutation testing).
@@ -129,9 +129,11 @@ def fixed_copy(
     *,
     owned: frozenset[str],
     leave_out: frozenset[int],
+    moved_out: bool = True,
 ) -> RecordedModel:
     """``model`` with each recorded name of ``owned`` fixed to its value in ``values``, or boxed within its half-width,
-    and its rows but ``leave_out`` moved out by their room (the module's docstring has the rule)."""
+    and its rows but ``leave_out`` moved out by their room, or kept as recorded when not ``moved_out`` (the module's
+    docstring has the rule)."""
     owned_at = _owned_positions(model, owned)
     point = [values[variable.name] if ref in owned_at else None for ref, variable in enumerate(model.variables)]
     no_widths = (0.0,) * len(model.variables)
@@ -143,7 +145,7 @@ def fixed_copy(
         relaxed
         for index, constraint in enumerate(model.constraints)
         if index not in leave_out
-        for relaxed in _relaxed(constraint, point, no_widths)
+        for relaxed in (_relaxed(constraint, point, no_widths) if moved_out else (constraint,))
     )
     return replace(model, variables=variables, constraints=constraints)
 

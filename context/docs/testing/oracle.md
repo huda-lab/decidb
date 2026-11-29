@@ -213,13 +213,14 @@ With `room` = `SOLVER` it is the language oracle's rule (`AnrModel.holds`, `test
 - Where two variables share a name, the name's value goes to the newer one, as the replay reports values; the older
   has none.
 
-`fixed_copy(model, values, half_widths, owned=, leave_out=)` is the model solved to find values for the helpers an
-answer does not show (a completion). Each owned variable is fixed: an INTEGER or BINARY one to `round(v)`; a continuous
-one to `v`, or, when it has a half-width, to the box `[v − h, v + h] ∩ [lb, ub]`. Each helper keeps its type and bounds,
-and the objective stays. Each row but those in `leave_out` moves out by its room over the terms of owned variables; an
-equality becomes the two rows of its range. `audit_fixed_copy` checks a copy by its properties: the model's variables
-in order with their types, each owned variable held within its rounding of its value, each helper as recorded. Anything
-else raises `RuntimeError`, since a copy that leaves an owned variable free lets the solver repair the answer.
+`fixed_copy(model, values, half_widths, owned=, leave_out=, moved_out=True)` is the model solved to find values for
+the helpers an answer does not show (a completion). Each owned variable is fixed: an INTEGER or BINARY one to
+`round(v)`; a continuous one to `v`, or, when it has a half-width, to the box `[v − h, v + h] ∩ [lb, ub]`. Each helper
+keeps its type and bounds, and the objective stays. Each row but those in `leave_out` is kept as recorded with
+`moved_out=False`, and otherwise moves out by its room over the terms of owned variables, an equality becoming the two
+rows of its range. `audit_fixed_copy` checks a copy by its properties: the model's variables in order with their types,
+each owned variable held within its rounding of its value, each helper as recorded. Anything else raises
+`RuntimeError`, since a copy that leaves an owned variable free lets the solver repair the answer.
 
 `with_flipped_sense`, `without_row`, `with_bound` and `with_flipped_objective` each change a model in one stated way,
 making a mutant of it (mutation testing). `suites/tooling/test_testkit_judge.py` tests both modules.
@@ -254,7 +255,9 @@ The reference (`testkit/judge/reference.py`) is the oracle:
 - `recorded(result, model, settings)`, the model a test solved. Rows over the answer's variables are evaluated
   directly (`evaluate`). When a row or the objective reads a helper, the helpers are completed: `fixed_copy` fixes or
   boxes every owned variable, the completion backend (the Gurobi replay, `set_completion_backend` for another) solves
-  it, memoized in the process and never in the oracle cache, and the completion's point is checked as a certificate:
+  it with its rows as recorded, and again with each row moved out by its room only when that copy is infeasible (the
+  completion optimizes the helpers, which would spend a moved-out row's room on the objective), memoized in the
+  process and never in the oracle cache, and the completion's point is checked as a certificate:
   whole helpers rounded, each row that reads a helper held within its room plus `KAPPA` (ten times Gurobi's default
   `FeasibilityTol`) times its scale. A completion that is infeasible or ends another way is a `COMPLETION` finding, an
   unbounded one an `OPTIMUM` finding; with no backend the completion is undecided (`Verdict.undecided`), never a skip.

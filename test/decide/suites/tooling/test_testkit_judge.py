@@ -538,6 +538,14 @@ def test_the_fixed_copy_leaves_out_the_rows_it_is_told_to():
     assert [kept.label for kept in copy.constraints] == ["b"]
 
 
+def test_the_fixed_copy_keeps_each_row_as_recorded_when_its_rows_are_not_moved_out():
+    rows = [le(((0, 3.0), (1, 1.0)), 12.0, "a"), LinearConstraint(terms=((0, 1.0),), sense="=", rhs=2.0, label="b")]
+    rows.append(le(((1, 1.0),), 5.0, "c"))
+    original = model([var("x"), var("helper")], rows)
+    copy = fixed_copy(original, {"x": 2.0}, {}, owned=frozenset({"x"}), leave_out=frozenset({2}), moved_out=False)
+    assert copy.constraints == tuple(rows[:2]) and copy.variables[0].lb == copy.variables[0].ub == 2.0
+
+
 def test_a_large_row_over_owned_variables_keeps_its_relative_room_in_the_fixed_copy():
     # 1e9·x <= 1e9 at x = 1 + 5e-10 misses by 0.5: inside SOLVER relative, far outside an absolute 1e-9.
     original = model([var("x"), var("helper")], [le(((0, 1e9),), 1e9), le(((1, 1.0),), 1.0)])
@@ -1135,6 +1143,26 @@ def test_a_completion_is_memoized_in_the_process(backend):
     assert len(fake.solved) == 2
 
 
+def test_a_completion_solves_the_fixed_copy_with_its_rows_as_recorded(backend):
+    """The rows' room stays out of the copy the completion optimizes: the helpers cannot spend it on the objective."""
+    fake = backend(SolverResult(SolverStatus.OPTIMAL, 1.0, {"x_0": 2.0, "z": 2.0}))
+    abs_verdict(2)
+    assert [row.rhs for model_ in fake.solved for row in model_.constraints] == [0.0, 0.0]
+
+
+@pytest.mark.parametrize(
+    ("status", "solves"),
+    [(SolverStatus.INFEASIBLE, 2), (SolverStatus.UNBOUNDED, 1), (SolverStatus.TIME_LIMIT, 1)],
+    ids=["infeasible", "unbounded", "another"],
+)
+def test_only_an_infeasible_completion_is_solved_again_with_its_rows_moved_out_by_their_room(backend, status, solves):
+    fake = backend(SolverResult(status))
+    abs_verdict(1)
+    assert [[row.rhs for row in model_.constraints] for model_ in fake.solved] == [[0.0, 0.0], [-SOLVER, -SOLVER]][
+        :solves
+    ]
+
+
 @pytest.mark.parametrize(
     ("status", "check", "message"),
     [
@@ -1273,6 +1301,26 @@ def test_a_real_completion_of_an_absolute_value_reaches_the_optimum():
             objective_tolerance=Scaled(tolerance.ORACLE_GAP),
         )
         assert verdict.completed and verdict.reached == pytest.approx(reached, abs=1e-5)
+
+
+def test_a_real_completion_of_an_epigraph_reaches_the_optimum_and_not_the_room_of_its_rows():
+    """Maximize w under w <= 1000 x_0 + 500 x_1 at x = (1, 1): moved out by its room, the row would let w reach
+    1500.0015, beyond an objective tolerance of 1e-4."""
+    if not GurobiBackend().available():
+        pytest.skip("Gurobi not available — a completion solves with gurobipy")
+    row = LinearConstraint(terms=((2, 1.0), (0, -1000.0), (1, -500.0)), sense="<=", rhs=0.0, label="w_le")
+    objective = LinearObjective(terms=((2, 1.0),), sense=ObjSense.MAXIMIZE)
+    variables = [var("x_0", VarType.BINARY, ub=1.0), var("x_1", VarType.BINARY, ub=1.0), var("w", ub=2000.0)]
+    reference = recorded(SolverResult(SolverStatus.OPTIMAL, 1500.0, {}), model(variables, [row], objective))
+    verdict = assess(
+        answer_of(1, 1),
+        reference,
+        by_template({"x": "x_{row}"}),
+        origin="t",
+        objective_tolerance=Abs(1e-4),
+        restated_objective=1500.0,
+    )
+    assert verdict.completed and verdict.findings == () and verdict.reached == pytest.approx(1500.0, abs=1e-5)
 
 
 @pytest.mark.parametrize(("printed", "failed"), [(0.7501, False), (0.7502, True)], ids=["on-the-grid", "one-unit-off"])

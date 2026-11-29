@@ -5,12 +5,15 @@ evaluates its constraints and objective at the answer's values (step 4), and kno
 - ``recorded(result, model, settings)``, the model a test built and solved. Every row whose variables the answer
   gives is evaluated directly (``testkit/oracle/evaluate.py``). When a row or the objective reads a helper variable
   the answer does not show (an epigraph, an absolute value, a product's variable), the helpers are completed: the
-  fixed copy of the model, with every owned variable fixed or boxed to the answer's value, is solved through the
-  completion backend (the Gurobi replay, memoized in the process and never in the oracle cache), and its point is
-  then checked as a certificate: whole helpers rounded, every row that reads a helper evaluated at the point with its
-  room plus ``KAPPA`` times its scale. A completion that is infeasible is a ``COMPLETION`` finding, unbounded an
-  ``OPTIMUM`` one, any other status a ``COMPLETION`` one; with no backend the completion is undecided. Without its
-  model the reference knows only the optimum, and steps 3-4 are undecided.
+  fixed copy of the model, with every owned variable fixed or boxed to the answer's value and its rows as recorded, is
+  solved through the completion backend (the Gurobi replay, memoized in the process and never in the oracle cache);
+  when that copy is infeasible, the copy with each row moved out by its room is solved instead. The rows as recorded
+  come first because the completion optimizes the helpers: in a copy whose rows are moved out, an epigraph spends
+  their room on the objective, which then passes the optimum. The completion's point is then checked as a
+  certificate: whole helpers rounded, every row that reads a helper evaluated at the point with its room plus
+  ``KAPPA`` times its scale. A completion that is infeasible is a ``COMPLETION`` finding, unbounded an ``OPTIMUM``
+  one, any other status a ``COMPLETION`` one; with no backend the completion is undecided. Without its model the
+  reference knows only the optimum, and steps 3-4 are undecided.
 - ``language(model, clauses, objective)``, the language oracle's model (``testkit/oracle/language.py``). Its own
   alignment reads the answer row-aligned with the model's rows, in the order and with the texts of the language
   oracle's reading, stopping at the first thing wrong; step 4 holds every generated instance with
@@ -309,13 +312,19 @@ class RecordedReference:
     def _completion(
         self, values: Mapping[Hashable, Cell], half_widths: Mapping[Hashable, float], broken: frozenset[int]
     ) -> SolverResult | None:
-        """The fixed copy, audited, solved by the completion backend; at ``at`` when it is given, with no solve."""
+        """The fixed copy with its rows as recorded, audited and solved by the completion backend, then, when it is
+        infeasible, the fixed copy with its rows moved out by their room; at ``at`` when it is given, with no solve."""
         owned = frozenset(values)
-        copy_ = fixed_copy(self.model, values, half_widths, owned=owned, leave_out=broken)
-        audit_fixed_copy(copy_, self.model, values, half_widths, owned=owned)
-        if self.at is not None:
-            return SolverResult(SolverStatus.OPTIMAL, None, dict(self.at))
-        return complete(copy_, self.settings)
+        result = None
+        for moved_out in (False, True):
+            copy_ = fixed_copy(self.model, values, half_widths, owned=owned, leave_out=broken, moved_out=moved_out)
+            audit_fixed_copy(copy_, self.model, values, half_widths, owned=owned)
+            if self.at is not None:
+                return SolverResult(SolverStatus.OPTIMAL, None, dict(self.at))
+            result = complete(copy_, self.settings)
+            if result is None or result.status is not SolverStatus.INFEASIBLE:
+                return result
+        return result
 
     def _certificate(
         self,
