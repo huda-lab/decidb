@@ -521,7 +521,12 @@ decision is made up front, from the environment.
 
 The `per` / `when` / `by` language (`../language/guide.md` §1.1, §2, §4–§7) is judged by
 `suites/language/scope_oracle.py`, which reads no SQL and builds the model the language defines
-through `RecordingSolver`. `testkit/oracle/brute_force.py` enumerates the tiny
+through `RecordingSolver`. Its statements (`Reduce`, `Nested`, `Scoped`, `ScopedObjective`, `RowClause`,
+`SumClause`, `Objective`) are also constructors over the language oracle in `testkit/oracle/scoped.py`: each has
+the scope oracle's fields, order and defaults, and gives its `testkit/oracle/language.py` statement through
+`expr()` or `statement()`. `testkit/cases/scoped.py` holds the model over them, `ScopeModel` and `ScopedModel`
+with the scope oracle's methods, which solves through the solver it is handed and judges an answer with
+`judge_language`. `testkit/oracle/brute_force.py` enumerates the tiny
 models the scope oracle cannot state (`judge_rows` and `judge_assignment` in
 `testkit/judge/answer.py` judge an answer against them, as `judge_language` judges one against
 `testkit/oracle/language.py`), and `suites/language/scope_cases.py` holds the deck's
