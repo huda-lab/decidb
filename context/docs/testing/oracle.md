@@ -65,7 +65,8 @@ test/decide/
 │                              # and the oracle cache's session, §3.4); oracle/ holds the oracle and its cache
 │                              # (cache.py), the suite's named tolerances (tolerance.py, §3.2) and a recorded
 │                              # model read at an answer (evaluate.py, §3.2), and oracle/solvers/gurobi.py
-│                              # replays a model in gurobipy
+│                              # replays a model in gurobipy; judge/ holds the one judge of an answer (answer.py,
+│                              # with its alignments, alignment.py, and references, reference.py, §3.2)
 ├── tools/                     # Scripts of the suite's redesign; migrate/ holds the Phase 1 codemods
 ├── results/                   # oracle_cache.v2.json and run logs (gitignored)
 └── suites/                    # The tests, one folder per kind of promise
@@ -220,6 +221,46 @@ else raises `RuntimeError`, since a copy that leaves an owned variable free lets
 
 `with_flipped_sense`, `without_row`, `with_bound` and `with_flipped_objective` each change a model in one stated way,
 making a mutant of it (mutation testing). `suites/tooling/test_testkit_judge.py` tests both modules.
+
+**The one judge (`testkit/judge/answer.py`).** `judge(answer, reference, align, origin=, objective_tolerance=,
+restated_objective=, objective=, checks=)` judges DeciDB's answer against a reference in five steps, tells each
+judgment listener (`add_judgment_listener`) of the `Judgment`, and raises a `JudgeFailure` (an `AssertionError`) with
+the findings whose `Check` is in `checks`; with `checks=frozenset()` it raises nothing and returns the `Verdict`.
+`assess` is the same five steps with no listener and no raise. An `Answer` is the answer's columns and rows, with the
+columns a query prints rounded (`rounded={"x": 4}`), whose cells stand for the interval of half a unit of their last
+place.
+
+| Step | Checks | Rule |
+|---|---|---|
+| 1 Align | `ALIGN` | The alignment places each cell of its decisions on a variable: a value on a name the reference has, a NULL on none, each owned name given. A recorded reference adds the prefix guard: a recorded name the alignment does not own, but that a decision or an answer column `c` names (`c`, `c_...`, `c` and digits), is a finding, not a helper. |
+| 2 One value | `ONE_VALUE` | The cells on one variable agree. |
+| 3 Domain | `WHOLE`, `BOUND`, `MEMBER` | Each value is whole for an INTEGER, 0 or 1 for a BINARY, within its bounds and in an enumerated domain. |
+| 4 Constraints | `CONSTRAINT`, `COMPLETION` | Every constraint of the reference holds at the answer's values. |
+| 5 Objective | `OPTIMUM`, `RESTATED`, `RESTATEMENT` | The objective reached against the optimum, within the call's tolerance and the rounding's room; a restated objective (the test's own) against the optimum at the call's tolerance, and against the one reached. |
+
+Each step runs when the steps before it found nothing, so the first finding is the first thing wrong; a `BOUND` or
+`MEMBER` finding, which leaves a value a value, lets steps 4-5 run.
+
+The alignment (`testkit/judge/alignment.py`) is the test's statement of its row key: `by_template({"x": "x_{row}"})`
+names a cell's variable from its row; `by_data(oracle_data, decisions)` pairs DeciDB's rows with the oracle's data by
+rank, as `compare_solutions` does, and checks the count and each pair's data; `unaligned(reason)` places nothing;
+`combine` and `mapped` join or hand-write alignments. A template owns the names that match it with each placeholder read
+as `[^_]+`; every other recorded name is a helper.
+
+The reference (`testkit/judge/reference.py`) is the oracle:
+
+- `recorded(result, model, settings)`, the model a test solved. Rows over the answer's variables are evaluated
+  directly (`evaluate`). When a row or the objective reads a helper, the helpers are completed: `fixed_copy` fixes or
+  boxes every owned variable, the completion backend (the Gurobi replay, `set_completion_backend` for another) solves
+  it, memoized in the process and never in the oracle cache, and the completion's point is checked as a certificate:
+  whole helpers rounded, each row that reads a helper held within its room plus `KAPPA` (ten times Gurobi's default
+  `FeasibilityTol`) times its scale. A completion that is infeasible or ends another way is a `COMPLETION` finding, an
+  unbounded one an `OPTIMUM` finding; with no backend the completion is undecided (`Verdict.undecided`), never a skip.
+  Without its model the reference knows only the optimum.
+- `language(model, clauses, objective)`, the language oracle's model: its own alignment reads the answer row-aligned
+  with the model's rows, as `AnrModel` reads it, and step 4 holds every generated instance with `AnrModel.holds`.
+- `enumerated(domains, feasible, objective)`, every assignment of small domains (`testkit/oracle/brute_force.py`): a
+  per-row decision `x`'s cells are `x0`, `x1`, ..., a query-wide one is named bare; wholeness and the optimum are exact.
 
 ### 3.3 Fixtures (`conftest.py`)
 
