@@ -13,6 +13,8 @@ Covers:
   - test_bool_bound_outside_domain_diagnose_raises_the_same_error: DIAGNOSE raises the same error
   - test_bool_bound_outside_domain_over_empty_source_raises: an empty source raises the same error
   - test_bool_bound_outside_domain_explain_raises: EXPLAIN raises it at planning, reading no row
+
+Cites: guide §2, D64.
 """
 
 import re

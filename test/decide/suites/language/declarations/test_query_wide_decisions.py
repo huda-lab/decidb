@@ -12,6 +12,8 @@ Covers:
   - Reducers over a scalar are rejected (objective and constraint)
   - `scalar` is usable as an ordinary identifier
   - Empty input behaves like any other empty DECIDE query
+
+Cites: guide §1.2, guide §2.2, D51, S11.
 """
 
 import csv

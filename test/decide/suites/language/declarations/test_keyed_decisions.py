@@ -11,6 +11,8 @@ Covers:
   - Keyed with MAX constraint (MIN/MAX linearization)
   - Keyed with AVG constraint (scaling)
   - Triple interaction: keyed + `when` + `per`
+
+Cites: guide §2.3, D5.
 """
 
 from collections import Counter

@@ -1,4 +1,6 @@
-"""A decision's name must not resolve to a column of the input."""
+"""A decision's name must not resolve to a column of the input.
+
+Cites: guide §2."""
 
 import pytest
 

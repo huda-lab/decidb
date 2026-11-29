@@ -19,6 +19,8 @@ a negative literal in an `IN` domain — DeciDB honors it instead of clamping to
 The oracle is an independent gurobipy formulation with the matching negative
 `lb`; for the bilinear case the oracle solves the *true* product (NonConvex=2)
 rather than mirroring DeciDB's McCormick linearization.
+
+Cites: guide §2, D41.
 """
 
 import pytest

@@ -30,6 +30,8 @@ Covers:
   - test_a_bool_decision_is_unaffected: a 0/1 domain cannot overflow and did not move
   - test_a_value_past_exact_integer_range_is_refused_in_sql_terms: the honest limit
   - test_the_backends_agree_beyond_int32: no answer depends on the host's solver
+
+Cites: guide §2.
 """
 
 import pytest

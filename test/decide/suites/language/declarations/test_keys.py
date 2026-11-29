@@ -20,6 +20,8 @@ Covers:
   - several declarators, each with its own key
   - `per T` keys on every stored column of T, the columns its clause reads as data included
   - result types, EXPLAIN, and every error a key raises
+
+Cites: guide §2.3, D5, D7, D56.
 """
 
 import re

@@ -2,6 +2,8 @@
 
 Multiple DECIDE variables allow modeling richer problems where rows have
 more than one decision per tuple.
+
+Cites: guide §2.
 """
 
 from testkit.oracle.model import VarType, ObjSense

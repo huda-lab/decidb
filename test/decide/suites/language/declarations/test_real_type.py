@@ -7,6 +7,8 @@ Covers:
   - test_real_with_when: REAL variable + WHEN conditional
   - test_real_with_per: REAL variable + `per` grouping
   - test_real_minimize: REAL variable with MINIMIZE (coefficient-sign path)
+
+Cites: guide §2.
 """
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus

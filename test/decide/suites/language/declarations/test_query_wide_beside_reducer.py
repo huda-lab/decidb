@@ -16,6 +16,8 @@ Two things had to change, and they fail differently:
 
 The paper's `max_shortfall` shape (§3.1) is the motivating example: a query-wide
 slack variable that absorbs whatever an aggregate constraint cannot meet.
+
+Cites: guide §2.2, guide §5.
 """
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
