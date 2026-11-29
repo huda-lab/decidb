@@ -236,6 +236,12 @@ and judges the answer against that reading. `make decide-test` runs a few seeds 
 .venv/bin/python -m fuzz frames --count 20 --broken cyclic-ignored   # a wrong oracle: it must report mismatches
 ```
 
+`make decide-fuzz` runs `FUZZ_COUNT` seeds of each module (default 1000) on DeciDB's own backend, then
+`FUZZ_HIGHS_COUNT` (default 400) under HiGHS. Both fall inside the seed ranges `fuzz/known.py` records its failures
+from, so only a new failure fails the run. `make decide-extended`, the extended tier for nightly and release runs, is
+`decide-fuzz` and then `decide-test-debug`, the suite on the debug build (run `make debug` first); coverage stays
+`make decide-coverage`.
+
 The rest is in the docstring of `fuzz/__init__.py`.
 
 ## Adding a New Test

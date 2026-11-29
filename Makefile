@@ -1,4 +1,4 @@
-.PHONY: all opt unit clean debug release test unittest allunit benchmark docs doxygen format sqlite decide-setup decide-test decide-test-debug decide-golden decide-smoke decide-ci-cache decide-clean-results decide-coverage decide-coverage-build decide-bench decide-bench-setup decide-bench-manual decide-view grammar grammar-build
+.PHONY: all opt unit clean debug release test unittest allunit benchmark docs doxygen format sqlite decide-setup decide-test decide-test-debug decide-fuzz decide-extended decide-golden decide-smoke decide-ci-cache decide-clean-results decide-coverage decide-coverage-build decide-bench decide-bench-setup decide-bench-manual decide-view grammar grammar-build
 
 all: release
 opt: release
@@ -572,6 +572,18 @@ decide-ci-cache:
 DECIDE_DEBUG_TIME_SCALE ?= 8
 decide-test-debug:
 	DECIDB_EXE_PATH=$(PROJ_DIR)build/debug/decidb DECIDB_TEST_TIME_SCALE=$(DECIDE_DEBUG_TIME_SCALE) test/decide/run_tests.sh
+
+# Many fuzz seeds, inside the ranges fuzz/known.py records its failures from, so that only a new failure fails:
+# FUZZ_COUNT seeds of each module on DeciDB's own backend, then FUZZ_HIGHS_COUNT under HiGHS.
+FUZZ_COUNT ?= 1000
+FUZZ_HIGHS_COUNT ?= 400
+decide-fuzz:
+	cd test/decide && .venv/bin/python -m fuzz all --count $(FUZZ_COUNT)
+	cd test/decide && .venv/bin/python -m fuzz all --count $(FUZZ_HIGHS_COUNT) --solver highs
+
+# The extended tier, for nightly and release runs: the fuzz seeds above and the suite on the debug build (run make
+# debug first). Coverage is make decide-coverage.
+decide-extended: decide-fuzz decide-test-debug
 
 # Deletes the run logs in test/decide/results/: the perf_*.json files of older runs (per-test timings, which nothing
 # reads) and the matrix_* folders of run_direct_matrix.sh. The oracle cache (oracle_cache.v2.json) goes only with
