@@ -553,8 +553,8 @@ Markers are registered in `test/decide/pytest.ini`, and an unregistered marker
 is a collection error (`--strict-markers`). No marker names a feature: a test's
 file says what it covers, and `-k` selects by file or test name (it also matches
 the names of a test's marks: [`test/decide/README.md`](../../../test/decide/README.md)
-§ Running Tests). `large_scale` marks the two scale tests (`-m large_scale`,
-`-m "not large_scale"`). `timing` marks the tests that wait on a real clock, a solver
+§ Running Tests). `large_scale` marks the scale tests, the oracle-checked tests on a few hundred to several
+thousand rows (`-m large_scale`, `-m "not large_scale"`). `timing` marks the tests that wait on a real clock, a solver
 time limit or an interrupt: those of `suites/pipeline/s07_solver/test_time_limit.py`
 and `suites/pipeline/s08_execution/test_slow_solves.py`, and
 `test_an_interrupt_stops_the_bottom_up_evaluation` (`-m "not timing"` leaves them out).
@@ -563,7 +563,7 @@ and each DIAGNOSE kind a test reaches (`make decide-smoke` runs them serially).
 `workloads` and `ci` are set at collection by the rule of `testkit/plugins/tiers.py`:
 `workloads` marks the tests that read the generated TPC-H copy (`_oracle_db_path`) or
 live under `suites/workloads/`, and `ci` every other test that neither waits on a real
-clock, pins Gurobi, unsets the forced backend (`unforced_solver`) nor names it in its
+clock, carries `large_scale`, pins Gurobi, unsets the forced backend (`unforced_solver`) nor names it in its
 code, so the CI workflow runs it with DeciDB on HiGHS. No marker leaves a test out of a
 run that does not select by it.
 

@@ -18,8 +18,8 @@ make decide-smoke                                # the smoke tier, serially, in 
 ./test/decide/run_tests.sh                       # the suite alone
 ./test/decide/run_tests.sh -k bilinear           # tests whose name or file holds the text
 ./test/decide/run_tests.sh -k test_q01_knapsack_binary
-./test/decide/run_tests.sh -m large_scale        # only the two scale tests
-./test/decide/run_tests.sh -m "not large_scale"  # every test but those two
+./test/decide/run_tests.sh -m large_scale        # only the scale tests
+./test/decide/run_tests.sh -m "not large_scale"  # every test but those
 ./test/decide/run_tests.sh -m "not timing"       # every test but those that wait on a real clock
 ./test/decide/run_tests.sh -m ci                 # the tier the CI workflow runs
 ./test/decide/run_tests.sh -m "not workloads"    # every test but those on the generated TPC-H copy
@@ -37,8 +37,8 @@ needs a Gurobi licence as `make decide-test` does. The other two are set at coll
 fixtures, parameters, folder and code (`testkit/plugins/tiers.py`, whose docstring holds the rule): `workloads` marks
 the tests that read the generated TPC-H copy (`_oracle_db_path`) or live under `suites/workloads/`, and `ci` the tests
 that run as the CI workflow runs them, with DeciDB on HiGHS, gurobipy's own licence, no network and no real clock. A
-test that pins Gurobi, unsets the forced backend (`unforced_solver`) or sets the backend in its own code stays out of
-`ci`. No mark leaves a test out of a run that does not ask for one.
+test that pins Gurobi, unsets the forced backend (`unforced_solver`), sets the backend in its own code or carries
+`large_scale` stays out of `ci`. No mark leaves a test out of a run that does not ask for one.
 
 `-k` matches text, ignoring case, in a test's name (its parameter id included), its file and folder, its class and the
 names of the marks it carries. To run one file, name it: `-k test_min_max.py` selects the 57 tests of
@@ -122,7 +122,8 @@ The runner has no Gurobi licence, so `ci` leaves out every test that needs one o
 HiGHS: a test that pins Gurobi, one that unsets the forced backend (`unforced_solver`, after which DeciDB picks
 Gurobi where it is licensed), and one that sets or unsets the backend in its own code. It also leaves out the tests
 that wait on a real clock (`timing`), which a shared runner does not keep, and the `workloads`, whose TPC-H copy is
-generated with DuckDB's `tpch` extension, a download. The rule is `testkit/plugins/tiers.py`.
+generated with DuckDB's `tpch` extension, a download, and the `large_scale` tests, whose live oracle models are past
+the bundled licence's limits. The rule is `testkit/plugins/tiers.py`.
 
 The oracle answers from two sources. gurobipy's bundled licence solves the models that are built live, which are a few
 rows each. The recorded models are answered from `ci/oracle_cache.v2.json`, a content-keyed cache (§ Oracle Cache)

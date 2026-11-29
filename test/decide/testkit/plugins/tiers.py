@@ -7,6 +7,8 @@ reads what a test is made of: its fixtures, its parameters, its folder and the n
   network and no real clock. Every test that is not a workload is in ``ci`` unless one of these holds:
 
   - it carries ``timing``: it waits on a real clock, which a shared runner does not keep;
+  - it carries ``large_scale``: its oracle model, built from thousands of rows and solved live, is past the limits of
+    gurobipy's size-limited licence;
   - it pins Gurobi: it takes ``decidb_cli_gurobi`` as a fixture, a parameter of it names Gurobi (``gurobi`` or that
     fixture's name, alone or inside a list or tuple), or its code names that fixture, as a test that fetches it by name
     does;
@@ -43,6 +45,9 @@ UNFORCED: Final = "unforced_solver"
 
 #: The variable that forces DeciDB's backend; a test whose code names it chooses its backend itself.
 FORCE_VAR: Final = config.FORCE_SOLVER_ENV
+
+#: The marks a test carries that keep it out of ci: a real clock, and a live oracle model past the size-limited licence.
+OUT_OF_CI_MARKS: Final = ("timing", "large_scale")
 
 #: The fixture that builds the TPC-H copy the oracle reads, and the folder of the workloads.
 TPCH_COPY: Final = "_oracle_db_path"
@@ -94,7 +99,9 @@ def tier_marks(item: Any) -> tuple[str, ...]:
     """The tier marks the rule gives the test: ``workloads``, ``ci`` or none."""
     if is_workload(item):
         return ("workloads",)
-    if item.get_closest_marker("timing") is not None or pins_gurobi(item) or UNFORCED in item.fixturenames:
+    if any(item.get_closest_marker(mark) is not None for mark in OUT_OF_CI_MARKS):
+        return ()
+    if pins_gurobi(item) or UNFORCED in item.fixturenames:
         return ()
     if _names(_code(item), FORCE_VAR):
         return ()

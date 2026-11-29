@@ -103,6 +103,10 @@ def test_a_timing_test_is_not_ci():
     assert tiers.tier_marks(_item(marks=("timing",))) == ()
 
 
+def test_a_large_scale_test_is_not_ci():
+    assert tiers.tier_marks(_item(marks=("large_scale",))) == ()
+
+
 def test_minus_m_selects_by_the_marks_the_hook_adds(tmp_path):
     def collect(mark):
         command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"]
