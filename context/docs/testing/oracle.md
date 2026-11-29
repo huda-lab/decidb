@@ -313,7 +313,9 @@ enforced: `by_data(oracle_data, decide_var_names)`, `recorded` with the model of
 `oracle_result` (`observe_solves()` in `testkit/oracle/recorder.py`, which changes no key and no cache entry), the
 restated objective at the call's `Abs(tolerance)`, and each `ROUND(<column>, n)` of the test's DECIDE SQL as the
 column's rounding. A twin passes when its test passes and the strict judgment finds nothing; a pass with no strict
-judgment fails. Each twin module states two tables, which `p4_twins.py` keeps:
+judgment fails. A case table (§3.10) has twins: its `test_case` calls the engine's `run`, whose last call is
+`compare_solutions`, so the twin rule counts that call as reaching it, and each case's twin is
+`test_<name>_strict.py::test_case[<id>]`. Each twin module states two tables, which `p4_twins.py` keeps:
 
 - `DEFECTS`: a node id that reproduces a DeciDB defect filed under `## Open` in `context/docs/issues/bugs.md`, with
   its modes. It is an xfail there, and a failure once the defect is gone.
@@ -531,6 +533,29 @@ models the scope statements cannot state (`judge_rows` and `judge_assignment` in
 relations. All three, and the suites that use them, are described in
 [scope_suite.md](scope_suite.md).
 
+### 3.10 Raw cases (`testkit/cases/case.py`, `testkit/cases/engine.py`)
+
+A raw case states a hand-built oracle test as data. `RawCase` holds the test's id (its pytest id), DeciDB's query and
+the query that reads the oracle's rows, both verbatim, the recorded model's name (`label`) and the function that fills
+the model from the rows (`model(oracle_solver, data)`), one restatement of DeciDB's objective, and the decisions
+`compare_solutions` compares (`("x",)` unless the case names others). The restatement is `coeff`, a function of the
+answer's columns that returns the `coeff_fn` of each row, or `total`, the `decidb_objective_fn` of the whole answer.
+
+`run(case, cli, conn, oracle)` in `testkit/cases/engine.py` takes a test's steps in the test's order: DeciDB's query,
+the oracle's rows, `create_model(label)`, the model, `solve()`, the coefficients from DeciDB's columns, and last
+`compare_solutions(rows, cols, result, data, list(decisions), coeff_fn=..., decidb_objective_fn=...)`, where the
+restatement the case does not name is None, that keyword's default. The engine adds no check of its own: the CLI
+wrapper's checks apply to its queries. A file's cases are its `CASES` table, run by one test:
+
+```python
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case.id)
+def test_case(case, decidb_cli, duckdb_conn, oracle_solver):
+    run(case, decidb_cli, duckdb_conn, oracle_solver)
+```
+
+so a case's node id is `<file>::test_case[<id>]`. A mark a case carries is `pytest.param(case, marks=...)`; the tier
+marks follow from the fixtures, as for any test.
+
 ---
 
 ## 4. Running Tests
@@ -634,6 +659,8 @@ def test_my_new_query(decidb_cli, duckdb_conn, oracle_solver):
         coeff_fn=lambda row: {"x": float(row[decidb_cols.index("col2")])},
     )
 ```
+
+In a file with a `CASES` table, add a `RawCase` there (§3.10) instead of a function of this shape.
 
 For aggregate operators with non-trivial semantics (`per` / `by` groups, `<>`,
 bilinear, MIN/MAX hard cases, the two-level objective), import helpers from

@@ -7,9 +7,11 @@ A twin module (``testkit/plugins/twins.py``) runs its module's tests again insid
 which call ``compare_solutions`` on stand-in results, skipped; a twin itself skipped), the script
 reads the module's syntax tree: a test function (``test...`` at module level) that is not marked ``large_scale``
 reaches ``compare_solutions`` when its source names it, itself or through a function the module defines, at any
-depth (the closure ``twins()`` takes at run time). When one does, the script writes the twin module from its template
-(``TEMPLATE``), keeping the ``DEFECTS`` and ``UNJUDGED`` of a twin already there, source text as it is; a twin equal to
-what it would write stays. It writes nothing else.
+depth (the closure ``twins()`` takes at run time); a name the module imports from an engine of ``ENGINES``
+(``from testkit.cases.engine import run``, a case table's engine) reaches the name that engine's last call reads, as
+``twins()`` reads the global by its ``__module__`` and ``__qualname__``. When one does, the script writes the twin
+module from its template (``TEMPLATE``), keeping the ``DEFECTS`` and ``UNJUDGED`` of a twin already there, source text
+as it is; a twin equal to what it would write stays. It writes nothing else.
 
 Usage, from the repository root, with the test environment's Python (it provides Black)::
 
@@ -41,6 +43,8 @@ import black
 
 #: The name a test reaches to get a twin.
 REACHING = frozenset({"compare_solutions"})
+#: The engines whose call reaches a name, by (module, name), as ``testkit/plugins/twins.py`` states them.
+ENGINES = {("testkit.cases.engine", "run"): "compare_solutions"}
 LARGE_SCALE = "large_scale"
 _MODE = black.Mode(line_length=120, string_normalization=False)
 _HERE = Path(__file__).resolve().parent
@@ -85,10 +89,23 @@ def _names(node: ast.AST) -> set[str]:
     return found
 
 
+def engine_names(tree: ast.Module) -> set[str]:
+    """The names the module binds, at module level, to an engine of ``ENGINES`` whose call reaches ``REACHING``."""
+    return {
+        alias.asname or alias.name
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+        if ENGINES.get((node.module, alias.name)) in REACHING
+    }
+
+
 def reaching_tests(tree: ast.Module) -> list[str]:
-    """The module-level test functions that reach ``REACHING`` through the module's own functions, not large_scale."""
+    """The module-level test functions that reach ``REACHING`` through the module's own functions, or call an engine
+    that does, not large_scale."""
     functions = {node.name: node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
     names = {name: _names(node) for name, node in functions.items()}
+    reached = REACHING | engine_names(tree)
 
     def reaches(name: str) -> bool:
         seen, todo = set(), [name]
@@ -97,7 +114,7 @@ def reaching_tests(tree: ast.Module) -> list[str]:
             if current in seen:
                 continue
             seen.add(current)
-            if names[current] & REACHING:
+            if names[current] & reached:
                 return True
             todo += [called for called in names[current] if called in functions]
         return False
@@ -286,6 +303,19 @@ UNJUDGED = {}
 globals().update(twins(_module, defects=DEFECTS, unjudged=UNJUDGED))
 '''
 
+_ENGINE = """\
+import pytest
+
+from testkit.cases.engine import run as run_case
+
+CASES = []
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_case(case, decidb_cli, duckdb_conn, oracle_solver):
+    run_case(case, decidb_cli, duckdb_conn, oracle_solver)
+"""
+
 #: (label, files under ROOT, exit of the dry run, the twin's text after --write holds, a line the output holds)
 _CASES = [
     (
@@ -337,6 +367,20 @@ _CASES = [
         "DEFECTS is not one",
     ),
     ("a module that does not parse", {"suites/pkg/test_e.py": "def (\n"}, 2, None, "does not parse"),
+    (
+        "a case table's engine reaches",
+        {"suites/pkg/test_a.py": _ENGINE},
+        1,
+        ("from suites.pkg import test_a as _module\n",),
+        "would write suites/pkg/test_a_strict.py",
+    ),
+    (
+        "a run from elsewhere does not reach",
+        {"suites/pkg/test_a.py": _ENGINE.replace("testkit.cases.engine", "subprocess")},
+        0,
+        None,
+        "0 twins",
+    ),
     ("a hidden folder is skipped", {"suites/.hidden/test_f.py": "def (\n"}, 0, None, "0 twins"),
     ("__pycache__ is skipped", {"suites/__pycache__/test_g.py": "def (\n"}, 0, None, "0 twins"),
     ("the kit's own tests are skipped", {"suites/tooling/test_h.py": _REACHES}, 0, None, "0 twins"),

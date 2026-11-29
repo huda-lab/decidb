@@ -281,7 +281,8 @@ test/decide/
 │                           # with judge/alignment.py and judge/reference.py, and judge/mutants.py the mutants of
 │                           # its references, which plugins/judge_mutants.py runs when loaded with -p;
 │                           # plugins/twins.py builds the twin modules, whose strict judgment is judge/strict.py;
-│                           # the suite log's writer and compare are harness/suite_log.py
+│                           # the suite log's writer and compare are harness/suite_log.py; cases/ states a test
+│                           # as data: cases/case.py's RawCase, run by cases/engine.py (oracle.md §3.10)
 ├── golden/                 # golden model dumps: corpus, baselines, check and capture
 ├── fuzz/                   # differential fuzzers
 ├── suites/                 # the tests, one folder per kind of promise (language/, pipeline/, direct/,

@@ -13,7 +13,9 @@ A twin module, ``test_<name>_strict.py`` beside ``test_<name>.py`` (written by `
   dunder names, so its fixtures, the fixtures it imports (autouse ones among them), ``pytestmark`` and
   ``pytest_generate_tests`` come along;
 - a twin of each test function that reaches a name of ``reaching`` through the module's own functions (a static
-  closure over their syntax trees), unless it is marked ``large_scale`` or ``unjudged`` names it.
+  closure over their syntax trees), unless it is marked ``large_scale`` or ``unjudged`` names it. A global of the
+  module that is a case table's engine (``testkit/cases/engine.py``'s ``run``, by its ``__module__`` and
+  ``__qualname__``) reaches ``compare_solutions``, the engine's last call, so a case table's ``test_case`` has twins.
 
 A twin is ``functools.wraps(test)``, so pytest reads its signature through ``__wrapped__`` and its marks come with its
 ``__dict__``. It runs the test inside ``strictly()`` (``testkit/judge/strict.py``), where ``compare_solutions`` also
@@ -50,6 +52,9 @@ from testkit.judge.strict import strictly
 
 #: The marker of a test no twin runs.
 LARGE_SCALE = "large_scale"
+
+#: The engines a test reaches a name through, by ``(__module__, __qualname__)``: the name each one's last call reads.
+ENGINES = {("testkit.cases.engine", "run"): "compare_solutions"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,9 +147,16 @@ def reaches(module: ModuleType, function: FunctionType, reaching: frozenset[str]
             return True
         for name in names:
             value = vars(module).get(name)
+            if _engine_reached(value) in reaching:
+                return True
             if inspect.isfunction(value) and value.__module__ == module.__name__:
                 todo.append(value)
     return False
+
+
+def _engine_reached(value: object) -> str | None:
+    """The name an engine of ``ENGINES`` reaches, when ``value`` is that engine; else None."""
+    return ENGINES.get((getattr(value, "__module__", None), getattr(value, "__qualname__", None)))
 
 
 def node_id() -> str:

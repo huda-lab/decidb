@@ -81,7 +81,8 @@ test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_judges.py --self-t
 ```
 
 - `p4_twins.py` writes or refreshes the twin modules: a `test_<name>_strict.py` beside each test module whose tests
-  reach `compare_solutions`, which runs them again inside `strictly()` (`testkit/plugins/twins.py`). A twin's
+  reach `compare_solutions`, themselves or through a case table's engine (`testkit/cases/engine.py`'s `run`), which
+  runs them again inside `strictly()` (`testkit/plugins/twins.py`). A twin's
   `DEFECTS` and `UNJUDGED` are kept when it runs again, as it does after a merge of `master`.
 
 ```bash
