@@ -116,6 +116,18 @@ START, the commit the phase starts from.
   `suites/workloads/`; the rest are restated on small named datasets. The first family is the trial that decides how
   far the phase goes. The value-to-SQL renderers still written inside test files give way to `cases/sqltext.py` as
   their families convert.
+- **Twins left unjudged.** The `UNJUDGED` entries of the twin modules (`testkit/plugins/twins.py`), each a case to
+  state with its alignment, after which its entry goes:
+  - `suites/language/declarations/test_signed_variables.py`: `test_signed_default_preserved`, `test_signed_integer`,
+    `test_signed_linear`, `test_signed_lower_bound_only`, `test_signed_mccormick`, `test_signed_mccormick_asymmetric`,
+    `test_signed_strict_integer`. Their `oracle_data` holds `l_extendedprice` (and `l_quantity`) alone while the
+    answer's rows also show `l_orderkey` and `l_linenumber`, so the rank pairing lines the rows up wrongly; lined up by
+    position, each answer meets the whole model.
+  - `suites/language/reducers/test_inner_when.py::test_when_with_parallel_sum_and_offset`: it names `x` alone among the
+    decisions it passes `compare_solutions`, and the query decides `y` too.
+  - The 42 cases of `suites/direct/rules/test_s1_uniform_matroid.py` (30) and `test_s2_laminar_matroid.py` (12) whose
+    oracle finds them infeasible: `agree_with_oracle` checks DeciDB's error and calls no `compare_solutions`, so their
+    twins run them as they are. A case that states its expected status needs no twin.
 - **Needs.** One judge and one evaluator (TEST-20).
 - **Done when.** Per family: the gates Matrix, No arm lost, Broken on purpose and No product change, and the map from
   old tests to cases reviewed with the owner.

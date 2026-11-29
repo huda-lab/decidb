@@ -204,12 +204,15 @@ test/decide/
 │                           # the suite's named tolerances are oracle/tolerance.py, and oracle/evaluate.py
 │                           # reads a recorded model at an answer; judge/answer.py is the one judge of an answer,
 │                           # with judge/alignment.py and judge/reference.py, and judge/mutants.py the mutants of
-│                           # its references, which plugins/judge_mutants.py runs when loaded with -p; the suite
-│                           # log's writer and compare are harness/suite_log.py
+│                           # its references, which plugins/judge_mutants.py runs when loaded with -p;
+│                           # plugins/twins.py builds the twin modules, whose strict judgment is judge/strict.py;
+│                           # the suite log's writer and compare are harness/suite_log.py
 ├── golden/                 # golden model dumps: corpus, baselines, check and capture
 ├── fuzz/                   # differential fuzzers
 ├── suites/                 # the tests, one folder per kind of promise (language/, pipeline/, direct/,
-│                           # messages/, diagnose/, robustness/, workloads/, tooling/), with their support modules
+│                           # messages/, diagnose/, robustness/, workloads/, tooling/), with their support modules;
+│                           # test_<name>_strict.py beside a module that calls compare_solutions is its twin, which
+│                           # runs those tests again judged against the oracle's whole model (oracle.md §3.2)
 ├── tools/                  # scripts of the suite's redesign; migrate/ holds the codemods of its Phases 1 and 4,
 │                           # rehome.py the move of its Phase 3; inventory.py writes context/docs/testing/inventory.md
 ├── _tpch_oracle.duckdb     # the oracle's TPC-H data (generated, gitignored)
