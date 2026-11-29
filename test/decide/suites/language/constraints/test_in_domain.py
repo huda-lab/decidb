@@ -10,7 +10,7 @@ import pytest
 
 from testkit.oracle.model import VarType, ObjSense
 from testkit.judge.answer import compare_solutions
-from testkit.oracle.brute_force import judge_rows
+from testkit.judge.answer import judge_rows
 from testkit.oracle.encodings import add_in_domain
 from suites.language.scope_cases import answer, dump_counts
 

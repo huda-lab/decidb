@@ -13,7 +13,7 @@ its hand-written equivalent (robust to alternate optima), plus the error paths.
 import pytest
 
 from testkit.oracle.model import ObjSense, VarType
-from testkit.oracle.brute_force import judge_rows
+from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer, dump_counts
 
 # Sole-norm objective so the achieved norm value *is* the objective (unique at

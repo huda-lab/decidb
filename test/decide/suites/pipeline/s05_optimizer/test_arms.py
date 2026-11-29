@@ -1,14 +1,14 @@
 """Optimizer-pass branches the rest of the suite does not reach (BLOAT-29).
 
 Each case names the branch it reaches. Answers are judged against every assignment of three rows
-(`testkit.oracle.brute_force.judge_rows`); an error is pinned by its text. The source is `t(id, c)` with three rows.
+(`testkit.judge.answer.judge_rows`); an error is pinned by its text. The source is `t(id, c)` with three rows.
 """
 
 import re
 
 import pytest
 
-from testkit.oracle.brute_force import judge_rows
+from testkit.judge.answer import judge_rows
 
 _ROWS = "(VALUES (1, -2), (2, 3), (3, -1)) t(id, c)"
 _DATA = (-2, 3, -1)

@@ -29,7 +29,10 @@ Which tests cover what is [inventory.md](inventory.md), generated from the suite
 - **scope oracle** (✓): the scope suites state rows, decisions and clauses to `suites.language.scope_oracle.ScopedModel`
   in plain Python; `judge_scoped` checks that the answer gives every class one value, satisfies every generated clause
   and matches the oracle's optimum. For shapes the scope oracle cannot state, `testkit/oracle/brute_force.py` enumerates
-  every assignment. See [scope_suite.md](scope_suite.md).
+  every assignment, and `judge_rows` judges the answer against it; the full language's oracle,
+  `testkit/oracle/language.py`, is read by `judge_language`. `compare_solutions`, `judge_rows` and `judge_language`
+  (`testkit/judge/answer.py`) each tell the one judge what they checked and raise what they always raised. See
+  [scope_suite.md](scope_suite.md).
 - **constraint only**: checks that constraints hold and the result is non-empty, not optimality. Acceptable only for a
   pure feasibility query (no objective); a new correctness test uses an oracle.
 - **xfail**: a known defect or an unbuilt feature, kept so the fix is detected.

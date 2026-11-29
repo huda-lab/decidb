@@ -35,9 +35,9 @@ Values are symbolic: a linear form over decision instances (``Column``), extremu
 (``Extremum``) and absolute values (``Absolute``), with a constant under ``CONSTANT``.
 Signatures freeze those forms by identity before any number is substituted, so two
 instances that would solve to the same value never collapse. ``solve`` states extrema and
-absolute values exactly (pick and sign indicators); ``judge``, ``feasible`` and
-``brute_force`` evaluate the same generated instances numerically, so the solved model and
-the numeric reading cannot drift apart.
+absolute values exactly (pick and sign indicators); ``feasible`` and ``brute_force``, and
+``judge_language`` (``testkit/judge/answer.py``), evaluate the same generated instances
+numerically, so the solved model and the numeric reading cannot drift apart.
 
 The run-time errors of the language are ``ScopeError`` with the fixed phrase DeciDB's
 message carries. A construct the language refuses at bind or plan time (§3.7) raises
@@ -1010,30 +1010,7 @@ class AnrModel:
             values.extend([fallback] * missing)
         return self._combine(node.kind, values)
 
-    # -- reading DeciDB's answer and assignments ----------------------------------
-
-    def values_of(self, answer: Sequence[Row]) -> dict[Column, float]:
-        """DeciDB's answer, row-aligned with ``rows``, as one value per decision instance.
-        Every row of a class must show one value, whole for a whole-numbered decision and
-        within its bounds."""
-        assert len(answer) == len(self.rows), f"{len(answer)} result rows, expected {len(self.rows)}"
-        values: dict[Column, float] = {}
-        for name, decision in self.decisions.items():
-            for i, row in enumerate(answer):
-                if self.classes[name][i] is None:
-                    assert row[name] is None, f"{name} has no value on row {i} (D5), shows {row[name]}"
-                    continue
-                value = float(row[name])
-                column = Column(name, self.classes[name][i])
-                seen = values.setdefault(column, value)
-                assert abs(seen - value) <= _TOLERANCE, f"{name} shows {seen} and {value} on one class (row {i})"
-                if decision.var_type != VarType.CONTINUOUS:
-                    assert abs(value - round(value)) <= _TOLERANCE, f"{name} = {value} is not whole"
-                assert value >= decision.lb - _TOLERANCE, f"{name} = {value} is below {decision.lb}"
-                assert (
-                    decision.ub is None or value <= decision.ub + _TOLERANCE
-                ), f"{name} = {value} is above {decision.ub}"
-        return values
+    # -- the number a form reaches, and assignments --------------------------------
 
     def evaluate(self, form: Mapping, values: Mapping[Column, float]) -> float:
         """A form's number under one value per decision instance."""
@@ -1076,17 +1053,6 @@ class AnrModel:
             if value < decision.lb - _TOLERANCE or (decision.ub is not None and value > decision.ub + _TOLERANCE):
                 return False
         return all(self.holds(self.evaluate(instance.form, values), instance.sense) for instance in instances)
-
-    def judge(self, answer: Sequence[Row], clauses: Sequence[Scope], objective: Objective | None) -> float:
-        """Check DeciDB's answer against every generated instance and return the
-        objective it reaches."""
-        values = self.values_of(answer)
-        for instance in self.generate(clauses):
-            lhs = self.evaluate(instance.form, values)
-            assert self.holds(
-                lhs, instance.sense
-            ), f"a generated clause is violated: {self.render(instance)} (left side - right side = {lhs})"
-        return self.evaluate(self.objective_form(objective), values)
 
     def assignments(self, domains: Mapping[str, Iterable[float]]) -> Iterator[dict[Column, float]]:
         """Every assignment of one value from its decision's domain to every instance."""

@@ -14,7 +14,7 @@ import itertools
 import pytest
 
 from testkit.oracle import language as anr
-from testkit.oracle.brute_force import judge_rows
+from testkit.judge.answer import judge_rows
 from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import (
     SHIP,
@@ -30,6 +30,7 @@ from suites.language.scope_cases import (
 )
 from suites.language.scope_oracle import CONSTANT, Decision, Nested, Reduce, Scoped, ScopedModel, ScopedObjective
 from testkit.oracle.model import ObjSense
+from testkit.judge.answer import judge_language
 
 
 def _query(objective: str, clause: str = "ship <= S.demand", decide: str = "ship(INT)") -> str:
@@ -378,7 +379,7 @@ def test_a_former_two_level_refusal_answers(decidb_cli, scope_solver, objective_
     sense = ObjSense.MAXIMIZE if objective_sql.startswith("MAXIMIZE") else ObjSense.MINIMIZE
     goal = anr.Objective(sense, objective)
     model = anr.AnrModel(table_rows(GROUPS, GROUP_ROWS), [anr.Decision("x")])
-    assert model.judge(answer(decidb_cli, sql), clauses, goal) == pytest.approx(
+    assert judge_language(model, answer(decidb_cli, sql), clauses, goal) == pytest.approx(
         model.solve(scope_solver, clauses, goal).objective
     )
 
@@ -407,7 +408,7 @@ def test_a_nested_reducer_in_a_constraint(decidb_cli, scope_solver):
     objective = anr.Objective(ObjSense.MAXIMIZE, anr.reduce("sum", ship))
     model = anr.AnrModel(joined(), [anr.Decision("ship")])
     result = aligned(answer(decidb_cli, sql), model)
-    assert model.judge(result, clauses, objective) == pytest.approx(
+    assert judge_language(model, result, clauses, objective) == pytest.approx(
         model.solve(scope_solver, clauses, objective).objective
     )
 

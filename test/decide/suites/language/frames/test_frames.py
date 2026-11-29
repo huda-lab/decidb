@@ -56,6 +56,7 @@ from suites.language.scope_cases import (
     values,
 )  # noqa: F401 -- fixture
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.judge.answer import judge_language
 
 T = table(
     "t", ("id", "product", "period", "demand", "price"), ((1, "A", 1, 5, 2.5), (2, "A", 2, 6, 1.5), (3, "B", 1, 7, 0.5))
@@ -320,7 +321,7 @@ class TestPoint:
         model = case.model()
         warnings = model.warnings(case.clauses, case.objective)
         assert result.returncode == 0 and not decidb_cli.settle_warnings(result.stderr, warnings).strip(), result.stderr
-        reached = model.judge(answer(decidb_cli, case.sql, warnings), case.clauses, case.objective)
+        reached = judge_language(model, answer(decidb_cli, case.sql, warnings), case.clauses, case.objective)
         expected = case.optimum
         if expected is None:
             expected = model.solve(scope_solver, case.clauses, case.objective).objective
@@ -353,7 +354,7 @@ def _judged(cli, solver, sql, rows, decisions, clauses, objective):
     result = cli.execute_raw(sql)
     warnings = model.warnings(clauses, objective)
     assert result.returncode == 0 and not cli.settle_warnings(result.stderr, warnings).strip(), result.stderr
-    reached = model.judge(answer(cli, sql, warnings), clauses, objective)
+    reached = judge_language(model, answer(cli, sql, warnings), clauses, objective)
     assert reached == pytest.approx(expected.objective, abs=1e-6)
     return reached
 
@@ -1312,7 +1313,7 @@ class TestRange:
         model = case.model()
         warnings = model.warnings(case.clauses, case.objective)
         assert result.returncode == 0 and not decidb_cli.settle_warnings(result.stderr, warnings).strip(), result.stderr
-        reached = model.judge(answer(decidb_cli, case.sql, warnings), case.clauses, case.objective)
+        reached = judge_language(model, answer(decidb_cli, case.sql, warnings), case.clauses, case.objective)
         expected = case.optimum
         if expected is None:
             expected = model.solve(scope_solver, case.clauses, case.objective).objective
@@ -2163,7 +2164,7 @@ def test_a_range_under_a_max_takes_its_push(scope_solver, decidb_cli):
     assert model.solve(scope_solver, clauses, objective).objective == pytest.approx(6)
     result = decidb_cli.execute_raw(sql)
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-    assert model.judge(answer(decidb_cli, sql), clauses, objective) == pytest.approx(6, abs=1e-6)
+    assert judge_language(model, answer(decidb_cli, sql), clauses, objective) == pytest.approx(6, abs=1e-6)
 
 
 class TestFieldsByKeys:

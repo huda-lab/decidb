@@ -26,6 +26,7 @@ from testkit.oracle.language import AnrModel, Col, Const, Objective, ScopeError
 from testkit.harness.output import assert_no_internal_leak
 
 from . import known
+from testkit.judge.answer import judge_language
 
 MODULES = ("nests", "frames", "bounds", "order_keys")
 DIRECT_MODES = ("off", "auto")
@@ -129,7 +130,7 @@ class Reference:
     def fault_in(self, answer: list[dict], expected: Expected) -> str | None:
         """What is wrong with ``answer``, read against every generated instance and the optimum."""
         try:
-            reached = self.model.judge(answer, self.clauses, self.objective)
+            reached = judge_language(self.model, answer, self.clauses, self.objective)
         except AssertionError as error:
             return f"an answer that breaks the language: {error}"
         if abs(reached - expected.objective) > _TOLERANCE * max(1.0, abs(expected.objective)):

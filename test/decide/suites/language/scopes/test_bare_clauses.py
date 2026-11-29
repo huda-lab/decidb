@@ -12,7 +12,7 @@ runs on both solvers; where one cannot load the model, its refusal is asserted i
 import pytest
 
 from testkit.oracle import language as anr
-from testkit.oracle.brute_force import judge_rows
+from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import (
     answer,
     const,
@@ -23,6 +23,7 @@ from suites.language.scope_cases import (
 )  # noqa: F401 -- scope_solver is a fixture
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
 from testkit.oracle.model import ObjSense
+from testkit.judge.answer import judge_language
 
 COLUMNS = ("id", "cap", "g", "w")
 ROWS = ((1, 3, "A", 2.0), (2, 5, "A", 4.0), (3, 7, "B", 1.0))
@@ -382,7 +383,7 @@ def test_a_reducer_inside_a_reducer_is_read_at_every_row(decidb_cli, scope_solve
     model = anr.AnrModel(table_rows(COLUMNS, ROWS), [anr.Decision("x")])
     sql = _query("x(INT)", "x <= cap AND SUM(MAX(x)) <= 5", "MAXIMIZE SUM(x)")
     assert (
-        model.judge(answer(decidb_cli, sql), clauses, objective)
+        judge_language(model, answer(decidb_cli, sql), clauses, objective)
         == pytest.approx(model.solve(scope_solver, clauses, objective).objective)
         == 3
     )

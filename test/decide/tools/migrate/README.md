@@ -1,4 +1,4 @@
-# Phase 1 codemods
+# Codemods of the test-suite redesign
 
 The two scripted edits of Phase 1 of the test-suite redesign
 ([`context/docs/testing/redesign.md`](../../../../context/docs/testing/redesign.md) § Phases). Each edits the test
@@ -34,3 +34,20 @@ Exit status: 0 when nothing is left to change or the changes were written; 1 whe
 file holds a shape the script cannot prove safe to edit, named by file and line, and then nothing is written.
 `--self-test` runs the script on its probe inputs and exits 0 when every probe gives its expected result. The rules
 are in each script's docstring.
+
+## Phase 4
+
+- `p4_judges.py` points the tests at the one judge (`testkit/judge/answer.py`): each `.judge(` call on the language
+  oracle's `AnrModel` becomes `judge_language(model, answer, clauses, objective)`, and the imports of `judge_rows` and
+  `judge` from `testkit/oracle/brute_force.py` move to `testkit.judge.answer` (`judge` as `judge_assignment`). Which
+  receiver each `.judge(` call has is read from a recording, `--sites FILE`, that a run writes with a plugin noting
+  each call's position and receiver class; a call the recording does not list stops the run.
+
+```bash
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_judges.py test/decide --sites SITES.json          # dry run
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_judges.py test/decide --sites SITES.json --write
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_judges.py --self-test
+```
+
+The dry run, `--write`, the exit status and `--self-test` follow the contract above. `suites/tooling/
+test_tools_migrate_p4.py` runs the `--self-test` of each Phase 4 codemod.

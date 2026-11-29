@@ -30,7 +30,7 @@ import pytest
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 
-from testkit.oracle.brute_force import judge_rows
+from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer
 from testkit.oracle.encodings import add_bool_and
 

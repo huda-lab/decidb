@@ -46,6 +46,7 @@ from suites.language.scope_cases import (
     on_highs_too,
 )  # noqa: F401 -- fixture
 from testkit.oracle.model import ObjSense, SolverStatus
+from testkit.judge.answer import judge_language
 
 X, SHIP = Var("x"), Var("ship")
 MAXIMIZE_X = Objective(ObjSense.MAXIMIZE, reduce("sum", X))
@@ -82,7 +83,7 @@ def _judged(cli, solver, sql, rows, decisions, clauses, objective):
     assert_no_internal_leak(result, sql)
     warnings = model.warnings(clauses, objective)
     assert result.returncode == 0 and not cli.settle_warnings(result.stderr, warnings).strip(), result.stderr
-    reached = model.judge(answer(cli, sql, warnings), clauses, objective)
+    reached = judge_language(model, answer(cli, sql, warnings), clauses, objective)
     assert reached == pytest.approx(expected.objective, abs=1e-6)
     return reached
 

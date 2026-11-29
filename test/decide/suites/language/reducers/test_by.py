@@ -16,7 +16,7 @@ Model size is read from DECIDB_DUMP_MODEL; optima are judged against
 import pytest
 
 from testkit.oracle import language as anr
-from testkit.oracle.brute_force import judge_rows
+from testkit.judge.answer import judge_rows
 from suites.diagnose.relation import rows as diagnose_rows
 from suites.diagnose.relation import run as run_diagnose
 from testkit.harness.output import assert_no_internal_leak
@@ -38,6 +38,7 @@ from suites.language.scope_cases import (
 )
 from suites.language.scope_oracle import CONSTANT, GLOBAL, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
 from testkit.oracle.model import ObjSense, VarType
+from testkit.judge.answer import judge_language
 
 
 def _ship_query(clause: str, sense: str = "MAXIMIZE", shipments=SHIPMENTS, depots=DEPOTS) -> str:
@@ -921,7 +922,7 @@ def test_a_nested_reducer_reads_its_by_group(decidb_cli, scope_solver):
     objective = anr.Objective(ObjSense.MAXIMIZE, anr.reduce("sum", ship))
     model = anr.AnrModel(joined(), [anr.Decision("ship")])
     result = aligned(answer(decidb_cli, _ship_query("sum(max(ship) by (D.region)) <= 5")), model)
-    assert model.judge(result, clauses, objective) == pytest.approx(
+    assert judge_language(model, result, clauses, objective) == pytest.approx(
         model.solve(scope_solver, clauses, objective).objective
     )
 

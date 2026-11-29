@@ -14,6 +14,10 @@ Status classification:
 The module also holds the one judge of an answer: ``judge`` runs five steps against a reference
 (``testkit/judge/reference.py``) through an alignment (``testkit/judge/alignment.py``), tells the judgment
 listeners, and raises the findings whose check its caller names; ``assess`` is the steps alone.
+
+``compare_solutions``, ``judge_rows``, ``judge_assignment`` and ``judge_language`` are adapters: each judges with
+``checks=frozenset()``, so the judgment is told and nothing is raised by the judge, then raises what it raised before
+the one judge, decided by the same comparison on the same numbers, in the same order and words.
 """
 
 from __future__ import annotations
@@ -25,7 +29,7 @@ from types import MappingProxyType
 from typing import Callable, Final, Hashable, TypeAlias
 
 from testkit.oracle.model import SolverResult, SolverStatus
-from testkit.oracle.tolerance import FLOAT, Scaled, Tolerance
+from testkit.oracle.tolerance import FLOAT, Abs, Scaled, Tolerance
 
 
 def _sortable(val):
@@ -124,6 +128,7 @@ def compare_solutions(
             raise ValueError("compare_solutions: pass either coeff_fn (linear) or decidb_objective_fn")
         decidb_obj = compute_decidb_objective(decidb_rows, decidb_cols, decide_var_names, coeff_fn)
     oracle_obj = oracle_result.objective_value
+    _judge_restated(decidb_rows, decidb_cols, oracle_result, decidb_obj, tolerance)
 
     obj_diff = abs(decidb_obj - oracle_obj)
     assert obj_diff <= tolerance, (
@@ -509,3 +514,97 @@ def _restated(
         if not abs(restated - reached) <= room:
             message = f"the test's objective {restated} is not the {reached} DeciDB's answer reaches (room {room:g})"
             verdict.add([Finding(check=Check.RESTATEMENT, label="objective", message=message)])
+
+
+# ---------------------------------------------------------------------------
+# The adapters: each asks the one judge, then raises what it always raised
+# ---------------------------------------------------------------------------
+
+
+def _judge_restated(
+    decidb_rows: list[tuple], decidb_cols: list[str], oracle_result: SolverResult, decidb_obj: float, tolerance: float
+) -> Verdict:
+    """``compare_solutions``' judgment: the objective it computed, restated against the oracle's optimum at its
+    tolerance. It pairs its rows itself, after the judgment, so the alignment lines nothing up."""
+    from testkit.judge.alignment import unaligned
+    from testkit.judge.reference import recorded
+
+    return judge(
+        Answer.of(decidb_rows, decidb_cols),
+        recorded(oracle_result),
+        unaligned("compare_solutions pairs its rows itself", decisions_printed=True),
+        origin="compare_solutions",
+        objective_tolerance=Abs(tolerance),
+        restated_objective=decidb_obj,
+        checks=frozenset(),
+    )
+
+
+def _raise_first(verdict: Verdict, *, unless: frozenset[Check] = frozenset()) -> None:
+    """The verdict's first finding outside ``unless`` as the ``AssertionError`` an ``assert`` with its text raises."""
+    for finding in verdict.findings:
+        if finding.check not in unless:
+            raise AssertionError(finding.message)
+
+
+def judge_assignment(
+    assignment: Mapping[str, int],
+    feasible: Callable[[Mapping[str, int]], bool],
+    objective: Callable[[Mapping[str, int]], float],
+) -> float:
+    """One assignment of solver columns, each whole, against ``feasible``: the objective it reaches. A value that is not
+    whole, then a broken constraint, raise ``AssertionError``."""
+    from testkit.judge.reference import assignment as one_assignment
+
+    verdict = judge(
+        Answer.of_dicts([assignment]),
+        one_assignment(list(assignment), feasible, objective),
+        origin="judge_assignment",
+        objective_tolerance=Abs(0.0),
+        objective=False,
+        checks=frozenset(),
+    )
+    _raise_first(verdict)
+    return verdict.reached
+
+
+def judge_rows(
+    rows: Sequence[Mapping[str, object]],
+    domains: Mapping[str, range],
+    feasible: Callable[[Mapping[str, int]], bool],
+    objective: Callable[[Mapping[str, int]], float],
+    maximize: bool = True,
+) -> None:
+    """Judge DeciDB's answer, one dict per result row, against every assignment of
+    ``domains``: a per-row decision ``x`` fills the solver columns ``x0``, ``x1``, ...; a
+    query-wide one, named bare in ``domains``, must show one value on every row."""
+    from testkit.judge.reference import enumerated
+
+    verdict = judge(
+        Answer.of_dicts(rows),
+        enumerated(domains, feasible, objective, maximize=maximize),
+        origin="judge_rows",
+        objective_tolerance=Abs(0.0),
+        checks=frozenset(),
+    )
+    _raise_first(verdict, unless=frozenset({Check.MEMBER, Check.OPTIMUM}))
+    assert verdict.reached == verdict.optimum
+
+
+def judge_language(
+    model: AnrModel, answer: Sequence[Row], clauses: Sequence[Scope], objective: Objective | None
+) -> float:  # noqa: F821
+    """Check DeciDB's answer, row-aligned with the language model's rows, against every generated instance and return
+    the objective it reaches. Every row of a class must show one value, whole for a whole-numbered decision and within
+    its bounds."""
+    from testkit.judge.reference import language
+
+    verdict = judge(
+        Answer.of_dicts(answer),
+        language(model, clauses, objective),
+        origin="judge_language",
+        objective_tolerance=Abs(0.0),
+        checks=frozenset(),
+    )
+    _raise_first(verdict)
+    return verdict.reached

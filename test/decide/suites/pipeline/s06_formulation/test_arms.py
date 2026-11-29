@@ -13,7 +13,8 @@ import pytest
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
-from testkit.oracle.brute_force import judge, judge_rows, optimum
+from testkit.judge.answer import judge_assignment as judge, judge_rows
+from testkit.oracle.brute_force import optimum
 
 _INFINITY = "CAST('Infinity' AS DOUBLE)"
 _MINUS_INFINITY = "CAST('-Infinity' AS DOUBLE)"

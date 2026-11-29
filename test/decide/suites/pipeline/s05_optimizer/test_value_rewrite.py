@@ -18,7 +18,7 @@ import re
 
 import pytest
 
-from testkit.oracle.brute_force import judge_rows
+from testkit.judge.answer import judge_rows
 from suites.diagnose.relation import run as run_diagnose
 from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import (

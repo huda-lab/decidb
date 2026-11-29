@@ -69,7 +69,7 @@ test/decide/
 │                              # with its alignments, alignment.py, and references, reference.py, §3.2) and the
 │                              # mutants of its references (mutants.py); plugins/judge_mutants.py judges the suite's
 │                              # answers against them when a run loads it with -p
-├── tools/                     # Scripts of the suite's redesign; migrate/ holds the Phase 1 codemods
+├── tools/                     # Scripts of the suite's redesign; migrate/ holds the codemods of Phases 1 and 4
 ├── results/                   # oracle_cache.v2.json and run logs (gitignored)
 └── suites/                    # The tests, one folder per kind of promise
     ├── language/              # What a query means: scope_oracle.py, the evaluator of per / when / by (§3.9),
@@ -287,6 +287,17 @@ killed, and under `raised`), and writes the counts at the end of the session to 
 (`judge_mutants_<worker>.json` in an xdist worker) in the suite log's directory, else in `results/`;
 `--judge-mutants-full` adds M2 and M5.
 
+**The adapters.** `compare_solutions`, `judge_rows`, `judge_assignment` and `judge_language` (all in
+`testkit/judge/answer.py`) are Adapters over the one judge: each calls `judge(..., checks=frozenset())`, so the
+judgment reaches the listeners and the judge raises nothing, then raises what the function raised before it had one
+judge: the same class, the same text (empty for `judge_rows`' bare comparison of the objective with the optimum), the
+same first failure, decided by the same comparison on the same numbers. `compare_solutions` judges the objective it
+computed as a restated objective against `recorded(oracle_result)` at `Abs(tolerance)`, with
+`unaligned("compare_solutions pairs its rows itself", decisions_printed=True)`, then pairs its rows by rank as before.
+`judge_rows` and `judge_assignment` judge against `enumerated` and `assignment` (`testkit/oracle/brute_force.py`'s
+statement: `x0`, `x1`, ... for a per-row `x`); `judge_language(model, answer, clauses, objective)` judges against
+`language`, in the language oracle's order and words.
+
 ### 3.3 Fixtures (`conftest.py`)
 
 | Fixture | Scope | Purpose |
@@ -477,7 +488,9 @@ decision is made up front, from the environment.
 The `per` / `when` / `by` language (`../language/guide.md` §1.1, §2, §4–§7) is judged by
 `suites/language/scope_oracle.py`, which reads no SQL and builds the model the language defines
 through `RecordingSolver`. `testkit/oracle/brute_force.py` enumerates the tiny
-models the scope oracle cannot state, and `suites/language/scope_cases.py` holds the deck's
+models the scope oracle cannot state (`judge_rows` and `judge_assignment` in
+`testkit/judge/answer.py` judge an answer against them, as `judge_language` judges one against
+`testkit/oracle/language.py`), and `suites/language/scope_cases.py` holds the deck's
 relations. All three, and the suites that use them, are described in
 [scope_suite.md](scope_suite.md).
 

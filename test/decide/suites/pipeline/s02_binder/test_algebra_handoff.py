@@ -8,7 +8,7 @@ scope oracle (`suites/language/scope_oracle.py`); a refusal names its kind and w
 
 import pytest
 
-from testkit.oracle.brute_force import judge_rows
+from testkit.judge.answer import judge_rows
 from suites.diagnose.relation import rows as diagnose_rows
 from suites.diagnose.relation import run as run_diagnose
 from suites.language.scope_cases import (  # noqa: F401 -- scope_solver is a fixture

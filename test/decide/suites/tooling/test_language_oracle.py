@@ -69,6 +69,7 @@ from suites.language.scopes.test_combinations import (
     _cells,
 )
 from testkit.oracle.model import ObjSense, SolverStatus
+from testkit.judge.answer import judge_language
 
 X = Var("x")
 
@@ -298,7 +299,7 @@ def test_todays_engine_agrees(decidb_cli, case):
         assert ScopeError.PHRASES[case.error] in result.stderr, result.stderr
         return
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-    reached = case.model().judge(answer(decidb_cli, case.sql), case.clauses, case.objective)
+    reached = judge_language(case.model(), answer(decidb_cli, case.sql), case.clauses, case.objective)
     assert reached == pytest.approx(case.optimum, abs=1e-6)
 
 

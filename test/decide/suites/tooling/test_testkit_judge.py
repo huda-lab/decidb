@@ -31,7 +31,11 @@ from testkit.judge.answer import (
     Verdict,
     add_judgment_listener,
     assess,
+    compare_solutions,
     judge,
+    judge_assignment,
+    judge_language,
+    judge_rows,
     remove_judgment_listener,
 )
 from testkit.judge.invariants import assert_backends_agree
@@ -1916,3 +1920,136 @@ def test_the_level_2_listener_writes_its_records_where_the_run_logs(tmp_path, mo
     records = json.loads((tmp_path / where).read_text(encoding="utf-8"))
     assert {r["operator"] for r in records} == {"M1", "M3", "M4", "M6"} and records[0]["applied"] == 1
     assert counter.records() == records  # the second judgment came after the session, unheard
+
+
+# --------------------------------------------------------------------------- the adapters
+
+
+@pytest.fixture
+def heard():
+    """The judgments a listener hears during the test."""
+    judgments: list[Judgment] = []
+    add_judgment_listener(judgments.append)
+    yield judgments
+    remove_judgment_listener(judgments.append)
+
+
+def compare(rows, *, objective=7.0, status=SolverStatus.OPTIMAL, tolerance=1e-4, **keywords):
+    """compare_solutions on rows (k, x) against an oracle whose x_0, x_1 are 3 and 1, maximizing 2 x_0 + x_1."""
+    keywords.setdefault("coeff_fn", lambda row: {"x": 2.0 if row[0] == 10 else 1.0})
+    result = SolverResult(status, objective, {"x_0": 3.0, "x_1": 1.0})
+    return compare_solutions(rows, ["k", "x"], result, [(10,), (20,)], ["x"], tolerance=tolerance, **keywords)
+
+
+@pytest.mark.parametrize(
+    ("objective", "raised"), [(7.0 + 1e-4, False), (math.nextafter(7.0 + 1e-4, math.inf), True)], ids=["at", "past"]
+)
+def test_compare_solutions_raises_its_text_past_its_tolerance_and_publishes_the_restated_objective(
+    heard, objective, raised
+):
+    rows = [(10, 3.0), (20, 1.0)]
+    if raised:
+        with pytest.raises(AssertionError) as error:
+            compare(rows, objective=objective)
+        assert type(error.value) is AssertionError
+        assert str(error.value) == (
+            f"Objective mismatch: DeciDB=7.000000, Oracle={objective:.6f}, diff={abs(7.0 - objective):.6f} "
+            "(tolerance=0.0001)"
+        )
+    else:
+        assert compare(rows, objective=objective).status == "identical"
+    (judgment,) = heard
+    assert judgment.verdict.origin == "compare_solutions" and judgment.restated_objective == 7.0
+    assert judgment.objective_tolerance == Abs(1e-4) and judgment.verdict.unaligned is not None
+    assert checks_of(judgment.verdict) == ([Check.RESTATED] if raised else [])
+
+
+def test_compare_solutions_keeps_its_status_assert_and_its_value_error(heard):
+    with pytest.raises(AssertionError, match="Oracle did not find optimal solution: SolverStatus.INFEASIBLE"):
+        compare([(10, 3.0)], status=SolverStatus.INFEASIBLE)
+    with pytest.raises(ValueError, match="pass either coeff_fn"):
+        compare([(10, 3.0)], coeff_fn=None)
+    assert heard == []
+    result = compare([(10, 1.0), (20, 3.0)], objective=5.0, decidb_objective_fn=lambda rows, cols: 5.0)
+    assert result.status == "optimal" and result.decidb_vector == [1.0, 3.0] and result.oracle_vector == [3.0, 1.0]
+
+
+def test_judge_assignment_returns_the_objective_and_raises_the_brute_force_judges_texts(heard):
+    feasible, objective = (lambda a: a["x0"] <= a["y"]), (lambda a: a["x0"] + a["y"])
+    assert judge_assignment({"x0": 1.0, "y": 2}, feasible, objective) == 3
+    with pytest.raises(AssertionError) as error:
+        judge_assignment({"x0": 1.5, "y": 2}, feasible, objective)
+    assert type(error.value) is AssertionError and str(error.value) == "not whole: {'x0': 1.5, 'y': 2}"
+    with pytest.raises(AssertionError, match=r"^DeciDB's answer violates a constraint: \{'x0': 3, 'y': 2\}$"):
+        judge_assignment({"x0": 3, "y": 2}, feasible, objective)
+    assert [j.verdict.origin for j in heard] == ["judge_assignment"] * 3 and heard[0].verdict.optimum is None
+
+
+def rows_judged(rows, **keywords):
+    """x0, x1 in 0..2 with x0 + x1 <= 3, maximizing 2 x0 + x1: the optimum is 5 at (2, 1)."""
+    keywords.setdefault("feasible", lambda a: a["x0"] + a["x1"] <= 3)
+    keywords.setdefault("objective", lambda a: 2 * a["x0"] + a["x1"])
+    return judge_rows(rows, {"x0": range(3), "x1": range(3)}, **keywords)
+
+
+@pytest.mark.parametrize(
+    ("rows", "message"),
+    [
+        ([{"x": 2}, {"x": 0.5}], "not whole: {'x0': 2, 'x1': 0.5}"),
+        ([{"x": 2}, {"x": 2}], "DeciDB's answer violates a constraint: {'x0': 2, 'x1': 2}"),
+        ([{"x": 2}, {"x": 0}], ""),
+    ],
+    ids=["not-whole", "constraint", "missed-optimum"],
+)
+def test_judge_rows_raises_the_brute_force_judges_texts(heard, rows, message):
+    with pytest.raises(AssertionError) as error:
+        rows_judged(rows)
+    assert type(error.value) is AssertionError and str(error.value) == message
+    assert heard[0].verdict.origin == "judge_rows"
+
+
+def test_judge_rows_passes_the_optimum_and_a_query_wide_value_must_agree(heard):
+    assert rows_judged([{"x": 2}, {"x": 1}]) is None and heard[0].verdict.findings == ()
+    domains = {"s": range(2), "x0": range(2)}
+    with pytest.raises(AssertionError, match=r"^query-wide s differs across rows: \[\{'s': 0, 'x': 1\}"):
+        judge_rows([{"s": 0, "x": 1}, {"s": 1, "x": 1}], domains, bool, len)
+
+
+def test_judge_rows_minimizes_when_asked():
+    assert rows_judged([{"x": 0}, {"x": 0}], maximize=False) is None
+    with pytest.raises(AssertionError):
+        rows_judged([{"x": 0}, {"x": 0}])
+
+
+def test_judge_rows_reads_no_domain_membership_as_the_brute_force_judge_did(heard):
+    """A value outside its domain, at the optimum's objective, passes: only the objective is compared."""
+    assert rows_judged([{"x": 7}, {"x": 1}], feasible=lambda a: True, objective=lambda a: 4) is None
+    assert checks_of(heard[0].verdict) == [Check.MEMBER]
+
+
+def language_judged(cells):
+    anr, clauses, goal = language_case()
+    return judge_language(anr, cells, clauses, goal)
+
+
+@pytest.mark.parametrize(
+    ("cells", "message"),
+    [
+        (rows_of(4, 4), "2 result rows, expected 3"),
+        (rows_of(3.5, 3.5, 1), "x = 3.5 is not whole"),
+        (rows_of(-1, -1, 1), "x = -1.0 is below 0.0"),
+        (rows_of(5, 5, 0), "x = 5.0 is above 4.0"),
+        (rows_of(4, 4, 2), "a generated clause is violated: "),
+    ],
+    ids=["rows", "not-whole", "below", "above", "clause"],
+)
+def test_judge_language_raises_the_language_oracles_texts(heard, cells, message):
+    with pytest.raises(AssertionError) as error:
+        language_judged(cells)
+    assert type(error.value) is AssertionError and str(error.value).startswith(message)
+    assert heard[0].verdict.origin == "judge_language"
+
+
+def test_judge_language_returns_the_objective_reached():
+    assert language_judged(rows_of(4, 4, 1)) == 17.0
+    assert language_judged(rows_of(3, 3, 1)) == 13.0

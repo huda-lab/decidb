@@ -32,6 +32,7 @@ from suites.language.scope_cases import (  # noqa: F401 -- fixture
 )
 from suites.diagnose.test_variants_nests_and_frames import _achievable, _findings
 from testkit.oracle.model import SolverStatus, VarType
+from testkit.judge.answer import judge_language
 
 #: One row of a VALUES list, and the list itself, which runs to the list's closing parenthesis. A cell is a literal, so
 #: a row holds no parenthesis but in a string, and the rows are written `(VALUES (..), (..))` on one line. A list
@@ -94,7 +95,7 @@ def _judge(cli, solver, case: Case, sql: str) -> None:
     model = case.model()
     rows = answer(cli, sql, model.warnings(case.clauses, case.objective))
     # The oracle reads the answer by position, which only the query's ORDER BY now gives it.
-    reached = model.judge(aligned(rows, model, next(iter(rows[0]))), case.clauses, case.objective)
+    reached = judge_language(model, aligned(rows, model, next(iter(rows[0]))), case.clauses, case.objective)
     expected = case.optimum
     if expected is None:
         expected = model.solve(solver, case.clauses, case.objective).objective

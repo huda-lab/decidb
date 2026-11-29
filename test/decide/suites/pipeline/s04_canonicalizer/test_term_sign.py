@@ -26,7 +26,7 @@ import pytest
 
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
-from testkit.oracle.brute_force import judge_rows
+from testkit.judge.answer import judge_rows
 from testkit.oracle.encodings import emit_hard_inner_max, emit_hard_inner_min
 from suites.language.scope_cases import answer, dump_counts, scope_solver, table  # noqa: F401
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective

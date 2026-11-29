@@ -24,7 +24,8 @@ import pytest
 
 from testkit.harness.output import DeciDBCliError, last_complete_model_dump as _last_complete_model_dump
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
-from testkit.oracle.brute_force import assert_none_feasible, judge_rows
+from testkit.oracle.brute_force import assert_none_feasible
+from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer, dump_counts, error_of
 
 

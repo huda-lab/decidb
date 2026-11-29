@@ -210,7 +210,7 @@ test/decide/
 ├── fuzz/                   # differential fuzzers
 ├── suites/                 # the tests, one folder per kind of promise (language/, pipeline/, direct/,
 │                           # messages/, diagnose/, robustness/, workloads/, tooling/), with their support modules
-├── tools/                  # scripts of the suite's redesign; migrate/ holds the codemods of its Phase 1,
+├── tools/                  # scripts of the suite's redesign; migrate/ holds the codemods of its Phases 1 and 4,
 │                           # rehome.py the move of its Phase 3; inventory.py writes context/docs/testing/inventory.md
 ├── _tpch_oracle.duckdb     # the oracle's TPC-H data (generated, gitignored)
 └── results/                # oracle_cache.v2.json and run logs (gitignored)

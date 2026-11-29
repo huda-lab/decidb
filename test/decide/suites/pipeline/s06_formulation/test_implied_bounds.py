@@ -11,7 +11,7 @@ import re
 
 import pytest
 
-from testkit.oracle.brute_force import judge_rows
+from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer
 
 

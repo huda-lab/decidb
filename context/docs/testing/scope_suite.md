@@ -97,8 +97,9 @@ order), `dump_counts` (`num_vars` and `num_rows` from `DECIDB_DUMP_MODEL`) and
 For a model the scope oracle cannot state — a product of decisions, `POWER`, an L0
 count, `<>` over an `AVG` — a test names each solver column with a small whole-number
 domain and writes the constraints and the objective as Python over one assignment.
-`optimum` enumerates every assignment; `judge` checks DeciDB's answer against the same
-statement and returns its objective.
+`optimum` enumerates every assignment; `judge_rows` and `judge_assignment`
+(`testkit/judge/answer.py`) check DeciDB's answer against the same statement, through the
+one judge's enumerated reference.
 
 ### `testkit/oracle/language.py` — the full ANR language
 
@@ -134,7 +135,8 @@ ahead of the engine: a case runs through DeciDB once the engine builds its featu
   is substituted, so two instances that solve to the same value never collapse.
 - **One generator, four readings.** `instances` and `objective_form` generate;
   `solve` states extrema and absolute values exactly (pick and sign indicators) and steps
-  strict senses onto whole numbers (D60); `judge` checks DeciDB's answer; `feasible`,
+  strict senses onto whole numbers (D60); `judge_language` (`testkit/judge/answer.py`)
+  checks DeciDB's answer through the one judge's language reference; `feasible`,
   `assignments` and `brute_force` read the same instances numerically.
 - **Errors** are `ScopeError` kinds with the phrase DeciDB's message carries:
   `objective_variants`, `frame_partition`, `ambiguous_peer`. A construct the language
@@ -166,7 +168,7 @@ variants, 2 nesting, 4 point frames and 5 range frames run today; 6 composition)
 
 "Oracle" below means the answer is judged by `judge_scoped` (or `ScopeModel.judge`)
 and must reach the oracle's optimum. "Dump" means the model size or the whole model
-read from `DECIDB_DUMP_MODEL`. "Brute force" means `testkit.oracle.brute_force.judge_rows` enumerates
+read from `DECIDB_DUMP_MODEL`. "Brute force" means `testkit.judge.answer.judge_rows` enumerates
 every assignment of small whole-number domains, for shapes the scope oracle cannot state
 (a square, an `abs`, a product beside a reducer, an `AVG` under `<>`). Where the clauses
 bind each group's own total and the objective adds the groups up, the enumeration runs

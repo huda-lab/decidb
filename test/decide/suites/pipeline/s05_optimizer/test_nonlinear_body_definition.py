@@ -36,7 +36,7 @@ import pytest
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, VarType
 from testkit.judge.answer import compare_solutions
-from testkit.oracle.brute_force import judge_rows
+from testkit.judge.answer import judge_rows
 
 _TWO_ROWS = "(VALUES (1), (2)) v(id)"
 _TWO_ROWS_DATA = [(1,), (2,)]
