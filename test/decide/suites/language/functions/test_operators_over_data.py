@@ -14,6 +14,8 @@ Contract pinned here:
     correct optimum (verified against an independent oracle solver).
   - An unsupported operator that *does* touch a DECIDE variable is still rejected
     with a single-line, actionable error — never a C++ stack trace / INTERNAL.
+
+Cites: guide §3, guide §5.
 """
 
 from testkit.oracle.model import VarType, ObjSense

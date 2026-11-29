@@ -20,6 +20,8 @@ covered is that its additive split damages a term it should have treated as opaq
 
 Oracle-comparison diffs, so a regression lands here concretely rather than as a silent
 wrong answer in a user query.
+
+Cites: guide §3.1, guide §4, guide §5.3.
 """
 
 import functools

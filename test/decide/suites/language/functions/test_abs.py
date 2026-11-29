@@ -15,6 +15,8 @@ Covers:
     explicit bound but SUM(x)=K; the bound is inferred from the constraint so it solves
   - test_abs_auxiliary_takes_the_scope_its_argument_reads: one auxiliary per instance of
     its argument's scope
+
+Cites: guide §3, guide §4, guide §5.
 """
 
 import re

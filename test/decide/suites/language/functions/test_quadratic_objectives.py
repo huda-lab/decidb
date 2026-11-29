@@ -16,6 +16,8 @@ Covers:
   - Mixed linear + quadratic objective
   - REAL/INTEGER variable QP (continuous and MIQP)
   - Error rejection cases
+
+Cites: guide §4, D81.
 """
 
 import os

@@ -26,6 +26,8 @@ Oracle-verified rather than asserted against a hand-computed optimum, and the
 coefficients are chosen so a mis-evaluated ``POWER`` is visible in the answer: reading
 ``POWER(qty, 2)`` as ``qty`` admits every row and returns 15 where the correct
 optimum is 6.
+
+Cites: guide §3, guide §5.
 """
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus

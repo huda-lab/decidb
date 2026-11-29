@@ -6,6 +6,8 @@ in Python and compares DeciDB's objective with the oracle's.
 
 A CASE that reads a decision has no reading in the model. The shape check refuses it after
 canonicalization with one message that points at the CASE; it never surfaces as an internal error.
+
+Cites: guide §3, guide §5.
 """
 
 import pytest

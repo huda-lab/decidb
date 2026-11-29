@@ -7,6 +7,8 @@ keeps the name it was written under as a display tag, so a plan and a message re
 
 Each test states the property, and two spellings of one problem are compared with each other, with the model they build,
 and (for the direct-solve rule that reads the names in data) with the oracle.
+
+Cites: guide §3, guide §5.
 """
 
 import pytest

@@ -21,6 +21,8 @@ Cross-feature interactions (oracle-compared, module-level):
   - test_bilinear_keyed:               keyed Boolean × row-scoped Real
   - test_bilinear_minimize_objective:  MINIMIZE direction with data coefficient
   - test_bilinear_bool_real_constraint: McCormick feasibility for Bool×Real constraint
+
+Cites: guide §3, guide §4.
 """
 
 import re

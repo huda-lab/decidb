@@ -13,6 +13,8 @@ Expansion rules used throughout:
 Tests that produce quadratic constraints are wrapped with ``@_expect_gurobi``
 since HiGHS rejects Q-constraints; when that happens, the oracle check is
 skipped and we verify the rejection message instead.
+
+Cites: guide §3, guide §3.1.
 """
 
 import functools
