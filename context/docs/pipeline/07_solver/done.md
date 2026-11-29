@@ -99,7 +99,7 @@ is "no", so they are two **types**, not two halves of one struct:
 
 | Type | Fields | `false` means |
 |---|---|---|
-| `SolverConstructSupport` | `abs`, `min_max`, `not_equal`, `bilinear` | A lowering always exists, so stage 05 lowers as it always has. An optimization; the lowering path is never deleted. |
+| `SolverConstructSupport` | `abs`, `min_max`, `not_equal` | A lowering always exists, so stage 05 lowers as it always has. An optimization; the lowering path is never deleted. |
 | `SolverModelClass` | `quadratic_constraints`, `nonconvex_quadratic`, `miqp`, `singular_quadratic` | No lowering exists. A gate: the answer is refusal, at plan time, blaming the host rather than the query. |
 
 Splitting them is what lets each predicate take exactly the table it reads.
@@ -107,6 +107,18 @@ Splitting them is what lets each predicate take exactly the table it reads.
 what a query demands against what a backend accepts — so it is a plain containment test
 with nothing to ignore. A registry row asks each backend the two questions apart
 (`ModelClasses()`, `Constructs()`), because their answers have different costs.
+
+What each registered backend takes: one row per backend, and one column per model class, the three every backend takes
+(`linear`, `mixed_integer`, and `convex_quadratic`, a convex quadratic objective whose Q is diagonal) and the four
+fields of `SolverModelClass`. `solves` means the backend loads the class and returns its optimum; `refuses` means a
+query of the class is refused at plan time with the cause that the causes' table of `language/errors.md` §3 names.
+`test/decide/suites/pipeline/s07_solver/test_backend_conformance.py` runs one query of each class on each backend and
+checks its cell, and fails when the registry holds a backend, or the header a model class, that the table lacks.
+
+| Backend | linear | mixed_integer | convex_quadratic | quadratic_constraints | nonconvex_quadratic | miqp | singular_quadratic |
+|---|---|---|---|---|---|---|---|
+| `gurobi` | solves | solves | solves | solves | solves | solves | solves |
+| `highs` | solves | solves | solves | refuses | refuses | refuses | refuses |
 
 A backend's model classes are mathematics, the same on every host: `ModelClasses()`
 opens no library and checks no licence. So a refusal can name a solver the host lacks,
@@ -161,8 +173,8 @@ Which construct flag gates a given `GeneralConstraintKind` is one table,
 added without a flag reads as undeclared and trips a loud internal error. That table is
 the check that a general constraint reaching a backend was declared by it, not the
 routing table for the capability set as a whole: a site that decides to go native is
-rewriting one known construct and reads its flag directly, and `not_equal` and
-`bilinear` have no `GeneralConstraintKind` to look up.
+rewriting one known construct and reads its flag directly, and `not_equal` has no
+`GeneralConstraintKind` to look up.
 
 ### Selection
 
