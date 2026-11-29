@@ -291,7 +291,8 @@ test/decide/
 │                           # runs those tests again judged against the oracle's whole model (oracle.md §3.2)
 ├── ci/                     # the CI workflow's oracle cache and package pins (§ CI)
 ├── tools/                  # scripts of the suite's redesign; migrate/ holds the codemods of its Phases 1 and 4,
-│                           # rehome.py the move of its Phase 3; inventory.py writes context/docs/testing/inventory.md
+│                           # rehome.py the move of its Phase 3; inventory.py and citations.py write
+│                           # context/docs/testing/inventory.md and context/docs/testing/citations.md
 ├── _tpch_oracle.duckdb     # the oracle's TPC-H data (generated, gitignored)
 └── results/                # oracle_cache.v2.json and run logs (gitignored)
 ```

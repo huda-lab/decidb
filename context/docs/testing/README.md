@@ -9,6 +9,7 @@ against independent solvers) and `test/common/` (C++).
 | [scope_suite.md](scope_suite.md) | The scoping language's suite (`per`, `when`, `by`): the scope oracle, the 784-cell grid, deck examples 1–8, the removed-spelling scanner |
 | [coverage.md](coverage.md) | What each feature area's tests cover, one section per area |
 | [inventory.md](inventory.md) | Generated: every folder of the suite, what it tests, and its files |
+| [citations.md](citations.md) | Generated: per guide section, decision and stage, the tests that cite it, and what nothing cites |
 | [redesign.md](redesign.md) | The redesign of the Python suite: why, the target layout, the gates, the phases and the rulings |
 | [todo.md](todo.md) | Open work on the suite: the phases of the redesign, and coverage gaps |
 

@@ -70,7 +70,8 @@ test/decide/
 │                              # mutants of its references (mutants.py); plugins/judge_mutants.py judges the suite's
 │                              # answers against them when a run loads it with -p; plugins/twins.py builds the twin
 │                              # modules and judge/strict.py their strict judgment (§3.2)
-├── tools/                     # Scripts of the suite's redesign; migrate/ holds the codemods of Phases 1 and 4
+├── tools/                     # Scripts of the suite's redesign; migrate/ holds the codemods of Phases 1 and 4;
+│                              # inventory.py and citations.py write inventory.md and citations.md
 ├── results/                   # oracle_cache.v2.json and run logs (gitignored)
 └── suites/                    # The tests, one folder per kind of promise; test_<name>_strict.py beside a test
                                # module is its twin (§3.2)
