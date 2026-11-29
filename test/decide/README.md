@@ -20,6 +20,8 @@ make decide-test                                 # the golden model check, then 
 ./test/decide/run_tests.sh -m large_scale        # only the two scale tests
 ./test/decide/run_tests.sh -m "not large_scale"  # every test but those two
 ./test/decide/run_tests.sh -m "not timing"       # every test but those that wait on a real clock
+./test/decide/run_tests.sh -m ci                 # the tier the CI workflow runs
+./test/decide/run_tests.sh -m "not workloads"    # every test but those on the generated TPC-H copy
 make decide-setup                                # create or refresh the virtualenv; runs no test
 ```
 
@@ -27,10 +29,18 @@ make decide-setup                                # create or refresh the virtual
 can start a Gurobi environment, and runs pytest on `suites/`; its arguments go to pytest. Pass `-k` or `-m` to run part
 of the suite.
 
+Three tier marks select by what a test needs. `timing` is written on the tests that wait on a real clock. The other two
+are set at collection by a rule over each test's fixtures, parameters, folder and code (`testkit/plugins/tiers.py`,
+whose docstring holds the rule): `workloads` marks the tests that read the generated TPC-H copy (`_oracle_db_path`) or
+live under `suites/workloads/`, and `ci` the tests that run as the CI workflow runs them, with DeciDB on HiGHS,
+gurobipy's own licence, no network and no real clock. A test that pins Gurobi, unsets the forced backend
+(`_allow_direct_path`) or sets the backend in its own code stays out of `ci`. No mark leaves a test out of a run that
+does not ask for one.
+
 `-k` matches text, ignoring case, in a test's name (its parameter id included), its file and folder, its class and the
 names of the marks it carries. To run one file, name it: `-k test_min_max.py` selects the 57 tests of
 `suites/language/reducers/test_min_max.py`. Folder names are `-k` words too: `-k s08_execution` selects the tests of
-`suites/pipeline/s08_execution/`.
+`suites/pipeline/s08_execution/`. So are tier names: `-k load` also selects every test marked `workloads`.
 
 Measured on Phase 1's result (`ae0c55eb27`): at `42d142acb4` the tests also carried 37 feature labels as marks
 (`var_boolean`, `cons_aggregate`, `correctness`, ...), which Phase 1 of the redesign removed. A `-k` word that is part
@@ -212,7 +222,8 @@ test/decide/
 ├── pytest.ini              # registered markers, --strict-markers, pythonpath, the testkit plugins
 ├── coverage_plugin.py      # per-test coverage profiles, inert unless DECIDB_COVERAGE_DIR is set
 ├── coverage_report.py      # coverage report and comparison
-├── testkit/                # the test kit: its layers, their import check (layers.py) and its plugins;
+├── testkit/                # the test kit: its layers, their import check (layers.py) and its plugins,
+│                           # among them plugins/tiers.py, which marks the workloads and ci tiers;
 │                           # the oracle cache is oracle/cache.py, and its session plugins/oracle_session.py;
 │                           # the suite's named tolerances are oracle/tolerance.py, and oracle/evaluate.py
 │                           # reads a recorded model at an answer; judge/answer.py is the one judge of an answer,
