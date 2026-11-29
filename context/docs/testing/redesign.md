@@ -36,9 +36,9 @@ the suite grows with DeciDB.
   spelling: three in helper modules (`_scope_cases.literal`, `_direct_oracle_common.sql_literal`,
   `fuzz/runner.literal`) and three inside test files (`test_bound_side_tables._literal`, `test_scope_declare._literal`
   and a nested `literal` in `test_signed_variables.py`).
-- **Modes wired by hand.** A test picks its mode with one of three CLI fixtures, with `getfixturevalue` on a
-  fixture's name (276 uses in 31 files), by importing the autouse fixture `_allow_direct_path` (24 files) or with
-  `with_env({...})` (88 uses). The harness assumes Gurobi for a run with no forced backend (`warning_backend()`).
+- **Modes wired by hand.** A test sets a mode by hand only through `with_env` on a dict variable (15 calls) or for
+  instrumentation (`DECIDB_DUMP_MODEL`, the time limit, the profile). The harness assumes Gurobi for a run with no
+  forced backend (`warning_backend()`).
 - **A cache pinned to names.** The oracle cache keys an entry by the test's node id, a hash of the test function's
   source and the size and modification time of `decidb.db`. A test that takes another name or file solves again, so
   the repository forbids renaming or moving an oracle test, and the cache holds on one machine only. This one coupling
@@ -255,8 +255,9 @@ optimum, and which two the binary picks follows the order in which its threads d
 picks the same two every time). So a query known to vary is any query of these 17 test functions, in any mode.
 
 When a phase renames tests, the compare's waiver for a solve every run stopped needs each test that ran the query to
-pass in both logs, by name: Phase 3 reads START's logs translated to the new names with its map, and Phase 4 passes
-the compare its map of ids.
+pass in both logs, by name: Phase 3 reads START's logs translated to the new names with its map. Phase 4 renames no
+test; its compare reads the records of START's test files alone, after checking that each query of a twin is one a
+START log holds.
 
 **No arm lost.** Both runs instrument every DECIDE source, not only the default `COVERAGE_SOURCES`, and keep their
 reports in folders of their own:
@@ -308,9 +309,23 @@ the suite is then partly tables, as at the start, but inside the new structure.
   `RecordingSolver`, and `test/decide/tools/inventory.py` writes [inventory.md](inventory.md), which a test keeps
   current. Gates: Matrix, Goldens, Same queries and No product change; each mode's outcome total is START's less those
   15 cases plus the tools' own tests, and every other test keeps its outcome under its new name.
-- **Phase 4: one judge, one evaluator, one way to pick a mode** (5 to 8 days; TEST-20). Raw-model tests go through the
-  one judge, which checks the constraints too; `suites/language/scope_oracle.py` becomes constructors over the language
-  oracle and then goes; mode declarations replace the hand wiring; tolerances follow one policy.
+- **Phase 4: one judge, one way to pick a mode, named tolerances** (TEST-20). `testkit/judge/` judges an answer in
+  five steps against a recorded model, the language oracle or an enumeration (`answer.py`, `alignment.py`,
+  `reference.py`), and raises only the checks its caller asks for. `compare_solutions`, `judge_rows`,
+  `judge_assignment` and `judge_language` ask it for what each checked before, with the same messages, so no existing
+  test checks more or less. The stricter check runs in twins: a `test_<name>_strict.py` beside each of the 36 modules
+  whose tests reach `compare_solutions` runs those tests again inside `strictly()` (`testkit/judge/strict.py`,
+  `testkit/plugins/twins.py`), where every row of the model the oracle solved must hold on DeciDB's values; 823 twin
+  items, none naming a defect of DeciDB. A test takes its CLI from its parametrization (`mode_cli`, indirect), a
+  direct-solve suite declares `usefixtures("unforced_solver")`, and a `with_env` call that sets one mode reads
+  `under(Mode(...))` (`testkit/harness/config.py`). Each tolerance literal whose value and reason match a name of
+  `testkit/oracle/tolerance.py` takes that name, with the same value. The codemods are in `test/decide/tools/migrate/`.
+  The scope suites judge with `suites/language/scope_oracle.py`: its statements and the language oracle's agree
+  on every real answer, but on answers placed at the 1e-6 edge of a clause they round apart, so the switch waits for
+  the owner (TEST-20). Gates: Matrix, Goldens, Same queries and No product change; every START test keeps its id, its
+  order and its outcome in the four modes; the side-by-side run gives the adapters and START's judges equal results on
+  the suite's answers and on broken copies of them, the mutants of every reference are caught, and each query reaches
+  DeciDB with START's command line and environment.
 - **Phase 5: tiers and CI** (3 to 4 days; TEST-21). The tier markers, `make decide-smoke`, the matrix's mode file,
   and a workflow that runs the `ci` tier on every push with no licence.
 - **Phase 6: cases as data** (2 to 4 weeks, one family at a time; TEST-22). The builder, the engine and the named
@@ -349,6 +364,15 @@ Two consequences, recorded with the rulings:
   gives the numbers (§ Running Tests).
 - **Tier markers.** Phase 1 registers no tier marker. Phase 5 registers each one with the first test that carries it,
   since a registration that no test uses is dead configuration.
+
+## Rulings of 2026-11-26
+
+The owner ruled that the redesign goes on as planned while no existing test changes its behaviour: every test keeps
+its queries, data, assertions, tolerances, modes and outcome in the four modes. A move, a rename, a shared-code move,
+an import rewrite or an equivalent mechanism is allowed when a gate proves it; a stricter check goes into a new test
+beside the old one, never into an edit of it. Under this ruling Phase 4 keeps `compare_solutions` and its keywords,
+puts the constraint check in twins, keeps the oracle's tolerances and the language oracle's strict-bound rule, and
+tightens no tolerance; Phase 6 deletes an old test only for a case shown to check exactly what it checked.
 
 ## Known follow-ups
 
@@ -400,3 +424,9 @@ Two consequences, recorded with the rulings:
   machine-readable line naming what answered a query (Gurobi, HiGHS or a direct rule), as the `DECIDB_STATUS` marker
   does for the terminal status; a structured (JSON) model dump beside the text one; a listing of backends, rules and
   settings that SQL can read.
+- The website's testing page still puts the brute-force judge in a file of the old folder: the line
+  "`test/decide/tests/_brute_force.py`: `optimum`, `judge`" of `context/website_src/pages/docs/testing.html:176`.
+  Phase 4 moved `judge` and `judge_rows` to `test/decide/testkit/judge/answer.py` (`judge` as `judge_assignment`);
+  `optimum` stays in `test/decide/testkit/oracle/brute_force.py`. The page also describes `compare_solutions` as the
+  check of an answer (lines 46, 76 and 120) without the twins that also check each answer against the oracle's whole
+  model. It is left for the website's own branch.

@@ -50,30 +50,23 @@ START, the commit the phase starts from.
 - **Done when.** `master` has the move, and the gates Matrix, Goldens, Same queries and No product change pass on the
   merged commit.
 
-## TEST-20 — Phase 4: one judge, one evaluator, one way to pick a mode
+## TEST-20 — Phase 4: the scope suites on the language oracle, and the coverage runs
 
-- **Problem.** The suite decides that an answer is right in several ways, and the oldest is the weakest:
-  `compare_solutions` (169 test functions in 35 files) checks DeciDB's objective against the oracle's but not that
-  DeciDB's answer obeys the constraints, so a knapsack answer of weight 5 under `SUM(x*w) <= 4` with the optimal value
-  passes. Two reference evaluators state the same language (`suites/language/scope_oracle.py`, 615 lines;
-  `testkit/oracle/language.py`, 1,263 lines). A test picks its mode by hand: one of three CLI fixtures,
-  `getfixturevalue` on a fixture's name (276 uses in 31 files), an import of the autouse `_allow_direct_path` (24 files)
-  or `with_env({...})` (88 uses). An expectation that depends on the mode is a dictionary inside a call, and the harness
-  assumes Gurobi for a run with no forced backend. Tolerances sit in four places (`1e-4`, `1e-5`, `1e-6`, `5e-2`).
-- **Change.** Larger than a day: split into day-sized tasks with their own ids when the phase starts. One judge decides
-  every answer: the rows line up with the data by a key the case names; a keyed or query-wide decision shows one value
-  per class; each value is in its domain; every constraint of the oracle's model holds on DeciDB's values; DeciDB's
-  objective equals the oracle's optimum. Raw-model tests go through it, so `coeff_fn` and `decidb_objective_fn` go. The
-  scope oracle's statements (`suites/language/scope_oracle.py`) become constructors over the language oracle; both judge
-  every scope test until they agree everywhere, and then `suites/language/scope_oracle.py` goes. A test declares the
-  modes it needs (both solvers, Gurobi only, direct solve off and required) and the framework parametrizes; an
-  expectation that depends on the mode is data on the case. Tolerances follow one policy. Each defect the stricter judge
-  finds goes to `../issues/bugs.md`, its test becomes a strict expected failure naming it, and another branch repairs
-  the product.
-- **Needs.** The layout of TEST-19.
-- **Done when.** The gates Matrix, No arm lost, Broken on purpose and No product change. No test fetches a CLI fixture
-  by name or imports `_allow_direct_path`, and `suites/language/scope_oracle.py` does not exist. Each failure the
-  stricter judge finds is triaged with the owner.
+- **Problem.** Phase 4's one judge, twins, mode fixtures and tolerance names are in (`redesign.md` § Phases), and two
+  parts wait for the owner. The scope suites (28 test files and `suites/language/scope_cases.py`) judge with
+  `suites/language/scope_oracle.py`, so two evaluators state the scope language. Its statements, rebuilt as
+  constructors over the language oracle, agree with it on every real answer in the four modes, but not on answers
+  placed at the 1e-6 edge of a clause: the scope oracle tests `lhs <= rhs + 1e-6` and the language oracle
+  `lhs - rhs <= 1e-6`, each summing an instance's terms in its own order, and 24 such verdicts (27 with HiGHS forced)
+  round apart. Switching the suites would change which answer at that edge passes, which the ruling of 2026-11-26 does
+  not allow without the owner. The gate No arm lost has not run: its two coverage runs take about 2.5 h each.
+- **Change.** The owner chooses: the switch with the edge difference accepted (the constructors,
+  `testkit/oracle/scoped.py` and `testkit/cases/scoped.py`, and the codemod `p4_scope_imports.py` are written and
+  proved apart from the edge), the language oracle comparing as the scope oracle does (which changes the verdicts of
+  the 27 `judge_language` sites at that edge instead), or both evaluators kept. Then the coverage runs on the commit
+  before Phase 4 and on its last, compared with `test/decide/coverage_report.py compare`.
+- **Needs.** The owner.
+- **Done when.** The owner's choice is made and, for a switch, its gates pass; the coverage compare shows no arm lost.
 
 ## TEST-21 — Phase 5: tiers and CI
 
@@ -92,6 +85,10 @@ START, the commit the phase starts from.
   side takes the cheapest source that works on GitHub's runners: brute force, the content-keyed cache committed, or
   the size-limited licence that ships with the `gurobipy` package, once its limits are confirmed to cover the hermetic
   models.
+- **Left by Phase 4.** The harness assumes Gurobi for a run with no forced backend (`DeciDBCli.warning_backend`,
+  `testkit/harness/cli.py`), and `fuzz/runner.py`'s `solver_of` picks a backend the same way; a run on a machine with
+  no Gurobi needs both to read the backend DeciDB chose. The language oracle orders a model's rows by the order it
+  builds them, so a scope test's solve has no stable key and is not cached.
 - **Needs.** The content-keyed cache (TEST-18) and the layout of TEST-19.
 - **Done when.** A push runs the `ci` tier green on Linux with no licence; `make decide-smoke` takes under 10 s; each
   marker `pytest.ini` registers selects at least one test (from `test/decide`,
@@ -128,6 +125,11 @@ START, the commit the phase starts from.
   - The 42 cases of `suites/direct/rules/test_s1_uniform_matroid.py` (30) and `test_s2_laminar_matroid.py` (12) whose
     oracle finds them infeasible: `agree_with_oracle` checks DeciDB's error and calls no `compare_solutions`, so their
     twins run them as they are. A case that states its expected status needs no twin.
+- **Left by Phase 4.** The constraint check reaches only the tests that call `compare_solutions`, through their twins.
+  The tests that judge a raw model inline (337 functions) or through `agree_with_oracle` (61) get it as cases, whose
+  alignment of rows to the oracle's variables a case states. Expectations that depend on the mode, direct-solve
+  modes written in SQL, the 15 `with_env` calls on a dict variable and a column printed rounded (`rounded=`, which
+  twins read from the SQL) become case data the same way.
 - **Needs.** One judge and one evaluator (TEST-20).
 - **Done when.** Per family: the gates Matrix, No arm lost, Broken on purpose and No product change, and the map from
   old tests to cases reviewed with the owner.
@@ -149,6 +151,11 @@ START, the commit the phase starts from.
   folder gets a design page (the layers, the oracle ladder, the judge, the tiers) and a recipes page (how to add a
   construct, a rewrite, a rule, a backend, a mode, an error, a DIAGNOSE finding, a reducer); `.claude/CLAUDE.md` §
   Testing and the skills point to them.
+- **Left by Phase 4.** Three readings that only the language oracle states, and that DeciDB follows, have no test that
+  pins them: a NULL in the objective's signature stops the query, a sum with no contributing row skips its clause, and
+  an objective over zero rows gives an empty result. And `suites/language/scope_oracle.py` stays as long as the tests of
+  `suites/tooling/test_language_oracle.py` compare it with the language oracle; deleting those tests is the owner's
+  call.
 - **Needs.** One evaluator (TEST-20).
 - **Done when.** Adding a rule, a backend, an error or a setting without a test fails a test. The gates Matrix and No
   product change. With the redesign merged into `master`, the scripts that ran once and their tests are deleted, with
