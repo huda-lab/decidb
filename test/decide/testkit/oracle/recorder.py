@@ -6,13 +6,18 @@ recording; and ``get_solver``, which returns one over Gurobi.
 holds the key, or else from its ``Backend``, a replay such as ``testkit/oracle/solvers/gurobi.py``. Each build call
 checks its arguments as the oracle's Gurobi wrapper failed on them, in the same order, so a mistake in a test's model
 still fails at the call, whether or not the cache holds its result.
+
+``observe_solves()`` is a context during which every ``solve`` also hands its result, its model and its settings to
+the list the context yields (``ObservedSolve``), so a judge can read the model a result came from.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Never, Protocol
+from typing import NamedTuple, Never, Protocol
 
 from testkit.oracle.cache import ResultCache
 from testkit.oracle.model import (
@@ -274,6 +279,9 @@ class RecordingSolver:
             result = self._solve_miss(model, settings, key)
         if self._on_solve is not None:
             self._on_solve(SolveRecord(key=key, model_index=self._model_index, hit=hit, result=result))
+        observed = _OBSERVED.get()
+        if observed is not None:
+            observed.append(ObservedSolve(result, model, settings))
         return result
 
     def _solve_miss(self, model: RecordedModel, settings: SolveSettings, key: str) -> SolverResult:
@@ -305,6 +313,29 @@ class RecordingSolver:
         if builder.objective is not None:
             raise RuntimeError("the model has an objective; call create_model() to build another")
         return builder
+
+
+class ObservedSolve(NamedTuple):
+    """One solve an ``observe_solves()`` context heard: the result ``solve`` returned, the model and its settings."""
+
+    result: SolverResult
+    model: RecordedModel
+    settings: SolveSettings
+
+
+#: The list the innermost ``observe_solves()`` fills; None outside one.
+_OBSERVED: ContextVar[list[ObservedSolve] | None] = ContextVar("observed_solves", default=None)
+
+
+@contextmanager
+def observe_solves() -> Iterator[list[ObservedSolve]]:
+    """A context during which each ``RecordingSolver.solve`` also appends what it solved to the list it yields."""
+    observed: list[ObservedSolve] = []
+    token = _OBSERVED.set(observed)
+    try:
+        yield observed
+    finally:
+        _OBSERVED.reset(token)
 
 
 def get_solver() -> RecordingSolver:

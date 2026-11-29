@@ -164,6 +164,7 @@ def compare_solutions(
     )
 
     status = "identical" if vectors_match else "optimal"
+    _judge_strictly(decidb_rows, decidb_cols, oracle_result, oracle_data, decide_var_names, decidb_obj, tolerance)
 
     return ComparisonResult(
         status=status,
@@ -537,6 +538,40 @@ def _judge_restated(
         objective_tolerance=Abs(tolerance),
         restated_objective=decidb_obj,
         checks=frozenset(),
+    )
+
+
+def _judge_strictly(
+    decidb_rows: list[tuple],
+    decidb_cols: list[str],
+    oracle_result: SolverResult,
+    oracle_data: list[tuple],
+    decide_var_names: list[str],
+    decidb_obj: float,
+    tolerance: float,
+) -> None:
+    """Inside ``strictly()`` (``testkit/judge/strict.py``): DeciDB's rows, paired with the oracle's data by rank, against
+    the whole model whose solve returned ``oracle_result``, every check enforced. Outside it, nothing."""
+    from testkit.judge import strict
+    from testkit.judge.alignment import by_data
+    from testkit.judge.reference import recorded
+
+    state = strict.current()
+    if state is None:
+        return
+    solve = strict.observed_model(state, oracle_result)
+    if solve is None:
+        message = "the oracle's result has no recorded model: no solve of this test returned it"
+        finding = Finding(check=Check.ALIGN, label="oracle", message=message)
+        verdict = Verdict(origin="strict", findings=(finding,), reached=None, optimum=None, values={})
+        raise JudgeFailure(verdict, (finding,))
+    judge(
+        Answer.of(decidb_rows, decidb_cols, rounded=strict.rounded_columns(state.sql)),
+        recorded(solve.result, solve.model, solve.settings),
+        by_data(oracle_data, decide_var_names),
+        origin="strict",
+        objective_tolerance=Abs(tolerance),
+        restated_objective=decidb_obj,
     )
 
 

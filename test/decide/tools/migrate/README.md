@@ -49,5 +49,15 @@ test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_judges.py test/dec
 test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_judges.py --self-test
 ```
 
+- `p4_twins.py` writes or refreshes the twin modules: a `test_<name>_strict.py` beside each test module whose tests
+  reach `compare_solutions`, which runs them again inside `strictly()` (`testkit/plugins/twins.py`). A twin's
+  `DEFECTS` and `UNJUDGED` are kept when it runs again, as it does after a merge of `master`.
+
+```bash
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_twins.py test/decide            # dry run
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_twins.py test/decide --write
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_twins.py --self-test
+```
+
 The dry run, `--write`, the exit status and `--self-test` follow the contract above. `suites/tooling/
 test_tools_migrate_p4.py` runs the `--self-test` of each Phase 4 codemod.
