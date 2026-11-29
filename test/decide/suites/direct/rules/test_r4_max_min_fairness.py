@@ -25,8 +25,9 @@ import pytest
 
 from testkit.oracle.model import ObjSense, VarType
 
-from suites.direct.oracle_common import _allow_direct_path  # noqa: F401  (autouse fixture)
 from suites.direct.oracle_common import agree_with_oracle, outcome, run, sql_literal, values_clause
+
+pytestmark = pytest.mark.usefixtures("unforced_solver")
 
 
 BIG = 1e30  # the oracle reads a bound this large as none

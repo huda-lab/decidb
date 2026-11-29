@@ -18,7 +18,9 @@ import math
 
 import pytest
 
-from suites.direct.oracle_common import _allow_direct_path, outcome  # noqa: F401  (autouse fixture)
+from suites.direct.oracle_common import outcome
+
+pytestmark = pytest.mark.usefixtures("unforced_solver")
 
 _LITERALS = {
     "inf": "'Infinity'::{type}",

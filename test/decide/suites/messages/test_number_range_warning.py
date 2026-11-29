@@ -47,9 +47,10 @@ import pytest
 
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
-from suites.direct.oracle_common import _allow_direct_path  # noqa: F401  (autouse fixture)
 from testkit.oracle.number_range import LARGE_COEFFICIENT, LARGE_TOTAL
 from testkit.oracle.encodings import add_ne_indicator
+
+pytestmark = pytest.mark.usefixtures("unforced_solver")
 
 _BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
 

@@ -12,7 +12,7 @@ import math
 
 import pytest
 
-from suites.direct.oracle_common import _allow_direct_path, run  # noqa: F401
+from suites.direct.oracle_common import run
 from suites.language.scope_cases import aligned, scope_solver  # noqa: F401
 from suites.language.scope_oracle import (
     CONSTANT,
@@ -25,6 +25,8 @@ from suites.language.scope_oracle import (
     ScopedObjective,
 )
 from testkit.oracle.model import ObjSense, VarType
+
+pytestmark = pytest.mark.usefixtures("unforced_solver")
 
 COLUMNS = ("id", "g", "k", "f", "v", "cap", "p")
 NAN = float("nan")

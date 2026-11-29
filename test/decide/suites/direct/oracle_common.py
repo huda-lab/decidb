@@ -2,10 +2,11 @@
 `suites/direct/rules/test_a1_separable_box.py`).
 
 A rule's suite supplies its own case table, its own function that builds the oracle model, and its own check of one
-DeciDB assignment. This module supplies the rest: the fixture that keeps a forced backend out of the way, running a
-query under a `decide_direct_solve` mode, running one in a process with no Gurobi licence (`without_gurobi`), the
-outcome of a query as a value to compare, the `VALUES` list for a table of records, `sql_literal` (the one spelling of a
-constant), and the "oracle, `off`, `require`" comparison itself.
+DeciDB assignment, and keeps a forced backend out of the way by declaring the fixture `unforced_solver`
+(test/decide/conftest.py). This module supplies the rest: running a query under a `decide_direct_solve` mode, running
+one in a process with no Gurobi licence (`without_gurobi`), the outcome of a query as a value to compare, the `VALUES`
+list for a table of records, `sql_literal` (the one spelling of a constant), and the "oracle, `off`, `require`"
+comparison itself.
 
 The oracle cache keys each result by the model the test builds (`testkit/oracle/cache.py`), so moving or renaming a test
 keeps its entries, and a change to its model solves it again.
@@ -22,15 +23,6 @@ from testkit.oracle.model import SolverStatus
 from testkit.cases.sqltext import typed_literal as sql_literal  # noqa: F401 -- the direct suites import it from here
 
 from suites.direct.differential import error_class
-
-
-@pytest.fixture(autouse=True)
-def _allow_direct_path(monkeypatch):
-    """The suite also runs with a process-wide forced HiGHS backend, which `require` rejects.
-
-    A suite imports this fixture by name; being autouse, it then applies to every test in that file.
-    """
-    monkeypatch.delenv("DECIDB_FORCE_SOLVER", raising=False)
 
 
 def run(cli, sql, mode, expect_number_range=False, expect_warnings=()):

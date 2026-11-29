@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from suites.direct.oracle_common import _allow_direct_path  # noqa: F401  (autouse fixture)
+pytestmark = pytest.mark.usefixtures("unforced_solver")
+
 
 BENCHMARK = Path(__file__).resolve().parents[4] / "benchmark" / "decide" / "direct_solve"
 

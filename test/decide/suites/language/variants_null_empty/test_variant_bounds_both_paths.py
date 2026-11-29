@@ -7,8 +7,9 @@ single table and over a join, and answer alike.
 
 import pytest
 
-from suites.direct.oracle_common import _allow_direct_path  # noqa: F401
 from suites.direct.oracle_common import run
+
+pytestmark = pytest.mark.usefixtures("unforced_solver")
 
 MODES = ("off", "require")
 

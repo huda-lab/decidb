@@ -14,9 +14,10 @@ import pytest
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense
 
-from suites.direct.oracle_common import _allow_direct_path  # noqa: F401  (autouse fixture)
 from suites.direct.oracle_common import agree_with_oracle
 from suites.direct.rules.test_o1_monge_assignment import _abs, _case, _check_assignment, _oracle_model, _sql
+
+pytestmark = pytest.mark.usefixtures("unforced_solver")
 
 _T = "(VALUES (1, 1.5, 3), (2, 2.5, 5), (3, 3.5, 4), (4, 4.5, 6)) t(id, v, w)"
 

@@ -16,7 +16,6 @@ from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 from suites.direct.differential import error_class
-from suites.direct.oracle_common import _allow_direct_path  # noqa: F401  (autouse fixture)
 from testkit.oracle.number_range import writes_number_out_of_range
 from suites.direct.rule_fixtures import (
     At,
@@ -25,6 +24,8 @@ from suites.direct.rule_fixtures import (
     late_error_cases,
     near_miss_cases,
 )
+
+pytestmark = pytest.mark.usefixtures("unforced_solver")
 
 
 def _run(cli, sql, mode="require"):

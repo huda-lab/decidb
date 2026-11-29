@@ -15,8 +15,9 @@ import pytest
 
 from testkit.oracle.model import ObjSense, VarType
 
-from suites.direct.oracle_common import _allow_direct_path  # noqa: F401  (autouse fixture)
 from suites.direct.oracle_common import agree_with_oracle, run, sql_literal
+
+pytestmark = pytest.mark.usefixtures("unforced_solver")
 
 NAN = float("nan")
 TYPES = ["INTEGER", "VARCHAR", "DOUBLE", "DOUBLE", "DOUBLE"]

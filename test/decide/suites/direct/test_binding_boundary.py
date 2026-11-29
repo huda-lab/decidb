@@ -14,8 +14,9 @@ import math
 
 import pytest
 
-from suites.direct.oracle_common import _allow_direct_path  # noqa: F401  (autouse fixture)
 from suites.direct.oracle_common import outcome
+
+pytestmark = pytest.mark.usefixtures("unforced_solver")
 
 # Rows of the small source. Scores `(i * 37) % 211` are distinct for i < 211, so the S1 optimum is unique.
 _ROWS = 200

@@ -8,10 +8,12 @@ the rule independently; a case direct solve takes also runs under `require`.
 
 import pytest
 
-from suites.direct.oracle_common import _allow_direct_path, run  # noqa: F401
+from suites.direct.oracle_common import run
 from suites.language.scope_cases import aligned, const, scope_solver, table, table_rows  # noqa: F401
 from suites.language.scope_oracle import CONSTANT, GLOBAL, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
 from testkit.oracle.model import ObjSense, VarType
+
+pytestmark = pytest.mark.usefixtures("unforced_solver")
 
 COLUMNS = ("id", "g", "val", "c", "w")
 ROWS = ((1, "a", 10.0, 1, 3.0), (2, "a", 7.0, 0, 2.0), (3, "b", 4.0, 0, 1.0), (4, "b", 2.0, 0, 2.0))

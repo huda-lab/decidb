@@ -14,7 +14,8 @@ import pytest
 
 from testkit.harness.output import error_kind
 
-from suites.direct.oracle_common import _allow_direct_path  # noqa: F401  (autouse fixture)
+pytestmark = pytest.mark.usefixtures("unforced_solver")
+
 
 NAN = "'NaN'::DOUBLE"
 INFINITY = "'Infinity'::DOUBLE"

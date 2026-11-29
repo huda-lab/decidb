@@ -14,9 +14,10 @@ import pytest
 from testkit.judge.errors import assert_error_text
 from testkit.harness.output import error_kind
 
-from suites.direct.oracle_common import _allow_direct_path  # noqa: F401  (autouse fixture)
 from suites.direct.oracle_common import outcome, without_gurobi
 from testkit.harness.output import INTERNAL_TAG_RE
+
+pytestmark = pytest.mark.usefixtures("unforced_solver")
 
 
 def _source_query(scores, capacity, sense="MAXIMIZE"):
