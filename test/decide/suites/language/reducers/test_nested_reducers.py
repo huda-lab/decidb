@@ -45,7 +45,7 @@ from testkit.judge.answer import judge_language
 
 X = Var("x")
 MAXIMIZE_X = Objective(ObjSense.MAXIMIZE, reduce("sum", X))
-BOTH_SOLVERS = pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+BOTH_SOLVERS = pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 
 
 def _named(cases):
@@ -542,11 +542,11 @@ MEAN_ROWS = ((1, "a", True, 2), (2, "a", True, 4), (3, "a", False, 30), (4, "b",
         ),
     ],
 )
-def test_a_data_reducer_inside_the_objective(request, scope_solver, cli_fixture, objective_sql, objective):
+def test_a_data_reducer_inside_the_objective(scope_solver, mode_cli, objective_sql, objective):
     """In the objective too, a reducer over data alone inside one over decisions is a value
     of its path's group, the objective's `when` among what its path keeps: under `when t.c`
     group a's mean is 3, not 12."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     sql = f"""
         SELECT id, x {table('t', MEAN_COLUMNS, MEAN_ROWS)}
         DECIDE x(INT)
@@ -617,11 +617,12 @@ def test_a_constant_bound_on_a_nest(decidb_cli, scope_solver, sense, outer, inne
 
 
 @pytest.mark.parametrize(
-    "cli_fixture, native",
+    "mode_cli, native",
     [
         pytest.param("decidb_cli_gurobi", "on", id="gurobi"),
         pytest.param("decidb_cli_highs", "on", id="highs"),
     ],
+    indirect=["mode_cli"],
 )
 @pytest.mark.parametrize(
     "nest_sql, sense, bound",
@@ -633,11 +634,11 @@ def test_a_constant_bound_on_a_nest(decidb_cli, scope_solver, sense, outer, inne
         pytest.param("min(avg(x) by (t.g, t.h)) by (t.g)", "=", 50, id="min-avg-equal-above-reach"),
     ],
 )
-def test_a_nest_no_value_can_meet_is_infeasible(request, cli_fixture, native, nest_sql, sense, bound):
+def test_a_nest_no_value_can_meet_is_infeasible(mode_cli, native, nest_sql, sense, bound):
     """A bound past a nest's reach makes the boxes its helpers derive from each other
     cross, and each pass pushed their ends further apart: the query is infeasible, as for
     any empty box -- once an internal error -- and DIAGNOSE still names the clause."""
-    cli = request.getfixturevalue(cli_fixture).with_env({"DECIDB_NATIVE_CONSTRUCTS": native})
+    cli = mode_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": native})
     sql = f"""
         SELECT id, x {table('t', COLUMNS, ROWS)}
         DECIDE x(INT)
@@ -652,7 +653,7 @@ def test_a_nest_no_value_can_meet_is_infeasible(request, cli_fixture, native, ne
 
 
 @pytest.mark.parametrize(
-    "cli_fixture, outer, inner, sense, bound",
+    "mode_cli, outer, inner, sense, bound",
     on_highs_too(
         [
             pytest.param("sum", "sum", "<=", -4, id="sum-sum"),
@@ -662,13 +663,14 @@ def test_a_nest_no_value_can_meet_is_infeasible(request, cli_fixture, native, ne
         ],
         {"sum-min", "avg-min-equal"},
     ),
+    indirect=["mode_cli"],
 )
-def test_a_negative_bound_on_a_nest_over_negative_terms(request, scope_solver, cli_fixture, outer, inner, sense, bound):
+def test_a_negative_bound_on_a_nest_over_negative_terms(scope_solver, mode_cli, outer, inner, sense, bound):
     """A helper holds a reducer's value, negative where its terms are: `sum(sum(t.w * x)
     ...) <= -4` over a negative `w` is a bound to meet, not one that contradicts a
     non-negative decision (the static check an ABS auxiliary takes once refused it as
     infeasible)."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     columns = ("id", "g", "h", "w", "v")
     rows = ((1, "a", "p", -2, 5), (2, "a", "q", -2, 5), (3, "b", "p", -1, 6), (4, "b", "q", -3, 6))
     sql = f"""
@@ -690,12 +692,12 @@ def test_a_negative_bound_on_a_nest_over_negative_terms(request, scope_solver, c
 
 
 @BOTH_SOLVERS
-def test_a_max_objective_over_group_averages(request, scope_solver, cli_fixture):
+def test_a_max_objective_over_group_averages(scope_solver, mode_cli):
     """`MAXIMIZE max(avg(t.w * x) by (t.g))`: a helper per group average and one over them,
     whose Big-M closing rows (1/3 coefficients) left HiGHS's optimum 1e-6 off a row: HiGHS
     then called it a solve error, which leaked as an internal one. It is solved again
     with integrality held tighter, and answers on both backends."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     columns = ("id", "g", "v", "w")
     rows = ((1, "b", 3, 1), (2, "a", 1, 1), (3, "b", 8, 4), (4, "a", 6, 4), (5, "a", 3, -2), (6, "b", 3, 0))
     sql = f"""
@@ -901,11 +903,11 @@ def test_abs_around_a_reducer_on_a_trivial_path_answers(decidb_cli, scope_solver
 
 
 @BOTH_SOLVERS
-def test_a_weighted_sum_of_one_helper_settles(request, scope_solver, cli_fixture):
+def test_a_weighted_sum_of_one_helper_settles(scope_solver, mode_cli):
     """`sum(t.w * max(x)) = 9` over weights 2 and 1 reads one helper twice: the backward pass
     sums its occurrences (3m = 9) rather than bounding each by the other's ends, which
     closed in on m = 3 by halves and never settled (an internal error)."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     columns = ("id", "w", "v")
     rows = ((1, 2, 9), (2, 1, 9))
     sql = f"""
@@ -991,14 +993,14 @@ def test_refused_nests(decidb_cli, clause_sql, at):
         ),
     ],
 )
-def test_abs_over_a_nested_reducer(request, scope_solver, cli_fixture, clause_sql, body, optimum):
+def test_abs_over_a_nested_reducer(scope_solver, mode_cli, clause_sql, body, optimum):
     """The deck's grammar composes any function over nested reducers (p. 51): the inner
     reducer remains a G node keyed by its path, which the ABS F node reads as a decision.
     Worked by hand: group a reads
     2 |max(x1, x2) - 4| + |x3 - 4| <= 5, at best 17, and b |x4 - 4| <= 5, 9: 26. With the
     inner `when`, (a, p) and (b, p) keep no row, so their members are dropped and group b
     has none, no instance (D68, D88): |x3 - 4| <= 1, and 9 + 9 + 5 + 9 = 32."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     sql = _bound_query(f"x <= 9 AND {clause_sql}")
     clauses = [clause(le(X, 9)), clause(body, per=("g",))]
     model = AnrModel(table_rows(BOUND_COLUMNS, BOUND_ROWS), [Decision("x")])
@@ -1043,11 +1045,11 @@ def test_abs_over_a_nested_reducer_is_one_value_per_class(scope_solver, decidb_c
 
 
 @BOTH_SOLVERS
-def test_abs_over_a_nested_mean_inside_a_grouped_value(request, scope_solver, cli_fixture):
+def test_abs_over_a_nested_mean_inside_a_grouped_value(scope_solver, mode_cli):
     """fuzz nests seed 5261: a helper's members `per t.g: abs(avg(...))` inside `by (t.h)` read each class once. The
     mean ranges over the one h group (deck p. 30): k = 0 sums y_a + y_b = 3 and k = 1 sums y_b = 2, so it is 2.5, read
     once per class: s = 5 on every row, 20 in all. A helper per row made each row a variant, s = 10."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     inner = "sum(when t.p per (): y) by (t.k)"
     sql = f"""
         SELECT id, s, y {table('t', CLASS_COLUMNS, CLASS_ROWS)}
@@ -1143,7 +1145,7 @@ SWAP_ROWS = ((1, "a", "p", 2), (2, "a", "p", 4), (3, "a", "q", 3), (4, "b", "p",
         ),
     ],
 )
-def test_a_square_in_an_objective_nest_is_summed_in_the_other_order(request, cli_fixture, objective, expected):
+def test_a_square_in_an_objective_nest_is_summed_in_the_other_order(mode_cli, objective, expected):
     """The objective's sum of group sums of squares is one sum of squares, each row weighted
     by the rows of its group the outer sum reads (SwapObjectiveSummation): a convex QP on both
     solvers. Worked by hand over (a, p, 2), (a, p, 4), (a, q, 3), (b, p, 5): group p is read
@@ -1152,7 +1154,7 @@ def test_a_square_in_an_objective_nest_is_summed_in_the_other_order(request, cli
     both `when`s the outer keeps v > 2 and the inner v < 5, so group a's `x2^2 + x3^2` is read
     by rows 2 and 3, group b keeps no inner row and row 4 reads nothing: 2 at rows 2 and 3,
     and the bound 9 where only `-8 x` reads x."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     sql = f"""
         SELECT id, x {table('t', SWAP_COLUMNS, SWAP_ROWS)}
         DECIDE x(REAL)
@@ -1222,7 +1224,7 @@ def test_an_outer_null_drops_the_outer_member_only(decidb_cli, columns, rows, de
 
 
 @pytest.mark.parametrize(
-    "cli_fixture, clause_sql, objective, expected",
+    "mode_cli, clause_sql, objective, expected",
     on_highs_too(
         [
             pytest.param("per (): min(sum(per t.k: x) by (t.g)) = 5", "MAXIMIZE SUM(x)", [10, 5], id="min-of-groups"),
@@ -1232,14 +1234,15 @@ def test_an_outer_null_drops_the_outer_member_only(decidb_cli, columns, rows, de
         ],
         {"min-of-groups", "max-of-groups"},
     ),
+    indirect=["mode_cli"],
 )
-def test_a_group_of_no_class_has_no_value(request, cli_fixture, clause_sql, objective, expected):
+def test_a_group_of_no_class_has_no_value(mode_cli, clause_sql, objective, expected):
     """Row 1's NULL `k` puts it in no class of the inner `per t.k` (D5), so group a's sum has
     no member and no value (D68): the reducer around it skips it, and a row reading it
     skips its instance. Its helper had been left a group with no definition -- free -- or
     read where it was absent (an internal error)."""
     sql = _review_query(("id", "g", "k"), ((1, "a", None), (2, "b", "m")), "x(INT)", clause_sql, objective)
-    assert [row["x"] for row in answer(request.getfixturevalue(cli_fixture), sql)] == expected
+    assert [row["x"] for row in answer(mode_cli, sql)] == expected
 
 
 @pytest.mark.parametrize(
@@ -1281,7 +1284,7 @@ def test_groups_holding_one_value_are_two_variants(decidb_cli):
 
 
 @pytest.mark.parametrize(
-    "cli_fixture, clause_sql",
+    "mode_cli, clause_sql",
     on_highs_too(
         [
             pytest.param("per (): sum(max(when NOT t.c: x) by (t.g)) >= 5", id="nest"),
@@ -1290,8 +1293,9 @@ def test_groups_holding_one_value_are_two_variants(decidb_cli):
         ],
         {"nest", "nest-in-a-row"},
     ),
+    indirect=["mode_cli"],
 )
-def test_a_reducer_left_with_no_member_skips_its_instance(request, cli_fixture, clause_sql):
+def test_a_reducer_left_with_no_member_skips_its_instance(mode_cli, clause_sql):
     """Every row has `c`, so the inner `when NOT t.c` keeps none: each group is empty, the
     reducer over them has no member and no value, and every instance reading it is skipped
     (D68, D87), so the clause constrains nothing, which stderr says. A query-wide helper had
@@ -1299,7 +1303,7 @@ def test_a_reducer_left_with_no_member_skips_its_instance(request, cli_fixture, 
     an internal error."""
     sql = _review_query(("id", "g", "c"), ((1, "a", True), (2, "b", True)), "x(INT)", clause_sql, "MINIMIZE SUM(x)")
     warnings = [f"'{clause_sql}' constrains nothing"]
-    assert [row["x"] for row in answer(request.getfixturevalue(cli_fixture), sql, warnings)] == [0, 0]
+    assert [row["x"] for row in answer(mode_cli, sql, warnings)] == [0, 0]
 
 
 def test_a_product_with_a_factor_of_no_value_has_none(decidb_cli):

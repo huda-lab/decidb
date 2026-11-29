@@ -1733,7 +1733,7 @@ def test_when_with_data_column_moved_inside(decidb_cli, duckdb_conn, oracle_solv
 
 _MEMBER_COLUMNS = ("id", "g", "p", "w")
 _MEMBER_ROWS = ((1, "A", True, 1.0), (2, "A", False, 1.0), (3, "B", True, 2.0))
-_BOTH_SOLVERS = pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+_BOTH_SOLVERS = pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 
 _X = lambda r: {"x": 1}  # noqa: E731
 _P = lambda r: r["p"]  # noqa: E731
@@ -1819,11 +1819,11 @@ def _judged_members(cli, solver, sql, rows, clauses, sense):
         ),
     ],
 )
-def test_easy_extremum_own_when_binds_only_its_members(request, scope_solver, cli_fixture, clause_sql, clauses, sense):
+def test_easy_extremum_own_when_binds_only_its_members(scope_solver, mode_cli, clause_sql, clauses, sense):
     """The easy direction of a MIN/MAX bounds each member; a row its own `when` drops is
     free of it. Before the fix a body with a constant or a cast-wrapped data term sent the
     dropped rows to the model as `constant >= K`, and the query was called infeasible."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     _judged_members(
         cli,
         scope_solver,
@@ -1835,10 +1835,10 @@ def test_easy_extremum_own_when_binds_only_its_members(request, scope_solver, cl
 
 
 @_BOTH_SOLVERS
-def test_easy_extremum_own_when_never_reads_a_dropped_row(request, scope_solver, cli_fixture):
+def test_easy_extremum_own_when_never_reads_a_dropped_row(scope_solver, mode_cli):
     """A NULL in the body on a row the reducer's own `when` drops is never read: the row
     is not a member, so the query answers."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     columns, rows = ("id", "p", "a"), ((1, True, 2), (2, False, None))
     sql = f"""SELECT id, x {table('t', columns, rows)}
         DECIDE x(INT) SUCH THAT x <= 5 AND min(when p: x + a) >= 3 MINIMIZE SUM(x) ORDER BY id"""

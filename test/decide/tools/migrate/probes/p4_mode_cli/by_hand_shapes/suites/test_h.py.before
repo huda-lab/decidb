@@ -1,0 +1,118 @@
+"""Marks, names and signatures this codemod leaves for a person: each stops the run with its line."""
+
+import pytest
+from .pytest import mark as relative_mark
+
+NAMES = "cli_fixture"
+OPTIONS = {"ids": ["one"]}
+SHARED = pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+OTHER_NAME = pytest.mark.parametrize("cli", ["decidb_cli"])
+REBOUND = pytest.mark.parametrize("cli_fixture", ["decidb_cli"])
+REBOUND = pytest.mark.parametrize("cli_fixture", ["decidb_cli_highs"])
+EMPTY = pytest.mark.parametrize()
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli"])
+def test_holds_mode_cli(request, cli_fixture):
+    mode_cli = request.getfixturevalue(cli_fixture)
+    assert mode_cli
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli"], indirect=["cli_fixture"])
+def test_indirect_already(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@pytest.mark.parametrize("cli_fixture", *[["decidb_cli"]])
+def test_unpacked_values(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli"], **OPTIONS)
+def test_unpacked_options(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@pytest.mark.parametrize("cli_" "fixture", ["decidb_cli"])
+def test_names_split_in_two(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@pytest.mark.parametrize("cli_fixture, mode_cli", [("decidb_cli", "decidb_cli")])
+def test_names_hold_mode_cli(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@pytest.mark.parametrize(NAMES, ["decidb_cli"])
+def test_names_in_a_variable(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@pytest.mark.parametrize(("cli_fixture", 1), [("decidb_cli", 1)])
+def test_names_not_all_strings(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@EMPTY
+def test_a_mark_with_no_names(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@REBOUND
+def test_a_rebound_mark(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli"])
+def test_a_comment_beside_request(
+    request,  # the fixture request
+    cli_fixture,
+):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli"])
+def test_a_default_on_request(cli_fixture, request=None):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@SHARED
+def test_shared_and_fetched(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@SHARED
+def test_shared_and_read(cli_fixture):
+    assert cli_fixture
+
+
+class TestShared:
+    pytestmark = [SHARED]
+
+
+@SHARED
+@OTHER_NAME
+def test_shared_beside_another_name(request, cli_fixture, cli):
+    assert request.getfixturevalue(cli) is request.getfixturevalue(cli)
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli"])
+def test_a_comment_before_a_last_request(
+    cli_fixture,  # the backend
+    request,
+):
+    assert request.getfixturevalue(cli_fixture)
+
+
+def returns_the_shared_mark() -> SHARED:
+    pass
+
+
+@relative_mark.parametrize("cli_fixture", ["decidb_cli"])
+def test_a_relative_mark(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli"])
+def test_annotated_with_the_shared_mark(request, cli_fixture) -> SHARED:
+    assert request.getfixturevalue(cli_fixture)

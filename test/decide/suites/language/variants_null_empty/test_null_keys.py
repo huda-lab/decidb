@@ -138,7 +138,7 @@ def test_a_relation_key_compares_null_as_a_value_beside_a_written_column(decidb_
 BOUND_COLUMNS = ("id", "g", "h", "v")
 BOUND_ROWS = ((1, "a", "p", 3.0), (2, None, "p", 5.0), (3, "b", None, 6.0))
 _X = lambda r: {"x": 1}  # noqa: E731
-_BOUND_SOLVERS = pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+_BOUND_SOLVERS = pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 _BOUND_CASES = [
     pytest.param("per t.g: x <= 2", [Scoped((_X,), "<=", (const(2),), per=("g",))], id="constant"),
     pytest.param("per t.g, t.h: x <= 2", [Scoped((_X,), "<=", (const(2),), per=("g", "h"))], id="two-columns"),
@@ -169,17 +169,17 @@ def _judge_bound(cli, solver, clause, clauses, sense, sign):
 
 @_BOUND_SOLVERS
 @pytest.mark.parametrize("clause, clauses", _BOUND_CASES)
-def test_a_null_key_row_takes_no_constant_bound_under_per(request, scope_solver, cli_fixture, clause, clauses):
-    result = _judge_bound(request.getfixturevalue(cli_fixture), scope_solver, clause, clauses, "MAXIMIZE", 1)
+def test_a_null_key_row_takes_no_constant_bound_under_per(scope_solver, mode_cli, clause, clauses):
+    result = _judge_bound(mode_cli, scope_solver, clause, clauses, "MAXIMIZE", 1)
     # The row with a NULL key is bounded by `x <= 10` alone.
     assert result[1]["x"] == 10
 
 
 @_BOUND_SOLVERS
-def test_a_null_key_row_takes_no_constant_bound_under_per_minimized(request, scope_solver, cli_fixture):
+def test_a_null_key_row_takes_no_constant_bound_under_per_minimized(scope_solver, mode_cli):
     """The MINIMIZE twin: `MINIMIZE SUM(-v * x)` is the same optimum, reached from the other sense."""
     result = _judge_bound(
-        request.getfixturevalue(cli_fixture),
+        mode_cli,
         scope_solver,
         "per t.g: x <= 2",
         [Scoped((_X,), "<=", (const(2),), per=("g",))],
@@ -204,18 +204,18 @@ _IN_CASES = [
 
 @_BOUND_SOLVERS
 @pytest.mark.parametrize("domain, clauses", _IN_CASES)
-def test_a_null_key_row_is_outside_the_domain_of_a_per_in(request, scope_solver, cli_fixture, domain, clauses):
+def test_a_null_key_row_is_outside_the_domain_of_a_per_in(scope_solver, mode_cli, domain, clauses):
     """The row with a NULL `g` is in no class, so only `x <= 10` bounds it."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     result = _judge_bound(cli, scope_solver, f"per t.g: {domain}", clauses, "MAXIMIZE", 1)
     assert [row["x"] for row in result] == [2, 10, 2]
 
 
 @_BOUND_SOLVERS
-def test_a_relation_null_key_keeps_its_constant_bound_in_the_box(request, scope_solver, cli_fixture):
+def test_a_relation_null_key_keeps_its_constant_bound_in_the_box(scope_solver, mode_cli):
     """`per D: x <= 2` with D2's region NULL: D2 is a class (a relation's columns compare NULL as a value), so every
     row has the bound and it still folds into the column's box, which a written column's NULL does not allow."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     sql = f"""
         SELECT S.id, x FROM {values(DEPOT_ROWS, 'D', DEPOT_COLUMNS)} JOIN {values(SHIP_ROWS, 'S', SHIP_COLUMNS)}
         ON D.dk = S.dk

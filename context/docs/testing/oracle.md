@@ -336,6 +336,13 @@ judgment fails. Each twin module states two tables, which `p4_twins.py` keeps:
 | `duckdb_conn` | function | Per-test read-only vanilla `duckdb` connection to `_tpch_oracle.duckdb` (no `decidb` Python package involved) |
 | `oracle_solver` | function | A `RecordingSolver` over `GurobiBackend` and the process's oracle cache (§3.4); a fixture of the plugin `testkit/plugins/oracle_session.py` |
 
+A test that runs on several backends names their CLI fixtures in a parametrize mark of `mode_cli`, written in the
+decorator or bound to a module name such as `BOTH_SOLVERS`, and takes `mode_cli` as its parameter; no test fetches a
+fixture by its name with `request.getfixturevalue`. A test that also reads the fixture's name, to choose an expected
+value, takes it as a second parameter beside `mode_cli` with the same value and the name as its id:
+`@pytest.mark.parametrize("cli_fixture, mode_cli", [(name, name) for name in names], ids=names,
+indirect=["mode_cli"])`.
+
 DeciDB and the oracle use two separate databases (`decidb.db` and
 `_tpch_oracle.duckdb`) generated with the same deterministic `dbgen`
 algorithm at the same scale factor, so the data is identical. The oracle

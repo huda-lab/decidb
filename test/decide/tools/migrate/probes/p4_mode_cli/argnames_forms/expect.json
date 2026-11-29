@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "stdout": [
+    "line 29: test_longer_names_around: cli_fixture becomes mode_cli, 1 fetch, request leaves",
+    "Total: 5 changes in 1 of 1 files"
+  ],
+  "stderr": []
+}

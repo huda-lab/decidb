@@ -362,10 +362,10 @@ def test_decision_free_lossy_cast_uses_duckdb_evaluation(decidb_cli, duckdb_conn
     assert actual == expected == 2
 
 
-@pytest.mark.parametrize("cli_fixture", ["decidb_cli_highs", "decidb_cli_gurobi"])
-def test_mixed_numeric_equality_keeps_one_diagnostic_clause(request, cli_fixture):
+@pytest.mark.parametrize("mode_cli", ["decidb_cli_highs", "decidb_cli_gurobi"], indirect=["mode_cli"])
+def test_mixed_numeric_equality_keeps_one_diagnostic_clause(mode_cli):
     """A mixed-numeric equality remains one editable user clause."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     result = cli.execute_script(
         ".mode csv\n"
         "DIAGNOSE SELECT id, value, lim, x "

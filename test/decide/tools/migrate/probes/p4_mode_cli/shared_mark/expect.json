@@ -1,0 +1,10 @@
+{
+  "exit": 1,
+  "stdout": [
+    "line 5: BOTH_SOLVERS: cli_fixture becomes mode_cli, indirect",
+    "line 7: _HARD_SOLVERS: cli_fixture becomes mode_cli, indirect",
+    "line 26: test_two: cli_fixture becomes mode_cli (mark BOTH_SOLVERS), 1 fetch, request leaves",
+    "Total: 5 changes in 1 of 1 files"
+  ],
+  "stderr": []
+}

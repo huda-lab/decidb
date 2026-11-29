@@ -492,7 +492,12 @@ _SCOPE_ROWS = "(VALUES (1, 'a', 2), (2, 'a', 3), (3, 'b', 4)) t(id, k, w)"
 _SCOPE_W = (2, 3, 4)
 
 
-@pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+@pytest.mark.parametrize(
+    "cli_fixture, mode_cli",
+    [("decidb_cli_gurobi", "decidb_cli_gurobi"), ("decidb_cli_highs", "decidb_cli_highs")],
+    ids=["decidb_cli_gurobi", "decidb_cli_highs"],
+    indirect=["mode_cli"],
+)
 @pytest.mark.parametrize(
     "declare, clause, domains, holds, objective, sizes",
     [
@@ -510,13 +515,13 @@ _SCOPE_W = (2, 3, 4)
     ],
 )
 def test_norm_l0_indicator_takes_the_scope_the_counted_expression_reads(
-    request, cli_fixture, tmp_path, declare, clause, domains, holds, objective, sizes
+    cli_fixture, mode_cli, tmp_path, declare, clause, domains, holds, objective, sizes
 ):
     """`norm(e, 0)` counts the rows where `e` is not zero by an indicator defined by `e`: one
     per key for a keyed `e`, its links once per instance, while the count still reads it on
     every row. The automatic Big-M of the links reads the box of each instance. Judged against
     every assignment on both solvers."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     sql = f"""
         SELECT id, d FROM {_SCOPE_ROWS}
         DECIDE {declare} SUCH THAT {clause} MAXIMIZE SUM(w * d) ORDER BY id"""
@@ -528,7 +533,7 @@ def test_norm_l0_indicator_takes_the_scope_the_counted_expression_reads(
 _ABS_T = (0, 5, 9)
 
 
-@pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+@pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 @pytest.mark.parametrize(
     "clause, goal, holds, objective",
     [
@@ -548,11 +553,11 @@ _ABS_T = (0, 5, 9)
         ),
     ],
 )
-def test_norm_l0_of_an_abs_is_bounded_by_the_reach_of_the_abs(request, cli_fixture, clause, goal, holds, objective):
+def test_norm_l0_of_an_abs_is_bounded_by_the_reach_of_the_abs(mode_cli, clause, goal, holds, objective):
     """The rows `M * z >= e` of a count written with no M hold only the indicator and an ABS helper when `e` is an
     ABS. Their M is the helper's reach, so one row may move by 2 where a placeholder M of 1 lets each move by 1 only.
     Judged against every assignment on both solvers."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     sql = f"""
         SELECT id, x FROM (VALUES (1, 0), (2, 5), (3, 9)) d(id, t)
         DECIDE x(INT) SUCH THAT x <= 20 AND SUM(x) = 12 {clause} {goal} ORDER BY id"""

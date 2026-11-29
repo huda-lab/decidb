@@ -20,7 +20,7 @@ from suites.language.scope_cases import scope_solver, table  # noqa: F401 -- fix
 from testkit.oracle.model import SolverStatus
 
 SHIP = Var("ship")
-BOTH_SOLVERS = pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+BOTH_SOLVERS = pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 
 EDGE = ("id", "product", "period", "v", "w")
 EDGE_ROWS = (
@@ -56,7 +56,7 @@ def _solved(cli, sql, column):
 
 
 @BOTH_SOLVERS
-def test_f17_diagnoses_a_variant_that_cannot_hold(request, scope_solver, cli_fixture):
+def test_f17_diagnoses_a_variant_that_cannot_hold(scope_solver, mode_cli):
     """F17: per depot, one instance per region its rows read (D70); D2's limit 0
     makes the variant `ship1 + ship2 + ship5 + ship6 <= 0` impossible beside `ship >= 1`.
     The cheapest repair loosens `ship >= 1`, and the objective it reaches is the oracle's
@@ -64,7 +64,7 @@ def test_f17_diagnoses_a_variant_that_cannot_hold(request, scope_solver, cli_fix
     model = F17.model()
     assert [model.render(i) for i in model.instances(F17.clauses[1])] == list(F17.instances[1])
     assert model.solve(scope_solver, F17.clauses, F17.objective).status == SolverStatus.INFEASIBLE
-    findings = _findings(run_diagnose(request.getfixturevalue(cli_fixture), F17.sql[len("DIAGNOSE ") :]), F17.sql)
+    findings = _findings(run_diagnose(mode_cli, F17.sql[len("DIAGNOSE ") :]), F17.sql)
     repairs = [row for row in findings if row["clause"] not in ("", "NULL")]
     assert [(row["clause"], row["suggested_change"]) for row in repairs] == [("ship >= 1", "ship >= 0")], findings
     repaired = [clause(ge(SHIP, 0)), F17.clauses[1]]
@@ -165,7 +165,7 @@ def test_f1_with_its_limits_lowered(decidb_cli, scope_solver):
 
 
 @BOTH_SOLVERS
-def test_dropping_a_clause_drops_its_helpers_alone(request, cli_fixture):
+def test_dropping_a_clause_drops_its_helpers_alone(mode_cli):
     """Four `<>` over one range's sum of three BOOLs leave it no value, so one must go. Each
     clause has its own helper; the one dropped goes with its definition, and `y`'s bound
     keeps its own: `y` cannot exceed the sum, so the objective is 0 whichever is dropped --
@@ -176,7 +176,7 @@ def test_dropping_a_clause_drops_its_helpers_alone(request, cli_fixture):
         DECIDE x(BOOL), per (): y(INT)
         SUCH THAT y <= 10 AND {' AND '.join(clauses)} AND y <= {frame}
         MAXIMIZE y - sum(x)"""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     findings = _findings(run_diagnose(cli, sql), sql)
     drops = [row for row in findings if row["edit_source"] == "remove_only"]
     assert len(drops) == 1 and drops[0]["clause"] in clauses, findings

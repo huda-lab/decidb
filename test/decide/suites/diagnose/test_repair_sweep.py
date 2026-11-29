@@ -186,14 +186,16 @@ def _cases():
 CASES = _cases()
 
 
-@pytest.mark.parametrize("cli_fixture", _BACKENDS)
+@pytest.mark.parametrize(
+    "cli_fixture, mode_cli", [(fixture, fixture) for fixture in _BACKENDS], ids=_BACKENDS, indirect=["mode_cli"]
+)
 @pytest.mark.parametrize("name", sorted(CASES))
-def test_the_reported_repair_repairs_the_query(request, name, cli_fixture):
+def test_the_reported_repair_repairs_the_query(name, cli_fixture, mode_cli):
     """Either a repair that works, or an explicit "could not analyse" — never a third
     thing. A repair that does not restore feasibility is the worst outcome available: it
     reads as a confident answer and wastes the edit the user makes on its say-so."""
     sql, subject_to_sql = CASES[name]
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
 
     backend = cli_fixture.rsplit("_", 1)[1]
     large = _warns_on(name, backend)(sql)

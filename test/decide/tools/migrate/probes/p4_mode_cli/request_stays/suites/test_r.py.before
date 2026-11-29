@@ -1,0 +1,9 @@
+"""A test that reads request besides its fetch keeps it in its signature."""
+
+import pytest
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli_highs", "decidb_cli_gurobi"])
+def test_reads_request(request, cli_fixture):
+    cli = request.getfixturevalue(cli_fixture)
+    assert cli.execute(request.node.name)

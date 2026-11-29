@@ -199,7 +199,7 @@ def test_a_keyed_decision_beside_a_reducer(decidb_cli, scope_solver):
 
 # cli_fixture: both backends load the helper and the plain row; link: the six ways the term beside the reducer is,
 # or is not, one value per `by` group (`helpers` is how many helper decisions the model holds).
-@pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+@pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 @pytest.mark.parametrize(
     "link, by, factor, per, helpers",
     [
@@ -240,7 +240,7 @@ def test_a_keyed_decision_beside_a_reducer(decidb_cli, scope_solver):
     ],
 )
 def test_a_term_beside_a_reducer_is_one_row_per_group_when_the_by_key_determines_it(
-    request, cli_fixture, scope_solver, tmp_path, link, by, factor, per, helpers
+    mode_cli, scope_solver, tmp_path, link, by, factor, per, helpers
 ):
     """A term beside the reducers stays in the group's row when it is one value per `by`
     group: its decision is keyed by the `by` key and its data is a constant. Data the clause's
@@ -250,7 +250,7 @@ def test_a_term_beside_a_reducer_is_one_row_per_group_when_the_by_key_determines
     which groups one row reads: a depot with one capacity is written into its row, with no
     helper decision, and a depot whose two shipments differ in demand keeps its column, since
     each of its two rows would hold its members. The answer is the same either way."""
-    cli = request.getfixturevalue(cli_fixture).with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+    cli = mode_cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
     sql = f"""
         SELECT shipmentID, ship, open {from_clause()}
         DECIDE ship(INT), per D.depotID: open(BOOL)

@@ -58,7 +58,7 @@ from testkit.oracle.model import ObjSense, VarType
 
 Y = Var("y")
 ROWS = table_rows(EDGE, EDGE_ROWS)
-BOTH_SOLVERS = pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+BOTH_SOLVERS = pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 _ROW = re.compile(r"^row \d+: sense=(\S) rhs=(\S+) nnz=\d+ \|(.*)$", re.M)
 
 
@@ -485,12 +485,12 @@ def test_a_diagnosis_reads_the_rows_as_written(decidb_cli, scope):
 
 
 @BOTH_SOLVERS
-def test_the_achievable_objective_counts_an_inlined_helpers_constants(request, cli_fixture, scope_solver):
+def test_the_achievable_objective_counts_an_inlined_helpers_constants(mode_cli, scope_solver):
     """The objective sums each window's previous `x`, or its `else 2.5` at a timeline's first
     period -- A's, B's and C's, 7.5 in all. Written into the objective, the windows' constants
     are its offset, as a helper's definition carried them: the achievable objective of the
     repair (`x >= 3` loosened until six rows fit `sum(x) <= 10`) is the oracle's, 7.5 included."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     window = Range("sum", previous(), previous(), X, TIMELINE, fallback=Const(2.5))
     sql = _edge(
         "x >= 3 AND sum(x) <= 10",
@@ -517,7 +517,7 @@ def test_the_achievable_objective_counts_an_inlined_helpers_constants(request, c
 
 
 @BOTH_SOLVERS
-def test_a_written_in_group_keeps_its_own_bound(request, cli_fixture):
+def test_a_written_in_group_keeps_its_own_bound(mode_cli):
     """`per t.g: max(t.w * max(max(x) by (t.k))) by (t.g) <= t.cap`: group a reads 2 * max(x0,
     x1) <= 4, group b reads 1 * x2 <= 21. Group b's middle `max` has one member, so it is that
     member, with no column (deck p. 112), and the helper's box -- 10.5, from group a's column
@@ -529,4 +529,4 @@ def test_a_written_in_group_keeps_its_own_bound(request, cli_fixture):
         SUCH THAT x <= 100 AND per t.g: max(t.w * max(max(x) by (t.k))) by (t.g) <= t.cap
         MAXIMIZE sum(x)
         ORDER BY id"""
-    assert [row["x"] for row in answer(request.getfixturevalue(cli_fixture), sql)] == [2, 2, 21]
+    assert [row["x"] for row in answer(mode_cli, sql)] == [2, 2, 21]

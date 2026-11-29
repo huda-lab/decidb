@@ -1,0 +1,40 @@
+"""A mark bound to a module name and shared by several tests, with several names and ids, written over several lines."""
+
+import pytest
+
+BOTH_SOLVERS = pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
+
+_HARD_SOLVERS = pytest.mark.parametrize(
+    "mode_cli, extra_env",
+    [
+        ("decidb_cli_gurobi", {}),
+        ("decidb_cli_highs", {}),
+    ],
+    ids=["gurobi", "highs"],
+    indirect=["mode_cli"],
+)
+
+OTHER = pytest.mark.parametrize("n", [1, 2])
+
+
+@BOTH_SOLVERS
+def test_one(mode_cli):
+    assert mode_cli
+
+
+@OTHER
+@BOTH_SOLVERS
+def test_two(n, mode_cli):
+    assert mode_cli.execute(n)
+
+
+@_HARD_SOLVERS
+@pytest.mark.parametrize("objective", ["MINIMIZE x", "MAXIMIZE x"])
+def test_hard(mode_cli, extra_env, objective):
+    cli = mode_cli.with_env(extra_env)
+    assert cli.execute(objective)
+
+
+@OTHER
+def test_other(n):
+    assert n

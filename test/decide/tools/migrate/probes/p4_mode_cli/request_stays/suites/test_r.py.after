@@ -1,0 +1,9 @@
+"""A test that reads request besides its fetch keeps it in its signature."""
+
+import pytest
+
+
+@pytest.mark.parametrize("mode_cli", ["decidb_cli_highs", "decidb_cli_gurobi"], indirect=["mode_cli"])
+def test_reads_request(request, mode_cli):
+    cli = mode_cli
+    assert cli.execute(request.node.name)

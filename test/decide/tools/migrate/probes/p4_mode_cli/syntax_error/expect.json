@@ -1,0 +1,7 @@
+{
+  "exit": 2,
+  "stdout": [],
+  "stderr": [
+    "suites/test_s.py: invalid syntax"
+  ]
+}

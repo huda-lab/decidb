@@ -1393,7 +1393,7 @@ def test_abs_constraint_aggregate_hard_ge_with_per(decidb_cli, oracle_solver):
 # float to wherever the outer clause is easiest to satisfy. Judged by enumeration on
 # both solvers.
 
-_NESTED_SOLVERS = pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+_NESTED_SOLVERS = pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 _GROUPED_NESTED = """SELECT id, x FROM (VALUES (1, 'A', 3), (2, 'A', 3), (3, 'B', 3)) t(id, g, cap)
     DECIDE x(INT) SUCH THAT x <= cap AND x >= -2 AND abs(abs(sum(x) by (g)) - 2) <= 0
     MINIMIZE sum(x) ORDER BY id"""
@@ -1417,8 +1417,8 @@ def _judge_grouped_nested(cli):
 
 
 @_NESTED_SOLVERS
-def test_nested_abs_over_a_grouped_reducer(request, cli_fixture):
-    _judge_grouped_nested(request.getfixturevalue(cli_fixture))
+def test_nested_abs_over_a_grouped_reducer(mode_cli):
+    _judge_grouped_nested(mode_cli)
 
 
 def test_nested_abs_over_a_grouped_reducer_lowered(decidb_cli_gurobi):
@@ -1437,11 +1437,11 @@ def test_nested_abs_over_a_grouped_reducer_lowered(decidb_cli_gurobi):
     ],
 )
 @pytest.mark.parametrize("objective, maximize", [("MINIMIZE sum(x)", False), ("MAXIMIZE sum(x)", True)])
-def test_nested_abs_per_row(request, cli_fixture, clause, holds, objective, maximize):
+def test_nested_abs_per_row(mode_cli, clause, holds, objective, maximize):
     """A per-row nested ABS over x in [-3, 3]: the answer satisfies the clause as written
     and reaches the enumerated optimum (both signs of x are reachable, so a dropped
     inner ABS misses the negative optimum)."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     judge_rows(
         answer(cli, _per_row_nested(clause, objective)),
         {"x0": range(-3, 4), "x1": range(-3, 4)},
@@ -1455,11 +1455,11 @@ def test_nested_abs_per_row(request, cli_fixture, clause, holds, objective, maxi
 @pytest.mark.parametrize(
     "clause", ["abs(abs(x) - 2) <= 0", "abs(abs(x) - 2) = 0", "abs(abs(x) - 2) BETWEEN 0 AND 0", "0 >= abs(abs(x) - 2)"]
 )
-def test_nested_abs_inner_auxiliary_cannot_float(request, cli_fixture, clause):
+def test_nested_abs_inner_auxiliary_cannot_float(mode_cli, clause):
     """Over x in [-1, 1], `abs(abs(x) - 2) <= 0` has no solution, in any comparison shape.
     An inner auxiliary held only by its lower envelope could sit at 2 and satisfy the outer
     clause with any x."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     assert "infeasible" in error_of(
         cli,
         f"""SELECT id, x FROM (VALUES (1)) t(id)
@@ -1469,10 +1469,10 @@ def test_nested_abs_inner_auxiliary_cannot_float(request, cli_fixture, clause):
 
 @_NESTED_SOLVERS
 @pytest.mark.parametrize("sense, maximize", [("MINIMIZE", False), ("MAXIMIZE", True)])
-def test_nested_abs_in_the_objective(request, cli_fixture, sense, maximize):
+def test_nested_abs_in_the_objective(mode_cli, sense, maximize):
     """`sum(abs(abs(x) - 2))` over x in [-3, 3]: 0 at |x| = 2 when minimized, 2 per row at
     x = 0 when maximized."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     sql = f"""SELECT id, x FROM (VALUES (1), (2)) t(id)
         DECIDE x(INT) SUCH THAT x >= -3 AND x <= 3 {sense} sum(abs(abs(x) - 2)) ORDER BY id"""
     judge_rows(
@@ -1556,8 +1556,8 @@ def _signed_objective(objective):
         ),
     ],
 )
-def test_abs_objective_sign_under_sense(request, cli_fixture, objective, value, maximize):
-    cli = request.getfixturevalue(cli_fixture)
+def test_abs_objective_sign_under_sense(mode_cli, objective, value, maximize):
+    cli = mode_cli
     judge_rows(answer(cli, _signed_objective(objective)), _SIGNED_DOMAINS, lambda a: True, value, maximize)
 
 
@@ -1573,8 +1573,8 @@ def test_abs_objective_sign_under_sense(request, cli_fixture, objective, value, 
         pytest.param("MINIMIZE", "0 * sum(x) - abs(sum(x) - 2)", False, id="minimize-twin"),
     ],
 )
-def test_abs_of_a_total_in_the_objective(request, cli_fixture, sense, objective, maximize):
-    cli = request.getfixturevalue(cli_fixture)
+def test_abs_of_a_total_in_the_objective(mode_cli, sense, objective, maximize):
+    cli = mode_cli
     sign = 1 if maximize else -1
     judge_rows(
         answer(cli, _signed_objective(f"{sense} {objective}")),
@@ -1597,8 +1597,8 @@ def test_abs_of_a_total_in_the_objective(request, cli_fixture, sense, objective,
         ),
     ],
 )
-def test_abs_of_a_keyed_total_in_the_objective(request, cli_fixture, keys, objective, kept):
-    cli = request.getfixturevalue(cli_fixture)
+def test_abs_of_a_keyed_total_in_the_objective(mode_cli, keys, objective, kept):
+    cli = mode_cli
     rows = ", ".join(f"({i + 1}, '{k}', {cap})" for i, (k, cap) in enumerate(zip(keys, (3, 3, 2))))
     sql = f"""SELECT id, k, x FROM (VALUES {rows}) t(id, k, cap)
         DECIDE x(INT) SUCH THAT x <= cap AND x >= 0 MAXIMIZE {objective} ORDER BY id"""
@@ -1621,11 +1621,11 @@ def test_abs_of_a_keyed_total_in_the_objective(request, cli_fixture, keys, objec
     ids=["one-negative", "mixed-with-zero"],
 )
 @pytest.mark.parametrize("sense, maximize", [("MINIMIZE", False), ("MAXIMIZE", True)])
-def test_abs_objective_data_weight_of_any_sign(request, cli_fixture, weights, sense, maximize):
+def test_abs_objective_data_weight_of_any_sign(mode_cli, weights, sense, maximize):
     """`sum(w * abs(x - 2))` with `w` a column: its sign is unknown before the query runs,
     so the auxiliary is pinned exactly and a negative weight answers rather than
     reporting "unbounded"."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     rows = ", ".join(f"({i + 1}, {cap}, {w})" for i, (cap, w) in enumerate(zip((3, 3, 2), weights)))
     sql = f"""SELECT id, x FROM (VALUES {rows}) t(id, cap, w)
         DECIDE x(INT) SUCH THAT x <= cap {sense} sum(w * abs(x - 2)) ORDER BY id"""
@@ -1665,13 +1665,14 @@ def test_abs_objective_explain_says_how_it_is_pinned(decidb_cli, tmp_path):
 # ---------------------------------------------------------------------------
 
 _HARD_SOLVERS = pytest.mark.parametrize(
-    "cli_fixture, extra_env",
+    "mode_cli, extra_env",
     [
         ("decidb_cli_gurobi", {}),
         ("decidb_cli_gurobi", {"DECIDB_NATIVE_CONSTRUCTS": "off"}),
         ("decidb_cli_highs", {}),
     ],
     ids=["gurobi-native", "gurobi-lowered", "highs"],
+    indirect=["mode_cli"],
 )
 
 
@@ -1687,19 +1688,19 @@ _HARD_SOLVERS = pytest.mark.parametrize(
         pytest.param("MAXIMIZE max(abs(x - 1))", lambda a: max(abs(a[n] - 1) for n in a), True, id="maximize-max"),
     ],
 )
-def test_abs_under_an_extremum_objective(request, cli_fixture, extra_env, objective, value, maximize):
+def test_abs_under_an_extremum_objective(mode_cli, extra_env, objective, value, maximize):
     """An ABS under a MIN or MAX objective pushed its hard way (`MINIMIZE min`, `MAXIMIZE
     -min`, `MAXIMIZE max`) is pinned exactly, which boxes its auxiliary for the extremum's
     Big-M; before the fix the lowering arms demanded a bound on the internal auxiliary.
     The cheap way (`MINIMIZE max`) keeps the plain envelope."""
-    cli = request.getfixturevalue(cli_fixture).with_env(extra_env)
+    cli = mode_cli.with_env(extra_env)
     judge_rows(answer(cli, _signed_objective(objective)), _SIGNED_DOMAINS, lambda a: True, value, maximize)
 
 
 @_HARD_SOLVERS
-def test_abs_under_a_hard_min_constraint(request, cli_fixture, extra_env):
+def test_abs_under_a_hard_min_constraint(mode_cli, extra_env):
     """`min(abs(x - 1)) <= 1` is the hard direction of a MIN: some member must reach 1."""
-    cli = request.getfixturevalue(cli_fixture).with_env(extra_env)
+    cli = mode_cli.with_env(extra_env)
     sql = f"""SELECT id, x FROM {_SIGNED_ROWS}
         DECIDE x(INT) SUCH THAT x <= cap AND min(abs(x - 1)) <= 1 MAXIMIZE sum(x) ORDER BY id"""
     judge_rows(answer(cli, sql), _SIGNED_DOMAINS, lambda a: min(abs(a[n] - 1) for n in a) <= 1, _total, True)
@@ -1806,10 +1807,8 @@ def test_abs_sign_rows_cover_a_demand_beyond_the_box(decidb_cli_highs, tmp_path)
         ),
     ],
 )
-def test_abs_reaches_the_long_end_of_an_asymmetric_interval(
-    request, cli_fixture, extra_env, bounds, objective, feasible, value
-):
-    cli = request.getfixturevalue(cli_fixture).with_env(extra_env)
+def test_abs_reaches_the_long_end_of_an_asymmetric_interval(mode_cli, extra_env, bounds, objective, feasible, value):
+    cli = mode_cli.with_env(extra_env)
     sql = f"""SELECT x, y FROM {_ONE_ROW}
         DECIDE x(INT), y(INT) SUCH THAT {bounds} AND abs(x - y) >= 1 {objective}"""
     judge_rows(
@@ -1829,7 +1828,12 @@ _SCOPE_ROWS = "(VALUES (1, 'a', 2), (2, 'a', 3), (3, 'b', 4)) t(id, k, w)"
 _SCOPE_W = (2, 3, 4)
 
 
-@pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+@pytest.mark.parametrize(
+    "cli_fixture, mode_cli",
+    [("decidb_cli_gurobi", "decidb_cli_gurobi"), ("decidb_cli_highs", "decidb_cli_highs")],
+    ids=["decidb_cli_gurobi", "decidb_cli_highs"],
+    indirect=["mode_cli"],
+)
 @pytest.mark.parametrize(
     "declare, clause, domains, holds, objective, sizes",
     [
@@ -1867,7 +1871,7 @@ _SCOPE_W = (2, 3, 4)
     ],
 )
 def test_abs_auxiliary_takes_the_scope_its_argument_reads(
-    request, cli_fixture, tmp_path, declare, clause, domains, holds, objective, sizes
+    cli_fixture, mode_cli, tmp_path, declare, clause, domains, holds, objective, sizes
 ):
     """ABS's auxiliary, and on the lowering arm its sign indicator, is a column defined by its
     argument: one for a query-wide argument and one per key for a keyed one, with its envelope
@@ -1875,7 +1879,7 @@ def test_abs_auxiliary_takes_the_scope_its_argument_reads(
     scope names, so an argument holding one has a column per group: one shared column would have
     to equal both groups' |SUM(d) - 4|, one per row repeats a group's. Gurobi (forced) states the ABS natively and
     HiGHS lowers it by its sign. Judged against every assignment on both solvers."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     if cli_fixture == "decidb_cli_gurobi":
         # The native arm, which the default takes only where no Big-M exists.
         cli = cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "force"})
@@ -1911,9 +1915,9 @@ def _group_sum_abs_model(oracle_solver, name):
 
 
 @_NESTED_SOLVERS
-def test_abs_of_a_sum_of_group_sums_beside_a_total_minimized(request, cli_fixture, oracle_solver):
+def test_abs_of_a_sum_of_group_sums_beside_a_total_minimized(mode_cli, oracle_solver):
     """`MINIMIZE -sum(x) + 3 * abs(S - 4)`: the optimum totals 4 and scores -4."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     rows, cols = cli.execute(_group_sum_abs_sql("MINIMIZE -sum(x) + 3 * abs(sum(per k: sum(x) by (k)) - 4)"))
     total = sum(float(r[cols.index("x")]) for r in rows)
     total_row = _group_sum_abs_model(oracle_solver, "abs_group_sums_minimized")
@@ -1927,9 +1931,9 @@ def test_abs_of_a_sum_of_group_sums_beside_a_total_minimized(request, cli_fixtur
 
 
 @_NESTED_SOLVERS
-def test_abs_of_a_sum_of_group_sums_beside_a_total_maximized(request, cli_fixture, oracle_solver):
+def test_abs_of_a_sum_of_group_sums_beside_a_total_maximized(mode_cli, oracle_solver):
     """`MAXIMIZE 0 * sum(x) + abs(S - 2)`: the total of 8 is farthest from 2."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     rows, cols = cli.execute(_group_sum_abs_sql("MAXIMIZE 0 * sum(x) + abs(sum(per k: sum(x) by (k)) - 2)"))
     total = sum(float(r[cols.index("x")]) for r in rows)
     total_row = _group_sum_abs_model(oracle_solver, "abs_group_sums_maximized")
@@ -1954,13 +1958,14 @@ def test_abs_of_a_sum_of_group_sums_beside_a_total_maximized(request, cli_fixtur
 
 
 @pytest.mark.parametrize(
-    "cli_fixture, extra_env",
+    "mode_cli, extra_env",
     [
         ("decidb_cli_gurobi", {}),
         ("decidb_cli_gurobi", {"DECIDB_TEST_DIRECT_SOLVE": "off"}),
         ("decidb_cli_highs", {}),
     ],
     ids=["gurobi", "gurobi-solver-path", "highs"],
+    indirect=["mode_cli"],
 )
 @pytest.mark.parametrize(
     "clause, center, radius",
@@ -1973,9 +1978,9 @@ def test_abs_of_a_sum_of_group_sums_beside_a_total_maximized(request, cli_fixtur
 )
 @pytest.mark.parametrize("objective, maximize", [("MAXIMIZE sum(x)", True), ("MINIMIZE sum(x)", False)])
 def test_a_reducer_over_data_under_abs_is_read_as_data(
-    request, cli_fixture, extra_env, clause, center, radius, objective, maximize
+    mode_cli, extra_env, clause, center, radius, objective, maximize
 ):
-    cli = request.getfixturevalue(cli_fixture).with_env(extra_env)
+    cli = mode_cli.with_env(extra_env)
     sql = f"""SELECT id, x FROM (VALUES (1, 'a'), (2, 'a'), (3, 'b')) t(id, g)
         DECIDE x(INT) SUCH THAT x >= 0 AND x <= 5 AND {clause} {objective} ORDER BY id"""
     judge_rows(
@@ -1997,13 +2002,14 @@ _AVERAGED_IDS = (1, 2, 3)
 
 
 @pytest.mark.parametrize(
-    "cli_fixture, extra_env",
+    "mode_cli, extra_env",
     [("decidb_cli_gurobi", {}), ("decidb_cli_gurobi", {"DECIDB_TEST_DIRECT_SOLVE": "off"})],
     ids=["gurobi", "gurobi-solver-path"],
+    indirect=["mode_cli"],
 )
 @pytest.mark.parametrize("bound", ["avg(t.id)", "sum(t.id) / 3"])
-def test_a_double_bound_over_an_int_abs_is_read_on_every_row(request, cli_fixture, extra_env, bound):
-    cli = request.getfixturevalue(cli_fixture).with_env(extra_env)
+def test_a_double_bound_over_an_int_abs_is_read_on_every_row(mode_cli, extra_env, bound):
+    cli = mode_cli.with_env(extra_env)
     rows = len(_AVERAGED_IDS)
     radius = sum(_AVERAGED_IDS) / rows
     values = ", ".join(f"({i})" for i in _AVERAGED_IDS)
@@ -2051,13 +2057,14 @@ def test_a_boolean_times_an_unbounded_abs_names_the_abs_as_written(decidb_cli):
 _SHARED_ROWS = 3
 _SHARED_DOMAINS = {f"x{i}": range(4) for i in range(_SHARED_ROWS)}
 _SHARED_SOLVERS = pytest.mark.parametrize(
-    "cli_fixture, extra_env",
+    "mode_cli, extra_env",
     [
         ("decidb_cli_gurobi", {"DECIDB_TEST_DIRECT_SOLVE": "off"}),
         ("decidb_cli_gurobi", {"DECIDB_TEST_DIRECT_SOLVE": "off", "DECIDB_NATIVE_CONSTRUCTS": "off"}),
         ("decidb_cli_highs", {"DECIDB_TEST_DIRECT_SOLVE": "off"}),
     ],
     ids=["gurobi", "gurobi-lowered", "highs"],
+    indirect=["mode_cli"],
 )
 
 
@@ -2104,11 +2111,11 @@ def _squared_total(a):
 
 @_SHARED_SOLVERS
 @pytest.mark.parametrize("swapped", [False, True], ids=["upper-first", "lower-first"])
-def test_a_shared_abs_in_a_sum_is_pinned_whichever_clause_reads_it_first(request, cli_fixture, extra_env, swapped):
+def test_a_shared_abs_in_a_sum_is_pinned_whichever_clause_reads_it_first(mode_cli, extra_env, swapped):
     """`x + sum(abs(x - 3))` is read by a clause that pushes it down and one that pushes it up. The helper holding the
     sum states both sides, so the ABS in its body is pinned exactly for both, in either order of the clauses: the left
     side is at most 12, and `>= 50` is infeasible (it was answered `x = 3` when the `<=` clause came first)."""
-    cli = request.getfixturevalue(cli_fixture).with_env(extra_env)
+    cli = mode_cli.with_env(extra_env)
     clauses = ["x + sum(abs(x - 3)) <= 100", "x + sum(abs(x - 3)) >= 50"]
     clause = " AND ".join(reversed(clauses) if swapped else clauses)
     _judge_shared(cli, clause, _shared_between(_total_distance, low=50, high=100))
@@ -2123,11 +2130,11 @@ def test_a_shared_abs_in_a_sum_is_pinned_whichever_clause_reads_it_first(request
         pytest.param("x + min(abs(x - 3)) >= 5", _nearest, 5, id="min-pushed-up"),
     ],
 )
-def test_an_abs_in_a_helper_pushed_up_is_pinned_exactly(request, cli_fixture, extra_env, clause, sub, bound):
+def test_an_abs_in_a_helper_pushed_up_is_pinned_exactly(mode_cli, extra_env, clause, sub, bound):
     """A helper its reader pushes up holds its members up: a SUM or AVG by its closing side, a MAX by it (the hard
     direction), a MIN by its envelope. The ABS under it is pinned exactly in each, and the clause, which no
     assignment holds, is infeasible; a floating auxiliary would satisfy it."""
-    cli = request.getfixturevalue(cli_fixture).with_env(extra_env)
+    cli = mode_cli.with_env(extra_env)
     _judge_shared(cli, clause, _shared_between(sub, low=bound))
 
 
@@ -2177,10 +2184,10 @@ def test_a_shared_abs_pays_for_the_exact_encoding_only_where_a_reader_needs_it(
 
 
 @_NESTED_SOLVERS
-def test_abs_in_a_helper_a_hard_min_reads_is_boxed(request, cli_fixture):
+def test_abs_in_a_helper_a_hard_min_reads_is_boxed(mode_cli):
     """`min(sum(abs(x - 3)) by (g)) <= 2`: the MIN is pushed down, its hard way, so the sum it reads needs a box, and
     the ABS under the sum is pinned exactly to give it one."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     sql = """SELECT id, x FROM (VALUES (1, 'a'), (2, 'a'), (3, 'b')) t(id, g)
         DECIDE x(INT) SUCH THAT x >= 0 AND x <= 3 AND min(sum(abs(x - 3)) by (g)) <= 2 MAXIMIZE sum(x) ORDER BY id"""
     judge_rows(

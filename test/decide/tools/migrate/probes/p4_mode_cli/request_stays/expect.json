@@ -1,0 +1,7 @@
+{
+  "exit": 1,
+  "stdout": [
+    "test_reads_request: cli_fixture becomes mode_cli, 1 fetch, request stays"
+  ],
+  "stderr": []
+}

@@ -42,10 +42,10 @@ def _attrs(rows, subject):
 
 
 class TestUnboundedVariableDiagnostics:
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_unbounded_real_var_named(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_unbounded_real_var_named(self, mode_cli):
         """A single escaping REAL user variable is named in the relation."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT id, x FROM (VALUES (1), (2)) t(id) " "DECIDE x(REAL) SUCH THAT x >= 0 MAXIMIZE SUM(x)"
         result = _diagnose(cli, sql)
 
@@ -60,11 +60,11 @@ class TestUnboundedVariableDiagnostics:
 
     _SLICE_ROWS = "(VALUES (11, 'b'), (12, 'b'), (2, 'a'), (5, 'a')) t(id, g)"
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_a_slice_names_its_column_as_the_clause_writes_it(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_a_slice_names_its_column_as_the_clause_writes_it(self, mode_cli):
         """UNB-2, quoted branch: a column the DECIDE tail reads is named by the text written there (`t.id`, not the
         bound `id`), and an integer value prints bare. Rows 11 and 12 escape the `when`."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             f"SELECT t.id, t.g, x FROM {self._SLICE_ROWS} "
             "DECIDE x(REAL) SUCH THAT x >= 0 AND when t.id < 11 AND t.g = 'a': x <= 5 MAXIMIZE SUM(x)"
@@ -73,11 +73,11 @@ class TestUnboundedVariableDiagnostics:
         assert sorted(f["group"] for f in flat) == ["t.g = 'b'", "t.id = 11", "t.id = 12"], flat
         assert {f["suggested_change"] for f in flat} == {"when t.g = 'b': x <= <cap>"}, flat
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_a_slice_over_a_select_only_column_keeps_the_name_written_there(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_a_slice_over_a_select_only_column_keeps_the_name_written_there(self, mode_cli):
         """UNB-2, fallback branch: the tail never reads `g`, so no span of it holds the column and the slice keeps
         the bare name its SELECT list gave it, though the query wrote `t.g` there."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             f"SELECT t.id, t.g, x FROM {self._SLICE_ROWS} "
             "DECIDE x(REAL) SUCH THAT x >= 0 AND when t.id < 11: x <= 5 MAXIMIZE SUM(x)"
@@ -86,22 +86,22 @@ class TestUnboundedVariableDiagnostics:
         assert sorted(f["group"] for f in flat) == ["g = 'b'", "t.id = 11", "t.id = 12"], flat
         assert {f["suggested_change"] for f in flat} == {"when g = 'b': x <= <cap>"}, flat
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_unbounded_integer_var_named(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_unbounded_integer_var_named(self, mode_cli):
         """An INTEGER var is a MILP — on HiGHS this is the INF_OR_UNBD (status 9)
         path that the zero-objective probe disambiguates — and is still named
         correctly."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT id, n FROM (VALUES (1), (2)) t(id) " "DECIDE n(INT) SUCH THAT n >= 0 MAXIMIZE SUM(n)"
         result = _diagnose(cli, sql)
         rows = _rows(result)
         assert _attrs(rows, "n")["grows_toward"] == "+inf"
         assert {r["state"] for r in rows} == {"unbounded"}
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_multiple_escaping_vars_each_named_once(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_multiple_escaping_vars_each_named_once(self, mode_cli):
         """Two escaping vars are each named once, in one diagnosis."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x, y FROM (VALUES (1), (2)) t(id) "
             "DECIDE x(REAL), y(REAL) SUCH THAT x >= 0 AND y >= 0 "
@@ -120,21 +120,21 @@ class TestUnboundedVariableDiagnostics:
         }
         assert {r["state"] for r in rows} == {"unbounded"}
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_minimize_unbounded_var_named_from_improving_direction(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_minimize_unbounded_var_named_from_improving_direction(self, mode_cli):
         """A MINIMIZE objective that improves toward -inf still names x escaping +inf."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT id, x FROM (VALUES (1), (2)) t(id) " "DECIDE x(REAL) SUCH THAT x >= 0 MINIMIZE SUM(x * -1)"
         result = _diagnose(cli, sql)
         rows = _rows(result)
         assert _attrs(rows, "x")["grows_toward"] == "+inf"
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_a_decision_falling_without_bound_is_named_with_a_floor(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_a_decision_falling_without_bound_is_named_with_a_floor(self, mode_cli):
         """BUG-30: `buy >= -1e30` is no floor (a bound of 1e20 or more is none), so MINIMIZE
         drives every `buy` toward -inf. The ray search reads a column's box in both
         directions, so it names the variable falling, and the remedy is the floor it lacks."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, buy FROM (VALUES (1), (2)) t(id) "
             "DECIDE buy(REAL) SUCH THAT buy >= -1e30 AND buy <= 100 MINIMIZE SUM(buy)"
@@ -147,11 +147,11 @@ class TestUnboundedVariableDiagnostics:
         flat = _diagnose_relation.rows(result)
         assert [f["suggested_change"] for f in flat] == ["buy >= <floor>"]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_without_the_prefix_no_variable_is_named(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_without_the_prefix_no_variable_is_named(self, mode_cli):
         """The unprefixed query reports its state and stops: no variable, no remedy,
         and no second solve to work either out."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT id, x FROM (VALUES (1), (2)) t(id) " "DECIDE x(REAL) SUCH THAT x >= 0 MAXIMIZE SUM(x)"
         result = cli.execute_script(f".mode csv\n{sql};\n")
         err = result.stderr.lower()

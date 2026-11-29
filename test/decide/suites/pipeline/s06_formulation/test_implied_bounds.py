@@ -187,13 +187,13 @@ def test_propagation_skips_when_excluded_constraint(decidb_cli):
     assert abs(total - 105.0) <= 1e-6, f"expected 105, got {total}"
 
 
-@pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
-def test_query_wide_decision_beside_a_reducer_is_bounded_by_the_row_it_counts_once_in(request, cli_fixture, tmp_path):
+@pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
+def test_query_wide_decision_beside_a_reducer_is_bounded_by_the_row_it_counts_once_in(mode_cli, tmp_path):
     """`SUM(x) + s <= 8` implies s <= 8. Execution keeps a query-wide decision's coefficient
     on one row of the group (it counts once), so propagation must read the row the model
     emits, where s's column has coefficient 1, not demand a coefficient on every data row.
     Without the bound, HiGHS cannot rewrite `s <> 3` and refuses the query."""
-    cli = request.getfixturevalue(cli_fixture).with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+    cli = mode_cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
     sql = """
         SELECT id, x, s FROM (VALUES (1), (2), (3)) t(id)
         DECIDE x(INT), per (): s(INT)
@@ -210,12 +210,12 @@ def test_query_wide_decision_beside_a_reducer_is_bounded_by_the_row_it_counts_on
     )
 
 
-@pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
-def test_keyed_decision_is_bounded_by_its_coefficient_summed_over_its_rows(request, cli_fixture, tmp_path):
+@pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
+def test_keyed_decision_is_bounded_by_its_coefficient_summed_over_its_rows(mode_cli, tmp_path):
     """`SUM(w * y) <= 12` with `per g: y` emits 3*y_A + 6*y_B <= 12: each instance stands in
     two rows of the group, so its coefficient is their sum, and y_A <= 4, y_B <= 2. The
     shared bound is the looser, 4; read one data row at a time it would be 12 / 1."""
-    cli = request.getfixturevalue(cli_fixture).with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+    cli = mode_cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
     sql = """
         SELECT id, g, y FROM (VALUES (1, 'A', 1), (2, 'A', 2), (3, 'B', 3), (4, 'B', 3)) t(id, g, w)
         DECIDE per g: y(INT)

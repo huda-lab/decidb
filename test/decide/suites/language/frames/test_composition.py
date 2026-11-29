@@ -51,7 +51,7 @@ from testkit.judge.answer import judge_language
 X, SHIP = Var("x"), Var("ship")
 MAXIMIZE_X = Objective(ObjSense.MAXIMIZE, reduce("sum", X))
 MINIMIZE_X = Objective(ObjSense.MINIMIZE, reduce("sum", X))
-BOTH_SOLVERS = pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+BOTH_SOLVERS = pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 
 EDGE = ("id", "product", "period", "v", "w")
 #: Products A (three periods), B (two) and C (one): `previous` and `next` miss at each
@@ -103,7 +103,7 @@ NEXT_X = At(next_(), X, TIMELINE)
 
 class TestMembersDropped:
     @pytest.mark.parametrize(
-        "cli_fixture, clause_sql, body, objective",
+        "mode_cli, clause_sql, body, objective",
         on_highs_too(
             [
                 pytest.param(
@@ -217,15 +217,16 @@ class TestMembersDropped:
             ],
             {"max-hard", "min-hard", "not-equal"},
         ),
+        indirect=["mode_cli"],
     )
     def test_a_member_is_dropped_where_its_frame_selects_nothing(
-        self, request, scope_solver, cli_fixture, clause_sql, body, objective
+        self, scope_solver, mode_cli, clause_sql, body, objective
     ):
         """C's group reads nothing -- its reducer is absent, so its instance is skipped --
         and every other group reads the members whose frame selects a position."""
         bodies = body if isinstance(body, list) else [body]
         _judged(
-            request.getfixturevalue(cli_fixture),
+            mode_cli,
             scope_solver,
             _edge(clause_sql, f"{_sense(objective)} sum(x)"),
             table_rows(EDGE, EDGE_ROWS),
@@ -361,7 +362,7 @@ def _single(clause_sql, objective="MAXIMIZE sum(x)", rows=SINGLE_ROWS):
 
 class TestUnderAbs:
     @pytest.mark.parametrize(
-        "cli_fixture, clause_sql, objective_sql, body, objective",
+        "mode_cli, clause_sql, objective_sql, body, objective",
         on_highs_too(
             [
                 pytest.param(
@@ -437,16 +438,17 @@ class TestUnderAbs:
             ],
             {"sum-abs-pushed-up"},
         ),
+        indirect=["mode_cli"],
     )
     def test_the_member_and_the_rows_defining_it_go_together(
-        self, request, scope_solver, cli_fixture, clause_sql, objective_sql, body, objective
+        self, scope_solver, mode_cli, clause_sql, objective_sql, body, objective
     ):
         """The first period has no previous one, so `abs(x1 - x0)` is no member: the ABS
         auxiliary standing for it is defined nowhere and read by nothing, where with `else
         0` it would be `abs(x1)`."""
         bodies = [ge(X, Col("v")), le(X, Col("v") + 1)] if body == BAND else [body]
         _judged(
-            request.getfixturevalue(cli_fixture),
+            mode_cli,
             scope_solver,
             _single(clause_sql, objective_sql),
             table_rows(SINGLE, SINGLE_ROWS),
@@ -851,9 +853,7 @@ class TestDefects:
             ),
         ],
     )
-    def test_an_exact_abs_reads_its_argument_whole(
-        self, request, scope_solver, cli_fixture, clause_sql, body, objective
-    ):
+    def test_an_exact_abs_reads_its_argument_whole(self, scope_solver, mode_cli, clause_sql, body, objective):
         """An ABS pinned exactly (pushed up, or under a MIN pushed down) states its argument
         as a row and its auxiliary's Big-M off its reach. The last period's `x - at(last: x)`
         names one column twice, which Gurobi refused as a row; and an `else` read as data is
@@ -861,7 +861,7 @@ class TestDefects:
         was read as `|x1|` and the query called infeasible (phase 4)."""
         rows = ((1, 1, 4, 2), (2, 2, 6, 1), (3, 3, 1, 3))
         _judged(
-            request.getfixturevalue(cli_fixture),
+            mode_cli,
             scope_solver,
             _single(clause_sql, f"{_sense(objective)} sum(x)", rows=rows),
             table_rows(SINGLE, rows),

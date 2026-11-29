@@ -31,7 +31,7 @@ CAPS = [cap for _, cap, _, _ in ROWS]
 
 # Gurobi and HiGHS load a model by different code, and what one refuses the other builds (a product, a square), so a
 # test whose model either could refuse runs on both.
-BOTH_SOLVERS = pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+BOTH_SOLVERS = pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 
 X = lambda r: {"x": 1}  # noqa: E731
 CAP_BOUND = Scoped((X,), "<=", (lambda r: {CONSTANT: r["cap"]},))
@@ -110,17 +110,17 @@ STRICT = [
 @BOTH_SOLVERS
 @pytest.mark.parametrize("clauses_sql, objective_sql, clauses, objective, lb", STRICT)
 def test_strict_bound_steps_onto_whole_numbers(
-    request, scope_solver, cli_fixture, clauses_sql, objective_sql, clauses, objective, lb
+    scope_solver, mode_cli, clauses_sql, objective_sql, clauses, objective, lb
 ):
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     _judged(cli, scope_solver, _query("x(INT)", clauses_sql, objective_sql), clauses, objective, [Decision("x", lb=lb)])
 
 
 @BOTH_SOLVERS
-def test_negative_factor_on_a_hard_max(request, scope_solver, cli_fixture):
+def test_negative_factor_on_a_hard_max(scope_solver, mode_cli):
     """`-2 * MAX(x) <= -5` is `MAX(x) >= 2.5`: the negative factor reverses the clause, so
     an answer of all zeros violates it."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     clauses = [CAP_BOUND, Scoped((Reduce("max", X, factor=lambda r: -2.0),), "<=", (const(-5),))]
     _judged(
         cli, scope_solver, _query("x(INT)", "x <= cap AND -2 * MAX(x) <= -5", "MINIMIZE SUM(x)"), clauses, MINIMIZE_X
@@ -194,13 +194,11 @@ def _group_max(a, body, rows=range(len(CAPS))):
         ),
     ],
 )
-def test_a_constant_addend_leaves_a_min_or_max_for_the_bound(
-    request, cli_fixture, clause_sql, objective_sql, holds, maximize
-):
+def test_a_constant_addend_leaves_a_min_or_max_for_the_bound(mode_cli, clause_sql, objective_sql, holds, maximize):
     """`MAX(x + 0.5) > 3` is `MAX(x) > 2.5`: the constant moves onto the bound, and the strict
     bound steps on `MAX(x)`, whole for a whole `x`. Judged literally, so a stepped `MAX(x + 0.5)
     >= 4` would miss the optimum."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     objective = lambda a: sum(_xs(a))  # noqa: E731
     _enumerated(
         cli, _query("x(INT)", f"x <= cap AND {clause_sql}", objective_sql), _x_domains(), holds, objective, maximize
@@ -208,10 +206,10 @@ def test_a_constant_addend_leaves_a_min_or_max_for_the_bound(
 
 
 @BOTH_SOLVERS
-def test_a_constant_addend_leaves_a_min_or_max_under_not_equal(request, cli_fixture):
+def test_a_constant_addend_leaves_a_min_or_max_under_not_equal(mode_cli):
     """`MAX(x + 0.5) + y <> 0.5` is `MAX(x) + y <> 0` on each row: the helper holds `MAX(x)`,
     whole, so `<>` splits it exactly."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     _enumerated(
         cli,
         _query(
@@ -228,9 +226,9 @@ def test_a_constant_addend_leaves_a_min_or_max_under_not_equal(request, cli_fixt
 
 
 @BOTH_SOLVERS
-def test_a_constant_addend_leaves_a_min_or_max_in_the_objective(request, cli_fixture):
+def test_a_constant_addend_leaves_a_min_or_max_in_the_objective(mode_cli):
     """`MINIMIZE MAX(x + 0.5) + SUM(x)` minimizes `MAX(x) + SUM(x)`, shifted by 0.5."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     _enumerated(
         cli,
         _query("x(INT)", "x <= cap AND x >= 1", "MINIMIZE MAX(x + 0.5) + SUM(x)"),
@@ -242,10 +240,10 @@ def test_a_constant_addend_leaves_a_min_or_max_in_the_objective(request, cli_fix
 
 
 @BOTH_SOLVERS
-def test_a_query_wide_decision_inside_a_composed_objective_sum_counts_on_every_row(request, cli_fixture):
+def test_a_query_wide_decision_inside_a_composed_objective_sum_counts_on_every_row(mode_cli):
     """`MAXIMIZE MAX(x) + SUM(s * w)` sums `s * w` over every row, `7 * s`: the optimum takes
     `s = 2`. Counted once, with one row's `w`, it would take `s = 0`."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     ws = [w for _, _, _, w in ROWS]
     _enumerated(
         cli,
@@ -257,10 +255,10 @@ def test_a_query_wide_decision_inside_a_composed_objective_sum_counts_on_every_r
 
 
 @BOTH_SOLVERS
-def test_a_column_addend_keeps_a_min_or_max_fractional(request, cli_fixture):
+def test_a_column_addend_keeps_a_min_or_max_fractional(mode_cli):
     """`MAX(x + w)` is not `MAX(x)` plus one number: `w` varies by row, so it stays inside and
     a strict bound cannot step."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     cli.assert_error_at(
         _query("x(INT)", "x <= cap AND MAX(x + w) > 3", "MINIMIZE SUM(x)"),
         kind="Not implemented Error",
@@ -295,8 +293,8 @@ def test_a_column_addend_keeps_a_min_or_max_fractional(request, cli_fixture):
         ),
     ],
 )
-def test_old_refusal_now_answers(request, scope_solver, cli_fixture, clause_sql, clause):
-    cli = request.getfixturevalue(cli_fixture)
+def test_old_refusal_now_answers(scope_solver, mode_cli, clause_sql, clause):
+    cli = mode_cli
     _judged(
         cli,
         scope_solver,
@@ -307,10 +305,10 @@ def test_old_refusal_now_answers(request, scope_solver, cli_fixture, clause_sql,
 
 
 @BOTH_SOLVERS
-def test_max_of_a_decision_bounded_by_max_of_data(request, scope_solver, cli_fixture):
+def test_max_of_a_decision_bounded_by_max_of_data(scope_solver, mode_cli):
     """`MAX(x) <= MAX(v)` bounds the decision by a data reducer: it once raised an INTERNAL
     error at term extraction."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     columns, rows = ("id", "g", "v"), ((1, "b", 9), (2, "b", 1), (3, "a", 2))
     sql = f"""SELECT id, x {table('t', columns, rows)}
         DECIDE x(INT) SUCH THAT x <= 10 AND MAX(x) <= MAX(v) MAXIMIZE SUM(x) ORDER BY id"""
@@ -406,9 +404,9 @@ def test_reducer_in_a_when_or_a_by_key_is_refused_at_bind_time(decidb_cli, claus
 
 
 @BOTH_SOLVERS
-def test_data_reducer_on_a_bound_side_still_answers(request, scope_solver, cli_fixture):
+def test_data_reducer_on_a_bound_side_still_answers(scope_solver, mode_cli):
     """A reducer over data on a bound side is not a reducer in a `when` or a `by` key."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     avg_cap = Reduce("avg", lambda r: {CONSTANT: r["cap"]})
     _judged(
         cli,
@@ -435,10 +433,10 @@ def test_data_reducer_on_a_bound_side_still_answers(request, scope_solver, cli_f
         "min(x) by () >= -5",
     ],
 )
-def test_easy_min_floor_lets_the_decision_go_negative(request, scope_solver, cli_fixture, bound):
+def test_easy_min_floor_lets_the_decision_go_negative(scope_solver, mode_cli, bound):
     """`min(x) >= -5` is `x >= -5` on every row the reducer reads, a written negative lower
     bound like `x >= -5` (language/guide.md §2), whatever the spelling."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     _judged(
         cli,
         scope_solver,
@@ -518,11 +516,11 @@ NEGATIVE_FLOOR_SPELLINGS = [
 
 @BOTH_SOLVERS
 @pytest.mark.parametrize("bound, clause", NEGATIVE_FLOOR_SPELLINGS)
-def test_negative_floor_is_read_by_value(request, scope_solver, cli_fixture, bound, clause):
+def test_negative_floor_is_read_by_value(scope_solver, mode_cli, bound, clause):
     """Every spelling of the bound `x >= -2` -- shifted, scaled, negated, divided, on `x` or
     on an easy `min(x)` -- lets the decision reach -2 (D41 by value). Before the fix only a
     literal `x >= -2` / `min(x) >= -2` did, and `x - 1 >= -3` kept `x >= 0`."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     xs = _judged(
         cli,
         scope_solver,
@@ -593,11 +591,11 @@ def _xs(a):
         ("per g: sum(x) by (g) + s <> 4", lambda a: _xs(a)[0] + _xs(a)[1] + a["s"] != 4 and _xs(a)[2] + a["s"] != 4),
     ],
 )
-def test_query_wide_decision_beside_a_reducer_under_not_equal(request, cli_fixture, clause, holds):
+def test_query_wide_decision_beside_a_reducer_under_not_equal(mode_cli, clause, holds):
     """`<>` counts a query-wide decision beside the reducers once per group, as `<=`
     does: once per row, `3 + 2 <> 5` would read `3 + 3*2 <> 5` and admit the answer
     the clause excludes."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     domains = {**{f"x{i}": range(2) for i in range(len(CAPS))}, "s": range(3)}
     _enumerated(
         cli,
@@ -609,10 +607,10 @@ def test_query_wide_decision_beside_a_reducer_under_not_equal(request, cli_fixtu
 
 
 @BOTH_SOLVERS
-def test_query_wide_decision_beside_a_boolean_product(request, cli_fixture):
+def test_query_wide_decision_beside_a_boolean_product(mode_cli):
     """`s + SUM(b * x) <= 20` counts `s` once beside the linearized products; the
     objective rewards `b`, so the products bind."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     domains = _x_domains(**{f"b{i}": range(2) for i in range(len(CAPS))}, s=range(21))
     _enumerated(
         cli,
@@ -698,10 +696,10 @@ def test_product_of_query_wide_decisions_inside_a_reducer(decidb_cli_gurobi):
 
 
 @BOTH_SOLVERS
-def test_not_equal_on_an_average_of_boolean_products(request, cli_fixture):
+def test_not_equal_on_an_average_of_boolean_products(mode_cli):
     """`AVG(b * x) <> 5`: the all-in answer averages exactly 5, so one unit or one row
     must give way."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     domains = _x_domains(**{f"b{i}": range(2) for i in range(len(CAPS))})
     _enumerated(
         cli,
@@ -735,9 +733,9 @@ def test_query_wide_decision_beside_a_squared_reducer(decidb_cli_gurobi, decidb_
 
 
 @BOTH_SOLVERS
-def test_norm_zero_by_group(request, cli_fixture):
+def test_norm_zero_by_group(mode_cli):
     """`per g: norm(x, 0) by (g) <= 1`: at most one non-zero shipment per group (D35)."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     groups = [g for _, _, g, _ in ROWS]
     _enumerated(
         cli,
@@ -749,9 +747,9 @@ def test_norm_zero_by_group(request, cli_fixture):
 
 
 @BOTH_SOLVERS
-def test_count_star_by_group(request, scope_solver, cli_fixture):
+def test_count_star_by_group(scope_solver, mode_cli):
     """`count(*) by (g)` counts the group's kept rows, as `sum(1) by (g)` does."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     clause = Scoped((Reduce("sum", X, by=("g",)),), "<=", (Reduce("sum", const(1), by=("g",)),), per=("g",))
     _judged(
         cli,
@@ -792,9 +790,9 @@ def test_not_equal_over_a_product_or_power_is_refused(decidb_cli_gurobi, decidb_
 
 
 @BOTH_SOLVERS
-def test_not_equal_over_a_boolean_product_still_answers(request, cli_fixture):
+def test_not_equal_over_a_boolean_product_still_answers(mode_cli):
     """A product with a BOOL decision is linear before `<>` is formulated, so it answers."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     domains = _x_domains(**{f"b{i}": range(2) for i in range(len(CAPS))})
     _enumerated(
         cli,
@@ -817,13 +815,14 @@ def test_a_negative_bound_on_an_absolute_value_names_it(decidb_cli):
 
 
 @pytest.mark.parametrize(
-    "cli_fixture, bound",
+    "mode_cli, bound",
     on_highs_too([pytest.param(b, id=b) for b in ("x >= -1", "min(x) >= -1", "x BETWEEN -1 AND 5")], {"x >= -1"}),
+    indirect=["mode_cli"],
 )
-def test_a_negative_floor_does_not_widen_a_bool(request, cli_fixture, bound):
+def test_a_negative_floor_does_not_widen_a_bool(mode_cli, bound):
     """A BOOLEAN is 0 or 1 whatever is written on it: D41 lowers a numeric decision's
     floor, not a BOOLEAN's. `x >= -1` was once sent as an integer in [-1, 1], answering -1. A direct rule (A1)
     answers `x >= -1` and the BETWEEN spelling, so the solver runs with direct solve off."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     rows = answer(cli, "SET decide_direct_solve = 'off'; " + _query("x(BOOL)", bound, "MINIMIZE SUM(x)"))
     assert {row["x"] for row in rows} == {0}, rows

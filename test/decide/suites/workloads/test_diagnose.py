@@ -71,11 +71,11 @@ def _scalar(cli, sql):
 # solid branches — asserted directly
 # --------------------------------------------------------------------------- #
 class TestSolidBranches:
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_A_unbounded_partial_row_escape_names_real_column(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_A_unbounded_partial_row_escape_names_real_column(self, mode_cli):
         """Only l_shipmode='AIR' rows are uncapped -> they escape, and the
         characterization names the real column and the exact slice."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         n_air = _scalar(
             cli,
             "SELECT count(*) FROM lineitem WHERE l_orderkey <= 300 AND l_shipmode = 'AIR'",
@@ -91,11 +91,11 @@ class TestSolidBranches:
         assert _attr(rows, "variable", "escaping_group") == "l_shipmode = 'AIR'"
         assert _attr(rows, "variable", "escaping_instances") == n_air
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_C_unbounded_total_escape_at_scale(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_C_unbounded_total_escape_at_scale(self, mode_cli):
         """Every row uncapped -> collapses to the total-escape summary, legible
         at ~1000 rows."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         n = _scalar(cli, "SELECT count(*) FROM lineitem WHERE l_orderkey <= 1000")
         sql = (
             "SELECT l_orderkey, l_linenumber, buy FROM lineitem WHERE l_orderkey <= 1000 "
@@ -106,14 +106,14 @@ class TestSolidBranches:
         assert _attr(rows, "variable", "escaping_instances") == n
         assert not [r for r in rows if r["attribute"] == "escaping_group"]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_D_per_group_query_folds_expanded_breaks_out(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_D_per_group_query_folds_expanded_breaks_out(self, mode_cli):
         """`per l_orderkey: sum(x) by (l_orderkey) >= 5`: exactly the orders with < 5 line
         items are infeasible. T3 query mode (default): the per clause is ONE SQL literal, so
         it folds to a single clause-level edit whose amount is the max shortfall across
         failing groups. Expanded mode breaks it out: one expanded_group edit per failing
         order, amount = 5 - size."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         # group_key -> line count, for the orders that cannot reach 5
         sizes = {
             r["l_orderkey"]: int(r["n"])
@@ -159,13 +159,13 @@ class TestSolidBranches:
         # once loosened, MAXIMIZE SUM(x) can select every row
         assert float(_attr(e, "model", "achievable_objective")) == float(total_rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_F_per_row_data_query_mode_virtual_offset(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_F_per_row_data_query_mode_virtual_offset(self, mode_cli):
         """T3 query mode (default): x BOOLEAN but x >= l_quantity is a per-row data RHS with
         no single literal to loosen -> ONE virtual query offset `x >= l_quantity - delta`
         (delta = max overshoot), tagged edit_source='virtual_offset'. The finding names the
         data-backed clause by its column name and carries the offset."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         # A BOOLEAN can reach at most 1, so the tightest row (max l_quantity) needs a
         # -(max-1) offset. Take it from the data, not a hand-computed constant.
         expected_delta = _scalar(cli, "SELECT max(l_quantity) - 1 FROM lineitem WHERE l_orderkey <= 20")
@@ -185,12 +185,12 @@ class TestSolidBranches:
         # the suggestion names the column and subtracts exactly that offset (>= loosens down)
         assert _attr(rows, "clause", "suggested_change", subject=subj) == f"x >= l_quantity - {amount}"
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_F_per_row_data_expanded_mode_row_profile(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_F_per_row_data_expanded_mode_row_profile(self, mode_cli):
         """T3 expanded mode: the same data RHS stays per-row, so every conflicting row is an
         `expanded_row` profile entry rather than one folded virtual offset — a debug view of
         which generated rows are tight."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT l_orderkey, x FROM lineitem WHERE l_orderkey <= 20 "
             "DECIDE x(BOOL) SUCH THAT x >= l_quantity MAXIMIZE SUM(x)"
@@ -206,14 +206,14 @@ class TestSolidBranches:
         assert sources == {"expanded_row"}
         assert all(r["value"] == "row" for r in rows if r["attribute"] == "offset_scope")
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_D2_many_groups_each_get_their_own_row(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_D2_many_groups_each_get_their_own_row(self, mode_cli):
         """In expanded mode, dozens of failing groups produce one row each. The pre-H
         stderr headline capped its group list at three and pointed elsewhere for the
         rest; a relation does not truncate, so the cap is gone and the user filters or
         aggregates the rows themselves. (Query mode folds to one clause, so the group
         list only arises in expanded mode.)"""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT l_orderkey, x FROM lineitem WHERE l_orderkey <= 400 "
             "DECIDE x(BOOL) SUCH THAT per l_orderkey: sum(x) by (l_orderkey) >= 5 MAXIMIZE SUM(x)"
@@ -230,11 +230,11 @@ class TestSolidBranches:
         groups = {f["group"] for f in flat if f["edit_source"] == "expanded_group"}
         assert len(groups) > 3, flat
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_G_drop_edit_is_deduplicated(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_G_drop_edit_is_deduplicated(self, mode_cli):
         """A single `x <> 1` clause over an order with several line items yields
         one `drop` edit, not one per row."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT l_orderkey, x FROM lineitem WHERE l_orderkey = 1 "
             "DECIDE x(BOOL) SUCH THAT x <> 0 AND x <> 1 MINIMIZE SUM(x)"
@@ -243,11 +243,11 @@ class TestSolidBranches:
         drops = [r for r in rows if r["attribute"] == "edit_kind" and r["value"] == "drop"]
         assert len(drops) == 1
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_B_entity_escape_names_join_column(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_B_entity_escape_names_join_column(self, mode_cli):
         """GERMANY suppliers escape; the characterization names n_name even
         though it comes from the joined `nation` table."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT s.s_suppkey, keep FROM supplier s "
             "JOIN nation n ON s.s_nationkey = n.n_nationkey "
@@ -263,13 +263,13 @@ class TestSolidBranches:
         )
         assert _attr(rows, "variable", "escaping_group") == "n.n_name = 'GERMANY'"
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_E_loosen_should_not_be_degenerate(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_E_loosen_should_not_be_degenerate(self, mode_cli):
         """The tight constraint is the dollar budget; loosening the count floor to
         0 (select nothing, objective 0) is feasible but useless. Scale-normalized
         slack weights (T1) loosen the budget instead, keeping a nonzero achievable
         objective."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT l_orderkey, buy FROM lineitem WHERE l_orderkey <= 100 "
             "DECIDE buy(BOOL) "

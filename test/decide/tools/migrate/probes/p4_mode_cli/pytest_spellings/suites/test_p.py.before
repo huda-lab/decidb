@@ -1,0 +1,27 @@
+"""pytest under another name, and mark imported from it; other imports and decorators pass by."""
+
+import functools
+import os.path
+import pytest as pt
+from pytest import mark
+from pytest import mark as m
+from collections import OrderedDict
+
+CACHE = functools.lru_cache()(len)
+TABLE = OrderedDict()
+
+
+@pt.mark.parametrize("cli_fixture", ["decidb_cli"])
+def test_aliased(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@functools.wraps(test_aliased)
+@mark.parametrize("cli_fixture", ["decidb_cli"])
+def test_mark(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@m.parametrize("cli_fixture", ["decidb_cli"])
+async def test_async(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)

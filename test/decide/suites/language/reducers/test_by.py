@@ -952,12 +952,12 @@ def test_refused_shapes_beside_other_decisions(decidb_cli, decide, clause, objec
     )
 
 
-@pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
-def test_a_decision_beside_max_in_the_objective_counts_once(request, cli_fixture, scope_solver):
+@pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
+def test_a_decision_beside_max_in_the_objective_counts_once(mode_cli, scope_solver):
     """`MAXIMIZE when S.priority: sum(ship) - max(ship) - s` counts `s` once beside the
     composed terms: raising `s` lifts the two smallest priority ships by one each and costs
     one, so the optimum takes `s = 7`; counted on each kept row it would take `s = 0`."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     model = ScopedModel(joined(), [Decision("ship"), Decision("s", key=GLOBAL)])
     clauses = [
         Scoped((lambda r: {"ship": 1, "s": -1},), "<=", (lambda r: {CONSTANT: r["demand"]},)),

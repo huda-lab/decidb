@@ -1,0 +1,22 @@
+"""Lookalikes of a parametrize mark and of the request parameter: each stops the run with its line."""
+
+import functools
+
+import pytest
+
+SKIP = pytest.mark.skipif("cli_fixture", reason="a mark that is not parametrize")
+
+
+@functools.mark.parametrize("cli_fixture", ["decidb_cli"])
+def test_another_module_mark(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@SKIP
+def test_another_shared_mark(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli"])
+def test_another_request(request, held_request, cli_fixture):
+    assert held_request.getfixturevalue(cli_fixture)

@@ -1,0 +1,7 @@
+import pytest
+
+
+@pytest.mark.parametrize("mode_cli", ["decidb_cli"], indirect=["mode_cli"])
+def test_n(mode_cli):
+    assert mode_cli
+x = [1,2]

@@ -2053,12 +2053,12 @@ def test_highs_square_of_opposite_forms_over_integers_is_a_miqp_refusal(decidb_c
 _SOLVERS = ["decidb_cli_gurobi", "decidb_cli_highs"]
 
 
-@pytest.mark.parametrize("cli_fixture", _SOLVERS)
-def test_a_square_of_a_reducer_in_the_objective_matches_oracle(request, oracle_solver, cli_fixture):
+@pytest.mark.parametrize("mode_cli", _SOLVERS, indirect=["mode_cli"])
+def test_a_square_of_a_reducer_in_the_objective_matches_oracle(oracle_solver, mode_cli):
     """MINIMIZE power(sum(x) - 3, 2): the reducer is a helper decision (the value route, as in a constraint) and the
     square is of that one query-wide decision, so the objective is a quadratic in one column and HiGHS takes it. The
     cap keeps the optimum at a total of 2, a distance of 1 from the target."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     sql = """
         SELECT id, x FROM (VALUES (1), (2), (3), (4)) t(id)
         DECIDE x(REAL)
@@ -2082,12 +2082,12 @@ def test_a_square_of_a_reducer_in_the_objective_matches_oracle(request, oracle_s
     _solve_and_compare(oracle_solver, rows, cols, lambda rs, cs: (sum(float(r[xi]) for r in rs) - 3.0) ** 2)
 
 
-@pytest.mark.parametrize("cli_fixture", _SOLVERS)
+@pytest.mark.parametrize("mode_cli", _SOLVERS, indirect=["mode_cli"])
 @pytest.mark.parametrize("square", ["(y - 3) * (y - 3)", "power(y - 3, 2)"])
-def test_a_square_of_a_query_wide_decision_in_the_objective_matches_oracle(request, oracle_solver, cli_fixture, square):
+def test_a_square_of_a_query_wide_decision_in_the_objective_matches_oracle(oracle_solver, mode_cli, square):
     """MINIMIZE (y - 3) * (y - 3) over one decision for the query: read once, on the first kept row, as a product of
     two query-wide decisions is. The bound keeps the optimum at y = 2, a distance of 1 from the target."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     sql = f"""
         SELECT id, y FROM (VALUES (1), (2), (3)) t(id)
         DECIDE per (): y(REAL)

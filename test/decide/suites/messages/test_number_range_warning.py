@@ -56,10 +56,6 @@ _BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
 _TWO_ROWS = "(VALUES (1), (2)) t(id)"
 
 
-def _cli(request, fixture):
-    return request.getfixturevalue(fixture)
-
-
 def _values(cli, sql, expect_number_range, expect_warnings=()):
     """The decision `x` per row, in row order, after declaring whether the query warns."""
     rows, columns = cli.execute(sql, expect_number_range=expect_number_range, expect_warnings=expect_warnings)
@@ -124,14 +120,12 @@ _CASES = [
 _POSITIONS = {**_COEFFICIENT_POSITIONS, **_TOTAL_POSITIONS}
 
 
-@pytest.mark.parametrize("cli_fixture", _BACKENDS)
+@pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
 @pytest.mark.parametrize("position,n,warns", _CASES, ids=[f"{position}-{n}" for position, n, _ in _CASES])
-def test_a_number_in_a_linear_position_warns_from_its_threshold(
-    request, oracle_solver, position, n, warns, cli_fixture
-):
+def test_a_number_in_a_linear_position_warns_from_its_threshold(oracle_solver, position, n, warns, mode_cli):
     decide, oracle_arguments = _POSITIONS[position]
     sql = f"SELECT id, x FROM {_TWO_ROWS} {decide.format(n=n)}"
-    xs = _values(_cli(request, cli_fixture), sql, expect_number_range=warns)
+    xs = _values(mode_cli, sql, expect_number_range=warns)
     arguments = oracle_arguments(float(n))
     result = _linear_oracle(oracle_solver, f"number_{position}_{n}", **arguments)
 
@@ -164,15 +158,15 @@ def test_a_small_constraint_coefficient_is_silent(decidb_cli_gurobi):
     assert _values(decidb_cli_gurobi, sql, expect_number_range=False) == pytest.approx([100.0, 100.0])
 
 
-@pytest.mark.parametrize("cli_fixture", _BACKENDS)
-def test_a_large_quadratic_objective_coefficient_warns(request, oracle_solver, cli_fixture):
+@pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+def test_a_large_quadratic_objective_coefficient_warns(oracle_solver, mode_cli):
     """Only the Q matrix of the objective is large: 2000000 on x^2, with a linear part of 999999."""
     sql = f"""
         SELECT id, x FROM {_TWO_ROWS}
         DECIDE x(REAL) SUCH THAT x >= 0 AND x <= 1
         MINIMIZE SUM(2000000 * POWER(x, 2) - 999999 * x)
     """
-    xs = _values(_cli(request, cli_fixture), sql, expect_number_range=True)
+    xs = _values(mode_cli, sql, expect_number_range=True)
 
     oracle_solver.create_model("large_quadratic_objective")
     for i in range(2):
@@ -249,8 +243,8 @@ def test_a_large_indicator_number_warns(decidb_cli_gurobi, oracle_solver, row):
     assert sum(xs) == pytest.approx(result.objective_value, abs=0.5)
 
 
-@pytest.mark.parametrize("cli_fixture", _BACKENDS)
-def test_a_big_m_derived_over_the_threshold_warns_where_it_exists(request, oracle_solver, cli_fixture):
+@pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+def test_a_big_m_derived_over_the_threshold_warns_where_it_exists(oracle_solver, mode_cli):
     """Every number the user wrote is under its threshold. HiGHS lowers `<>` with a Big-M of the sum's span (1.8e6), a number
     DeciDB derived. Gurobi states `<>` natively, so its model holds only the user's numbers."""
     sql = f"""
@@ -258,7 +252,7 @@ def test_a_big_m_derived_over_the_threshold_warns_where_it_exists(request, oracl
         DECIDE x(INT) SUCH THAT x >= 0 AND x <= 900000 AND SUM(x) <> 7
         MAXIMIZE SUM(x)
     """
-    xs = _values(_cli(request, cli_fixture), sql, expect_number_range={"gurobi": False, "highs": True})
+    xs = _values(mode_cli, sql, expect_number_range={"gurobi": False, "highs": True})
 
     oracle_solver.create_model("derived_big_m")
     for i in range(2):
@@ -271,8 +265,8 @@ def test_a_big_m_derived_over_the_threshold_warns_where_it_exists(request, oracl
     assert sum(xs) == pytest.approx(result.objective_value, abs=0.5)
 
 
-@pytest.mark.parametrize("cli_fixture", _BACKENDS)
-def test_a_number_just_under_each_threshold_is_silent(request, oracle_solver, cli_fixture):
+@pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+def test_a_number_just_under_each_threshold_is_silent(oracle_solver, mode_cli):
     """A coefficient of 999999 in the rows and the objective; a bound of 4503599627 on each side, and a right-hand side of
     4503599627. The thresholds are 1000000 and 4503599627.370496."""
     sql = f"""
@@ -280,7 +274,7 @@ def test_a_number_just_under_each_threshold_is_silent(request, oracle_solver, cl
         DECIDE x(REAL) SUCH THAT x >= -4503599627 AND x <= 4503599627 AND SUM(999999 * x) <= 4503599627
         MAXIMIZE SUM(999999 * x)
     """
-    xs = _values(_cli(request, cli_fixture), sql, expect_number_range=False)
+    xs = _values(mode_cli, sql, expect_number_range=False)
     result = _linear_oracle(
         oracle_solver,
         "just_under_the_thresholds",
@@ -303,14 +297,14 @@ _OPEN_BOUNDS = {
 }
 
 
-@pytest.mark.parametrize("cli_fixture", _BACKENDS)
+@pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
 @pytest.mark.parametrize("name", sorted(_OPEN_BOUNDS))
-def test_open_bounds_are_silent(request, oracle_solver, name, cli_fixture):
+def test_open_bounds_are_silent(oracle_solver, name, mode_cli):
     """A variable with no written upper bound has the solver's infinity above it, and a lower bound written at
     -1e30 or an upper at 1e30 is the same infinity. Infinity is no number."""
     bounds, lower = _OPEN_BOUNDS[name]
     sql = f"SELECT id, x FROM {_TWO_ROWS} DECIDE x(REAL) SUCH THAT {bounds} AND SUM(x) >= 1 MINIMIZE SUM(x)"
-    xs = _values(_cli(request, cli_fixture), sql, expect_number_range=False)
+    xs = _values(mode_cli, sql, expect_number_range=False)
     result = _linear_oracle(
         oracle_solver,
         f"open_bounds_{name}",
@@ -325,15 +319,15 @@ def test_open_bounds_are_silent(request, oracle_solver, name, cli_fixture):
     assert sum(xs) == pytest.approx(result.objective_value, rel=1e-6)
 
 
-@pytest.mark.parametrize("cli_fixture", _BACKENDS)
-def test_many_large_numbers_print_one_line(request, cli_fixture):
+@pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+def test_many_large_numbers_print_one_line(mode_cli):
     """A large coefficient, right-hand side, bound and objective coefficient in one model: still one line."""
     sql = f"""
         SELECT id, x FROM {_TWO_ROWS}
         DECIDE x(REAL) SUCH THAT x >= -5000000000 AND x <= 6000000000 AND SUM(2000000 * x) <= 7000000000
         MAXIMIZE SUM(4000000 * x)
     """
-    _values(_cli(request, cli_fixture), sql, expect_number_range=True)
+    _values(mode_cli, sql, expect_number_range=True)
 
 
 def test_two_decide_nodes_that_both_warn_print_one_line(decidb_cli, oracle_solver):
@@ -365,10 +359,10 @@ def test_two_decide_nodes_that_both_warn_print_one_line(decidb_cli, oracle_solve
     assert sum(xs) == pytest.approx(result.objective_value, abs=0.5)
 
 
-@pytest.mark.parametrize("cli_fixture", _BACKENDS)
-def test_diagnose_prints_once_when_the_solved_model_is_large(request, cli_fixture):
+@pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+def test_diagnose_prints_once_when_the_solved_model_is_large(mode_cli):
     """The solved model and the repair model both hold 6000000000; the line is printed for the first."""
-    cli = _cli(request, cli_fixture)
+    cli = mode_cli
     rows, columns = cli.execute(
         f"""
         DIAGNOSE SELECT id, x FROM {_TWO_ROWS}
@@ -381,11 +375,11 @@ def test_diagnose_prints_once_when_the_solved_model_is_large(request, cli_fixtur
     assert {row[columns.index("state")] for row in rows} == {"infeasible"}
 
 
-@pytest.mark.parametrize("cli_fixture", _BACKENDS)
-def test_diagnose_prints_once_for_a_number_only_the_repair_model_holds(request, cli_fixture):
+@pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+def test_diagnose_prints_once_for_a_number_only_the_repair_model_holds(mode_cli):
     """`10000000 * x <= 50000000` is a bound on one decision, so the solved model holds `x <= 5` and no number out of
     range; the repair model keeps the row, and its coefficient is the number out of range."""
-    cli = _cli(request, cli_fixture)
+    cli = mode_cli
     sql = f"""
         SELECT id, x FROM (VALUES (1, 5)) t(id, lo)
         DECIDE x(INT) SUCH THAT x <> 5 AND x >= lo AND 10000000 * x <= 50000000
@@ -411,13 +405,13 @@ def test_a_row_demand_past_the_double_range_does_not_open_the_repair_box(decidb_
     assert changes["x <= 5"] == "x <= 55", rows
 
 
-@pytest.mark.parametrize("cli_fixture", _BACKENDS)
-def test_a_direct_solved_query_prints_nothing(request, decidb_cli, cli_fixture):
+@pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+def test_a_direct_solved_query_prints_nothing(decidb_cli, mode_cli):
     """The A1 rule answers `x <= 5000000000` with no solver and no model, so no solver tolerance applies. The same
     query on the solver path (`off`, which a forced backend takes anyway) holds the bound and warns."""
     sql = f"SELECT id, x FROM {_TWO_ROWS} DECIDE x(INT) SUCH THAT x >= 0 AND x <= 5000000000 MAXIMIZE SUM(x)"
     direct, _ = decidb_cli.execute(f"SET decide_direct_solve='require'; {sql}", expect_number_range=False)
-    solver = _values(_cli(request, cli_fixture), sql, expect_number_range=True)
+    solver = _values(mode_cli, sql, expect_number_range=True)
 
     assert sorted(row[1] for row in direct) == solver == [5000000000, 5000000000]
 
@@ -436,11 +430,11 @@ def test_the_direct_key_declares_a_query_that_warns_only_on_a_solver(decidb_cli,
 # The tolerances DeciDB sets on both backends (DECIDE_FEASIBILITY_TOLERANCE, DECIDE_INTEGRALITY_TOLERANCE, both 1e-6)
 # are the ones the warning's thresholds are derived from. The two tests below fail if a backend stops setting them:
 # HiGHS' own `primal_feasibility_tolerance` is 1e-7, and Gurobi's `IntFeasTol` is 1e-5.
-@pytest.mark.parametrize("cli_fixture", _BACKENDS)
-def test_a_row_is_satisfied_within_the_feasibility_tolerance(request, cli_fixture):
+@pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+def test_a_row_is_satisfied_within_the_feasibility_tolerance(mode_cli):
     """`SUM(x) >= 1.5000005` over three columns capped at 0.5 misses by 5e-7, inside 1e-6, so both backends answer
     (HiGHS at its own 1e-7 says infeasible). A miss of 1.5e-6 is outside it."""
-    cli = _cli(request, cli_fixture)
+    cli = mode_cli
     query = "SELECT id, x FROM (VALUES (1), (2), (3)) t(id) DECIDE x(REAL) SUCH THAT x >= 0 AND x <= 0.5 AND SUM(x) >= {n} MINIMIZE SUM(x)"
     xs = _values(cli, query.format(n="1.5000005"), expect_number_range=False)
     assert sum(xs) == pytest.approx(1.5000005, abs=1e-9)
@@ -448,8 +442,8 @@ def test_a_row_is_satisfied_within_the_feasibility_tolerance(request, cli_fixtur
     cli.assert_error(query.format(n="1.5000015"), match="(?i)infeasible", expect_number_range=False)
 
 
-@pytest.mark.parametrize("cli_fixture", _BACKENDS)
-def test_an_integer_column_is_integral_within_the_integrality_tolerance(request, cli_fixture):
+@pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+def test_an_integer_column_is_integral_within_the_integrality_tolerance(mode_cli):
     """The first row misses the integer point (1, 1, 1) by 4e-6. Gurobi at its own `IntFeasTol` of 1e-5 takes the
     near-integral relaxation vertex for it and answers (1, 1, 1), which breaks the row; at 1e-6 it branches. The best
     whole-number point is found by enumeration, with no solver."""
@@ -475,6 +469,6 @@ def test_an_integer_column_is_integral_within_the_integrality_tolerance(request,
         ),
         key=lambda point: point[0] + 2 * point[1] + 2 * point[2],
     )
-    result, _ = _cli(request, cli_fixture).execute(sql, expect_number_range=False)
+    result, _ = mode_cli.execute(sql, expect_number_range=False)
 
     assert result == [best]

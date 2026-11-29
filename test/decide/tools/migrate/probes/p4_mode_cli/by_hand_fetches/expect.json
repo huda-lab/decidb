@@ -1,0 +1,20 @@
+{
+  "exit": 2,
+  "stdout": [],
+  "stderr": [
+    "p4_mode_cli: FAILED, nothing written:",
+    "suites/test_f.py:5: getfixturevalue is called outside a function; convert it by hand",
+    "suites/test_f.py:10: test_f_string fetches f\"decidb_cli_{backend}\", which is not one of its parameters",
+    "suites/test_f.py:15: test_a_string_beside fetches \"decidb_cli_gurobi\", which is not one of its parameters",
+    "suites/test_f.py:21: test_an_attribute fetches fixture.forced_backend_cli, which is not one of its parameters",
+    "suites/test_f.py:27: test_a_loop fetches backend, which is not one of its parameters",
+    "suites/test_f.py:30: no parametrize mark of _cli names fixture; convert it by hand",
+    "suites/test_f.py:37: test_reads_the_name reads cli_fixture besides fetching it; convert it by hand",
+    "suites/test_f.py:42: test_another_receiver calls getfixturevalue on req, not on its request parameter",
+    "suites/test_f.py:46: test_two_parameters fetches first and second; one parameter can be mode_cli",
+    "suites/test_f.py:53: inner calls getfixturevalue on request, not on its request parameter",
+    "suites/test_f.py:60: test_two_arguments fetches request.getfixturevalue(cli_fixture, \"extra\"), which is not one of its parameters",
+    "suites/test_f.py:65: test_a_keyword_argument fetches request.getfixturevalue(cli_fixture, extra=1), which is not one of its parameters",
+    "suites/test_f.py:71: test_a_held_request calls getfixturevalue on self.request, not on its request parameter"
+  ]
+}

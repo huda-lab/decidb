@@ -1,0 +1,42 @@
+"""A decorator mark per test: the parameter fetched once or twice, request first, in the middle or last."""
+
+import pytest
+
+_BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
+
+
+@pytest.mark.parametrize("cli_fixture", _BACKENDS)
+def test_first(request, cli_fixture):
+    cli = request.getfixturevalue(cli_fixture)
+    assert cli
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+@pytest.mark.parametrize("bad", ["nan", "inf"])
+def test_twice_in_the_middle(oracle_solver, request, cli_fixture, bad):
+    assert request.getfixturevalue(cli_fixture).execute(bad)
+    assert request.getfixturevalue(cli_fixture) is not None
+
+
+@pytest.mark.parametrize("cli_fixture", _BACKENDS)
+def test_last(cli_fixture, request):
+    assert request.getfixturevalue(cli_fixture)
+
+
+def test_untouched(decidb_cli):
+    assert decidb_cli
+
+
+class TestGroup:
+    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    def test_method(self, request, cli_fixture):
+        cli = request.getfixturevalue(cli_fixture)
+        assert cli
+
+
+@pytest.mark.parametrize("cli_fixture", _BACKENDS)
+def test_a_signature_on_its_own_lines(
+    request,
+    cli_fixture,
+):
+    assert request.getfixturevalue(cli_fixture)

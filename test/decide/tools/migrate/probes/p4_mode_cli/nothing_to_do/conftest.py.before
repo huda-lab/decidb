@@ -1,0 +1,6 @@
+import pytest
+
+
+@pytest.fixture
+def mode_cli(request):
+    return request.getfixturevalue(request.param)

@@ -1,0 +1,6 @@
+import pytest
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli"])
+def test_h(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture)

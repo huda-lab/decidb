@@ -196,12 +196,14 @@ def test_a_strict_bound_on_a_fractional_reducer_is_refused_for_less_than(decidb_
     )
 
 
-@pytest.mark.parametrize("backend", ["gurobi", "highs"])
-def test_dividing_an_abs_by_a_zero_literal_is_refused_where_the_number_is_read(request, backend):
+@pytest.mark.parametrize(
+    "mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], ids=["gurobi", "highs"], indirect=["mode_cli"]
+)
+def test_dividing_an_abs_by_a_zero_literal_is_refused_where_the_number_is_read(mode_cli):
     """WalkPolarity reads a zero divisor as a factor that is exactly zero (`ZERO` and `is_divisor`). SQL makes the
     coefficient 1 / 0 infinite, a constant no `when` skips. DeciDB made the reciprocal, which has no place of its own,
     so the error quotes it."""
-    cli = request.getfixturevalue(f"decidb_cli_{backend}")
+    cli = mode_cli
     sql = f"""
         SELECT id, y FROM {_ROWS}
         DECIDE y(INT)
@@ -412,10 +414,12 @@ def test_an_easy_extremum_with_a_constant_filter_bounds_every_member(
         )
 
 
-@pytest.mark.parametrize("backend", ["gurobi", "highs"])
-def test_a_bound_below_every_value_is_infeasible_not_a_box(request, backend):
+@pytest.mark.parametrize(
+    "mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], ids=["gurobi", "highs"], indirect=["mode_cli"]
+)
+def test_a_bound_below_every_value_is_infeasible_not_a_box(mode_cli):
     """FoldKnownBound: `x <= -inf` admits no value, so it is no box and the clause stays a row the model refuses."""
-    cli = request.getfixturevalue(f"decidb_cli_{backend}")
+    cli = mode_cli
     sql = f"""
         SELECT id, x FROM {_ROWS}
         DECIDE x(INT)
@@ -541,12 +545,14 @@ def test_an_abs_over_two_reducers_reads_each_helper_once_per_copy(decidb_cli_gur
         _judge(cli, sql, _per_row("y", 3), holds, lambda a: sum(a[f"y{i}"] for i in range(3)))
 
 
-@pytest.mark.parametrize("backend", ["gurobi", "highs"])
+@pytest.mark.parametrize(
+    "mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], ids=["gurobi", "highs"], indirect=["mode_cli"]
+)
 @pytest.mark.parametrize("divided", ["y / c", "ABS(y) / c"])
-def test_dividing_by_a_data_zero_is_refused_naming_the_coefficient(request, backend, divided):
+def test_dividing_by_a_data_zero_is_refused_naming_the_coefficient(mode_cli, divided):
     """A zero in the divisor column makes the coefficient infinite, which DuckDB divides to (`1.0 / 0 = inf`). The
     coefficient is the reciprocal DeciDB made, which has no place of its own: the error quotes it."""
-    cli = request.getfixturevalue(f"decidb_cli_{backend}")
+    cli = mode_cli
     sql = f"""
         SELECT id, y FROM (VALUES (1, 2), (2, 0), (3, 1)) t(id, c)
         DECIDE y(INT)

@@ -92,9 +92,9 @@ def answer(cli, sql: str, warnings=()) -> list[dict]:
 
 
 def on_highs_too(cases, highs: set[str]) -> list:
-    """``cases`` (each a ``pytest.param`` with an id) with ``cli_fixture`` first: every case on ``decidb_cli``, the
-    suite's backend, and the ones ``highs`` names on HiGHS as well, so the default run judges HiGHS's formulation of
-    them too."""
+    """``cases`` (each a ``pytest.param`` with an id) with the name of a CLI fixture first, the value of ``mode_cli``
+    (``indirect=["mode_cli"]``): every case on ``decidb_cli``, the suite's backend, and the ones ``highs`` names on
+    HiGHS as well, so the default run judges HiGHS's formulation of them too."""
     unknown = highs - {case.id for case in cases}
     assert not unknown, unknown
     params = []

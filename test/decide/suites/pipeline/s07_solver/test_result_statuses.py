@@ -79,10 +79,10 @@ def _assert_friendly_error(cli, sql: str, required: str) -> None:
 
 
 class TestStructuredSolverResult:
-    @pytest.mark.parametrize("cli_fixture", ["decidb_cli_highs", "decidb_cli_gurobi"])
-    def test_optimal_status_still_returns_solution(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", ["decidb_cli_highs", "decidb_cli_gurobi"], indirect=["mode_cli"])
+    def test_optimal_status_still_returns_solution(self, mode_cli):
         """Backends still populate SolverResult.solution on OPTIMAL."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         rows, cols = cli.execute(_OPTIMAL_SQL)
 
         assert rows

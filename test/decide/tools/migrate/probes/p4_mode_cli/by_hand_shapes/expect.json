@@ -1,0 +1,28 @@
+{
+  "exit": 2,
+  "stdout": [],
+  "stderr": [
+    "suites/test_h.py:17: test_holds_mode_cli already holds a name mode_cli",
+    "suites/test_h.py:21: the parametrize mark has indirect= or an unpacked argument; convert it by hand",
+    "suites/test_h.py:26: the parametrize mark has indirect= or an unpacked argument; convert it by hand",
+    "suites/test_h.py:31: the parametrize mark has indirect= or an unpacked argument; convert it by hand",
+    "suites/test_h.py:36: the parametrize mark's names cannot take mode_cli in place of cli_fixture",
+    "suites/test_h.py:41: the parametrize mark's names cannot take mode_cli in place of cli_fixture",
+    "suites/test_h.py:47: no parametrize mark of test_names_in_a_variable names cli_fixture; convert it by hand",
+    "suites/test_h.py:52: no parametrize mark of test_names_not_all_strings names cli_fixture; convert it by hand",
+    "suites/test_h.py:57: no parametrize mark of test_a_mark_with_no_names names cli_fixture; convert it by hand",
+    "suites/test_h.py:62: no parametrize mark of test_a_rebound_mark names cli_fixture; convert it by hand",
+    "suites/test_h.py:68: test_a_comment_beside_request's request cannot leave its signature with its comma alone",
+    "suites/test_h.py:75: test_a_default_on_request's request cannot leave its signature with its comma alone",
+    "suites/test_h.py:84: SHARED is used where this codemod cannot follow it; convert its tests by hand",
+    "suites/test_h.py:90: SHARED is used where this codemod cannot follow it; convert its tests by hand",
+    "suites/test_h.py:93: SHARED is used where this codemod cannot follow it; convert its tests by hand",
+    "suites/test_h.py:102: test_a_comment_before_a_last_request's request cannot leave its signature with its comma alone",
+    "suites/test_h.py:107: SHARED is used where this codemod cannot follow it; convert its tests by hand",
+    "suites/test_h.py:112: no parametrize mark of test_a_relative_mark names cli_fixture; convert it by hand",
+    "suites/test_h.py:117: SHARED is used where this codemod cannot follow it; convert its tests by hand",
+    "suites/test_k.py:11: no parametrize mark of test_another_module_mark names cli_fixture; convert it by hand",
+    "suites/test_k.py:16: no parametrize mark of test_another_shared_mark names cli_fixture; convert it by hand",
+    "suites/test_k.py:22: test_another_request calls getfixturevalue on held_request, not on its request parameter"
+  ]
+}

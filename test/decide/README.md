@@ -68,6 +68,11 @@ Three helpers are exceptions: `execute_interactive` and `execute_interrupted` st
 without the serializer, and `execute_counting_cpu` skips the serializer. `dump_model` always runs with direct solve off,
 since only the solver path builds a model.
 
+A test that runs on more than one backend takes the CLI its parametrization names through the fixture `mode_cli`:
+`@pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])` gives it
+each fixture's wrapper in turn, with that fixture's skip, and the fixture's name as the id
+(`context/docs/testing/oracle.md` §3.3).
+
 `test/decide/run_direct_matrix.sh` runs the four modes, each as `make decide-test`, and
 `build/release/test/unittest "[decidb]"`, and prints one line each; its logs go to `results/matrix_<time>/`.
 `make decide-test-debug` runs the suite against `build/debug/decidb` with the timing tests' budgets multiplied by

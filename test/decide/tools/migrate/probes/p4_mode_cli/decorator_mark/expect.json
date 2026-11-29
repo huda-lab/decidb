@@ -1,0 +1,10 @@
+{
+  "exit": 1,
+  "stdout": [
+    "line 16: test_twice_in_the_middle: cli_fixture becomes mode_cli, 2 fetches, request leaves",
+    "line 32: test_method: cli_fixture becomes mode_cli, 1 fetch, request leaves",
+    "Total: 5 changes in 1 of 1 files",
+    "Dry run: 1 files would change"
+  ],
+  "stderr": []
+}

@@ -1,0 +1,71 @@
+"""Fetches this codemod leaves for a person: each stops the run with its line."""
+
+import pytest
+
+module_cli = request.getfixturevalue("decidb_cli")
+
+
+@pytest.mark.parametrize("backend", ["gurobi", "highs"])
+def test_f_string(request, backend):
+    assert request.getfixturevalue(f"decidb_cli_{backend}")
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli"])
+def test_a_string_beside(request, cli_fixture):
+    expected = request.getfixturevalue("decidb_cli_gurobi")
+    assert request.getfixturevalue(cli_fixture) == expected
+
+
+@pytest.mark.parametrize("fixture", [object()])
+def test_an_attribute(request, fixture):
+    assert request.getfixturevalue(fixture.forced_backend_cli)
+
+
+@pytest.mark.parametrize("backends", [["decidb_cli_gurobi", "decidb_cli_highs"]])
+def test_a_loop(request, backends):
+    for backend in backends:
+        assert request.getfixturevalue(backend)
+
+
+def _cli(request, fixture):
+    return request.getfixturevalue(fixture)
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+def test_reads_the_name(request, cli_fixture):
+    cli = request.getfixturevalue(cli_fixture)
+    assert cli if "gurobi" in cli_fixture else not cli
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli"])
+def test_another_receiver(req, cli_fixture):
+    assert req.getfixturevalue(cli_fixture)
+
+
+@pytest.mark.parametrize("first, second", [("decidb_cli", "decidb_cli_highs")])
+def test_two_parameters(request, first, second):
+    assert request.getfixturevalue(first) is not request.getfixturevalue(second)
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli"])
+def test_a_nested_fetch(request, cli_fixture):
+    def inner():
+        return request.getfixturevalue(cli_fixture)
+
+    assert inner()
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli"])
+def test_two_arguments(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture, "extra")
+
+
+@pytest.mark.parametrize("cli_fixture", ["decidb_cli"])
+def test_a_keyword_argument(request, cli_fixture):
+    assert request.getfixturevalue(cli_fixture, extra=1)
+
+
+class TestHeld:
+    @pytest.mark.parametrize("cli_fixture", ["decidb_cli"])
+    def test_a_held_request(self, request, cli_fixture):
+        assert self.request.getfixturevalue(cli_fixture)

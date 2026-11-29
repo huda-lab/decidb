@@ -92,17 +92,17 @@ _ROW_PARTIAL = (
 
 
 class TestEscapingInstances:
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_row_scoped_partial_escape_rule(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_row_scoped_partial_escape_rule(self, mode_cli):
         """Only one categorical value's rows escape -> a single sufficient rule."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         rows = _rows(_diagnose(cli, _ROW_PARTIAL))
         assert _escape(rows, "buy") == [(20, 20, "row", "channel = 'export'")]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_total_escape_summary(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_total_escape_summary(self, mode_cli):
         """Every instance escaping collapses to the total-escape summary."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, buy FROM ("
             "SELECT i AS id, i * 1.0 AS margin FROM range(1, 101) t(i)) "
@@ -112,10 +112,10 @@ class TestEscapingInstances:
         # All 100 instances escape, so one finding covers them with no slice to name.
         assert _escape(rows, "buy") == [(100, 100, "row", "")]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_scattered_escape_falls_back_to_count(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_scattered_escape_falls_back_to_count(self, mode_cli):
         """When no categorical group clears the threshold, report the bare count."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         # parity splits 50/50 but the escaping half (id>50) is half of each parity
         # group -> 0.5 rate, below the 0.8 default. id is high-cardinality (excluded).
         sql = (
@@ -126,14 +126,14 @@ class TestEscapingInstances:
         rows = _rows(_diagnose(cli, sql))
         assert _escape(rows, "buy") == [(50, 100, "row", "")]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_keyed_partial_escape_rule(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_keyed_partial_escape_rule(self, mode_cli):
         """Entity-scoped vars are characterized by their entity-key columns.
 
         The CLI fixture runs read-only, so the entity table is an inline subquery
         alias rather than a CREATE TABLE. 30 entities: dept='A' (10) is uncapped and
         escapes; eid is high-cardinality (excluded), so dept is the characterizer."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT e.eid, hire FROM ("
             "SELECT i AS eid, CASE WHEN i <= 10 THEN 'A' ELSE 'B' END AS dept "
@@ -145,11 +145,11 @@ class TestEscapingInstances:
         # Entity-scoped: the count is entities, not the rows they fan out to.
         assert _escape(rows, "hire") == [(10, 10, "keyed", "dept = 'A'")]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_keyed_join_column_escape_rule(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_keyed_join_column_escape_rule(self, mode_cli):
         """A joined dimension column can characterize entity-scoped escapes when
         that joined value is constant for each entity."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT e.eid, hire FROM ("
             "SELECT i AS eid, CASE WHEN i <= 10 THEN 1 ELSE 2 END AS rid "
@@ -161,11 +161,11 @@ class TestEscapingInstances:
         rows = _rows(_diagnose(cli, sql))
         assert _escape(rows, "hire") == [(10, 10, "keyed", "region = 'A'")]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_two_row_scoped_variables_share_the_candidate_columns(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_two_row_scoped_variables_share_the_candidate_columns(self, mode_cli):
         """Both variables escape on the same rows, and the categorical columns that characterize row-scoped escapes
         are the same for any row-scoped variable, so they are built once and the second variable reads them again."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, buy, sell FROM ("
             "SELECT i AS id, CASE WHEN i % 5 = 0 THEN 'export' ELSE 'domestic' END AS channel, "
@@ -178,12 +178,12 @@ class TestEscapingInstances:
         assert _escape(rows, "buy") == [(20, 20, "row", "channel = 'export'")]
         assert _escape(rows, "sell") == [(20, 20, "row", "channel = 'export'")]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_keyed_escape_is_characterized_by_a_column_constant_in_each_class(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_keyed_escape_is_characterized_by_a_column_constant_in_each_class(self, mode_cli):
         """Ten classes of ten rows. `tier` is a function of the class, so one value per class: it characterizes the
         three classes that escape, for either variable keyed by `grp` (the second reads the first's candidates).
         `half` changes inside every class, so no class has one value of it and it names nothing."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, hire, bonus FROM ("
             "SELECT i AS id, i % 10 AS grp, CASE WHEN i % 10 < 3 THEN 'A' ELSE 'B' END AS tier, i // 50 AS half, "
@@ -198,8 +198,8 @@ class TestEscapingInstances:
             assert (3, 3, "keyed", "tier = 'A'") in found, found
             assert not [slice_ for _, _, _, slice_ in found if slice_.startswith("half")], found
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_select_only_aliased_column_is_named(self, request, cli_fixture, oracle_solver):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_select_only_aliased_column_is_named(self, mode_cli, oracle_solver):
         """T2: a low-cardinality column referenced only in the outer SELECT (never in the
         DECIDE clause) is still named when the user gave it an explicit `AS` alias — that
         alias is a user-written identifier, back-filled from the child projection. The rule
@@ -210,7 +210,7 @@ class TestEscapingInstances:
         so it is not harvested from the clause — only its projection alias supplies the
         name. All 25 zone='A' rows escape, so the rule reads `25 of 25 rows where zone='A'`."""
         _assert_oracle_unbounded(oracle_solver, "diagnostic_select_only_column", 100, range(1, 26))
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, zone, buy FROM ("
             "SELECT i AS id, CASE WHEN i <= 25 THEN 'A' ELSE 'B' END AS zone, "
@@ -221,14 +221,14 @@ class TestEscapingInstances:
         rows = _rows(_diagnose(cli, sql))
         assert _escape(rows, "buy") == [(25, 25, "row", "zone = 'A'")]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_a_per_key_column_is_named_from_the_clause(self, request, cli_fixture, oracle_solver):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_a_per_key_column_is_named_from_the_clause(self, mode_cli, oracle_solver):
         """`lane` and `channel` pick out the same escaping rows (id % 5 = 0), and a column the clause names wins the
         tie over the leftmost. `channel` is only in the `per` key of an aggregate-shape clause, which builds no scope
         check -- the key holds its `by (grp)` by construction -- so it is named from the clause's `per` wrapper
         alone; without it in the clause, `lane` wins."""
         _assert_oracle_unbounded(oracle_solver, "diagnostic_per_key_column", 100, range(5, 101, 5))
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         source = (
             "(SELECT i AS id, CASE WHEN i % 5 = 0 THEN 'export' ELSE 'domestic' END AS lane, "
             "CASE WHEN i % 5 = 0 THEN 'export' ELSE 'domestic' END AS channel, i % 2 AS grp, "
@@ -243,8 +243,8 @@ class TestEscapingInstances:
             rows = _rows(_diagnose(cli, sql))
             assert _escape(rows, "buy") == [(20, 20, "row", f"{named} = 'export'")]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_select_only_unaliased_computed_column_stays_suppressed(self, request, cli_fixture, oracle_solver):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_select_only_unaliased_computed_column_stays_suppressed(self, mode_cli, oracle_solver):
         """T2 negative: the back-fill only recovers user-written names. A computed
         projection expression with NO `AS` alias carries only a generated name (its
         ToString), which we must never surface — even when it perfectly characterizes the
@@ -254,7 +254,7 @@ class TestEscapingInstances:
         Structurally identical to the aliased case (rows 1-25 escape), but the CASE has no
         alias, so the report falls back to `25 of 100 rows`."""
         _assert_oracle_unbounded(oracle_solver, "diagnostic_select_only_column", 100, range(1, 26))
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT * FROM ("
             "SELECT i AS id, CASE WHEN i <= 25 THEN 'A' ELSE 'B' END, "
@@ -268,11 +268,11 @@ class TestEscapingInstances:
         # No slice is named at all — a generated name must never surface as one.
         assert all(not slice_ for _, _, _, slice_ in escape), escape
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_escape_rate_pragma_changes_reporting(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_escape_rate_pragma_changes_reporting(self, mode_cli):
         """A group at 0.6 rate is below the 0.8 default (count fallback) but is
         reported once the escape-rate threshold is lowered to 0.5."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         # 300 rows: category P = first 150; of those, id>60 (90 rows) are uncapped.
         # P escape rate = 90/150 = 0.6. id/w are high-cardinality (excluded).
         sql = (
@@ -288,12 +288,12 @@ class TestEscapingInstances:
         lowered = _rows(_diagnose(cli, sql, extra_pragmas="PRAGMA diagnose_decide_escape_rate=0.5;\n"))
         assert _escape(lowered, "buy") == [(90, 150, "row", "category = 'P'")]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_categorical_ratio_pragma_changes_reporting(self, request, cli_fixture, oracle_solver):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_categorical_ratio_pragma_changes_reporting(self, mode_cli, oracle_solver):
         """A 25-value column is above the default 10% cap for 100 rows, then
         qualifies once the ratio cap is raised to 25%."""
         _assert_oracle_unbounded(oracle_solver, "diagnostic_categorical_ratio", 100, range(1, 5))
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, buy FROM ("
             "SELECT i AS id, "
@@ -315,12 +315,12 @@ class TestEscapingInstances:
         )
         assert _escape(raised, "buy") == [(4, 4, "row", "bucket = 'target'")]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_min_categories_pragma_changes_reporting(self, request, cli_fixture, oracle_solver):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_min_categories_pragma_changes_reporting(self, mode_cli, oracle_solver):
         """A 15-value column qualifies under the default floor of 20, then falls
         back to the count once the absolute floor is lowered below its cardinality."""
         _assert_oracle_unbounded(oracle_solver, "diagnostic_min_categories", 120, range(1, 9))
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, buy FROM ("
             "SELECT i AS id, "
@@ -342,7 +342,7 @@ class TestEscapingInstances:
         )
         assert _escape(lowered, "buy") == [(8, 120, "row", "")]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
         ("pragma", "value", "message"),
         [
@@ -363,9 +363,9 @@ class TestEscapingInstances:
             ),
         ],
     )
-    def test_characterization_pragmas_validate_bounds(self, request, cli_fixture, pragma, value, message):
+    def test_characterization_pragmas_validate_bounds(self, mode_cli, pragma, value, message):
         """Invalid unbounded-characterization knobs fail at SET time."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         result = cli.execute_raw(f"PRAGMA {pragma}={value};")
         combined = (result.stderr + result.stdout).lower()
         assert message in combined
@@ -387,8 +387,8 @@ _TABLE_SETUP = (
 class TestEscapeColumnNaming:
     """A characterized slice names the column the user wrote, whatever the rows came from."""
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_values_and_table_agree(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_values_and_table_agree(self, mode_cli):
         """The same rows as a VALUES list and as a table give identical findings.
 
         The two used to disagree twice over. A derived table's columns reached the
@@ -397,7 +397,7 @@ class TestEscapeColumnNaming:
         the plan. A real table's columns arrived unnamed and were dropped, because the
         name back-fill only ran for a projection and a scan sits under DECIDE instead.
         Names now come from the BindContext itself, which is what resolved them."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         from_values = _rows(
             _diagnose(
                 cli,
@@ -411,10 +411,10 @@ class TestEscapeColumnNaming:
         # escape and the one that scopes the remedy — it has to survive both routes.
         assert (3, 3, "row", "region = 'B'") in _escape(from_values, "buy")
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_no_positional_column_names(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_no_positional_column_names(self, mode_cli):
         """No finding may name a `colN` the user never typed."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         rows = _rows(
             _diagnose(
                 cli,
@@ -425,8 +425,8 @@ class TestEscapeColumnNaming:
         assert named, "expected at least one characterized slice"
         assert not [s for s in named if s.startswith("col")], named
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_column_names_survive_a_prepared_statement(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_column_names_survive_a_prepared_statement(self, mode_cli):
         """Names must survive a prepared statement's replay.
 
         This is cache/reuse coverage, not serialization coverage: `EXECUTE` reuses the
@@ -436,7 +436,7 @@ class TestEscapeColumnNaming:
 
         The serialization round trip is covered in C++, where it can be driven directly:
         `test/common/test_decidb_plan_serialization.cpp`."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         decide_sql = _SAME_ROWS_DECIDE.format(source="items")
         script = ".mode csv\n" f"{_TABLE_SETUP}" f"PREPARE p AS DIAGNOSE {decide_sql};\n" "EXECUTE p;\n" "EXECUTE p;\n"
         rows = _rows(cli.execute_script(script))
@@ -458,10 +458,10 @@ class TestEquivalentSlicesCollapse:
         "MAXIMIZE SUM(buy * w)"
     )
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_narrow_input_collapses_to_query_columns(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_narrow_input_collapses_to_query_columns(self, mode_cli):
         """Equivalent slices collapse, and the DECIDE-clause column is the survivor."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         found = _escape(_rows(_diagnose(cli, self._NARROW)), "buy")
         assert found == [
             (2, 2, "row", "cap = 0"),
@@ -472,13 +472,13 @@ class TestEquivalentSlicesCollapse:
         slices = " ".join(slice_ for _, _, _, slice_ in found)
         assert "colour" not in slices and "tag" not in slices
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_distinct_slices_are_not_truncated(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_distinct_slices_are_not_truncated(self, mode_cli):
         """Collapsing equivalents must not cap the relation: distinct slices all stay.
 
         100 rows, and the escaping half splits into three different channel values, so
         three findings covering three different row sets must all survive."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, buy FROM ("
             "SELECT i AS id, CASE WHEN i % 10 = 0 THEN 'export' "
@@ -498,20 +498,20 @@ class TestEquivalentSlicesCollapse:
 class TestScopedRemedy:
     """When the rules account for every escaping row, the cap is scoped to those rows."""
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_full_coverage_scopes_the_cap(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_full_coverage_scopes_the_cap(self, mode_cli):
         """One rule covering every escaper renders as a `WHEN`-scoped conjunct."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         rows = _rows(_diagnose(cli, _SAME_ROWS_DECIDE.format(source="items"), setup=_TABLE_SETUP))
         assert _remedy(rows, "buy") == "when region = 'B': buy <= <cap>"
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_multiple_rules_render_as_a_disjunction(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_multiple_rules_render_as_a_disjunction(self, mode_cli):
         """Several covering rules render as the disjunction they form.
 
         The brackets are load-bearing: DeciQL's `WHEN` takes a bare comparison or a
         parenthesized condition, so an unbracketed `OR` would not parse back."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         setup = (
             "CREATE TEMP TABLE regions(region VARCHAR, id INTEGER, w INTEGER);\n"
             "INSERT INTO regions VALUES ('A',1,1),('A',2,2),('B',4,4),('B',5,5),('C',6,6);\n"
@@ -526,14 +526,14 @@ class TestScopedRemedy:
             == "when (region = 'B' OR region = 'C'): buy <= <cap>"
         )
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_partial_coverage_keeps_the_global_cap(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_partial_coverage_keeps_the_global_cap(self, mode_cli):
         """An escaper outside every rule keeps the global form.
 
         100 rows: the 20 'export' rows escape as a clean rule, and row 7 escapes from
         inside a large domestic group no rule characterizes. Scoping to the rules would
         leave row 7 free, so the cap must stay global."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, buy FROM ("
             "SELECT i AS id, CASE WHEN i % 5 = 0 THEN 'export' ELSE 'domestic' END AS channel, "
@@ -545,11 +545,11 @@ class TestScopedRemedy:
         assert _escape(rows, "buy") == [(20, 20, "row", "channel = 'export'")]
         assert _remedy(rows, "buy") == "buy <= <cap>"
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_scoped_remedy_pasted_back_bounds_the_query(self, request, cli_fixture, oracle_solver):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_scoped_remedy_pasted_back_bounds_the_query(self, mode_cli, oracle_solver):
         """The reported remedy, pasted in with a real cap, makes the query solvable —
         and only the escaping rows are capped."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         remedy = _remedy(
             _rows(_diagnose(cli, _SAME_ROWS_DECIDE.format(source="items"), setup=_TABLE_SETUP)),
             "buy",
@@ -629,41 +629,41 @@ class TestRemedyIsPasteableSql:
     """The prescribed cap is SQL the user can paste back: a NULL slice is an `IS NULL`
     test and a column name is quoted where it needs it."""
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_null_slice_remedy_is_an_is_null_test(self, request, cli_fixture, oracle_solver):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_null_slice_remedy_is_an_is_null_test(self, mode_cli, oracle_solver):
         """The rows whose `g` is NULL escape; the remedy tests `g IS NULL`, and pasted
         back with a finite cap the query solves."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         query = _sliced_query(_NULL_SLICE_ROWS, "g is not null")
         rows = _rows(_diagnose(cli, query.format(extra="")))
         remedy = _remedy(rows, "x")
         assert remedy == "when g IS NULL: x <= <cap>"
         _assert_pasted_remedy_caps_rows_1_2(cli, oracle_solver, "null_slice_paste_back", query, remedy)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_string_null_slice_stays_an_equality(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_string_null_slice_stays_an_equality(self, mode_cli):
         """A slice whose value is the text 'NULL' is not a NULL: it keeps `g = 'NULL'`."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         query = _sliced_query(_STRING_NULL_SLICE_ROWS, "g <> 'NULL'")
         rows = _rows(_diagnose(cli, query.format(extra="")))
         assert _remedy(rows, "x") == "when g = 'NULL': x <= <cap>"
         assert (2, 2, "row", "g = 'NULL'") in _escape(rows, "x")
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_column_needing_quotes_is_quoted(self, request, cli_fixture, oracle_solver):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_column_needing_quotes_is_quoted(self, mode_cli, oracle_solver):
         """A column named `my col` prints quoted, and the remedy pastes back."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         query = _sliced_query(_QUOTED_NAME_ROWS, "\"my col\" <> 'v'")
         rows = _rows(_diagnose(cli, query.format(extra="")))
         remedy = _remedy(rows, "x")
         assert remedy == "when \"my col\" = 'v': x <= <cap>"
         _assert_pasted_remedy_caps_rows_1_2(cli, oracle_solver, "quoted_column_paste_back", query, remedy)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_relation_key_column_is_not_quoted_twice(self, request, cli_fixture, oracle_solver):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_relation_key_column_is_not_quoted_twice(self, mode_cli, oracle_solver):
         """`by (t)` names the relation's columns in SQL already (`t."my col"`); that text
         reaches the remedy as it is."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         query = (
             f"SELECT id, x FROM {_QUOTED_NAME_ROWS} "
             "DECIDE x(REAL) SUCH THAT when id > 2: max(x) by (t) <= 4 {extra}"
@@ -674,11 +674,11 @@ class TestRemedyIsPasteableSql:
         assert remedy == "when t.\"my col\" = 'v': x <= <cap>"
         _assert_pasted_remedy_caps_rows_1_2(cli, oracle_solver, "relation_key_paste_back", query, remedy)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_null_slice_group_is_an_is_null_test(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_null_slice_group_is_an_is_null_test(self, mode_cli):
         """The NULL key's finding names its slice `k IS NULL` in `group`, the same predicate
         its `suggested_change` scopes by, not the text `k = 'NULL'`."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         query = (
             "SELECT k, x FROM (VALUES (1, 1.0), (1, 2.0), (NULL, 3.0)) t(k, s) "
             "DECIDE x(REAL) SUCH THAT when k IS NOT NULL: x <= 5 MAXIMIZE SUM(x)"
@@ -686,10 +686,10 @@ class TestRemedyIsPasteableSql:
         rows = [r for r in _rows(_diagnose(cli, query)) if (r["edit_source"] or "").startswith("runaway_")]
         assert [(r["group"], r["suggested_change"]) for r in rows] == [("k IS NULL", "when k IS NULL: x <= <cap>")]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_non_null_slice_group_is_an_equality(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_non_null_slice_group_is_an_equality(self, mode_cli):
         """A slice with a value keeps `column = 'value'` in `group`, quoted where the column needs it."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         query = _sliced_query(_QUOTED_NAME_ROWS, "\"my col\" <> 'v'").format(extra="")
         rows = [r for r in _rows(_diagnose(cli, query)) if (r["edit_source"] or "").startswith("runaway_")]
         assert "\"my col\" = 'v'" in [r["group"] for r in rows]

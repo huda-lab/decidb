@@ -1,0 +1,30 @@
+"""The names of a mark written as a tuple, a list, a keyword argument and a string with the name in the middle."""
+
+import pytest
+
+EVERY_PATH = [("decidb_cli_gurobi", "off"), ("decidb_cli", "require")]
+
+
+@pytest.mark.parametrize(("mode_cli", "mode"), EVERY_PATH, indirect=["mode_cli"])
+def test_tuple(mode_cli, mode):
+    assert mode_cli.execute(mode)
+
+
+@pytest.mark.parametrize(["mode", "mode_cli"], [("off", "decidb_cli_highs")], indirect=["mode_cli"])
+def test_list(mode, mode_cli):
+    assert mode_cli.execute(mode)
+
+
+@pytest.mark.parametrize(argvalues=["decidb_cli_highs"], argnames="mode_cli", indirect=["mode_cli"])
+def test_keyword(mode_cli):
+    assert mode_cli
+
+
+@pytest.mark.parametrize("declare,mode_cli,sizes", [("x", "decidb_cli", 1)], ids=["one"], indirect=["mode_cli"])
+def test_middle(declare, mode_cli, sizes):
+    assert mode_cli.execute(declare) == sizes
+
+
+@pytest.mark.parametrize("cli_fixture_b, a_cli_fixture, mode_cli", [("b", "a", "decidb_cli")], indirect=["mode_cli"])
+def test_longer_names_around(cli_fixture_b, a_cli_fixture, mode_cli):
+    assert mode_cli.execute(cli_fixture_b + a_cli_fixture)

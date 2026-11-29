@@ -230,12 +230,17 @@ def test_plain_forms_of_the_near_misses_apply(decidb_cli, fixture, case):
     assert sorted(require[1], key=str) == sorted(off[1], key=str) == sorted(auto[1], key=str), (sql, require, off)
 
 
-@_ONE_RULE
-def test_off_and_a_forced_backend_keep_the_solver_path(request, decidb_cli, fixture):
+@pytest.mark.parametrize(
+    "fixture, mode_cli",
+    [(fixture, fixture.forced_backend_cli) for fixture in RULE_FIXTURES[:1]],
+    ids=[fixture.rule for fixture in RULE_FIXTURES[:1]],
+    indirect=["mode_cli"],
+)
+def test_off_and_a_forced_backend_keep_the_solver_path(decidb_cli, fixture, mode_cli):
     off = _raw(decidb_cli, f"EXPLAIN {fixture.applies}", mode="off").stdout
     assert _has_decide_operator(off) and "Direct solve" not in off
 
-    forced_cli = request.getfixturevalue(fixture.forced_backend_cli)
+    forced_cli = mode_cli
     forced = _raw(forced_cli, f"EXPLAIN {fixture.applies}", mode="auto")
     assert _has_decide_operator(forced.stdout) and "Direct solve" not in forced.stdout
     rows, _ = _run(forced_cli, fixture.applies, mode="auto")

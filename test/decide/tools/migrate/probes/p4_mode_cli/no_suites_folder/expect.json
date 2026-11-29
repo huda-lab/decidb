@@ -1,0 +1,7 @@
+{
+  "exit": 2,
+  "stdout": [],
+  "stderr": [
+    "ROOT must be the folder that holds suites/"
+  ]
+}

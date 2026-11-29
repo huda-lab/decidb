@@ -560,7 +560,7 @@ def _keyed_objective(a):
     return sum(w * a[f"x{i}"] for i, w in enumerate(_IN_W))
 
 
-@pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+@pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 @pytest.mark.parametrize(
     "declare, clause, domains, holds, objective, columns, rows",
     [
@@ -607,13 +607,13 @@ def _keyed_objective(a):
     ],
 )
 def test_in_emits_one_indicator_set_per_instance_of_the_decision_and_its_domain(
-    request, cli_fixture, tmp_path, declare, clause, domains, holds, objective, columns, rows
+    mode_cli, tmp_path, declare, clause, domains, holds, objective, columns, rows
 ):
     """An indicator is a column defined by the decision and its domain, so there is one set
     per instance of their scopes' join, and the pick-one and linking rows are one per
     instance: a constant domain over a keyed or query-wide decision takes the decision's
     scope, whatever the clause's `per`; a domain read from the data is per row."""
-    cli = request.getfixturevalue(cli_fixture).with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+    cli = mode_cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
     sql = f"""
         SELECT id, x FROM {_IN_ROWS}
         DECIDE {declare} SUCH THAT {clause} MAXIMIZE SUM(w * x) ORDER BY id"""

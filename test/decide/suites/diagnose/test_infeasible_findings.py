@@ -144,9 +144,9 @@ def _apply_reported_fix(cli, sql, rows, subject_to_sql=None, expect_number_range
 class TestDiagnoseRelationShape:
     """The relation itself: its columns, its types, and the fact that it composes."""
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_relation_has_fixed_schema(self, request, cli_fixture):
-        cli = request.getfixturevalue(cli_fixture)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_relation_has_fixed_schema(self, mode_cli):
+        cli = mode_cli
         desc_rows, _ = cli.execute(f"DESCRIBE SELECT * FROM (DIAGNOSE {_UNBOUNDED_SQL})")
         names = [str(r[0]).lower() for r in desc_rows]
         assert names == _EXPECTED_SCHEMA
@@ -157,9 +157,9 @@ class TestDiagnoseRelationShape:
         assert types[4] == "BIGINT"
         assert types[8] == "BIGINT"
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_unbounded_names_the_runaway_and_does_not_raise(self, request, cli_fixture):
-        cli = request.getfixturevalue(cli_fixture)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_unbounded_names_the_runaway_and_does_not_raise(self, mode_cli):
+        cli = mode_cli
         result = _diagnose(cli, _UNBOUNDED_SQL)
 
         # DIAGNOSE reports on the run; the failure is the answer, not an error.
@@ -177,10 +177,10 @@ class TestDiagnoseRelationShape:
         assert flat[0]["scope"] == "row"
         assert flat[0]["group"] in ("", "NULL")
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_a_feasible_query_returns_one_row_saying_so(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_a_feasible_query_returns_one_row_saying_so(self, mode_cli):
         """No separate output path for a query that worked: one row, state = feasible."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         bounded_sql = (
             "SELECT id, x FROM (VALUES (1), (2)) t(id) " "DECIDE x(REAL) SUCH THAT x >= 0 AND x <= 5 MAXIMIZE SUM(x)"
         )
@@ -191,10 +191,10 @@ class TestDiagnoseRelationShape:
         assert flat[0]["state"] == "feasible"
         assert all(flat[0][c] in ("", "NULL") for c in _EXPECTED_SCHEMA[1:])
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_the_relation_composes(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_the_relation_composes(self, mode_cli):
         """It is a relation, not a printed report: it can be selected from and filtered."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT x FROM (VALUES (1)) t(id) " "DECIDE x(REAL) SUCH THAT x <= 5 AND 2 * x >= 30 MAXIMIZE SUM(x)"
         result = cli.execute_script(
             ".mode csv\n" f"SELECT clause, amount FROM (DIAGNOSE {sql}) " "WHERE clause IS NOT NULL AND amount > 1;\n"
@@ -202,11 +202,11 @@ class TestDiagnoseRelationShape:
         rows = list(csv.DictReader(io.StringIO(result.stdout)))
         assert rows == [{"clause": "x <= 5", "amount": "10.0"}], result.stdout
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_a_bare_failure_reports_its_state_and_stops(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_a_bare_failure_reports_its_state_and_stops(self, mode_cli):
         """Without the prefix: the state. No clause name, no
         repair, no second statement to run — naming the clause IS the elastic solve."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         result = cli.execute_script(f".mode csv\n{_UNBOUNDED_SQL};\n")
         err = result.stderr.lower()
         assert "is unbounded" in err
@@ -214,12 +214,12 @@ class TestDiagnoseRelationShape:
         assert "x <=" not in err
         assert "decide_diagnostics" not in err
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_diagnosis_does_not_outlive_its_statement(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_diagnosis_does_not_outlive_its_statement(self, mode_cli):
         """The findings cross from the DECIDE operator to the DIAGNOSE operator inside
         one statement and no further: a later DIAGNOSE reports its own run, never the
         previous one's."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         bounded_sql = (
             "SELECT id, x FROM (VALUES (1), (2)) t(id) " "DECIDE x(REAL) SUCH THAT x >= 0 AND x <= 5 MAXIMIZE SUM(x)"
         )
@@ -228,20 +228,22 @@ class TestDiagnoseRelationShape:
         assert "unbounded" in result.stdout
         assert "feasible" in result.stdout
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_diagnose_needs_a_decide_clause(self, request, cli_fixture):
-        cli = request.getfixturevalue(cli_fixture)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_diagnose_needs_a_decide_clause(self, mode_cli):
+        cli = mode_cli
         result = cli.execute_script(".mode csv\nDIAGNOSE SELECT 1 AS a;\n")
         assert "decide clause" in result.stderr.lower()
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_qp_unbounded_says_why_it_cannot_name_a_variable(self, request, cli_fixture):
+    @pytest.mark.parametrize(
+        "cli_fixture, mode_cli", [(fixture, fixture) for fixture in _BACKENDS], ids=_BACKENDS, indirect=["mode_cli"]
+    )
+    def test_qp_unbounded_says_why_it_cannot_name_a_variable(self, cli_fixture, mode_cli):
         """A5/C8: an unbounded solve that names no variable must not report a
         content-free row. The runaway sits inside the square, which holds it still, so
         no ray is found and the diagnosis says plainly that it is unavailable and why
         (Gurobi reaches UNBOUNDED here; HiGHS
         rejects the non-convex QP in pre-solve)."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         qp_sql = (
             "SELECT id, x FROM (VALUES (1), (2)) t(id) " "DECIDE x(REAL) SUCH THAT x >= 0 MAXIMIZE SUM(POWER(x, 2))"
         )
@@ -259,8 +261,8 @@ class TestDiagnoseRelationShape:
 
 
 class TestDiagnosticsRelation:
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_contradictory_absorbed_bounds_are_diagnosed(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_contradictory_absorbed_bounds_are_diagnosed(self, mode_cli):
         """Bug 1: two contradictory USER bounds both folded into the column box
         (`x >= 5 AND x <= 1`) invert it (col_lower > col_upper). The build no longer
         throws under diagnosis; the elastic engine resets the box to the intrinsic
@@ -269,7 +271,7 @@ class TestDiagnosticsRelation:
         user-vs-user conflict, not the Part C static error. The L1 minimizer ties
         between the two bounds (each loosens by 4), so assert on whichever the backend
         picks rather than a fixed direction."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT id, x FROM (VALUES (1), (2)) t(id) " "DECIDE x(REAL) SUCH THAT x >= 5 AND x <= 1 MAXIMIZE SUM(x)"
         result = _diagnose(cli, sql)
         assert not _errors(result), result.stderr
@@ -284,13 +286,13 @@ class TestDiagnosticsRelation:
     # These cases have a UNIQUE minimizer (the `2*x` coefficient breaks the L1 tie),
     # so the reported edit is deterministic across both backends.
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_absorbed_bound_is_loosened(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_absorbed_bound_is_loosened(self, mode_cli):
         """Decision 1a end-to-end: a user `x <= 5` is folded into the column bound
         (no row, no provenance), yet the engine must still loosen it. The conflict is
         with the row `2*x >= 30` (x >= 15); loosening the cap to 15 is the unique fix.
         Proves the operator re-emits the singleton-row bound as a slackable row."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT x FROM (VALUES (1)) t(id) " "DECIDE x(REAL) SUCH THAT x <= 5 AND 2 * x >= 30 MAXIMIZE SUM(x)"
         result = _diagnose(cli, sql)
 
@@ -302,15 +304,15 @@ class TestDiagnosticsRelation:
         assert attrs["amount"] == "10"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_entity_scoped_label_drops_accumulated_coefficient(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_entity_scoped_label_drops_accumulated_coefficient(self, mode_cli):
         """An entity-scoped variable maps every joined row of an entity onto ONE solver
         column, so the builder accumulates rather than fanning out. Here each region owns
         exactly 5 nation rows, so `sum(keepR)` reaches the matrix as `5*keepR` — one index,
         coefficient 5, no fan-out for the reconstruction to fold. The label must still read
         as written (`sum(keepR)`, never `sum(5*keepR)`), or the suggested edit is not
         pasteable and leaks the entity/row-scope distinction the user never asked about."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT r_name, keepR "
             "FROM nation n JOIN region r ON n.n_regionkey = r.r_regionkey "
@@ -332,15 +334,15 @@ class TestDiagnosticsRelation:
         assert attrs["suggested_change"] == "per r.r_name: sum(keepR) by (r.r_name) >= 5"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_entity_scoped_label_survives_mixed_multiplicity(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_entity_scoped_label_survives_mixed_multiplicity(self, mode_cli):
         """Same fold, harder shape: one `per` group holding several entities with *different*
         join multiplicities (nations per region own 50-72 customers each), so the accumulated
         coefficients differ across columns of the same variable. The reconstruction reads
         that spread as a data-varying weight and renders the coefficient's source text —
         `sum(keepN * 1)`. Guards the branch a coefficient-of-1 gate would miss, since no
         column here carries the user's written 1."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT n_name, keepN "
             "FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey "
@@ -361,13 +363,13 @@ class TestDiagnosticsRelation:
         )
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_row_scoped_label_unaffected_by_fold_rendering(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_row_scoped_label_unaffected_by_fold_rendering(self, mode_cli):
         """Guard on the two tests above: a row-scoped variable genuinely fans out over its
         rows, so it never takes the accumulating build path and must keep rendering through
         the existing fan-out fold. Pins that the entity-scoped fix did not reroute the
         common case."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, grp, buy FROM (VALUES (1, 'a'), (2, 'a'), (3, 'b')) t(id, grp) "
             "DECIDE buy(BOOL) "
@@ -381,14 +383,14 @@ class TestDiagnosticsRelation:
         attrs = _attrs(rows, "clause", "per grp: sum(buy) by (grp) >= 5")
         assert attrs["suggested_change"] == "per grp: sum(buy) by (grp) >= 1"
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_keyed_decision_with_a_data_weight_names_the_weight_column(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_keyed_decision_with_a_data_weight_names_the_weight_column(self, mode_cli):
         """A keyed decision summed with a data weight (`SUM(keepS * cost)`) reaches the matrix as one accumulated
         coefficient per sensor (the sum of the costs of its rows), with no row of its own per cost. The clause is
         named as written, with its weight column, and the loosened bound is the most the weights can reach (the sum of
         every cost); `_apply_reported_fix` pastes the edit back and re-solves, so a bound below that sum, or a
         clause that is not the user's text, fails here."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         costs = [2, 3, 1, 4]
         values = ", ".join(f"({i}, '{'a' if i < 3 else 'b'}', {cost})" for i, cost in enumerate(costs, 1))
         sql = (
@@ -404,14 +406,14 @@ class TestDiagnosticsRelation:
         assert attrs["suggested_change"] == f"SUM(keepS * cost) >= {sum(costs)}"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_stage2_picks_objective_best_edit(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_stage2_picks_objective_best_edit(self, mode_cli):
         """I3: two editable caps `x <= 0` and `y <= 0` tie with the floor `x + y >= 10`
         on total loosening (S* = 10), so the minimal fix is non-unique. Stage 2 freezes
         the budget and maximizes the user's objective, so it must loosen x's cap (not y's)
         and report the achievable objective. The reported objective is differential-checked
         against an independent re-solve of the fixed query — nothing is hand-computed."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT x, y FROM (VALUES (1)) t(id) "
             "DECIDE x(REAL), y(REAL) "
@@ -437,8 +439,8 @@ class TestDiagnosticsRelation:
         objective = sum(float(r["x"]) for r in fixed)
         assert float(reported) == pytest.approx(objective)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_no_objective_loosen_tie_is_solver_agnostic(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_no_objective_loosen_tie_is_solver_agnostic(self, mode_cli):
         """A5 tie-break on loosen edits — the same cap/floor tie as the stage-2 test but
         WITHOUT an objective, so stage 2 cannot arbitrate: any split of the 10 units of
         loosening across `x <= 0`, `y <= 0`, and `x + y >= 10` is an equally-minimal
@@ -449,7 +451,7 @@ class TestDiagnosticsRelation:
         slack emission order: matrix rows in declaration order first, then re-emitted
         singleton-row bounds — so both backends report the single floor edit. Asserting the
         SAME clause on both backends is the solver-agnosticism guarantee."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT x, y FROM (VALUES (1)) t(id) " "DECIDE x(REAL), y(REAL) SUCH THAT x <= 0 AND y <= 0 AND x + y >= 10"
         )
@@ -464,12 +466,12 @@ class TestDiagnosticsRelation:
         assert edits[0]["suggested_change"] == "x + y >= 0"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_between_is_quoted_whole_when_its_upper_end_moves(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_between_is_quoted_whole_when_its_upper_end_moves(self, mode_cli):
         """INF-3: `x BETWEEN 0 AND 5` is one clause with two halves. `2*x >= 30` loosens the upper
         end to 15; the lower end (0) takes no slack. The finding quotes the clause as written and
         its suggestion spells the whole BETWEEN, so pasting it back replaces the clause."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT x FROM (VALUES (1)) t(id) "
             "DECIDE x(REAL) SUCH THAT x BETWEEN 0 AND 5 AND 2 * x >= 30 MAXIMIZE SUM(x)"
@@ -484,11 +486,11 @@ class TestDiagnosticsRelation:
         assert edits[0]["amount"] == "10"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_between_keeps_its_upper_end_when_its_lower_end_moves(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_between_keeps_its_upper_end_when_its_lower_end_moves(self, mode_cli):
         """INF-3: two rows must sum to at most 20 while each is at least 18. The lower end moves to
         10 and the suggestion keeps the 25 the user wrote, where it used to lose the upper half."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1), (2)) t(id) "
             "DECIDE x(REAL) SUCH THAT x BETWEEN 18 AND 25 AND SUM(x) <= 20 MAXIMIZE SUM(x)"
@@ -502,10 +504,10 @@ class TestDiagnosticsRelation:
         assert edits[0]["amount"] == "8"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_between_keeps_its_scope_in_front(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_between_keeps_its_scope_in_front(self, mode_cli):
         """INF-3: a `when c:` in front of the BETWEEN stays in front of the quoted clause and of its edit."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1), (2)) t(id) "
             "DECIDE x(REAL) SUCH THAT x <= 100 AND when id = 1: x BETWEEN 0 AND 5 AND when id = 1: 2 * x >= 30 "
@@ -519,12 +521,12 @@ class TestDiagnosticsRelation:
         assert edits[0]["suggested_change"] == "when id = 1: x BETWEEN 0 AND 15"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_between_with_a_removable_half_is_dropped_as_one_clause(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_between_with_a_removable_half_is_dropped_as_one_clause(self, mode_cli):
         """INF-3: `norm(x, 0) by (g) BETWEEN 1 AND 2` is removed or kept whole, so one removal fixes a
         conflict that one half alone cannot (group a needs more than 2 nonzero values, group b needs
         fewer than 1). Counted as two halves it would cost two removals."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, g, x FROM (VALUES (1, 'a'), (2, 'a'), (3, 'a'), (4, 'b')) t(id, g) "
             "DECIDE x(BOOL) SUCH THAT when g = 'a': x <> 0 AND when g = 'b': x <> 1 "
@@ -539,19 +541,19 @@ class TestDiagnosticsRelation:
         ], rows
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize("aggregate", ["max", "min"])
     @pytest.mark.parametrize("side", ["low", "high"])
     @pytest.mark.parametrize("scoped", [False, True])
     def test_infeasible_extremum_equality_is_quoted_as_written_and_suggests_a_range(
-        self, request, cli_fixture, aggregate, side, scoped
+        self, mode_cli, aggregate, side, scoped
     ):
         """INF-1: stage 05 splits `max(e) = K` into a cheap bound per member and a hard extremum bound
         (`min` the other way round), and both keep the clause. A finding names the clause as written
         and suggests the range through the BETWEEN spelling: the end the data pushes moves, the other
         stays K, so the edit repairs whichever half failed. `x <= c` (c = 3) starves the lower end;
         `x >= c` (c = 30) pushes the upper end."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         bound = "x <= c" if side == "low" else "x >= c"
         value = 3 if side == "low" else 30
         clause = f"per g: {aggregate}(2 * x) by (g) = 20" if scoped else f"{aggregate}(2 * x) = 20"
@@ -568,15 +570,15 @@ class TestDiagnosticsRelation:
         assert edits[0]["suggested_change"] == f"{clause[: -len('= 20')]}{range_text}", rows
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_easy_max_shares_one_slack_max_overshoot(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_easy_max_shares_one_slack_max_overshoot(self, mode_cli):
         """I2.a: `MAX(x) <= 5` is folded as a per-instance 0/1-style cap that shares
         ONE knob across rows. Floors force x@row1 >= 8 (overshoot 3) and x@row2 >= 12
         (overshoot 7). The cap is one shared slack, so the minimal total loosening is
         the MAX overshoot (7) — not the per-row sum (10) independent slacks would force.
         (The split across clauses is degenerate — a competing relaxable floor also
         resolves it — so I2 pins the total; I3 picks the objective-best edit.)"""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1, 8), (2, 12)) t(id, lo) "
             "DECIDE x(REAL) SUCH THAT x >= lo AND MAX(x) <= 5 MAXIMIZE SUM(x)"
@@ -590,14 +592,14 @@ class TestDiagnosticsRelation:
         assert _attrs(rows, "clause", "MAX(x) <= 5")
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_multi_instance_bound_shares_one_slack(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_multi_instance_bound_shares_one_slack(self, mode_cli):
         """I2.a: the singleton-row bound `x <= 5` on a multi-instance variable (2 rows) is
         re-emitted as one row per instance under a single knob → ONE shared slack.
         Floors force overshoots 3 and 7, so the minimal total loosening is the MAX
         (7), the shared saving vs the sum (10). The default non-negativity and any
         BOOLEAN 0/1 domain are NOT re-emitted (they stay rigid)."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1, 8), (2, 12)) t(id, lo) "
             "DECIDE x(REAL) SUCH THAT x <= 5 AND x >= lo MAXIMIZE SUM(x)"
@@ -611,12 +613,12 @@ class TestDiagnosticsRelation:
         assert _attrs(rows, "clause", "x <= 5")
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_reversed_bound_is_absorbed_and_reported(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_reversed_bound_is_absorbed_and_reported(self, mode_cli):
         """A reversed simple bound (`5 >= x`) normalizes to `x <= 5` before bound
         folding, so the elastic engine still re-emits it as an editable user
         bound instead of losing it behind the rigid column box."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,12)) t(id, lo) " "DECIDE x(REAL) SUCH THAT 5 >= x AND x >= lo MAXIMIZE SUM(x)"
         )
@@ -629,11 +631,11 @@ class TestDiagnosticsRelation:
         assert cap["amount"] == "7"
         _apply_reported_fix(cli, sql, rows, {"x <= 5": "5 >= x"})
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_explicit_data_cast_keeps_source_spelling(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_explicit_data_cast_keeps_source_spelling(self, mode_cli):
         """Diagnostics use source provenance for a data expression, including an
         explicit cast that must not be replaced by a flattened/internal name."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,-1)) t(id, cap) "
             "DECIDE x(REAL) SUCH THAT x <= CAST(cap AS DOUBLE) MAXIMIZE SUM(x)"
@@ -647,10 +649,10 @@ class TestDiagnosticsRelation:
         assert edit["suggested_change"] == f"{clause} + 1"
         assert "__source_" not in result.stdout
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_when_per_source_qualifier_order(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_when_per_source_qualifier_order(self, mode_cli):
         """A source label retains both wrappers in DECIDE grammar order."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,'a',true),(2,'a',false)) t(id, grp, active) "
             "DECIDE x(BOOL) SUCH THAT when active per grp: sum(x) by (grp) >= 5 MAXIMIZE SUM(x)"
@@ -663,15 +665,15 @@ class TestDiagnosticsRelation:
         assert edit["edit_kind"] == "loosen"
         assert "per grp when" not in result.stdout
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_per_group_query_mode_folds_to_one_edit(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_per_group_query_mode_folds_to_one_edit(self, mode_cli):
         """T3 query mode (default): a per aggregate `per grp: sum(x) by (grp) >= 5` is ONE
         SQL literal the user edits, so all groups fold into a single clause-level edit — the
         shared slack is the max overshoot across groups. Group 'a' (2 BOOLEAN x, max 2) needs
         3; group 'b' (3 x, max 3) needs 2; the fold reports the max,
         `per grp: sum(x) by (grp) >= 2` (amount 3), with no per-group breakdown in the
         relation."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,'a'),(2,'a'),(3,'b'),(4,'b'),(5,'b')) t(id, grp) "
             "DECIDE x(BOOL) SUCH THAT per grp: sum(x) by (grp) >= 5 MAXIMIZE SUM(x)"
@@ -693,12 +695,12 @@ class TestDiagnosticsRelation:
         assert not [r for r in rows if r["attribute"] == "group"]
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_per_group_expanded_mode_reports_per_group(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_per_group_expanded_mode_reports_per_group(self, mode_cli):
         """T3 expanded mode: the same per aggregate breaks out per group — group 'a' loosens
         to >= 2 (amount 3), group 'b' to >= 3 (amount 2) — each tagged expanded_group/group
         with a `group` key. This is the per-group profile the query fold summarizes."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,'a'),(2,'a'),(3,'b'),(4,'b'),(5,'b')) t(id, grp) "
             "DECIDE x(BOOL) SUCH THAT per grp: sum(x) by (grp) >= 5 MAXIMIZE SUM(x)"
@@ -723,10 +725,10 @@ class TestDiagnosticsRelation:
         assert by_group["grp = 'b'"]["suggested_change"] == "per grp: sum(x) by (grp) >= 3"
         assert by_group["grp = 'b'"]["amount"] == "2"
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_per_group_expanded_mode_preserves_empty_string_group(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_per_group_expanded_mode_preserves_empty_string_group(self, mode_cli):
         """B4: an empty-string per key is a real group value, not the ungrouped case."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,''),(2,'a')) t(id, grp) "
             "DECIDE x(BOOL) SUCH THAT per grp: sum(x) by (grp) >= 2 MAXIMIZE SUM(x)"
@@ -742,12 +744,12 @@ class TestDiagnosticsRelation:
         assert by_group["grp = ''"]["offset_scope"] == "group"
         assert by_group["grp = ''"]["suggested_change"] == "per grp: sum(x) by (grp) >= 1"
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_relation_key_labels_a_null_and_the_string_null_apart(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_relation_key_labels_a_null_and_the_string_null_apart(self, mode_cli):
         """INF-2: a `per D` key compares NULL as a value, so a class whose column is NULL and one whose
         column is the string 'NULL' are two classes. A label names the column as the query writes it and
         the value as a SQL literal, as a determination message writes them: `'NULL'` quoted, NULL as `IS NULL`."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT tag, x FROM (VALUES (NULL), ('NULL')) D(tag) "
             "DECIDE x(BOOL) SUCH THAT per D: sum(x) by (D) >= 2 MAXIMIZE SUM(x)"
@@ -758,11 +760,11 @@ class TestDiagnosticsRelation:
         # `.mode csv` renders the label NULL and an SQL NULL alike; the quotes tell the string apart.
         assert groups == ["D.tag = 'NULL'", "D.tag IS NULL"], groups
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_written_key_labels_keep_their_plain_form(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_written_key_labels_keep_their_plain_form(self, mode_cli):
         """INF-2: a key the user wrote names its column as written. A NULL value is in no class there, so
         the one class the string 'NULL' makes reads `tag = 'NULL'`."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT tag, x FROM (VALUES (NULL), ('NULL')) D(tag) "
             "DECIDE x(BOOL) SUCH THAT per tag: sum(x) by (tag) >= 2 MAXIMIZE SUM(x)"
@@ -771,14 +773,14 @@ class TestDiagnosticsRelation:
 
         assert [r["group"] for r in _flat(result) if r["edit_source"] == "expanded_group"] == ["tag = 'NULL'"]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_single_row_when_group_keeps_sum_wrapper(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_single_row_when_group_keeps_sum_wrapper(self, mode_cli):
         """Facet B/C: a single-row aggregate group keeps its `sum(...)` wrapper and the
         when scope in the label. `when grp='a': sum(x) >= 99` matches one BOOLEAN row
         (max 1), so it is infeasible and must render `when grp='a': sum(x) >= 99` — not a
         bare `x >= 99` — even though there is no per-row fan-out to fold. The when
         predicate is echoed as typed (no implicit CAST / extra parens)."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,'a'),(2,'b')) t(id, grp) "
             "DECIDE x(BOOL) SUCH THAT when grp='a': sum(x) >= 99 MAXIMIZE SUM(x)"
@@ -792,12 +794,12 @@ class TestDiagnosticsRelation:
         assert edit["suggested_change"] == "when grp='a': sum(x) >= 1"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_boolean_loosens_constraint_not_domain(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_boolean_loosens_constraint_not_domain(self, mode_cli):
         """Regression guard: a BOOLEAN variable's 0/1 domain must never be loosened.
         `SUM(x) >= 3` over two BOOLEAN x (max achievable 2) is infeasible; the only
         honest fix is loosening the SUM target, NOT widening the 0/1 box to `x <= 2`."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT id, x FROM (VALUES (1), (2)) t(id) " "DECIDE x(BOOL) SUCH THAT SUM(x) >= 3 MAXIMIZE SUM(x)"
         result = _diagnose(cli, sql)
 
@@ -809,15 +811,15 @@ class TestDiagnosticsRelation:
         assert all("<= 1" not in s and "<= 2" not in s for s in subjects), subjects
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_boolean_pin_floor_is_diagnosed(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_boolean_pin_floor_is_diagnosed(self, mode_cli):
         """A1 (silent-failure repro): a genuine user pin on a BOOLEAN (`x >= 1`) used
         to be erased from the elastic model — folded into the 0/1 box and never
         re-emitted — so this trivially diagnosable conflict fell through to the bare
         static error with an empty relation. Pinning all 3 x to 1 conflicts with
         `SUM(x) <= 2`; the engine must produce a diagnosis whose edit names one of
         the two user clauses, and applying it must make the query solve."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1), (2), (3)) t(id) "
             "DECIDE x(BOOL) SUCH THAT x >= 1 AND SUM(x) <= 2 MAXIMIZE SUM(x)"
@@ -831,15 +833,15 @@ class TestDiagnosticsRelation:
         assert subjects and subjects <= {"x >= 1", "SUM(x) <= 2"}, subjects
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_boolean_pin_cap_edit_restores_feasibility(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_boolean_pin_cap_edit_restores_feasibility(self, mode_cli):
         """A1 (actively-wrong-edit repro): with the BOOLEAN pin `x <= 0` erased, the
         elastic model reached `SUM(x) + SUM(y) >= 9` by silently setting the erased x
         to 1 and reported `y <= 1` -> `y <= 2` — an edit that leaves the real query
         INFEASIBLE. With the pin re-emitted, whatever edit set is reported must
         restore feasibility, and the reported achievable objective must match an
         independent re-solve of the edited query."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x, y FROM (VALUES (1), (2), (3)) t(id) "
             "DECIDE x(BOOL), y(INT) SUCH THAT x <= 0 AND y <= 1 "
@@ -856,12 +858,12 @@ class TestDiagnosticsRelation:
         fixed = list(csv.DictReader(io.StringIO(cli.execute_script(".mode csv\n" + fixed_sql + ";\n").stdout)))
         assert float(reported) == pytest.approx(sum(float(r["y"]) for r in fixed))
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_boolean_equality_pin_is_diagnosed(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_boolean_equality_pin_is_diagnosed(self, mode_cli):
         """A1, `=` shape: an equality pin `x = 1` on a BOOLEAN is a genuine user
         constraint (not the domain), so it must reach the elastic model and yield a
         diagnosis whose edit restores feasibility."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1), (2), (3)) t(id) "
             "DECIDE x(BOOL) SUCH THAT x = 1 AND SUM(x) <= 2 MAXIMIZE SUM(x)"
@@ -873,13 +875,13 @@ class TestDiagnosticsRelation:
         assert {r["state"] for r in rows} == {"infeasible"}
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_boolean_domain_restatement_stays_rigid(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_boolean_domain_restatement_stays_rigid(self, mode_cli):
         """A1 guard: a user-written `x <= 1 AND x >= 0` on a BOOLEAN merely restates
         the intrinsic 0/1 domain and must NOT become an editable knob — widening the
         box (`x <= 2`) is never an honest fix for a BOOLEAN. The only edit loosens
         the SUM floor."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1), (2)) t(id) "
             "DECIDE x(BOOL) SUCH THAT x <= 1 AND x >= 0 AND SUM(x) >= 3 "
@@ -893,8 +895,8 @@ class TestDiagnosticsRelation:
         assert subjects == {"SUM(x) >= 3"}, subjects
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_boolean_data_conflict_gets_real_diagnosis(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_boolean_data_conflict_gets_real_diagnosis(self, mode_cli):
         """DomainSpec regression guard (issues/code_quality.md: "BOOL domains round-trip
         through the constraint tree instead of being variable bounds" — fixed by applying
         a BOOLEAN's `[0,1]` domain directly to the solver column instead of synthesizing
@@ -905,7 +907,7 @@ class TestDiagnosticsRelation:
         diagnose this real conflict (it must not lose coverage just because the synthetic
         bound rows are gone), and the reported edit must target one of the two written
         clauses."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x, y FROM (VALUES (1), (2), (3)) t(id) "
             "DECIDE x(BOOL), y(BOOL) SUCH THAT SUM(x) >= 2 "
@@ -921,8 +923,8 @@ class TestDiagnosticsRelation:
         assert subjects <= {"SUM(x) >= 2", "SUM(x) + SUM(y) <= 1"}, subjects
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_boolean_domain_never_offered_even_as_last_resort(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_boolean_domain_never_offered_even_as_last_resort(self, mode_cli):
         """DomainSpec regression guard, companion to the data-conflict test above and to
         `test_infeasible_boolean_loosens_constraint_not_domain`: construct the case so
         widening the 0/1 box is the ONLY numeric change that would make `SUM(x) >= 5` over
@@ -930,7 +932,7 @@ class TestDiagnosticsRelation:
         under that pressure, no reported edit ever names a bare variable subject (`x`) or a
         suggested_change that widens past 1, since the domain was never emitted as a
         slackable row to begin with. The only honest edit loosens the SUM floor itself."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT id, x FROM (VALUES (1), (2), (3)) t(id) " "DECIDE x(BOOL) SUCH THAT SUM(x) >= 5 MAXIMIZE SUM(x)"
         result = _diagnose(cli, sql)
 
@@ -945,13 +947,13 @@ class TestDiagnosticsRelation:
         ), edits
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_data_rhs_query_mode_virtual_offset(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_data_rhs_query_mode_virtual_offset(self, mode_cli):
         """T3 query mode (default): a per-row data RHS (`x >= hi`) has no literal to loosen,
         so the clause reports ONE virtual query offset `x >= hi - delta` (delta = max
         overshoot) tagged edit_source='virtual_offset', not a dead-end conflict. The RHS
         column name `hi` is carried through so the suggestion names it."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT id, x FROM (VALUES (1,5),(2,5)) t(id, hi) " "DECIDE x(BOOL) SUCH THAT x >= hi MAXIMIZE SUM(x)"
         result = _diagnose(cli, sql)
 
@@ -966,12 +968,12 @@ class TestDiagnosticsRelation:
         assert floor["amount"] == "4"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_data_rhs_expanded_mode_per_row_profile(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_data_rhs_expanded_mode_per_row_profile(self, mode_cli):
         """T3 expanded mode: the same data RHS stays per-row, so each conflicting row is a
         separate expanded_row profile entry (a debug view of which generated rows are tight),
         not a single virtual offset. Here two rows with distinct caps (5, 7) each surface."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT id, x FROM (VALUES (1,5),(2,7)) t(id, hi) " "DECIDE x(BOOL) SUCH THAT x >= hi MAXIMIZE SUM(x)"
         result = _diagnose(cli, sql, scope="expanded")
 
@@ -986,12 +988,12 @@ class TestDiagnosticsRelation:
         loosen_subjects = {r["subject"] for r in rows if r["attribute"] == "edit_kind" and r["value"] == "loosen"}
         assert loosen_subjects == {"x >= 5", "x >= 7"}
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_data_rhs_tier_prefers_editable_edit(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_data_rhs_tier_prefers_editable_edit(self, mode_cli):
         """I2.c: when an editable knob (`x <= 5`) AND a data floor (`x >= lo`) both
         conflict, the data-offset tier is frozen at zero before editable loosening, so the
         solver loosens the editable cap and leaves the data row alone."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,12)) t(id, lo) " "DECIDE x(REAL) SUCH THAT x <= 5 AND x >= lo MAXIMIZE SUM(x)"
         )
@@ -1004,12 +1006,12 @@ class TestDiagnosticsRelation:
         assert not [r for r in rows if r["attribute"] == "conflict"]
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_lexicographic_data_vs_large_editable_slack(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_lexicographic_data_vs_large_editable_slack(self, mode_cli):
         """T2: a large editable slack still beats a small data virtual offset. The old
         summed ladder could prefer `x >= demand - 1` because 1 * 1e3 < 10000; the
         lexicographic D tier must stay at zero and loosen the source literal instead."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,1)) t(id, demand) "
             "DECIDE x(REAL) SUCH THAT 10000*x <= 0 AND x >= demand MAXIMIZE SUM(x)"
@@ -1026,15 +1028,15 @@ class TestDiagnosticsRelation:
         assert not [r for r in rows if r["attribute"] == "edit_source" and r["value"] == "virtual_offset"]
         _apply_reported_fix(cli, sql, rows, {"10000 * x <= 0": "10000*x <= 0"})
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_foldable_rhs_cap_is_editable(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_foldable_rhs_cap_is_editable(self, mode_cli):
         """Bug 3: a foldable RHS (`x <= 2 + 3`) is a single scalar shared by every row,
         so it is an editable cap — not per-row data. It is also copied into the rigid
         column box by implied-bound propagation; the elastic engine resets the box to
         the intrinsic domain so the (slackable) row governs. Against a data floor
         (`x >= lo` = 10) the cap loosens 5 → 10, exactly like a literal `x <= 5` would —
         no data conflict summary."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,10)) t(id, lo) "
             "DECIDE x(REAL) SUCH THAT x <= 2 + 3 AND x >= lo MAXIMIZE SUM(x)"
@@ -1049,15 +1051,15 @@ class TestDiagnosticsRelation:
         assert not [r for r in rows if r["attribute"] == "conflict"]
         _apply_reported_fix(cli, sql, rows, {"x <= 5": "x <= 2 + 3"})
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_uncorrelated_subquery_cap_is_editable(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_uncorrelated_subquery_cap_is_editable(self, mode_cli):
         """I2 follow-up: an UNCORRELATED scalar subquery RHS (`x <= (SELECT 5)`) flattens
         to a cross-joined column ref, structurally identical to row data — but it is one
         shared editable cap. Planning stamps the flattened value with query-wide
         provenance and canonicalization classifies the complete RHS, so the engine
         loosens it exactly like a literal `x <= 5` would (5 → 10 against the `x >= lo`
         = 10 floor), not as a per-row data conflict."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,10)) t(id, lo) "
             "DECIDE x(REAL) SUCH THAT x <= (SELECT 5) AND x >= lo MAXIMIZE SUM(x)"
@@ -1072,8 +1074,8 @@ class TestDiagnosticsRelation:
         assert not [r for r in rows if r["attribute"] == "conflict"]
         _apply_reported_fix(cli, sql, rows, {"x <= 5": "x <= (SELECT 5)"})
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_reversed_uncorrelated_subquery_cap_is_editable(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_reversed_uncorrelated_subquery_cap_is_editable(self, mode_cli):
         """The reversed spelling ``(SELECT 5) >= x`` has the same provenance.
 
         Canonicalization swaps the complete sides, but provenance is semantic,
@@ -1081,7 +1083,7 @@ class TestDiagnosticsRelation:
         editable ``x <= 5`` clause as the forward spelling, never the flattened
         internal name ``SUBQUERY``.
         """
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,10)) t(id, lo) "
             "DECIDE x(REAL) SUCH THAT (SELECT 5) >= x AND x >= lo MAXIMIZE SUM(x)"
@@ -1097,19 +1099,19 @@ class TestDiagnosticsRelation:
         assert not [r for r in rows if r["attribute"] == "conflict"]
         _apply_reported_fix(cli, sql, rows, {"x <= 5": "(SELECT 5) >= x"})
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
         "constraint",
         ("x + 2 <= (SELECT 7)", "(SELECT 7) >= x + 2"),
     )
-    def test_infeasible_rebuilt_query_wide_subquery_bound_is_editable(self, request, cli_fixture, constraint):
+    def test_infeasible_rebuilt_query_wide_subquery_bound_is_editable(self, mode_cli, constraint):
         """Classification belongs to the complete canonical bound, not one source node.
 
         Moving the data-only ``2`` across the relation rebuilds the bound as the
         query-wide expression ``(SELECT 7) - 2``. Both orientations must retain one
         editable scalar cap and render only its evaluated SQL-level value.
         """
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,10)) t(id, lo) "
             f"DECIDE x(REAL) SUCH THAT {constraint} AND x >= lo MAXIMIZE SUM(x)"
@@ -1124,10 +1126,10 @@ class TestDiagnosticsRelation:
         assert "__query_wide" not in result.stdout
         _apply_reported_fix(cli, sql, rows, {"x <= 5": constraint})
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_multiple_query_wide_subqueries_form_one_shared_bound(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_multiple_query_wide_subqueries_form_one_shared_bound(self, mode_cli):
         """Arithmetic composed entirely from query-wide values remains one knob."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,10)) t(id, lo) "
             "DECIDE x(REAL) SUCH THAT x <= (SELECT 2) + (SELECT 3) "
@@ -1142,19 +1144,19 @@ class TestDiagnosticsRelation:
         assert "SUBQUERY" not in result.stdout
         assert "__query_wide" not in result.stdout
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
         "constraint",
         ("x <= lo + (SELECT 1)", "lo + (SELECT 1) >= x"),
     )
-    def test_mixed_subquery_and_row_data_bound_stays_data_backed(self, request, cli_fixture, constraint):
+    def test_mixed_subquery_and_row_data_bound_stays_data_backed(self, mode_cli, constraint):
         """One query-wide component must not promote a row-varying rebuilt bound.
 
         The data-backed cap remains non-editable, so diagnosis loosens the explicit
         floor. Internal flattened-subquery names are suppressed instead of appearing
         in a virtual-offset suggestion.
         """
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,4),(2,7)) t(id, lo) "
             f"DECIDE x(REAL) SUCH THAT {constraint} AND x >= 100 MAXIMIZE SUM(x)"
@@ -1175,14 +1177,14 @@ class TestDiagnosticsRelation:
         assert "SUBQUERY" not in result.stdout
         assert "__query_wide" not in result.stdout
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_correlated_subquery_cap_stays_per_row(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_correlated_subquery_cap_stays_per_row(self, mode_cli):
         """I2 follow-up guard: a CORRELATED scalar subquery RHS (`x <= (SELECT hi)`, hi from
         the outer row) is genuinely per-row data and must NOT be tagged shared. The two
         distinct caps (5, 8) stay independent per-row bounds, so the conflict against the
         `x >= 100` floor loosens that editable floor down to the binding per-row cap (5),
         and no `x <= ...` clause ever becomes an editable scalar."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,5),(2,8)) t(id, hi) "
             "DECIDE x(REAL) SUCH THAT x <= (SELECT hi) AND x >= 100 MAXIMIZE SUM(x)"
@@ -1207,13 +1209,13 @@ class TestDiagnosticsRelation:
         assert "__row_varying_subquery" not in result.stdout
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_single_absorbed_bound_vs_row(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_single_absorbed_bound_vs_row(self, mode_cli):
         """Bug 1: a single folded cap (`x <= 4`) that conflicts with a matrix row
         (`2*x >= 30` → x >= 15) — the column box (implied + folded) no longer pins the
         variable, so the cap loosens 4 → 15 (amount 11). The `2*x` coefficient breaks the
         L1 tie, so the edit is deterministic."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT x FROM (VALUES (1)) t(id) " "DECIDE x(REAL) SUCH THAT x <= 4 AND 2 * x >= 30 MAXIMIZE SUM(x)"
         result = _diagnose(cli, sql)
 
@@ -1224,13 +1226,13 @@ class TestDiagnosticsRelation:
         assert cap["amount"] == "11"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_avg_reports_raw_slack_and_avg_label(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_avg_reports_raw_slack_and_avg_label(self, mode_cli):
         """I2.d: an AVG constraint is stored pre-scaled by 1/N, so the engine renders
         the clause as `AVG(x)` (not `0.33*x + ...`) and reports the slack in the user's
         AVG units. A data-offset floor (`x >= lo`) forces AVG(x) up to 10, so the
         edit is `AVG(x) <= 5` → `AVG(x) <= 10` (raw amount 5)."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,10),(2,10),(3,10)) t(id, lo) "
             "DECIDE x(REAL) SUCH THAT AVG(x) <= 5 AND x >= lo MAXIMIZE SUM(x)"
@@ -1243,8 +1245,8 @@ class TestDiagnosticsRelation:
         assert avg["amount"] == "5"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_data_varying_avg_keeps_avg_label(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_data_varying_avg_keeps_avg_label(self, mode_cli):
         """I2.d regression: a *data-varying* AVG coefficient (`AVG(x * w)`, w a
         column) can't take the clean FormatAvgLhs path, but it must still render as
         `AVG(...)` — not `SUM(...)`. The value is already in AVG units, so a SUM
@@ -1253,7 +1255,7 @@ class TestDiagnosticsRelation:
         w=[10,20,30], x BOOLEAN: max AVG(x*w) is all selected = 20 < 100, so the
         constraint is infeasible; the loosen is `AVG(x * w) >= 20` (amount 80).
         """
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, w, x FROM (VALUES (1,10),(2,20),(3,30)) t(id, w) "
             "DECIDE x(BOOL) SUCH THAT AVG(x * w) >= 100 MAXIMIZE SUM(x)"
@@ -1270,13 +1272,13 @@ class TestDiagnosticsRelation:
         assert avg["amount"] == "80"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_strict_less_than_requotes_typed_literal(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_strict_less_than_requotes_typed_literal(self, mode_cli):
         """I2.d: `SUM(x) < 10` (integer, single row) is built as `<= 9` (δ baked in). The
         reported edit must re-quote against the user's typed `10` and render `<`, not the
         δ-adjusted `<=`. The single-row aggregate keeps its `SUM(...)` wrapper (Facet B). A
         data-offset floor forces the strict cap to loosen by 6 → `SUM(x) < 16`."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,15)) t(id, lo) "
             "DECIDE x(INT) SUCH THAT SUM(x) < 10 AND x >= lo MAXIMIZE SUM(x)"
@@ -1289,12 +1291,12 @@ class TestDiagnosticsRelation:
         assert edit["amount"] == "6"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_strict_greater_than_requotes_typed_literal(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_strict_greater_than_requotes_typed_literal(self, mode_cli):
         """I2.d: the `>` mirror of the strict re-quote. `SUM(x) > 10` (single row, built as
         `>= 11`) loosens downward against a data-offset cap → `SUM(x) > 2`. The
         single-row aggregate keeps its `SUM(...)` wrapper (Facet B)."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,3)) t(id, hi) "
             "DECIDE x(INT) SUCH THAT SUM(x) > 10 AND x <= hi MAXIMIZE SUM(x)"
@@ -1307,12 +1309,12 @@ class TestDiagnosticsRelation:
         assert edit["amount"] == "8"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi"])
-    def test_infeasible_quadratic_loosens_linear_rhs(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi"], indirect=["mode_cli"])
+    def test_infeasible_quadratic_loosens_linear_rhs(self, mode_cli):
         """I2.d: a quadratic constraint (`POWER(x,2) <= 4`) gets a slack on its linear
         RHS only; loosening it (against a data-offset floor) re-quotes the clause as
         `POWER(x, 2) <= 100`. QCQP is Gurobi-only (HiGHS cannot solve it)."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,10)) t(id, lo) "
             "DECIDE x(REAL) SUCH THAT POWER(x,2) <= 4 AND x >= lo MAXIMIZE SUM(x)"
@@ -1329,11 +1331,11 @@ class TestDiagnosticsRelation:
         assert not [r for r in rows if r["attribute"] == "amount" and float(r["value"]) == 0.0]
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi"])
-    def test_infeasible_quadratic_clause_over_rows_is_one_finding_in_the_query_scope(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi"], indirect=["mode_cli"])
+    def test_infeasible_quadratic_clause_over_rows_is_one_finding_in_the_query_scope(self, mode_cli):
         """BUG-10: `power(x - 20, 2) <= 4` makes one quadratic row per kept row, and rows of one clause share a
         slack as linear rows do, so the query scope reports the clause once. The expanded scope still names each row."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1), (2)) t(id) "
             "DECIDE x(REAL) SUCH THAT power(x - 20, 2) <= 4 AND x >= 25 MAXIMIZE SUM(x)"
@@ -1348,13 +1350,13 @@ class TestDiagnosticsRelation:
         clause = "power(x - 20, 2) <= 4"
         assert [(r["clause"], r["row"]) for r in expanded] == [(clause, "1"), (clause, "2")]
 
-    @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi"])
-    def test_infeasible_strict_quadratic_requotes_typed_literal(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi"], indirect=["mode_cli"])
+    def test_infeasible_strict_quadratic_requotes_typed_literal(self, mode_cli):
         """I2.d regression: strict quadratic constraints must carry the user's typed
         literal through the quadratic builder too. `POWER(x,2) < 10` is enforced as
         `<= 9`, but the diagnosis should re-quote the edit as `< 10` -> `< 17`,
         not expose the normalized `<= 9` row."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,4)) t(id, lo) "
             "DECIDE x(INT) SUCH THAT POWER(x,2) < 10 AND x >= lo MAXIMIZE SUM(x)"
@@ -1368,7 +1370,7 @@ class TestDiagnosticsRelation:
         assert edit["amount"] == "7"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi"])
+    @pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi"], indirect=["mode_cli"])
     @pytest.mark.parametrize(
         "clause, written_op",
         [
@@ -1377,12 +1379,12 @@ class TestDiagnosticsRelation:
             ("SUM(POWER(x - 5, 2)) < 3", "SUM(POWER(x - 5, 2)) < 3"),
         ],
     )
-    def test_infeasible_quadratic_with_constant_echoes_written_bound(self, request, cli_fixture, clause, written_op):
+    def test_infeasible_quadratic_with_constant_echoes_written_bound(self, mode_cli, clause, written_op):
         """A quadratic clause whose body has a constant (`(x - 5)^2` expands to `x^2 - 10x + 25`)
         is built with that constant moved into its bound. The echo and the suggested change
         quote the bound the user typed, not the moved one, so pasting the suggestion back
         repairs the query. The `<` case covers the typed literal a strict bound re-quotes."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1), (2), (3)) t(id) "
             f"DECIDE x(INT) SUCH THAT x >= 12 AND {clause} MINIMIZE SUM(x)"
@@ -1395,18 +1397,18 @@ class TestDiagnosticsRelation:
         assert float(edit["suggested_change"].rsplit(" ", 1)[1]) > 3
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
         "decision, other_clause, op, bad_edit",
         [("INT", "x >= 12 AND ", "<", "above"), ("BOOL", "", ">", "below")],
     )
     def test_infeasible_strict_linear_with_constant_echoes_written_bound(
-        self, request, cli_fixture, decision, other_clause, op, bad_edit
+        self, mode_cli, decision, other_clause, op, bad_edit
     ):
         """A strict bound over a body with a constant (`SUM(x - 5) < 3`) is built with that constant
         moved into its bound and a step onto the integer lattice. The echo and the suggested change
         quote the typed literal 3, so pasting the suggestion back repairs the query."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1), (2), (3)) t(id) "
             f"DECIDE x({decision}) SUCH THAT {other_clause}SUM(x - 5) {op} 3 MAXIMIZE SUM(x)"
@@ -1421,13 +1423,13 @@ class TestDiagnosticsRelation:
         assert suggested > 3 if bad_edit == "above" else suggested < 3
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_ne_prefers_loosen_over_drop(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_ne_prefers_loosen_over_drop(self, mode_cli):
         """I4 prefer-loosen: `<>` is remove-only, and I4 now offers a removal dial for it,
         but dropping is the last resort (the removal tier is minimized first). The conflict
         `x <> 5 AND 5 <= x <= 5` can be fixed either by dropping the `<>` or by loosening an
         editable bound, so the engine loosens the bound and never drops."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1)) t(id) "
             "DECIDE x(INT) SUCH THAT x <> 5 AND x >= 5 AND x <= 5 MAXIMIZE SUM(x)"
@@ -1443,12 +1445,12 @@ class TestDiagnosticsRelation:
         assert not [r for r in rows if r["attribute"] == "edit_kind" and r["value"] == "drop"]
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_lexicographic_removal_vs_large_loosen(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_lexicographic_removal_vs_large_loosen(self, mode_cli):
         """T2: a huge editable loosening still beats dropping `<>`. The old weighted
         ladder could prefer DROP because 1e6 < 10000000; lexicographic repair keeps the
         removal count at zero whenever a source-literal loosening can restore feasibility."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,5)) t(id, lo) "
             "DECIDE x(INT) SUCH THAT x <> 5 AND x >= lo "
@@ -1479,16 +1481,16 @@ class TestDiagnosticsRelation:
             ("MAXIMIZE SUM(x)", "x <> 1", "x <> 1", "1"),
         ],
     )
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_ne_must_drop_reports_objective_best_drop(
-        self, request, cli_fixture, objective, expected_drop, drop_sql, expected_objective
+        self, mode_cli, objective, expected_drop, drop_sql, expected_objective
     ):
         """T4: `x <> 0 AND x <> 1` on a BOOLEAN must drop exactly one `<>`, and stage 2
         chooses the objective-best minimum-cardinality DROP set rather than freezing the
         stage-1 arbitrary choice: `x <> 0` under MINIMIZE (pins x=0), `x <> 1` under
         MAXIMIZE (pins x=1). The reported objective is both the expected literal AND
         differential-checked against an independent re-solve of the fixed query."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT x FROM (VALUES (1)) t(id) " f"DECIDE x(BOOL) SUCH THAT x <> 0 AND x <> 1 {objective}"
         result = _diagnose(cli, sql)
 
@@ -1514,14 +1516,14 @@ class TestDiagnosticsRelation:
             ),
         ],
     )
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_aggregate_ne_must_drop_is_named_and_objective_best(
-        self, request, cli_fixture, objective, expected_drop, drop_sql, expected_objective
+        self, mode_cli, objective, expected_drop, drop_sql, expected_objective
     ):
         """T4 plus I4 aggregate naming: aggregate `<>` indicators live in the global
         block, so the DROP must stay *named* while stage 2 chooses the objective-best
         minimum-cardinality aggregate DROP set. Objective is differential-checked."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT x FROM (VALUES (1)) t(id) " f"DECIDE x(BOOL) SUCH THAT SUM(x) <> 0 AND SUM(x) <> 1 {objective}"
         result = _diagnose(cli, sql)
 
@@ -1538,8 +1540,8 @@ class TestDiagnosticsRelation:
         # Oracle: re-solve with the dropped aggregate `<>` removed and confirm the match.
         assert float(reported) == pytest.approx(_resolve_objective(cli, sql, [drop_sql], ["x"]))
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_objective_indifferent_drop_tie_is_solver_agnostic(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_objective_indifferent_drop_tie_is_solver_agnostic(self, mode_cli):
         """T4 tie-break — solver-agnostic determinism when the objective is *indifferent*
         between two equally-minimal DROP sets. The conflict is on `x` (`x <> 0 AND x <> 1`
         on a BOOLEAN), but the objective only involves the free `y`, so stage 2 has no
@@ -1551,7 +1553,7 @@ class TestDiagnosticsRelation:
         (Stage 1 has no objective, so its arbitrary pick cannot be forced from SQL; that both
         backends — which seed stage 1 differently — report the same objective-best drop is the
         available evidence that stage 2, not stage 1, selects what is reported.)"""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT x, y FROM (VALUES (1)) t(id) "
             "DECIDE x(BOOL), y(INT) SUCH THAT x <> 0 AND x <> 1 AND y <= 5 "
@@ -1576,16 +1578,16 @@ class TestDiagnosticsRelation:
             ("MAXIMIZE SUM(x) + SUM(y)", ["x <> 1", "y <> 1"], "2"),
         ],
     )
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_must_drop_multiple_reports_objective_best_set(
-        self, request, cli_fixture, objective, expected_drops, expected_objective
+        self, mode_cli, objective, expected_drops, expected_objective
     ):
         """T4 at cardinality > 1 — the objective-best *set*, not just a single drop. Two
         independent BOOLEANs, each with a contradictory `<> 0 AND <> 1`, so the only fix is
         to drop exactly one `<>` per variable (minimum cardinality 2). Stage 2 picks the
         objective-best drop per variable: `<> 0` under MINIMIZE (pins each to 0), `<> 1`
         under MAXIMIZE (pins each to 1). Objective is differential-checked."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT x, y FROM (VALUES (1)) t(id) "
             "DECIDE x(BOOL), y(BOOL) SUCH THAT "
@@ -1602,14 +1604,14 @@ class TestDiagnosticsRelation:
         # Oracle: re-solve with both dropped `<>` removed and confirm the match.
         assert float(reported) == pytest.approx(_resolve_objective(cli, sql, expected_drops, ["x", "y"]))
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize("domain", ["(2)", "(2, 3)"])
     @pytest.mark.parametrize("when", ["", "when id = 1: "])
-    def test_infeasible_in_formulation_is_one_atomic_drop(self, request, cli_fixture, domain, when):
+    def test_infeasible_in_formulation_is_one_atomic_drop(self, mode_cli, domain, when):
         """Singleton, multi-value, negative, and when-scoped IN formulations are
         source-level remove-only groups. Cardinality/linking/folded-floor rows never
         surface separately and always disappear together."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         clause = f"{when}b IN {domain}"
         sql = (
             "SELECT id, b FROM (VALUES (1)) t(id) DECIDE b(BOOL) " f"SUCH THAT SUM(b) >= 0 AND {clause} MAXIMIZE SUM(b)"
@@ -1624,11 +1626,11 @@ class TestDiagnosticsRelation:
             _resolve_objective(cli, fixed_sql, [], ["b"])
         )
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_negative_in_group_participates_in_atomic_choice(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_negative_in_group_participates_in_atomic_choice(self, mode_cli):
         """A negative IN formulation (including its folded floor) is one candidate.
         Against a disjoint positive IN, MAXIMIZE selects dropping the negative clause."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         negative = "x IN (-2, -3)"
         sql = "SELECT x FROM (VALUES (1)) t(id) DECIDE x(INT) " f"SUCH THAT {negative} AND x IN (1, 2) MAXIMIZE SUM(x)"
         result = _diagnose(cli, sql)
@@ -1637,7 +1639,7 @@ class TestDiagnosticsRelation:
         assert _clause_edits(rows) == [{"subject": negative, "edit_kind": "drop"}], rows
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
         "clause",
         [
@@ -1646,10 +1648,10 @@ class TestDiagnosticsRelation:
             "norm(b, 0, 10) <= -1",
         ],
     )
-    def test_infeasible_l0_formulation_is_one_atomic_drop(self, request, cli_fixture, clause):
+    def test_infeasible_l0_formulation_is_one_atomic_drop(self, mode_cli, clause):
         """Explicit/auto L0 and <=/>=/= outer comparisons drop the source clause,
         never one indicator/link/envelope row and never a LOOSEN amount."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT b FROM (VALUES (1)) t(id) DECIDE b(BOOL) " f"SUCH THAT SUM(b) >= 0 AND {clause} MAXIMIZE SUM(b)"
         result = _diagnose(cli, sql)
         assert not _errors(result), result.stderr
@@ -1661,10 +1663,10 @@ class TestDiagnosticsRelation:
         assert "amount" not in edits[0]
         _apply_reported_fix(cli, sql, rows, {edits[0]["subject"]: clause})
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_objective_l0_is_not_removable(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_objective_l0_is_not_removable(self, mode_cli):
         """An L0 marker in the objective is not a constraint repair group."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT b FROM (VALUES (1)) t(id) DECIDE b(BOOL) "
             "SUCH THAT b <= 0 AND SUM(b) >= 1 MAXIMIZE norm(b, 0, 10)"
@@ -1672,11 +1674,11 @@ class TestDiagnosticsRelation:
         rows = _rows(_diagnose(cli, sql))
         assert not [e for e in _clause_edits(rows) if e["edit_kind"] == "drop"], rows
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_l0_removal_survives_composed_minmax_extraction(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_l0_removal_survives_composed_minmax_extraction(self, mode_cli):
         """A comparison containing L0 keeps one DROP identity when composed MIN/MAX
         extraction replaces the source tree with an execution-time auxiliary block."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         clause = "norm(b, 0, 10) + MAX(x) >= 3"
         sql = "SELECT b, x FROM (VALUES (1)) t(id) DECIDE b(BOOL), x(BOOL) " f"SUCH THAT {clause} MAXIMIZE SUM(x)"
         result = _diagnose(cli, sql)
@@ -1688,11 +1690,11 @@ class TestDiagnosticsRelation:
         assert "NORM" in edits[0]["subject"].upper()
         assert "MAX" in edits[0]["subject"].upper()
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_prepared_l0_bilinear_removal_metadata_survives_replay(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_prepared_l0_bilinear_removal_metadata_survives_replay(self, mode_cli):
         """The serialized BilinearLinkSpec keeps source/removal provenance for the
         execution-time McCormick descendants inside an L0 group."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT b, x FROM (VALUES (1)) t(id) DECIDE b(BOOL), x(INT) "
             "SUCH THAT x <= 1 AND norm(b * x, 0, 10) >= 2 MAXIMIZE SUM(x)"
@@ -1703,18 +1705,18 @@ class TestDiagnosticsRelation:
         assert not _errors(out), out.stderr
         assert out.stdout.count("remove this clause") == 2, out.stdout
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_removal_bigm_pragma_is_gone(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_removal_bigm_pragma_is_gone(self, mode_cli):
         """Exact grouped omission has no diagnostic Big-M to tune."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         out = cli.execute_script("PRAGMA diagnose_decide_removal_bigm=1e7;\nSELECT 1;\n")
         assert "unrecognized configuration parameter" in out.stderr.lower()
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_slack_scope_pragma_validation(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_slack_scope_pragma_validation(self, mode_cli):
         """T3: the slack-scope pragma accepts only query|expanded (case-insensitive,
         normalized to lowercase), and rejects anything else at SET time."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         # Valid values normalize to lowercase.
         ok = cli.execute_script(
             ".mode csv\n"
@@ -1726,12 +1728,12 @@ class TestDiagnosticsRelation:
         bad = cli.execute_script("PRAGMA diagnose_decide_infeasible_slack_scope='bogus';\nSELECT 1;\n")
         assert "slack_scope" in bad.stderr.lower()
 
-    @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi"])
-    def test_infeasible_mccormick_rows_stay_rigid(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi"], indirect=["mode_cli"])
+    def test_infeasible_mccormick_rows_stay_rigid(self, mode_cli):
         """I2.e: McCormick bilinear-link rows (STRUCTURAL) are rigid. A bilinear conflict
         (`x*y <= 1 AND x >= 5 AND y >= 5`) is resolved by loosening a user bound; no slack
         attaches to the synthesized link rows. Bilinear is Gurobi-only here."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x, y FROM (VALUES (1)) t(id) "
             "DECIDE x(REAL), y(REAL) SUCH THAT x * y <= 1 AND x >= 5 AND y >= 5 "
@@ -1747,11 +1749,11 @@ class TestDiagnosticsRelation:
         assert any(s in ("x >= 5", "y >= 5") for s in subjects), subjects
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_infeasible_without_the_prefix_reports_only_its_state(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_infeasible_without_the_prefix_reports_only_its_state(self, mode_cli):
         """The same infeasible query, unprefixed: the plain state, no clause, no repair,
         and no second solve to find one."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT x FROM (VALUES (1)) t(id) " "DECIDE x(REAL) SUCH THAT x <= 5 AND 2 * x >= 30 MAXIMIZE SUM(x)"
         result = cli.execute_script(f".mode csv\n{sql};\n")
         err = result.stderr.lower()
@@ -1759,7 +1761,7 @@ class TestDiagnosticsRelation:
         assert "x <= 15" not in err
         assert not list(csv.DictReader(io.StringIO(result.stdout)))
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
         "conflict",
         [
@@ -1770,10 +1772,10 @@ class TestDiagnosticsRelation:
         ],
         ids=["max", "min"],
     )
-    def test_hard_min_max_over_a_keyed_decision_repairs(self, request, cli_fixture, conflict):
+    def test_hard_min_max_over_a_keyed_decision_repairs(self, mode_cli, conflict):
         """A hard MIN/MAX over a decision declared `per g:` (one instance per class, its members the class's rows):
         DIAGNOSE reports an edit, and every suggested change pasted back runs."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1, 'a', 2), (2, 'a', 2), (3, 'b', 4)) t(id, g, c) "
             f"DECIDE per g: x(INT) SUCH THAT {conflict} MAXIMIZE SUM(x)"
@@ -1788,10 +1790,10 @@ class TestInfeasibleHeadlineAndRendering:
     terms — an ungrouped SUM folds back to `SUM(...)` (not `x + x + x`), and a `<>` drops
     its implicit CAST/parens."""
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_one_problem_clause_is_named(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_one_problem_clause_is_named(self, mode_cli):
         """A unique loosen fix names exactly the clause it applies to."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1),(2),(3)) t(id) " "DECIDE x(INT) SUCH THAT x >= 10 AND x <= 5 MAXIMIZE SUM(x)"
         )
@@ -1799,11 +1801,11 @@ class TestInfeasibleHeadlineAndRendering:
         # One clause is named, and it is the one the user can edit.
         assert [e["subject"] for e in _clause_edits(rows)] == ["x <= 5"], rows
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_ungrouped_sum_folds_in_clause_and_change(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_ungrouped_sum_folds_in_clause_and_change(self, mode_cli):
         """An ungrouped `SUM(x) >= K` renders as `SUM(x)`, in both the finding's clause
         and its suggested change — never the row-expanded `x + x + x`."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1),(2),(3)) t(id) " "DECIDE x(BOOL) SUCH THAT SUM(x) >= 999999 MAXIMIZE SUM(x)"
         )
@@ -1815,8 +1817,8 @@ class TestInfeasibleHeadlineAndRendering:
         assert [e["subject"] for e in _clause_edits(rows)] == ["SUM(x) >= 999999"], rows
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_ungrouped_weighted_sum_folds_with_uniform_coeff(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_ungrouped_weighted_sum_folds_with_uniform_coeff(self, mode_cli):
         """A uniform-valued data coefficient keeps the written `SUM(x * w)` source
         expression (never a raw `x + x` fan-out). The infeasibility is repaired by a
         single objective-preserving edit: loosen the budget to `<= 5` so one `x` can be
@@ -1824,7 +1826,7 @@ class TestInfeasibleHeadlineAndRendering:
         wrongly pinned to 0 (the budget `<= -1` folded `x <= -0.2`), which forced a
         degenerate two-clause objective-0 fix; the bound fix now lets stage 2 keep the
         floor and reach objective 1 with one edit."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, w, x FROM (VALUES (1,5),(2,5),(3,5)) t(id,w) "
             "DECIDE x(BOOL) SUCH THAT SUM(x) >= 1 AND SUM(x * w) <= -1 MAXIMIZE SUM(x)"
@@ -1838,13 +1840,13 @@ class TestInfeasibleHeadlineAndRendering:
         assert [e["subject"] for e in _clause_edits(rows)] == ["SUM(x * w) <= -1"], rows
         _apply_reported_fix(cli, sql, rows, {"SUM(5*x) <= -1": "SUM(x * w) <= -1"})
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_data_weighted_sum_renders_symbolic_column(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_data_weighted_sum_renders_symbolic_column(self, mode_cli):
         """A data-VARYING weighted SUM `SUM(x * p)` has no single literal coefficient to
         quote, but the binder carries the coefficient column name `p` through to the
         diagnosis, so the clause renders symbolically as `SUM(x * p)` instead of dumping
         the per-row numeric fan-out (`10*x + 20*x + 30*x`)."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, p, x FROM (VALUES (1,10),(2,20),(3,30)) t(id,p) "
             "DECIDE x(BOOL) SUCH THAT SUM(x) >= 3 AND SUM(x * p) <= 5 MAXIMIZE SUM(x)"
@@ -1859,11 +1861,11 @@ class TestInfeasibleHeadlineAndRendering:
         assert "20*x" not in result.stdout
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_ne_drop_label_is_clean(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_ne_drop_label_is_clean(self, mode_cli):
         """A dropped `<>` reads `x <> 1` — the binder's implicit CAST and the wrapping
         parens are stripped — in the finding's clause."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT x FROM (VALUES (1)) t(id) " "DECIDE x(BOOL) SUCH THAT x <> 0 AND x <> 1 MINIMIZE SUM(x)"
         result = _diagnose(cli, sql)
         rows = _rows(result)
@@ -1873,11 +1875,11 @@ class TestInfeasibleHeadlineAndRendering:
         assert re.fullmatch(r"x <> [01]", dropped[0]), dropped[0]
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_three_edits_are_all_reported(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_three_edits_are_all_reported(self, mode_cli):
         """Multiple actionable edits point to all problem clauses without implying that
         any one clause alone is sufficient."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id,x,y,z FROM (VALUES (1)) t(id) "
             "DECIDE x(REAL),y(REAL),z(REAL) "
@@ -1894,11 +1896,11 @@ class TestInfeasibleHeadlineAndRendering:
             {"x <= 1": "x<=1", "y <= 1": "y<=1", "z <= 1": "z<=1"},
         )
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_large_magnitude_suggestion_is_exact(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_large_magnitude_suggestion_is_exact(self, mode_cli):
         """A large integer bound is reported exactly — significant-figure rounding used to
         mangle `x <= 1234567890` into `x <= 1234570001`."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id,x FROM (VALUES (1)) t(id) " "DECIDE x(REAL) SUCH THAT x <= 1 AND x >= 1234567890 MAXIMIZE SUM(x)"
         )
@@ -1910,11 +1912,11 @@ class TestInfeasibleHeadlineAndRendering:
         assert attrs["amount"] == "1234567889"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_repair_amount_is_never_rounded_below_the_gap(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_repair_amount_is_never_rounded_below_the_gap(self, mode_cli):
         """A gap of 1000000.34 is not reported as 1000000: the pasted bound must still be met. An
         amount in the millions prints whole, so it reads outward as 1000001."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id,x FROM (VALUES (1)) t(id) "
             "DECIDE x(REAL) SUCH THAT x <= 1000000.16 AND SUM(x) >= 2000000.5 MAXIMIZE SUM(x)"
@@ -1923,13 +1925,13 @@ class TestInfeasibleHeadlineAndRendering:
         assert _attrs(rows, "clause", "x <= 1000000.16")["suggested_change"] == "x <= 2000001.16"
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_composed_minmax_clause_is_named(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_composed_minmax_clause_is_named(self, mode_cli):
         """A3 — the composed MIN/MAX outer pin is a constraint over an internal global
         z variable; the z carries its user source text (`MAX(x)`) so the diagnosis
         renders `SUM(x) + MAX(x) <= -1`, never an internal column name like `col3` —
         in both the finding's clause and its suggested change."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT x FROM (VALUES (1),(2),(3)) t(id) " "DECIDE x(INT) SUCH THAT MAX(x) + SUM(x) <= -1 MAXIMIZE SUM(x)"
         )
@@ -1956,14 +1958,14 @@ class TestInfeasibleHeadlineAndRendering:
         "MAXIMIZE SUM(x * v)"
     )
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_composed_minmax_never_blames_its_own_big_m(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_composed_minmax_never_blames_its_own_big_m(self, mode_cli):
         """A composed MIN/MAX lowers to an envelope, closing rows and an outer row. Only
         the outer row is the user's clause; the closing rows encode `z = MIN(...)`, carry
         the Big-M, and used to be marked loosenable, so the engine blamed one and printed
         `MIN((x + c)) - x - 110*MIN((x + c)) >= -110` — a string appearing nowhere in the
         query, with `edit_source=source_literal` asserting the user had typed it."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = self._COMPOSED_DATA_SQL
         result = _diagnose(cli, sql)
         rows = _rows(result)
@@ -1982,8 +1984,8 @@ class TestInfeasibleHeadlineAndRendering:
         solved = list(csv.DictReader(io.StringIO(cli.execute_script(".mode csv\n" + fixed_sql + ";\n").stdout)))
         assert float(reported) == pytest.approx(sum(float(r["contrib"]) for r in solved))
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_composed_minmax_repair_is_in_the_users_units(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_composed_minmax_repair_is_in_the_users_units(self, mode_cli):
         """The number, not the name. Slack on a closing row is measured in the auxiliary's
         units; the user's bound moves by that slack times the coefficient `z` carries in
         the outer row. With `3*MIN(...)` the two differ by 3 — the engine reported 8 where
@@ -1992,7 +1994,7 @@ class TestInfeasibleHeadlineAndRendering:
 
         `_apply_reported_fix` re-solves the edited query, so an amount in the wrong units
         fails here even when the clause it names is perfectly correct."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x, x * v AS contrib FROM (VALUES (1, 1.0, 0.0), (2, 2.0, 100.0)) t(id, v, c) "
             "DECIDE x(REAL) "
@@ -2028,22 +2030,22 @@ class TestEqualityBoundConflict:
     """Two per-row equality bounds on one variable must intersect (and conflict if
     contradictory), never resolve last-writer-wins to a wrong solution."""
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize("clause", ["x = 5 AND x = 10", "x = 10 AND x = 5"])
-    def test_contradictory_equalities_are_infeasible(self, request, cli_fixture, clause):
-        cli = request.getfixturevalue(cli_fixture)
+    def test_contradictory_equalities_are_infeasible(self, mode_cli, clause):
+        cli = mode_cli
         sql = f"SELECT id,x FROM (VALUES (1)) t(id) DECIDE x(REAL) SUCH THAT {clause} MAXIMIZE SUM(x)"
         result = _diagnose(cli, sql)
         rows = _rows(result)
         assert {r["state"] for r in rows} == {"infeasible"}
         _apply_reported_fix(cli, sql, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize("clause,expected", [("x = 5 AND x = 5", 5.0), ("x = -3", -3.0)])
-    def test_consistent_equality_still_solves(self, request, cli_fixture, clause, expected):
+    def test_consistent_equality_still_solves(self, mode_cli, clause, expected):
         """Regression guard: the intersect must not break a consistent (or explicitly
         negative) equality — both still solve to their value, no false infeasible."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = f"SELECT x FROM (VALUES (1)) t(id) DECIDE x(REAL) SUCH THAT {clause} MAXIMIZE SUM(x)"
         out = cli.execute_script(".mode csv\n" + sql + ";\n").stdout
         rows = list(csv.DictReader(io.StringIO(out)))
@@ -2060,7 +2062,7 @@ class TestDegenerateCoefficientFreeRow:
     The row is now kept coefficient-free, and no backend is asked to load it.
     """
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
         "clause,subject,fixed",
         [
@@ -2069,8 +2071,8 @@ class TestDegenerateCoefficientFreeRow:
             ("0*x >= 1", "0*x >= 1", "0*x >= 0"),
         ],
     )
-    def test_degenerate_row_is_named_and_loosened(self, request, cli_fixture, clause, subject, fixed):
-        cli = request.getfixturevalue(cli_fixture)
+    def test_degenerate_row_is_named_and_loosened(self, mode_cli, clause, subject, fixed):
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1), (2)) t(id) " f"DECIDE x(INT) SUCH THAT x <= 5 AND {clause} MAXIMIZE SUM(x)"
         )
@@ -2086,11 +2088,11 @@ class TestDegenerateCoefficientFreeRow:
         assert edit["suggested_change"] == fixed
         _apply_reported_fix(cli, sql, rows, {subject: clause})
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_degenerate_row_does_not_mask_a_second_conflict(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_degenerate_row_does_not_mask_a_second_conflict(self, mode_cli):
         """The degenerate row is repaired independently: a genuine conflict elsewhere
         in the same query is still found and reported alongside it."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1), (2)) t(id) "
             "DECIDE x(INT) SUCH THAT x <= 5 AND SUM(x) >= 100 AND SUM(0*x) <= -1 "
@@ -2124,7 +2126,7 @@ class TestUnreachableBound:
     _ROWS = "SELECT id, x FROM (VALUES (1), (2), (3)) t(id) "
     _INF_BACKENDS = ["decidb_cli_gurobi", "decidb_cli_highs"]
 
-    @pytest.mark.parametrize("cli_fixture", _INF_BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _INF_BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
         "clause,subject,verb",
         [
@@ -2140,8 +2142,8 @@ class TestUnreachableBound:
             ("MAX(x) >= 1e1000::DOUBLE", "MAX(x) >= inf", "lower"),
         ],
     )
-    def test_unreachable_bound_names_its_clause_and_offers_no_edit(self, request, cli_fixture, clause, subject, verb):
-        cli = request.getfixturevalue(cli_fixture)
+    def test_unreachable_bound_names_its_clause_and_offers_no_edit(self, mode_cli, clause, subject, verb):
+        cli = mode_cli
         sql = self._ROWS + f"DECIDE x(INT) SUCH THAT x >= 0 AND x <= 6 AND {clause} MAXIMIZE SUM(x)"
         result = _diagnose(cli, sql)
 
@@ -2159,8 +2161,8 @@ class TestUnreachableBound:
         # is in a SUCH THAT clause — and must no longer be reached.
         assert not [r for r in rows if r["attribute"] == "elastic_infeasible"], rows
 
-    @pytest.mark.parametrize("cli_fixture", _INF_BACKENDS)
-    def test_grouped_unreachable_bound_names_the_failing_group(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _INF_BACKENDS, indirect=["mode_cli"])
+    def test_grouped_unreachable_bound_names_the_failing_group(self, mode_cli):
         """A per-group failure has to say WHICH group failed, not just which clause.
 
         `per g: min(x) by (g) <= max(cap) by (g)` is out of reach in group 0 only (cap -inf) and
@@ -2168,7 +2170,7 @@ class TestUnreachableBound:
         group. The label was being dropped: a hard MIN/MAX whose bound no row can reach
         is re-emitted as ordinary per-row rows, and that emission site stamped the group
         key but passed an empty group label."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "WITH data AS ("
             "SELECT 0 AS g, -1e1000::DOUBLE AS cap UNION ALL "
@@ -2190,20 +2192,20 @@ class TestUnreachableBound:
         # Group 1 is satisfiable and must not be implicated.
         assert not [r for r in rows if r["value"] == "g = 1" and r["attribute"] == "group"], rows
 
-    @pytest.mark.parametrize("cli_fixture", _INF_BACKENDS)
-    def test_one_clause_over_many_rows_is_reported_once(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _INF_BACKENDS, indirect=["mode_cli"])
+    def test_one_clause_over_many_rows_is_reported_once(self, mode_cli):
         """The clause fans into one model row per relation row, all rendering the same
         text. The user wrote one clause and must read one finding."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = self._ROWS + "DECIDE x(INT) SUCH THAT x <= 6 AND x >= 1e1000::DOUBLE MAXIMIZE SUM(x)"
         rows = _rows(_diagnose(cli, sql))
         assert [r["attribute"] for r in rows].count("unreachable_bound") == 1
 
-    @pytest.mark.parametrize("cli_fixture", _INF_BACKENDS)
-    def test_every_unreachable_clause_is_named(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _INF_BACKENDS, indirect=["mode_cli"])
+    def test_every_unreachable_clause_is_named(self, mode_cli):
         """Two out-of-reach bounds are two independent findings; reporting only the
         first would send the user back for a second failure after fixing it."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = self._ROWS + (
             "DECIDE x(INT) SUCH THAT x <= 6 AND x >= 1e1000::DOUBLE " "AND SUM(x) >= 1e1000::DOUBLE MAXIMIZE SUM(x)"
         )
@@ -2211,12 +2213,12 @@ class TestUnreachableBound:
         named = {r["subject"] for r in rows if r["attribute"] == "unreachable_bound"}
         assert named == {"x >= inf", "SUM(x) >= inf"}
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_a_vacuous_infinity_is_not_a_finding(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_a_vacuous_infinity_is_not_a_finding(self, mode_cli):
         """`x <= +inf` points the other way: it constrains nothing and can never be why
         a solve failed. The scan must not confuse "infinite" with "out of reach", or an
         unrelated conflict would be reported against a clause that admits everything."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = self._ROWS + (
             "DECIDE x(INT) SUCH THAT x <= 1e1000::DOUBLE AND x >= 0 "
             "AND SUM(x) >= 100 AND SUM(x) <= 5 MAXIMIZE SUM(x)"
@@ -2226,12 +2228,12 @@ class TestUnreachableBound:
         # The real conflict is still diagnosed as an ordinary loosen edit.
         assert [r for r in rows if r["attribute"] == "edit_kind"], rows
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_a_finite_unreachable_bound_still_gets_an_edit(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_a_finite_unreachable_bound_still_gets_an_edit(self, mode_cli):
         """Guard on the short-circuit's scope: only an infinite bound skips the elastic
         solve. A bound that is merely far out of reach is still repairable by loosening,
         and must keep its suggested change."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = self._ROWS + ("DECIDE x(INT) SUCH THAT x >= 0 AND x <= 6 AND SUM(x) >= 1000000000 " "MAXIMIZE SUM(x)")
         rows = _rows(_diagnose(cli, sql))
         assert not [r for r in rows if r["attribute"] == "unreachable_bound"], rows
@@ -2295,15 +2297,15 @@ class TestNativeConstructDiagnosis:
             cls._ROWS + f"DECIDE {decls} SUCH THAT y <= 2{x_bound} AND {construct} " "AND SUM(y) >= 100 MINIMIZE SUM(y)"
         )
 
-    @pytest.mark.parametrize("cli_fixture", _NATIVE_BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _NATIVE_BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize("name, decls, construct", _SHAPES, ids=[s[0] for s in _SHAPES])
-    def test_repair_over_a_native_construct_actually_repairs(self, request, cli_fixture, name, decls, construct):
+    def test_repair_over_a_native_construct_actually_repairs(self, mode_cli, name, decls, construct):
         """The whole promise, on the shape that broke it: apply the reported edit and
         the query must solve. `x` is left unbounded above, which is the class that only
         reaches a model at all because the construct is stated natively — a Big-M
         lowering refuses it for want of a finite bound.
         """
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = self._sql(decls, construct)
         result = _diagnose(cli, sql)
         rows = _rows(result)
@@ -2320,14 +2322,14 @@ class TestNativeConstructDiagnosis:
         repaired = list(csv.DictReader(io.StringIO(cli.execute_script(".mode csv\n" + fixed_sql + ";\n").stdout)))
         assert float(reported) == pytest.approx(sum(float(r["y"]) for r in repaired))
 
-    @pytest.mark.parametrize("cli_fixture", _NATIVE_BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _NATIVE_BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize("name, decls, construct", _SHAPES, ids=[s[0] for s in _SHAPES])
-    def test_native_and_lowered_report_the_same_repair(self, request, cli_fixture, name, decls, construct):
+    def test_native_and_lowered_report_the_same_repair(self, mode_cli, name, decls, construct):
         """The A/B. Which arm ran is a fact about the host's solver, so it must not
         change a word of what the user is told. `x` is bounded here only so the lowered
         arm has a finite Big-M and both arms exist to compare.
         """
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = self._sql(decls, construct, x_bound=" AND x <= 100")
         script = f".mode csv\nDIAGNOSE {sql};\n"
 
@@ -2340,8 +2342,8 @@ class TestNativeConstructDiagnosis:
         assert "infeasible" in native.lower(), native
         assert native == lowered, f"the two arms disagree on {construct!r}:\n{native}\n---\n{lowered}"
 
-    @pytest.mark.parametrize("cli_fixture", _NATIVE_BACKENDS)
-    def test_a_per_clause_reports_one_edit_not_one_per_group(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _NATIVE_BACKENDS, indirect=["mode_cli"])
+    def test_a_per_clause_reports_one_edit_not_one_per_group(self, mode_cli):
         """One line of SQL is one edit, however many groups it covers.
 
         A natively-stated `per g: max(e) by (g) >= K` emits one bound row per group, and those
@@ -2351,7 +2353,7 @@ class TestNativeConstructDiagnosis:
         belonged to. Only the loosest repaired anything: applying `>= 13` left the query
         infeasible, so the diagnosis handed back an edit that made no progress.
         """
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = self._MINMAX_SQL
         result = _diagnose(cli, sql)
         rows = _rows(result)
@@ -2410,8 +2412,8 @@ class TestNativeConstructDiagnosis:
         distinct = set(seen.values())
         assert len(distinct) == 1, "the arms disagree:\n" + "\n---\n".join(f"{k}:\n{v}" for k, v in seen.items())
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_a_constant_on_the_left_is_not_subtracted_from_the_quoted_bound(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_a_constant_on_the_left_is_not_subtracted_from_the_quoted_bound(self, mode_cli):
         """The clause is quoted as written, constant and all.
 
         `SUM(x + c) >= 100` is emitted as `SUM(x) >= 100 - SUM(c)`, because a constant
@@ -2420,7 +2422,7 @@ class TestNativeConstructDiagnosis:
         `SUM(x + c) >= 90`, a clause that appears nowhere in the query and whose
         suggested edit could not be pasted back over anything.
         """
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT g, x FROM (VALUES (0,1),(0,2),(1,3),(1,4)) t(g,c) "
             "DECIDE x(REAL) SUCH THAT x <= 9 AND SUM(x + c) >= 100 AND SUM(x + c) <= 5 "
@@ -2455,9 +2457,9 @@ class TestComposedClauseRepairIdentity:
         "AND SUM(x) <= 1 AND MAX(y) + SUM(z) <= 4 AND SUM(z) >= 10 MAXIMIZE SUM(x)"
     )
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_the_reported_repair_restores_feasibility(self, request, cli_fixture):
-        cli = request.getfixturevalue(cli_fixture)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_the_reported_repair_restores_feasibility(self, mode_cli):
+        cli = mode_cli
         rows = _rows(_diagnose(cli, self._SQL))
         edits = _clause_edits(rows)
         assert [(e["subject"], e.get("suggested_change")) for e in edits] == [
@@ -2588,9 +2590,9 @@ class TestRepairsTheModelCanReach:
             }
         assert_backends_agree(by_backend, f"a repair that widens the box — {case}")
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize("case", sorted(_WIDENING_CASES))
-    def test_the_widened_payoff_survives_a_re_solve(self, request, case, cli_fixture):
+    def test_the_widened_payoff_survives_a_re_solve(self, case, mode_cli):
         """The promised payoff has to be one the repaired query actually delivers.
 
         This is what a stale constant gets wrong quietly: the repair it offers is valid
@@ -2599,7 +2601,7 @@ class TestRepairsTheModelCanReach:
         Re-solving the edited query is the only check that catches that, and it needs no
         hand-computed answer."""
         sql, subject_to_sql, _ = self._WIDENING_CASES[case]
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         rows = _rows(_diagnose(cli, sql))
         reported = _attrs(rows, "model", "NULL")["achievable_objective"]
         fixed_sql = _apply_reported_fix(cli, sql, rows, subject_to_sql)
@@ -2608,9 +2610,9 @@ class TestRepairsTheModelCanReach:
             sum(float(r["contrib"]) for r in solved)
         ), f"promised {reported} for:\n{fixed_sql}\n{solved}"
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize("case", sorted(_WIDENING_CASES))
-    def test_the_repair_is_not_beaten_by_a_witness(self, request, case, cli_fixture):
+    def test_the_repair_is_not_beaten_by_a_witness(self, case, mode_cli):
         """A repair capped at the box it was meant to widen is still a VALID repair —
         apply it and the query solves — so nothing about the edited query catches it.
         What catches it is a second repair that anyone could write down, solved for real:
@@ -2621,7 +2623,7 @@ class TestRepairsTheModelCanReach:
         product the same way, so both were wrong by the same amount and agreed with each
         other while doing it."""
         sql, _, (before, after) = self._WIDENING_CASES[case]
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
 
         assert before in sql, f"witness edit {before!r} is not in:\n{sql}"
         witness_sql = sql.replace(before, after, 1)
@@ -2648,14 +2650,14 @@ class TestRepairsTheModelCanReach:
         "AND SUM(x) >= 20 MAXIMIZE SUM(x)"
     )
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_a_small_edit_survives_beside_a_large_coefficient_row(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_a_small_edit_survives_beside_a_large_coefficient_row(self, mode_cli):
         """Widening the box costs conditioning, so the readback has to tell a backend's
         rounding noise from a real edit. It must do that relative to the REPAIR and never
         relative to the model: here the repair is two units and the model's scale is a
         hundred million, and a floor derived from the latter reports "no loosening
         restores feasibility" about a query that is one `x <= 7` away from solving."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         rows = _rows(_diagnose(cli, self._SMALL_EDIT_SQL, expect_number_range=True))
         edits = _clause_edits(rows)
         assert edits, f"the repair was filtered away as noise:\n{rows}"
@@ -2676,24 +2678,24 @@ class TestRepairsTheModelCanReach:
         "MAXIMIZE SUM(x + y)"
     )
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_a_repair_spanning_four_orders_of_magnitude_keeps_both_halves(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_a_repair_spanning_four_orders_of_magnitude_keeps_both_halves(self, mode_cli):
         """The noise floor that separates a real edit from a backend's rounding has to be
         absolute. Measured against the largest edit in the same repair, the `x <= 0.001`
         half of this one is five orders of magnitude down and gets read as noise — and the
         `y` edit alone does not restore feasibility, so the user is handed a repair that
         does not work. `_apply_reported_fix` re-solves, which is what catches it."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         rows = _rows(_diagnose(cli, self._MIXED_SCALE_SQL))
         subjects = sorted(e["subject"] for e in _clause_edits(rows))
         assert subjects == ["x <= 0.001", "y <= 1"], rows
         _apply_reported_fix(cli, self._MIXED_SCALE_SQL, rows)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_the_reported_repair_is_the_one_worth_more(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_the_reported_repair_is_the_one_worth_more(self, mode_cli):
         """Of the two equally small repairs, the reported one is the better repair —
         and its stated payoff survives a real re-solve of the edited query."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         rows = _rows(_diagnose(cli, self._ABS_SQL))
         edits = _clause_edits(rows)
         assert len(edits) == 1, f"one clause, one edit:\n{rows}"
@@ -2705,8 +2707,8 @@ class TestRepairsTheModelCanReach:
         solved = list(csv.DictReader(io.StringIO(cli.execute_script(".mode csv\n" + fixed_sql + ";\n").stdout)))
         assert float(reported) == pytest.approx(sum(float(r["contrib"]) for r in solved))
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_the_abs_clause_wins_when_it_is_the_smaller_edit(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_the_abs_clause_wins_when_it_is_the_smaller_edit(self, mode_cli):
         """The rule is not "always prefer the bound".
 
         Weighting `x` inside the ABS breaks the symmetry that made the two repairs tie:
@@ -2714,7 +2716,7 @@ class TestRepairsTheModelCanReach:
         while the clause itself only has to come down to 0.5 (an edit of 4.5). The
         clause is now the smallest edit, so it is the one reported — no tie-break is
         even consulted."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x * 6 AS contrib FROM (VALUES (1)) t(id) "
             "DECIDE x(REAL) SUCH THAT x >= -1 AND x <= 1 AND ABS(x * 0.5) >= 5 "
@@ -2768,7 +2770,7 @@ class TestPrintedRepairIsTrue:
     """Every row a repair prints holds as printed: the objective it reports is the objective
     the user wrote, and the edit, pasted back, solves."""
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
         "objective, linear, square, constant",
         [
@@ -2781,12 +2783,12 @@ class TestPrintedRepairIsTrue:
         ],
     )
     def test_achievable_objective_is_the_objective_as_written(
-        self, request, cli_fixture, oracle_solver, objective, linear, square, constant
+        self, mode_cli, oracle_solver, objective, linear, square, constant
     ):
         """BUG-29: the achievable objective carries the objective's constant, however it was
         written, on both backends. Checked against an independent solve of the repaired
         query, constant included."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1), (2)) t(id) DECIDE x(REAL) "
             f"SUCH THAT x BETWEEN 0 AND 10 AND SUM(x) >= 30 MINIMIZE {objective}"
@@ -2811,12 +2813,12 @@ class TestPrintedRepairIsTrue:
         assert expected.status == SolverStatus.OPTIMAL
         assert float(flat[1]["amount"]) == pytest.approx(expected.objective_value, rel=1e-6)
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_an_objective_constant_past_a_double_reports_an_infinite_objective(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_an_objective_constant_past_a_double_reports_an_infinite_objective(self, mode_cli):
         """Each `b` is finite and their sum is not. No solve reads the constant (BUG-24), so the
         repair is found as for any other objective, and the objective as written is reported
         as what it is: infinite. The edit, pasted back, answers."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (FROM (VALUES (1, 1.0, 1e308::DOUBLE), (2, 2.0, 1e308::DOUBLE)) t(id, a, b) "
             "DECIDE x(REAL) SUCH THAT x <= 5 AND x >= 10 MAXIMIZE SUM(a * x + b + b)) q"
@@ -2830,14 +2832,14 @@ class TestPrintedRepairIsTrue:
         rows, _ = cli.execute(sql.replace("x <= 5", flat[0]["suggested_change"]))
         assert rows
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_a_repair_whose_objective_is_unbounded_says_so_on_both_backends(self, request, cli_fixture, oracle_solver):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_a_repair_whose_objective_is_unbounded_says_so_on_both_backends(self, mode_cli, oracle_solver):
         """BUG-31: once the floor on the BOOL `x` is loosened, the uncapped `y` lets the
         objective grow without limit. HiGHS states its repaired MIP only as
         infeasible-or-unbounded; that status is settled as the query's own solve settles it,
         so both backends report the repair and `unbounded_after_fix`. The loosened floor is
         the most `x` can sum to (oracle), and the edit as printed leaves the query unbounded."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x, y FROM (VALUES (1), (2), (3)) t(id) DECIDE x(BOOL), y(REAL) "
             "SUCH THAT SUM(x) >= 50 MAXIMIZE SUM(x + y)"
@@ -2859,7 +2861,7 @@ class TestPrintedRepairIsTrue:
 
         cli.assert_error(sql.replace("SUM(x) >= 50", flat[0]["suggested_change"]), match="unbounded")
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
         "sql, clause",
         [
@@ -2891,23 +2893,23 @@ class TestPrintedRepairIsTrue:
             ),
         ],
     )
-    def test_the_printed_repair_restores_feasibility(self, request, cli_fixture, sql, clause):
+    def test_the_printed_repair_restores_feasibility(self, mode_cli, sql, clause):
         """BUG-32: rounded to nearest, these amounts fall short of a repair, so the solve that
         certifies them finds the query still infeasible and the outward amounts print: pasted
         back, the query solves."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         edits = [r for r in _flat(_diagnose(cli, sql)) if r["edit_source"] == "source_literal"]
         assert [r["clause"] for r in edits] == [clause], edits
         rows, _ = cli.execute(sql.replace(clause, edits[0]["suggested_change"]))
         assert rows
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_an_amount_the_query_accepts_prints_to_nearest(self, request, cli_fixture, oracle_solver):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_an_amount_the_query_accepts_prints_to_nearest(self, mode_cli, oracle_solver):
         """A backend can settle its repair on its feasibility tolerance above the amount the
         query needs (HiGHS does here, by about 3e-7); rounded outward that would print a floor
         one tick lower than needed. The nearest amount, certified by one solve, prints instead:
         the oracle's least loosening at the printed precision, and the edit pasted back solves."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         rows = [(i // 4, 1 + (i * 37) % 1000, 100 + (i * 13) % 9000) for i in range(2400)]
         sql = (
             "SELECT p, s, ship FROM (SELECT i // 4 AS p, i % 4 AS s, 1 + (i * 37) % 1000 AS cost, "
@@ -2934,13 +2936,13 @@ class TestPrintedRepairIsTrue:
         repaired, _ = cli.execute(sql.replace("ship BETWEEN 10 AND avail", edits[0]["suggested_change"]))
         assert repaired
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_a_needed_amount_below_the_noise_floor_prints(self, request, cli_fixture, oracle_solver):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_a_needed_amount_below_the_noise_floor_prints(self, mode_cli, oracle_solver):
         """BUG-35: six rows each 5e-6 short of `SUM(x) >= 6.00003`. Read to nearest, an amount at or
         below the backend's noise floor (1e-5) is dropped, which here leaves the query infeasible, so
         the certificate fails and the outward amount prints: the oracle's least loosening, and the
         edit pasted back solves."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = "SELECT i, x FROM range(6) r(i) DECIDE x(REAL) SUCH THAT x <= 1 AND SUM(x) >= 6.00003 MAXIMIZE SUM(x)"
         edits = [r for r in _flat(_diagnose(cli, sql)) if r["edit_source"] == "source_literal"]
         assert [r["clause"] for r in edits] == ["x <= 1"], edits
@@ -2960,13 +2962,13 @@ class TestPrintedRepairIsTrue:
         repaired, _ = cli.execute(sql.replace("x <= 1", edits[0]["suggested_change"]))
         assert repaired
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_a_large_amount_prints_as_a_whole_number(self, request, cli_fixture, oracle_solver):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_a_large_amount_prints_as_a_whole_number(self, mode_cli, oracle_solver):
         """BUG-36: an amount in the millions is read to a whole number, never to every digit the
         backend returns. The floor falls 3333333.33...: to nearest that is short of a repair, so
         the outward 3333334 prints, the oracle's least whole-number loosening, and the edit pasted
         back solves."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         rows = [(i // 3, 100000000 + (i * 13) % 9000) for i in range(240)]
         sql = (
             "SELECT p, s, ship FROM (SELECT i // 3 AS p, i % 3 AS s, "

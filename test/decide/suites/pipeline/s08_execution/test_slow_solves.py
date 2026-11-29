@@ -92,10 +92,10 @@ _FORBIDDEN_JARGON = ["incumbent", "gap", "dual", "ray", "recession", "big-m"]
 
 
 class TestSlowCheckpointReport:
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_path1_incumbent_report(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_path1_incumbent_report(self, mode_cli):
         """Solution-found timeout prints the usable-solution block with closeness."""
-        cli = _slow_cli(request.getfixturevalue(cli_fixture), 1)
+        cli = _slow_cli(mode_cli, 1)
         result = cli.execute_raw(_KNAPSACK_SQL, timeout=30)
         combined = result.stderr + result.stdout
         low = combined.lower()
@@ -110,10 +110,10 @@ class TestSlowCheckpointReport:
         for word in _FORBIDDEN_JARGON:
             assert word not in low, f"solver jargon {word!r} leaked:\n{combined[:800]}"
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_path2_no_solution_report(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_path2_no_solution_report(self, mode_cli):
         """No-incumbent timeout prints the no-solution block, no objective line."""
-        cli = _slow_cli(request.getfixturevalue(cli_fixture), 2)
+        cli = _slow_cli(mode_cli, 2)
         result = cli.execute_raw(_MARKET_SPLIT_SQL, timeout=30)
         combined = result.stderr + result.stdout
         low = combined.lower()
@@ -176,19 +176,19 @@ class TestNonMipTimeoutHonesty:
         assert "of the best possible" not in combined, combined[:800]
         assert "1e+100" not in combined and "nan" not in combined, combined[:800]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_lp_timeout_no_fabricated_bound(self, request, cli_fixture):
-        cli = _slow_cli(request.getfixturevalue(cli_fixture), 0.001)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_lp_timeout_no_fabricated_bound(self, mode_cli):
+        cli = _slow_cli(mode_cli, 0.001)
         self._assert_no_fabricated_bound(_timeout_report(cli, _LARGE_LP_SQL))
 
     def test_qp_timeout_no_fabricated_bound_gurobi(self, decidb_cli_gurobi):
         cli = _slow_cli(decidb_cli_gurobi, 0.001)
         self._assert_no_fabricated_bound(_timeout_report(cli, _LARGE_QP_SQL))
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_mip_timeout_still_reports_bound(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_mip_timeout_still_reports_bound(self, mode_cli):
         """Regression guard: the MIP timeout keeps its real bound + closeness output."""
-        cli = _slow_cli(request.getfixturevalue(cli_fixture), 1)
+        cli = _slow_cli(mode_cli, 1)
         combined = _timeout_report(cli, _KNAPSACK_SQL)
         low = (combined.stderr + combined.stdout).lower()
         assert "of the best possible" in low, low[:800]
@@ -210,10 +210,10 @@ class TestSlowContinuation:
     """S3/S4: the prompt at a terminal, the plain error anywhere else, warm resume,
     and what a stop hands back."""
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_ask_stop_immediately(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_ask_stop_immediately(self, mode_cli):
         """ask at a terminal: `s` stops and returns the incumbent rows + caveat."""
-        cli = _slow_cli(request.getfixturevalue(cli_fixture), 1)
+        cli = _slow_cli(mode_cli, 1)
         result = cli.execute_interactive(_KNAPSACK_SQL, "s\n", timeout=40)
         err = result.stderr.lower()
         assert _report_count(result.stderr) == 1, result.stderr[:800]
@@ -229,20 +229,20 @@ class TestSlowContinuation:
     # deterministically by test_continue_interrupt_breaks and the mid-chunk interrupt test;
     # ask's stop semantics by test_ask_stop_immediately / test_ask_eof_stops.
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_ask_eof_stops(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_ask_eof_stops(self, mode_cli):
         """ask: EOF (Ctrl-D) on the prompt stops and returns the incumbent."""
-        cli = _slow_cli(request.getfixturevalue(cli_fixture), 1)
+        cli = _slow_cli(mode_cli, 1)
         result = cli.execute_interactive(_KNAPSACK_SQL, "\x04", timeout=40)
         err = result.stderr.lower()
         assert _report_count(result.stderr) >= 1, result.stderr[:800]
         assert _STOP_CAVEAT in err, result.stderr[:800]
         assert result.stdout.strip(), "expected incumbent rows on stdout"
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_ask_non_tty_behaves_as_error(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_ask_non_tty_behaves_as_error(self, mode_cli):
         """ask over non-terminal stdin never prompts: report, then timeout error."""
-        cli = _slow_cli(request.getfixturevalue(cli_fixture), 1)
+        cli = _slow_cli(mode_cli, 1)
         # execute_raw pipes stdin (not a TTY); must return promptly (no hang on stdin).
         result = cli.execute_raw(_KNAPSACK_SQL, timeout=30)
         combined = (result.stderr + result.stdout).lower()
@@ -251,23 +251,23 @@ class TestSlowContinuation:
         assert _STOP_CAVEAT not in combined, "must not deliver incumbent in ask/non-tty"
         assert "time limit" in combined, combined[:800]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_non_tty_reports_then_errors(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_non_tty_reports_then_errors(self, mode_cli):
         """No terminal: print the report, then error — even when an incumbent exists.
         Nobody is there to say whether to keep going or take it."""
-        cli = _slow_cli(request.getfixturevalue(cli_fixture), 1)
+        cli = _slow_cli(mode_cli, 1)
         result = cli.execute_raw(_KNAPSACK_SQL, timeout=30)
         combined = (result.stderr + result.stdout).lower()
         assert "usable solution (not proven best)" in combined, combined[:800]
         assert _STOP_CAVEAT not in combined, "a clock timeout never delivers unasked"
         assert "time limit" in combined, combined[:800]
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_interrupt_delivers_the_incumbent_without_a_terminal(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_interrupt_delivers_the_incumbent_without_a_terminal(self, mode_cli):
         """Ctrl-C is not a question. The user has already said stop, so the best-so-far
         comes back with its caveat — no prompt, no terminal needed, no error."""
         # Both backends cut the solve short mid-search; the short chunk only bounds the run.
-        cli = _slow_cli(request.getfixturevalue(cli_fixture), 3)
+        cli = _slow_cli(mode_cli, 3)
         proc, _ = cli.execute_interrupted(_KNAPSACK_SQL, after=scaled(1.0), timeout=40)
         assert _STOP_CAVEAT in proc.stderr.lower(), proc.stderr[:1200]
         assert proc.stdout.strip(), "expected incumbent rows on stdout after interrupt"
@@ -355,7 +355,7 @@ class TestTimeoutObjectiveSign:
     """The model minimizes, so a MAXIMIZE query's incumbent is the negation of its objective; the report shows the
     objective as the user wrote it, and a MINIMIZE query's with its own sign."""
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
         "sense, objective, positive",
         [
@@ -363,10 +363,10 @@ class TestTimeoutObjectiveSign:
             pytest.param("MINIMIZE", "SUM(-p*x)", False, id="minimize-negative"),
         ],
     )
-    def test_best_objective_so_far_has_the_written_sign(self, request, cli_fixture, sense, objective, positive):
+    def test_best_objective_so_far_has_the_written_sign(self, mode_cli, sense, objective, positive):
         """The knapsack's every profit is positive and its incumbents select some of them, so the objective of an
         incumbent is above zero as `MAXIMIZE SUM(p*x)` and below zero as `MINIMIZE SUM(-p*x)`."""
-        cli = _slow_cli(request.getfixturevalue(cli_fixture), 1)
+        cli = _slow_cli(mode_cli, 1)
         sql = _KNAPSACK_SQL.replace("MAXIMIZE SUM(p*x)", f"{sense} {objective}")
         result = cli.execute_raw(sql, timeout=30)
         reported = _BEST_SO_FAR.search((result.stderr + result.stdout).lower())

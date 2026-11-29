@@ -228,17 +228,18 @@ def test_an_objective_that_is_zero_warns(decidb_cli):
 
 
 @pytest.mark.parametrize(
-    "cli_fixture, decide, objective_sql",
+    "mode_cli, decide, objective_sql",
     [
         # Each reads its decisions through one part of the model alone.
         pytest.param("decidb_cli", "x(REAL)", "MINIMIZE sum(power(x, 2))", id="a-square"),
         pytest.param("decidb_cli", "x(INT)", "MINIMIZE max(x)", id="an-extremum-column"),
         pytest.param("decidb_cli_gurobi", "x(INT), y(INT)", "MAXIMIZE sum(x * y)", id="a-product"),
     ],
+    indirect=["mode_cli"],
 )
-def test_an_objective_that_reads_a_column_is_no_warning(request, cli_fixture, decide, objective_sql):
+def test_an_objective_that_reads_a_column_is_no_warning(mode_cli, decide, objective_sql):
     """A square, an extremum's column or a product of decisions is no zero objective."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     sql = f"""SELECT id, x {table('t', EDGE, EDGE_ROWS)} DECIDE {decide}
         SUCH THAT x <= 9 AND x >= 1 {"AND y <= 3" if "y" in decide else ""} {objective_sql}"""
     assert not _run(cli, sql).stderr.strip()

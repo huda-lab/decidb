@@ -28,13 +28,13 @@ def _combined(result) -> str:
 
 
 class TestDiagnoseIsTheOnlyTrigger:
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
         "sql,state",
         [(_UNBOUNDED_SQL, "unbounded"), (_INFEASIBLE_SQL, "infeasible")],
     )
-    def test_a_bare_failure_reports_its_state_and_stops(self, request, cli_fixture, sql, state):
-        cli = request.getfixturevalue(cli_fixture)
+    def test_a_bare_failure_reports_its_state_and_stops(self, mode_cli, sql, state):
+        cli = mode_cli
         cli.assert_error_at(sql, kind="Invalid Input Error", word=f"the DECIDE query is {state}")
         out = _combined(cli.execute_raw(sql))
         # No clause, no repair, no second statement to run, and no pointer to the prefix.
@@ -42,22 +42,22 @@ class TestDiagnoseIsTheOnlyTrigger:
         assert "decide_diagnostics" not in out
         assert "diagnose" not in out
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
         "sql,state",
         [(_UNBOUNDED_SQL, "unbounded"), (_INFEASIBLE_SQL, "infeasible")],
     )
-    def test_the_prefix_returns_the_diagnosis_instead_of_raising(self, request, cli_fixture, sql, state):
-        cli = request.getfixturevalue(cli_fixture)
+    def test_the_prefix_returns_the_diagnosis_instead_of_raising(self, mode_cli, sql, state):
+        cli = mode_cli
         result = cli.execute_raw(f"DIAGNOSE {sql}")
         assert not result.stderr.strip(), result.stderr
         assert state in result.stdout.lower()
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_the_trigger_pragmas_are_gone(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_the_trigger_pragmas_are_gone(self, mode_cli):
         """`diagnose_decide` and `decide_on_timeout` decided *whether* the engine ran.
         The prefix does that now, so both are unknown settings."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         for pragma in (
             "diagnose_decide='auto'",
             "decide_on_timeout='error'",
@@ -66,10 +66,10 @@ class TestDiagnoseIsTheOnlyTrigger:
             out = _combined(cli.execute_raw(f"PRAGMA {pragma};"))
             assert "unrecognized configuration parameter" in out, pragma
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_the_tuning_pragmas_stay(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_the_tuning_pragmas_stay(self, mode_cli):
         """The knobs that configure *how* the engine works are untouched."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         for pragma in (
             "diagnose_decide_infeasible_slack_scope='expanded'",
             "diagnose_decide_infeasible_slack_scope='query'",
@@ -82,11 +82,11 @@ class TestDiagnoseIsTheOnlyTrigger:
             assert "unrecognized configuration parameter" not in out, pragma
             assert "ok" in out, pragma
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_the_prefix_needs_a_decide_clause(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_the_prefix_needs_a_decide_clause(self, mode_cli):
         """DIAGNOSE reports on an optimization run. A query with none has nothing to
         report on, and says so rather than returning an empty relation."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         out = _combined(cli.execute_raw("DIAGNOSE SELECT 1 AS a;"))
         assert "decide clause" in out
 
@@ -125,7 +125,7 @@ class TestDiagnoseReportsOnOneOptimization:
     is refused.
     """
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
         "sql,shape",
         [
@@ -134,18 +134,18 @@ class TestDiagnoseReportsOnOneOptimization:
             (_SIBLING_SECOND_FAILS, "sibling, second fails"),
         ],
     )
-    def test_the_prefix_is_refused_on_more_than_one_decide(self, request, cli_fixture, sql, shape):
-        cli = request.getfixturevalue(cli_fixture)
+    def test_the_prefix_is_refused_on_more_than_one_decide(self, mode_cli, sql, shape):
+        cli = mode_cli
         cli.assert_error_at(f"DIAGNOSE {sql};", kind="Not implemented Error", at="SELECT")
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
         "sql,shape",
         [(_NESTED_SQL, "nested"), (_SIBLING_SECOND_FAILS, "sibling")],
     )
-    def test_isolating_the_failing_decide_diagnoses_it(self, request, cli_fixture, sql, shape):
+    def test_isolating_the_failing_decide_diagnoses_it(self, mode_cli, sql, shape):
         """The refusal is actionable: the inner query on its own does diagnose."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         isolated = (
             "SELECT SUM(y) FROM (VALUES (1), (2)) u(uid) " "DECIDE y(INT) SUCH THAT y >= 5 AND y <= 1 MAXIMIZE SUM(y)"
         )
@@ -153,11 +153,11 @@ class TestDiagnoseReportsOnOneOptimization:
         assert not result.stderr.strip(), result.stderr
         assert "infeasible" in result.stdout.lower(), shape
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_several_decide_clauses_still_solve_without_the_prefix(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_several_decide_clauses_still_solve_without_the_prefix(self, mode_cli):
         """Only the diagnosis is refused. A query composing several optimizations
         runs exactly as before."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT a.id, a.x, b.y FROM "
             "(SELECT id, x FROM (VALUES (1), (2)) t(id) DECIDE x(INT) "
@@ -169,11 +169,11 @@ class TestDiagnoseReportsOnOneOptimization:
         assert not result.stderr.strip(), result.stderr
         assert "one optimization at a time" not in result.stdout.lower()
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_a_plain_subquery_is_not_a_second_optimization(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_a_plain_subquery_is_not_a_second_optimization(self, mode_cli):
         """The count is of DECIDE operators, not of subqueries: an ordinary scalar
         subquery on a constraint bound still leaves exactly one optimization."""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1), (2)) t(id) DECIDE x(INT) "
             "SUCH THAT x >= 9 AND x <= (SELECT MIN(id) FROM (VALUES (1), (2)) u(id)) "
@@ -220,9 +220,9 @@ class TestASiblingFailureIsNotACancellation:
     that neither reports a cancellation.
     """
 
-    @pytest.mark.parametrize("cli_fixture", _BACKENDS)
-    def test_no_cancellation_wording_when_a_sibling_fails(self, request, cli_fixture):
-        cli = request.getfixturevalue(cli_fixture)
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_no_cancellation_wording_when_a_sibling_fails(self, mode_cli):
+        cli = mode_cli
         out = _combined(cli.execute_raw(f"{_LIVE_SIBLING_WHEN_OTHER_FAILS};"))
         assert "infeasible" in out, out[:600]
         assert "at your request" not in out, f"A sibling's failure was reported as a cancellation:\n{out[:600]}"

@@ -378,10 +378,10 @@ TOO_LARGE = [
 
 
 @pytest.mark.parametrize("mode", ["off"])
-@pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+@pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 @pytest.mark.parametrize("name,decide,written,big", TOO_LARGE, ids=[case[0] for case in TOO_LARGE])
-def test_a_sum_past_a_double_names_its_clause(request, cli_fixture, mode, name, decide, written, big):
-    cli = request.getfixturevalue(cli_fixture)
+def test_a_sum_past_a_double_names_its_clause(mode_cli, mode, name, decide, written, big):
+    cli = mode_cli
     _refused(cli, _big_query(decide, big), mode, written)
 
 
@@ -495,10 +495,10 @@ DERIVED_TOO_LARGE = [
 
 
 @pytest.mark.parametrize("mode", ["off"])
-@pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+@pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 @pytest.mark.parametrize("name,decide,written", DERIVED_TOO_LARGE, ids=[case[0] for case in DERIVED_TOO_LARGE])
-def test_a_number_derived_past_a_double_names_its_clause(request, cli_fixture, mode, name, decide, written):
-    cli = request.getfixturevalue(cli_fixture)
+def test_a_number_derived_past_a_double_names_its_clause(mode_cli, mode, name, decide, written):
+    cli = mode_cli
     _refused(cli, _huge_query(decide), mode, written)
 
 
@@ -603,9 +603,12 @@ HELPER_SUMS = [
 
 @pytest.mark.parametrize("mode", ["off"])
 @pytest.mark.parametrize("name,decide,written,backends", HELPER_SUMS, ids=[case[0] for case in HELPER_SUMS])
-def test_a_helper_sum_past_a_double_names_the_clause_as_written(request, mode, name, decide, written, backends):
+def test_a_helper_sum_past_a_double_names_the_clause_as_written(
+    decidb_cli_gurobi, decidb_cli_highs, mode, name, decide, written, backends
+):
+    clis = {"decidb_cli_gurobi": decidb_cli_gurobi, "decidb_cli_highs": decidb_cli_highs}
     for backend in backends:
-        _refused(request.getfixturevalue(backend), _huge_query(decide), mode, written)
+        _refused(clis[backend], _huge_query(decide), mode, written)
 
 
 # HiGHS only: Gurobi states MIN/MAX natively and needs no bound on `y`. An open end asks for its bound, not the clause.
@@ -735,17 +738,17 @@ EVERY_PATH = SOLVER_PATHS[:2] + [("decidb_cli", "require")]
 
 
 @pytest.mark.parametrize("outcome", ["too_large", "infinite_value"])
-@pytest.mark.parametrize("cli_fixture,mode", EVERY_PATH)
+@pytest.mark.parametrize("mode_cli,mode", EVERY_PATH, indirect=["mode_cli"])
 @pytest.mark.parametrize("name,decide", DERIVED_BOTH_PATHS, ids=[case[0] for case in DERIVED_BOTH_PATHS])
-def test_a_derived_coefficient_is_refused_on_every_path(request, cli_fixture, mode, outcome, name, decide):
-    _fails(request.getfixturevalue(cli_fixture), _derived_query(decide, outcome), mode)
+def test_a_derived_coefficient_is_refused_on_every_path(mode_cli, mode, outcome, name, decide):
+    _fails(mode_cli, _derived_query(decide, outcome), mode)
 
 
 @pytest.mark.parametrize("outcome", ["too_large", "infinite_value"])
-@pytest.mark.parametrize("cli_fixture,mode", SOLVER_PATHS)
+@pytest.mark.parametrize("mode_cli,mode", SOLVER_PATHS, indirect=["mode_cli"])
 @pytest.mark.parametrize("name,decide", DERIVED_SOLVER, ids=[case[0] for case in DERIVED_SOLVER])
-def test_a_coefficient_the_solver_derives_is_refused(request, cli_fixture, mode, outcome, name, decide):
-    _fails(request.getfixturevalue(cli_fixture), _derived_query(decide, outcome), mode)
+def test_a_coefficient_the_solver_derives_is_refused(mode_cli, mode, outcome, name, decide):
+    _fails(mode_cli, _derived_query(decide, outcome), mode)
 
 
 @pytest.mark.parametrize("outcome", ["too_large", "infinite_value"])
@@ -786,14 +789,14 @@ def test_a_square_of_a_sum_is_refused_where_each_path_reads_it(
             _points_at(cli, sql, "off", "b")
 
 
-@pytest.mark.parametrize("cli_fixture,mode", EVERY_PATH)
-def test_the_constant_terms_of_the_objective_are_never_summed(request, cli_fixture, mode):
+@pytest.mark.parametrize("mode_cli,mode", EVERY_PATH, indirect=["mode_cli"])
+def test_the_constant_terms_of_the_objective_are_never_summed(decidb_cli_gurobi, mode_cli, mode):
     # Each `b` is finite and `b + b` is not. A constant adds nothing to the answer, so every path reads each term on
     # its own and none adds them up: the query answers as the solver path does (A1's per-term check, BUG-24).
     decide = "x(REAL) SUCH THAT x <= 5 AND x >= 0 MAXIMIZE SUM(a * x + b + b)"
     sql = _huge_query(decide).replace("SELECT id FROM", "SELECT id, x FROM", 1) + " ORDER BY id"
-    expected = request.getfixturevalue("decidb_cli_gurobi").execute(f"SET decide_direct_solve='off'; {sql}")[0]
-    cli = request.getfixturevalue(cli_fixture)
+    expected = decidb_cli_gurobi.execute(f"SET decide_direct_solve='off'; {sql}")[0]
+    cli = mode_cli
     assert cli.execute(f"SET decide_direct_solve='{mode}'; {sql}")[0] == expected
 
 
@@ -821,10 +824,10 @@ def test_a_coefficient_only_the_solver_reads_is_named_as_written(decidb_cli, nam
 # `ABS` is lowered to bounds on a helper, which would word its argument's value as a bound the user never wrote ("the
 # bound -v is NaN", or "infeasible" for an infinity). The value is refused where the term is read, as written, on
 # each backend (the direct-solve plans word it the same, in suites/direct/rules/test_a2_single_facility_location.py).
-@pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+@pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 @pytest.mark.parametrize("bad", [NAN, INFINITY], ids=["nan", "infinity"])
-def test_a_value_under_abs_is_named_as_written_not_as_a_bound(request, cli_fixture, bad):
-    cli = request.getfixturevalue(cli_fixture)
+def test_a_value_under_abs_is_named_as_written_not_as_a_bound(mode_cli, bad):
+    cli = mode_cli
     decide = "per (): x(REAL) SUCH THAT x BETWEEN 0 AND 10 MINIMIZE SUM(ABS(x - b))"
     _points_at(cli, _query(decide, bad), "off", "b")
 

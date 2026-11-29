@@ -461,13 +461,13 @@ def test_signed_norm_l1_parity(decidb_cli):
     assert v1 == pytest.approx(3.0, abs=1e-4)  # min L1 with sum fixed at -3
 
 
-@pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+@pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 @pytest.mark.parametrize("bound", [-2.5, -0.5])
-def test_signed_integer_fractional_lower_bound(request, scope_solver, cli_fixture, bound):
+def test_signed_integer_fractional_lower_bound(scope_solver, mode_cli, bound):
     """An INTEGER decision with a fractional negative lower bound and an open upper side
     (`x <= cap` is a row, not a column bound): `x >= -2.5` minimizes to -2. HiGHS was handed
     `lb = -2.5` on an integer column and answered -3, below the bound."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     rows = [{"id": 1, "cap": 9}, {"id": 2, "cap": 9}]
     x = lambda r: {"x": 1}  # noqa: E731
     clauses = [
@@ -486,12 +486,12 @@ def test_signed_integer_fractional_lower_bound(request, scope_solver, cli_fixtur
     )
 
 
-@pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
-def test_integer_bounds_without_a_whole_number(request, cli_fixture):
+@pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
+def test_integer_bounds_without_a_whole_number(mode_cli):
     """`2.3 <= x <= 2.7` holds no integer: infeasible on both solvers, and DIAGNOSE still
     names a bound to change (HiGHS refuses an inverted box on load, so the rounded box
     never reaches it)."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     query = """SELECT id, x FROM (VALUES (1), (2)) t(id)
         DECIDE x(INT) SUCH THAT x >= 2.3 AND x <= 2.7 MINIMIZE SUM(x)"""
     cli.assert_error_at(query, kind="Invalid Input Error", word="infeasible")
@@ -499,14 +499,14 @@ def test_integer_bounds_without_a_whole_number(request, cli_fixture):
     assert diagnosis.stdout.count("infeasible") >= 1, diagnosis.stdout + diagnosis.stderr
 
 
-@pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+@pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 @pytest.mark.parametrize("shift", [0, 4])
-def test_signed_extremum_bounded_by_a_column(request, scope_solver, cli_fixture, shift):
+def test_signed_extremum_bounded_by_a_column(scope_solver, mode_cli, shift):
     """A signed decision whose upper side is a column bound (`x <= cap - shift`, a row per
     data row) still gives the MIN/MAX rewrite a finite box on HiGHS: a row over one
     decision bounds it whatever its sign, by a bound that may be negative. HiGHS refused
     "requires a finite bound on 'x'"."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     rows = [{"id": 1, "cap": 3}, {"id": 2, "cap": 5}, {"id": 3, "cap": 2}]
     x = lambda r: {"x": 1}  # noqa: E731
     clauses = [
@@ -536,7 +536,7 @@ def test_signed_extremum_bounded_by_a_column(request, scope_solver, cli_fixture,
 # The oracle states the ruling as rows of its own: one column per instance of the decision, lowered to -inf when some
 # row lowers it, with a constraint `x >= floor` for each kept row, and 0 otherwise. It reads no DeciDB bound.
 
-_LIFT_BACKENDS = pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
+_LIFT_BACKENDS = pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 _LIFT_MODES = ("off", "auto")
 _LIFT_COLUMNS = ("id", "g", "p", "lo")
 _LIFT_ROWS = [
@@ -770,18 +770,18 @@ _LIFT_RUNS = [(name, "decidb_cli_gurobi") for name in sorted(_LIFT_CASES)] + [
 ]
 
 
-@pytest.mark.parametrize("name, cli_fixture", _LIFT_RUNS, ids=[f"{name}-{cli}" for name, cli in _LIFT_RUNS])
-def test_negative_lower_bound_under_a_when_lowers_the_floor_on_the_rows_it_keeps(
-    request, scope_solver, cli_fixture, name
-):
-    _lift_check(request.getfixturevalue(cli_fixture), scope_solver, _LIFT_CASES[name]())
+@pytest.mark.parametrize(
+    "name, mode_cli", _LIFT_RUNS, ids=[f"{name}-{cli}" for name, cli in _LIFT_RUNS], indirect=["mode_cli"]
+)
+def test_negative_lower_bound_under_a_when_lowers_the_floor_on_the_rows_it_keeps(scope_solver, mode_cli, name):
+    _lift_check(mode_cli, scope_solver, _LIFT_CASES[name]())
 
 
 @_LIFT_BACKENDS
-def test_upper_bound_below_zero_with_an_unkept_row_is_left_to_the_solve(request, cli_fixture):
+def test_upper_bound_below_zero_with_an_unkept_row_is_left_to_the_solve(mode_cli):
     """The early check that an upper bound below 0 contradicts the default floor counts a floor under a `when` as
     lowering it, so it leaves the query to the solve and the message is the solve's."""
-    cli = request.getfixturevalue(cli_fixture)
+    cli = mode_cli
     sql = _LIFT_CASES["upper_below_zero_some_row_unkept"]().sql
     cli.assert_error_at(sql, kind="Invalid Input Error", word="infeasible")
     assert "never negative" not in cli.execute_raw(sql).stderr

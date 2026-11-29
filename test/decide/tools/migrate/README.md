@@ -1,9 +1,11 @@
 # Codemods of the test-suite redesign
 
-The two scripted edits of Phase 1 of the test-suite redesign
+The scripted edits of the test-suite redesign
 ([`context/docs/testing/redesign.md`](../../../../context/docs/testing/redesign.md) § Phases). Each edits the test
 files from their syntax tree, checks every edited file before it writes anything, and leaves the other lines byte for
 byte.
+
+## Phase 1
 
 - `strip_perf.py` removes the per-test timing: the `perf_tracker` parameters and arguments, the statements that call
   it, the stopwatch readings only those statements read, and the imports this leaves unused. A timing that a test
@@ -37,6 +39,28 @@ are in each script's docstring.
 
 ## Phase 4
 
+`codemod_kit.py` holds what the Phase 4 codemods share: the run over `ROOT/suites`, the self-check of each edited
+file (it parses to the tree the rule plans, and a second plan of it changes nothing), Black on the files that were
+Black-clean, confined to the lines the edits touched, the clean-tree check of `--write`, the command line and the
+self-test. Each codemod is a rule over one file's bytes:
+
+- `p4_mode_cli.py` gives a test the CLI its parametrization names through the fixture `mode_cli`: in a parametrize
+  mark, written as a decorator or bound to a module name, whose names hold a parameter that the test fetches with
+  `request.getfixturevalue`, that name becomes `mode_cli` with `indirect=["mode_cli"]`, each fetch becomes `mode_cli`,
+  and `request` leaves the signature when nothing else reads it. A fetch of anything else stops the run, with its file
+  and line.
+
+They take ROOT as the Phase 1 scripts do, with the same dry run, `--write`, exit status and `--self-test`; ROOT is the
+folder that holds `suites/`:
+
+```bash
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_mode_cli.py test/decide            # dry run
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_mode_cli.py test/decide --write
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_mode_cli.py --self-test            # the probes
+```
+
+The probes are in `probes/<codemod>/`, one folder per case: its inputs as `X.before`, the files a write must give as
+`X.after`, and `expect.json` with the dry run's exit status and texts its output must hold.
 - `p4_judges.py` points the tests at the one judge (`testkit/judge/answer.py`): each `.judge(` call on the language
   oracle's `AnrModel` becomes `judge_language(model, answer, clauses, objective)`, and the imports of `judge_rows` and
   `judge` from `testkit/oracle/brute_force.py` move to `testkit.judge.answer` (`judge` as `judge_assignment`). Which

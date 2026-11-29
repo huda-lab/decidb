@@ -1,0 +1,8 @@
+{
+  "exit": 1,
+  "stdout": [
+    "line 26: test_async: cli_fixture becomes mode_cli",
+    "Total: 3 changes in 1 of 1 files"
+  ],
+  "stderr": []
+}

@@ -1785,8 +1785,8 @@ class TestRangeErrors:
         assert diagnose_rows(result), result.stdout
         assert_no_internal_leak(result, "DIAGNOSE of a range clause")
 
-    @pytest.mark.parametrize("cli_fixture", ["decidb_cli_gurobi", "decidb_cli_highs"])
-    def test_an_infeasible_model_is_infeasible_on_both_backends(self, request, cli_fixture):
+    @pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
+    def test_an_infeasible_model_is_infeasible_on_both_backends(self, mode_cli):
         """Found by the range fuzzer: a range of one position counts 1, less one 0, fixing every
         x at 0, which leaves `3 * y = 1` over a whole y. HiGHS's MIP presolve called a point
         violating a bound optimal and reported a solve error; it is solved once more without
@@ -1794,7 +1794,7 @@ class TestRangeErrors:
         then 0 and now no value, deck p. 50, inside a reducer of the bound, which is not
         supported yet; and it wrote the first clause under `per ()`, whose one class spans
         both timelines, D75.)"""
-        cli = request.getfixturevalue(cli_fixture)
+        cli = mode_cli
         rows = (
             (1, "b", 4, -1),
             (2, "a", 3, 0),
