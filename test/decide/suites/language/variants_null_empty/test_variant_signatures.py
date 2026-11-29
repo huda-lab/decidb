@@ -5,7 +5,7 @@ instance per distinct combination of those values, each generated at its first r
 inner `per` key hands its reducer one value per variant the same way (D71).
 
 Each case runs on data where the key fixes every value (one variant per class) and on
-data where it does not, and is judged by `suites.language.scope_oracle.ScopedModel`. The objective is
+data where it does not, and is judged by `testkit.cases.scoped.ScopedModel`. The objective is
 produced once, so a value with a second value over its kept rows is an error (D72),
 naming it in the user's SQL only (§10.1).
 """
@@ -22,7 +22,9 @@ from suites.language.scope_cases import (
     joined,
     scope_solver,
 )  # noqa: F401
-from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.language import CONSTANT, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense
 from testkit.oracle.tolerance import SOLVER
 

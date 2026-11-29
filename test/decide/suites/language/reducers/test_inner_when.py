@@ -27,7 +27,9 @@ from suites.language.scope_cases import (
     table,
     table_rows,
 )  # noqa: F401 -- scope_solver is a fixture
-from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.language import CONSTANT, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import ORACLE_GAP
 
 

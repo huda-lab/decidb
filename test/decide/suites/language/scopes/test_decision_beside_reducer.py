@@ -13,7 +13,9 @@ import pytest
 
 from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
-from suites.language.scope_oracle import CONSTANT, GLOBAL, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.language import CONSTANT, GLOBAL, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense
 from testkit.oracle.tolerance import ORACLE_GAP
 

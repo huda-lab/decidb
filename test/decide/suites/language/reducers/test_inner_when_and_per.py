@@ -8,7 +8,7 @@ own reducer only; `AVG` divides by the values it receives; `MIN`/`MAX` are unaff
 an inner `per`. A reducer with no row for some group of the kept rows has no value there
 (D68).
 
-Optima are judged against `suites.language.scope_oracle.ScopedModel`; model shapes against
+Optima are judged against `testkit.cases.scoped.ScopedModel`; model shapes against
 DECIDB_DUMP_MODEL.
 """
 
@@ -25,7 +25,9 @@ from suites.language.scope_cases import (  # noqa: F401
     joined,
     scope_solver,
 )
-from suites.language.scope_oracle import CONSTANT, GLOBAL, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.language import CONSTANT, GLOBAL, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense
 
 SHIP_OPEN = [Decision("ship"), Decision("open", ("depotID",), lb=0, ub=1)]

@@ -90,6 +90,18 @@ test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_twins.py test/deci
 test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_twins.py --self-test
 ```
 
+- `p4_scope_imports.py` points each import from `suites/language/scope_oracle.py` at the owners of its names: the
+  statements at `testkit.oracle.scoped`, `ScopeModel` and `ScopedModel` at
+  `testkit.cases.scoped`, and `Decision`, `CONSTANT`, `GLOBAL`, `PER_ROW`, `RelationColumns`, `key_value` and
+  `ScopeError` at `testkit.oracle.language`, one import per owner in place of each old one. An import of the module
+  itself stays; a name with no owner stops the run.
+
+```bash
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_scope_imports.py test/decide            # dry run
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_scope_imports.py test/decide --write
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_scope_imports.py --self-test
+```
+
 The dry run, `--write`, the exit status and `--self-test` follow the contract above. `suites/tooling/
 test_tools_migrate_p4.py` runs the `--self-test` of each Phase 4 codemod.
 

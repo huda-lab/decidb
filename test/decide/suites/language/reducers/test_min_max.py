@@ -46,7 +46,9 @@ from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.answer import compare_solutions
 from testkit.oracle.encodings import emit_inner_max, emit_inner_min
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401
-from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.language import CONSTANT, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import BIG_M, ORACLE_GAP, SOLVER, WHOLE
 
 

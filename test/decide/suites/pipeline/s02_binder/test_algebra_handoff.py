@@ -3,7 +3,7 @@
 The binder reads what only the parsed tree can show (names, casts, scopes, keys, a reducer's argument count and its
 body); whether a clause reads a decision, a frame's degree and a function's vocabulary are judged once, on the canonical
 bound tree (`DecideShapeCheck`). Answers are judged against every assignment (`testkit/oracle/brute_force.py`) or by the
-scope oracle (`suites/language/scope_oracle.py`); a refusal names its kind and where it points (`assert_error_at`).
+language oracle (`testkit/cases/scoped.py`); a refusal names its kind and where it points (`assert_error_at`).
 """
 
 import pytest
@@ -18,7 +18,9 @@ from suites.language.scope_cases import (  # noqa: F401 -- scope_solver is a fix
     table,
     table_rows,
 )
-from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.language import CONSTANT, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense
 from testkit.oracle.tolerance import ORACLE_GAP
 

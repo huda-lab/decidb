@@ -6,7 +6,7 @@ its stored columns). Rows with equal key values share one decision, NULL include
 declarator has its own key. Behaviour: language/guide.md §2.3.
 
 Model size is read from DECIDB_DUMP_MODEL (`num_vars`: one solver column per decision).
-Optima are judged against `suites/language/scope_oracle.py`, which builds the same model from Python data,
+Optima are judged against the language oracle (`testkit/cases/scoped.py`), which builds the same model from Python data,
 and DeciDB's answer is checked to show one value per class and to satisfy every clause.
 
 Covers:
@@ -29,19 +29,9 @@ import pytest
 
 from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
-from suites.language.scope_oracle import (
-    CONSTANT,
-    GLOBAL,
-    Decision,
-    Objective,
-    Reduce,
-    RowClause,
-    ScopeModel,
-    Scoped,
-    ScopedModel,
-    ScopedObjective,
-    SumClause,
-)
+from testkit.oracle.language import CONSTANT, GLOBAL, Decision
+from testkit.oracle.scoped import Objective, Reduce, RowClause, Scoped, ScopedObjective, SumClause
+from testkit.cases.scoped import ScopeModel, ScopedModel
 from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.tolerance import ORACLE_GAP
 
@@ -115,7 +105,7 @@ def _aligned(answer: list[dict], model: ScopeModel, id_column: str) -> list[dict
 @pytest.fixture
 def scope_solver(_raw_oracle_solver):
     """Gurobi, solving afresh each time: the oracle models are tiny, and a cached optimum
-    would hide a change to `suites/language/scope_oracle.py`."""
+    would hide a change to the language oracle or its constructors (`testkit/oracle/scoped.py`)."""
     if _raw_oracle_solver is None:
         pytest.skip("Gurobi not available — the scope oracle requires it")
     return _raw_oracle_solver

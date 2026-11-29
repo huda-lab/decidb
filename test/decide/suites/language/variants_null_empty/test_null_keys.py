@@ -2,8 +2,8 @@
 
 The row leaves only that key's groups: a reducer over another key still reads it. A keyed decision has no value on the
 row (its output is NULL); a reducer over the decision skips the row, and an unreduced use skips that instance. A
-relation key (`per D`) compares NULL as a value. Every test is judged by `suites/language/scope_oracle.py`, which states
-the rule independently.
+relation key (`per D`) compares NULL as a value. Every test is judged by the language oracle
+(`testkit/cases/scoped.py`), which states the rule independently.
 """
 
 import pytest
@@ -17,18 +17,9 @@ from suites.language.scope_cases import (  # noqa: F401
     table_rows,
     values,
 )
-from suites.language.scope_oracle import (
-    CONSTANT,
-    Decision,
-    Objective,
-    Reduce,
-    RelationColumns,
-    RowClause,
-    ScopeModel,
-    Scoped,
-    ScopedModel,
-    ScopedObjective,
-)
+from testkit.oracle.language import CONSTANT, Decision, RelationColumns
+from testkit.oracle.scoped import Objective, Reduce, RowClause, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopeModel, ScopedModel
 from testkit.oracle.model import ObjSense, VarType
 
 COLUMNS = ("id", "g", "p")

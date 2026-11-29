@@ -4,7 +4,7 @@ A clause with no `per` is one row per kept row, but rows that read the same thin
 decision stands in its signature (a query-wide or a keyed decision is the same on every row of its instance), its
 instances are its distinct signatures, as `per ():` makes them, and the model holds one row for each. A clause that
 reads a per-row decision differs on every row and keeps a row of its own. Judged by the scope oracle
-(`suites/language/scope_oracle.py`), which states every constraint, and by the model's size.
+(`testkit/cases/scoped.py`), which states every constraint, and by the model's size.
 """
 
 import pytest
@@ -17,7 +17,9 @@ from suites.language.scope_cases import (
     table,
     table_rows,
 )  # noqa: F401 -- fixture
-from suites.language.scope_oracle import CONSTANT, GLOBAL, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.language import CONSTANT, GLOBAL, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense
 from testkit.oracle.tolerance import ORACLE_GAP
 

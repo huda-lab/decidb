@@ -13,7 +13,8 @@ import re
 
 import pytest
 
-from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedObjective
+from testkit.oracle.language import CONSTANT, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.oracle.model import ObjSense
 from testkit.cases.sqltext import literal
 
@@ -143,7 +144,7 @@ def error_of(cli, sql: str) -> str:
 @pytest.fixture
 def scope_solver(_raw_oracle_solver):
     """Gurobi, solving afresh each time: the oracle models are tiny, and a cached optimum
-    would hide a change to `suites/language/scope_oracle.py`."""
+    would hide a change to the language oracle or its constructors (`testkit/oracle/scoped.py`)."""
     if _raw_oracle_solver is None:
         pytest.skip("Gurobi not available — the scope oracle requires it")
     return _raw_oracle_solver

@@ -7,9 +7,12 @@ Covers the scoping language: `per` in front of a declaration (`per K: x(TYPE)`,
 [`../language/scopes.md`](../language/scopes.md).
 
 Tests live in:
-- `test/decide/suites/language/scope_oracle.py` — the reference evaluator most suites below judge against
+- `test/decide/testkit/oracle/scoped.py` — the statements most suites below state their cases with, constructors over
+  the language oracle, and `test/decide/testkit/cases/scoped.py` — the model that solves and judges them
+- `test/decide/suites/language/scope_oracle.py` — a second evaluator of the same statements, which
+  `test_language_oracle.py` compares with the language oracle
 - `test/decide/suites/language/scope_cases.py` — the deck's data and shared helpers
-- `test/decide/testkit/oracle/brute_force.py` — enumeration for shapes the scope oracle cannot state
+- `test/decide/testkit/oracle/brute_force.py` — enumeration for shapes the scope statements cannot state
 - `test/decide/testkit/oracle/language.py` — the reference evaluator for the full ANR language (variant signatures, nested reducers, frame selectors)
 - `test/decide/suites/language/cases.py` — the ANR fixtures, each as SQL and as oracle expressions with its hand-computed answer
 - `test/decide/suites/tooling/test_language_oracle.py` — the checks that the ANR evaluator is right
@@ -36,11 +39,12 @@ The feature suites written in the same language are tracked in [coverage.md](cov
 
 ## The reference pieces
 
-### `suites/language/scope_oracle.py`
+### The scope statements and their model: `testkit/oracle/scoped.py`, `testkit/cases/scoped.py`
 
 The oracle reads no SQL. A test states the query's result rows, its decisions with
-their keys, and its clauses as plain Python data, and the oracle builds the model the
-language defines through `RecordingSolver`. Because it never sees the SQL,
+their keys, and its clauses as plain Python data, with the statements of
+`testkit/oracle/scoped.py`, and `testkit/cases/scoped.py` builds the model the language
+defines from their language oracle statements through `RecordingSolver`. Because it never sees the SQL,
 a test that keeps passing after its SQL is respelled shows the two spellings mean the
 same thing.
 
@@ -58,7 +62,7 @@ same thing.
   that share the class's `by` value, after its own `when` and one value per class of
   its own `per` (the first kept row stands for its class).
 - **A NULL written key is no class.** A row whose written key column is NULL is in no class
-  (`key_value`, `class_ids`, `_split`), in declarations, in `per` and in `by`; a keyed decision has no
+  (`key_value`), in declarations, in `per` and in `by`; a keyed decision has no
   value there. `RelationColumns` stands for `per D`, whose columns compare NULL as a value.
 - **An empty group has no clause.** A `when` that keeps no row generates nothing, and a group in which
   a reducer reads no row has no instance (the reducer is NULL); an objective part that reads no row is
@@ -82,6 +86,13 @@ same thing.
   change to the oracle is never hidden behind a cached optimum; a test that needs it is
   skipped where gurobipy is missing.
 
+### `suites/language/scope_oracle.py`
+
+A second evaluator of the same statements, with its own `ScopeModel` and `ScopedModel`: it builds the
+model above by code of its own. `suites/tooling/test_language_oracle.py` compares its reading with the
+language oracle's on a sample of the grid and on the two-level objectives; no scope suite solves or
+judges with it.
+
 ### `suites/language/scope_cases.py`
 
 The deck's relations, small enough to check by hand: five shipments joined to three
@@ -94,7 +105,7 @@ order), `dump_counts` (`num_vars` and `num_rows` from `DECIDB_DUMP_MODEL`) and
 
 ### `testkit/oracle/brute_force.py`
 
-For a model the scope oracle cannot state — a product of decisions, `POWER`, an L0
+For a model the scope statements cannot state — a product of decisions, `POWER`, an L0
 count, `<>` over an `AVG` — a test names each solver column with a small whole-number
 domain and writes the constraints and the objective as Python over one assignment.
 `optimum` enumerates every assignment; `judge_rows` and `judge_assignment`
@@ -107,11 +118,11 @@ The evaluator for variant signatures, reducers nested to any depth and frame sel
 (deck pp. 25–56, 79–119; rulings D5, D67, D68 and D70–D86 in
 [`../language/decisions.md`](../language/decisions.md)). It covers the deck's features
 ahead of the engine: a case runs through DeciDB once the engine builds its feature
-(`Case.phase`). Like `suites/language/scope_oracle.py` it reads no SQL.
+(`Case.phase`). It reads no SQL.
 
 - **Statements.** Clauses and the objective are expression trees: `Col` (data), `Var`
   (a decision, read through its class at the row), `Terms` (a row's linear form, the
-  shape `suites/language/scope_oracle.py` uses), arithmetic, `Abs`, and the scoped pieces `Scope`
+  shape `testkit/oracle/scoped.py`'s statements use), arithmetic, `Abs`, and the scoped pieces `Scope`
   (`[when c] [per K]: body`), `Agg` (`kind(scope) by (key)`, built by `reduce`), `At` and
   `Range` (point and range frames over an `Over`). `clause` and `le`/`ge`/`eq`/`lt`/`gt`/
   `ne` build a constraint; `Objective` is produced once.
@@ -389,7 +400,7 @@ one group at a time. No test asserts an answer its docstring derives.
 
 | Tier | Where |
 |------|-------|
-| Oracle (`suites/language/scope_oracle.py`) | `test_keys.py`, `test_scoped_constraints.py`, `test_by.py`, `test_inner_when_and_per.py`, `test_produced_once.py`, `test_value_rewrite.py`, `test_bare_clauses.py`, `test_combinations.py`, `test_deck_examples.py` |
+| Oracle (the language oracle through `testkit/cases/scoped.py`) | `test_keys.py`, `test_scoped_constraints.py`, `test_by.py`, `test_inner_when_and_per.py`, `test_produced_once.py`, `test_value_rewrite.py`, `test_bare_clauses.py`, `test_combinations.py`, `test_deck_examples.py` |
 | Brute force (`testkit/oracle/brute_force.py`) | `test_bare_clauses.py`, `test_scoped_constraints.py`, `test_by.py`, `test_inner_when_and_per.py`, `test_value_rewrite.py` |
 | ANR oracle (`testkit/oracle/language.py`) | `suites/tooling/test_language_oracle.py` and the suites that judge against it: `language/frames/`, `language/reducers/test_nested_reducers.py`, `language/variants_null_empty/test_variant_instances.py` and `test_distinct_constraints.py`, `pipeline/s06_formulation/test_helper_inlining.py`, `messages/test_skipped_instances.py`, `diagnose/test_variants_nests_and_frames.py`, `robustness/test_row_order.py` |
 | Model dump | `test_keys.py`, `test_scoped_constraints.py`, `test_by.py`, `test_inner_when_and_per.py`, `test_produced_once.py`, `test_value_rewrite.py`, `test_deck_examples.py` |

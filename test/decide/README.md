@@ -1,11 +1,12 @@
 # DECIDE Test Framework
 
 The pytest suite of DeciDB's DECIDE clause. A correctness test compares DeciDB's answer with an oracle that reads no
-SQL: a gurobipy model written for the test, a reference evaluator of the language (`testkit/oracle/language.py`,
-`suites/language/scope_oracle.py`) or enumeration (`testkit/oracle/brute_force.py`). How the suite judges an answer, its
-fixtures and how to add a test: [`context/docs/testing/oracle.md`](../../context/docs/testing/oracle.md). Which tests
-cover what: [`context/docs/testing/inventory.md`](../../context/docs/testing/inventory.md). The redesign of the suite,
-its gates and its phases: [`context/docs/testing/redesign.md`](../../context/docs/testing/redesign.md).
+SQL: a gurobipy model written for the test, the reference evaluator of the language (`testkit/oracle/language.py`, which
+the scope suites reach through the constructors of `testkit/oracle/scoped.py`) or enumeration
+(`testkit/oracle/brute_force.py`). How the suite judges an answer, its fixtures and how to add a test:
+[`context/docs/testing/oracle.md`](../../context/docs/testing/oracle.md). Which tests cover what:
+[`context/docs/testing/inventory.md`](../../context/docs/testing/inventory.md). The redesign of the suite, its gates and
+its phases: [`context/docs/testing/redesign.md`](../../context/docs/testing/redesign.md).
 
 ## Running Tests
 

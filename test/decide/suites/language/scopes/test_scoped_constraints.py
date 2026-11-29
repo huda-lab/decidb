@@ -10,7 +10,7 @@ error. A `when` that keeps no row of a non-empty input is an error (D4); a row w
 key is NULL is in no class.
 
 Model size is read from DECIDB_DUMP_MODEL; optima are judged against
-`suites.language.scope_oracle.ScopedModel`, which follows the ANR definition literally.
+`testkit.cases.scoped.ScopedModel`, which follows the ANR definition literally.
 """
 
 import math
@@ -37,7 +37,9 @@ from suites.language.scope_cases import (
     table,
     table_rows,
 )
-from suites.language.scope_oracle import CONSTANT, GLOBAL, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.language import CONSTANT, GLOBAL, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense
 
 RESERVE = [Decision("reserve", ("depotID",))]

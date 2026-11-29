@@ -74,9 +74,9 @@ test/decide/
 ├── results/                   # oracle_cache.v2.json and run logs (gitignored)
 └── suites/                    # The tests, one folder per kind of promise; test_<name>_strict.py beside a test
                                # module is its twin (§3.2)
-    ├── language/              # What a query means: scope_oracle.py, the evaluator of per / when / by (§3.9),
-    │                          # scope_cases.py, the deck's relations and the scope suites' helpers, and cases.py,
-    │                          # the ANR fixtures
+    ├── language/              # What a query means: scope_oracle.py, a second evaluator of per / when / by
+    │                          # (§3.9), scope_cases.py, the deck's relations and the scope suites' helpers, and
+    │                          # cases.py, the ANR fixtures
     ├── pipeline/              # How each stage keeps its contract, one folder per stage
     ├── direct/                # Direct solve; its helpers oracle_common.py, differential.py and rule_fixtures.py
     ├── diagnose/              # DIAGNOSE; relation.py drives the DIAGNOSE relation
@@ -429,7 +429,7 @@ Tests that encode common DECIDE constructs import helpers from
 `testkit/oracle/encodings.py` rather than re-rolling the same Big-M or
 indicator patterns in every file. Prefer these over hand-written Big-M
 mirrors — see §3.7 on independent semantics. A clause with a `when`, a
-`per` key or a `by` key is stated to the scope oracle instead (§3.9).
+`per` key or a `by` key is stated with the scope statements instead (§3.9).
 
 | Helper | Purpose |
 |---|---|
@@ -519,15 +519,16 @@ decision is made up front, from the environment.
 
 ### 3.9 The scope oracle and the brute-force reference
 
-The `per` / `when` / `by` language (`../language/guide.md` §1.1, §2, §4–§7) is judged by
-`suites/language/scope_oracle.py`, which reads no SQL and builds the model the language defines
-through `RecordingSolver`. Its statements (`Reduce`, `Nested`, `Scoped`, `ScopedObjective`, `RowClause`,
-`SumClause`, `Objective`) are also constructors over the language oracle in `testkit/oracle/scoped.py`: each has
-the scope oracle's fields, order and defaults, and gives its `testkit/oracle/language.py` statement through
-`expr()` or `statement()`. `testkit/cases/scoped.py` holds the model over them, `ScopeModel` and `ScopedModel`
-with the scope oracle's methods, which solves through the solver it is handed and judges an answer with
-`judge_language`. `testkit/oracle/brute_force.py` enumerates the tiny
-models the scope oracle cannot state (`judge_rows` and `judge_assignment` in
+The `per` / `when` / `by` language (`../language/guide.md` §1.1, §2, §4–§7) is judged by the language
+oracle, `testkit/oracle/language.py`, which reads no SQL. The scope suites state their cases with the
+statements of `testkit/oracle/scoped.py` (`Reduce`, `Nested`, `Scoped`, `ScopedObjective`, `RowClause`,
+`SumClause`, `Objective`), constructors that each give their language oracle statement through `expr()` or
+`statement()`, and `testkit/cases/scoped.py` holds the model over them, `ScopeModel` and `ScopedModel`, which
+solves through the solver it is handed and judges an answer with `judge_language`.
+`suites/language/scope_oracle.py`, the scope oracle, reads the same statements with an evaluator of its own;
+`suites/tooling/test_language_oracle.py` compares its reading with the language oracle's.
+`testkit/oracle/brute_force.py` enumerates the tiny
+models the scope statements cannot state (`judge_rows` and `judge_assignment` in
 `testkit/judge/answer.py` judge an answer against them, as `judge_language` judges one against
 `testkit/oracle/language.py`), and `suites/language/scope_cases.py` holds the deck's
 relations. All three, and the suites that use them, are described in
@@ -641,7 +642,7 @@ For aggregate operators with non-trivial semantics (`per` / `by` groups, `<>`,
 bilinear, MIN/MAX hard cases, the two-level objective), import helpers from
 `testkit/oracle/encodings.py` rather than re-rolling the logic. See §3.5. A
 clause with a `when`, a `per` key or a `by` key is easier to state to
-`suites.language.scope_oracle.ScopedModel` (§3.9).
+`testkit.cases.scoped.ScopedModel` (§3.9).
 
 For quadratic objectives / constraints, use
 `oracle_solver.set_quadratic_objective(linear, quadratic, sense)` and

@@ -10,7 +10,7 @@ accepted wherever `SUM` is (D3): the easy direction bounds every member, the har
 pins the extremum.
 
 Model size is read from DECIDB_DUMP_MODEL; optima are judged against
-`suites.language.scope_oracle.ScopedModel`, which follows the ANR definition literally.
+`testkit.cases.scoped.ScopedModel`, which follows the ANR definition literally.
 """
 
 import pytest
@@ -36,7 +36,9 @@ from suites.language.scope_cases import (
     table,
     table_rows,
 )
-from suites.language.scope_oracle import CONSTANT, GLOBAL, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.language import CONSTANT, GLOBAL, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense, VarType
 from testkit.judge.answer import judge_language
 from testkit.oracle.tolerance import ORACLE_GAP

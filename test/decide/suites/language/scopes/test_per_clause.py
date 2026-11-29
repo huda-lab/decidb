@@ -20,7 +20,9 @@ from testkit.oracle.model import VarType, ObjSense
 from testkit.judge.answer import compare_solutions
 from testkit.oracle.encodings import group_indices as _group_indices, add_ne_bigm as _add_ne_bigm
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
-from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.language import CONSTANT, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import ORACLE_GAP
 
 

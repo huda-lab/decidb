@@ -2,7 +2,7 @@
 `()` / a key, a body with a tuple term only / one reducer / a decision beside a reducer /
 two reducers with different `by` keys, the reducer's own scope none / `when` / `per` /
 both, SUM / AVG / MIN / MAX, over a per-row decision and one keyed by `h` (the only one a
-reducer's `per t.h` can count once) -- every cell against `suites.language.scope_oracle.ScopedModel`.
+reducer's `per t.h` can count once) -- every cell against `testkit.cases.scoped.ScopedModel`.
 
 Every cell answers the oracle's optimum: a class whose rows read several values is one
 instance per variant (D70), a `when` that keeps no row and a reducer with no row for a
@@ -14,16 +14,9 @@ import pytest
 
 from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import aligned, answer, scope_solver, table, table_rows  # noqa: F401 -- fixture
-from suites.language.scope_oracle import (
-    CONSTANT,
-    GLOBAL,
-    PER_ROW,
-    Decision,
-    Reduce,
-    Scoped,
-    ScopedModel,
-    ScopedObjective,
-)
+from testkit.oracle.language import CONSTANT, GLOBAL, PER_ROW, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense
 from testkit.oracle.tolerance import ORACLE_GAP
 

@@ -83,7 +83,7 @@ What a query means: the answers and refusals the language guide (context/docs/la
 
 - support, `cases.py`: The ANR fixtures (F1-F21 and the edge cases beside them), each stated twice: as the query in the language and as expressions of the language oracle (``testkit/oracle/language.py``), with the answer computed by hand.
 - support, `scope_cases.py`: Shared data and helpers for the scope tests: `when` and `per` in front of a clause or inside a reducer, and `by` after one (language/guide.md §5-§7).
-- support, `scope_oracle.py`: Reference evaluator for the DECIDE scoping language (`per`, `when`, `by`).
+- support, `scope_oracle.py`: A second reference evaluator for the DECIDE scoping language (`per`, `when`, `by`), which ``suites/tooling/test_language_oracle.py`` compares with the language oracle (``testkit/oracle/language.py``), the one the scope suites solve and judge with.
 
 ## `suites/language/constraints/`
 
@@ -196,7 +196,7 @@ SUM, AVG, MIN and MAX, norms, nested reducers and products, and the ``when``, ``
 ``when`` and ``per`` in front of a clause, their combinations, and the deck's examples (context/docs/language/guide.md §6.5).
 
 - `test_bare_clauses.py`: Bare clauses on the scope rules (D30).
-- `test_combinations.py`: The grid of scope combinations (testing/scope_suite.md): a `when` or not, `per` omitted / `row` / `()` / a key, a body with a tuple term only / one reducer / a decision beside a reducer / two reducers with different `by` keys, the reducer's own scope none / `when` / `per` / both, SUM / AVG / MIN / MAX, over a per-row decision and one keyed by `h` (the only one a reducer's `per t.h` can count once) -- every cell against `suites.language.scope_oracle.ScopedModel`.
+- `test_combinations.py`: The grid of scope combinations (testing/scope_suite.md): a `when` or not, `per` omitted / `row` / `()` / a key, a body with a tuple term only / one reducer / a decision beside a reducer / two reducers with different `by` keys, the reducer's own scope none / `when` / `per` / both, SUM / AVG / MIN / MAX, over a per-row decision and one keyed by `h` (the only one a reducer's `per t.h` can count once) -- every cell against `testkit.cases.scoped.ScopedModel`.
 - `test_decision_beside_reducer.py`: Aggregate/per-row homogeneity at the canonicalization boundary.
 - `test_deck_examples.py`: Deck examples 1-8 (language/guide.md §6.5), as written and in their fully explicit form.
 - `test_per_clause.py`: Tests for the `per` keyword.

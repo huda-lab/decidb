@@ -45,7 +45,9 @@ from testkit.harness.output import error_kind
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
-from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.language import CONSTANT, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.harness.config import DirectSolve, Mode
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 

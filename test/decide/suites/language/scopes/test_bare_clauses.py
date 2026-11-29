@@ -3,7 +3,7 @@
 A clause with no `when`, `per` or `by` means its fully explicit form: `per row:` in front,
 `by ()` on each reducer, and an objective produced once (`per ()`) --
 language/guide.md §1.1. Each test here states a query whose answer or refusal follows
-from that reading, judged by the scope oracle (`suites.language.scope_oracle.ScopedModel`), by
+from that reading, judged by the scope model (`testkit.cases.scoped.ScopedModel`), by
 `testkit/oracle/language.py` where reducers nest, or, for a shape no oracle states, by enumerating every
 assignment (`testkit/oracle/brute_force.py`). A test
 runs on both solvers; where one cannot load the model, its refusal is asserted instead.
@@ -21,7 +21,9 @@ from suites.language.scope_cases import (
     table_rows,
     on_highs_too,
 )  # noqa: F401 -- scope_solver is a fixture
-from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.language import CONSTANT, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense
 from testkit.judge.answer import judge_language
 from testkit.oracle.tolerance import ORACLE_GAP

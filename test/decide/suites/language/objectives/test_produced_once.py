@@ -6,7 +6,7 @@ constraint (D81): `outer(per k: inner(e) by (k))` evaluates `inner` once per cla
 
 A tuple term must be determined by the empty key: a decision outside the reducers counts
 once, which needs a single instance over the kept rows, and a data value beside it must
-be one value there. Optima are judged against `suites.language.scope_oracle.ScopedModel`.
+be one value there. Optima are judged against `testkit.cases.scoped.ScopedModel`.
 """
 
 import itertools
@@ -28,7 +28,9 @@ from suites.language.scope_cases import (
     table,
     table_rows,
 )
-from suites.language.scope_oracle import CONSTANT, Decision, Nested, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.language import CONSTANT, Decision
+from testkit.oracle.scoped import Nested, Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense
 from testkit.judge.answer import judge_language
 

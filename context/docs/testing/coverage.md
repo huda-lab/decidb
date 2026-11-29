@@ -131,7 +131,7 @@ declaration itself — keys of columns and relations, a NULL key, pruning, error
 `decide per n: keepN(BOOL)` over `customer JOIN nation` gives one decision per nation
 (`per n` keys on every column of `n`), shared by every customer row of that nation.
 Oracle-verified tests compare DeciDB's output against an independently formulated
-gurobipy model via `compare_solutions` or the scope oracle.
+gurobipy model via `compare_solutions` or the language oracle through `testkit/cases/scoped.py`.
 
 ### Scenarios covered
 

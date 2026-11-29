@@ -3,7 +3,8 @@
 `sum(x) by (g) <= sum(cap) by (g)` reads `sum(cap) by (g)` as one column of the source: a grouped aggregate over a read
 of the source (a side table), joined to each row by `g` (with `=` for a written column, where a NULL is in no group, and
 with IS NOT DISTINCT FROM for a column of a relation, where it is a value), the way DuckDB decorrelates a scalar
-subquery. Every case is judged by `suites/language/scope_oracle.py`, which states the rule independently: the solver
+subquery. Every case is judged by the language oracle (`testkit/cases/scoped.py`), which states the rule independently:
+the solver
 path (`off`) and the plan the default mode picks (`auto`, a direct-solve rule where one applies) must reach the oracle's
 optimum, and a case a rule takes also runs under `require`. Each case names the branch of the side table it reaches.
 """
@@ -14,16 +15,9 @@ import pytest
 
 from suites.direct.oracle_common import run
 from suites.language.scope_cases import aligned, scope_solver  # noqa: F401
-from suites.language.scope_oracle import (
-    CONSTANT,
-    GLOBAL,
-    Decision,
-    Reduce,
-    RelationColumns,
-    Scoped,
-    ScopedModel,
-    ScopedObjective,
-)
+from testkit.oracle.language import CONSTANT, GLOBAL, Decision, RelationColumns
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense, VarType
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")

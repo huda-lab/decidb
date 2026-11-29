@@ -9,7 +9,7 @@ extremum link for MIN/MAX) and used by one row per class. Deck examples 1, 5 and
 shape. The helper is whole-numbered when the reducer is, so `<`, `>` and `<>` keep working;
 it may be negative; a product of decisions inside such a reducer is refused (§10.2).
 
-Every optimum is judged against `suites.language.scope_oracle.ScopedModel`, which follows the ANR
+Every optimum is judged against `testkit.cases.scoped.ScopedModel`, which follows the ANR
 definition literally; model sizes are read from DECIDB_DUMP_MODEL.
 """
 
@@ -40,16 +40,9 @@ from suites.language.scope_cases import (
     table,
     table_rows,
 )
-from suites.language.scope_oracle import (
-    CONSTANT,
-    GLOBAL,
-    PER_ROW,
-    Decision,
-    Reduce,
-    Scoped,
-    ScopedModel,
-    ScopedObjective,
-)
+from testkit.oracle.language import CONSTANT, GLOBAL, PER_ROW, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense, VarType
 from testkit.harness.config import DirectSolve, Mode, Native
 from testkit.oracle.tolerance import ORACLE_GAP
@@ -791,7 +784,7 @@ def _t_query(clause, decide="x(INT)", rows=T_ROWS, columns=T_COLUMNS):
 def _brute_force_optimum(rows, holds):
     """MAXIMIZE SUM(x) over 0 <= x <= cap, group of `g` by group, under `holds(xs)` over a
     group's values; None when some group has no feasible point. The oracle for the ABS
-    shapes `suites/language/scope_oracle.py` does not model."""
+    shapes the constructors of `testkit/oracle/scoped.py` do not state."""
     total = 0
     for g in dict.fromkeys(row["g"] for row in rows):
         caps = [row["cap"] for row in rows if row["g"] == g]

@@ -5,7 +5,7 @@ reaches a constraint unreduced (a bound, a coefficient outside a reducer, a fact
 instance, and a NULL factor on an objective term drops the term. Each test reaches one place the solver path reads a
 value: a coefficient on an aggregate, a product of two decisions, a square, a factor on a squared sum, a factor on a
 term of the objective (linear and bilinear), AVG, and a factor on a composed MIN/MAX. The rule-specific readings are in
-the direct-solve rule files; the scope readings in `suites/language/scope_oracle.py`.
+the direct-solve rule files; the scope readings in `testkit/oracle/language.py`.
 
 Every test builds the model the rule defines in Python, solves it with the oracle, and checks DeciDB's answer is
 feasible for it and reaches its optimum.

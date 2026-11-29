@@ -10,7 +10,9 @@ import pytest
 from suites.diagnose import relation as _diagnose_relation
 from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import aligned, answer, scope_solver, values  # noqa: F401
-from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.language import CONSTANT, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense, VarType
 
 COLUMNS = ("id", "g", "cap", "p")

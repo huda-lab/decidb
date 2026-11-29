@@ -1,11 +1,14 @@
-"""Reference evaluator for the DECIDE scoping language (`per`, `when`, `by`).
+"""A second reference evaluator for the DECIDE scoping language (`per`, `when`, `by`), which
+``suites/tooling/test_language_oracle.py`` compares with the language oracle
+(``testkit/oracle/language.py``), the one the scope suites solve and judge with.
 
-It reads no SQL. A test states the query's result rows, its decisions with their keys
-and its clauses as plain Python, and the evaluator builds the model the language
-defines -- one solver column per class of each decision's key -- through
-``RecordingSolver``. ``judge`` then checks DeciDB's own answer against the same
+It reads no SQL, and its statements are those of ``testkit/oracle/scoped.py``, the
+constructors the scope suites state their cases with: a test states the query's result
+rows, its decisions with their keys and its clauses as plain Python, and the evaluator
+builds the model the language defines -- one solver column per class of each decision's
+key -- through ``RecordingSolver``. ``judge`` then checks an answer against the same
 definition: every row of a class shows one value, every clause holds, and the objective
-it reaches is returned for comparison with the oracle's optimum.
+it reaches is returned for comparison with the optimum.
 
 ``ScopeModel`` covers keyed declarations (`decide per K: x(TYPE)`): a decision is per
 row, per a key of row columns, or one for the whole query; a clause is linear and is
@@ -23,12 +26,13 @@ raises ``ScopeError`` for the run-time error of the language before any model is
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
-from typing import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Mapping, Sequence
 
 from testkit.oracle.recorder import RecordingSolver
-from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.oracle.model import SolverStatus, VarType
 from testkit.oracle.language import RelationColumns, key_value  # noqa: F401 -- part of the statement API
+from testkit.oracle.scoped import Nested, Objective, Reduce, RowClause, Scoped, ScopedObjective, SumClause
 from testkit.oracle.tolerance import SOLVER
 
 Row = Mapping[str, object]
@@ -51,34 +55,6 @@ class Decision:
     var_type: VarType = VarType.INTEGER
     lb: float = 0.0
     ub: float | None = None
-
-
-@dataclass(frozen=True)
-class RowClause:
-    """``terms(row) sense rhs(row)``, generated once per row."""
-
-    terms: Callable[[Row], Terms]
-    sense: str
-    rhs: Callable[[Row], float]
-
-
-@dataclass(frozen=True)
-class SumClause:
-    """``SUM(terms(row)) sense rhs``, one clause over all rows."""
-
-    terms: Callable[[Row], Terms]
-    sense: str
-    rhs: float
-
-
-@dataclass(frozen=True)
-class Objective:
-    """``SUM(rows(row)) + once``: a reducer over the rows plus bare query-wide decisions,
-    whose coefficients count once rather than once per row."""
-
-    sense: ObjSense
-    rows: Callable[[Row], Terms] = lambda row: {}
-    once: Terms = field(default_factory=dict)
 
 
 def class_ids(rows: Sequence[Row], key) -> list[int | None]:
@@ -249,58 +225,8 @@ class ScopeError(Exception):
         self.phrase = ScopeError.PHRASES[kind]
 
 
-@dataclass(frozen=True)
-class Reduce:
-    """``factor * agg([when c] [per K]: body) by (key)``.
-
-    ``body`` gives one row's value (decisions and a ``CONSTANT``); ``when`` keeps a row
-    when it returns True (False and None, SQL's NULL, drop it); ``per`` is ``PER_ROW``,
-    ``GLOBAL`` or key columns; ``by`` is key columns or a function of the row returning
-    a tuple. ``factor`` is a tuple term, read on the row the class is generated from."""
-
-    agg: str
-    body: Callable[[Row], Terms]
-    when: Callable[[Row], object] | None = None
-    per: tuple[str, ...] | None = PER_ROW
-    by: tuple[str, ...] | Callable[[Row], tuple] = ()
-    factor: Callable[[Row], float] = lambda row: 1.0
-
-
-@dataclass(frozen=True)
-class Nested:
-    """``outer(per key: inner(body) by (key))``: the two-level objective."""
-
-    outer: str
-    key: tuple[str, ...]
-    inner: str
-    body: Callable[[Row], Terms]
-
-
 #: A part of a clause: a tuple term (a function of the row) or a ``Reduce``.
 Part = object
-
-
-@dataclass(frozen=True)
-class Scoped:
-    """``[when c] [per K]: lhs sense rhs``, each side the sum of its parts. ``sense`` is
-    one of ``<=``, ``>=``, ``=``, ``<``, ``>``, ``<>``; ``<``, ``>`` and ``<>`` step onto the
-    whole numbers (``< K`` is ``<= ceil(K) - 1``, ``> K`` is ``>= floor(K) + 1``), which is
-    exact only for whole-numbered decision sides (not an AVG)."""
-
-    lhs: tuple
-    sense: str
-    rhs: tuple = ()
-    when: Callable[[Row], object] | None = None
-    per: tuple[str, ...] | None = PER_ROW
-
-
-@dataclass(frozen=True)
-class ScopedObjective:
-    """``MAXIMIZE|MINIMIZE [when c]: sum of parts``, generated once (``per ()``)."""
-
-    sense: ObjSense
-    parts: tuple
-    when: Callable[[Row], object] | None = None
 
 
 def _kept(rows: Sequence[Row], when) -> list[int]:

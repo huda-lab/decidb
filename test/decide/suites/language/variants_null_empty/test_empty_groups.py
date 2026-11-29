@@ -2,15 +2,17 @@
 
 A reducer over no rows is NULL, and a NULL that reaches a constraint unreduced skips that instance; a NULL objective
 term is dropped. So a `when` that keeps no row yields no constraint, and a group in which some reducer reads no row
-yields none. COUNT over no rows is 0, as in SQL. Every case is judged by `suites/language/scope_oracle.py`, which states
-the rule independently; a case direct solve takes also runs under `require`.
+yields none. COUNT over no rows is 0, as in SQL. Every case is judged by the language oracle
+(`testkit/cases/scoped.py`), which states the rule independently; a case direct solve takes also runs under `require`.
 """
 
 import pytest
 
 from suites.direct.oracle_common import run
 from suites.language.scope_cases import aligned, const, scope_solver, table, table_rows  # noqa: F401
-from suites.language.scope_oracle import CONSTANT, GLOBAL, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.language import CONSTANT, GLOBAL, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense, VarType
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")

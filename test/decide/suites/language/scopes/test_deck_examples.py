@@ -9,7 +9,7 @@ shipment's row, it keeps its column, as a helper of examples 5 and 8 does where 
 rows read its group, a row per member; a group one row reads is written into that row, D89,
 R47; examples 3 and 6 bound one decision, so their classes fold
 into the reserve column's box), the
-optimum is the oracle's (`suites.language.scope_oracle.ScopedModel`, which follows the ANR definition
+optimum is the oracle's (`testkit.cases.scoped.ScopedModel`, which follows the ANR definition
 literally), and the answer satisfies every clause the language generates. Example 7 is
 also run on data where one depot has no priority shipment: the reducer has no row for
 that class, which is an error naming it (D8, D18).
@@ -30,7 +30,9 @@ from suites.language.scope_cases import (
     joined,
     scope_solver,
 )  # noqa: F401 -- scope_solver is a fixture
-from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.oracle.language import CONSTANT, Decision
+from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.tolerance import ORACLE_GAP
 

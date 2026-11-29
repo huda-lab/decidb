@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 MIGRATE = Path(__file__).resolve().parents[2] / "tools" / "migrate"
-CODEMODS = ("p4_judges.py", "p4_twins.py")
+CODEMODS = ("p4_judges.py", "p4_twins.py", "p4_scope_imports.py")
 
 
 @pytest.mark.parametrize("codemod", CODEMODS)
