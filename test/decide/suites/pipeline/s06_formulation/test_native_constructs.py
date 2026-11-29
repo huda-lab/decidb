@@ -52,6 +52,7 @@ import re
 import tempfile
 
 import pytest
+from testkit.harness.config import Mode, Native
 
 _FIXTURE = "(VALUES (1, 3.0), (2, 7.0), (3, 5.0)) v(id, target)"
 
@@ -171,7 +172,7 @@ def test_native_abs_needs_no_bound(decidb_cli_gurobi):
     clause = "SUCH THAT ABS(x - target) >= 2 MINIMIZE SUM(x)"
     assert _solve(decidb_cli_gurobi, clause) == [0.0, 0.0, 0.0]
 
-    decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}).assert_error_at(
+    decidb_cli_gurobi.under(Mode(native=Native.OFF)).assert_error_at(
         f"SELECT id, x FROM {_FIXTURE} DECIDE x(REAL) {clause}", kind="Invalid Input Error", at="ABS(x - target) >= 2"
     )
 
@@ -328,7 +329,7 @@ def test_native_minmax_needs_no_bound(decidb_cli_gurobi):
     # The cheapest way to reach MAX(x) = 5 is to put it on the smallest coefficient.
     assert _sum_xc(rows) == 10.0, rows
 
-    decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}).assert_error_at(
+    decidb_cli_gurobi.under(Mode(native=Native.OFF)).assert_error_at(
         f"SELECT id, g, c, x FROM {_GROUPED} DECIDE x(INT) {clause}", kind="Invalid Input Error", at="MAX(x) >= 5"
     )
 
@@ -361,7 +362,7 @@ def test_native_not_equal_needs_no_bound(decidb_cli_gurobi):
     clause = "SUCH THAT x <> 5 MINIMIZE SUM(x * c)"
     assert _sum_xc(_solve_grouped(decidb_cli_gurobi, clause)) == 0.0
 
-    decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}).assert_error_at(
+    decidb_cli_gurobi.under(Mode(native=Native.OFF)).assert_error_at(
         f"SELECT id, g, c, x FROM {_GROUPED} DECIDE x(INT) {clause}", kind="Invalid Input Error", at="x <> 5"
     )
 
@@ -387,6 +388,6 @@ def test_native_not_equal_is_still_diagnosable(decidb_cli_gurobi):
         return proc.stdout + proc.stderr
 
     native = diagnosis(decidb_cli_gurobi)
-    lowered = diagnosis(decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}))
+    lowered = diagnosis(decidb_cli_gurobi.under(Mode(native=Native.OFF)))
     assert "remove_only" in native, f"a native `<>` must stay droppable:\n{native}"
     assert native == lowered, f"native diagnosis differs:\n{native}\n---\n{lowered}"

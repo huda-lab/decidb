@@ -1,0 +1,11 @@
+import pytest
+from enum import Enum as Native
+
+
+class Mode:
+    pass
+
+
+def test_binds(decidb_cli, Solver):
+    DirectSolve = decidb_cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+    assert decidb_cli.with_env({"DECIDB_FORCE_SOLVER": "highs"}).with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})

@@ -1,0 +1,29 @@
+"""with_env calls that set no one mode to one of its values stay as they are."""
+
+from testkit.harness.config import DIRECT_SOLVE_ENV
+
+
+def with_env(overlay):
+    return overlay
+
+
+def test_left_alone(decidb_cli, dump_path, native, off, env):
+    decidb_cli.with_env({DIRECT_SOLVE_ENV: "off"})
+    decidb_cli.with_env({"DECIDB_DUMP_MODEL": str(dump_path)})
+    decidb_cli.with_env({"DECIDB_FORCE_SOLVER": "unknown_backend"})
+    decidb_cli.with_env({"DECIDB_FORCE_SOLVER": ""})
+    decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": native})
+    decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": off})
+    decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": 1})
+    decidb_cli.with_env({1: "off"})
+    decidb_cli.with_env(env)
+    decidb_cli.with_env({"DECIDB_DUMP_MODEL": str(dump_path), "DECIDB_NATIVE_CONSTRUCTS": "off"})
+    decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off", "DECIDB_DUMP_MODEL": str(dump_path)})
+    decidb_cli.with_env({b"DECIDB_NATIVE_CONSTRUCTS": "off"})
+    decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": b"off"})
+    decidb_cli.with_env({**env})
+    decidb_cli.with_env({})
+    decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}, extra=1)
+    decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}, env)
+    decidb_cli.other({"DECIDB_NATIVE_CONSTRUCTS": "off"})
+    with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})

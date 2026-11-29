@@ -1,0 +1,9 @@
+import DirectSolve.parts
+
+
+async def Native():
+    pass
+
+
+def test_d(decidb_cli):
+    assert decidb_cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"}).with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})

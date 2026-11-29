@@ -73,6 +73,11 @@ A test that runs on more than one backend takes the CLI its parametrization name
 each fixture's wrapper in turn, with that fixture's skip, and the fixture's name as the id
 (`context/docs/testing/oracle.md` §3.3).
 
+A test that runs some queries under a mode of its own names it with `Mode` (`testkit/harness/config.py`):
+`decidb_cli.under(Mode(native=Native.OFF))` is a copy of the wrapper whose queries run with that mode's variable set,
+and the variables the mode does not name as the wrapper has them. A module whose tests need DeciDB to pick its own
+backend, whatever the run forces, declares `pytestmark = pytest.mark.usefixtures("unforced_solver")`.
+
 `test/decide/run_direct_matrix.sh` runs the four modes, each as `make decide-test`, and
 `build/release/test/unittest "[decidb]"`, and prints one line each; its logs go to `results/matrix_<time>/`.
 `make decide-test-debug` runs the suite against `build/debug/decidb` with the timing tests' budgets multiplied by

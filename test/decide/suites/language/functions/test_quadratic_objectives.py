@@ -29,6 +29,7 @@ from testkit.judge.errors import assert_error_text
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 from suites.direct.oracle_common import without_gurobi
+from testkit.harness.config import DirectSolve, Mode
 
 
 # ---------------------------------------------------------------------------
@@ -1573,7 +1574,7 @@ class TestHighsRejection:
         """An exact ABS lowers with a sign indicator, so the plan-time check reads it as an integral column: a
         squared REAL decision beside `ABS(x - 1) >= 0.5` is the MIQP refusal a declared `INT` decision beside it gives,
         not an internal error from the built model."""
-        cli = decidb_cli_highs.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+        cli = decidb_cli_highs.under(Mode(direct=DirectSolve.OFF))
 
         def refusal(decisions, clause):
             sql = f"""
@@ -1600,7 +1601,7 @@ class TestHighsRejection:
         """The MIQP refusal says what the query holds, not what is squared: the squared decision is REAL in two of
         these, and the whole number is a declared INT decision or the indicator an exact ABS adds. The caret is on the
         objective."""
-        cli = decidb_cli_highs.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+        cli = decidb_cli_highs.under(Mode(direct=DirectSolve.OFF))
         sql = f"""
             SELECT id, x FROM (VALUES (1), (2)) t(id)
             DECIDE {decisions}
@@ -1880,7 +1881,7 @@ def test_highs_qp_it_cannot_finish_is_an_ordinary_error(decidb_cli_highs):
     ``the DECIDE query could not be solved``, and the session survives. Direct solve is off,
     or A1 would answer the query without HiGHS.
     """
-    cli = decidb_cli_highs.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+    cli = decidb_cli_highs.under(Mode(direct=DirectSolve.OFF))
     sql = """
         SELECT COUNT(*) FROM (
             SELECT x FROM (SELECT i, 1 + (i * 37) % 9999 AS cap FROM range(9000) r(i))

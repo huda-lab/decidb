@@ -25,11 +25,12 @@ in `test_collapse_still_fires_natively`.
 """
 
 import re
+from testkit.harness.config import Mode, Native
 
 
 def _lowering(cli):
     """The Big-M encoding, whatever the host's solver can state natively."""
-    return cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})
+    return cli.under(Mode(native=Native.OFF))
 
 
 def _rows(dump: str) -> list[str]:

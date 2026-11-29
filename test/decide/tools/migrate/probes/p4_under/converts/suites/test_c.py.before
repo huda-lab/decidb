@@ -1,0 +1,34 @@
+"""Each mode variable set to one of its values, on wrappers reached in several ways, becomes Mode."""
+
+import pytest
+
+from suites.language.scope_cases import answer
+
+
+@pytest.fixture
+def off_cli(decidb_cli):
+    return decidb_cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+
+
+def test_each_variable(decidb_cli, decidb_cli_gurobi):
+    assert decidb_cli.with_env({"DECIDB_FORCE_SOLVER": "highs"})
+    assert decidb_cli.with_env({"DECIDB_FORCE_SOLVER": "gurobi"})
+    assert decidb_cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "require"})
+    assert decidb_cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "auto"})
+    assert decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "force"})
+    assert decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "on"})
+
+
+def test_a_chain_and_a_call(decidb_cli):
+    rows = decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}).execute("SELECT 1")
+    clis = {"lowered": answer(decidb_cli).with_env({'DECIDB_NATIVE_CONSTRUCTS': 'off'})}
+    assert rows and clis
+
+
+def test_written_over_several_lines(decidb_cli):
+    cli = decidb_cli.with_env(
+        {
+            "DECIDB_TEST_DIRECT_SOLVE": "off",
+        },
+    )
+    assert cli

@@ -34,6 +34,7 @@ Covers one query per auxiliary-creation site:
 import re
 
 import pytest
+from testkit.harness.config import Mode, Native
 
 
 def _lowering(cli):
@@ -42,7 +43,7 @@ def _lowering(cli):
     Every count below is a property of that formulation. Reading it off whichever
     formulation the host happens to pick would test the host instead.
     """
-    return cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})
+    return cli.under(Mode(native=Native.OFF))
 
 
 def _continuous_columns(dump: str) -> list[tuple[int, float, float]]:

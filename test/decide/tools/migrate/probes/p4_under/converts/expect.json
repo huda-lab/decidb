@@ -1,0 +1,13 @@
+{
+  "exit": 1,
+  "stdout": [
+    "line 5: imports DirectSolve, Mode, Native, Solver from testkit.harness.config",
+    "line 10: with_env becomes under(Mode(direct=DirectSolve.OFF))",
+    "line 14: with_env becomes under(Mode(solver=Solver.HIGHS))",
+    "line 19: with_env becomes under(Mode(native=Native.ON))",
+    "line 24: with_env becomes under(Mode(native=Native.OFF))",
+    "line 29: with_env becomes under(Mode(direct=DirectSolve.OFF))",
+    "Total: 11 changes in 1 of 1 files"
+  ],
+  "stderr": []
+}

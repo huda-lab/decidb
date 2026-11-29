@@ -49,6 +49,7 @@ import re
 import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
+from testkit.harness.config import DirectSolve, Mode
 
 
 # `SUM(w * x)` over two rows, as both DeciDB SQL and an oracle model. The weight and the
@@ -362,7 +363,7 @@ def test_a_column_or_objective_outside_the_window_is_solved(decidb_cli_highs, or
     - small-objective: the objective scaled up. A 2e-12 Hessian entry was dropped, and HiGHS answered x = 0.
     - large-cost: the linear coefficients cap the objective's scale. Costs read as infinite failed the solve.
     """
-    cli = decidb_cli_highs.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+    cli = decidb_cli_highs.under(Mode(direct=DirectSolve.OFF))
     rows, _ = cli.execute(f"SELECT * FROM (VALUES (1),(2)) t(id) DECIDE {decide}", expect_number_range=large)
     result, columns = build(oracle_solver)
 
@@ -405,7 +406,7 @@ def test_an_objective_spanning_the_window_is_refused_in_sql_terms(decidb_cli_hig
     entries 1e-12 and 1e14 side by side, and the query is refused at the objective rather than solved with the small
     entry dropped.
     """
-    cli = decidb_cli_highs.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+    cli = decidb_cli_highs.under(Mode(direct=DirectSolve.OFF))
     cli.assert_error_at(
         """
         SELECT id, x FROM (VALUES (1,1e-6),(2,1e7)) t(id,w)
@@ -449,7 +450,7 @@ def test_a_repair_model_highs_refuses_is_reported_as_such(decidb_cli_highs):
     answer, that refusal would report "no loosening of the clauses you wrote restores feasibility", which `x >= 5`
     refutes.
     """
-    cli = decidb_cli_highs.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+    cli = decidb_cli_highs.under(Mode(direct=DirectSolve.OFF))
     rows, cols = cli.execute(
         """
         DIAGNOSE SELECT id, x FROM (VALUES (1,1e-6),(2,1e7)) t(id,w)
@@ -497,7 +498,7 @@ def test_a_repair_model_highs_refuses_is_reported_as_such(decidb_cli_highs):
 def test_a_refusal_a_decision_limit_causes_says_so(decidb_cli_highs, sql, at, word):
     """As written, each fits the window; a scaled `x` puts a 1.07374e+09 entry beside 1e-16, or a 2.3e+18 Hessian
     entry beside 2e-8. The refusal points at the row or the objective, and the scaled numbers appear nowhere."""
-    cli = decidb_cli_highs.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+    cli = decidb_cli_highs.under(Mode(direct=DirectSolve.OFF))
     cli.assert_error_at(sql, kind="Not implemented Error", at=at, word=word, expect_number_range=True)
     stderr = cli.execute_raw(sql, expect_number_range=True).stderr
     assert "1.07374" not in stderr and "2.30584" not in stderr, stderr
@@ -522,7 +523,7 @@ def test_a_refusal_the_written_numbers_cause_quotes_them(decidb_cli_highs, claus
     - bound-too-large: 1e-45 cannot be scaled up past a limit of 1e19; scaled, it read 1.07374e-36.
     - spread: 1e-16 and 1e10 span more than the window; scaled, 1e10 read 1.07374e+19.
     """
-    cli = decidb_cli_highs.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+    cli = decidb_cli_highs.under(Mode(direct=DirectSolve.OFF))
     sql = f"""
         SELECT id, x FROM (VALUES (1),(2)) t(id)
         DECIDE x(REAL), y(REAL)

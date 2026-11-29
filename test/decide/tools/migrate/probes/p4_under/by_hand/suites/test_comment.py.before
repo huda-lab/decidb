@@ -1,0 +1,12 @@
+import pytest
+
+
+def test_a_comment_inside(decidb_cli):
+    assert decidb_cli.with_env(
+        {"DECIDB_NATIVE_CONSTRUCTS": "off"}  # the lowering
+    )
+
+
+def test_a_comment_in_the_dict(decidb_cli):
+    assert decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS":  # the lowering
+                                "off"})

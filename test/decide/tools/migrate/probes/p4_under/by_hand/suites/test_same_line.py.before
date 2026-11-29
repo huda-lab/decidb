@@ -1,0 +1,1 @@
+import pytest; LOWERED = pytest.decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})

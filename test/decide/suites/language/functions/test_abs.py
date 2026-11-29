@@ -27,6 +27,7 @@ from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.oracle.brute_force import assert_none_feasible
 from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer, dump_counts, error_of
+from testkit.harness.config import DirectSolve, Mode, Native
 
 
 def _compute_abs_objective(decidb_rows, decidb_cols, var_name, ref_col):
@@ -1424,7 +1425,7 @@ def test_nested_abs_over_a_grouped_reducer(mode_cli):
 def test_nested_abs_over_a_grouped_reducer_lowered(decidb_cli_gurobi):
     """The same on Gurobi with every construct lowered: the sign-indicator envelope
     rather than the native ABS."""
-    _judge_grouped_nested(decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}))
+    _judge_grouped_nested(decidb_cli_gurobi.under(Mode(native=Native.OFF)))
 
 
 @_NESTED_SOLVERS
@@ -1642,7 +1643,7 @@ def test_abs_objective_explain_says_how_it_is_pinned(decidb_cli, tmp_path):
     """With every construct lowered, a negated ABS under MINIMIZE needs the sign indicator (one binary column) and the
     same ABS under MAXIMIZE keeps the plain envelope (none). Both plans say the ABS became a helper decision: the model
     holds the difference, so it is read there."""
-    cli = decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})
+    cli = decidb_cli.under(Mode(native=Native.OFF))
 
     def plan(objective):
         out = cli.execute_raw("EXPLAIN " + _signed_objective(objective)).stdout
@@ -1715,7 +1716,7 @@ _ONE_ROW = "(SELECT 1 AS id) t"
 
 def _abs_lowering(cli):
     """The Big-M lowering of ABS, which is the formulation whose constants these tests read."""
-    return cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})
+    return cli.under(Mode(native=Native.OFF))
 
 
 def _abs_sign_rows(dump: str, aux_col: int) -> tuple[float, float, float]:
@@ -1882,7 +1883,7 @@ def test_abs_auxiliary_takes_the_scope_its_argument_reads(
     cli = mode_cli
     if cli_fixture == "decidb_cli_gurobi":
         # The native arm, which the default takes only where no Big-M exists.
-        cli = cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "force"})
+        cli = cli.under(Mode(native=Native.FORCE))
     sql = f"""
         SELECT id, d FROM {_SCOPE_ROWS}
         DECIDE {declare} SUCH THAT {clause} MAXIMIZE SUM(w * d) ORDER BY id"""
@@ -2142,7 +2143,7 @@ def test_an_abs_in_a_helper_pushed_up_is_pinned_exactly(mode_cli, extra_env, cla
 def test_a_shared_abs_in_a_definition_is_pinned_whichever_clause_reads_it_first(decidb_cli_gurobi, swapped):
     """The same pair over `sum(abs(x - 3) + power(x, 2))`, a body a definition holds (`t = q` when two readers push it
     opposite ways): the left side is at most 30, so `>= 50` is infeasible in either order."""
-    cli = decidb_cli_gurobi.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+    cli = decidb_cli_gurobi.under(Mode(direct=DirectSolve.OFF))
     clauses = ["x + sum(abs(x - 3) + power(x, 2)) <= 100", "x + sum(abs(x - 3) + power(x, 2)) >= 50"]
     clause = " AND ".join(reversed(clauses) if swapped else clauses)
     _judge_shared(cli, clause, _shared_between(_squared_total, low=50, high=100))
@@ -2170,7 +2171,7 @@ _SHARED_BINARIES = [
 def test_a_shared_abs_pays_for_the_exact_encoding_only_where_a_reader_needs_it(
     decidb_cli_gurobi, tmp_path, clause, binaries
 ):
-    cli = decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})
+    cli = decidb_cli_gurobi.under(Mode(native=Native.OFF))
     dump = cli.dump_model(_shared_sql(clause), tmp_path / "model.dump")
     assert len(re.findall(r"^col \d+: .* bin=1 ", dump, re.MULTILINE)) == binaries
 
@@ -2200,7 +2201,7 @@ def test_abs_in_a_helper_a_hard_min_reads_is_boxed(mode_cli):
 
 
 def test_abs_in_a_definition_a_hard_min_reads_is_boxed(decidb_cli_gurobi, tmp_path):
-    cli = decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "force"})
+    cli = decidb_cli_gurobi.under(Mode(native=Native.FORCE))
     dump = cli.dump_model(_shared_sql("x + min(abs(x - 3) + power(x, 2)) <= 12"), tmp_path / "model.dump")
     assert int(re.search(r"^num_genconstrs: (\d+)", dump, re.MULTILINE).group(1)) == 1 + _SHARED_ROWS
 

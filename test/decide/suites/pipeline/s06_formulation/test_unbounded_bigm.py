@@ -43,6 +43,7 @@ import tempfile
 import pytest
 
 from testkit.harness.output import DeciDBCliError
+from testkit.harness.config import Mode, Native
 
 # Three rows is enough for every shape here; the point is the model, not the data.
 _ROWS = "(VALUES (1),(2),(3)) t(id)"
@@ -50,7 +51,7 @@ _ROWS = "(VALUES (1),(2),(3)) t(id)"
 
 def test_hard_minmax_over_unbounded_variable_is_refused(decidb_cli):
     """``MAX(x) >= 5`` lowered needs an indicator, and an indicator needs a finite M."""
-    lowering = decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})
+    lowering = decidb_cli.under(Mode(native=Native.OFF))
     lowering.assert_error_at(
         f"""
         SELECT id, x FROM {_ROWS}
@@ -71,7 +72,7 @@ def test_not_equal_over_unbounded_variable_is_refused(decidb_cli, constraint):
     Per-row expands in place; the aggregate form is deferred until the flat columns
     exist. They took the same 1e6 floor and now take the same refusal.
     """
-    lowering = decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})
+    lowering = decidb_cli.under(Mode(native=Native.OFF))
     lowering.assert_error_at(
         f"""
         SELECT id, x FROM {_ROWS}
@@ -92,7 +93,7 @@ def test_composed_minmax_over_unbounded_variable_is_refused(decidb_cli):
     propagation from supplying an upper bound and lets this reach the auxiliary
     Big-M at all.
     """
-    lowering = decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})
+    lowering = decidb_cli.under(Mode(native=Native.OFF))
     lowering.assert_error_at(
         f"""
         SELECT id, x FROM {_ROWS}
@@ -140,7 +141,7 @@ def test_derived_bound_still_answers(decidb_cli):
     derived from x's — without that, the outer Big-M would see an unbounded column
     and refuse a query whose bound was there to be computed.
     """
-    lowering = decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})
+    lowering = decidb_cli.under(Mode(native=Native.OFF))
     rows, cols = lowering.execute(
         f"""
         SELECT id, x FROM {_ROWS}
@@ -218,7 +219,7 @@ def test_native_path_reports_unbounded_rather_than_the_integer_ceiling(decidb_cl
     itself. Under ``DECIDB_FORCE_SOLVER=highs`` this query still lowers and still meets
     the Big-M refusal above — correct behaviour, and a different test.
     """
-    native = decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "force"})
+    native = decidb_cli_gurobi.under(Mode(native=Native.FORCE))
     sql = f"""
         SELECT id, x FROM {_ROWS}
         DECIDE x(INT)
@@ -238,7 +239,7 @@ def test_native_path_still_answers_a_bounded_query(decidb_cli_gurobi):
     and that capability is the reason the check keys on the returned VALUE rather
     than on the box being open. Gurobi-pinned for the same reason as above.
     """
-    native = decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "force"})
+    native = decidb_cli_gurobi.under(Mode(native=Native.FORCE))
     rows, cols = native.execute(
         f"""
         SELECT id, x FROM {_ROWS}

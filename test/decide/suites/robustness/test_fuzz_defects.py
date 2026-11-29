@@ -3,6 +3,7 @@
 import pytest
 
 from suites.language.scope_cases import answer
+from testkit.harness.config import Mode, Solver
 
 SETUP = "SET decide_direct_solve = 'off';\n"
 
@@ -52,7 +53,7 @@ def test_a_pinned_keyed_decision_bounds_a_max_on_highs(decidb_cli):
     that read its instances). The row with no instance stopped the bound, and HiGHS refused for want of one."""
     sql = """SELECT id, x FROM (VALUES (1, 'a', 10), (2, 'a', 10), (3, NULL, 4)) t(id, p, v)
         DECIDE per t.p: x(REAL) SUCH THAT x = t.v AND max(x) >= 5 MAXIMIZE sum(x) ORDER BY id"""
-    cli = decidb_cli.with_env({"DECIDB_FORCE_SOLVER": "highs"})
+    cli = decidb_cli.under(Mode(solver=Solver.HIGHS))
     assert [row["x"] for row in answer(cli, SETUP + sql)] == [10, 10, None]
 
 
@@ -71,7 +72,7 @@ def test_a_crossed_box_leaves_every_helper_bounded_on_highs(decidb_cli):
             <= ((t.cap - max(min(per t.k: t.v) by (t.h, t.w + t.v)) by (t.g)) - 5)
         MAXIMIZE sum(t.c * x) + sum(y) + sum(z) + min(when t.p: (y + min(when t.v > 1 per t.h: y) by (t.h, t.w + t.v)))
         ORDER BY t.id"""
-    decidb_cli.with_env({"DECIDB_FORCE_SOLVER": "highs"}).assert_error_at(
+    decidb_cli.under(Mode(solver=Solver.HIGHS)).assert_error_at(
         SETUP + sql, kind="Invalid Input Error", word="infeasible"
     )
 

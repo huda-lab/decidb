@@ -46,6 +46,7 @@ from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from suites.language.scope_oracle import CONSTANT, Decision, Reduce, Scoped, ScopedModel, ScopedObjective
+from testkit.harness.config import DirectSolve, Mode
 
 
 def _agrees_with_oracle(cli, solver, sql, rows, clauses, objective=None):
@@ -1480,7 +1481,7 @@ def test_a_refusal_names_a_norm_as_it_was_written(decidb_cli, norm, written):
 
 def _canonical_reading(cli, clause):
     """The canonical layer of a clause as EXPLAIN prints it, without box glyphs or whitespace."""
-    out = cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"}).execute_raw(
+    out = cli.under(Mode(direct=DirectSolve.OFF)).execute_raw(
         f"EXPLAIN SELECT id, x FROM {_NESTED_ROWS} DECIDE x(INT) SUCH THAT x <= 5 AND {clause} MAXIMIZE SUM(x)"
     )
     assert out.returncode == 0 and not out.stderr.strip(), out.stderr

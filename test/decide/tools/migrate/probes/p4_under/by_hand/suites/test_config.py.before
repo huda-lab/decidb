@@ -1,0 +1,7 @@
+import pytest
+
+
+def test_imports_from_the_config_inside(decidb_cli):
+    from testkit.harness.config import scaled
+
+    assert decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}).execute(scaled(1))

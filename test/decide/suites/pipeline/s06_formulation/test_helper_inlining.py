@@ -55,6 +55,7 @@ from suites.language.frames.test_composition import (
     _judged,
 )
 from testkit.oracle.model import ObjSense, VarType
+from testkit.harness.config import Mode, Native
 
 Y = Var("y")
 ROWS = table_rows(EDGE, EDGE_ROWS)
@@ -283,7 +284,7 @@ class TestIntoMembers:
                           + 0.10 * sum(t.d) by (t.m) <= t.c
             MAXIMIZE sum(ship)
             ORDER BY tid"""
-        dump = decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}).dump_model(sql, tmp_path / "nest.dump")
+        dump = decidb_cli.under(Mode(native=Native.OFF)).dump_model(sql, tmp_path / "nest.dump")
         assert dump_counts(dump) == counts
         if west is not None:
             east = frozenset({(0, 1.0), (1, 1.0)})
@@ -441,7 +442,7 @@ class TestKept:
         read by both of A's rows, and written into each it would be a column and a row twice
         where the helper is one: the helpers stay -- six columns, their two definitions. (With
         native constructs off there is no Big-M to lower it with, and the query is refused.)"""
-        cli = decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "on"})
+        cli = decidb_cli_gurobi.under(Mode(native=Native.ON))
         rows = ((1, "A", 1, 4, 2), (2, "A", 2, 6, 1), (3, "B", 1, 7, 2))
         sql = f"""SELECT id, x {table('t', EDGE, rows)} DECIDE x(INT)
             SUCH THAT max(sum(x + 1) by (t.product)) >= 15 MINIMIZE sum(x) ORDER BY id"""

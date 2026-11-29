@@ -15,6 +15,7 @@ from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 from testkit.judge.answer import judge_assignment as judge, judge_rows
 from testkit.oracle.brute_force import optimum
+from testkit.harness.config import Mode, Native
 
 _INFINITY = "CAST('Infinity' AS DOUBLE)"
 _MINUS_INFINITY = "CAST('-Infinity' AS DOUBLE)"
@@ -24,12 +25,12 @@ _UNBOUNDED = r"unbounded"
 
 def _lowered(cli):
     """The Big-M encoding, whatever the host's solver can state natively."""
-    return cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})
+    return cli.under(Mode(native=Native.OFF))
 
 
 def _native(cli):
     """Every construct the backend declares, stated natively (HiGHS declares none)."""
-    return cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "force"})
+    return cli.under(Mode(native=Native.FORCE))
 
 
 def _answer(cli, sql, **options):

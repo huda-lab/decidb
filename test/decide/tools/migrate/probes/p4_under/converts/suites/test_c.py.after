@@ -1,0 +1,31 @@
+"""Each mode variable set to one of its values, on wrappers reached in several ways, becomes Mode."""
+
+import pytest
+
+from suites.language.scope_cases import answer
+from testkit.harness.config import DirectSolve, Mode, Native, Solver
+
+
+@pytest.fixture
+def off_cli(decidb_cli):
+    return decidb_cli.under(Mode(direct=DirectSolve.OFF))
+
+
+def test_each_variable(decidb_cli, decidb_cli_gurobi):
+    assert decidb_cli.under(Mode(solver=Solver.HIGHS))
+    assert decidb_cli.under(Mode(solver=Solver.GUROBI))
+    assert decidb_cli.under(Mode(direct=DirectSolve.REQUIRE))
+    assert decidb_cli.under(Mode(direct=DirectSolve.AUTO))
+    assert decidb_cli_gurobi.under(Mode(native=Native.FORCE))
+    assert decidb_cli_gurobi.under(Mode(native=Native.ON))
+
+
+def test_a_chain_and_a_call(decidb_cli):
+    rows = decidb_cli.under(Mode(native=Native.OFF)).execute("SELECT 1")
+    clis = {"lowered": answer(decidb_cli).under(Mode(native=Native.OFF))}
+    assert rows and clis
+
+
+def test_written_over_several_lines(decidb_cli):
+    cli = decidb_cli.under(Mode(direct=DirectSolve.OFF))
+    assert cli

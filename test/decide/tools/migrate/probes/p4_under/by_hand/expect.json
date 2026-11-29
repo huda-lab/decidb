@@ -1,0 +1,19 @@
+{
+  "exit": 2,
+  "stdout": [],
+  "stderr": [
+    "p4_under: FAILED, nothing written:",
+    "suites/test_bare.py:2: the with_env call comes before the module's last import; convert it by hand",
+    "suites/test_binds.py:2: the module holds Native, which the rewrite imports; convert it by hand",
+    "suites/test_binds.py:5: the module holds Mode, which the rewrite imports; convert it by hand",
+    "suites/test_binds.py:9: the module holds Solver, which the rewrite imports; convert it by hand",
+    "suites/test_binds.py:10: the module holds DirectSolve, which the rewrite imports; convert it by hand",
+    "suites/test_comment.py:5: the with_env call holds more than its dict (a comment?); convert it by hand",
+    "suites/test_comment.py:11: the with_env call holds more than its dict (a comment?); convert it by hand",
+    "suites/test_config.py:5: the module imports from testkit.harness.config already; convert it by hand",
+    "suites/test_early.py:3: the with_env call comes before the module's last import; convert it by hand",
+    "suites/test_dotted.py:1: the module holds DirectSolve, which the rewrite imports; convert it by hand",
+    "suites/test_dotted.py:4: the module holds Native, which the rewrite imports; convert it by hand",
+    "suites/test_same_line.py:1: the with_env call comes before the module's last import; convert it by hand"
+  ]
+}

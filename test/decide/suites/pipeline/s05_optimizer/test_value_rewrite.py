@@ -51,6 +51,7 @@ from suites.language.scope_oracle import (
     ScopedObjective,
 )
 from testkit.oracle.model import ObjSense, VarType
+from testkit.harness.config import DirectSolve, Mode, Native
 
 #: The decision as a tuple term of a clause.
 X = lambda r: {"ship": 1}  # noqa: E731
@@ -250,7 +251,7 @@ def test_a_term_beside_a_reducer_is_one_row_per_group_when_the_by_key_determines
     which groups one row reads: a depot with one capacity is written into its row, with no
     helper decision, and a depot whose two shipments differ in demand keeps its column, since
     each of its two rows would hold its members. The answer is the same either way."""
-    cli = mode_cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+    cli = mode_cli.under(Mode(direct=DirectSolve.OFF))
     sql = f"""
         SELECT shipmentID, ship, open {from_clause()}
         DECIDE ship(INT), per D.depotID: open(BOOL)
@@ -870,7 +871,7 @@ def test_abs_around_a_sum_helper_boxes_each_row_by_its_groups_reach(decidb_cli_h
         SUCH THAT x <= t.cap AND x <= abs(t.w * sum(x) by (t.g) - 70) + 1
         MAXIMIZE SUM(x)
         ORDER BY id"""
-    native = decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "force"})
+    native = decidb_cli_gurobi.under(Mode(native=Native.FORCE))
     dump = native.dump_model(sql, tmp_path / "gurobi.dump")
     assert dump_bounds(dump)[-len(rows) :] == [(-70.0, 20.0)] * 3 + [(-70.0, 110.0)] * 2
     dump = decidb_cli_highs.dump_model(sql, tmp_path / "highs.dump")

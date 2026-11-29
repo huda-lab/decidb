@@ -33,6 +33,7 @@ from suites.language.scope_cases import (  # noqa: F401 -- fixture
 from suites.diagnose.test_variants_nests_and_frames import _achievable, _findings
 from testkit.oracle.model import SolverStatus, VarType
 from testkit.judge.answer import judge_language
+from testkit.harness.config import DirectSolve, Mode
 
 #: One row of a VALUES list, and the list itself, which runs to the list's closing parenthesis. A cell is a literal, so
 #: a row holds no parenthesis but in a string, and the rows are written `(VALUES (..), (..))` on one line. A list
@@ -163,7 +164,7 @@ def _each_order(case: Case):
 
 @pytest.fixture(scope="module")
 def solver_path(decidb_cli):
-    return decidb_cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+    return decidb_cli.under(Mode(direct=DirectSolve.OFF))
 
 
 # ---------------------------------------------------------------------------

@@ -25,6 +25,7 @@ import pytest
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from suites.diagnose import relation as _diagnose_relation
 from testkit.judge.invariants import assert_backends_agree, assert_edits_are_users_text
+from testkit.harness.config import Mode, Native
 
 
 _BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
@@ -2338,7 +2339,7 @@ class TestNativeConstructDiagnosis:
             return proc.stdout + proc.stderr
 
         native = diagnosis(cli)
-        lowered = diagnosis(cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}))
+        lowered = diagnosis(cli.under(Mode(native=Native.OFF)))
         assert "infeasible" in native.lower(), native
         assert native == lowered, f"the two arms disagree on {construct!r}:\n{native}\n---\n{lowered}"
 
@@ -2396,7 +2397,7 @@ class TestNativeConstructDiagnosis:
         script = f".mode csv\nDIAGNOSE {self._MINMAX_SQL};\n"
         arms = {
             "gurobi (native)": decidb_cli_gurobi,
-            "gurobi (lowered)": decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}),
+            "gurobi (lowered)": decidb_cli_gurobi.under(Mode(native=Native.OFF)),
             "highs": decidb_cli_highs,
         }
         seen = {}
@@ -2505,7 +2506,7 @@ class TestRepairsTheModelCanReach:
         by_backend = {}
         arms = {
             "gurobi (native)": decidb_cli_gurobi,
-            "gurobi (lowered)": decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}),
+            "gurobi (lowered)": decidb_cli_gurobi.under(Mode(native=Native.OFF)),
             "highs": decidb_cli_highs,
         }
         for label, runner in arms.items():
@@ -2578,7 +2579,7 @@ class TestRepairsTheModelCanReach:
         sql, _, _ = self._WIDENING_CASES[case]
         arms = {
             "gurobi (native)": decidb_cli_gurobi,
-            "gurobi (lowered)": decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}),
+            "gurobi (lowered)": decidb_cli_gurobi.under(Mode(native=Native.OFF)),
             "highs": decidb_cli_highs,
         }
         by_backend = {}
@@ -2750,8 +2751,8 @@ class TestRepairsTheModelCanReach:
         # hold whatever the members reach rather than just the bound — and it kept
         # reporting an objective of 89 after the lowered arms already read 92.
         arms = {
-            "gurobi (lowered)": decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}),
-            "gurobi (native)": decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": "force"}),
+            "gurobi (lowered)": decidb_cli_gurobi.under(Mode(native=Native.OFF)),
+            "gurobi (native)": decidb_cli_gurobi.under(Mode(native=Native.FORCE)),
             "highs": decidb_cli_highs,
         }
         for label, runner in arms.items():

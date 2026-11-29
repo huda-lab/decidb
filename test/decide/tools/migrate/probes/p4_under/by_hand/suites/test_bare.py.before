@@ -1,0 +1,2 @@
+def test_no_import(decidb_cli):
+    assert decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})

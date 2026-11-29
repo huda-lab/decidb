@@ -16,6 +16,7 @@ import pytest
 from suites.diagnose import relation as _diagnose_relation
 from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import from_clause, table
+from testkit.harness.config import DirectSolve, Mode
 
 _BOX = re.compile(r"[│┌┐└┘├┤┬┴┼─\s]")
 
@@ -24,7 +25,7 @@ def _plan(cli, sql: str) -> str:
     """EXPLAIN's DECIDE node with every box glyph and all whitespace removed: the box
     wraps values mid-token, so nothing may depend on where a line breaks. Only the solver
     path plans a DECIDE node, so the plan is taken with direct solve off."""
-    out = cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"}).execute_raw(f"EXPLAIN {sql}")
+    out = cli.under(Mode(direct=DirectSolve.OFF)).execute_raw(f"EXPLAIN {sql}")
     assert out.returncode == 0 and not out.stderr.strip(), out.stderr
     return _BOX.sub("", out.stdout)
 
@@ -241,7 +242,7 @@ def test_explain_a_nested_objective_accounts_for_each_helper(decidb_cli):
 
 def _analyze(cli, sql: str) -> str:
     """EXPLAIN ANALYZE's DECIDE node, as `_plan` prints it: the run adds what the data made of each clause."""
-    out = cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"}).execute_raw(f"EXPLAIN ANALYZE {sql}")
+    out = cli.under(Mode(direct=DirectSolve.OFF)).execute_raw(f"EXPLAIN ANALYZE {sql}")
     assert out.returncode == 0 and not out.stderr.strip(), out.stderr
     return _BOX.sub("", out.stdout)
 

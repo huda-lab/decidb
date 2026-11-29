@@ -42,6 +42,7 @@ from suites.language.scope_cases import (
 )  # noqa: F401 -- fixture
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.judge.answer import judge_language
+from testkit.harness.config import Mode, Native
 
 X = Var("x")
 MAXIMIZE_X = Objective(ObjSense.MAXIMIZE, reduce("sum", X))
@@ -136,7 +137,7 @@ def test_the_running_example_is_a_helper_per_path_group(decidb_cli, tmp_path, ca
     envelope row per member; c2's one member is the MAX (p. 112), and the group `when t.p`
     leaves empty, c3, has no value and no column: eight columns, four envelope rows and the
     three clause rows (p. 115)."""
-    dump = decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}).dump_model(case.sql, tmp_path / "f1.dump")
+    dump = decidb_cli.under(Mode(native=Native.OFF)).dump_model(case.sql, tmp_path / "f1.dump")
     assert dump_counts(dump) == counts
     assert [line for line in dump.splitlines() if line.startswith("row ")] == rows, dump
     # A MAX pushed down needs only its envelope: no indicator, no Big-M (D79).
@@ -166,7 +167,7 @@ def test_a_nested_extremum_under_a_max_takes_its_push(scope_solver, tmp_path, de
     result = decidb_cli.execute_raw(sql)
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
     assert judge_language(model, answer(decidb_cli, sql), clauses, objective) == pytest.approx(35, abs=1e-6)
-    dump = decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}).dump_model(sql, tmp_path / "m.dump")
+    dump = decidb_cli.under(Mode(native=Native.OFF)).dump_model(sql, tmp_path / "m.dump")
     assert dump_counts(dump) == {"num_vars": 9, "num_rows": 7}
     assert "bin=1" not in dump, dump
 
@@ -811,7 +812,7 @@ def test_a_root_bound_reaches_a_nested_closing_link(decidb_cli_highs, scope_solv
     """An `=` pins every MAX of the nest from both sides, and nothing bounds `x` but the
     root: the inner helper's Big-M is read off the outer one's box, which the row bounds
     (DeriveReducerMemberBounds). Lowered, on HiGHS, it answers."""
-    cli = decidb_cli_highs.with_env({"DECIDB_NATIVE_CONSTRUCTS": "force"})
+    cli = decidb_cli_highs.under(Mode(native=Native.FORCE))
     clause_sql = f"per t.g: {nest_sql} = {bound}"
     clauses = [clause(eq(nest, bound), per=("g",))]
     model = AnrModel(table_rows(BOUND_COLUMNS, BOUND_ROWS), [Decision("x", ub=50)])
@@ -863,7 +864,7 @@ def test_a_minimum_with_no_bound_above_is_refused_by_name(decidb_cli_highs):
     """`min(sum(x) by (t.g, t.h)) by (t.g) = 10` caps the smallest group sum only: the
     others reach any value, so the MIN's closing side has no Big-M, and the lowering names
     the inner reducer with no bound, as written."""
-    cli = decidb_cli_highs.with_env({"DECIDB_NATIVE_CONSTRUCTS": "force"})
+    cli = decidb_cli_highs.under(Mode(native=Native.FORCE))
     sql = _bound_query("per t.g: min(sum(x) by (t.g, t.h)) by (t.g) = 10")
     cli.assert_error_at(
         sql,

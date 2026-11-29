@@ -11,12 +11,13 @@ and `when`/`per` wrappers.
 """
 
 import pytest
+from testkit.harness.config import DirectSolve, Mode
 
 
 @pytest.fixture
 def decidb_cli(decidb_cli):
     # These tests inspect the solver's model, which direct solve does not build, so they run on the solver path.
-    return decidb_cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+    return decidb_cli.under(Mode(direct=DirectSolve.OFF))
 
 
 _PAIRS = [

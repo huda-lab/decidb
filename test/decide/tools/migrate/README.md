@@ -49,6 +49,10 @@ self-test. Each codemod is a rule over one file's bytes:
   `request.getfixturevalue`, that name becomes `mode_cli` with `indirect=["mode_cli"]`, each fetch becomes `mode_cli`,
   and `request` leaves the signature when nothing else reads it. A fetch of anything else stops the run, with its file
   and line.
+- `p4_under.py` names the mode a `with_env` call sets with `Mode`: `.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})`
+  becomes `.under(Mode(native=Native.OFF))` where the dict is a literal of one item that sets a variable of a field of
+  `Mode` to a member of its enum, and the module imports `Mode` and the enums from `testkit.harness.config`. Every
+  other `with_env` call stays.
 
 They take ROOT as the Phase 1 scripts do, with the same dry run, `--write`, exit status and `--self-test`; ROOT is the
 folder that holds `suites/`:
@@ -57,6 +61,9 @@ folder that holds `suites/`:
 test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_mode_cli.py test/decide            # dry run
 test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_mode_cli.py test/decide --write
 test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_mode_cli.py --self-test            # the probes
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_under.py test/decide               # dry run
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_under.py test/decide --write
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/p4_under.py --self-test               # the probes
 ```
 
 The probes are in `probes/<codemod>/`, one folder per case: its inputs as `X.before`, the files a write must give as

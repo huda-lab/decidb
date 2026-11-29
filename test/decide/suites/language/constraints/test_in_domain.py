@@ -13,6 +13,7 @@ from testkit.judge.answer import compare_solutions
 from testkit.judge.answer import judge_rows
 from testkit.oracle.encodings import add_in_domain
 from suites.language.scope_cases import answer, dump_counts
+from testkit.harness.config import DirectSolve, Mode
 
 
 def _common_lineitem(duckdb_conn, where_clause):
@@ -613,7 +614,7 @@ def test_in_emits_one_indicator_set_per_instance_of_the_decision_and_its_domain(
     per instance of their scopes' join, and the pick-one and linking rows are one per
     instance: a constant domain over a keyed or query-wide decision takes the decision's
     scope, whatever the clause's `per`; a domain read from the data is per row."""
-    cli = mode_cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "off"})
+    cli = mode_cli.under(Mode(direct=DirectSolve.OFF))
     sql = f"""
         SELECT id, x FROM {_IN_ROWS}
         DECIDE {declare} SUCH THAT {clause} MAXIMIZE SUM(w * x) ORDER BY id"""
