@@ -8,6 +8,8 @@ Every cell answers the oracle's optimum: a class whose rows read several values 
 instance per variant (D70), a `when` that keeps no row and a reducer with no row for a
 group skip their instances (D68). Every cell is handled, so no cell is refused; never a
 wrong answer, never an internal error.
+
+Cites: guide §6, guide §7.1, D68, D70.
 """
 
 import pytest

@@ -12,6 +12,8 @@ Also covers:
   - NULL values in the per key (a class of their own; `when grp is not null`
     leaves them out)
   - Two `per` constraints on different grouping columns
+
+Cites: guide §6.2, D5, D70.
 """
 
 import pytest

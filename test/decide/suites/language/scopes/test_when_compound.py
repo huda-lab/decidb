@@ -6,6 +6,8 @@ Covers:
   - AND compound on per-row constraint
   - AND compound on objective
   - OR compound on per-row constraint
+
+Cites: guide §6.3.
 """
 
 from testkit.oracle.model import VarType, ObjSense

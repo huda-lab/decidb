@@ -21,6 +21,8 @@ Covered:
   - test_per_single_row_groups:      `per` with |group| = 1 — degenerate group cardinality
   - test_per_zero_coefficient_group: `per` where one group's aggregate is vacuous (all-zero coeffs)
   - test_per_null_group_with_when:   NULL per key + when — NULL rows form a class; a class the when empties has no clause
+
+Cites: guide §6.2, D5.
 """
 
 import pytest

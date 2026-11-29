@@ -6,6 +6,8 @@ Covers:
   - Boundary: all rows match (equivalent to no WHEN)
   - Mixed conditional + unconditional constraints
   - Constant coefficient in SUM with WHEN
+
+Cites: guide §6.3.
 """
 
 import pytest

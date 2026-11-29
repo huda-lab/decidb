@@ -11,6 +11,8 @@ key is NULL is in no class.
 
 Model size is read from DECIDB_DUMP_MODEL; optima are judged against
 `testkit.cases.scoped.ScopedModel`, which follows the ANR definition literally.
+
+Cites: guide §6, guide §6.1, guide §6.2, guide §6.3, D5, D6, D19, S9.
 """
 
 import math

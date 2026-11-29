@@ -14,6 +14,8 @@ These tests pin down both:
   - Semantic correctness: the qualifier resolves to the right column,
     so qualified and unqualified keys produce identical solutions for
     equivalent queries.
+
+Cites: guide §6.2.
 """
 
 from testkit.oracle.model import VarType, ObjSense

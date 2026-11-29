@@ -16,6 +16,8 @@ that class, which is an error naming it (D8, D18).
 
 Example 1 is written bare, `ship <= 0.20 * sum(ship)`: a clause with no `when`, `per` or
 `by` follows the same rules (D30).
+
+Cites: guide §6.5, D30, D89.
 """
 
 import pytest

@@ -10,6 +10,8 @@ This file pins:
     parenthesized spelling.
 
 See `context/docs/language/guide.md` §6.
+
+Cites: guide §4, guide §5.3, guide §6.3.
 """
 
 from testkit.oracle.model import VarType, ObjSense

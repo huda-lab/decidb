@@ -5,6 +5,8 @@ A multi-column per key partitions constraints by composite groups:
 emits one ``sum(x) <= 5`` constraint per distinct composite tuple. The oracle
 mirrors that by grouping the fetched rows in Python and emitting one
 ``add_constraint`` call per non-empty group.
+
+Cites: guide §6.2.
 """
 
 from testkit.oracle.model import VarType, ObjSense

@@ -7,6 +7,8 @@ from that reading, judged by the scope model (`testkit.cases.scoped.ScopedModel`
 `testkit/oracle/language.py` where reducers nest, or, for a shape no oracle states, by enumerating every
 assignment (`testkit/oracle/brute_force.py`). A test
 runs on both solvers; where one cannot load the model, its refusal is asserted instead.
+
+Cites: guide §1.1, guide §6, D30, D34, D35, D41, D72.
 """
 
 import pytest

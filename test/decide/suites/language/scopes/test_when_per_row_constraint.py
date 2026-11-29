@@ -6,6 +6,8 @@ Covers:
   - Boundary: all rows match (equivalent to unconditional per-row)
   - test_when_row_real: REAL variable (no implicit [0,1] cap) + WHEN
     per-row — continuous skip-constraint path
+
+Cites: guide §6.3.
 """
 
 from testkit.oracle.model import VarType, ObjSense

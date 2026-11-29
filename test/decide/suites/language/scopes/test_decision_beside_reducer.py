@@ -7,6 +7,8 @@ otherwise no single solver value exists to compare with the reduced number.
 
 These tests also pin error ownership.  Unsupported mixtures are binder/planning
 errors with SQL-level guidance, never late physical-extractor errors.
+
+Cites: guide §6.4, D30.
 """
 
 import pytest
