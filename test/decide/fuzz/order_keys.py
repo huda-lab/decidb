@@ -13,9 +13,11 @@ import unicodedata
 
 from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.language import PER_ROW, AnrModel, Col, Decision, Objective, Over, Var, clause, le, reduce
+from testkit.cases.build import Text, number
+from testkit.cases.sqltext import inline
 
 from .frames import frame
-from .runner import Case, Reference, Text, inline, number
+from .runner import Case, Reference
 
 COLUMNS = (("id", "INT"), ("k", "VARCHAR"), ("v", "DOUBLE"), ("w", "VARCHAR"))
 LETTERS = ("a", "A", "b", "B", "c", "C", "d", "D", "é", "e", "E", "É", "Z", "z", "aa", "AA")

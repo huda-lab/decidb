@@ -27,8 +27,10 @@ from testkit.oracle.language import (
     eq,
     reduce,
 )
+from testkit.cases.build import Text, column, number
+from testkit.cases.sqltext import inline, stored
 
-from .runner import Case, Reference, Text, column, inline, number, stored
+from .runner import Case, Reference
 
 COLUMNS = (("id", "INT"), ("p", "VARCHAR"), ("s", "INT"), ("v", "INT"), ("w", "INT"), ("o", "INT"), ("f", "BOOLEAN"))
 NULL = Text("NULL", Col(lambda row: None))

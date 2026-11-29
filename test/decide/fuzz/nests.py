@@ -33,8 +33,10 @@ from testkit.oracle.language import (
     le,
     reduce,
 )
+from testkit.cases.build import Text, column, number
+from testkit.cases.sqltext import inline, stored
 
-from .runner import Case, Reference, Text, column, inline, number, stored
+from .runner import Case, Reference
 from testkit.oracle.tolerance import FLOAT
 
 COLUMNS = (

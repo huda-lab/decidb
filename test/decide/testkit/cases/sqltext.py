@@ -8,12 +8,16 @@ The values are a closed set, ``SqlValue``. Any other type raises ``TypeError``: 
 disagreed on it (``str`` against ``repr``), so no one text is right. A Boolean keeps the two spellings they gave it,
 ``TRUE`` without a type and ``true`` with one: the suite log pairs queries by their exact text, so one spelling would
 change queries.
+
+``stored`` and ``inline`` write rows, each a mapping from column name to value, with ``literal``: as a ``CREATE TABLE``
+and an ``INSERT`` statement, or as a ``VALUES`` source whose every value is cast to its column's type. ``columns`` gives
+each column's name and SQL type, in the order the text writes them.
 """
 
 from __future__ import annotations
 
 import math
-from typing import TypeAlias
+from typing import Mapping, Sequence, TypeAlias
 
 #: The kinds of value a case writes into its SQL.
 SqlValue: TypeAlias = None | bool | int | float | str
@@ -58,3 +62,18 @@ def _value_text(value: SqlValue) -> str:
             return "'" + value.replace("'", "''") + "'"
         case _:
             raise TypeError(f"no SQL literal for {type(value).__name__}: {value!r}")
+
+
+def stored(name: str, columns: Sequence[tuple[str, str]], rows: Sequence[Mapping]) -> str:
+    """``CREATE TABLE`` and ``INSERT`` for ``rows``; ``columns`` are (name, type) pairs."""
+    names = ", ".join(f"{column} {kind}" for column, kind in columns)
+    values = ", ".join("(" + ", ".join(literal(row[column]) for column, _ in columns) + ")" for row in rows)
+    return f"CREATE TABLE {name}({names});\nINSERT INTO {name} VALUES {values};\n"
+
+
+def inline(alias: str, columns: Sequence[tuple[str, str]], rows: Sequence[Mapping]) -> str:
+    """``rows`` as a VALUES source; every value is cast, so a column of NULLs keeps its type."""
+    values = ", ".join(
+        "(" + ", ".join(f"CAST({literal(row[column])} AS {kind})" for column, kind in columns) + ")" for row in rows
+    )
+    return f"(VALUES {values}) {alias}({', '.join(column for column, _ in columns)})"

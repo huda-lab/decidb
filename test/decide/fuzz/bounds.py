@@ -29,8 +29,9 @@ from testkit.oracle.language import (
     clause,
     reduce,
 )
+from testkit.cases.sqltext import inline, stored
 
-from .runner import Case, Reference, inline, stored
+from .runner import Case, Reference
 
 COLUMNS = (
     ("id", "INT"),

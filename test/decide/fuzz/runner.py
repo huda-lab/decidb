@@ -21,8 +21,7 @@ from typing import Mapping, Sequence
 
 from testkit.oracle.recorder import get_solver
 from testkit.oracle.model import ObjSense, SolverStatus
-from testkit.cases.sqltext import literal
-from testkit.oracle.language import AnrModel, Col, Const, Objective, ScopeError
+from testkit.oracle.language import AnrModel, Objective, ScopeError
 from testkit.harness.output import assert_no_internal_leak
 
 from . import known
@@ -43,49 +42,6 @@ def decidb_exe() -> str:
     return os.environ.get("DECIDB_EXE_PATH") or str(
         Path(__file__).resolve().parents[3] / "build" / "release" / "decidb"
     )
-
-
-# -- SQL text -----------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Text:
-    """An expression twice: as the query writes it and as the oracle reads it."""
-
-    sql: str
-    node: object
-
-    def __add__(self, other: "Text") -> "Text":
-        return Text(f"({self.sql} + {other.sql})", self.node + other.node)
-
-    def __sub__(self, other: "Text") -> "Text":
-        return Text(f"({self.sql} - {other.sql})", self.node - other.node)
-
-    def __mul__(self, other: "Text") -> "Text":
-        return Text(f"{self.sql} * {other.sql}", self.node * other.node)
-
-
-def number(value) -> Text:
-    return Text(str(value), Const(float(value)))
-
-
-def column(name: str) -> Text:
-    return Text(f"t.{name}", Col(name))
-
-
-def stored(name: str, columns: Sequence[tuple[str, str]], rows: Sequence[Mapping]) -> str:
-    """``CREATE TABLE`` and ``INSERT`` for ``rows``; ``columns`` are (name, type) pairs."""
-    names = ", ".join(f"{column} {kind}" for column, kind in columns)
-    values = ", ".join("(" + ", ".join(literal(row[column]) for column, _ in columns) + ")" for row in rows)
-    return f"CREATE TABLE {name}({names});\nINSERT INTO {name} VALUES {values};\n"
-
-
-def inline(alias: str, columns: Sequence[tuple[str, str]], rows: Sequence[Mapping]) -> str:
-    """``rows`` as a VALUES source; every value is cast, so a column of NULLs keeps its type."""
-    values = ", ".join(
-        "(" + ", ".join(f"CAST({literal(row[column])} AS {kind})" for column, kind in columns) + ")" for row in rows
-    )
-    return f"(VALUES {values}) {alias}({', '.join(column for column, _ in columns)})"
 
 
 # -- The reference -------------------------------------------------------------
