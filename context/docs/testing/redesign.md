@@ -143,7 +143,7 @@ test/decide/
 │   ├── messages/      errors by phase, warnings, EXPLAIN, source spans
 │   ├── diagnose/      DIAGNOSE
 │   ├── robustness/    fuzz smoke, fixed fuzz defects, edge cases
-│   ├── workloads/     TPC-H end to end, the only folder that needs decidb.db
+│   ├── workloads/     TPC-H end to end
 │   └── tooling/       the framework's own tests
 ├── golden/  fuzz/     as at the start
 ├── run_tests.sh  run_direct_matrix.sh  run_coverage.sh  capture_suite_log.sh
@@ -180,11 +180,11 @@ the two a deleted test was.
 - **A cache keyed by content.** The key is a hash of the recorded model and the solve settings. A test can take
   another name or file without solving again, the rule against renaming an oracle test retires, and the cache is the
   same on every machine.
-- **A case is data.** A built case states the SQL and the oracle's reading in one statement (the fuzzers' `Text`
-  idea); a written case types the SQL by hand beside its oracle statement, for every test about a spelling; a raw
-  case pairs hand-written SQL with a recorded model or a brute-force statement. An engine runs each case, applies
-  the always-on checks and judges the answer. Named datasets render to `VALUES`, to `CREATE TABLE` and to the
-  oracle's rows.
+- **A case is data.** A built case states the SQL and the oracle's reading in one statement (the idea of `Text` in
+  `testkit/cases/build.py`, the fuzzers' builder); a written case types the SQL by hand beside its oracle statement,
+  for every test about a spelling; a raw case pairs hand-written SQL with a recorded model or a brute-force
+  statement. An engine runs each case, applies the always-on checks and judges the answer. Named datasets render to
+  `VALUES`, to `CREATE TABLE` and to the oracle's rows.
 - **Which tool for which test.** A spelling that parses or does not, or an exact parse error: sqllogic. An internal
   contract SQL cannot show (a plan field that survives serialization, a registry): C++ in `test/common/`. What a
   query means, a mode, a message, DIAGNOSE, anything with a process: Python in `test/decide/suites/`.
@@ -343,9 +343,22 @@ the suite is then partly tables, as at the start, but inside the new structure.
   the runner (a fresh clone, no licence file, a new venv under the workflow's pins, only the committed cache) passes
   the `ci` tier with no skip and no cache miss. In that stand-in 9 of the 126 C++ cases fail with no Gurobi, so the
   workflow's C++ step waits for the owner (TEST-21).
-- **Phase 6: cases as data** (2 to 4 weeks, one family at a time; TEST-22). The builder, the engine and the named
-  datasets; the oldest families become case tables, each hand-built model checked against the language oracle before
-  its test goes; about 40 TPC-H tests stay as workloads.
+- **Phase 6: cases as data** (TEST-22). The trial is the `when`, `var` and `obj` family.
+  `testkit/cases/case.py` holds `RawCase`, a hand-written query with the function that fills its recorded model.
+  `testkit/cases/engine.py` runs a case in its old test's order: execute, fetch, `create_model`, model, `solve()`, and
+  `compare_solutions` with the same two keywords. `testkit/cases/build.py` holds the fuzzers' query builder (`Text`,
+  `number`, `column`), and `cases/sqltext.py` their row renderers; the fuzzers generate byte-identical queries from
+  them. Each of the family's 9 files holds a `CASES` table and one parametrized `test_case`, which
+  `tools/migrate/to_cases.py` writes. 43 tests are cases, and an old id `F::N` is `F::test_case[N]`, twins alike. 7
+  of the family's 50 tests stay functions: 5 in the 9 files (other parameters, or a fetch of another shape) and the
+  tests of `test_mandatory_type.py` and `test_knapsack.py`. The 9 files go from 2,774 lines to 2,452 (11.6%; over
+  the family, 57.3 lines per case to 50.9). `suites/tooling/test_language_oracle_cross_check.py` states each case's
+  query in the language oracle: all 43 optima agree with the hand-built models within 1e-4, 42 bit for bit, and the
+  43rd is `test_objective_with_constant_offset`, whose model leaves out the query's constant 100 on purpose. No
+  `bugs.md` entry. Gates: Matrix, Goldens, Same queries, No product change, the fuzz identity, a static proof per
+  case, and the old tests beside their cases under 9 mutants in the four modes. No arm lost waits for the owner, with
+  the same queries on the same binary as its substitute. The lines fall by less than a quarter, so no further family
+  converts (decision D10 of the phase): TEST-22 keeps the families open, and a new test may use `RawCase`.
 - **Phase 7: completeness and recipes** (4 to 6 days; TEST-23). The tests that check DeciDB's lists against the suite's,
   `cites=` and, in the generated inventory, what cites what and a gap list, a design page and a recipes page in this
   folder.
@@ -388,6 +401,13 @@ an import rewrite or an equivalent mechanism is allowed when a gate proves it; a
 beside the old one, never into an edit of it. Under this ruling Phase 4 keeps `compare_solutions` and its keywords,
 puts the constraint check in twins, keeps the oracle's tolerances and the language oracle's strict-bound rule, and
 tightens no tolerance; Phase 6 deletes an old test only for a case shown to check exactly what it checked.
+
+It narrows two rulings of 2026-11-24, and sets one rule of Phase 6:
+
+- **TPC-H tests.** They keep their data: a restatement on a small dataset changes a test's data, so none is made.
+- **Built cases.** They are for new tests; an old test becomes a raw case, its hand-written SQL beside its own model.
+- **The language oracle as a case's oracle.** It replaces a hand-built model only where the two optima are
+  bit-identical.
 
 ## Rulings of 2026-11-29
 

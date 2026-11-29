@@ -91,21 +91,23 @@ START, the commit the phase starts from.
 
 - **Problem.** In the oldest families a test states its problem two or three times by hand: the SQL, the same
   `FROM ... WHERE` again to fetch the oracle's data, the model call by call, and the objective once more as a
-  `coeff_fn`. That takes 29 to 57 lines per case (57 in the `when`, `var` and `obj` files) against 5 to 6 in the
-  table-driven families, and each restatement can drift from the SQL. 409 test functions in 54 files read TPC-H
-  tables: they need `decidb.db` and a second copy of the data for the oracle, no one can check their answers by hand,
-  and their models are too big for a check without a solver.
-- **Change.** Larger than a day: split into day-sized tasks with their own ids when the phase starts, one or more per
-  family. `testkit/cases/` holds a builder (from `fuzz/runner.Text` and the language oracle's constructors), a `Case`
-  record, an engine and named datasets; the fuzzers use the same builder. Families convert one at a time, worst lines
-  per case first: `when`, `var` and `obj` (57), `per` (46), `quadratic` and `min_max` (35), `cons` (29), then `abs`,
-  `bilinear`, `avg`, `norm`, keyed and query-wide decisions. Per family: a case table, a map from each old test to its
-  case, old and new side by side, the arms each reaches compared, then the old file deleted. Before an old test goes,
-  its hand-built gurobipy model and the language oracle give the same optimum on the same data; one hand-built model
-  per construct stays in `suites/tooling/` as a lasting cross-check. About 40 TPC-H tests stay in
-  `suites/workloads/`; the rest are restated on small named datasets. The first family is the trial that decides how
-  far the phase goes. The value-to-SQL renderers still written inside test files give way to `cases/sqltext.py` as
-  their families convert.
+  `coeff_fn`. That takes 29 to 46 lines per case outside the trial family, against 5 to 6 in the table-driven
+  families, and each restatement can drift from the SQL. In the trial family (`when`, `var` and `obj`) a case takes 50.9
+  lines, and the old function it restates 57.3.
+- **Change, done.** The trial family: `RawCase` and its engine in `testkit/cases/`, 43 tests as cases in 9 files
+  (`tools/migrate/to_cases.py`), the language oracle checked against each case's hand-built model
+  (`suites/tooling/test_language_oracle_cross_check.py`), and the fuzzers' builder in `testkit/cases/build.py`. The
+  lines fall by 11.6%, under the quarter that would carry the phase on to the next family, so it stops after the trial
+  ([`redesign.md`](redesign.md) § Phases).
+- **Change, still open.**
+  - The families after the trial: `per` (46), `quadratic` and `min_max` (35), `cons` (29), then `abs`, `bilinear`,
+    `avg`, `norm`, keyed and query-wide decisions, each repeating the trial's steps when its measurement allows.
+  - The language oracle as the oracle of a case whose optimum it matches bit for bit, with one hand-built model per
+    construct kept in `suites/tooling/`.
+  - Named datasets; the Built kind, for new tests; the value-to-SQL renderers still written inside test files, which
+    give way to `cases/sqltext.py` as their families convert; any hand-built model the cross-check finds wrong.
+  - TPC-H tests keep their data ([`redesign.md`](redesign.md) § Rulings of 2026-11-26), so the 409 test functions
+    that read TPC-H tables only move: about 40 stay in `suites/workloads/`.
 - **Twins left unjudged.** The `UNJUDGED` entries of the twin modules (`testkit/plugins/twins.py`), each a case to
   state with its alignment, after which its entry goes:
   - `suites/language/declarations/test_signed_variables.py`: `test_signed_default_preserved`, `test_signed_integer`,
@@ -125,7 +127,7 @@ START, the commit the phase starts from.
   alignment of rows to the oracle's variables a case states. Expectations that depend on the mode, direct-solve
   modes written in SQL, the 15 `with_env` calls on a dict variable and a column printed rounded (`rounded=`, which
   twins read from the SQL) become case data the same way.
-- **Needs.** One judge and one evaluator (TEST-20).
+- **Needs.** The owner's review of the trial's map from old tests to cases, and the No arm lost run (TEST-20).
 - **Done when.** Per family: the gates Matrix, No arm lost, Broken on purpose and No product change, and the map from
   old tests to cases reviewed with the owner.
 
