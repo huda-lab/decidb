@@ -7,6 +7,8 @@ Covers:
   - WHEN + correlated subquery composition
   - NULL-producing correlated subquery handled via COALESCE
   - Verifies decorrelation into JOIN and per-row RHS evaluation.
+
+Cites: guide §3, guide §5.
 """
 
 from testkit.oracle.model import VarType, ObjSense

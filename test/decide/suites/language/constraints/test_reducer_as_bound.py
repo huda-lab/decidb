@@ -9,6 +9,8 @@ scalar-bound equivalent, and (c) `when` / `per` / AVG composition, including
 per-group RHS values.
 
 See context/docs/language/functions.md.
+
+Cites: guide §5, guide §5.3, S10.
 """
 
 import pytest

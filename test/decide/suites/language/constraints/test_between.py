@@ -7,6 +7,8 @@ Covers:
   - test_between_when_*, test_between_by_*: a `when` in front of a BETWEEN, or of
     the AND of two bounds written out (parenthesised, nested), applies to every
     bound, and a `by` groups each; on the solver path and under auto
+
+Cites: guide §3, guide §5.2, guide §6.3.
 """
 
 import pytest

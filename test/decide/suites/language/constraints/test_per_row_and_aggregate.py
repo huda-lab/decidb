@@ -2,6 +2,8 @@
 
 Covers:
   - q02_integer_procurement: per-row x <= ps_availqty + global budget
+
+Cites: guide §3.
 """
 
 from testkit.oracle.model import VarType, ObjSense

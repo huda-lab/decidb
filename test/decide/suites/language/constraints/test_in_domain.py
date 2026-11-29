@@ -4,6 +4,8 @@
 DeciDB rewrites this at bind time into K binary indicator variables z_k with
 ``SUM(z_k) = 1`` (cardinality) and ``x = SUM(v_k * z_k)`` (linking). The oracle
 mirrors the same construction via ``add_in_domain``.
+
+Cites: guide §2, guide §3.
 """
 
 import pytest

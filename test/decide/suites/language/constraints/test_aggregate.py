@@ -3,6 +3,8 @@
 Covers:
   - q08_marketing_campaign: SUM(x * constant) <= budget
   - order_selection: SUM(x) <= count_limit
+
+Cites: guide §3, guide §5.
 """
 
 import pytest

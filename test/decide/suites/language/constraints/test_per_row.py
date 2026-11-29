@@ -2,6 +2,8 @@
 
 Covers:
   - q07_row_wise_bounds: x <= 5 per row, plus global SUM constraint
+
+Cites: guide §3.
 """
 
 import pytest

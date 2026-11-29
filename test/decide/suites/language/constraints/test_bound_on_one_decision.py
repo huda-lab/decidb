@@ -14,6 +14,8 @@ Covers:
     data coefficient, a quotient just below a whole number, a right side past the INTEGER range, an `ABS` helper,
     an easy MAX whose member is scaled by data or shifted, a data coefficient of 0 against a right side within the
     model builder's tolerance of 0 (DuckDB decides, not the tolerance)
+
+Cites: guide §3, D64.
 """
 
 import re

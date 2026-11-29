@@ -2,6 +2,8 @@
 
 Covers:
   - q06_multi_constraint: weight (quantity) + volume (size) constraints with join
+
+Cites: guide §3.
 """
 
 from testkit.oracle.model import VarType, ObjSense

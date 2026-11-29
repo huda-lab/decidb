@@ -10,6 +10,8 @@ unblocking, not building.
 
 See `suites/pipeline/s04_canonicalizer/test_placement.py::test_row_varying_bound_collapses_to_tightest_on_either_side`
 for the ungrouped case.
+
+Cites: guide §5, guide §5.2, D52, D70, S3.
 """
 
 import pytest

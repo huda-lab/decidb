@@ -7,6 +7,8 @@ the remaining operators:
   - Strict greater-than: SUM(x) > value
   - Not-equal: SUM(x) <> value
   - Signed coefficient column in aggregate constraint (mixed positive/negative)
+
+Cites: guide §3.
 """
 
 import re

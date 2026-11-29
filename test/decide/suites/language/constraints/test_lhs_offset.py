@@ -4,6 +4,8 @@ variable on the RHS must be enforced.
 Previously the LHS constant/data part was silently dropped in the multi-variable
 per-row path, so `(10 - x) <= y` (meaning `x + y >= 10`) was treated as
 `x + y >= 0`.
+
+Cites: guide §3.
 """
 
 import pytest

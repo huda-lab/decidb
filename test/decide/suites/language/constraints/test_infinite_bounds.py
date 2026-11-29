@@ -57,6 +57,8 @@ Neither backend reads such a row, so neither can turn it into another verdict: G
 ``+inf`` on a decision the objective does not read unbounded, and met an uncapped one at its own infinity (1e100).
 
   - test_an_unreachable_floor_is_infeasible_wherever_it_is_written: every scope, both backends, both paths
+
+Cites: guide §3, D65.
 """
 
 import pytest

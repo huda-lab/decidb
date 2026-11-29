@@ -11,6 +11,8 @@ clauses.
 
 Each test solves the same knapsack with the operand written out and with its value
 computed in Python, then checks DeciDB's objective against the oracle's.
+
+Cites: guide §3.
 """
 
 import pytest

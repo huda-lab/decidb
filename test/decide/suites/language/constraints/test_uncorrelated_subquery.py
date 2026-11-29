@@ -2,6 +2,8 @@
 
 Covers:
   - q04_subquery_rhs: SUM(x * price) <= (SELECT AVG(c_acctbal) ...)
+
+Cites: guide §3.
 """
 
 from testkit.oracle.model import VarType, ObjSense
