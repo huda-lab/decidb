@@ -3,6 +3,8 @@
 Covers:
   - q05_join_decide: join orders with customer, filter by segment
   - q06 also uses joins — see suites/language/constraints/test_multiple_aggregates.py
+
+Cites: guide §1.
 """
 
 from testkit.oracle.model import VarType, ObjSense

@@ -24,6 +24,8 @@ Covers:
 
 The second group has a different cause -- subquery flattening rather than the
 lexer -- documented above that group below.
+
+Cites: guide §3.
 """
 
 import pytest

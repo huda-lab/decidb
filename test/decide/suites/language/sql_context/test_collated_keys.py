@@ -3,6 +3,8 @@
 `COLLATE NOCASE` puts 'a' and 'A' in one group, for a `by` group, a `per K:` class, a bound-side reducer and a keyed
 decision; a message quotes the group's least spelling ('A'). The oracle states NOCASE on its own: it groups on the
 lowercased key `gk`.
+
+Cites: guide §5.6, guide §6.2, D69, D70, D73, D74, D75, D83.
 """
 
 import pytest

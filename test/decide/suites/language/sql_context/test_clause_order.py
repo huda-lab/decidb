@@ -15,6 +15,8 @@ Covers:
     as ordinary SQL
   - Errors: declaring in both slots, a declaration with no ``SUCH THAT``, and
     a ``SUCH THAT`` with no declaration
+
+Cites: guide §1.
 """
 
 import re

@@ -10,6 +10,8 @@ dotted path and restores the original reference by copy.
 
 TPC-H prefixes every column with its table, so the collision is produced here by
 self-joining `nation`: `n1` and `n2` both expose `n_nationkey`.
+
+Cites: guide §3, guide §4.
 """
 
 from testkit.oracle.model import VarType, ObjSense
