@@ -130,8 +130,10 @@ objectives build a `QuadExpr`; quadratic constraints go through
 native implication that does not require a hand-picked Big-M.
 
 **`get_solver()` (`recorder.py`)** returns a `RecordingSolver` over `GurobiBackend` with no cache, so each solve
-replays its model. If gurobipy is not installed, it raises `ImportError` with a clear message; a missing or expired
-licence raises gurobipy's `GurobiError` when the first solve starts its environment. HiGHS is not a fallback
+replays its model. If gurobipy is not installed, it raises `ImportError` with a clear message; an expired
+licence raises gurobipy's `GurobiError` when the first solve starts its environment. On a host with no licence
+file, gurobipy starts on the size-limited licence its wheel bundles, and a model past that licence's limits
+raises `GurobiError` at its solve. HiGHS is not a fallback
 on the oracle side; the separate DeciDB CLI-side HiGHS backend documented
 in `../pipeline/07_solver/done.md` is unrelated.
 
@@ -535,8 +537,11 @@ How to run the suite, select tests and run in parallel is in
 
 `run_tests.sh` creates a `.venv/` virtualenv on first run, installs
 `duckdb`, `gurobipy`, and `pytest` from `requirements.txt`, pre-flights
-gurobipy by starting a Gurobi environment (catches missing/expired
-licenses up front), and then invokes pytest. The `decidb` Python package is
+gurobipy by starting a Gurobi environment (catches an expired or
+unreadable licence up front), and then invokes pytest. On a host with no
+licence file, gurobipy starts on its own size-limited licence, so
+`run_tests.sh` goes on, and a model past its limits fails at its solve
+([`test/decide/README.md`](../../../test/decide/README.md) § CI). The `decidb` Python package is
 not a dependency — DECIDE queries run via the native CLI executable, not
 an in-process binding.
 

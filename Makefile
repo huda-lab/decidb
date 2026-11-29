@@ -1,4 +1,4 @@
-.PHONY: all opt unit clean debug release test unittest allunit benchmark docs doxygen format sqlite decide-setup decide-test decide-test-debug decide-golden decide-smoke decide-clean-results decide-coverage decide-coverage-build decide-bench decide-bench-setup decide-bench-manual decide-view grammar grammar-build
+.PHONY: all opt unit clean debug release test unittest allunit benchmark docs doxygen format sqlite decide-setup decide-test decide-test-debug decide-golden decide-smoke decide-ci-cache decide-clean-results decide-coverage decide-coverage-build decide-bench decide-bench-setup decide-bench-manual decide-view grammar grammar-build
 
 all: release
 opt: release
@@ -557,6 +557,14 @@ decide-golden:
 # The smoke tier, serially: under xdist every worker would collect the whole suite first.
 decide-smoke:
 	DECIDE_TEST_JOBS=0 test/decide/run_tests.sh -m smoke
+
+# The oracle's answers to the ci tier's recorded models, for .github/workflows/decide-tests.yml: gurobipy's own
+# licence solves at most 2,000 variables and 2,000 linear constraints (200 variables when quadratic), and some of
+# those models are larger. Run it on a host with a full licence after a change to an oracle model or to
+# testkit/oracle/solvers/gurobi.py, and commit the file.
+decide-ci-cache:
+	rm -f test/decide/ci/oracle_cache.v2.json
+	DECIDB_FORCE_SOLVER=highs test/decide/run_tests.sh -m ci --oracle-cache=$(PROJ_DIR)test/decide/ci/oracle_cache.v2.json
 
 # The Python suite against build/debug/decidb (make debug builds it), with the timing tests' budgets (time limits,
 # interrupt delays, subprocess timeouts, latency and CPU bounds) multiplied by DECIDE_DEBUG_TIME_SCALE

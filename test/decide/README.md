@@ -102,11 +102,48 @@ and `build/release/test/unittest "[decidb]"`, and prints one line each; its logs
 
 ## The Oracle and Its Licence
 
-The oracle solves with gurobipy, so the suite needs a Gurobi licence: `run_tests.sh` stops without one (check it with
-`grbprobe`, or point `GRB_LICENSE_FILE` at it). DeciDB runs every query on `decidb.db`, the TPC-H database committed
+The oracle solves with gurobipy, so the suite needs a Gurobi licence (check it with `grbprobe`, or point
+`GRB_LICENSE_FILE` at it). `run_tests.sh` stops when gurobipy cannot start an environment. On a host with no licence
+file, gurobipy starts on the size-limited licence its wheel bundles, so `run_tests.sh` goes on, and a model past that
+licence's limits fails at its solve. DeciDB runs every query on `decidb.db`, the TPC-H database committed
 at the repository root (`DECIDB_DB_PATH` names another). The oracle reads the same data from `_tpch_oracle.duckdb`,
 which the suite generates on first use with vanilla DuckDB (`CALL dbgen(sf=0.01)`); no test imports DeciDB's Python
 package.
+
+## CI
+
+`.github/workflows/decide-tests.yml` runs on every push, on Ubuntu 24.04 with Python 3.14. It builds DeciDB (`make
+release`), runs `build/release/test/unittest "[decidb]"`, the C++ and sqllogic tests, and then the `ci` tier with
+DeciDB forced onto HiGHS: `run_tests.sh -m ci` with `DECIDB_FORCE_SOLVER=highs`. A step after the run fails it when
+a test of the tier was skipped, since the skip audit accepts a skip for a missing licence: only an xfail stands for a
+pass. On a failure the run keeps the junit report for 7 days.
+
+The runner has no Gurobi licence, so `ci` leaves out every test that needs one or that the mode does not place on
+HiGHS: a test that pins Gurobi, one that unsets the forced backend (`unforced_solver`, after which DeciDB picks
+Gurobi where it is licensed), and one that sets or unsets the backend in its own code. It also leaves out the tests
+that wait on a real clock (`timing`), which a shared runner does not keep, and the `workloads`, whose TPC-H copy is
+generated with DuckDB's `tpch` extension, a download. The rule is `testkit/plugins/tiers.py`.
+
+The oracle answers from two sources. gurobipy's bundled licence solves the models that are built live, which are a few
+rows each. The recorded models are answered from `ci/oracle_cache.v2.json`, a content-keyed cache (§ Oracle Cache)
+committed beside the workflow: that licence solves at most 2,000 variables and 2,000 linear constraints (200 variables
+when quadratic), and some of the models are larger. `make decide-ci-cache` writes the file from an empty one, so it
+holds exactly the entries `-m ci` looks up. Run it on a host with a full licence after a change to an oracle model or
+to `testkit/oracle/solvers/gurobi.py`, and commit the file; a stale entry is solved live, and fails only past the
+limits.
+
+`ci/constraints.txt` pins every package of the virtualenv (`pip freeze --exclude-editable`); the workflow hands it to
+pip as `PIP_CONSTRAINT`, which both installs of `run_tests.sh` read. The bundled licence of gurobipy 13.0.3 expires on
+2027-11-29; a newer pin in `ci/constraints.txt` renews it.
+
+To run the tier as CI does, with an empty HOME and no licence file, on a copy of the committed cache (a run stores
+its new entries in the file it is given):
+
+```bash
+T=$(mktemp -d); cp test/decide/ci/oracle_cache.v2.json "$T/"
+env -u GRB_LICENSE_FILE -u GUROBI_HOME HOME="$T" DECIDB_FORCE_SOLVER=highs \
+    test/decide/run_tests.sh -m ci "--oracle-cache=$T/oracle_cache.v2.json"
+```
 
 ## Oracle Cache
 
@@ -116,7 +153,8 @@ renamed or moved test keeps its entries, and a changed model, or a change to the
 (`testkit/oracle/solvers/gurobi.py`), solves again. `run_tests.sh` sets `PYTHONHASHSEED=0` unless the variable is set
 already, because a few tests build their model in the order of a set, and so their key. The format, the merge of the
 xdist workers' entries and the pruning rules: `context/docs/testing/oracle.md` §3.4. The cache of older commits,
-`results/oracle_cache.json`, keyed by node id, is no longer read or written.
+`results/oracle_cache.json`, keyed by node id, is no longer read or written. The CI workflow reads a second cache of
+the same format, `ci/oracle_cache.v2.json`, which is committed (§ CI).
 
 Only `make decide-test` prunes the cache, by passing `--oracle-prune`: when its run of the whole suite passes, it drops
 the entries no test of the run used. `run_direct_matrix.sh` runs `make decide-test` in each mode, so each mode prunes
@@ -242,6 +280,7 @@ test/decide/
 │                           # messages/, diagnose/, robustness/, workloads/, tooling/), with their support modules;
 │                           # test_<name>_strict.py beside a module that calls compare_solutions is its twin, which
 │                           # runs those tests again judged against the oracle's whole model (oracle.md §3.2)
+├── ci/                     # the CI workflow's oracle cache and package pins (§ CI)
 ├── tools/                  # scripts of the suite's redesign; migrate/ holds the codemods of its Phases 1 and 4,
 │                           # rehome.py the move of its Phase 3; inventory.py writes context/docs/testing/inventory.md
 ├── _tpch_oracle.duckdb     # the oracle's TPC-H data (generated, gitignored)
