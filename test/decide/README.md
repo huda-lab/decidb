@@ -19,6 +19,7 @@ make decide-test                                 # the golden model check, then 
 ./test/decide/run_tests.sh -k test_q01_knapsack_binary
 ./test/decide/run_tests.sh -m large_scale        # only the two scale tests
 ./test/decide/run_tests.sh -m "not large_scale"  # every test but those two
+./test/decide/run_tests.sh -m "not timing"       # every test but those that wait on a real clock
 make decide-setup                                # create or refresh the virtualenv; runs no test
 ```
 
@@ -39,7 +40,9 @@ of one of those labels therefore selects fewer tests than it did there: `-k corr
 
 By default the tests run on 8 xdist workers. On 24 November 2026 the default run took 58 s for 8,512 tests on an 8-core
 machine. `suites/pipeline/s08_execution/test_slow_solves.py`, whose tests wait on solver time limits, is about 10% of
-the summed test time.
+the summed test time. Its tests, those of `suites/pipeline/s07_solver/test_time_limit.py` and the interrupt test of
+`suites/pipeline/s08_execution/test_tree_evaluator.py` carry the `timing` mark, so `-m "not timing"` leaves out every
+test that waits on a real clock.
 
 ```bash
 DECIDE_TEST_JOBS=4 ./test/decide/run_tests.sh   # 4 workers

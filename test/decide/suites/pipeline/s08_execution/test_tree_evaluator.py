@@ -283,6 +283,7 @@ def test_a_grouped_root_is_one_instance_per_group(decidb_cli, case):
     assert rows == [{"id": i, "x": 10} for i in range(1, 6)]
 
 
+@pytest.mark.timing
 def test_an_interrupt_stops_the_bottom_up_evaluation(decidb_cli):
     """Twelve frames over data, each read at 5,000 anchors over windows of about 4,000 positions: listing their windows
     holds the tree's evaluation for about 6 s, as it holds flat's. The tree lists them through flat's block

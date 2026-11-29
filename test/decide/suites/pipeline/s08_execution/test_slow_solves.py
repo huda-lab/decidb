@@ -41,6 +41,8 @@ import pytest
 from testkit.cases.checked_cli import CheckedCli as DeciDBCli
 from testkit.harness.config import scaled
 
+pytestmark = pytest.mark.timing
+
 
 _BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
 

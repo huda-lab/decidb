@@ -30,6 +30,8 @@ import pytest
 
 from testkit.harness.config import scaled
 
+pytestmark = pytest.mark.timing
+
 
 # Symmetric MIQP: ~105 INTEGER vars (all interchangeable), equality
 # SUM = 30, quadratic objective. The optimal-set cardinality is roughly
