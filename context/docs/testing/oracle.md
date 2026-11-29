@@ -554,7 +554,8 @@ def test_case(case, decidb_cli, duckdb_conn, oracle_solver):
 ```
 
 so a case's node id is `<file>::test_case[<id>]`. A mark a case carries is `pytest.param(case, marks=...)`; the tier
-marks follow from the fixtures, as for any test.
+marks follow from the fixtures, as for any test. `test/decide/tools/migrate/to_cases.py` adds a file's table from its
+tests of the engine's shape (`test/decide/tools/migrate/README.md` § Phase 6).
 
 ---
 

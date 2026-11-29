@@ -13,6 +13,8 @@ import pytest
 from testkit.oracle.model import VarType, ObjSense
 from testkit.judge.answer import compare_solutions
 from testkit.oracle.tolerance import SOLVER
+from testkit.cases.case import RawCase
+from testkit.cases.engine import run
 
 
 def test_when_aggregate_string_equality(decidb_cli, duckdb_conn, oracle_solver):
@@ -442,3 +444,232 @@ def test_when_is_not_null_predicate(decidb_cli, oracle_solver):
     assert (
         abs(decidb_obj - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
+
+
+def _model_when_aggregate_string_equality(oracle_solver, data):
+    vnames = [f"x_{i}" for i in range(len(data))]
+    for vn in vnames:
+        oracle_solver.add_variable(vn, VarType.BINARY)
+
+    # WHEN filter: only 'R' rows contribute to the capacity constraint
+    oracle_solver.add_constraint(
+        {vnames[i]: data[i][3] for i in range(len(data)) if data[i][4] == 'R'},
+        "<=",
+        100.0,
+        name="capacity_R",
+    )
+    oracle_solver.set_objective(
+        {vnames[i]: data[i][2] for i in range(len(data))},
+        ObjSense.MAXIMIZE,
+    )
+
+
+def _model_when_multiple_categories(oracle_solver, data):
+    vnames = [f"x_{i}" for i in range(len(data))]
+    for vn in vnames:
+        oracle_solver.add_variable(vn, VarType.BINARY)
+
+    # Two separate WHEN-filtered constraints
+    oracle_solver.add_constraint(
+        {vnames[i]: data[i][3] for i in range(len(data)) if data[i][4] == 'R'},
+        "<=",
+        50.0,
+        name="capacity_R",
+    )
+    oracle_solver.add_constraint(
+        {vnames[i]: data[i][3] for i in range(len(data)) if data[i][4] == 'A'},
+        "<=",
+        80.0,
+        name="capacity_A",
+    )
+    oracle_solver.set_objective(
+        {vnames[i]: data[i][2] for i in range(len(data))},
+        ObjSense.MAXIMIZE,
+    )
+
+
+def _model_when_all_rows_match(oracle_solver, data):
+    vnames = [f"x_{i}" for i in range(len(data))]
+    for vn in vnames:
+        oracle_solver.add_variable(vn, VarType.BINARY)
+
+    # All l_quantity > 0 in TPC-H, so this includes all rows
+    oracle_solver.add_constraint(
+        {vnames[i]: data[i][3] for i in range(len(data)) if data[i][3] > 0},
+        "<=",
+        100.0,
+        name="capacity_all",
+    )
+    oracle_solver.set_objective(
+        {vnames[i]: data[i][2] for i in range(len(data))},
+        ObjSense.MAXIMIZE,
+    )
+
+
+def _model_when_mixed_conditional_and_unconditional(oracle_solver, data):
+    vnames = [f"x_{i}" for i in range(len(data))]
+    for vn in vnames:
+        oracle_solver.add_variable(vn, VarType.BINARY)
+
+    # Conditional: capacity on R rows only
+    oracle_solver.add_constraint(
+        {vnames[i]: data[i][3] for i in range(len(data)) if data[i][4] == 'R'},
+        "<=",
+        50.0,
+        name="capacity_R",
+    )
+    # Unconditional: at most 20 items total
+    oracle_solver.add_constraint(
+        {vnames[i]: 1.0 for i in range(len(data))},
+        "<=",
+        20.0,
+        name="count_limit",
+    )
+    oracle_solver.set_objective(
+        {vnames[i]: data[i][2] for i in range(len(data))},
+        ObjSense.MAXIMIZE,
+    )
+
+
+def _model_when_aggregate_constant_coeff(oracle_solver, data):
+    vnames = [f"x_{i}" for i in range(len(data))]
+    for vn in vnames:
+        oracle_solver.add_variable(vn, VarType.BINARY)
+
+    # Constant coeff=10 only for AUTOMOBILE customers
+    oracle_solver.add_constraint(
+        {vnames[i]: 10.0 for i in range(len(data)) if data[i][2] == 'AUTOMOBILE'},
+        "<=",
+        200.0,
+        name="budget_auto",
+    )
+    oracle_solver.set_objective(
+        {vnames[i]: data[i][1] for i in range(len(data))},
+        ObjSense.MAXIMIZE,
+    )
+
+
+CASES = [
+    # Capacity limit on returned items only: when returnflag='R': sum(x*qty) <= 100.
+    RawCase(
+        "test_when_aggregate_string_equality",
+        sql="""
+        SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity,
+               l_returnflag, x
+        FROM lineitem
+        WHERE l_orderkey < 100
+        DECIDE x(BOOL)
+        SUCH THAT when l_returnflag = 'R': sum(x * l_quantity) <= 100
+        MAXIMIZE SUM(x * l_extendedprice)
+    """,
+        data_sql="""
+        SELECT CAST(l_orderkey AS BIGINT),
+               CAST(l_linenumber AS BIGINT),
+               CAST(l_extendedprice AS DOUBLE),
+               CAST(l_quantity AS DOUBLE),
+               l_returnflag
+        FROM lineitem WHERE l_orderkey < 100
+    """,
+        label="when_agg_str_eq",
+        model=_model_when_aggregate_string_equality,
+        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
+    ),
+    # Different capacity limits per category using multiple WHEN constraints.
+    RawCase(
+        "test_when_multiple_categories",
+        sql="""
+        SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity,
+               l_returnflag, x
+        FROM lineitem
+        WHERE l_orderkey < 100
+        DECIDE x(BOOL)
+        SUCH THAT when l_returnflag = 'R': sum(x * l_quantity) <= 50
+            AND when l_returnflag = 'A': sum(x * l_quantity) <= 80
+        MAXIMIZE SUM(x * l_extendedprice)
+    """,
+        data_sql="""
+        SELECT CAST(l_orderkey AS BIGINT),
+               CAST(l_linenumber AS BIGINT),
+               CAST(l_extendedprice AS DOUBLE),
+               CAST(l_quantity AS DOUBLE),
+               l_returnflag
+        FROM lineitem WHERE l_orderkey < 100
+    """,
+        label="when_multi_cat",
+        model=_model_when_multiple_categories,
+        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
+    ),
+    # WHEN condition matches all rows — equivalent to no WHEN.
+    RawCase(
+        "test_when_all_rows_match",
+        sql="""
+        SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
+        FROM lineitem
+        WHERE l_orderkey < 100
+        DECIDE x(BOOL)
+        SUCH THAT when l_quantity > 0: sum(x * l_quantity) <= 100
+        MAXIMIZE SUM(x * l_extendedprice)
+    """,
+        data_sql="""
+        SELECT CAST(l_orderkey AS BIGINT),
+               CAST(l_linenumber AS BIGINT),
+               CAST(l_extendedprice AS DOUBLE),
+               CAST(l_quantity AS DOUBLE)
+        FROM lineitem WHERE l_orderkey < 100
+    """,
+        label="when_all_match",
+        model=_model_when_all_rows_match,
+        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
+    ),
+    # One WHEN-filtered constraint + one unconditional constraint.
+    RawCase(
+        "test_when_mixed_conditional_and_unconditional",
+        sql="""
+        SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity,
+               l_returnflag, x
+        FROM lineitem
+        WHERE l_orderkey < 100
+        DECIDE x(BOOL)
+        SUCH THAT when l_returnflag = 'R': sum(x * l_quantity) <= 50
+            AND SUM(x) <= 20
+        MAXIMIZE SUM(x * l_extendedprice)
+    """,
+        data_sql="""
+        SELECT CAST(l_orderkey AS BIGINT),
+               CAST(l_linenumber AS BIGINT),
+               CAST(l_extendedprice AS DOUBLE),
+               CAST(l_quantity AS DOUBLE),
+               l_returnflag
+        FROM lineitem WHERE l_orderkey < 100
+    """,
+        label="when_mixed",
+        model=_model_when_mixed_conditional_and_unconditional,
+        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
+    ),
+    # Constant coefficient in SUM with when: when mktsegment='AUTOMOBILE': sum(x*10) <= 200.
+    RawCase(
+        "test_when_aggregate_constant_coeff",
+        sql="""
+        SELECT c_custkey, c_acctbal, c_mktsegment, x
+        FROM customer
+        WHERE c_nationkey = 1
+        DECIDE x(BOOL)
+        SUCH THAT when c_mktsegment = 'AUTOMOBILE': sum(x * 10) <= 200
+        MAXIMIZE SUM(x * c_acctbal)
+    """,
+        data_sql="""
+        SELECT CAST(c_custkey AS BIGINT),
+               CAST(c_acctbal AS DOUBLE),
+               c_mktsegment
+        FROM customer WHERE c_nationkey = 1
+    """,
+        label="when_const_coeff",
+        model=_model_when_aggregate_constant_coeff,
+        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("c_acctbal")])},
+    ),
+]
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda case: case.id)
+def test_case(case, decidb_cli, duckdb_conn, oracle_solver):
+    run(case, decidb_cli, duckdb_conn, oracle_solver)

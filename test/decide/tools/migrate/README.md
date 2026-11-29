@@ -125,3 +125,32 @@ It follows the contract above: a dry run by default, `--write` on a tree with no
 `tolerance.py.module` where it needs other names). It also stops (exit 2) at a name the module, or a function around
 the literal, already binds, and at a row whose node is not on its line, which shows the table was derived from another
 tree.
+
+## Phase 6
+
+`to_cases.py` states the hand-built oracle tests of the engine's shape as raw cases
+([`context/docs/testing/oracle.md`](../../../../context/docs/testing/oracle.md) §3.10). For each file it is given, it
+appends one block: the module constants and the `_model_<name>`, `_coeff_<name>` and `_total_<name>` functions the
+rows name, the `CASES` table, one `RawCase` per test, and `test_case`, parametrized over the table with the old test's
+name as the id. It inserts the imports of `RawCase`, `run` and, where the file lacks it, `pytest` after the file's
+leading imports, and changes no line already there, so the old tests stay beside their cases. Each value is the old
+test's own source text, copied by line range, so comments travel; the docstring and the comments that do not travel
+become `#` lines above the row. In the twin module beside the file, each `DEFECTS` or `UNJUDGED` entry that names a
+converted test gains a copy under the case twin's node id. A test of another shape stays a function and is listed as
+kept, with the reason. `--map MAP.json`, with `--marks` (the collected marks of the tests) and `--start` (their
+commit), writes the old and new node ids of each case, and `MAP.md` beside it. The engine's shape and the checks run
+before anything is written are in the script's docstring.
+
+It takes ROOT, the folder that holds `suites/`, and the files as paths under it:
+
+```bash
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/to_cases.py test/decide FILE...            # dry run
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/to_cases.py test/decide FILE... --write
+test/decide/.venv/bin/python3 -B test/decide/tools/migrate/to_cases.py --self-test                    # the probes
+```
+
+It follows the contract above: a dry run by default, `--write` on a tree with no unstaged change, exit 0, 1 or 2, and
+`--self-test` on the probes the script holds, one per branch. A second run on a file whose table holds each of its
+tests finds nothing to change. It also stops (exit 2) at a name the block adds that the file already binds, at a
+`CASES` table without a convertible test, at a twin table that is not a dict literal and names a converted test, and
+at a test `--marks` does not list.
