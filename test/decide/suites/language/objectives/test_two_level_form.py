@@ -18,6 +18,8 @@ The two-level ILP formulation (per DeciDB docs):
 Every correctness case below builds the same two-level model in gurobipy and
 compares DeciDB's nested-aggregate objective (evaluated on its own output)
 against the oracle's ``objective_value``.
+
+Cites: guide §4, guide §5.5, D2, D81.
 """
 
 from collections import defaultdict

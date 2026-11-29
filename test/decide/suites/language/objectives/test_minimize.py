@@ -3,6 +3,8 @@
 Covers:
   - q09_minimize_cost: minimize supplier acctbal selection
   - min_cost_supplier: minimize supply cost to meet demand
+
+Cites: guide §4.
 """
 
 from testkit.oracle.model import VarType, ObjSense

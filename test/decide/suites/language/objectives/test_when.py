@@ -7,6 +7,8 @@ Covers:
   - Same WHEN condition on both constraint and objective
   - Different WHEN conditions on constraint vs objective
   - Unconditional constraint + WHEN objective
+
+Cites: guide §4.
 """
 
 from testkit.oracle.model import VarType, ObjSense

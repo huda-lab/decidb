@@ -7,6 +7,8 @@ constraint (D81): `outer(per k: inner(e) by (k))` evaluates `inner` once per cla
 A tuple term must be determined by the empty key: a decision outside the reducers counts
 once, which needs a single instance over the kept rows, and a data value beside it must
 be one value there. Optima are judged against `testkit.cases.scoped.ScopedModel`.
+
+Cites: guide §4, guide §5.3, guide §5.5, guide §7.3, D2, D5, D68, D72, D81.
 """
 
 import itertools

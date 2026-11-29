@@ -2,6 +2,8 @@
 
 Covers:
   - q03_complex_coeffs: SUM(x * (price * (1 - discount) * (1 + tax)))
+
+Cites: guide §3, guide §4.
 """
 
 from testkit.oracle.model import VarType, ObjSense
