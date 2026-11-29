@@ -9,8 +9,6 @@ Covers the scoping language: `per` in front of a declaration (`per K: x(TYPE)`,
 Tests live in:
 - `test/decide/testkit/oracle/scoped.py` — the statements most suites below state their cases with, constructors over
   the language oracle, and `test/decide/testkit/cases/scoped.py` — the model that solves and judges them
-- `test/decide/suites/language/scope_oracle.py` — a second evaluator of the same statements, which
-  `test_language_oracle.py` compares with the language oracle
 - `test/decide/suites/language/scope_cases.py` — the deck's data and shared helpers
 - `test/decide/testkit/oracle/brute_force.py` — enumeration for shapes the scope statements cannot state
 - `test/decide/testkit/oracle/language.py` — the reference evaluator for the full ANR language (variant signatures, nested reducers, frame selectors)
@@ -85,13 +83,6 @@ same thing.
 - `scope_solver` (in `suites/language/scope_cases.py`) is Gurobi, solving afresh each time so that a
   change to the oracle is never hidden behind a cached optimum; a test that needs it is
   skipped where gurobipy is missing.
-
-### `suites/language/scope_oracle.py`
-
-A second evaluator of the same statements, with its own `ScopeModel` and `ScopedModel`: it builds the
-model above by code of its own. `suites/tooling/test_language_oracle.py` compares its reading with the
-language oracle's on a sample of the grid and on the two-level objectives; no scope suite solves or
-judges with it.
 
 ### `suites/language/scope_cases.py`
 
@@ -373,12 +364,10 @@ one group at a time. No test asserts an answer its docstring derives.
   column, and in `when`, `per` and `by` the data-only message; a struct field or column named like a decision still
   binds. `scalar` is an ordinary name, and a relation before a colon in a reducer is a syntax error.
 
-- **`suites/tooling/test_language_oracle.py`** — the ANR evaluator against five independent readings: the deck's and the
+- **`suites/tooling/test_language_oracle.py`** — the ANR evaluator against four independent readings: the deck's and the
   rulings' hand computations (every case's instances, optimum, error and status; the shared extremum of deck p. 115 and
-  the collapsed singleton of p. 112); exhaustive enumeration over small domains against the solved model;
-  `suites.language.scope_oracle.ScopedModel` on the 784-cell grid of `suites/language/scopes/test_combinations.py`,
-  whose variants, read off its own statements, are the ones this oracle's signatures give (D70, D83), cell by cell, and
-  on all 32 two-level objectives read as nested reducers (D81); DeciDB on the cases the engine runs; and DeciDB's
+  the collapsed singleton of p. 112); exhaustive enumeration over small domains against the solved model; DeciDB on the
+  cases the engine runs; and DeciDB's
   feasibility with every decision fixed, assignment by assignment, over a helper-decision clause and a keyed decision
   (the status grid). Oracle, hand-checked and brute force.
 

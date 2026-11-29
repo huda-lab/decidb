@@ -50,23 +50,15 @@ START, the commit the phase starts from.
 - **Done when.** `master` has the move, and the gates Matrix, Goldens, Same queries and No product change pass on the
   merged commit.
 
-## TEST-20 — Phase 4: the scope suites on the language oracle, and the coverage runs
+## TEST-20 — Phase 4: the coverage runs
 
-- **Problem.** Phase 4's one judge, twins, mode fixtures and tolerance names are in (`redesign.md` § Phases), and two
-  parts wait for the owner. The scope suites (28 test files and `suites/language/scope_cases.py`) judge with
-  `suites/language/scope_oracle.py`, so two evaluators state the scope language. Its statements, rebuilt as
-  constructors over the language oracle, agree with it on every real answer in the four modes, but not on answers
-  placed at the 1e-6 edge of a clause: the scope oracle tests `lhs <= rhs + 1e-6` and the language oracle
-  `lhs - rhs <= 1e-6`, each summing an instance's terms in its own order, and 24 such verdicts (27 with HiGHS forced)
-  round apart. Switching the suites would change which answer at that edge passes, which the ruling of 2026-11-26 does
-  not allow without the owner. The gate No arm lost has not run: its two coverage runs take about 2.5 h each.
-- **Change.** The owner chooses: the switch with the edge difference accepted (the constructors,
-  `testkit/oracle/scoped.py` and `testkit/cases/scoped.py`, and the codemod `p4_scope_imports.py` are written and
-  proved apart from the edge), the language oracle comparing as the scope oracle does (which changes the verdicts of
-  the 27 `judge_language` sites at that edge instead), or both evaluators kept. Then the coverage runs on the commit
-  before Phase 4 and on its last, compared with `test/decide/coverage_report.py compare`.
+- **Problem.** Phase 4 is in (`redesign.md` § Phases), with the scope suites on the language oracle by the ruling of
+  2026-11-29. Its gate No arm lost has not run: its two coverage runs take about 2.5 h each, and a long CPU-bound run
+  waits for the owner.
+- **Change.** The coverage runs on the commit before Phase 4 and on its last, compared with
+  `test/decide/coverage_report.py compare`.
 - **Needs.** The owner.
-- **Done when.** The owner's choice is made and, for a switch, its gates pass; the coverage compare shows no arm lost.
+- **Done when.** The coverage compare shows no arm lost.
 
 ## TEST-21 — Phase 5: the first run on GitHub and the C++ tests with no Gurobi
 
@@ -158,9 +150,7 @@ START, the commit the phase starts from.
   the smoke tier has no case for it. `.claude/CLAUDE.md` § Testing points to the tiers once the recipes page exists.
 - **Left by Phase 4.** Three readings that only the language oracle states, and that DeciDB follows, have no test that
   pins them: a NULL in the objective's signature stops the query, a sum with no contributing row skips its clause, and
-  an objective over zero rows gives an empty result. And `suites/language/scope_oracle.py` stays as long as the tests of
-  `suites/tooling/test_language_oracle.py` compare it with the language oracle; deleting those tests is the owner's
-  call.
+  an objective over zero rows gives an empty result.
 - **Needs.** One evaluator (TEST-20).
 - **Done when.** Adding a rule, a backend, an error or a setting without a test fails a test. The gates Matrix and No
   product change. With the redesign merged into `master`, the scripts that ran once and their tests are deleted, with

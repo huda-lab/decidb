@@ -1,24 +1,20 @@
 """Self-checks of the ANR reference evaluator, ``testkit/oracle/language.py``, which every ANR suite
 judges against.
 
-Five independent readings must agree with it:
+Four independent readings must agree with it:
 
 1. **The deck and the rulings, by hand.** Every ``suites.language.cases.Case`` pins the instances
    the deck or a ruling computes by hand, its optimum, or the error its data raises.
 2. **Exhaustive enumeration** over small domains: the solved model (pick and sign
    indicators, strict stepping) and the numeric reading of the same instances find the
    same optimum.
-3. **``suites.language.scope_oracle.ScopedModel``** on a sample of the scope grid and of the two-level
-   objective: both read variant signatures (D70; deck p. 39), so they generate one model
-   on every cell, and the two-level objective is an ordinary nested reducer (D81).
-4. **DeciDB**, on the cases today's language already runs (``Case.phase == 0``).
-5. **DeciDB's feasibility with every decision fixed**, against the oracle's, assignment
+3. **DeciDB**, on the cases today's language already runs (``Case.phase == 0``).
+4. **DeciDB's feasibility with every decision fixed**, against the oracle's, assignment
    by assignment (the status grid): a check no de-duplication after solving can pass.
 """
 
 import pytest
 
-from suites.language import scope_oracle as scope
 from suites.language.cases import (
     CASES,
     F1_MAX,
@@ -31,24 +27,16 @@ from suites.language.cases import (
 )
 from testkit.oracle.language import (
     FIRST,
-    Add,
-    Agg,
     AnrModel,
     At,
-    Cmp,
     Col,
     Column,
-    Const,
     Decision,
     Extremum,
-    Mul,
-    Objective,
     Over,
     Position,
     Range,
-    Scope,
     ScopeError,
-    Terms,
     Unsupported,
     Var,
     clause,
@@ -58,17 +46,7 @@ from testkit.oracle.language import (
 )
 from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import answer, scope_solver, table, table_rows  # noqa: F401 -- fixture
-from suites.language.scopes.test_combinations import (
-    BODIES,
-    COLUMNS,
-    DECISIONS,
-    FRONTS,
-    MAXIMIZE_X,
-    ROWS,
-    X_BOUND,
-    _cells,
-)
-from testkit.oracle.model import ObjSense, SolverStatus
+from testkit.oracle.model import SolverStatus
 from testkit.judge.answer import judge_language
 from testkit.oracle.tolerance import SOLVER
 
@@ -193,102 +171,7 @@ def test_enumeration_agrees_with_the_solved_model(case, scope_solver):
 
 
 # ---------------------------------------------------------------------------
-# 3. Today's scope oracle: the conservative extension
-# ---------------------------------------------------------------------------
-
-
-def _translated(part):
-    if isinstance(part, scope.Reduce):
-        operand = Scope(Terms(part.body), part.when, part.per)
-        return Mul(Col(part.factor), Agg(part.agg, operand, part.by))
-    if isinstance(part, scope.Nested):
-        inner = Agg(part.inner, Scope(Terms(part.body)), part.key)
-        return Agg(part.outer, Scope(inner, per=part.key))
-    return Terms(part)
-
-
-def _side(parts):
-    return Add(tuple(_translated(part) for part in parts)) if parts else Const(0.0)
-
-
-def translate_clause(scoped: "scope.Scoped") -> Scope:
-    return Scope(Cmp(_side(scoped.lhs), scoped.sense, _side(scoped.rhs)), scoped.when, scoped.per)
-
-
-def translate_objective(objective: "scope.ScopedObjective") -> Objective:
-    return Objective(objective.sense, _side(objective.parts), objective.when)
-
-
-def _both(solver, rows, decisions, clauses, objective):
-    """Each oracle's optimum, or the ``ScopeError`` it raises."""
-    try:
-        old = scope.ScopedModel(rows, decisions).solve_scoped(solver, clauses, objective)
-    except scope.ScopeError as error:
-        old = error
-    try:
-        new = AnrModel(rows, decisions).solve(
-            solver, [translate_clause(c) for c in clauses], translate_objective(objective)
-        )
-    except ScopeError as error:
-        new = error
-    return old, new
-
-
-#: One cell per front, the decision, body, aggregate and inner scope rotating across them. Both oracles build their
-#: instances with one generator, so a cell checks the translation of its front, body and scope, not a new path.
-GRID_SAMPLE = {
-    ("x(INT)", "", "tuple", "sum", ""),
-    ("per t.h: x(INT)", "when t.c: ", "one-reducer", "avg", "when t.c: "),
-    ("x(INT)", "per row: ", "decision-beside", "min", "per t.h: "),
-    ("per t.h: x(INT)", "when t.c per row: ", "two-keys", "max", "when t.c per t.h: "),
-    ("x(INT)", "per (): ", "one-reducer", "sum", "per t.h: "),
-    ("per t.h: x(INT)", "when t.c per (): ", "decision-beside", "avg", ""),
-    ("x(INT)", "per t.g: ", "two-keys", "min", "when t.c: "),
-    ("per t.h: x(INT)", "when t.c per t.g: ", "one-reducer", "max", "when t.c per t.h: "),
-}
-
-
-@pytest.mark.parametrize("declaration, front, body, agg, inner", [c for c in _cells() if c.values in GRID_SAMPLE])
-def test_agrees_with_the_scope_oracle_on_the_grid(scope_solver, declaration, front, body, agg, inner):
-    when, per = FRONTS[front]
-    lhs, sense, rhs = BODIES[body][1](agg, inner)
-    clauses = [X_BOUND, scope.Scoped(lhs, sense, rhs, when=when, per=per)]
-    old, new = _both(scope_solver, table_rows(COLUMNS, ROWS), [DECISIONS[declaration]], clauses, MAXIMIZE_X)
-    if not isinstance(old, Exception):
-        assert not isinstance(new, Exception), f"the scope oracle answers, so the answer is its: {new}"
-        assert new.status == SolverStatus.OPTIMAL and new.objective == pytest.approx(old, abs=SOLVER)
-    else:
-        assert isinstance(new, ScopeError) and new.kind == old.kind, f"{old.kind} expected, got {new}"
-
-
-TWO_LEVEL_COLUMNS = ("id", "g", "v")
-TWO_LEVEL_ROWS = ((1, "a", 3), (2, "a", 5), (3, "b", 4), (4, "b", 2), (5, "b", 6))
-
-
-@pytest.mark.parametrize(
-    "outer, inner, sense",
-    [
-        pytest.param("sum", "avg", ObjSense.MAXIMIZE, id="sum-avg-maximize"),
-        pytest.param("avg", "min", ObjSense.MINIMIZE, id="avg-min-minimize"),
-        pytest.param("min", "max", ObjSense.MAXIMIZE, id="min-max-maximize"),
-        pytest.param("max", "sum", ObjSense.MINIMIZE, id="max-sum-minimize"),
-    ],
-)
-def test_the_two_level_objective_is_a_nested_reducer(scope_solver, outer, inner, sense):
-    """D81: ``outer(per g: inner(x) by (g))`` read as nesting answers as the special form."""
-    rows = table_rows(TWO_LEVEL_COLUMNS, TWO_LEVEL_ROWS)
-    bounds = [
-        scope.Scoped((lambda r: {"x": 1},), "<=", (lambda r: {scope.CONSTANT: r["v"]},)),
-        scope.Scoped((lambda r: {"x": 1},), ">=", (lambda r: {scope.CONSTANT: 1},)),
-    ]
-    objective = scope.ScopedObjective(sense, (scope.Nested(outer, ("g",), inner, lambda r: {"x": 1}),))
-    old, new = _both(scope_solver, rows, [scope.Decision("x")], bounds, objective)
-    assert not isinstance(old, Exception) and not isinstance(new, Exception)
-    assert new.objective == pytest.approx(old, abs=SOLVER)
-
-
-# ---------------------------------------------------------------------------
-# 4. DeciDB, on what today's language runs
+# 3. DeciDB, on what today's language runs
 # ---------------------------------------------------------------------------
 
 
@@ -305,7 +188,7 @@ def test_todays_engine_agrees(decidb_cli, case):
 
 
 # ---------------------------------------------------------------------------
-# 5. The status grid: DeciDB's feasibility with every decision fixed
+# 4. The status grid: DeciDB's feasibility with every decision fixed
 # ---------------------------------------------------------------------------
 
 

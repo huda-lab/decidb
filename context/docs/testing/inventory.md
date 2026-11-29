@@ -83,7 +83,6 @@ What a query means: the answers and refusals the language guide (context/docs/la
 
 - support, `cases.py`: The ANR fixtures (F1-F21 and the edge cases beside them), each stated twice: as the query in the language and as expressions of the language oracle (``testkit/oracle/language.py``), with the answer computed by hand.
 - support, `scope_cases.py`: Shared data and helpers for the scope tests: `when` and `per` in front of a clause or inside a reducer, and `by` after one (language/guide.md §5-§7).
-- support, `scope_oracle.py`: A second reference evaluator for the DECIDE scoping language (`per`, `when`, `by`), which ``suites/tooling/test_language_oracle.py`` compares with the language oracle (``testkit/oracle/language.py``), the one the scope suites solve and judge with.
 
 ## `suites/language/constraints/`
 

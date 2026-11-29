@@ -74,9 +74,8 @@ test/decide/
 ├── results/                   # oracle_cache.v2.json and run logs (gitignored)
 └── suites/                    # The tests, one folder per kind of promise; test_<name>_strict.py beside a test
                                # module is its twin (§3.2)
-    ├── language/              # What a query means: scope_oracle.py, a second evaluator of per / when / by
-    │                          # (§3.9), scope_cases.py, the deck's relations and the scope suites' helpers, and
-    │                          # cases.py, the ANR fixtures
+    ├── language/              # What a query means: scope_cases.py, the deck's relations and the scope suites'
+    │                          # helpers (§3.9), and cases.py, the ANR fixtures
     ├── pipeline/              # How each stage keeps its contract, one folder per stage
     ├── direct/                # Direct solve; its helpers oracle_common.py, differential.py and rule_fixtures.py
     ├── diagnose/              # DIAGNOSE; relation.py drives the DIAGNOSE relation
@@ -525,8 +524,6 @@ statements of `testkit/oracle/scoped.py` (`Reduce`, `Nested`, `Scoped`, `ScopedO
 `SumClause`, `Objective`), constructors that each give their language oracle statement through `expr()` or
 `statement()`, and `testkit/cases/scoped.py` holds the model over them, `ScopeModel` and `ScopedModel`, which
 solves through the solver it is handed and judges an answer with `judge_language`.
-`suites/language/scope_oracle.py`, the scope oracle, reads the same statements with an evaluator of its own;
-`suites/tooling/test_language_oracle.py` compares its reading with the language oracle's.
 `testkit/oracle/brute_force.py` enumerates the tiny
 models the scope statements cannot state (`judge_rows` and `judge_assignment` in
 `testkit/judge/answer.py` judge an answer against them, as `judge_language` judges one against

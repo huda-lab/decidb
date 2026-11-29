@@ -320,9 +320,9 @@ the suite is then partly tables, as at the start, but inside the new structure.
   direct-solve suite declares `usefixtures("unforced_solver")`, and a `with_env` call that sets one mode reads
   `under(Mode(...))` (`testkit/harness/config.py`). Each tolerance literal whose value and reason match a name of
   `testkit/oracle/tolerance.py` takes that name, with the same value. The codemods are in `test/decide/tools/migrate/`.
-  The scope suites judge with `suites/language/scope_oracle.py`: its statements and the language oracle's agree
-  on every real answer, but on answers placed at the 1e-6 edge of a clause they round apart, so the switch waits for
-  the owner (TEST-20). Gates: Matrix, Goldens, Same queries and No product change; every START test keeps its id, its
+  The scope suites state their cases with constructors over the language oracle (`testkit/oracle/scoped.py`,
+  `testkit/cases/scoped.py`) and judge with it, and `suites/language/scope_oracle.py` does not exist, by the ruling of
+  2026-11-29. Gates: Matrix, Goldens, Same queries and No product change; every START test keeps its id, its
   order and its outcome in the four modes; the side-by-side run gives the adapters and START's judges equal results on
   the suite's answers and on broken copies of them, the mutants of every reference are caught, and each query reaches
   DeciDB with START's command line and environment.
@@ -388,6 +388,15 @@ an import rewrite or an equivalent mechanism is allowed when a gate proves it; a
 beside the old one, never into an edit of it. Under this ruling Phase 4 keeps `compare_solutions` and its keywords,
 puts the constraint check in twins, keeps the oracle's tolerances and the language oracle's strict-bound rule, and
 tightens no tolerance; Phase 6 deletes an old test only for a case shown to check exactly what it checked.
+
+## Rulings of 2026-11-29
+
+- **One evaluator.** The scope suites move to the language oracle and `suites/language/scope_oracle.py` goes, with
+  the tests that only compared it with the language oracle. The two evaluators agree on every answer DeciDB gives,
+  in the four modes; an answer within float rounding of a clause's 1e-6 edge may be judged differently, because the
+  scope oracle tested `lhs <= rhs + 1e-6` and the language oracle tests `lhs - rhs <= 1e-6`, each summing an
+  instance's terms in its own order. The owner accepted that difference as the one exception to the ruling of
+  2026-11-26.
 
 ## Known follow-ups
 

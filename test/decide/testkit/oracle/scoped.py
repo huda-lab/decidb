@@ -1,7 +1,6 @@
 """The statements of the scope suites, each a constructor over the language oracle (``testkit/oracle/language.py``).
 
-A scope test states its clauses as these dataclasses, in the form ``suites/language/scope_oracle.py`` reads them:
-frozen and positional, with the same fields in the same order and the same defaults. Each gives the language oracle's
+A scope test states its clauses as these dataclasses, frozen and positional. Each gives the language oracle's
 statement through one method, ``expr()`` for a part of a side and ``statement()`` for a clause or an objective:
 
   Reduce            ``factor * agg([when c] [per K]: body) by (key)``  ->  ``Mul(Col(factor), Agg(...))``

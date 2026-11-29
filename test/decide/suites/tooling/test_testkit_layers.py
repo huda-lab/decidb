@@ -7,9 +7,6 @@ breaks it.
 
 ``get_solver``, whose gurobipy probe the third-party rule puts in ``oracle/solvers/``, must still raise its old error
 where gurobipy cannot be imported.
-
-The scope oracle must name the language oracle's key objects themselves, so a key built for one oracle is read alike
-by the other.
 """
 
 from __future__ import annotations
@@ -23,9 +20,8 @@ import pytest
 
 from testkit import layers
 from testkit.layers import Rule, Violation, check
-from testkit.oracle import language, recorder
+from testkit.oracle import recorder
 
-from suites.language import scope_oracle as _scope_oracle
 
 #: How every module of a tree opens, as every module of the kit does: a docstring, then the future import.
 HEAD = '"""A module of a tree."""\n\nfrom __future__ import annotations\n\n'
@@ -179,17 +175,6 @@ def test_python_m_testkit_layers_exits_1_on_a_violation(tmp_path, changes, statu
     )
     assert result.returncode == status, result.stdout + result.stderr
     assert ("testkit/harness/config.py:5: cycle:" in result.stdout) == bool(status), result.stdout
-
-
-# ---------------------------------------------------------------------------
-# The scope oracle and the language oracle
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("name", ["RelationColumns", "key_value"])
-def test_the_scope_oracle_names_the_key_objects_of_the_language_oracle(name):
-    # So a key built for one oracle is read alike by the other: key_value tests isinstance(element, RelationColumns).
-    assert getattr(_scope_oracle, name) is getattr(language, name)
 
 
 class UnloadableGurobipy:
