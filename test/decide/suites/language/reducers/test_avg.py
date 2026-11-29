@@ -9,6 +9,8 @@ divisor N is:
 
 Objectives share argmax/argmin with SUM (N is a positive constant) so an
 AVG objective is compared against an ordinary linear objective.
+
+Cites: guide §5, guide §5.3, D68.
 """
 
 import pytest

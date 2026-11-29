@@ -8,6 +8,8 @@ once per group, and read by the reducers around it. Every phase-2 fixture of
 ``suites/language/cases.py`` runs through DeciDB on both solvers and is judged by ``testkit/oracle/language.py``,
 which reads no SQL; a grid of nests at depth 2 and 3 is judged cell by cell; F1's model
 is pinned; and the refusals of D80 are named.
+
+Cites: guide §5.5, D5, D67, D68, D70, D79, D80, D81, D83, D87, D88, D89.
 """
 
 import itertools

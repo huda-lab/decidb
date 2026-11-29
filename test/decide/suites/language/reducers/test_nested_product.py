@@ -40,6 +40,8 @@ Covers:
   - test_nested_product_subtraction: SUM(q*(price-x)), the `-` distribution arm
   - test_nested_product_scaled_reducer: 2 * SUM(q*(price+x)), a second decline path
   - test_nested_product_narrow_decimal_widths: the widths that actually differ
+
+Cites: guide §5.
 """
 
 import pytest

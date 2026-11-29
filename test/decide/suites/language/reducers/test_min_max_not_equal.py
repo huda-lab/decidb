@@ -2,6 +2,8 @@
 
 Each answer is judged against every assignment of three whole-numbered decisions (`testkit/oracle/brute_force.py`),
 which states the clause as Python over the rows, from no solver.
+
+Cites: guide §3, guide §5.
 """
 
 import pytest

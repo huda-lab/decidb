@@ -8,6 +8,8 @@ norm() is desugared at bind time into existing supported forms:
 
 Each correctness test asserts norm() reaches the SAME optimal objective value as
 its hand-written equivalent (robust to alternate optima), plus the error paths.
+
+Cites: guide §5, guide §5.2, D35.
 """
 
 import pytest

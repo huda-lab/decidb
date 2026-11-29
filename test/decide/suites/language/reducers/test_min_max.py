@@ -36,6 +36,8 @@ Covers:
 
   Error cases:
   - test_max_notequal_error: MAX(x) <> K should error
+
+Cites: guide §5, D3.
 """
 
 import re

@@ -7,6 +7,8 @@ matching neither drops out of both. In the oracle we pre-compute a row's
 *effective* coefficient as the sum across all mask-gated terms:
   coeff_i = Σ_k (v_i * mask_k(row_i))
 and then call ``add_constraint`` / ``set_objective`` with the merged dict.
+
+Cites: guide §5.3.
 """
 
 from collections import defaultdict

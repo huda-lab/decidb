@@ -27,6 +27,8 @@ Covers:
   - test_per_sum_outer_min_inner_additive_coefficient: sum(per flag: min((qty+1)*x) by (flag))
   - test_per_sum_outer_min_inner_repeated_variable: sum(per flag: min(qty*x + x) by (flag))
   - test_per_sum_outer_max_inner_additive_coefficient: sum(per flag: max((qty+1)*x) by (flag))
+
+Cites: guide §5, guide §5.5.
 """
 
 import pytest

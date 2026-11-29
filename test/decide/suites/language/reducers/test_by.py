@@ -11,6 +11,8 @@ pins the extremum.
 
 Model size is read from DECIDB_DUMP_MODEL; optima are judged against
 `testkit.cases.scoped.ScopedModel`, which follows the ANR definition literally.
+
+Cites: guide §5.2, guide §6.4, D3, D5.
 """
 
 import pytest

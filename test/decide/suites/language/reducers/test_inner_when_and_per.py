@@ -10,6 +10,8 @@ an inner `per`. A reducer with no row for some group of the kept rows has no val
 
 Optima are judged against `testkit.cases.scoped.ScopedModel`; model shapes against
 DECIDB_DUMP_MODEL.
+
+Cites: guide §5.3, D68, D70, D71.
 """
 
 import pytest

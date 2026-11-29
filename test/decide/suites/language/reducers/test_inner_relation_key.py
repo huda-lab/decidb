@@ -19,6 +19,8 @@ Covers:
     variant of each tuple (D71), as `sum(per n: ...)` reads it (S4)
   - Errors: unknown relation (also in a multi-relation qualifier), a query-wide
     decision standing alone (row-invariant)
+
+Cites: guide §5.3, D71.
 """
 
 import pytest
