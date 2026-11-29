@@ -602,7 +602,7 @@ run that does not select by it.
 ## 6. Test Reference
 
 The test files in `test/decide/suites/` are the source of truth; [inventory.md](inventory.md) lists them by folder, and
-what each area's tests cover is in [coverage.md](coverage.md).
+[coverage.md](coverage.md) says why each area is tested as it is.
 
 ---
 

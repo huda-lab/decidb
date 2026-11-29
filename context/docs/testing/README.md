@@ -7,7 +7,7 @@ against independent solvers) and `test/common/` (C++).
 |---|---|
 | [oracle.md](oracle.md) | How the suite works: the gurobipy oracle, comparison, fixtures, cache, markers, adding a test, and the golden model dumps |
 | [scope_suite.md](scope_suite.md) | The scoping language's suite (`per`, `when`, `by`): the scope oracle, the 784-cell grid, deck examples 1–8, the removed-spelling scanner |
-| [coverage.md](coverage.md) | What each feature area's tests cover, one section per area |
+| [coverage.md](coverage.md) | Why each feature area is tested as it is, one section per area |
 | [inventory.md](inventory.md) | Generated: every folder of the suite, what it tests, and its files |
 | [citations.md](citations.md) | Generated: per guide section, decision and stage, the tests that cite it, and what nothing cites |
 | [redesign.md](redesign.md) | The redesign of the Python suite: why, the target layout, the gates, the phases and the rulings |
@@ -22,12 +22,12 @@ Which tests cover what is [inventory.md](inventory.md), generated from the suite
 
 ## Coverage quality levels
 
-- **oracle** (✓): DeciDB's output is compared with an independently formulated gurobipy model via `compare_solutions`,
+- **oracle**: DeciDB's output is compared with an independently formulated gurobipy model via `compare_solutions`,
   on both the objective and the decision vector (`identical`, or `optimal` for an alternate optimum at the same
   objective). It catches silent optimality bugs: wrong coefficients, wrong constraint direction, rewrite errors, Big-M
   encoding bugs. It does not check that DeciDB's answer obeys the constraints: an answer that breaks one and reaches
   the optimal objective passes as `optimal` (Phase 4 of [redesign.md](redesign.md) closes the gap).
-- **scope oracle** (✓): the scope suites state rows, decisions and clauses to `testkit.cases.scoped.ScopedModel` in
+- **scope oracle**: the scope suites state rows, decisions and clauses to `testkit.cases.scoped.ScopedModel` in
   plain Python, with the constructors of `testkit/oracle/scoped.py`, and it solves and judges them through the language
   oracle, `testkit/oracle/language.py`; `judge_scoped` checks that the answer gives every class one value, satisfies
   every generated clause and matches the oracle's optimum. For shapes the scope statements cannot state,
