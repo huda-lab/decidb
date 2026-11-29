@@ -4,11 +4,8 @@
 # Usage (from anywhere; run `make release` first so the binary is current):
 #   test/decide/run_direct_matrix.sh
 #
-# The checks are the ones context/docs/direct_solve/framework/todo.md lists:
-#   auto        make decide-test
-#   off         DECIDB_TEST_DIRECT_SOLVE=off make decide-test
-#   serializer  DECIDB_VERIFY_SERIALIZER=1 make decide-test
-#   highs       DECIDB_FORCE_SOLVER=highs make decide-test
+# The checks are the ones context/docs/direct_solve/framework/todo.md lists: `make decide-test` in each of the four
+# modes of test/decide/modes.sh (auto, off, serializer, highs), each with its one switch, then
 #   C++         build/release/test/unittest "[decidb]"
 #
 # Every check runs with the three mode switches cleared, and each pytest mode sets only its own, so a caller's
@@ -24,10 +21,11 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+source "${SCRIPT_DIR}/modes.sh"
 LOG_DIR="${MATRIX_LOG_DIR:-${SCRIPT_DIR}/results/matrix_$(date +%Y%m%dT%H%M%S)}"
 mkdir -p "${LOG_DIR}"
 cd "${REPO_ROOT}"
-unset DECIDB_TEST_DIRECT_SOLVE DECIDB_VERIFY_SERIALIZER DECIDB_FORCE_SOLVER
+unset $(mode_variables)
 
 failed_checks=""
 
@@ -70,10 +68,7 @@ run_mode() {
     report "${label}" "${rc}" "${log}" "$(pytest_counts "${log}")"
 }
 
-run_mode auto
-run_mode off DECIDB_TEST_DIRECT_SOLVE=off
-run_mode serializer DECIDB_VERIFY_SERIALIZER=1
-run_mode highs DECIDB_FORCE_SOLVER=highs
+for label in $(mode_labels | tr ',' ' '); do run_mode "${label}" "$(mode_switch "${label}")"; done
 
 cpp_log="${LOG_DIR}/cpp.log"
 cpp_rc=0

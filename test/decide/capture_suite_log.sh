@@ -7,11 +7,7 @@
 #   test/decide/capture_suite_log.sh capture [--modes auto,off] [--out DIR] [pytest arguments]
 #   test/decide/capture_suite_log.sh compare OLD NEW [--limit N]
 #
-# capture runs the suite once per mode, the four pytest modes of run_direct_matrix.sh:
-#   auto        no switch
-#   off         DECIDB_TEST_DIRECT_SOLVE=off
-#   serializer  DECIDB_VERIFY_SERIALIZER=1
-#   highs       DECIDB_FORCE_SOLVER=highs
+# capture runs the suite once per mode, the four pytest modes of test/decide/modes.sh (auto, off, serializer, highs),
 # into test/decide/results/suite_log_<short hash>/ (or --out, for a second log of one commit). Each mode is a folder:
 # gw<N>.jsonl, one line per query from each xdist worker (testkit/harness/suite_log.py); junit.xml, each test's
 # outcome; pytest.log; manifest.txt, which commit and binary it was. A mode captured again replaces that mode alone.
@@ -29,16 +25,10 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
-# mode_switch MODE: the assignment that makes a run that mode.
-mode_switch() {
-    case "$1" in
-        auto) echo "" ;;
-        off) echo "DECIDB_TEST_DIRECT_SOLVE=off" ;;
-        serializer) echo "DECIDB_VERIFY_SERIALIZER=1" ;;
-        highs) echo "DECIDB_FORCE_SOLVER=highs" ;;
-        *) echo "unknown mode '$1' -- expected auto, off, serializer or highs" >&2; return 2 ;;
-    esac
-}
+source "${SCRIPT_DIR}/modes.sh"
+# The options that drop each mode's switch from the caller's environment.
+UNSET_SWITCHES=()
+for variable in $(mode_variables); do UNSET_SWITCHES+=(-u "${variable}"); done
 
 write_manifest() {
     local folder="$1" binary="${DECIDB_EXE_PATH:-${REPO_ROOT}/build/release/decidb}"
@@ -63,8 +53,7 @@ capture_mode() {
     mkdir -p "${folder}"
     write_manifest "${folder}" ${@+"$@"}
     # The caller's switches are dropped: a mode's name has to say what ran.
-    env -u DECIDB_TEST_DIRECT_SOLVE -u DECIDB_VERIFY_SERIALIZER -u DECIDB_FORCE_SOLVER \
-        ${switch:+"${switch}"} DECIDB_SUITE_LOG="${folder}" \
+    env "${UNSET_SWITCHES[@]}" ${switch:+"${switch}"} DECIDB_SUITE_LOG="${folder}" \
         "${SCRIPT_DIR}/run_tests.sh" --junitxml="${folder}/junit.xml" ${@+"$@"} > "${folder}/pytest.log" 2>&1 || rc=$?
     local queries summary
     queries="$(cat "${folder}"/*.jsonl 2>/dev/null | wc -l | tr -d ' ')"
@@ -78,7 +67,8 @@ capture_mode() {
 }
 
 capture() {
-    local modes="auto,off,serializer,highs" out="" status=0
+    local modes out="" status=0
+    modes="$(mode_labels)"
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --modes) modes="$2"; shift 2 ;;

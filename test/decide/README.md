@@ -94,8 +94,9 @@ A test that runs some queries under a mode of its own names it with `Mode` (`tes
 and the variables the mode does not name as the wrapper has them. A module whose tests need DeciDB to pick its own
 backend, whatever the run forces, declares `pytestmark = pytest.mark.usefixtures("unforced_solver")`.
 
-`test/decide/run_direct_matrix.sh` runs the four modes, each as `make decide-test`, and
-`build/release/test/unittest "[decidb]"`, and prints one line each; its logs go to `results/matrix_<time>/`.
+`test/decide/modes.sh` is the one list of the four modes, each a label and its switch; `run_direct_matrix.sh` and
+`capture_suite_log.sh` source it. `test/decide/run_direct_matrix.sh` runs the four modes, each as `make decide-test`,
+and `build/release/test/unittest "[decidb]"`, and prints one line each; its logs go to `results/matrix_<time>/`.
 `make decide-test-debug` runs the suite against `build/debug/decidb` with the timing tests' budgets multiplied by
 `DECIDE_DEBUG_TIME_SCALE` (default 8).
 
@@ -218,6 +219,7 @@ and the rest hand back stderr as DeciDB printed it.
 ```
 test/decide/
 ├── run_tests.sh            # virtualenv, licence check, pytest
+├── modes.sh                # the four modes, each a label and its switch; sourced by the two scripts below
 ├── run_direct_matrix.sh    # the four modes and the C++ tests, one line each
 ├── capture_suite_log.sh    # capture the suite log in each mode; compare two logs
 ├── run_coverage.sh         # the suite with one coverage profile per test
