@@ -73,6 +73,9 @@ Never rerun a suite without a code change since its last run.
   A grid case must reach a branch no other case reaches. Lizard measures complexity:
   `test/decide/.venv/bin/python -m lizard -l cpp <files>`.
 - Code deleted → the tests that only reached it are deleted in the same change.
+- Adding a construct, rewrite, direct-solve rule, solver backend, mode, error, setting, DIAGNOSE finding or
+  reducer: follow `context/docs/testing/recipes.md`; the suite's layers, oracles and judges are in
+  `context/docs/testing/design.md`. A language test names what it pins in a `Cites:` paragraph of its docstring.
 - Inspect golden diffs before regenerating; commit intentional baseline changes with the code.
 
 ## Commits

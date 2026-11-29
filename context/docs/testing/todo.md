@@ -168,11 +168,8 @@ START, the commit the phase starts from.
   - The Gurobi cells of the conformance suite skip as "Gurobi not available" only where gurobipy is missing: with
     gurobipy and no licence, `decidb_cli_gurobi` does not skip, and they fail as every test on that fixture does.
     They are outside `ci`.
-  - `.claude/CLAUDE.md` § Testing, `AGENTS.md` § Testing and the orchestrate and phase skills point to recipes.md and
-    design.md.
 - **Left by Phase 5.** No test reaches DIAGNOSE's `rigid_conflict` kind (`suites/diagnose/relation.py` reads it), so
-  the smoke tier has no case for it. `.claude/CLAUDE.md` § Testing points to the tiers, which design.md § Tiers
-  describes.
+  the smoke tier has no case for it.
 - **Left by Phase 4.** Three readings that only the language oracle states, and that DeciDB follows, have no test that
   pins them: a NULL in the objective's signature stops the query, a sum with no contributing row skips its clause, and
   an objective over zero rows gives an empty result.

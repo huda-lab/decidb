@@ -55,6 +55,7 @@ Lane rules:
   how to reproduce) and the orchestrator files it.
 - Any design choice the brief does not settle: stop and report it under DECISIONS HIT with the options and your
   recommendation. The orchestrator asks the owner and resumes you.
+- A test the lane adds follows context/docs/testing/recipes.md for what it adds.
 - Build with `CMAKE_BUILD_PARALLEL_LEVEL=3 make release` (other lanes build at the same time). Run only the focused
   tests each task's **Done when** names, once per task before its commit, not after every edit; never widen the
   pattern. Settle evidence by reading the code first (no caller, the case that already reaches the branch); run a
