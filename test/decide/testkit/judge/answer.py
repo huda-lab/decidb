@@ -299,6 +299,7 @@ class Verdict:
     unchecked_pairing: bool = False  # by_data could not compare the paired rows' data
     unaligned: str | None = None  # the reason, when the alignment lines nothing up
     point: Mapping[Hashable, float] = field(default_factory=dict)  # where step 4 evaluated the rows
+    objective_room: float = 0.0  # the room rounding brings to the objective reached
 
     def failed(self, check: Check) -> bool:
         """Whether a finding of ``check`` is among the findings."""
@@ -369,6 +370,7 @@ def assess(
         return _objective(verdict, reference, None, objective_tolerance, restated_objective).done()
     evaluation = reference.evaluate(verdict.values, {cell.variable: answer.half_width(cell.column) for cell in placed})
     verdict.reached, verdict.point, verdict.completed = evaluation.reached, evaluation.point, evaluation.completed
+    verdict.objective_room = evaluation.objective_room
     verdict.undecided += tuple(check for check in evaluation.undecided if check not in verdict.undecided)
     if verdict.add(evaluation.findings) or not objective:
         return verdict.done()
@@ -446,6 +448,7 @@ class _Draft:
     completed: bool = False
     unchecked_pairing: bool = False
     point: Mapping[Hashable, float] = field(default_factory=dict)
+    objective_room: float = 0.0
 
     def add(self, findings: Iterable[Finding]) -> bool:
         """Add ``findings``; whether there were any."""
@@ -465,6 +468,7 @@ class _Draft:
             unchecked_pairing=self.unchecked_pairing,
             unaligned=self.unaligned,
             point=self.point,
+            objective_room=self.objective_room,
         )
 
 

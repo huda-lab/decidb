@@ -27,6 +27,7 @@ import copy
 import math
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 from typing import Final, Protocol
 
 from testkit.judge.alignment import Alignment, Placed, Placement, printed_decisions
@@ -48,6 +49,8 @@ from testkit.oracle.model import (
 from testkit.oracle.solvers.gurobi import GurobiBackend
 from testkit.oracle.tolerance import SOLVER, holds
 
+#: The sense a flipped row takes: ``<=`` and ``>=``, ``<`` and ``>`` trade places.
+FLIPPED_SENSE: Final = MappingProxyType({"<=": ">=", ">=": "<=", "<": ">", ">": "<"})
 #: Gurobi's default ``FeasibilityTol``, the tolerance a completion is solved at.
 COMPLETION_FEASIBILITY: Final = 1e-6
 #: The certificate's room on top of a row's own, per unit of the row's scale: ten times the completion's tolerance.
@@ -55,11 +58,16 @@ KAPPA: Final = 10 * COMPLETION_FEASIBILITY
 #: The settings a recorded reference solves its completions with when the solve's settings are not given.
 _DEFAULT_SETTINGS: Final = SolveSettings(time_limit=60.0)
 #: The finding a completion that ends without an optimum gives, by its status; any other status is a COMPLETION one.
-_STATUS_FINDINGS: Final = {
-    SolverStatus.INFEASIBLE: (Check.COMPLETION, "no values of the oracle's helper variables complete DeciDB's answer"),
-    SolverStatus.UNBOUNDED: (Check.OPTIMUM, "the completion of DeciDB's answer is unbounded"),
-    SolverStatus.INF_OR_UNBD: (Check.OPTIMUM, "the completion of DeciDB's answer is unbounded or infeasible"),
-}
+_STATUS_FINDINGS: Final = MappingProxyType(
+    {
+        SolverStatus.INFEASIBLE: (
+            Check.COMPLETION,
+            "no values of the oracle's helper variables complete DeciDB's answer",
+        ),
+        SolverStatus.UNBOUNDED: (Check.OPTIMUM, "the completion of DeciDB's answer is unbounded"),
+        SolverStatus.INF_OR_UNBD: (Check.OPTIMUM, "the completion of DeciDB's answer is unbounded or infeasible"),
+    }
+)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -148,14 +156,14 @@ def recorded(
     """The model a test solved, with the solve's result: ``ValueError`` unless the result is OPTIMAL."""
     if result.status != SolverStatus.OPTIMAL:
         raise ValueError(f"the oracle did not find an optimum: {result.status}")
-    return _Recorded(result=result, model=model, settings=settings or _DEFAULT_SETTINGS)
+    return RecordedReference(result=result, model=model, settings=settings or _DEFAULT_SETTINGS)
 
 
 def language(
     model: AnrModel, clauses: Sequence[Scope], objective: Objective | None, *, optimum: float | None = None
 ) -> Reference:
     """The language oracle's model of ``clauses`` and ``objective`` over ``model``'s rows; ``optimum`` for step 5."""
-    return _Language(model=model, clauses=tuple(clauses), objective=objective, known=optimum)
+    return LanguageReference(model=model, clauses=tuple(clauses), objective=objective, known=optimum)
 
 
 def enumerated(
@@ -166,7 +174,7 @@ def enumerated(
     maximize: bool = True,
 ) -> Reference:
     """Every assignment of ``domains``: ``feasible`` says which hold, ``objective`` what each reaches."""
-    return _Enumerated(domains=dict(domains), feasible=feasible, objective=objective, maximize=maximize)
+    return EnumeratedReference(domains=dict(domains), feasible=feasible, objective=objective, maximize=maximize)
 
 
 def read_cells(
@@ -241,10 +249,14 @@ def _in_namespace(name: str, stem: str) -> bool:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class _Recorded:
+class RecordedReference:
+    """A recorded model and its solve. With ``at``, a completion is not solved: the certificate is checked at that
+    point (a mutant's rows at the true verdict's point)."""
+
     result: SolverResult
     model: RecordedModel | None
     settings: SolveSettings
+    at: Mapping[str, float] | None = None
 
     @property
     def sense(self) -> ObjSense | None:
@@ -283,23 +295,27 @@ class _Recorded:
             return Evaluation(
                 findings=findings, reached=direct.objective, objective_room=direct.objective_room, point=dict(values)
             )
-        owned_names = frozenset(values)
-        leave_out = frozenset(row.index for row in broken)
-        copy_ = fixed_copy(model, values, half_widths, owned=owned_names, leave_out=leave_out)
-        audit_fixed_copy(copy_, model, values, half_widths, owned=owned_names)
-        result = complete(copy_, self.settings)
+        result = self._completion(values, half_widths, frozenset(row.index for row in broken))
         if result is None:
             return Evaluation(findings=findings, reached=None, undecided=(Check.COMPLETION, Check.OPTIMUM))
         if result.status != SolverStatus.OPTIMAL:
             check, message = _STATUS_FINDINGS.get(
                 result.status, (Check.COMPLETION, f"the completion of DeciDB's answer ends {result.status.name}")
             )
-            return Evaluation(
-                findings=findings + (Finding(check=check, label="completion", message=message),),
-                reached=None,
-                completed=True,
-            )
+            ended = (Finding(check=check, label="completion", message=message),)
+            return Evaluation(findings=findings + ended, reached=None, completed=True)
         return self._certificate(result, half_widths, direct.pending, findings)
+
+    def _completion(
+        self, values: Mapping[Hashable, Cell], half_widths: Mapping[Hashable, float], broken: frozenset[int]
+    ) -> SolverResult | None:
+        """The fixed copy, audited, solved by the completion backend; at ``at`` when it is given, with no solve."""
+        owned = frozenset(values)
+        copy_ = fixed_copy(self.model, values, half_widths, owned=owned, leave_out=broken)
+        audit_fixed_copy(copy_, self.model, values, half_widths, owned=owned)
+        if self.at is not None:
+            return SolverResult(SolverStatus.OPTIMAL, None, dict(self.at))
+        return complete(copy_, self.settings)
 
     def _certificate(
         self,
@@ -418,12 +434,13 @@ def _stop(placed: Sequence[Placed], check: Check, label: str, message: str) -> P
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class _Language:
+class LanguageReference:
     model: AnrModel
     clauses: tuple[Scope, ...]
     objective: Objective | None
     known: float | None
     undecided: tuple[Check, ...] = ()
+    flipped: int | None = None  # the position of a generated instance whose sense is flipped (a mutant's)
 
     @property
     def sense(self) -> ObjSense | None:
@@ -452,8 +469,12 @@ class _Language:
         return values, ()
 
     def instances(self) -> list[Instance]:
-        """The generated instances of the clauses."""
-        return self.model.generate(self.clauses)
+        """The generated instances of the clauses, the one at ``flipped`` with its sense flipped."""
+        instances = self.model.generate(self.clauses)
+        if self.flipped is not None:
+            instance = instances[self.flipped]
+            instances[self.flipped] = Instance(instance.form, FLIPPED_SENSE[instance.sense], instance.row)
+        return instances
 
     def evaluate(self, values: Mapping[Hashable, Cell], half_widths: Mapping[Hashable, float]) -> Evaluation:
         model = self.model
@@ -469,7 +490,7 @@ class _Language:
     def default_alignment(self) -> Alignment | None:
         return _LanguageCells(model=self.model)
 
-    def with_model(self, model: AnrModel) -> _Language:
+    def with_model(self, model: AnrModel) -> LanguageReference:
         """The same clauses and objective over another model (a mutant's)."""
         return replace(self, model=model)
 
@@ -498,7 +519,9 @@ class _EnumeratedCells:
 
     @property
     def decisions(self) -> frozenset[str]:
-        return frozenset(str(name) for name in (self.names or self.domains))
+        if self.names is not None:
+            return frozenset(str(name) for name in self.names)
+        return frozenset(name.rstrip("0123456789") for name in self.domains)
 
     def place(self, answer: Answer, variables: Mapping[Hashable, object]) -> Placement:
         if self.names is not None:
@@ -527,13 +550,14 @@ def _cell(answer: Answer, row: int, column: Hashable, variable: Hashable) -> Pla
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class _Enumerated:
+class EnumeratedReference:
     domains: dict[str, Sequence[int] | None]
     feasible: Callable[[Mapping[str, int]], bool]
     objective: Callable[[Mapping[str, int]], float]
     maximize: bool
     undecided: tuple[Check, ...] = ()
     names: tuple[Hashable, ...] | None = None
+    known: float | None = None  # the optimum, when it is known without enumerating (a mutant's)
 
     @property
     def sense(self) -> ObjSense:
@@ -541,7 +565,7 @@ class _Enumerated:
 
     @property
     def optimum(self) -> float:
-        return _optimum(self)
+        return _optimum(self) if self.known is None else self.known
 
     def variables(self) -> Mapping[Hashable, Domain]:
         return {name: _enumerated_domain(values) for name, values in self.domains.items()}
@@ -581,7 +605,7 @@ def _enumerated_domain(values: Sequence[int] | None) -> Domain:
     return Domain(var_type=VarType.INTEGER, lb=min(values), ub=max(values), values=values)
 
 
-def _optimum(reference: _Enumerated) -> float:
+def _optimum(reference: EnumeratedReference) -> float:
     """The optimum over every assignment, enumerated when first asked for."""
     return brute_force.optimum(reference.domains, reference.feasible, reference.objective, reference.maximize)
 
@@ -592,7 +616,7 @@ def assignment(
     objective: Callable[[Mapping[str, int]], float],
 ) -> Reference:
     """One given assignment of ``names`` against ``feasible`` and ``objective``, with no domains and no optimum."""
-    return _Enumerated(
+    return EnumeratedReference(
         domains={name: None for name in names},
         feasible=feasible,
         objective=objective,

@@ -203,8 +203,9 @@ test/decide/
 │                           # the oracle cache is oracle/cache.py, and its session plugins/oracle_session.py;
 │                           # the suite's named tolerances are oracle/tolerance.py, and oracle/evaluate.py
 │                           # reads a recorded model at an answer; judge/answer.py is the one judge of an answer,
-│                           # with judge/alignment.py and judge/reference.py; the suite log's writer and compare
-│                           # are harness/suite_log.py
+│                           # with judge/alignment.py and judge/reference.py, and judge/mutants.py the mutants of
+│                           # its references, which plugins/judge_mutants.py runs when loaded with -p; the suite
+│                           # log's writer and compare are harness/suite_log.py
 ├── golden/                 # golden model dumps: corpus, baselines, check and capture
 ├── fuzz/                   # differential fuzzers
 ├── suites/                 # the tests, one folder per kind of promise (language/, pipeline/, direct/,

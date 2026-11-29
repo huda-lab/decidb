@@ -66,7 +66,9 @@ test/decide/
 │                              # (cache.py), the suite's named tolerances (tolerance.py, §3.2) and a recorded
 │                              # model read at an answer (evaluate.py, §3.2), and oracle/solvers/gurobi.py
 │                              # replays a model in gurobipy; judge/ holds the one judge of an answer (answer.py,
-│                              # with its alignments, alignment.py, and references, reference.py, §3.2)
+│                              # with its alignments, alignment.py, and references, reference.py, §3.2) and the
+│                              # mutants of its references (mutants.py); plugins/judge_mutants.py judges the suite's
+│                              # answers against them when a run loads it with -p
 ├── tools/                     # Scripts of the suite's redesign; migrate/ holds the Phase 1 codemods
 ├── results/                   # oracle_cache.v2.json and run logs (gitignored)
 └── suites/                    # The tests, one folder per kind of promise
@@ -261,6 +263,29 @@ The reference (`testkit/judge/reference.py`) is the oracle:
   with the model's rows, as `AnrModel` reads it, and step 4 holds every generated instance with `AnrModel.holds`.
 - `enumerated(domains, feasible, objective)`, every assignment of small domains (`testkit/oracle/brute_force.py`): a
   per-row decision `x`'s cells are `x0`, `x1`, ..., a query-wide one is named bare; wholeness and the optimum are exact.
+
+**The judge's mutants (`testkit/judge/mutants.py`).** A judge that passes DeciDB's answer against a reference changed
+in one stated way proves nothing about the step the change reaches (mutation analysis; each mutant is a Decorator of
+the reference it changes). `mutants(judgment)` gives each that applies to a judgment, by operator and path (`direct`
+or `completion`), and `assess_mutant` judges the judgment's answer against one:
+
+| Operator | Change | Fails at |
+|---|---|---|
+| M1 | one `<=` row turned `>=` (or the reverse) that holds with slack beyond 10 times its room: a row over the answer's variables (path `direct`) or a helper row at the completion's point, with `KAPPA` in its room (path `completion`); for the language reference a generated instance, for the enumerated one `feasible` negated | step 4 |
+| M2 | a row binding at the answer's values dropped and the model solved again, kept when its optimum moves beyond the step-5 room | step 5 |
+| M3 | the optimum moved by 10 times the step-5 room, at least 10 times `SOLVER` at its scale | step 5 |
+| M4 | the upper bound of the first variable the answer gives set 10 times the step-3 room below its value; for the enumerated reference its value taken out of its domain | step 3 |
+| M5 | the objective's sense flipped and the model solved again, kept as M2 is | step 5 |
+| M6 | the answer's decision cells moved one row on, when two rows' cells differ | reported only: a symmetric answer survives honestly |
+
+A mutant of a completed judgment is evaluated at the completion's point, with no solve; M2 and M5 solve through the
+completion backend and come only with `full=True`. Every test of the judge's steps checks each operator at its step for
+each reference. `testkit/plugins/judge_mutants.py`, loaded only by `-p testkit.plugins.judge_mutants` (never by
+`pytest.ini`), is a judgment listener: for each judgment with no finding it judges every mutant of it, counts per
+(origin, operator, path) the mutants applied, killed and survived (a mutant the judge refuses by raising counts as
+killed, and under `raised`), and writes the counts at the end of the session to `judge_mutants.json`
+(`judge_mutants_<worker>.json` in an xdist worker) in the suite log's directory, else in `results/`;
+`--judge-mutants-full` adds M2 and M5.
 
 ### 3.3 Fixtures (`conftest.py`)
 
