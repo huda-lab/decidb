@@ -16,7 +16,18 @@ running sums.
   check, and the rule driver runs such checks as reads of the whole source, which for O2 copies every pair. O2 makes
   them instead in the pass that already checks every pair (`checks_on_pairs`), so there is no copy, and with an empty
   side there are no pairs and no check, as on the solver. A column key that holds the mass column
-  (`per s.spos, s.supply`) keeps the mass a column and applies; one that does not (`per s.sid`) declines (O2-3).
+  (`per s.spos, s.supply`) keeps the mass a column and applies; one that does not (`per s.sid`) declines (D7).
+- **D7 — a mass read by a column key, deferred (owner, 2026-11-30).** Under a column key that does not hold the mass
+  column (`per s.sid: SUM(flow) by (s.sid) = s.supply`), the bound-side rewrite cannot see that the key determines the
+  mass, so it reads the mass from a table of each class's values built over the pairs, and O2 declines. Not built, for
+  three reasons:
+  1. The user has two spellings that apply: a relation key (`per s`) and a column key that holds the mass
+     (`per s.sid, s.supply`). The solver path answers `per s.sid` correctly.
+  2. The fix at the cause, the rewrite reading a declared primary key as determining its relation's columns, would
+     not fire on TPC-H: `dbgen` declares only `NOT NULL`.
+  3. O2 reading the rewrite's class table would give it a second reading of a mass, against one path per shape.
+
+  Reopen when a user query names a declared key alone; the primary-key reading in the rewrite is then the change.
 - **D4 — one reading of a cross product (owner, 2026-11-30).** O1's reading of a cross-product source (the cost, the
   side keys, the pair check, one source reader per side) moves unchanged into shared code (`direct_monge_pairs`), which
   O1 and O2 call (Extract Function, `../../architecture/rules.md`: shared once a second rule needs it). Each rule
@@ -34,16 +45,3 @@ running sums.
   they agree within DeciDB's feasibility tolerance (`DECIDE_FEASIBILITY_TOLERANCE`, `decide_numeric_policy.hpp`), as
   the solver accepts them: `0.1 + 0.2` of supply meets `0.3` of demand. Totals that differ by more raise the solver's
   infeasible error. A negative mass raises it too.
-
-
-## O2-3 — A mass read by a column key
-
-- **Problem.** Under a column key that does not hold the mass column (`per s.sid: SUM(flow) by (s.sid) = s.supply`),
-  the bound-side rewrite reads the mass from a table of each class's values, which is no column of the source, so O2
-  declines and the query takes the solver path. A relation key (`per s`) and a column key that holds the mass
-  (`per s.spos, s.supply`) apply.
-- **Change.** Let O2 read the mass where the key determines it: either O2 reads the rewrite's class table as the
-  class's mass, or the rewrite keeps the mass a column when the side's key determines it (a primary key). To be
-  settled when picked up.
-- **Done when.** Oracle cases for `per s.sid` with `sid` a primary key apply and agree with the solver;
-  `./test/decide/run_tests.sh -k "o2 or conformance"` and `build/release/test/unittest "[decidb]"` pass.
