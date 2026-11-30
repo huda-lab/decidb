@@ -1386,7 +1386,85 @@ S4 = RuleFixture(
 )
 
 
-RULE_FIXTURES = (S1, S2, A1, R1, N1, A2, O1, S3, R4, R3, R2, O2, S4)
+def _a3_late_error(w_sql="1.0", hi_sql="1.0"):
+    """A 5,000-row problem whose last row is invalid. Rows 0 to 4998 are ordinary."""
+    return f"""
+        FROM (SELECT i, {w_sql} AS w, {hi_sql} AS hi FROM range(5000) t(i)) s
+        DECIDE x(REAL), y(REAL) SUCH THAT x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2 AND x <= hi
+        MAXIMIZE SUM(w*x*y - x)
+        """
+
+
+A3 = RuleFixture(
+    rule="A3_MULTILINEAR_BOX",
+    condition="min/max SUM(c*x*y + c*x), l <= x <= u, each row's best box corner",
+    # Each row has one best corner, so the rows equal the solver's exactly.
+    applies="""
+        SELECT id, w, x, y FROM (
+            FROM (VALUES (0, CAST('2.0' AS DOUBLE)), (1, CAST('-1.0' AS DOUBLE)), (2, CAST('0.25' AS DOUBLE)))
+                t(id, w)
+            DECIDE x(REAL), y(REAL) SUCH THAT x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2
+            MAXIMIZE SUM(w*x*y - x + 0.5*y)
+        ) q ORDER BY id
+    """,
+    empty_applies="""
+        SELECT id, w, x, y FROM (
+            FROM (SELECT * FROM (VALUES (0, CAST('2.0' AS DOUBLE)), (1, CAST('-1.0' AS DOUBLE))) t(id, w)
+                  WHERE false) t
+            DECIDE x(REAL), y(REAL) SUCH THAT x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2
+            MAXIMIZE SUM(w*x*y - x + 0.5*y)
+        ) q ORDER BY id
+    """,
+    table_setup="""
+        CREATE TEMP TABLE direct_a3_life(id INTEGER, w DOUBLE);
+        INSERT INTO direct_a3_life VALUES (1,2),(2,-1);
+    """,
+    table_applies="""
+        SELECT id,x,y FROM (
+            FROM direct_a3_life DECIDE x(REAL), y(REAL)
+            SUCH THAT x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2 MAXIMIZE SUM(w*x*y - x + 0.5*y)
+        ) q
+    """,
+    table_change="ALTER TABLE direct_a3_life ADD COLUMN extra INTEGER;",
+    near_miss_source="FROM (VALUES (1, 2.0::DOUBLE, 0.5::DOUBLE), (2, -1.0::DOUBLE, 0.8::DOUBLE)) t(id,w,cap)",
+    near_miss_column="id",
+    # Each is the plain form (`x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2`, `MAXIMIZE SUM(w*x*y - x + 0.5*y)`) with one
+    # condition changed: an upper end read from the row alone, a bound under a `when`, an aggregate constraint, a
+    # square, an INT decision, and five decisions.
+    near_misses=(
+        ("x(REAL), y(REAL)", "x BETWEEN 0 AND cap AND y BETWEEN 0 AND 2", "MAXIMIZE SUM(w*x*y - x + 0.5*y)"),
+        (
+            "x(REAL), y(REAL)",
+            "x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2 AND when w > 0: x <= cap",
+            "MAXIMIZE SUM(w*x*y - x + 0.5*y)",
+        ),
+        ("x(REAL), y(REAL)", "x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2 AND SUM(x) <= 1", "MAXIMIZE SUM(w*x*y - x)"),
+        ("x(REAL), y(REAL)", "x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2", "MAXIMIZE SUM(w*x*y - x*x + 0.5*y)"),
+        ("x(INT), y(REAL)", "x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2", "MAXIMIZE SUM(w*x*y - x + 0.5*y)"),
+        (
+            "x(REAL), y(REAL), z(REAL), u(REAL), v(REAL)",
+            "x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 1 AND z BETWEEN 0 AND 1 AND u BETWEEN 0 AND 1 AND v BETWEEN 0 AND 1",
+            "MAXIMIZE SUM(w*x*y - y*z + z*u - u*v + v)",
+        ),
+    ),
+    # Forms that look like near misses and apply, each with one optimum: the box narrowed by a column, and affine
+    # factors minimized.
+    near_miss_applies=(
+        ("x(REAL), y(REAL)", "x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2 AND x <= cap", "MAXIMIZE SUM(w*x*y - x + 0.5*y)"),
+        ("x(REAL), y(REAL)", "x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2", "MINIMIZE SUM((x - cap)*(y - w))"),
+    ),
+    late_errors=(
+        # Errors A3 raises, on the last of 5,000 rows: an empty box and a NaN weight of a product.
+        (_a3_late_error(hi_sql="CASE WHEN i=4999 THEN -1.0 ELSE 1.0 END"), "infeasible"),
+        (_a3_late_error(w_sql="CASE WHEN i=4999 THEN 'NaN'::DOUBLE ELSE 1.0 END"), At("w*x*y")),
+    ),
+    late_column="i",
+    # HiGHS refuses a product of two decisions in the objective.
+    forced_backend_cli="decidb_cli_gurobi",
+)
+
+
+RULE_FIXTURES = (S1, S2, A1, R1, N1, A2, O1, S3, R4, R3, R2, O2, S4, A3)
 
 
 # Bounds S1 applies that the oracle checks, as (constraint, the bound's value over the source

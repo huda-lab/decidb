@@ -2288,6 +2288,85 @@ TEST_CASE("R2 declines each shape that is not exactly its class", "[decidb]") {
 	ExpectDeclines(MakeR2DiscreteResourceAllocationRule, con, R2DeclineShapes());
 }
 
+//===--------------------------------------------------------------------===//
+// A3
+//===--------------------------------------------------------------------===//
+
+const char *A3_DECISIONS = "x(REAL), y(REAL)";
+const char *A3_BOX = "x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2";
+const char *A3_OBJECTIVE = "MAXIMIZE SUM(w*x*y - x)";
+
+Shape A3(const string &branch, const string &constraints = A3_BOX, Edit edit = nullptr,
+         const string &objective = A3_OBJECTIVE, const string &declaration = A3_DECISIONS) {
+	return {branch, declaration, constraints, objective, std::move(edit)};
+}
+
+Shape A3Objective(const string &branch, const string &objective) {
+	return A3(branch, A3_BOX, nullptr, objective);
+}
+
+duckdb::vector<Shape> A3AppliesShapes() {
+	duckdb::vector<Shape> shapes;
+	shapes.push_back(A3("plain form: a constant box and a product with a column weight"));
+	shapes.push_back(A3("a box narrowed by a column", "x BETWEEN 0 AND 1 AND y BETWEEN -1 AND 2 AND x <= cap"));
+	shapes.push_back(A3Objective("a product of affine factors, minimized", "MINIMIZE SUM((x - w)*(y + cap))"));
+	shapes.push_back(A3Objective("a scaled part beside a part with a constant", "MAXIMIZE 2 * SUM(x*y) - SUM(y + w)"));
+	shapes.push_back(A3("four decisions joined by pairwise products",
+	                    "x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 1 AND z BETWEEN 0 AND 1 AND u BETWEEN 0 AND 1", nullptr,
+	                    "MAXIMIZE SUM(w*x*y - y*z + z*u - x)", "x(REAL), y(REAL), z(REAL), u(REAL)"));
+	return shapes;
+}
+
+duckdb::vector<Shape> A3DeclineShapes() {
+	duckdb::vector<Shape> shapes;
+	// CheckCondition: the decisions.
+	shapes.push_back(A3("one decision", "x BETWEEN 0 AND 1", nullptr, "MAXIMIZE SUM(w*x)", "x(REAL)"));
+	shapes.push_back(A3("five decisions",
+	                    "x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 1 AND z BETWEEN 0 AND 1 AND u BETWEEN 0 AND 1 AND "
+	                    "v BETWEEN 0 AND 1",
+	                    nullptr, "MAXIMIZE SUM(x*y + z*u + u*v)", "x(REAL), y(REAL), z(REAL), u(REAL), v(REAL)"));
+	shapes.push_back(A3("an INT decision", A3_BOX, nullptr, A3_OBJECTIVE, "x(INT), y(REAL)"));
+	shapes.push_back(A3("a keyed decision", A3_BOX, nullptr, A3_OBJECTIVE, "x(REAL), per id: y(REAL)"));
+	// CheckCondition: the clauses.
+	shapes.push_back(A3("a membership", "x IN (0.0, 1.0) AND y BETWEEN 0 AND 2"));
+	shapes.push_back(A3Objective("an order-0 norm in the objective", "MAXIMIZE SUM(w*x*y) + norm(x, 0)"));
+	shapes.push_back(A3("an aggregate constraint", "x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2 AND SUM(x) <= 1"));
+	shapes.push_back(A3("a constraint over two decisions", "x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2 AND x + y <= 1"));
+	shapes.push_back(A3("a bound under a WHEN", "x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2 AND when flag: x <= 0.5"));
+	// ProveBounds.
+	shapes.push_back(
+	    A3("a bound whose value is a parameter", "x <= cap AND x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2",
+	       [](LogicalDecide &decide, ClientContext &context) { Rhs(decide, 0) = Parameter(Value::DOUBLE(1)); }));
+	shapes.push_back(A3("an upper end read from the row alone", "x <= cap AND y BETWEEN 0 AND 2"));
+	shapes.push_back(A3("no lower end", "x BETWEEN -1e30 AND 1 AND y BETWEEN 0 AND 2"));
+	// ProveObjective.
+	shapes.push_back(A3Objective("an average objective", "MAXIMIZE AVG(w*x*y)"));
+	shapes.push_back(A3Objective("an objective scaled by infinity", "MAXIMIZE 'inf'::DOUBLE * SUM(w*x*y)"));
+	shapes.push_back(A3Objective("an objective part with a WHEN", "MAXIMIZE when flag: SUM(w*x*y)"));
+	shapes.push_back(
+	    A3Objective("an objective constant fixed only within the query", "MAXIMIZE SUM(x*y + txid_current())"));
+	shapes.push_back(A3Objective("a square", "MAXIMIZE SUM(x*y - x*x)"));
+	shapes.push_back(A3Objective("a product of two factors of one decision", "MAXIMIZE SUM((x - 1)*(x + 2) + x*y)"));
+	shapes.push_back(A3("a factor in two decisions", "x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 1 AND z BETWEEN 0 AND 1",
+	                    nullptr, "MAXIMIZE SUM((x + y)*z)", "x(REAL), y(REAL), z(REAL)"));
+	shapes.push_back(A3Objective("a product weight fixed only within the query", "MAXIMIZE SUM(txid_current()*x*y)"));
+	shapes.push_back(A3Objective("no product", "MAXIMIZE SUM(w*x - y)"));
+	shapes.push_back(A3Objective("no objective", ""));
+	return shapes;
+}
+
+TEST_CASE("A3 applies to the forms of its class", "[decidb]") {
+	DuckDB db(nullptr);
+	Connection con(db);
+	ExpectApplies(MakeA3MultilinearBoxRule, con, A3AppliesShapes());
+}
+
+TEST_CASE("A3 declines each shape that is not exactly its class", "[decidb]") {
+	DuckDB db(nullptr);
+	Connection con(db);
+	ExpectDeclines(MakeA3MultilinearBoxRule, con, A3DeclineShapes());
+}
+
 //! One direct-solve rule and every shape it applies to, keyed shapes included. A new rule adds one row.
 struct RuleShapes {
 	MakeRule make_rule;
@@ -2314,6 +2393,7 @@ duckdb::vector<RuleShapes> EveryRuleWithItsShapes() {
 	rows.push_back({MakeR2DiscreteResourceAllocationRule, R2AppliesShapes()});
 	rows.push_back({MakeO2MongeTransportationRule, O2AppliesShapes()});
 	rows.push_back({MakeS4BottleneckKnapsackRule, S4AppliesShapes()});
+	rows.push_back({MakeA3MultilinearBoxRule, A3AppliesShapes()});
 	return rows;
 }
 

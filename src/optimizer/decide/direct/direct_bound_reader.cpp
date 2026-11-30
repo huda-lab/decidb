@@ -419,6 +419,19 @@ bool DirectReadAbsTerm(const LogicalDecide &decide, const DecideSplitTerm &term,
 	       DirectReadLinearForm(decide, term.inner, clause, out.inner);
 }
 
+bool DirectReadProductTerm(const LogicalDecide &decide, const DecideSplitTerm &term, const DecideClauseRef &clause,
+                           DirectProductForm &out) {
+	if (!term.IsProduct()) {
+		return false;
+	}
+	// The term splitter reads a product of degree 2 alone, so each of two factors is a linear form to the first power.
+	D_ASSERT(term.factors[0].power == 1 && term.factors[1].power == 1);
+	return DirectReadWeight(decide, term, clause, out.weight, out.weight_names) &&
+	       DirectReadLinearForm(decide, term.factors[0].form, clause, out.left) &&
+	       DirectReadLinearForm(decide, term.factors[1].form, clause, out.right) &&
+	       out.left.decision != out.right.decision;
+}
+
 bool DirectFoldConstantSum(ClientContext &context, const vector<DirectSignedValue> &values, double &total) {
 	total = 0.0;
 	for (auto &value : values) {

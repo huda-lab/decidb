@@ -66,5 +66,9 @@ unique_ptr<DirectSolveRule> MakeO2MongeTransportationRule();
 //! maximizing the best selected reward `MAX(r*x)`, answered by the best row whose cheapest completion to `k` rows fits
 //! the budget (S4, the cardinality-constrained bottleneck knapsack).
 unique_ptr<DirectSolveRule> MakeS4BottleneckKnapsackRule();
+//! The fourteenth direct-solve rule: two to four row-scoped REAL decisions, each in a finite box and under no other
+//! clause, with an objective of linear terms and products of two of them, answered per row by the best corner of the
+//! box (A3, multilinear optimization over a box).
+unique_ptr<DirectSolveRule> MakeA3MultilinearBoxRule();
 
 } // namespace duckdb

@@ -3,6 +3,7 @@ add_library_unity(
   OBJECT
   a1_separable_box_rule.cpp
   a2_single_facility_location_rule.cpp
+  a3_multilinear_box_rule.cpp
   direct_bound_reader.cpp
   direct_bound_tables.cpp
   direct_budget_price.cpp

@@ -18,6 +18,7 @@ vector<unique_ptr<DirectSolveRule>> RegisteredDirectRules() {
 	rules.push_back(MakeR2DiscreteResourceAllocationRule());
 	rules.push_back(MakeO2MongeTransportationRule());
 	rules.push_back(MakeS4BottleneckKnapsackRule());
+	rules.push_back(MakeA3MultilinearBoxRule());
 	return rules;
 }
 

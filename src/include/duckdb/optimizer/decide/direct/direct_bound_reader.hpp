@@ -302,6 +302,22 @@ bool DirectReadSquareTerm(const LogicalDecide &decide, const DecideSplitTerm &te
 bool DirectReadAbsTerm(const LogicalDecide &decide, const DecideSplitTerm &term, const DecideClauseRef &clause,
                        DirectWeightedForm &out);
 
+//! `weight * left * right`: a product of two linear forms in two different decisions, under a weight read as a
+//! square's is (DirectWeightedForm). With either decision fixed, the product is linear in the other.
+struct DirectProductForm {
+	vector<DirectSignedValue> weight;
+	DecideNumberNames weight_names;
+	DirectLinearForm left;
+	DirectLinearForm right;
+};
+
+//! Reads a product of a part: two linear forms multiplied under a coefficient. False when the term is no product of
+//! two factors, a factor is not linear in one decision (`(x + y) * z`), both factors name the same decision
+//! (`(x - 1) * (x + 2)`), or a value cannot be proved. DirectReadQuadraticPart does not call it, so a rule that takes
+//! no product declines one without a check of its own.
+bool DirectReadProductTerm(const LogicalDecide &decide, const DecideSplitTerm &term, const DecideClauseRef &clause,
+                           DirectProductForm &out);
+
 //! The signed sum of `values` as one constant, with a NULL guard read through (a row it skips reads 0, as coefficient
 //! 0), so a term's weight `DirectWeightedForm::weight` or slope `DirectLinearForm::linear` folds to the number every
 //! row shares. False when a value is not a finite constant.
