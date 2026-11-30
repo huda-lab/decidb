@@ -12,6 +12,14 @@ running sums.
 
 ## Rulings
 
+- **D4 — one reading of a cross product (owner, 2026-11-30).** O1's reading of a cross-product source (the cost, the
+  side keys, the pair check, one source reader per side) moves unchanged into shared code (`direct_monge_pairs`), which
+  O1 and O2 call (Extract Function, `../../architecture/rules.md`: shared once a second rule needs it). Each rule
+  checks its own right side and chooses its own direction.
+- **D5 — a negative mass within the tolerance (owner, 2026-11-30).** The solver path answers a mass of -5e-7: it sits
+  within the feasibility tolerance. A mass below `-DECIDE_FEASIBILITY_TOLERANCE` raises the infeasible error; one
+  within it is read as 0. This refines D3's "a negative mass raises it too".
+
 - **D1 — planned (owner, 2026-11-30).** Of the classes not started, O2 has the largest gain over the solver path, and it
   reuses O1's reading of a cross-product source.
 - **D2 — numeric policy (owner, 2026-11-30).** O2 follows the framework's "warn and solve" policy, as R3's D1 does:
