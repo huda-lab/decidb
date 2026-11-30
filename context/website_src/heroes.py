@@ -9,9 +9,17 @@ each function takes the build module (b) and uses its helpers, so a query that s
 import html
 import re
 
-from home import DIAGNOSE, FAIR, KNAPSACK, grid, num
+from home import DIAGNOSE, KNAPSACK, grid, num
 
 esc = html.escape
+
+# a fair split of a budget, which query rewriting answers (R4): the Novel features page's window runs it under EXPLAIN
+FAIR = """SELECT program, alloc
+FROM Programs
+DECIDE alloc(REAL)
+SUCH THAT alloc <= max_alloc
+  AND SUM(alloc) <= 100
+MAXIMIZE MIN(alloc / need);"""
 
 
 def window(title, body, label, cls=""):

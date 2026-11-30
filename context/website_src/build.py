@@ -928,7 +928,7 @@ def footer_links(root):
     return f"""<div class="grid">
         <div class="span-4 stack-4">
           <a class="nav__logo" href="{root}index.html"><img src="{root}assets/images/logo.svg" alt="DeciDB" width="140" height="42" loading="lazy" decoding="async"></a>
-          <p class="footer__lede">Constrained optimization in SQL.</p>
+          <p class="footer__lede">Decision-making in your database.</p>
         </div>
         {col("Learn", [(f"{root}getting-started.html", "Install"), (f"{root}guide.html", "Guide"), (f"{root}features.html", "Novel features"), (f"{root}examples.html", "Examples"), (f"{root}demo.html", "Live demo"), (f"{root}docs/index.html", "How it works")])}
         {col("Examples", [(f"{root}examples/knapsack.html", "Knapsack"), (f"{root}examples/facility-location.html", "Depots"), (f"{root}examples/fair-allocation.html", "Fair allocation"), (f"{root}examples/diagnose.html", "DIAGNOSE")])}

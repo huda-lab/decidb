@@ -34,7 +34,8 @@
   --code-scope: #7a2db0;   /* the words DeciDB adds: DECIDE, SUCH THAT, MAXIMIZE, MINIMIZE, DIAGNOSE, per, when, by */
   --code-var: #b0136e;     /* the query's decisions, wherever they appear */
   --code-fn: #0d6b58;      /* functions and reducers */
-  --code-note: #5c5f66;    /* comments, set in italic */
+  --code-note: #5c5f66;    /* the gray of a result's labels */
+  --code-comment: #2f6a1a; /* comments, green and set in italic */
   --lede: #3b3b3b;         /* the line under a page's title: read text, 10:1 */
 }
 /* the evening grade: the head script sets data-theme from the stored choice or the visitor's setting */
@@ -47,7 +48,7 @@
   --pane-shadow: 0 0 0 1px var(--win-edge), 0 1px 2px rgb(0 0 0 / .3), 0 20px 40px -24px rgb(0 0 0 / .55);
   --code-lit: #f2a678; --ok-ink: #7fd49a; --err-ink: #ffb3a8; --err-bg: #3a1f1c;
   --code-kw: #8fb0ff; --code-scope: #d3a6ff; --code-var: #ff8fcf; --code-fn: #6fd3bd;
-  --code-note: #a9adb3; --lede: #d2d2cf;
+  --code-note: #a9adb3; --code-comment: #86b86f; --lede: #d2d2cf;
 }
 /* inside a drawn window its own colours rule, whatever ground the window stands on */
 .hw, .sq { --ink: var(--win-ink); --muted: var(--win-muted); --accent: var(--win-accent); --code-kw: var(--win-accent); }
@@ -72,7 +73,7 @@ pre code { font: inherit; }
 .tk-g { color: var(--code-note); }
 .tk-f { color: var(--code-fn); }
 .tk-n, .tk-s { color: var(--code-lit); }
-.tk-c { color: var(--code-note); font-style: italic; }
+.tk-c { color: var(--code-comment); font-style: italic; }
 
 /* the kit's authoring guard outlines any [bracketed] text as a leftover placeholder; in code a bracket is syntax
    (grammar, arrays), so code and result tables keep no outline */
@@ -81,6 +82,10 @@ pre code { font: inherit; }
 /* ---------------------------------------------------------------- home: the hero */
 /* the line under the h1 is read, so it takes the ink (7:1), not the grey the layout gives it */
 .hero--centred .hero__lead { color: var(--ink); }
+/* the home headline runs on one line on a laptop, so the window keeps its height above the frame's fade */
+.home .hero--centred .hero__c { max-width: none; }
+.home .hero--centred h1 { max-width: none; text-wrap: balance; }
+.home .hero--centred .hero__lead { max-width: 64ch; }
 
 /* the window: DeciDB's shell with the examples beside the open query (white UI on the sage lit ground) */
 .hw { background: var(--win-bg); color: var(--win-ink); border-radius: var(--r-lg); overflow: hidden; text-align: left;
@@ -104,7 +109,33 @@ pre code { font: inherit; }
 .hw__sql { white-space: pre; overflow: hidden; font-size: var(--w-text); line-height: 20px; }
 .hw__out { display: grid; gap: var(--s-3); min-width: 0; }
 .hw__status { display: flex; align-items: center; gap: var(--s-2); font-weight: 500; }
-.hw__status i { width: 8px; height: 8px; border-radius: 2px; background: var(--win-ink); }
+.hw__status i { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--win-ink); }
+
+/* the home window (.hw--tabs): one tab per problem; the chosen one is lit, the others answer the pointer */
+.hw__tabs { display: grid; gap: 2px; }
+.hw--tabs .hw__row { display: block; width: 100%; border: 0; background: none; font: inherit; color: var(--win-ink); text-align: left;
+                     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+                     transition: background-color var(--dur, .2s) var(--ease, ease); }
+.hw--tabs .hw__row:hover { background: color-mix(in oklab, var(--win-row) 55%, transparent); }
+.hw--tabs .hw__row[aria-selected="true"] { background: var(--win-row); font-weight: 500; }
+.hw--tabs .hw__row:focus-visible { outline: 2px solid var(--win-accent); outline-offset: -2px; }
+/* the panels share one cell, so the window keeps the height of the tallest and never jumps; each is its query on the
+   left, the problem in words as its opening comment (as wide as its widest line: --sql-ch characters of the code
+   face), and the answer on the right */
+.hw--tabs .hw__main { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.hw__panel { grid-area: 1 / 1; display: grid; grid-template-columns: calc(var(--sql-ch, 60) * 1ch + 2px) minmax(0, 1fr); gap: var(--s-5);
+             align-items: start; min-width: 0; font: 400 var(--w-text)/20px var(--font-mono); }
+/* a panel the kit hides keeps its place in the cell, unseen and out of reach (the kit's [hidden] is !important) */
+.hw__panel[hidden] { display: grid !important; visibility: hidden; }
+.hw__panel .hw__sql { font: inherit; }
+.hw__panel .hw__out { font: 400 var(--w-text)/1.45 var(--font-text); }
+.hw__more { justify-self: start; display: inline-flex; align-items: center; gap: var(--s-1); color: var(--win-accent); font-size: var(--w-small); text-decoration: underline;
+            text-decoration-color: transparent; text-underline-offset: 3px; transition: text-decoration-color var(--dur, .2s) var(--ease, ease); }
+.hw__more:hover { text-decoration-color: currentColor; }
+.hw__more:focus-visible { outline: 2px solid var(--win-accent); outline-offset: 2px; border-radius: 2px; }
+/* a chosen problem's rows arrive one by one, as a query returns them (site.js; not under reduced motion) */
+.hw__panel [data-step] { transition: opacity .3s var(--ease, ease), transform .3s var(--ease, ease); }
+.hw__panel [data-step].is-off { opacity: 0; transform: translateY(4px); }
 
 /* a result as the shell prints it, on a grid (shared by the window and the SQL panes) */
 .sq__grid { font: 400 var(--w-mono)/1 var(--font-mono); min-width: 0; }
@@ -130,7 +161,7 @@ pre code { font: inherit; }
 /* the lit ground stays a margin round the hero window: the window runs wider, and on a tall screen the frame
    stops a little under the window instead of filling the screen (the hero's block then sits in the middle) */
 @media (min-width: 640px) {
-  .hero--centred .hero__window > .ly-piece.hw { width: min(1120px, calc(100% - 2 * var(--s-6))); }
+  .hero--centred .hero__window > .ly-piece.hw { width: min(1200px, calc(100% - 2 * var(--s-6))); }
   .hero--centred .hero__window { max-height: 460px; }
   .hero--centred > .wrap > .hero-text { justify-content: center; }
 }
@@ -158,13 +189,11 @@ pre code { font: inherit; }
 /* ---------------------------------------------------------------- home: the split sections
    The words beside a framed picture that runs to the section's foot; stacked on a phone, each takes a screen. */
 main > section.split > .wrap.grid { align-content: stretch; }
-.split > .wrap > .frame { align-self: stretch; }
+.split > .wrap > :is(.frame, .diag) { align-self: stretch; }
 /* stacked (a tablet, a phone): the words, then the frame takes what the screen leaves */
 @media (max-width: 1023px) { main > section.split > .wrap.grid { grid-template-rows: auto minmax(0, 1fr); } }
 /* a phone gives a split two screens, in one flow (no screen groups: the frame is a picture, not a group's content) */
 @media (max-width: 639px) { main > section.m2 { --hm: 2; } }
-.dg-frame { padding: var(--s-5); }
-.dg-frame > .dg { width: 100%; }
 
 /* plain facts, one per line, each closed by a rule */
 .facts { display: grid; margin: 0; padding: 0; list-style: none; }
@@ -191,6 +220,8 @@ main > section.split > .wrap.grid { align-content: stretch; }
 .part { display: grid; gap: var(--s-3); align-content: start; padding-top: var(--s-4); border-top: 1px solid var(--line-strong); }
 .part code { font: 500 var(--t-note)/1.4 var(--font-mono); background: none; padding: 0; }
 .part p { max-width: 32ch; }
+/* under them, one row: what DeciDB is built on, reads, runs from and solves with, each a real icon and its name */
+.runs { margin: var(--s-6) 0 0; padding: 0; list-style: none; }
 
 /* a section on a dealt ground keeps its screens (backgrounds.css reads --g-screen as its minimum) */
 main > section:is(.bg-mist, .bg-band) { --g-screen: calc(var(--h, 1) * 100svh); }
@@ -205,9 +236,10 @@ main > section:is(.bg-mist, .bg-band) { --g-screen: calc(var(--h, 1) * 100svh); 
 @media (min-width: 1024px) and (max-height: 820px) {
   .hw__bar { height: 34px; }
   .hw__list { padding: 8px; } .hw__q { height: 28px; margin-bottom: 4px; }
-  .hw__row { height: 30px; line-height: 30px; } .hw__row:nth-child(n+5) { display: none; }
+  .hw__row { height: 30px; line-height: 30px; } .hw:not(.hw--tabs) .hw__row:nth-child(n+5) { display: none; }
   .hw__main { padding-block: var(--s-3); }
   .hw__sql { font-size: var(--w-small); line-height: 18px; }
+  .hw__panel { font-size: var(--w-small); line-height: 18px; }
   .hw__main .sq__tr { height: 22px; }
   /* and the panes in the cards and the problem columns keep their last row inside their ground */
   :is(.pair, .prob) .sq__code { line-height: 17px; }
@@ -225,6 +257,13 @@ main > section:is(.bg-mist, .bg-band) { --g-screen: calc(var(--h, 1) * 100svh); 
   .hw__body { grid-template-columns: minmax(0, 1fr); }
   .hw__list { display: none; }
   .hw__main { grid-template-columns: minmax(0, 1fr); }
+  /* the home window keeps its problems, as a row of tabs over the panel, and the panel takes one column */
+  .hw--tabs .hw__list { display: block; border-right: 0; border-bottom: 1px solid var(--win-line); padding: 6px 10px; }
+  .hw--tabs .hw__q { display: none; }
+  .hw--tabs .hw__tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+  .hw--tabs .hw__row { width: auto; flex: none; }
+  .hw__panel { grid-template-columns: minmax(0, 1fr); }
+  .hw__panel .hw__sql { overflow-x: auto; }
   .footer__legal { flex-direction: column; align-items: flex-start; }
 }
 @media (min-width: 640px) and (max-width: 1023px) {
@@ -571,10 +610,9 @@ html:has(> body.doc-body) { scroll-padding-top: calc(var(--nav) + var(--s-4)); }
 }
 
 /* ---------------------------------------------------------------- the lit ground in the evening grade
-   The sage ground stays light in both grades (the kit's lit ground); what stands on it keeps its own look: the
-   diagram's nodes take the ground's card, and the main action keeps the page's blue, darkening under the pointer
-   (the kit mixes a hover toward the ground, which on sage would lighten it to 4:1) */
-:root[data-theme="dark"] .dg-frame { --card: var(--ground-surface); }
+   The sage ground stays light in both grades (the kit's lit ground); what stands on it keeps its own look: the main
+   action keeps the page's blue, darkening under the pointer (the kit mixes a hover toward the ground, which on sage
+   would lighten it to 4:1) */
 .footer--statement, .frame--lit { --action: var(--p-action); --action-ink: var(--p-action-ink); }
 html:not([data-motion="off"]) :is(.footer--statement, .frame--lit) .btn--primary:hover { background: color-mix(in oklab, var(--action) 82%, var(--ground-ink)); }
 

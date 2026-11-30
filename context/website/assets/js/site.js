@@ -137,6 +137,33 @@
     });
   }
 
+  // the home window: the kit's tabs (system.js) show the chosen problem's panel and file name; here its rows then
+  // arrive one by one, as a query returns them. The first problem's rows play once when the hero has come in; nothing
+  // plays by itself after that, and nothing moves under reduced motion.
+  const win = document.querySelector('[data-hw]');
+  if (win) {
+    const still = matchMedia('(prefers-reduced-motion: reduce)');
+    const current = () => win.querySelector('[role="tabpanel"]:not([hidden])');
+    let timer = 0, shown = null;
+    const play = (panel, wait) => {
+      clearTimeout(timer);
+      win.querySelectorAll('[data-step].is-off').forEach(s => s.classList.remove('is-off'));
+      shown = panel;
+      if (still.matches) return;
+      const steps = [...panel.querySelectorAll('[data-step]')];
+      steps.forEach(s => s.classList.add('is-off'));
+      let n = 0;
+      const next = () => { steps[n++]?.classList.remove('is-off'); if (n < steps.length) timer = setTimeout(next, 90); };
+      timer = setTimeout(next, wait);
+    };
+    // the tab's own handlers (the kit's) run first; by the time the event reaches the list, the panel has changed
+    const changed = () => { const p = current(); if (p && p !== shown) play(p, 160); };
+    const list = win.querySelector('[role="tablist"]');
+    list?.addEventListener('click', changed);
+    list?.addEventListener('keydown', changed);
+    if (current()) play(current(), 700);
+  }
+
   const bar = document.querySelector('.filters');
   if (!bar) return;
   bar.hidden = false;
