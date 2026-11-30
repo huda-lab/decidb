@@ -2042,26 +2042,28 @@ def _profiled_unpivots(decidb_cli, tmp_path, query, setup=WIDE_SETUP):
 @pytest.mark.cons_aggregate
 @pytest.mark.correctness
 def test_r1_plan_has_one_sort_and_no_solver_operator(decidb_cli):
-    # A VALUES source is not a table scan, so it is materialized once and read through four CTE scans.
+    # A VALUES source is not a table scan, so it is materialized once and read through four CTE scans. The other
+    # constant relation numbers the decisions for the unpivot.
     sql = _sql(R1_CASES["mixed_binding_max"]).replace(" ORDER BY id", "")
     plan = decidb_cli.execute_raw(f"SET decide_direct_solve='require'; EXPLAIN {sql}").stdout
     assert "R1_CONTINUOUS_KNAPSACK" in plan and "min/max SUM(v*x)" in plan.replace("\n", ""), plan
     assert not re.search(r"│\s+DECIDE(_DIAGNOSE)?\s+│", plan), plan
     assert "ORDER_BY" not in plan, plan
-    assert _count(plan, "CTE_SCAN") == 4 and _count(plan, "COLUMN_DATA_SCAN") == 1, plan
+    assert _count(plan, "CTE_SCAN") == 4 and _count(plan, "COLUMN_DATA_SCAN") == 2, plan
     assert _count(plan, "WINDOW") == 1 and len(_ordered_windows(plan)) == 1, plan
 
 
 @pytest.mark.cons_aggregate
 @pytest.mark.correctness
 def test_r1_plan_reads_a_stored_table_four_times_and_sorts_narrow_columns(decidb_cli, tmp_path):
-    # One budget: the aggregates have no GROUP BY and each stage meets the group's one row in a cross product.
+    # One budget: the aggregates have no GROUP BY and each stage meets the group's one row in a cross product. The
+    # fourth cross product is the unpivot.
     query = _wide_query("SUM(w*x) <= 2000")
     plan = decidb_cli.execute_raw(f"{REQUIRE_RESCAN}{WIDE_SETUP} EXPLAIN {query}").stdout
     assert "R1_CONTINUOUS_KNAPSACK" in plan and not re.search(r"│\s+DECIDE(_DIAGNOSE)?\s+│", plan), plan
     assert _count(plan, "SEQ_SCAN") == 4 and "CTE" not in plan, plan
     assert "ORDER_BY" not in plan and _count(plan, "WINDOW") == 1 and len(_ordered_windows(plan)) == 1, plan
-    assert _count(plan, "UNGROUPED_AGGREGATE") == 3 and _count(plan, "CROSS_PRODUCT") == 3, plan
+    assert _count(plan, "UNGROUPED_AGGREGATE") == 3 and _count(plan, "CROSS_PRODUCT") == 4, plan
     assert _count(plan, "HASH_GROUP_BY") == 0 and _count(plan, "HASH_JOIN") == 0, plan
     # The sort carries the price, the rooms and their running sum, never a source column.
     ((ordered, rows, width),) = _profiled_windows(decidb_cli, tmp_path, query)
@@ -2317,12 +2319,12 @@ def test_r1_source_with_no_rows_is_rescanned(decidb_cli):
 @pytest.mark.correctness
 def test_r1_scoped_plan_groups_with_hash_aggregates_and_joins_on_the_key(decidb_cli, tmp_path):
     # A by key and a when: the group key is (in the budget, g). Each group-level stage is a hash aggregate, and the stages meet
-    # the items in hash joins on that key. The one window is the sort of the items.
+    # the items in hash joins on that key. The one window is the sort of the items; the one cross product, the unpivot.
     query = _wide_query("when f: SUM(w*x) by (g) <= 500")
     plan = decidb_cli.execute_raw(f"{REQUIRE_RESCAN}{WIDE_SETUP} EXPLAIN {query}").stdout
     assert _count(plan, "SEQ_SCAN") == 4 and "ORDER_BY" not in plan, plan
     assert _count(plan, "HASH_GROUP_BY") == 3 and _count(plan, "HASH_JOIN") == 3, plan
-    assert _count(plan, "CROSS_PRODUCT") == 0 and len(_ordered_windows(plan)) == 1, plan
+    assert _count(plan, "CROSS_PRODUCT") == 1 and len(_ordered_windows(plan)) == 1, plan
     assert _count(plan, "WINDOW") == 1, plan
     ((ordered, rows, width),) = _profiled_windows(decidb_cli, tmp_path, query)
     assert ordered and rows == 2000 and width <= 6 * 8, (rows, width)
@@ -2515,8 +2517,8 @@ def test_r1_nested_decisions_agree(decidb_cli):
     solver, _ = _run(decidb_cli, sql, "off")
     assert [row[0] for row in direct] == [1, 2, 3]
     assert [row[1] for row in direct] == pytest.approx([row[1] for row in solver])
-    plan = decidb_cli.execute_raw(f"SET decide_direct_solve='require'; EXPLAIN {sql}").stdout
-    assert plan.count("R1_CONTINUOUS_KNAPSACK") >= 2, plan
+    plan = decidb_cli.execute_raw(f"SET decide_direct_solve='require'; EXPLAIN (FORMAT JSON) {sql}").stdout
+    assert plan.count('"R1_CONTINUOUS_KNAPSACK"') >= 2, plan
 
 
 @pytest.mark.cons_aggregate
@@ -3023,14 +3025,19 @@ def test_r1_several_decisions_plan_has_one_sort_one_unpivot_and_one_aggregate(de
     assert _count(plan, "SEQ_SCAN") == 4 and "ORDER_BY" not in plan, plan
     assert len(_ordered_windows(plan)) == 1 and _count(plan, "UNNEST") == 0, plan
     assert "ROW_NUMBER" not in plan, plan
-    # The operators that group and join are those of one decision: nothing groups items back.
+    # The operators are those of one decision, which unpivots too: nothing groups items back.
     single = _wide_query(f"{scope}SUM(w*x){by} {limit}")
     single_plan = decidb_cli.execute_raw(f"{REQUIRE_RESCAN}{WIDE_SETUP} EXPLAIN {single}").stdout
-    assert _count(single_plan, "UNNEST") == 0 and _count(single_plan, "COLUMN_DATA_SCAN") == 0, single_plan
-    for operator in ("HASH_GROUP_BY", "UNGROUPED_AGGREGATE", "HASH_JOIN", "WINDOW"):
+    assert _count(single_plan, "UNNEST") == 0, single_plan
+    for operator in (
+        "HASH_GROUP_BY",
+        "UNGROUPED_AGGREGATE",
+        "HASH_JOIN",
+        "WINDOW",
+        "CROSS_PRODUCT",
+        "COLUMN_DATA_SCAN",
+    ):
         assert _count(plan, operator) == _count(single_plan, operator), (operator, plan)
-    # The one cross product the pair adds is the unpivot.
-    assert _count(plan, "CROSS_PRODUCT") == _count(single_plan, "CROSS_PRODUCT") + 1, plan
     assert _count(plan, "COLUMN_DATA_SCAN") == 1, plan
     sorts = [window for window in _profiled_windows(decidb_cli, tmp_path, pair) if window[0]]
     assert [(rows, width <= (6 if scoped else 5) * 8) for _, rows, width in sorts] == [(4000, True)], sorts

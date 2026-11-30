@@ -49,7 +49,8 @@ solver path answers those queries, so none of them is wrong, only slower.
   count `SUM(x) op B/c`. The solver path answers it correctly, a user who means a count writes `SUM(x)`, and
   the rules' checks for 1 or -1 are a fixed list (the sign). Dividing by c brings a rounding edge (`SUM(0.1*x) <= 0.3`
   gives 2.9999999999999996) that needs a decline of its own; in the shared canonicalizer the division also moves the
-  solver's rows, tolerance and diagnostics. **Ruling (owner, 2026-11-12).** Not done either: a pass after the rules that propagates
+  solver's rows, tolerance and diagnostics. R2 folds a whole c in its own rule, where a whole c divides a whole limit
+  exactly (R2 `todo.md` D3, D11). **Ruling (owner, 2026-11-12).** Not done either: a pass after the rules that propagates
   the constants a rule lays out as columns and simplifies the expressions over them (built and measured). Every
   figure stayed within noise (`n1` 1.22 against 1.21, `a1` 1.12 against 1.08, `a2` 1.15 against 1.14), and it cannot
   replace a literal the rule builds with: a scoped rule (a `when`, a `by` key or a `per`) masks each raw value to NULL
@@ -64,27 +65,3 @@ solver path answers those queries, so none of them is wrong, only slower.
   every row as a reader fact, in place of `DirectSquareOnSomeRows` reading a NULL guard on its slope. The guard of a
   nullable value wraps every coefficient of its term, the slope's among them, and no query builds a guard that spares
   the slope.
-
-## ONE-PATH-UNPIVOT — R1's one-decision shortcut
-
-- **Problem.** R1 skips the cross product with the numbers relation when a row has one decision
-  (`prices.size() == 1` in `r1_continuous_knapsack_rule.cpp`), a second route for one shape; R3 always crosses, two
-  events per item.
-- **Change.** Measure `run.py --compare --sf 1 --queries r1 r1_global` with and without the shortcut, alternating the
-  two binaries at one machine load. Delete the shortcut, and the tests that reach only it, unless its gain is beyond
-  the noise (±15% of CPU, § Small gains). Record the figures in R1's `done.md` either way.
-- **Done when.** `./test/decide/run_tests.sh -k r1` and `build/release/test/unittest "R1*"` pass, and R1's `done.md`
-  gives the figures.
-
-## DOC-SYNC — direct-solve docs that lag the code
-
-- **Problem.** `direct_solve/README.md` says R2's measurement is open, which R2's `done.md` gives, and its rows of
-  `done.md` and `todo.md` links leave out R4, R3 and R2. The query and comparator tables of
-  `performance/benchmarking/direct_solve.md` leave out `a2*`, `n1_weighted*`, `r4*` and `s2`, which `queries/` and
-  `hand/` hold. The ruling of 2026-11-11 above declines dividing `SUM(c*x)` by `c`, and R2 divides a whole `c` under
-  its own D3 and D11.
-- **Change.** Bring the README sentence and link rows to the eleven working classes; add a row per missing query
-  file and comparator, read from its header; add one sentence to the 2026-11-11 ruling that R2 folds a whole `c`
-  in its own rule (R2 `todo.md` D3, D11).
-- **Done when.** Every link in the README resolves and each file in `queries/` and `hand/` has its row. Doc-only, no
-  checks.

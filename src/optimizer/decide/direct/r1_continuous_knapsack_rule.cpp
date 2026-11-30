@@ -1101,13 +1101,6 @@ private:
 		for (idx_t i = 0; i < class_key.types.size(); i++) {
 			item_key.push_back(narrowed.Add(KeyColumn(i, columns.keys)));
 		}
-		if (prices.size() == 1) {
-			narrow.key = item_key;
-			narrow.price = narrowed.Add(prices[0]);
-			narrow.rooms = narrowed.Add(rooms[0]);
-			narrow.plan = items.Repoint(narrowed.Finish(std::move(items.plan)));
-			return narrow;
-		}
 		// One item per decision: the row's plan is crossed with a constant relation that numbers the decisions, and
 		// each item takes the price and room of the decision its number names.
 		vector<ExprPtr> price_columns, room_columns;

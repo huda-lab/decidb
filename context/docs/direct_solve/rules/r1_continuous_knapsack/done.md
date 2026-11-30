@@ -143,9 +143,9 @@ An `=` limit read from the data raises the bound's NaN message, `the bound 'b' i
 the bound, when its group holds only NaN, on both paths: `test_invalid_value_message.py` holds the case
 `r1_equality_limit`.
 
-With several decisions, each read computes every decision's item values in columns of their own (`t_0`, `t_1`, ...).
-Stages 2 and 4 sum over the decisions of a row inside one aggregate input, and the extreme open prices combine with
-`greatest` and `least`. Stage 3 unpivots only the narrow items: the row, with each decision's price and room in columns of
+Each read computes every decision's item values in columns of their own (`t_0`, `t_1`, ...). Stages 2 and 4 sum over
+the decisions of a row inside one aggregate input, and the extreme open prices combine with `greatest` and `least`.
+Stage 3 unpivots only the narrow items, for one decision as for several: the row, with each decision's price and room in columns of
 its own, is crossed with a constant relation of the decision numbers, and a projection picks the price and room of the
 decision a number names. That costs a fraction of DuckDB's `UNNEST` of two lists (10,000,000 items took 0.03 s in
 isolation against 0.85 s). The sort carries the group key, the price, the room and its
@@ -167,27 +167,33 @@ An empty source returns no rows, whatever the limits are, as on the solver.
 
 ## Performance
 
-Measured on 2026-11-09 at `0ab6224c60`, on an 11-core Apple M3 Pro at a load of about 3.
+On an 11-core Apple M3 Pro.
 
-**Against a hand-written plan.** `benchmark/decide/direct_solve/run.py --compare --sf 1 --queries r1 r1_global` runs the
+**Against a hand-written plan.** Measured on 2026-11-30 at a load of 5 to 8. `benchmark/decide/direct_solve/run.py --compare --sf 1 --queries r1 r1_global` runs the
 direct plan beside a query written by hand for the same answer (`hand/<query>.sql`), with the same DOUBLE arithmetic, in
 one process, best of 5, over the 800,000 rows of `partsupp`. CPU is every operator's time summed; latency is on all
-threads; the planning DECIDE adds is apart. Both sides gave the same answer, to 2e-14 relative.
+threads; the planning DECIDE adds is apart. Each figure is the median of three such runs. Both sides gave the same
+answer, to 2e-14 relative.
 
 | Query | Direct CPU | Hand CPU | CPU ratio | Direct latency | Hand latency | DECIDE planning |
 |---|---:|---:|---:|---:|---:|---:|
-| `r1` | 648.1 ms | 335.8 ms | 1.93 | 99.7 ms | 60.4 ms | 1.19 ms |
-| `r1_global` | 438.6 ms | 456.3 ms | 0.96 | 72.3 ms | 112.5 ms | 1.18 ms |
+| `r1` | 685.0 ms | 352.1 ms | 1.95 | 101.7 ms | 63.0 ms | 1.27 ms |
+| `r1_global` | 515.9 ms | 466.0 ms | 1.11 | 73.4 ms | 137.6 ms | 1.26 ms |
 
-With one budget over every row (`r1_global`) the plan matches the hand plan. With a budget per group (`r1`) it takes
-1.93 times its CPU. A group's checks (a budget no row can meet, an item that improves without limit) must raise even
+With one budget over every row (`r1_global`) the plan takes 1.11 times the hand plan's CPU and half its latency. With a
+budget per group (`r1`) it takes 1.95 times its CPU. A group's checks (a budget no row can meet, an item that improves without limit) must raise even
 when the query reads only some rows, under `LIMIT`, so the plan aggregates every row of each group and joins the verdict
 back before it releases a row. The hand plan reads each row's answer from two windows and leaves the checks out, since
 TPC-H's data cannot trip them (every box is finite and starts at 0). Reading the answer from window frames instead would
 need a second plan shape for several decisions, and is not done for this gain (`../../framework/todo.md` § How to work
 any task, Small gains).
 
-**Against Gurobi.** `run.py --sf 0.125 0.25 0.5 1 --queries r1 r1_global`: a fresh `decidb` process per run, median of
+Both queries have one decision, whose row is crossed with a one-row relation of decision numbers like any other. A
+build that skipped that cross product for one decision, timed against this plan in three alternating rounds at one
+load, differed by +0.5% (`r1`) and -0.4% (`r1_global`) in median direct CPU, inside the noise, so one plan serves
+every count of decisions.
+
+**Against Gurobi.** Measured on 2026-11-09 at `0ab6224c60`, at a load of about 3. `run.py --sf 0.125 0.25 0.5 1 --queries r1 r1_global`: a fresh `decidb` process per run, median of
 3, load 3 to 6. At every size Gurobi's objective agreed with direct solve's within 1e-6. A speedup divides Gurobi's
 median by direct's median from the same sweep. Times include process start and database open, about 20 ms, which is most
 of the direct time at these sizes.
