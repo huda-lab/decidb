@@ -58,30 +58,13 @@ A budget that does not bind takes `T` as the sum of the items' own whole-number 
   `SUM(0.1*x) <= 0.3` at 3. A whole `c` divides a whole limit exactly, so R2 admits a whole `c` and declines any other.
   The division is built at plan time; on a limit read from the data it runs on each row, where the class plan reads
   the limit (D8).
-
-## R2-3 — Several decisions
-
-- **Problem.** R2 reads one decision.
-- **Change.** Admit several `INT` decisions per row, each an item (`DirectAreRowDecisions`), of one curvature (D10)
-  and one whole coefficient (D3, D11); a decision the budget does not name declines.
-- **Decision needed — how the units owed reach the rows.** Two decisions of one row can each take a unit owed, so the
-  rank runs over items while the answer is one row with a column per decision, and no fragment folds items back to
-  rows. The source has no row identity to fold them by. Two plans:
-  - *Unpivot, rank, pivot.* Number the rows (`ROW_NUMBER() OVER ()`, a streaming window DuckDB runs on one thread),
-    cross them with the decision numbers (`DirectCrossWithNumbers`), rank the items, and fold each row's copies back by
-    its number. Two reads, and one pipeline on one thread.
-  - *A cut, then a count of ties.* A third read. The second ranks the items, narrow, and keeps each group's cut: the
-    cost of the last unit owed, and how many items tied at it take one. The third gives a unit to each item below the
-    cut and hands out the tied units by a running count of each row's tied items over its group, a window with no
-    sort. Three reads, all parallel, and no row identity.
-
-  One decision then keeps its plan, where the unpivot and the pivot are identities, as R1's shortcut does
-  (framework `todo.md` § ONE-PATH-UNPIVOT), or takes the new one. (agent, 2026-11-30): leave several decisions to the
-  solver. Either plan roughly doubles R2's, for a shape no query of the benchmark or the tests asks for; R2-4 measures
-  the one-decision plan first.
-- **Needs.** The decision.
-- **Done when.** Oracle cases for two decisions in one budget, two of unequal `K`, and a decision outside the budget
-  pass: `run_tests.sh -k "r2 or conformance"`.
+- **D12 — several decisions stay with the solver (owner, 2026-11-30).** Two decisions of one row can each take a unit
+  owed, so the rank runs over items while the answer is one row with a column per decision, and the source has no row
+  identity to fold items back by. Either plan that does it roughly doubles R2's: unpivot, rank and pivot by a row
+  number (`ROW_NUMBER() OVER ()`, a streaming window DuckDB runs on one thread), or a third read that gives a unit to
+  each item below the group's cut and hands out the tied units by a running count over the group. No query of the
+  benchmark or the tests has the shape, so R2 reads one decision and several decline. Admitting them would also take
+  D10's one curvature across decisions and a common whole coefficient, and decline a decision the budget does not name.
 
 ## R2-4 — Benchmark
 

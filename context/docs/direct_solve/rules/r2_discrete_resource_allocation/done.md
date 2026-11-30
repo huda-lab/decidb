@@ -27,7 +27,7 @@ One `INT` decision on each row (`DirectIsOneRowDecision`), with:
 
 ## What it does not admit (falls back to the solver)
 
-A `REAL` or `BOOL` decision, several decisions (R2-3), a decision of the whole query or of a key, a weight read from the
+A `REAL` or `BOOL` decision, several decisions (D12), a decision of the whole query or of a key, a weight read from the
 data, of 0 or that is no whole number (D11), a `<>` on the sum, which bounds no side, and every objective R3 declines. The C++ decline cases
 (`test_decidb_direct_decline.cpp`, `R2DeclineShapes`) name each.
 
