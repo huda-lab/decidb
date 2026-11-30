@@ -1,11 +1,11 @@
 # O2 — Monge transportation problem
 
-Catalogue status: Prototype.
+Catalogue status: Exact.
 
 > Any assignment with the same objective value is acceptable. Wherever this text describes a stable or deterministic
 > tie order, it describes the catalogue's construction, not a requirement on the result.
 
-Exact mathematical translation, but still a prototype because balance, complete pair support, and exact cumulative-mass arithmetic must be certified.
+Exact mathematical translation. DeciDB follows its "warn and solve" numeric policy, as R3 does: no certification pass.
 
 ## Worked example
 
@@ -150,7 +150,7 @@ The final cross product also emits zero flow for nonoverlapping intervals, prese
 >
 > • The `per` classes and `when` masks cover exactly the intended incident pairs.
 >
-> • Supplies and demands are finite, non-NULL, and nonnegative, and their totals balance under DECIDE's equality policy.
+> • Supplies and demands are finite and non-NULL, none below minus DECIDE's feasibility tolerance (one within it counts as 0), and their totals agree within that tolerance, as the solver accepts them.
 >
 > • Empty input preserves the source-level empty result. Invalid numeric input produces DECIDE's numeric outcome, while negative mass or unequal totals produce infeasibility.
 >
@@ -158,15 +158,11 @@ The final cross product also emits zero flow for nonoverlapping intervals, prese
 >
 > • Positions and scale values are finite and non-NULL, and their evaluated distances preserve the Monge ordering under DECIDE's numeric policy.
 >
-> • Every mass, cumulative endpoint, subtraction, interval overlap, and output cast is exact and representable under the admitted numeric policy. The current prototype requires a proved common exact mass quantum.
+> • Every mass, cumulative endpoint, subtraction, interval overlap, and output cast is exact and representable under the admitted numeric policy.
 >
 > • Equal positions and zero masses use stable internal identities. Recomputed row and column sums must certify every required marginal without a one-cell repair.
 >
 > • The result emits one flow for every original pair row and preserves DECIDE's result type, source cardinality, schema, ordering, status, and output mapping.
-
-## Prototype limitations
-
-The interval construction is mathematically exact, but DeciDB must still prove complete pair support, valid balanced marginals, and a numeric representation in which cumulative endpoints and overlap lengths meet DECIDE's equality semantics. If those facts or the final marginal checks cannot be certified, the query remains on the general solver path.
 
 ## O1 and O2 comparison
 

@@ -112,7 +112,8 @@ that admits a new shape teaches a reader to read it or to return false.
   unwraps the guard in the plan it installs, so DuckDB's rewriter simplifies it as any other expression.
 - The value checks (`LogicalDecide::value_checks`) are each a BOOLEAN that is true on a valid row and raises on any
   other. The rule driver puts them under every rule's plan (`DirectAddRowChecks`,
-  [framework/done.md](../framework/done.md) § Row checks), so a rule does not see them; the solver path keeps them on
+  [framework/done.md](../framework/done.md) § Row checks), so a rule does not see them, except one over a cross
+  product that makes them on its pairs (O2); the solver path keeps them on
   the DECIDE operator, which runs them before it reads a value (`DecideTreeColumns::CheckData`). An empty group needs
   no check: a rule reads no row there, as the solver path skips its instance (D68).
 - `norm(e, p)` is replaced by its definition when the query is canonicalized (an L0 norm of a decision stays a marker:

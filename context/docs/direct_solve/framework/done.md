@@ -1,7 +1,7 @@
 # Shared engine — what exists today
 
-Latest full run, 2026-11-30: `test/decide/run_direct_matrix.sh`, 8,695 tests in each suite; auto, off, serializer and
-highs all passed. C++ `build/release/test/unittest "[decidb]"` 15,806 assertions in 130 cases. A debug build, 2026-11-22: `make decide-test-debug` 8,514 passed (8,500 in the full run, the
+Latest full run, 2026-11-30: `test/decide/run_direct_matrix.sh`, 8,845 tests in each suite; auto, off, serializer and
+highs all passed. C++ `build/release/test/unittest "[decidb]"` 20,206 assertions in 137 cases. A debug build, 2026-11-22: `make decide-test-debug` 8,514 passed (8,500 in the full run, the
 other 14 by name once two debug-only checks matched the code), its C++ suite 11,510 assertions in 114 cases, no
 assertion, ASan or UBSan report. It is the baseline for every direct-solve task and rule. Design: `../architecture/`.
 
@@ -178,6 +178,11 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
   alone saves nothing, since DuckDB evaluates one once per chunk (`../../performance/findings.md` § Measured design
   choices). The float identities the rewriter needs here, and the fix to its CASE rule, are in
   [architecture.md](../../pipeline/architecture.md) § 1.
+- **Cross-product pairs** (`direct_monge_pairs.{hpp,cpp}`). O1 and O2 share the reading of a cross-product source:
+  the cost (`ABS` or a square of a difference of one position per side, or a product), each side's key and the proof
+  that it determines the side's columns, one source reader per side, the order of a side's classes by position
+  (`DirectPairClassOrder`), and the pass that checks every pair (`DirectBuildPairs`). Each rule checks its own right
+  side of the side clauses and chooses its own direction.
 - **Runtime checks.** `direct_runtime_checks.hpp` holds the predicates that raise an error while the plan runs, and
   their messages. A check raises where its value is found, and the call that raises carries its own place in the query
   (`Expression::query_location`), so no place travels as row data and no message is built as a column. `DirectErrorPredicate`
@@ -226,7 +231,10 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
   computed, whichever side of the product is built first, so a check raises before any rule-built raise. Gates chain: a
   rule gates the reader again on its own verdict (A1), computed from reads the row checks gate, so a bad value raises
   before a rule's own, and every read after waits for the newest verdict alone; the verdict CTEs nest oldest outermost
-  (`DirectSourceReader::Finish`). The solver path plans no side plan: the checks stay on the node
+  (`DirectSourceReader::Finish`). A rule whose source is a cross product makes the checks itself, in the pass that
+  already checks every pair (`DirectApplicabilityCondition::checks_on_pairs`, O2): a read for them would copy the
+  pairs, and with an empty side there are no pairs and no check, as on the solver. The solver path plans no side plan:
+  the checks stay on the node
   (`LogicalDecide::value_checks`) and the tree reads the side tables' records (`LogicalDecide::bound_aggregates`) and
   evaluates them on the rows it reads (`DecideTreeColumns::CheckData`). A rule builds a plan over one read with `DirectBuildOverRead`, or over its only read with
   `DirectBuildOverOneRead`.
@@ -311,6 +319,9 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
     `DirectReadSquareTerm` reads a square of such a form under a weight, constant or read from the data, as signed
     values, and `DirectReadAbsTerm` reads `ABS` of such a form; both fill one `DirectWeightedForm`
     (`weight * f(inner)`, `f` set by the reader), which `DirectLayoutQuadraticPart` lays out.
+    `DirectReadProductTerm` reads a product of two such forms in two different decisions under a weight
+    (`DirectProductForm`), for A3; `DirectReadQuadraticPart` does not call it, so a rule that takes no product
+    declines one without a check of its own.
     Neither judges the weight: a rule that needs a constant folds it. `DirectFoldConstantSum` folds signed values (a
     square's weight or slope) to the one constant every row shares, reading through a NULL guard, and fails on a value
     that is not a finite constant. `DirectObjectivePartKept` returns the rows a part reads, those that the objective's

@@ -12,6 +12,11 @@ running sums.
 
 ## Rulings
 
+- **D6 — value checks on the pairs (owner, 2026-11-30).** A mass read from data carries the bound-side rewrite's NaN
+  check, and the rule driver runs such checks as reads of the whole source, which for O2 copies every pair. O2 makes
+  them instead in the pass that already checks every pair (`checks_on_pairs`), so there is no copy, and with an empty
+  side there are no pairs and no check, as on the solver. A column key that holds the mass column
+  (`per s.spos, s.supply`) keeps the mass a column and applies; one that does not (`per s.sid`) declines (O2-3).
 - **D4 — one reading of a cross product (owner, 2026-11-30).** O1's reading of a cross-product source (the cost, the
   side keys, the pair check, one source reader per side) moves unchanged into shared code (`direct_monge_pairs`), which
   O1 and O2 call (Extract Function, `../../architecture/rules.md`: shared once a second rule needs it). Each rule
@@ -30,34 +35,15 @@ running sums.
   the solver accepts them: `0.1 + 0.2` of supply meets `0.3` of demand. Totals that differ by more raise the solver's
   infeasible error. A negative mass raises it too.
 
-## O2-1 — Plain rule: one flow per pair, balanced sides
 
-- **Problem.** A transport query over a cross product with masses read from each side takes the solver path.
-- **Change.** Add rule O2 (`o2_monge_transportation_rule.cpp`). It applies where O1's source, key and position
-  conditions hold (`../o1_monge_assignment/done.md` § What it admits), with:
-  - one row-scoped `REAL` decision, its box `[0, +∞)` (the default lower bound, no other bound);
-  - exactly two constraints, `per K: SUM(flow) by (K) = m`, one per side, with `m` a column of that side that holds no
-    NULL (`DirectSourceFacts::not_null`) and that the side's key determines;
-  - the objective `k * cost * flow` with `cost` `ABS(a - b)` or `POWER(a - b, 2)` minimized with `k >= 0`, as O1 reads
-    it. O1's `a * b` (rearrangement) is not a Monge cost for masses and declines.
+## O2-3 — A mass read by a column key
 
-  O2 is disjoint from O1 by the right side of the side constraints: O1 requires the constant 1 and a `BOOL` decision.
-  The plan, per side: the classes, their masses and positions, a running sum in order of position (ties in any order,
-  `../../architecture/policy.md`) giving each class its interval `[lo, hi)`. The totals checked under D3. The pairs: the
-  overlap `GREATEST(0, LEAST(l.hi, r.hi) - GREATEST(l.lo, r.lo))`, joined back to every pair row, so a pair with no
-  overlap gets 0. Correct `definition.md` to match: catalogue status Exact (D2), D3's balance line under § Eligibility
-  conditions.
-- **Done when.** The three standard test sets of `rules.md` exist for O2 (a `RuleFixture`, the oracle file
-  `test_direct_o2_monge_transportation.py`, C++ decline cases and O2's row in `EveryRuleWithItsShapes`). Oracle cases
-  cover: the worked example, unequal side sizes, a zero mass, equal positions, both costs, unit masses (O1's answer),
-  totals equal only within the tolerance, totals that differ (infeasible), a negative mass (infeasible) and an empty
-  side. `./test/decide/run_tests.sh -k "o2 or o1 or conformance"` and `build/release/test/unittest "[decidb]"` pass.
-
-## O2-2 — Benchmark
-
-- **Problem.** O2's cost against a hand plan and against Gurobi is unmeasured.
-- **Change.** Add `o2` to `benchmark/decide/direct_solve/queries/` and `hand/` over TPC-H (for example `supplier`
-  against `customer` by account balance, with masses read from each side), and measure it as R3 is measured:
-  `run.py --compare --sf 1` and a Gurobi sweep from the smallest size, under a timeout.
-- **Needs.** O2-1.
-- **Done when.** The figures are in O2's `done.md`.
+- **Problem.** Under a column key that does not hold the mass column (`per s.sid: SUM(flow) by (s.sid) = s.supply`),
+  the bound-side rewrite reads the mass from a table of each class's values, which is no column of the source, so O2
+  declines and the query takes the solver path. A relation key (`per s`) and a column key that holds the mass
+  (`per s.spos, s.supply`) apply.
+- **Change.** Let O2 read the mass where the key determines it: either O2 reads the rewrite's class table as the
+  class's mass, or the rewrite keeps the mass a column when the side's key determines it (a primary key). To be
+  settled when picked up.
+- **Done when.** Oracle cases for `per s.sid` with `sid` a primary key apply and agree with the solver;
+  `./test/decide/run_tests.sh -k "o2 or conformance"` and `build/release/test/unittest "[decidb]"` pass.

@@ -103,7 +103,7 @@ After normalization:
 >
 > • the objective is exactly MAX(reward\*selected);
 >
-> • rewards are finite and nonnegative;
+> • rewards are finite, of any sign;
 >
 > • no other objective term values the companion items.
 
@@ -122,6 +122,7 @@ That is a 0-1 knapsack problem because the rewards of all selected items matter.
 | k = number of items | Select everything if the total weight fits. |
 | Anchor among the k lightest items | Its cheapest extension is the ordinary k-item weight prefix. |
 | Anchor outside the k lightest items | Add the anchor to the k−1 lightest other items. |
+| Rewards of any sign | An unselected item the MAX reads adds 0. When the selection would cover every item the MAX reads (a NULL reward, or a `when`, leaves items out of it), leaving one of them unselected scores 0: that candidate costs the k lightest other items. |
 | Negative or zero weights | They appear first among the cheapest companions. |
 | Tied rewards | Stable decision identity chooses one optimal anchor. |
 | Tied weights | Stable decision identity chooses deterministic companions. |
@@ -163,7 +164,7 @@ Conversely, every feasible anchor extension is a valid size-k selection. Choosin
 >
 > • The count is one finite, exact, component-invariant integer k.
 >
-> • The objective is exactly MAX(reward\*selected) with finite nonnegative rewards.
+> • The objective is exactly MAX(reward\*selected) with finite rewards.
 >
 > • The only coupling constraints are the exact count and one additive upper budget.
 >

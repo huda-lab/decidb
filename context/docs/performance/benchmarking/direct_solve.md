@@ -53,9 +53,9 @@ capacity and `ps_supplycost` its unit cost.
 ## Queries
 
 Each query uses one table, `partsupp`, and only SELECT, DECIDE, FROM, SUCH THAT and the objective: no joins, filters
-or subqueries. The time then measures the optimization and not other operators. O1 and S2 are the exceptions. O1's
-decisions are the pairs of a cross product, so it reads `supplier` twice, and its decision count is the square of the
-supplier count (10,000 × sf). S2 reads `customer`, whose market segments nest inside nations.
+or subqueries. The time then measures the optimization and not other operators. O1, O2 and S2 are the exceptions. O1's
+and O2's decisions are the pairs of a cross product, so they read `supplier` twice, and their decision count is the
+square of the supplier count (10,000 × sf). S2 reads `customer`, whose market segments nest inside nations.
 
 | Query | Rule | DECIDE part | What it asks |
 |---|---|---|---|
@@ -64,15 +64,19 @@ supplier count (10,000 × sf). S2 reads `customer`, whose market segments nest i
 | `s2.sql` | S2, laminar matroid | `pick(BOOL)` on `customer`, `SUM(pick) by (c_nationkey, c_mktsegment) <= 2 AND SUM(pick) by (c_nationkey) <= 5 AND SUM(pick) <= 100`, `MAXIMIZE SUM(c_acctbal * pick)` | each nation keeps at most 2 customers per market segment and 5 in all, and the whole book at most 100, highest balance first; at sf 1 every level binds |
 | `s3.sql` | S3, maximum-cardinality knapsack | `pick(BOOL)`, `SUM(ps_supplycost * pick) by (ps_suppkey) <= 5000`, `MAXIMIZE SUM(pick)` | each supplier takes as many of its offers as fit a cost budget of 5,000 |
 | `s3_global.sql` | S3, maximum-cardinality knapsack | `pick(BOOL)`, `SUM(ps_supplycost * pick) <= 1000000`, `MAXIMIZE SUM(pick)` | take as many offers as fit one cost budget of 1,000,000 |
+| `s4.sql` | S4, bottleneck knapsack | `p(BOOL)`, `SUM(p) = 5 AND SUM(ps_supplycost * p) <= 1000`, `MAXIMIZE MAX(ps_availqty * p)` | pick 5 offers within a cost budget of 1,000 so that the best of them has the most stock |
+| `s4_groups.sql` | S4, bottleneck knapsack | `SUM(p) by (ps_suppkey) = 2 AND SUM(ps_supplycost * p) by (ps_suppkey) <= 700`, the same objective | the same for each supplier: 2 offers within 700 |
 | `a1.sql` | A1, separable box | `ship(REAL)`, `ship BETWEEN 0 AND ps_availqty`, `MINIMIZE SUM(POWER(ship - 5000, 2))` | ship each offer as close to 5,000 units as its stock allows |
 | `a2.sql` | A2, single-facility location | `per (): center(REAL)`, `center BETWEEN 0 AND 2000`, `MINIMIZE SUM(POWER(center - ps_supplycost, 2))` | one reference price closest, in squared distance, to every offer's supply cost |
 | `a2_keyed.sql` | A2, single-facility location | the same with `per ps_suppkey` | one reference price for each supplier, over its 80 offers |
 | `a2_abs.sql` | A2, single-facility location | `per ps_suppkey: center(REAL)`, `center BETWEEN 0 AND 2000`, `MINIMIZE SUM(ABS(center - ps_supplycost))` | one reference price for each supplier, closest in absolute distance to its offers' supply costs |
 | `a2_abs_global.sql` | A2, single-facility location | the same with `per ()` | one such price for every offer |
+| `a3.sql` | A3, multilinear box | `s(REAL), m(REAL)`, `s BETWEEN 0 AND 1 AND m BETWEEN 0 AND 0.3`, `MAXIMIZE SUM(s*m*ps_supplycost*ps_availqty - 0.02*s*ps_availqty*ps_supplycost - 50*m)` | price each offer: the share `s` shipped and the markup `m`, with a fixed cost per markup |
 | `r1.sql` | R1, continuous knapsack | `ship(REAL)`, `ship BETWEEN 0 AND ps_availqty AND SUM(ship) by (ps_partkey) <= 5000`, `MAXIMIZE SUM(ps_supplycost * ship)` | each part ships at most 5,000 units across its suppliers, at the highest total cost |
 | `r1_global.sql` | R1, continuous knapsack | `ship(REAL)`, `ship BETWEEN 0 AND 1 AND SUM(ship * ps_supplycost) <= 0.1 * SUM(ps_supplycost)`, `MAXIMIZE SUM(ps_availqty * ship)` | take a fraction of each offer, spending at most a tenth of the total cost, to secure the most stock |
 | `n1.sql` | N1, Euclidean ball | `ship(REAL)`, `SUM(POWER(ship, 2)) <= 1000000`, `MAXIMIZE SUM(ps_supplycost * ship)` | ship along each offer's cost, with one limit on the sum of squared amounts over every offer |
 | `o1.sql` | O1, Monge assignment | `x(BOOL)` over `supplier l CROSS JOIN supplier r`, `per l: SUM(x) by (l) = 1 AND per r: SUM(x) by (r) = 1`, `MINIMIZE SUM(l.s_acctbal * r.s_acctbal * x)` | pair every supplier with one partner, richest with poorest, for the least total product of balances |
+| `o2.sql` | O2, Monge transportation | `flow(REAL)` over `supplier l CROSS JOIN supplier r`, `per l: SUM(flow) by (l) = l.s_nationkey AND per r: SUM(flow) by (r) = r.s_nationkey`, `MINIMIZE SUM(ABS(l.s_acctbal - r.s_suppkey) * flow)` | move stock between suppliers: each ships its nation key's units from its place by balance and receives as many at its place by key, the least total distance |
 | `n1_groups.sql` | N1, Euclidean ball | `ship(REAL)`, `SUM(POWER(ship, 2)) by (ps_suppkey) <= 1000000`, `MAXIMIZE SUM(ps_supplycost * ship)` | the same, with a limit for each supplier over its 80 offers |
 | `n1_weighted.sql` | N1, Euclidean ball | `ship(REAL)`, `SUM(POWER(SQRT(ps_availqty) * ship, 2)) <= 1000000`, `MAXIMIZE SUM(ps_supplycost * ship)` | n1 with each squared amount weighted by the offer's stock |
 | `n1_weighted_groups.sql` | N1, Euclidean ball | the same with `by (ps_suppkey)` | the same, with a limit for each supplier over its 80 offers |
@@ -140,16 +144,19 @@ that is not the plan, so each carries what its rule owes:
 |---|---|
 | `a1.sql` | the verdict first (an empty box raises infeasible, an answer that is not finite raises unbounded), no row released before every row has passed it, so two reads of the table; the target clamped into its box; `-0.0` turned into `0.0` |
 | `a2*.sql` | the class value computed once from a first read and checked finite (the checks of the class's sums and of its answer); the value clamped into its box; `-0.0` turned into `0.0` |
+| `a3.sql` | each row's best of its four corners, the first on a tie in the rule's order, written as the minimization the rule compares; the verdict first (a corner value that is not finite), so two reads of the table; no raw-value or infeasible check (exact data, a constant nonempty box) |
 | `n1.sql`, `n1_groups.sql` | each target and its square checked finite while `h` is summed; `h` checked finite; the scale `(value / sqrt(h)) * radius`; the warning for an `h` below the normal range on a row that has a value; the answer 0 for an `h` of 0; one ball per group, joined back by the key |
 | `n1_weighted.sql`, `n1_weighted_groups.sql` | n1's obligations with the factor `q = SQRT(ps_availqty)^2` of each row: the slope, `q`, the point and the share checked finite; a row whose `q` is not positive is in no sum and, with a direction, unbounded; one ball per group, joined back by the key |
 | `r1.sql`, `r1_global.sql` | the price ranking by one window; offers at the same price share what the budget leaves them in proportion to their room, so the answer is the same on every run (a `ROWS` frame would split a tie by the order the rows arrive); the box clamp; a budget read from the data comes from a first read |
 | `o1.sql` | each side ranked by one window, the right side descending, and equal ranks selected; supplier rows are distinct and both sides are one table, so the rule's distinct classes, one-copy window and class-count check have nothing to do, and a product of two balances is always finite |
+| `o2.sql` | each side's masses laid end to end in order of position (a running sum) and each pair shipping the overlap of its two intervals; the checks that a mass is not negative and that the totals balance, raised on the pairs; no NaN, infinity or too-large check (whole masses of a few digits) |
 | `r3.sql`, `r3_groups.sql` | the breakpoint search: two events per offer, one running sum in order of price (`RANGE`, so offers at one price see each other's changes), and the price on the last event whose spend meets the budget; each row's value check and the number-range warning; a spend within the budget at price 0 sets the price to 0; every cost is positive, so the least spend is 0 and the infeasible check is folded; one budget per group, joined back by the key |
 | `r2.sql`, `r2_groups.sql` | R3's breakpoint search for the whole target `T`, the budget or, when the offers' whole minima spend less, their spend at price 0; the floor at the price; the units owed given by one `ROW_NUMBER` in order of the next unit's cost, beside the floors' sum in the same window; each row's value check and the whole-number range check |
 | `r4.sql`, `r4_groups.sql`, `r4_keyed.sql` | what R4 owes for a weight read from a column, whose sign the plan cannot see: each row takes the end of its range that uses the least budget; every value checked before a row is released; one budget per group, joined back by the key; for `r4_keyed`, one variable per part with its rows' weights summed and their least capacity and coefficient, joined back by the key |
 | `s1.sql`, `s1_global.sql` | the ranking by one window and the cut at the bound; for a bound read from the data, the check that it is not below the lower bound 0 (infeasible) |
 | `s2.sql` | one window per level over the survivors of the finer level, keeping a rank within the cap; a balance must be positive to be taken; no infeasible check (the caps are constants of at least 0) and no score check (a TPC-H balance is finite and not NULL) |
 | `s3.sql`, `s3_global.sql` | the running total by one window and the cut at the budget, compared in DOUBLE as the rule compares it; a TPC-H cost is at least 1.00, so a running total only rises and a row fits exactly when its own total does, with no rank and no largest fitting rank (the rule needs both for negative weights); a constant budget of 0 or more fits the empty prefix, so no infeasible check |
+| `s4.sql`, `s4_groups.sql` | one window in order of weight for the rank and running total, a second for the totals of the `k-1` and `k` cheapest, a third for the fitting offer of largest quantity, and the pick with its cheapest companions; the infeasible verdict below the last window; no left-out candidate (every quantity is at least 1, so leaving the best out never wins), and no NaN, NULL or too-large check (exact, non-NULL data) |
 
 A comparator is cheaper than the rule's plan only where the plan does work the comparator does not need. Where a check
 has nothing to raise on the benchmark data (every box is finite and starts at 0), the comparator's header says so and

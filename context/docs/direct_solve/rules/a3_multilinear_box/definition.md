@@ -56,7 +56,7 @@ x allowed
 
 x\*y allowed
 
-x\*y\*z allowed
+x\*y\*z allowed by the class (DECIDE refuses a term of degree 3, so A3 reads products of two decisions: `done.md`)
 
 x² not allowed
 

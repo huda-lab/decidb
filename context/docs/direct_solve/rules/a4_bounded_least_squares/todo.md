@@ -12,7 +12,7 @@ A4 fits a line `y = intercept + slope * x` to the rows, each parameter within it
      decision `z = ps_availqty - a - b*ps_supplycost` and `SUM(POWER(z, 2))`, so that each square holds one decision,
      the fit runs on HiGHS in 0.19 s at 9,600 rows with Gurobi's objective to 1e-15. That rewrite, done by the solver
      path, is `../../../pipeline/06_model_formulation/todo.md` § SQUARE-LIFT; it answers this class and any other
-     square of several query-wide decisions.
+     square of several decisions shared by rows.
 
   Reopen if SQUARE-LIFT is not done and users without Gurobi need these fits.
 - **D1 — the gain (owner, 2026-11-30).** Gurobi already answers the shape at once: one fit over 100,000 rows of
