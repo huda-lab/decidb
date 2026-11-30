@@ -1706,6 +1706,82 @@ TEST_CASE("S3 declines each shape that is not exactly its class", "[decidb]") {
 }
 
 //===--------------------------------------------------------------------===//
+// S4
+//===--------------------------------------------------------------------===//
+
+const char *S4_CONSTRAINTS = "SUM(x) = 2 AND SUM(w*x) <= 9";
+const char *S4_OBJECTIVE = "MAXIMIZE MAX(cap*x)";
+
+Shape S4(const string &branch, const string &constraints = S4_CONSTRAINTS, const string &objective = S4_OBJECTIVE) {
+	return {branch, "x(BOOL)", constraints, objective, nullptr};
+}
+
+duckdb::vector<Shape> S4AppliesShapes() {
+	duckdb::vector<Shape> shapes;
+	shapes.push_back(S4("plain form: a count of 2, a budget on a column weight and a MAX to maximize"));
+	shapes.push_back(S4("a count and a budget per a column", "SUM(x) by (flag) = 2 AND SUM(w*x) by (flag) <= 9"));
+	shapes.push_back(S4("a budget limit read from a column", "SUM(x) = 2 AND SUM(w*x) <= cap"));
+	shapes.push_back(S4("a negated count, the budget first", "SUM(w*x) <= 9 AND SUM(-x) = -2"));
+	shapes.push_back(S4("a count of 0", "SUM(x) = 0 AND SUM(w*x) <= 9"));
+	shapes.push_back(S4("a count no number of rows meets", "SUM(x) = 1.5 AND SUM(w*x) <= 9"));
+	shapes.push_back(S4("a constant weight", "SUM(x) = 2 AND SUM(2*x) <= 9"));
+	shapes.push_back(S4("a MAX under a WHEN", S4_CONSTRAINTS, "MAXIMIZE MAX(when flag: cap*x)"));
+	shapes.push_back(S4("a MAX of two terms beside a constant", S4_CONSTRAINTS, "MAXIMIZE MAX(cap*x + w*x) + 5"));
+	return shapes;
+}
+
+duckdb::vector<Shape> S4DeclineShapes() {
+	duckdb::vector<Shape> shapes;
+	// SplitClauses: one count and one budget, each a plain SUM.
+	shapes.push_back(S4("a count alone", "SUM(x) = 2"));
+	shapes.push_back(S4("a third clause", "SUM(x) = 2 AND SUM(w*x) <= 9 AND SUM(cap*x) <= 9"));
+	shapes.push_back(S4("a row fixed to 1 beside the count", "SUM(x) = 2 AND x <= flag"));
+	shapes.push_back(S4("a scaled count", "2 * SUM(x) = 4 AND SUM(w*x) <= 9"));
+	shapes.push_back(S4("two counts", "SUM(x) = 2 AND SUM(-x) >= -3"));
+	shapes.push_back(S4("two budgets", "SUM(w*x) <= 9 AND SUM(cap*x) <= 9"));
+	// ProveScope: no `when`, no `per`, the same groups.
+	shapes.push_back(S4("a count and a budget under a WHEN", "when flag: SUM(x) = 1 AND when flag: SUM(w*x) <= 9"));
+	shapes.push_back(
+	    S4("a count and a budget per class of a column", "per flag: SUM(x) = 1 AND per flag: SUM(w*x) <= 9"));
+	shapes.push_back(S4("a count per group and one budget", "SUM(x) by (flag) = 1 AND SUM(w*x) <= 9"));
+	// ProveCount: `SUM(x) = k` with a constant k a DOUBLE counts exactly.
+	shapes.push_back(S4("a count at most k", "SUM(x) <= 2 AND SUM(w*x) <= 9"));
+	shapes.push_back(S4("a count read from a column", "SUM(x) = cap AND SUM(w*x) <= 9"));
+	shapes.push_back(S4("a count past 2^53", "SUM(x) = 1e17 AND SUM(w*x) <= 9"));
+	// ProveBudget: `<=`, linear terms, finite constant weights, a limit the reader reads.
+	shapes.push_back(S4("a minimum budget", "SUM(x) = 2 AND SUM(w*x) >= 9"));
+	shapes.push_back(S4("a budget with a constant term", "SUM(x) = 2 AND SUM(w*x + 1) <= 9"));
+	shapes.push_back(S4("a weight that is infinite", "SUM(x) = 2 AND SUM('inf'::DOUBLE * x) <= 9"));
+	shapes.push_back(S4("a weight fixed only within the query", "SUM(x) = 2 AND SUM(txid_current()*x) <= 9"));
+	shapes.push_back(S4("a budget limit of 1e20", "SUM(x) = 2 AND SUM(w*x) <= 1e20"));
+	// ProveObjective: one plain MAX of linear terms, maximized, with no factor.
+	shapes.push_back(S4("no objective", S4_CONSTRAINTS, ""));
+	shapes.push_back(S4("two MAX parts", S4_CONSTRAINTS, "MAXIMIZE MAX(cap*x) + MAX(w*x)"));
+	shapes.push_back(S4("a summed objective", S4_CONSTRAINTS, "MAXIMIZE SUM(cap*x)"));
+	shapes.push_back(S4("a maximized MIN", S4_CONSTRAINTS, "MAXIMIZE MIN(cap*x)"));
+	shapes.push_back(S4("a MAX per class of a column", S4_CONSTRAINTS, "MAXIMIZE MAX(per flag: cap*x)"));
+	shapes.push_back(S4("a MAX with a term free of x", S4_CONSTRAINTS, "MAXIMIZE MAX(cap*x + w)"));
+	shapes.push_back(S4("a reward fixed only within the query", S4_CONSTRAINTS, "MAXIMIZE MAX(txid_current()*x)"));
+	shapes.push_back(S4("a MAX WHEN that reads more than the source", S4_CONSTRAINTS,
+	                    "MAXIMIZE MAX(when txid_current() >= 0: cap*x)"));
+	shapes.push_back(S4("a minimized MAX", S4_CONSTRAINTS, "MINIMIZE MAX(cap*x)"));
+	shapes.push_back(S4("a MAX with a constant factor", S4_CONSTRAINTS, "MAXIMIZE 2 * MAX(cap*x)"));
+	return shapes;
+}
+
+TEST_CASE("S4 applies to the forms of its class", "[decidb]") {
+	DuckDB db(nullptr);
+	Connection con(db);
+	ExpectApplies(MakeS4BottleneckKnapsackRule, con, S4AppliesShapes());
+}
+
+TEST_CASE("S4 declines each shape that is not exactly its class", "[decidb]") {
+	DuckDB db(nullptr);
+	Connection con(db);
+	ExpectDeclines(MakeS4BottleneckKnapsackRule, con, S4DeclineShapes());
+}
+
+//===--------------------------------------------------------------------===//
 // S2
 //===--------------------------------------------------------------------===//
 
@@ -2237,6 +2313,7 @@ duckdb::vector<RuleShapes> EveryRuleWithItsShapes() {
 	rows.push_back({MakeR3QuadraticKnapsackRule, R3AppliesShapes()});
 	rows.push_back({MakeR2DiscreteResourceAllocationRule, R2AppliesShapes()});
 	rows.push_back({MakeO2MongeTransportationRule, O2AppliesShapes()});
+	rows.push_back({MakeS4BottleneckKnapsackRule, S4AppliesShapes()});
 	return rows;
 }
 

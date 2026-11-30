@@ -28,7 +28,8 @@ add_library_unity(
   r4_max_min_fairness_rule.cpp
   s1_uniform_matroid_rule.cpp
   s2_laminar_matroid_rule.cpp
-  s3_max_cardinality_knapsack_rule.cpp)
+  s3_max_cardinality_knapsack_rule.cpp
+  s4_bottleneck_knapsack_rule.cpp)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_optimizer_decide_direct>
     PARENT_SCOPE)

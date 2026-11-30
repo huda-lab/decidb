@@ -1289,7 +1289,104 @@ O2 = RuleFixture(
 )
 
 
-RULE_FIXTURES = (S1, S2, A1, R1, N1, A2, O1, S3, R4, R3, R2, O2)
+def _s4_late_error(decision_sql, w_sql="1.0", r_sql="1.0", cap_sql="30.0"):
+    """A 5,000-row problem whose last row is invalid. Rows 0 to 4998 are ordinary. `g` is a key of fifty groups."""
+    return f"""
+        FROM (SELECT i, i % 50 AS g, {w_sql} AS w, {r_sql} AS r, {cap_sql} AS cap FROM range(5000) t(i)) s
+        DECIDE {decision_sql}
+        """
+
+
+S4 = RuleFixture(
+    rule="S4_BOTTLENECK_KNAPSACK",
+    condition="max MAX(r*x), SUM(x) = k, SUM(w*x) <= B",
+    # The worked example of the rule's definition: two of four items under a budget of 9. Only the pair of A (reward 10,
+    # weight 8) and D (weight 1) reaches 10, so the optimum is unique and the rows equal the solver's exactly; the query
+    # also runs on forced HiGHS.
+    applies="""
+        SELECT id, w, x FROM (
+            FROM (VALUES (0, 10.0::DOUBLE, 8.0::DOUBLE), (1, 9.0::DOUBLE, 6.0::DOUBLE), (2, 4.0::DOUBLE, 2.0::DOUBLE),
+                         (3, 3.0::DOUBLE, 1.0::DOUBLE)) t(id, r, w)
+            DECIDE x(BOOL) SUCH THAT SUM(x) = 2 AND SUM(w * x) <= 9
+            MAXIMIZE MAX(r * x)
+        ) q ORDER BY id
+    """,
+    empty_applies="""
+        SELECT id, w, x FROM (
+            FROM (SELECT * FROM (VALUES (0, 10.0::DOUBLE, 8.0::DOUBLE)) t(id, r, w) WHERE false) t
+            DECIDE x(BOOL) SUCH THAT SUM(x) = 2 AND SUM(w * x) <= 9
+            MAXIMIZE MAX(r * x)
+        ) q ORDER BY id
+    """,
+    table_setup="""
+        CREATE TEMP TABLE direct_s4_life(id INTEGER, r DOUBLE, w DOUBLE);
+        INSERT INTO direct_s4_life VALUES (1,5,2),(2,7,3);
+    """,
+    table_applies="""
+        SELECT id,x FROM (
+            FROM direct_s4_life DECIDE x(BOOL)
+            SUCH THAT SUM(x)=1 AND SUM(w*x)<=4 MAXIMIZE MAX(r*x)
+        ) q
+    """,
+    table_change="ALTER TABLE direct_s4_life ADD COLUMN extra INTEGER;",
+    # Each is the plain form (`SUM(x) = 2 AND SUM(w*x) <= 4`, `MAXIMIZE MAX(p*x)`) with one condition changed: a count
+    # at most k, a count read from the data, a summed objective (the 0-1 knapsack), a minimized MAX, a constant factor
+    # on the MAX, a budget from below, a row fixed to 1, a `when` on the constraints, and a count in groups the budget
+    # does not share.
+    near_misses=(
+        ("x(BOOL)", "SUM(x) <= 2 AND SUM(w*x) <= 4", "MAXIMIZE MAX(p*x)"),
+        ("x(BOOL)", "SUM(x) = k AND SUM(w*x) <= 4", "MAXIMIZE MAX(p*x)"),
+        ("x(BOOL)", "SUM(x) = 2 AND SUM(w*x) <= 4", "MAXIMIZE SUM(p*x)"),
+        ("x(BOOL)", "SUM(x) = 2 AND SUM(w*x) <= 4", "MINIMIZE MAX(p*x)"),
+        ("x(BOOL)", "SUM(x) = 2 AND SUM(w*x) <= 4", "MAXIMIZE 2 * MAX(p*x)"),
+        ("x(BOOL)", "SUM(x) = 2 AND SUM(w*x) >= 4", "MAXIMIZE MAX(p*x)"),
+        ("x(BOOL)", "SUM(x) = 2 AND SUM(w*x) <= 4 AND when p > 9: x = 1", "MAXIMIZE MAX(p*x)"),
+        ("x(BOOL)", "when p > 5: SUM(x) = 1 AND when p > 5: SUM(w*x) <= 4", "MAXIMIZE MAX(p*x)"),
+        ("x(BOOL)", "SUM(x) by (id) = 1 AND SUM(w*x) <= 4", "MAXIMIZE MAX(p*x)"),
+    ),
+    # Forms that look like near misses and apply, each with one optimum: a negated count, a limit read from the data,
+    # a `when` on the MAX, a count and a budget per key, a constant beside the MAX, and a factor inside it.
+    near_miss_applies=(
+        ("x(BOOL)", "SUM(-x) = -2 AND SUM(w*x) <= 4", "MAXIMIZE MAX(p*x)"),
+        ("x(BOOL)", "SUM(x) = 2 AND SUM(w*x) <= lim - 1", "MAXIMIZE MAX(p*x)"),
+        ("x(BOOL)", "SUM(x) = 2 AND SUM(w*x) <= 4", "MAXIMIZE MAX(when p > 5: p*x)"),
+        ("x(BOOL)", "SUM(x) by (id) = 1 AND SUM(w*x) by (id) <= 4", "MAXIMIZE MAX(p*x)"),
+        ("x(BOOL)", "SUM(x) = 2 AND SUM(w*x) <= 4", "MAXIMIZE MAX(p*x) + 5"),
+        ("x(BOOL)", "SUM(x) = 2 AND SUM(w*x) <= 4", "MAXIMIZE MAX(2*p*x)"),
+    ),
+    near_miss_source="FROM (VALUES (1, 9.0::DOUBLE, 2.0::DOUBLE, 5.0::DOUBLE, 2), (2, 10.0::DOUBLE, 3.0::DOUBLE, "
+    "5.0::DOUBLE, 2), (3, 4.0::DOUBLE, 1.0::DOUBLE, 5.0::DOUBLE, 2)) t(id,p,w,lim,k)",
+    near_miss_column="id",
+    late_errors=(
+        # A NaN weight on the last of 5,000 rows, a NaN reward on the last row of the last of fifty groups, and a limit
+        # below zero that only the last group's last row gives.
+        (
+            _s4_late_error(
+                "x(BOOL) SUCH THAT SUM(x) = 2 AND SUM(w*x) <= 3000 MAXIMIZE MAX(r*x)",
+                w_sql="CASE WHEN i=4999 THEN 'NaN'::DOUBLE ELSE 1.0 END",
+            ),
+            At("w*x"),
+        ),
+        (
+            _s4_late_error(
+                "x(BOOL) SUCH THAT SUM(x) by (g) = 2 AND SUM(w*x) by (g) <= 30 MAXIMIZE MAX(r*x)",
+                r_sql="CASE WHEN i=4999 THEN 'NaN'::DOUBLE ELSE 1.0 END",
+            ),
+            At("r*x"),
+        ),
+        (
+            _s4_late_error(
+                "x(BOOL) SUCH THAT SUM(x) by (g) = 2 AND SUM(w*x) by (g) <= cap MAXIMIZE MAX(r*x)",
+                cap_sql="CASE WHEN i=4999 THEN -1.0 ELSE 30.0 END",
+            ),
+            "infeasible",
+        ),
+    ),
+    late_column="i",
+)
+
+
+RULE_FIXTURES = (S1, S2, A1, R1, N1, A2, O1, S3, R4, R3, R2, O2, S4)
 
 
 # Bounds S1 applies that the oracle checks, as (constraint, the bound's value over the source

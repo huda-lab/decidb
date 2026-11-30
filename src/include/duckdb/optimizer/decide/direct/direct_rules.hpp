@@ -62,5 +62,9 @@ unique_ptr<DirectSolveRule> MakeR2DiscreteResourceAllocationRule();
 //! answered by laying each side's classes end to end on one mass line in order of position and shipping the overlap of
 //! each pair's intervals (O2, the Monge transportation problem).
 unique_ptr<DirectSolveRule> MakeO2MongeTransportationRule();
+//! The thirteenth direct-solve rule: one row-scoped Boolean under a count `SUM(x) = k` and one budget `SUM(w*x) <= B`,
+//! maximizing the best selected reward `MAX(r*x)`, answered by the best row whose cheapest completion to `k` rows fits
+//! the budget (S4, the cardinality-constrained bottleneck knapsack).
+unique_ptr<DirectSolveRule> MakeS4BottleneckKnapsackRule();
 
 } // namespace duckdb
