@@ -142,6 +142,8 @@ void DecideOptimizer::RewriteForSolver(LogicalDecide &decide) {
 	// Last of the rewrites that join a helper's readers: each ABS takes its encoding from the push its body's owner
 	// gives it.
 	RunPass("optimizer.abs", &decide, [&] { RewriteAbs(decide); });
+	// After every helper a square's form may read exists, before the boxes are sized.
+	RunPass("optimizer.square_lift", &decide, [&] { LiftSharedSquares(decide); });
 	// Must stay last among the rewrites: RewriteInDomain emits a floor-lowering bound
 	// that is itself a singleton-row bound, and every auxiliary variable must exist before the
 	// box is sized.

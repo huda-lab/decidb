@@ -16,6 +16,7 @@ add_library_unity(
   decide_rewrite_notequal_avg.cpp
   decide_rewrite_rhs_bounds.cpp
   decide_rewrite_scoped.cpp
+  decide_rewrite_square.cpp
   decide_solver_gate.cpp
   decide_value_checks.cpp)
 add_subdirectory(direct)

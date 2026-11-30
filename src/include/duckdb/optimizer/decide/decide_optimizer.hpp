@@ -43,6 +43,8 @@ class Optimizer;
 //!   - RewriteAbs: detects ABS(expr) over decide vars, creates auxiliary REAL vars, retains the written function with
 //!     its linearization constraints, and decides each ABS's encoding once, from the push its owner gives it, after
 //!     every rewrite that joins a helper's readers has run
+//!   - LiftSharedSquares: on a backend that declares no singular quadratic, a square of the objective over decisions
+//!     shared by rows is read through a helper defined by its form (decide_rewrite_square.cpp)
 //!   - FoldSingletonRows: folds simple `x OP const` bounds into the column box.
 //!     Must run LAST — see its declaration.
 //!
@@ -159,6 +161,10 @@ private:
 	//! Detect ABS(expr) over decide variables, allocate the plan-time helper, and record each ABS
 	//! (LogicalDecide::helper_definitions) for the tree's ABS F node: the shape only, which stage 06 encodes.
 	void RewriteAbs(LogicalDecide &decide);
+
+	//! Where the chosen backend declares no singular quadratic, reads each square of the objective whose decisions
+	//! are all shared by rows through a helper decision defined by the squared form (decide_rewrite_square.cpp).
+	void LiftSharedSquares(LogicalDecide &decide);
 
 	//! Annotate bilinear products (x * y) where at least one factor is Boolean, retaining the written expression for
 	//! the tree and the shared term splitter while allocating helper columns. Boolean × Boolean: w = b1 * b2,
