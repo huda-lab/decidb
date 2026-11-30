@@ -176,10 +176,14 @@ private:
 			}
 			return;
 		}
+		// Whether the bound can be NaN is read before InClassOnly wraps it: the wrap is no cast, so it hides one.
+		bool can_be_nan = CanBeNan(*comparison.right);
 		if (reduces) {
 			InClassOnly(comparison.right);
 		}
-		AddValueCheck(InvalidValueCheck(*comparison.right, text, SpanOf(location), Kept()));
+		if (can_be_nan) {
+			AddValueCheck(InvalidValueCheck(*comparison.right, text, SpanOf(location), Kept()));
+		}
 		if (!reduces) {
 			return;
 		}

@@ -658,9 +658,13 @@ private:
 			if (!DirectIsFiniteWhereKept(optimizer, clause.coefficient)) {
 				raw.checks.push_back(read_on(number(laid.coefficient, clause.coefficient_names)));
 			}
-			raw.checks.push_back(read_on(calc.If(
-			    calc.Fn("isnan", DoubleColumn(laid.rhs)),
-			    calc.RaiseInvalidValue(DecideValueRole::BOUND, clause.rhs_text, clause.rhs_place), calc.Bool(true))));
+			// A right side of an exact type is never NaN.
+			if (!std::isfinite(DirectMagnitudeBound(optimizer.context, *clause.rhs))) {
+				raw.checks.push_back(
+				    read_on(calc.If(calc.Fn("isnan", DoubleColumn(laid.rhs)),
+				                    calc.RaiseInvalidValue(DecideValueRole::BOUND, clause.rhs_text, clause.rhs_place),
+				                    calc.Bool(true))));
+			}
 		}
 		for (idx_t k = 0; k < DecisionCount(); k++) {
 			ItemBindings item;

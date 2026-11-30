@@ -641,6 +641,16 @@ def _value_checks(cli, source, decide):
     return re.findall(r"__internal_decide_invalid_value\((\d), '([^']*)'\)", out)
 
 
+def _bound_checks(cli, column_type, clause):
+    """The names of the bound NaN checks in R1's plan of `clause` over a column `cap` of `column_type`."""
+    source = (
+        f"(SELECT id, s, cap::{column_type} AS cap, score, w FROM (VALUES (1, 'a', 1, 4.0, 1.0), "
+        "(2, 'a', 1, 2.0, 2.0), (3, 'b', 1, 3.0, 1.0)) v(id, s, cap, score, w)) t"
+    )
+    checks = _value_checks(cli, source, f"x(REAL) SUCH THAT x >= 0 AND x <= 5 AND {clause} MAXIMIZE SUM(score * x)")
+    return [name for role, name in checks if role == "1"]
+
+
 @pytest.mark.explain
 @pytest.mark.parametrize(
     "column_type, bound, checked",
@@ -657,14 +667,20 @@ def _value_checks(cli, source, decide):
     ],
 )
 def test_a_bound_that_cannot_be_nan_has_no_nan_check(decidb_cli, column_type, bound, checked):
-    source = (
-        f"(SELECT id, s, cap::{column_type} AS cap, score, w FROM (VALUES (1, 'a', 1, 4.0, 1.0), "
-        "(2, 'a', 1, 2.0, 2.0), (3, 'b', 1, 3.0, 1.0)) v(id, s, cap, score, w)) t"
-    )
-    checks = _value_checks(
-        decidb_cli, source, f"x(REAL) SUCH THAT x <= 5 AND SUM(w * x) by (s) = {bound} MAXIMIZE SUM(score * x)"
-    )
-    assert [name for role, name in checks if role == "1"] == ([bound] if checked else []), checks
+    assert _bound_checks(decidb_cli, column_type, f"SUM(w * x) by (s) = {bound}") == ([bound] if checked else [])
+
+
+# The clause shapes whose bound check another branch decides: `per s:` wraps the bound in a CASE (InClassOnly), and a
+# bound on each row is checked by R1 itself (LayoutRawValues).
+BOUND_SHAPES = {"per-class": "per s: SUM(w * x) = {}", "row-wise": "x <= {} AND SUM(w * x) <= 3"}
+
+
+@pytest.mark.explain
+@pytest.mark.parametrize("column_type, checked", [("INTEGER", False), ("DOUBLE", True)])
+@pytest.mark.parametrize("shape", sorted(BOUND_SHAPES))
+def test_a_bound_of_an_exact_type_has_no_nan_check_in_any_shape(decidb_cli, shape, column_type, checked):
+    clause = BOUND_SHAPES[shape].format("t.cap")
+    assert _bound_checks(decidb_cli, column_type, clause) == (["t.cap"] if checked else [])
 
 
 @pytest.mark.explain
@@ -677,11 +693,19 @@ def test_a_coefficient_of_an_exact_type_cast_to_float_keeps_its_check(decidb_cli
 
 
 @pytest.mark.error
-@pytest.mark.parametrize("bound", ["t.d", "t.c::DOUBLE"])
-def test_a_nan_bound_is_named_on_every_path(decidb_cli, bound):
+@pytest.mark.parametrize(
+    "bound, clause",
+    [
+        ("t.d", "SUM(w * x) by (s) = {}"),
+        ("t.c::DOUBLE", "SUM(w * x) by (s) = {}"),
+        ("t.d", BOUND_SHAPES["per-class"]),
+        ("t.d", BOUND_SHAPES["row-wise"]),
+    ],
+)
+def test_a_nan_bound_is_named_on_every_path(decidb_cli, bound, clause):
     """A DOUBLE bound and a cast of a VARCHAR to one hold a NaN, which every path raises as the bound's."""
     sql = f"""SELECT id, x FROM {NAN_BOUND_ROWS} DECIDE x(REAL)
-        SUCH THAT x <= 5 AND SUM(w * x) by (s) = {bound} MAXIMIZE SUM(score * x)"""
+        SUCH THAT x >= 0 AND x <= 5 AND {clause.format(bound)} MAXIMIZE SUM(score * x)"""
     for mode in ("off", "auto", "require"):
         decidb_cli.assert_error_at(
             f"SET decide_direct_solve = '{mode}'; {sql}",
