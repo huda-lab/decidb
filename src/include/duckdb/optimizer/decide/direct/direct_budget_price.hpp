@@ -36,15 +36,23 @@ struct DirectPricedProblem {
 bool DirectReadPricedObjective(const LogicalDecide &decide, const DirectObjective &objective, ClientContext &context,
                                DirectPricedProblem &problem);
 
-//! The class plan of a priced budget over the first read `rows` (DirectPriceRows reads the second): the group key's
-//! columns, then the group's price, for whole decisions the group's whole-number target T, and whether its checks
-//! held, one row per group.
+//! The totals of a priced budget over the first read `rows`, summed per group in a hash aggregate: the spend at price
+//! 0, the most and least a group can spend, the piece before the first event, the tightest data limits, and whether
+//! every row's checks held. They stay out of the class plan's window, as the hand plan keeps them.
+unique_ptr<LogicalOperator> DirectPriceTotals(const DirectPricedProblem &problem, Optimizer &optimizer,
+                                              const vector<ColumnBinding> &source_bindings,
+                                              const vector<LogicalType> &source_types,
+                                              unique_ptr<LogicalOperator> rows);
+
+//! The class plan of a priced budget over the second read `rows`, with its `totals` (DirectPriceTotals); the third
+//! read is DirectPriceRows'. It gives the group key's columns, then the group's price, for whole decisions the group's
+//! whole-number target T, and whether its checks held, one row per group.
 unique_ptr<LogicalOperator> DirectPriceClasses(const DirectPricedProblem &problem, Optimizer &optimizer,
                                                const vector<ColumnBinding> &source_bindings,
                                                const vector<LogicalType> &source_types,
-                                               unique_ptr<LogicalOperator> rows);
+                                               unique_ptr<LogicalOperator> rows, unique_ptr<LogicalOperator> totals);
 
-//! The second read of a priced budget, joined with its class plan (DirectPriceClasses): the source columns, then each
+//! The last read of a priced budget, joined with its class plan (DirectPriceClasses): the source columns, then each
 //! decision's answer, then the column that keeps the class plan's checks live, then for whole decisions the target
 //! and each item's next cost.
 struct DirectPricedRows {
@@ -65,7 +73,7 @@ struct DirectPricedRows {
 	vector<ColumnBinding> next_costs;
 };
 
-//! The second read `rows` of a priced budget joined with its class plan `classes`, as group-then-join
+//! The last read `rows` of a priced budget joined with its class plan `classes`, as group-then-join
 //! (DirectJoinClassAnswers): each item's answer at its group's price.
 DirectPricedRows DirectPriceRows(const DirectPricedProblem &problem, Optimizer &optimizer,
                                  const vector<ColumnBinding> &source_bindings, const vector<LogicalType> &source_types,

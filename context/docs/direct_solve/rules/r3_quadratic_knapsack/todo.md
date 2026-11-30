@@ -34,19 +34,3 @@ finds the `λ` where `S` meets the binding limit and clamps every row there.
 - **D4 — one curvature for every row (owner, 2026-11-27).** `k*(w*x + t)^2` with a row-valued `w` gives each row its
   own `K` and makes `K = 0` reachable from data. R3 folds `k` and `w` to constants (`DirectFoldConstantSum`), as N1
   does, and declines a row-valued `w`. `SUM(POWER(x - target, 2))`, the common form, has `w = 1`.
-
-## R3-6 — Sum the group totals outside the window
-
-- **Problem.** `r3`'s latency is four times the hand plan's at the same CPU, and the plan gains nothing from more
-  threads (`done.md` § Performance). Its one window over the unpartitioned events takes the running intercept and
-  slope and the group totals (the spend at price 0, the piece before the first event, the data limits) as
-  `SUM(...) OVER ()`; the hand plan sums its totals in an aggregate apart. Over 1.6M events on a loaded machine (best
-  of 5, 11 threads), two running sums took 0.73 to 1.29 s, the same with three `SUM(...) OVER ()` totals beside them
-  never under 3.63 s, and the running sums with the totals from an aggregate 0.74 to 1.75 s. The runs without totals
-  varied threefold, so the cause is likely, not proved: measure on a quiet machine first.
-- **Change.** Take the totals out of the window: a hash aggregate on the group key (or an ungrouped one) over P5's rows,
-  joined to the window's events on the key, as the hand plan joins `b`. Q then reads them from the join. Measure that
-  the extra aggregate and join cost less than the parallelism they win, on `r3` and `r3_groups`, before keeping it
-  (`../../framework/todo.md` § Small gains).
-- **Done when.** `run.py --compare --sf 1 --queries r3 r3_groups` shows `r3`'s latency near the hand plan's and no
-  CPU loss on `r3_groups`; `run_tests.sh -k "r3 or conformance"` passes.

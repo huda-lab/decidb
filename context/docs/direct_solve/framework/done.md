@@ -1,8 +1,7 @@
 # Shared engine — what exists today
 
-Latest full run, 2026-11-28: `test/decide/run_direct_matrix.sh`, 8,589 tests in each suite; auto, off and highs all
-passed, and serializer passed 8,586: three HiGHS time-limit tests failed on a loaded machine and pass by name.
-C++ `build/release/test/unittest "[decidb]"` 13,775 assertions in 128 cases. A debug build, 2026-11-22: `make decide-test-debug` 8,514 passed (8,500 in the full run, the
+Latest full run, 2026-11-30: `test/decide/run_direct_matrix.sh`, 8,688 tests in each suite; auto, off, serializer and
+highs all passed. C++ `build/release/test/unittest "[decidb]"` 15,624 assertions in 130 cases. A debug build, 2026-11-22: `make decide-test-debug` 8,514 passed (8,500 in the full run, the
 other 14 by name once two debug-only checks matched the code), its C++ suite 11,510 assertions in 114 cases, no
 assertion, ASan or UBSan report. It is the baseline for every direct-solve task and rule. Design: `../architecture/`.
 
@@ -115,15 +114,19 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
     the scope gate on each level's verdict. Every window of W1 takes the rank's partition and order, with a frame over
     the whole partition where it aggregates the group, so DuckDB sorts once per level and W1 runs on every thread: an
     empty `OVER ()` would run on one.
-  - **Priced budget** (`DirectPricedProblem`, `DirectPriceClasses`, `DirectPriceRows`, `direct_budget_price.hpp`):
+  - **Priced budget** (`DirectPricedProblem`, `DirectPriceTotals`, `DirectPriceClasses`, `DirectPriceRows`,
+    `direct_budget_price.hpp`):
     one budget priced over separable squares, the plan R3 answers with. `DirectReadPricedObjective` reads its
-    objective (one convex square per decision, on every row, with one constant curvature). The class plan over a first
-    read finds each group's price, the point where the spend, continuous and affine between the items' breakpoints,
-    meets the limit the unpriced answers break: two events per item (`DirectCrossWithNumbers`), a running sum in order
-    of price and a hash aggregate on the group key. The second read joins it (group-then-join) and clamps each item at
+    objective (one convex square per decision, on every row, with one constant curvature). A first read sums each
+    group's totals in a hash aggregate (the spend at price 0, the most and least it can spend, the piece before the
+    first event, its data limits). The class plan over a second read finds each group's price, the point where the
+    spend, continuous and affine between the items' breakpoints, meets the limit the unpriced answers break: two
+    events per item (`DirectCrossWithNumbers`), a window of the running sums alone in order of price, the totals
+    joined on the group key, and a hash aggregate on it. A total kept beside the running sums in the window ran a
+    budget over every row on one thread. The third read joins the class plan (group-then-join) and clamps each item at
     its group's price. For whole-numbered decisions (`whole`, R2) the unpriced answers are the items' whole minima,
     each limit is rounded to the whole numbers the sum can take (`DirectBudgetLimit`: an upper one down, a lower one
-    up, a strict one past itself), the class plan also gives the whole-number target T, and the second read floors
+    up, a strict one past itself), the class plan also gives the whole-number target T, and the third read floors
     each answer (an item the price does not move, outside every budget, takes its whole minimum) and gives each item's
     next unit's cost and the group key, from which R2 hands out the units still owed in each group.
   - **Held rows** (`DirectHeldRows`): a stage that holds every row before the first leaves, DuckDB's materialized CTE

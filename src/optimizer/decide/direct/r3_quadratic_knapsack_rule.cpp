@@ -31,7 +31,7 @@ public:
 			return nullptr;
 		}
 		auto condition = make_uniq<Condition>();
-		condition->source_reads = 2;
+		condition->source_reads = 3;
 		auto &problem = condition->problem;
 		problem.objective_written = objective.written;
 		if (!DirectReadBudget(decide, context, clauses, problem.budget) ||
@@ -50,15 +50,20 @@ public:
 	                       const DirectApplicabilityCondition &candidate) const override;
 };
 
-//! Group-then-join over two reads of the source (DirectPriceClasses, DirectPriceRows): the first read prices the budget
-//! in each group, and the second gives every item its answer at its group's price.
+//! Group-then-join over three reads of the source (DirectPriceTotals, DirectPriceClasses, DirectPriceRows): the first
+//! sums each group's totals, the second prices the budget in each group, and the third gives every item its answer at
+//! its group's price.
 DirectSubstitute Rule::Apply(DirectSourceReader &reader, Optimizer &optimizer,
                              const DirectApplicabilityCondition &candidate) const {
 	auto &problem = static_cast<const Condition &>(candidate).problem;
 	auto &source_bindings = reader.SourceBindings();
 	auto &source_types = reader.SourceTypes();
+	auto totals = DirectBuildOverRead(reader, reader.ReadSource(), [&](unique_ptr<LogicalOperator> rows) {
+		return DirectPriceTotals(problem, optimizer, source_bindings, source_types, std::move(rows));
+	});
 	auto classes = DirectBuildOverRead(reader, reader.ReadSource(), [&](unique_ptr<LogicalOperator> rows) {
-		return DirectPriceClasses(problem, optimizer, source_bindings, source_types, std::move(rows));
+		return DirectPriceClasses(problem, optimizer, source_bindings, source_types, std::move(rows),
+		                          std::move(totals));
 	});
 	return DirectBuildOverOneRead(reader, [&](unique_ptr<LogicalOperator> rows) {
 		auto priced =

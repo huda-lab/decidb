@@ -1,4 +1,4 @@
-# Work queue: direct solve, R3's follow-up and R2's benchmark
+# Work queue: direct solve, R2's benchmark
 
 Scratchpad. Each line points to a task in a nested todo; details live there. Delete a line when its task ships; delete
 this file when it is empty.
@@ -12,8 +12,5 @@ any task.
 - [ ] ONE-PATH-UNPIVOT R1's one-decision shortcut — direct_solve/framework/todo.md § ONE-PATH-UNPIVOT
 - [ ] NOT-NULL-FOLD Where a NOT NULL test is dropped — direct_solve/framework/todo.md § NOT-NULL-FOLD
 
-## 2. R3 performance (one lane)
-- [ ] R3-6 Sum the group totals outside the window — direct_solve/rules/r3_quadratic_knapsack/todo.md § R3-6
-
-## 3. Measurement
+## 2. Measurement
 - [ ] R2-4 Benchmark against hand plan and Gurobi — direct_solve/rules/r2_discrete_resource_allocation/todo.md § R2-4

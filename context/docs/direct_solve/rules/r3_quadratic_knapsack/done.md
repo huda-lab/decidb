@@ -53,25 +53,29 @@ warning (`DirectWarnIf`), and solves.
 
 ## How it works
 
-Group-then-join over two reads of the source (`DirectJoinClassAnswers`), as N1 builds it. The first read gives one row
-per budget group:
+Group-then-join over three reads of the source (`DirectJoinClassAnswers`), as N1 builds it. Each read starts the same
+way: each row reads its scope and its data limits, and per decision its bounds, `K`, `b` and `a`, then each item's
+box, `c` and `r`, with its checks. The first two reads give one row per budget group:
 
-1. Each row reads its scope and its data limits, and per decision its bounds, `K`, `b` and `a`, then each item's box,
-   `c` and `r`, with its checks.
-2. Each item becomes two events, one per breakpoint: the price `(c - left)/r` where it leaves the end it holds at a low
+1. The first read sums each group's totals in a hash aggregate on the group key, as the hand plan sums them apart from
+   its window: the spend at price 0, the most and least the group can spend, the piece before the first event, the
+   tightest of each data limit, and whether every row's checks held.
+2. On the second read each item becomes two events, one per breakpoint: the price `(c - left)/r` where it leaves the end it holds at a low
    price (`hi` when `r > 0`, else `lo`), and `(c - right)/r` where it reaches the other. Each carries its change to the
    slope and offset of `S`. An infinite end has no breakpoint and changes nothing; an item free from the start puts
    its slope in the piece before the first event. A row with several decisions unpivots into one event per item and
    breakpoint by a cross product with a small numbers list (`DirectCrossWithNumbers`, as R1 unpivots its decisions).
 3. One window per group sums the changes in order of price, framed by RANGE: events at one price are peers, and each
    sees all their changes, so coincident breakpoints need no grouping. Since `S` is continuous, `S` at each event is
-   exact whatever the order of equal prices.
+   exact whatever the order of equal prices. The window holds the two running sums alone, which share one sort; the
+   group's totals join each event on the key after it. A total beside them in the window (`SUM(...) OVER ()`) kept the
+   window of a budget over every row on one thread.
 4. One aggregate per group takes the last event at which `S` is at least `T` (`max`, and `arg_max` for its slope and
-   offset), the group's reachable spend, and whether its checks held. The price solves the piece by one division.
+   offset). The price solves the piece by one division.
 
-The second read joins each row to its group's price and clamps each item. The plan holds every row in the window and
-every event in the aggregate before the group's checks run, and the join builds on the groups, so an error raises
-however little of the result a parent reads.
+The third read joins each row to its group's price and clamps each item. The totals' aggregate holds every row before
+an event reads them, and the price's aggregate every event before the group's checks run, and the join builds on the
+groups, so an error raises however little of the result a parent reads.
 
 ## Performance
 
@@ -80,18 +84,21 @@ TPC-H `partsupp`: ship close to `ps_availqty` with at most 5,000 per offer, unde
 ship)`, the target and the weight read from columns.
 
 **Against a hand-written plan.** `run.py --compare --sf 1 --queries r3 r3_groups` (800,000 rows, best of 5, machine
-load 12 to 20 on 11 cores). Each comparator in `hand/` runs the same breakpoint search and carries the rule's value
+load 11 to 14 on 11 cores). Each comparator in `hand/` runs the same breakpoint search and carries the rule's value
 checks and number-range warning; on this data the least spend is 0, so it folds the infeasible check:
 
-| query | direct CPU ms | hand CPU ms | ratio | direct latency ms | hand latency ms |
-|---|---:|---:|---:|---:|---:|
-| r3 | 1,022.9 | 1,056.5 | 0.97 | 911.6 | 227.8 |
-| r3_groups | 1,199.7 | 891.3 | 1.35 | 178.7 | 124.6 |
+| query | direct CPU ms | hand CPU ms | ratio | direct latency ms | hand latency ms | threads: direct, hand |
+|---|---:|---:|---:|---:|---:|---:|
+| r3 | 1,201.3 | 989.1 | 1.21 | 190.3 | 272.8 | 4.43, 2.76 |
+| r3_groups | 1,053.9 | 808.7 | 1.30 | 129.2 | 108.5 | 4.76, 4.15 |
 
-DECIDE planning adds 1.2 ms. The answers are identical. The CPU is the hand plan's, but `r3`'s latency is four times
-the hand plan's: the plan does not run in parallel (1.01 times faster on all threads than on one, against 3.37 for the
-hand plan). The likely cause is its one window over the unpartitioned events, which also takes the group totals
-(`SUM(...) OVER ()`) where the hand plan sums them in an aggregate apart. R3-6 in `todo.md` settles it.
+DECIDE planning adds 1.3 ms. The answers are identical. The threads column is how many times faster each plan runs
+on all threads than on one. With the group totals in the window (`SUM(...) OVER ()` beside the running sums), `r3`
+took 923 ms at the same CPU and ran 1.01 times faster on all threads than on one; summing them in an aggregate on a
+read of their own costs one more read and wins the threads. Run back to back at one load (8 to 9), the plan with the
+totals in the window took 0.93 to 1.06 s on `r3` and 0.17 to 0.19 s on `r3_groups`, and this one 0.25 to 0.28 s and
+0.14 s. Giving the totals the running sums' order instead, so the window shares one sort, halved `r3` and doubled
+`r3_groups`.
 
 **On a query no rule takes.** The direct-solve check (`optimizer.direct.analyze`, every registered rule) takes
 0.47 ms on a query R3 nearly admits (its square under a `when`) and reads no data, so it is the same at every size.

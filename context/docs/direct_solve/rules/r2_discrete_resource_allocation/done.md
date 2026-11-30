@@ -65,8 +65,8 @@ falls below the normal range. The floors' sum is a `DOUBLE`, exact while it stay
 
 ## How it works
 
-R3's two reads (`DirectPriceClasses`, `DirectPriceRows` with `DirectPricedProblem::whole`): the first gives the price
-and `T` of each group, and the second joins them back and floors each row, with its next unit's cost as `floor - c` (the
+R3's three reads (`DirectPriceTotals`, `DirectPriceClasses`, `DirectPriceRows` with `DirectPricedProblem::whole`): the
+first two give the price and `T` of each group, and the third joins them back and floors each row, with its next unit's cost as `floor - c` (the
 cost is `2K*(floor - c) + K`, so with one `K` the order is the same). Over that, R2's own stages:
 
 1. **P7.** The group key, the floor, its next cost, `T`, and the checks: the class plan's and the floor's range.

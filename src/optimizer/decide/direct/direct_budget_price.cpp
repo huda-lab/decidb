@@ -40,13 +40,13 @@ bool DirectReadPricedObjective(const LogicalDecide &decide, const DirectObjectiv
 namespace direct_budget_price {
 
 //! Builds the relational plan for one priced budget, as group-then-join (DirectJoinClassAnswers)
-//! over two reads of the source. An item is one decision on one row. For a budget price λ, an item's answer is
+//! over three reads of the source. An item is one decision on one row. For a budget price λ, an item's answer is
 //! `x(λ) = CLAMP(c - λ*r, lo, hi)`, with `c = -b / (2K)` its own minimum and `r = a / (2K)`. The spend
 //! `S(λ) = SUM(a * x(λ))` over the items is continuous, never increases, and is affine between breakpoints: the prices
 //! where an item reaches an end of its box. The plan finds the price where S meets the limit the unpriced answers
 //! break, and clamps every item there.
 //!
-//! The first read:
+//! Every read starts with the same row stages:
 //!
 //!   [W0]  whether a `per K:` clause has an instance (DirectAddInstanceFlag)
 //!   scope the row's membership and group key (DirectProjectScope)
@@ -54,24 +54,34 @@ namespace direct_budget_price {
 //!   P2    each clause's ends, each decision's K, b and a, and the check on every raw value
 //!   P3    each item's box
 //!   P4    each item's c and r, and the row's checks: values past a DOUBLE, an empty box, the precision warnings
+//!
+//! The first read sums the group's totals, as the hand plan sums them apart from its window:
+//!
+//!   S     the row's share of the group's totals: the spend at price 0, the most and least it can spend, and its part
+//!         of the piece before the first event, summed over its items, and whether its checks held
+//!   A     a hash aggregate on the group key: the totals, the tightest of each data limit, and whether every row's
+//!         checks held
+//!
+//! The second read finds the price:
+//!
 //!   P5    each item's breakpoints (the price where it leaves the end it holds at a low price, and where it reaches
-//!         the other), the change each makes to S's intercept and slope, and the row's share of the group's totals
+//!         the other), and the change each makes to S's intercept and slope
 //!   E     each row as two events per item, one per breakpoint (an unpivot, as R1 unpivots its decisions)
 //!   W     one window over the group: the running intercept and slope in order of the price, framed by RANGE so that
-//!         events at one price see each other's changes, and the group's totals of the unpriced spend and of the
-//!         piece before the first event
+//!         events at one price see each other's changes; then the group's totals (A), joined on the key
 //!   Q     the target T (the limit the unpriced spend breaks), S at each event, and the event's price when S there is
 //!         at least T
-//!   H     a hash aggregate on the group key: the last event at or above T (its price, intercept and slope), the
-//!         group's reachable spend, and whether every row's checks held
+//!   H     a hash aggregate on the group key: the last event at or above T (its price, intercept and slope)
 //!   C     the group's price, and the group's checks: infeasible limits, a spend past a DOUBLE
 //!
-//! The second read is [W0], the scope and P1-P4 again, joined with the group's row on the key, then
+//! The third read is [W0], the scope and P1-P4 again, joined with the group's row on the key, then
 //!
 //!   P6    each decision's answer, and the column that keeps the class plan's checks live
 //!
-//! The window holds every row before it gives one, and each row's check stands below it; the aggregate holds every
-//! event before the group's checks run, and the join builds on the classes before a row of the second read leaves.
+//! The window holds only the running sums, which share one sort: a total beside them in the window (`SUM(...) OVER
+//! (PARTITION BY ...)`) kept an unscoped budget's window on one thread. The aggregate A holds every row before
+//! its totals join an event, so every row's check runs before the group's; H holds every event before the group's
+//! checks run, and the join builds on the classes before a row of the third read leaves.
 class PlanBuilder {
 public:
 	PlanBuilder(const DirectPricedProblem &problem_p, Optimizer &optimizer_p,
@@ -85,17 +95,21 @@ public:
 		}
 	}
 
-	//! The class plan over the first read `rows`: the group key's columns, then the group's price and whether its
-	//! checks held, one row per group.
-	unique_ptr<LogicalOperator> BuildClasses(unique_ptr<LogicalOperator> rows) const {
-		auto values = RowStages(std::move(rows));
-		auto events = Events(std::move(values));
-		auto window = Window(std::move(events));
+	//! The group's totals over the first read `rows` (S, A).
+	unique_ptr<LogicalOperator> BuildTotals(unique_ptr<LogicalOperator> rows) const {
+		return Totals(RowStages(std::move(rows)));
+	}
+
+	//! The class plan over the second read `rows`, with the group's totals (BuildTotals): the group key's columns,
+	//! then the group's price and whether its checks held, one row per group.
+	unique_ptr<LogicalOperator> BuildClasses(unique_ptr<LogicalOperator> rows,
+	                                         unique_ptr<LogicalOperator> totals) const {
+		auto window = Window(Events(RowStages(std::move(rows))), std::move(totals));
 		auto targets = Targets(std::move(window));
 		return GroupPrice(Aggregate(std::move(targets)));
 	}
 
-	//! The second read `rows`, joined with the class plan: its source columns, then each decision's answer, and the
+	//! The third read `rows`, joined with the class plan: its source columns, then each decision's answer, and the
 	//! column that keeps the class plan's checks live (P6).
 	DirectPricedRows PriceRows(unique_ptr<LogicalOperator> rows, unique_ptr<LogicalOperator> classes) const {
 		auto values = RowStages(std::move(rows));
@@ -162,14 +176,19 @@ private:
 	struct EventColumns {
 		unique_ptr<LogicalOperator> plan;
 		vector<ColumnBinding> keys;
-		vector<ColumnBinding> limits;
-		ColumnBinding price, intercept, slope, spend, highest, lowest, start_intercept, start_slope, valid;
+		ColumnBinding price, intercept, slope;
 	};
-	//! Columns of W: E's, then the window's.
+	//! The group's totals (A) as W's join gives them to each event: whether every row's checks held, the spend at
+	//! price 0, the most and least the group can spend, the piece before the first event, and each data limit.
+	struct GroupTotals {
+		ColumnBinding valid, spend, highest, lowest, start_intercept, start_slope;
+		vector<ColumnBinding> limits;
+	};
+	//! Columns of W: E's, the window's, then the group's totals.
 	struct WindowColumns {
 		EventColumns events;
-		ColumnBinding run_intercept, run_slope, spend, start_intercept, start_slope;
-		vector<ColumnBinding> limits;
+		ColumnBinding run_intercept, run_slope;
+		GroupTotals totals;
 	};
 	//! Columns of Q.
 	struct TargetColumns {
@@ -367,25 +386,95 @@ private:
 	}
 
 	//===------------------------------------------------------------------===//
+	// S and A: the group's totals
+	//===------------------------------------------------------------------===//
+
+	//! S gives each row its share of the group's totals, summed over its items, and A sums them over the group, with
+	//! the group key first, as DirectJoinClassAnswers reads a class plan. As the price falls toward -infinity an item
+	//! holds the end `left` (its upper end when r > 0, its lower one when r < 0), and toward +infinity the other end
+	//! `right`. An item with r = 0 (outside the budget, a weight of 0, or one too small to move it) spends `a*x(0)` at
+	//! every price. An item free from the start (an infinite `left`) spends `a*c - λ*a*r` before the first event.
+	unique_ptr<LogicalOperator> Totals(RowValues values) const {
+		auto zero = calc.Num(0.0);
+		DirectProjectionStage stage(binder.GenerateTableIndex());
+		vector<ColumnBinding> keys;
+		for (idx_t i = 0; i < values.carried.keys.size(); i++) {
+			keys.push_back(stage.Add(calc.Out(calc.Col(KeyType(i), values.carried.keys[i]))));
+		}
+		auto limits = stage.Forward(values.limits, vector<LogicalType>(values.limits.size(), LogicalType::DOUBLE));
+		vector<ExprPtr> spends, highests, lowests, start_intercepts, start_slopes;
+		for (auto &item : values.items) {
+			auto a = Double(item.a);
+			auto c = Double(item.c);
+			auto r = Double(item.r);
+			auto moves = calc.Cmp(ExpressionType::COMPARE_NOTEQUAL, r, zero);
+			auto rising = calc.Cmp(ExpressionType::COMPARE_GREATERTHAN, r, zero);
+			auto left = calc.If(rising, Double(item.hi), Double(item.lo));
+			auto right = calc.If(rising, Double(item.lo), Double(item.hi));
+			auto unpriced = Unpriced(c, Double(item.lo), Double(item.hi));
+			// a * end for an item that moves; one that does not spends a * x(0) throughout (0 * an infinite end is no
+			// number).
+			auto spend_at = [&](const ExprPtr &end) {
+				return calc.If(moves, calc.Mul(a, end), calc.Mul(a, unpriced));
+			};
+			auto free_from_start = calc.And(moves, calc.Not(calc.Fn("isfinite", left)));
+			spends.push_back(calc.Mul(a, unpriced));
+			highests.push_back(spend_at(left));
+			lowests.push_back(spend_at(right));
+			start_intercepts.push_back(calc.If(free_from_start, calc.Mul(a, c), spend_at(left)));
+			start_slopes.push_back(calc.If(free_from_start, calc.Neg(calc.Mul(a, r)), zero));
+		}
+		auto row_total = [&](vector<ExprPtr> &terms) {
+			auto sum = terms[0];
+			for (idx_t d = 1; d < terms.size(); d++) {
+				sum = calc.Add(sum, terms[d]);
+			}
+			return stage.Add(calc.Out(sum));
+		};
+		vector<ColumnBinding> shares {row_total(spends), row_total(highests), row_total(lowests),
+		                              row_total(start_intercepts), row_total(start_slopes)};
+		auto valid = stage.Add(calc.Out(Boolean(values.valid)));
+		auto rows = stage.Finish(std::move(values.plan));
+
+		// A: a data limit has one value in each group (NULL on the rows outside the budget): the group's is the
+		// tightest.
+		DirectAggregateStage aggregate(binder);
+		vector<ColumnBinding> group_keys;
+		for (idx_t i = 0; i < keys.size(); i++) {
+			group_keys.push_back(aggregate.Group(calc.Out(calc.Col(KeyType(i), keys[i]))));
+		}
+		auto group_valid = aggregate.Add(DirectHashAggregate(optimizer, calc, "bool_and", Boolean(valid)));
+		vector<ColumnBinding> sums;
+		for (auto &share : shares) {
+			sums.push_back(aggregate.Add(DirectHashAggregate(optimizer, calc, "sum", Double(share))));
+		}
+		for (idx_t j = 0; j < limits.size(); j++) {
+			auto upper = DecideIsUpperBound(problem.budget.data_limits[j].comparison);
+			sums.push_back(
+			    aggregate.Add(DirectHashAggregate(optimizer, calc, upper ? "min" : "max", Double(limits[j]))));
+		}
+		auto groups = aggregate.Finish(std::move(rows));
+
+		DirectProjectionStage keyed(binder.GenerateTableIndex());
+		for (idx_t i = 0; i < group_keys.size(); i++) {
+			keyed.Add(calc.Out(calc.Col(KeyType(i), group_keys[i])));
+		}
+		keyed.Add(calc.Out(Boolean(group_valid)));
+		for (auto &sum : sums) {
+			keyed.Add(calc.Out(Double(sum)));
+		}
+		return keyed.Finish(std::move(groups));
+	}
+
+	//===------------------------------------------------------------------===//
 	// P5 and E: the items' breakpoints, as events
 	//===------------------------------------------------------------------===//
 
-	//! The columns P5 gives the row's events, event 2*d being item d's leave and 2*d + 1 its reach: each event's price
-	//! and the change it makes to S's intercept and slope.
-	struct RowEvents {
-		vector<ExprPtr> prices, intercepts, slopes;
-	};
-
-	//! P5 gives each item its two breakpoints and E unpivots them into two events per item. As the price falls toward
-	//! -infinity an item holds the end `left` (its upper end when r > 0, its lower one when r < 0), and toward
-	//! +infinity the other end `right`. It leaves `left` at the price (c - left) / r and reaches `right` at (c - right)
-	//! / r; between the two its spend is `a*c - λ*a*r`. An infinite end has no breakpoint: the item is free from the
-	//! start (its intercept and slope are in the piece before the first event) or to the end. An item with r = 0
-	//! (outside the budget, a weight of 0, or one too small to move it) spends `a*x(0)` at every price and has no
-	//! event. Each event carries the change it makes to S's intercept and slope; the row's first event also carries the
-	//! row's share of the group's totals, summed over its items: the spend at price 0, the most and least the row can
-	//! spend, and its part of the piece before the first event. Every other event carries 0 there, so a sum over events
-	//! is a sum over rows.
+	//! P5 gives each item its two breakpoints and E unpivots them into two events per item, event 2*d being item d's
+	//! leave and 2*d + 1 its reach. An item leaves the end `left` it holds at a low price (Totals) at the price
+	//! (c - left) / r and reaches `right` at (c - right) / r; between the two its spend is `a*c - λ*a*r`. An infinite
+	//! end has no breakpoint: the item is free from the start (its part is in the piece before the first event) or to
+	//! the end. An item with r = 0 has no event. Each event carries the change it makes to S's intercept and slope.
 	EventColumns Events(RowValues values) const {
 		auto zero = calc.Num(0.0);
 		DirectProjectionStage p5(binder.GenerateTableIndex());
@@ -393,20 +482,15 @@ private:
 		for (idx_t i = 0; i < values.carried.keys.size(); i++) {
 			keys5.push_back(p5.Add(calc.Out(calc.Col(KeyType(i), values.carried.keys[i]))));
 		}
-		auto limits5 = p5.Forward(values.limits, vector<LogicalType>(values.limits.size(), LogicalType::DOUBLE));
-		RowEvents row_events;
-		vector<ExprPtr> spends, highests, lowests, start_intercepts, start_slopes;
+		vector<ExprPtr> prices, intercepts, slopes;
 		for (auto &item : values.items) {
 			auto a = Double(item.a);
 			auto c = Double(item.c);
 			auto r = Double(item.r);
-			auto lo = Double(item.lo);
-			auto hi = Double(item.hi);
 			auto moves = calc.Cmp(ExpressionType::COMPARE_NOTEQUAL, r, zero);
 			auto rising = calc.Cmp(ExpressionType::COMPARE_GREATERTHAN, r, zero);
-			auto left = calc.If(rising, hi, lo);
-			auto right = calc.If(rising, lo, hi);
-			auto unpriced = Unpriced(c, lo, hi);
+			auto left = calc.If(rising, Double(item.hi), Double(item.lo));
+			auto right = calc.If(rising, Double(item.lo), Double(item.hi));
 			auto finite = [&](const ExprPtr &end) {
 				return calc.And(moves, calc.Fn("isfinite", end));
 			};
@@ -417,65 +501,29 @@ private:
 			auto at = [&](const ExprPtr &end, ExprPtr change) {
 				return calc.If(finite(end), std::move(change), zero);
 			};
-			// a * end for an item that moves; one that does not spends a * x(0) throughout (0 * an infinite end is no
-			// number).
-			auto spend_at = [&](const ExprPtr &end) {
-				return calc.If(moves, calc.Mul(a, end), calc.Mul(a, unpriced));
-			};
 			auto ar = calc.Mul(a, r);
 			auto add = [&](vector<ExprPtr> &columns, ExprPtr value) {
 				columns.push_back(Double(p5.Add(calc.Out(value))));
 			};
-			add(row_events.prices, breakpoint(left));
-			add(row_events.prices, breakpoint(right));
-			add(row_events.intercepts, at(left, calc.Mul(a, calc.Sub(c, left))));
-			add(row_events.intercepts, at(right, calc.Mul(a, calc.Sub(right, c))));
-			add(row_events.slopes, at(left, calc.Neg(ar)));
-			add(row_events.slopes, at(right, ar));
-			auto free_from_start = calc.And(moves, calc.Not(calc.Fn("isfinite", left)));
-			spends.push_back(calc.Mul(a, unpriced));
-			highests.push_back(spend_at(left));
-			lowests.push_back(spend_at(right));
-			start_intercepts.push_back(calc.If(free_from_start, calc.Mul(a, c), spend_at(left)));
-			start_slopes.push_back(calc.If(free_from_start, calc.Neg(ar), zero));
+			add(prices, breakpoint(left));
+			add(prices, breakpoint(right));
+			add(intercepts, at(left, calc.Mul(a, calc.Sub(c, left))));
+			add(intercepts, at(right, calc.Mul(a, calc.Sub(right, c))));
+			add(slopes, at(left, calc.Neg(ar)));
+			add(slopes, at(right, ar));
 		}
-		auto total = [&](vector<ExprPtr> &terms) {
-			auto sum = terms[0];
-			for (idx_t d = 1; d < terms.size(); d++) {
-				sum = calc.Add(sum, terms[d]);
-			}
-			return p5.Add(calc.Out(sum));
-		};
-		auto spend = total(spends);
-		auto highest = total(highests);
-		auto lowest = total(lowests);
-		auto start_intercept = total(start_intercepts);
-		auto start_slope = total(start_slopes);
-		auto valid = p5.Add(calc.Out(Boolean(values.valid)));
 		auto rows = p5.Finish(std::move(values.plan));
 
-		// E: the row crossed with its event numbers; event 2*d is item d's leave, event 2*d + 1 its reach.
-		auto crossed = DirectCrossWithNumbers(binder, calc, std::move(rows), row_events.prices.size());
-		auto on_first = [&](ColumnBinding value) {
-			auto first = calc.Cmp(ExpressionType::COMPARE_EQUAL, crossed.number, calc.Constant(Value::BIGINT(0)));
-			return calc.If(first, Double(value), zero);
-		};
-
+		// E: the row crossed with its event numbers.
+		auto crossed = DirectCrossWithNumbers(binder, calc, std::move(rows), prices.size());
 		EventColumns events;
 		DirectProjectionStage e(binder.GenerateTableIndex());
 		for (idx_t i = 0; i < keys5.size(); i++) {
 			events.keys.push_back(e.Add(calc.Out(calc.Col(KeyType(i), keys5[i]))));
 		}
-		events.limits = e.Forward(limits5, vector<LogicalType>(limits5.size(), LogicalType::DOUBLE));
-		events.price = e.Add(calc.Out(DirectPick(calc, crossed.number, row_events.prices)));
-		events.intercept = e.Add(calc.Out(DirectPick(calc, crossed.number, row_events.intercepts)));
-		events.slope = e.Add(calc.Out(DirectPick(calc, crossed.number, row_events.slopes)));
-		events.spend = e.Add(calc.Out(on_first(spend)));
-		events.highest = e.Add(calc.Out(on_first(highest)));
-		events.lowest = e.Add(calc.Out(on_first(lowest)));
-		events.start_intercept = e.Add(calc.Out(on_first(start_intercept)));
-		events.start_slope = e.Add(calc.Out(on_first(start_slope)));
-		events.valid = e.Add(calc.Out(Boolean(valid)));
+		events.price = e.Add(calc.Out(DirectPick(calc, crossed.number, prices)));
+		events.intercept = e.Add(calc.Out(DirectPick(calc, crossed.number, intercepts)));
+		events.slope = e.Add(calc.Out(DirectPick(calc, crossed.number, slopes)));
 		events.plan = e.Finish(std::move(crossed.plan));
 		return events;
 	}
@@ -486,8 +534,9 @@ private:
 
 	//! One window over each group. The running sums are framed by RANGE: events at one price are peers, and each sees
 	//! the changes of all of them, so every event at a price carries the piece after that price. A price with no
-	//! breakpoint is NULL, sorted last, and changes no piece before it. The group's totals take the whole partition.
-	WindowColumns Window(EventColumns events) const {
+	//! breakpoint is NULL, sorted last, and changes no piece before it. The group's totals (`totals`, A) then join
+	//! each event on the key; an event in no group gets none.
+	WindowColumns Window(EventColumns events, unique_ptr<LogicalOperator> totals) const {
 		vector<ExprPtr> partitions;
 		for (idx_t i = 0; i < events.keys.size(); i++) {
 			partitions.push_back(calc.Col(KeyType(i), events.keys[i]));
@@ -500,31 +549,25 @@ private:
 			sum->end = WindowBoundary::CURRENT_ROW_RANGE;
 			return sum;
 		};
-		auto total = [&](const char *name, ColumnBinding value) {
-			auto aggregate = DirectWindowExtremum(optimizer, name, calc.Out(Double(value)));
-			for (auto &partition : partitions) {
-				aggregate->partitions.push_back(calc.Out(partition));
-			}
-			return aggregate;
-		};
-		WindowColumns result;
-		idx_t next = 0;
-		auto add = [&](unique_ptr<BoundWindowExpression> expression) {
-			window->expressions.push_back(std::move(expression));
-			return ColumnBinding(window_index, next++);
-		};
-		result.run_intercept = add(running(events.intercept));
-		result.run_slope = add(running(events.slope));
-		result.spend = add(total("sum", events.spend));
-		result.start_intercept = add(total("sum", events.start_intercept));
-		result.start_slope = add(total("sum", events.start_slope));
-		// A data limit has one value in each group (NULL on the rows outside the budget): the group's is the tightest.
-		for (idx_t j = 0; j < events.limits.size(); j++) {
-			auto upper = DecideIsUpperBound(problem.budget.data_limits[j].comparison);
-			result.limits.push_back(add(total(upper ? "min" : "max", events.limits[j])));
-		}
+		window->expressions.push_back(running(events.intercept));
+		window->expressions.push_back(running(events.slope));
 		window->children.push_back(std::move(events.plan));
-		events.plan = std::move(window);
+
+		WindowColumns result;
+		result.run_intercept = ColumnBinding(window_index, 0);
+		result.run_slope = ColumnBinding(window_index, 1);
+		auto joined = DirectJoinClassAnswers(binder, std::move(window), events.keys, class_key, std::move(totals));
+		auto &columns = joined.answers;
+		D_ASSERT(columns.size() == 6 + problem.budget.data_limits.size());
+		auto &group = result.totals;
+		group.valid = columns[0];
+		group.spend = columns[1];
+		group.highest = columns[2];
+		group.lowest = columns[3];
+		group.start_intercept = columns[4];
+		group.start_slope = columns[5];
+		group.limits.assign(columns.begin() + 6, columns.end());
+		events.plan = std::move(joined.plan);
 		result.events = std::move(events);
 		return result;
 	}
@@ -539,18 +582,19 @@ private:
 	//! least T: the last such price starts the piece that holds T.
 	TargetColumns Targets(WindowColumns window) const {
 		auto &events = window.events;
+		auto &group = window.totals;
 		vector<ExprPtr> limits;
-		for (auto &limit : window.limits) {
+		for (auto &limit : group.limits) {
 			limits.push_back(Double(limit));
 		}
 		auto lower = DirectBudgetLimit(calc, problem.budget, false, limits, problem.whole);
 		auto upper = DirectBudgetLimit(calc, problem.budget, true, limits, problem.whole);
-		auto spend = Double(window.spend);
+		auto spend = Double(group.spend);
 		auto target = calc.If(calc.Cmp(ExpressionType::COMPARE_GREATERTHAN, spend, upper), upper,
 		                      calc.If(calc.Cmp(ExpressionType::COMPARE_LESSTHAN, spend, lower), lower, NullDouble()));
 		auto price = Double(events.price);
-		auto intercept = calc.Add(Double(window.start_intercept), Double(window.run_intercept));
-		auto slope = calc.Add(Double(window.start_slope), Double(window.run_slope));
+		auto intercept = calc.Add(Double(group.start_intercept), Double(window.run_intercept));
+		auto slope = calc.Add(Double(group.start_slope), Double(window.run_slope));
 		auto at_event = calc.Add(intercept, calc.Mul(slope, price));
 		auto reached = calc.Cmp(ExpressionType::COMPARE_GREATERTHANOREQUALTO, at_event, target);
 
@@ -568,11 +612,11 @@ private:
 		result.target = q.Add(calc.Out(target));
 		result.lower = q.Add(calc.Out(lower));
 		result.upper = q.Add(calc.Out(upper));
-		result.highest = q.Add(calc.Out(Double(events.highest)));
-		result.lowest = q.Add(calc.Out(Double(events.lowest)));
-		result.start_intercept = q.Add(calc.Out(Double(window.start_intercept)));
-		result.start_slope = q.Add(calc.Out(Double(window.start_slope)));
-		result.valid = q.Add(calc.Out(Boolean(events.valid)));
+		result.highest = q.Add(calc.Out(Double(group.highest)));
+		result.lowest = q.Add(calc.Out(Double(group.lowest)));
+		result.start_intercept = q.Add(calc.Out(Double(group.start_intercept)));
+		result.start_slope = q.Add(calc.Out(Double(group.start_slope)));
+		result.valid = q.Add(calc.Out(Boolean(group.valid)));
 		result.plan = q.Finish(std::move(events.plan));
 		return result;
 	}
@@ -593,9 +637,9 @@ private:
 			return stage.Add(DirectHashAggregate(optimizer, calc, "any_value", Double(value)));
 		};
 		result.rows = stage.Add(DirectHashAggregate(optimizer, calc, "count_star", nullptr));
-		result.valid = stage.Add(DirectHashAggregate(optimizer, calc, "bool_and", Boolean(targets.valid)));
-		result.highest = stage.Add(DirectHashAggregate(optimizer, calc, "sum", Double(targets.highest)));
-		result.lowest = stage.Add(DirectHashAggregate(optimizer, calc, "sum", Double(targets.lowest)));
+		result.valid = stage.Add(DirectHashAggregate(optimizer, calc, "any_value", Boolean(targets.valid)));
+		result.highest = any(targets.highest);
+		result.lowest = any(targets.lowest);
 		result.spend = any(targets.spend);
 		result.target = any(targets.target);
 		result.lower = any(targets.lower);
@@ -669,12 +713,20 @@ private:
 
 } // namespace direct_budget_price
 
+unique_ptr<LogicalOperator> DirectPriceTotals(const DirectPricedProblem &problem, Optimizer &optimizer,
+                                              const vector<ColumnBinding> &source_bindings,
+                                              const vector<LogicalType> &source_types,
+                                              unique_ptr<LogicalOperator> rows) {
+	direct_budget_price::PlanBuilder builder(problem, optimizer, source_bindings, source_types);
+	return builder.BuildTotals(std::move(rows));
+}
+
 unique_ptr<LogicalOperator> DirectPriceClasses(const DirectPricedProblem &problem, Optimizer &optimizer,
                                                const vector<ColumnBinding> &source_bindings,
                                                const vector<LogicalType> &source_types,
-                                               unique_ptr<LogicalOperator> rows) {
+                                               unique_ptr<LogicalOperator> rows, unique_ptr<LogicalOperator> totals) {
 	direct_budget_price::PlanBuilder builder(problem, optimizer, source_bindings, source_types);
-	return builder.BuildClasses(std::move(rows));
+	return builder.BuildClasses(std::move(rows), std::move(totals));
 }
 
 DirectPricedRows DirectPriceRows(const DirectPricedProblem &problem, Optimizer &optimizer,

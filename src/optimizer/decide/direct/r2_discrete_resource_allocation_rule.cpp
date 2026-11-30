@@ -84,7 +84,7 @@ public:
 			return nullptr;
 		}
 		auto condition = make_uniq<Condition>();
-		condition->source_reads = 2;
+		condition->source_reads = 3;
 		auto &problem = condition->problem;
 		problem.whole = true;
 		problem.objective_written = objective.written;
@@ -111,7 +111,7 @@ public:
 // Plan
 //===--------------------------------------------------------------------===//
 
-//! The units still owed, over the second read priced by the class plan (DirectPricedRows): each item holds its floor
+//! The units still owed, over the last read priced by the class plan (DirectPricedRows): each item holds its floor
 //! at its group's price, and the first `T - SUM(floor)` items of the group in order of their next unit's cost take
 //! one more.
 //!
@@ -202,15 +202,19 @@ private:
 	}
 };
 
-//! Group-then-join over two reads of the source, as R3 prices its budget (DirectPriceClasses, DirectPriceRows), then
-//! the units still owed (PlanBuilder::TopUp).
+//! Group-then-join over three reads of the source, as R3 prices its budget (DirectPriceTotals, DirectPriceClasses,
+//! DirectPriceRows), then the units still owed (PlanBuilder::TopUp).
 DirectSubstitute Rule::Apply(DirectSourceReader &reader, Optimizer &optimizer,
                              const DirectApplicabilityCondition &candidate) const {
 	auto &condition = static_cast<const Condition &>(candidate);
 	auto &source_bindings = reader.SourceBindings();
 	auto &source_types = reader.SourceTypes();
+	auto totals = DirectBuildOverRead(reader, reader.ReadSource(), [&](unique_ptr<LogicalOperator> rows) {
+		return DirectPriceTotals(condition.problem, optimizer, source_bindings, source_types, std::move(rows));
+	});
 	auto classes = DirectBuildOverRead(reader, reader.ReadSource(), [&](unique_ptr<LogicalOperator> rows) {
-		return DirectPriceClasses(condition.problem, optimizer, source_bindings, source_types, std::move(rows));
+		return DirectPriceClasses(condition.problem, optimizer, source_bindings, source_types, std::move(rows),
+		                          std::move(totals));
 	});
 	return DirectBuildOverOneRead(reader, [&](unique_ptr<LogicalOperator> rows) {
 		auto priced = DirectPriceRows(condition.problem, optimizer, source_bindings, source_types, std::move(rows),
