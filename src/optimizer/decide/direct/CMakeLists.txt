@@ -16,6 +16,7 @@ add_library_unity(
   direct_registry.cpp
   direct_result_adapter.cpp
   direct_late_materialization.cpp
+  direct_monge_pairs.cpp
   direct_source_facts.cpp
   direct_source_reader.cpp
   n1_euclidean_ball_rule.cpp

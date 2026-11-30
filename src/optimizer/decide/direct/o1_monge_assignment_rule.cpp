@@ -1,19 +1,12 @@
 #include "duckdb/optimizer/decide/direct/direct_rules.hpp"
 
-#include <algorithm>
-
 #include "duckdb/optimizer/decide/direct/direct_bound_reader.hpp"
 #include "duckdb/optimizer/decide/direct/direct_expression.hpp"
+#include "duckdb/optimizer/decide/direct/direct_monge_pairs.hpp"
 #include "duckdb/optimizer/decide/direct/direct_plan_fragments.hpp"
 #include "duckdb/optimizer/decide/direct/direct_runtime_checks.hpp"
-#include "duckdb/optimizer/decide/direct/direct_source_reader.hpp"
 #include "duckdb/optimizer/optimizer.hpp"
 #include "duckdb/planner/binder.hpp"
-#include "duckdb/planner/decide/decide_source_provenance.hpp"
-#include "duckdb/planner/expression/bound_cast_expression.hpp"
-#include "duckdb/planner/expression/bound_columnref_expression.hpp"
-#include "duckdb/planner/expression/bound_function_expression.hpp"
-#include "duckdb/planner/operator/logical_cross_product.hpp"
 #include "duckdb/planner/operator/logical_window.hpp"
 
 namespace duckdb {
@@ -24,166 +17,14 @@ namespace direct_o1_monge_assignment {
 
 constexpr const char *RULE_NAME = "O1_MONGE_ASSIGNMENT";
 
-//! One side of the cross product: the key its constraint classes the pairs by, and the column of that key the cost
-//! reads.
-struct Side {
-	//! The key's columns in key order, as the source has them. A relation key names every column of its relation, so
-	//! its classes are the distinct rows of the side.
-	vector<ColumnBinding> key;
-	//! The key's column types, and how the join to the classes compares them (a NULL is a value of a relation).
-	DirectClassKey class_key;
-	//! The position column the cost reads and its type. The key determines it: it is a column of the key, or the key
-	//! holds a key of the position's table.
-	ColumnBinding position;
-	LogicalType position_type;
-};
-
 //! What CheckCondition proved: a one-to-one matching of the classes of the two sides, costed by a distance or a
 //! product of one position of each side. The optimum pairs the classes of equal rank, or of opposite rank, in the order
 //! of their positions.
 struct Condition final : DirectApplicabilityCondition {
-	Side left;
-	Side right;
+	DirectPairs pairs;
 	//! The right side ranks from its greatest position down, so that equal ranks match.
 	bool opposite = false;
-	//! The written coefficient `k * cost` of the decision and the part's own sign and factor, which the plan evaluates
-	//! on every pair as the solver does.
-	DirectLinearPart cost;
 };
-
-//! The constant `expression` folds to; false for a value a row can change or a constant that is not finite.
-bool FoldsTo(ClientContext &context, const Expression &expression, double &value) {
-	return TryEvaluateFoldableDouble(context, expression, value, DIRECT_FINITE_CONSTANT);
-}
-
-int SignOf(double value) {
-	return (value > 0) - (value < 0);
-}
-
-//! Whether a cast from the numeric type `from` to `to` keeps every value: a DECIMAL widened in both digits, or any
-//! number taken to the DOUBLE the solver reads it as.
-bool PreservesValues(const LogicalType &from, const LogicalType &to) {
-	if (to.id() == LogicalTypeId::DOUBLE) {
-		return from.IsNumeric();
-	}
-	if (to.id() != LogicalTypeId::DECIMAL || from.id() != LogicalTypeId::DECIMAL) {
-		return false;
-	}
-	auto from_whole = DecimalType::GetWidth(from) - DecimalType::GetScale(from);
-	auto to_whole = DecimalType::GetWidth(to) - DecimalType::GetScale(to);
-	return DecimalType::GetScale(to) >= DecimalType::GetScale(from) && to_whole >= from_whole;
-}
-
-//! Looks through the casts of `expression` that keep every value, or with `to_any_type` through any cast that cannot
-//! fail to NULL.
-const Expression &SkipCasts(const Expression &expression, bool to_any_type) {
-	auto node = &expression;
-	while (node->GetExpressionClass() == ExpressionClass::BOUND_CAST) {
-		auto &cast = node->Cast<BoundCastExpression>();
-		if (cast.try_cast || (!to_any_type && !PreservesValues(cast.child->return_type, cast.return_type))) {
-			break;
-		}
-		node = cast.child.get();
-	}
-	return *node;
-}
-
-//! The numeric column `expression` names, looking through the casts the binder puts on a column to bring two columns
-//! to a common type. A cast of a column maps its values in order, so the order of the column's values is the order of
-//! the values the cost reads. Null for anything else.
-const BoundColumnRefExpression *ColumnOf(const Expression &expression) {
-	auto &node = SkipCasts(expression, true);
-	if (node.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF || !node.return_type.IsNumeric()) {
-		return nullptr;
-	}
-	return &node.Cast<BoundColumnRefExpression>();
-}
-
-//! The function `name` that `expression` applies to `arity` arguments, looking through the casts that keep every value;
-//! null when it applies another.
-const BoundFunctionExpression *CallOf(const Expression &expression, const char *name, idx_t arity) {
-	auto &node = SkipCasts(expression, false);
-	if (node.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-		return nullptr;
-	}
-	auto &call = node.Cast<BoundFunctionExpression>();
-	return call.function.name == name && call.children.size() == arity ? &call : nullptr;
-}
-
-//! A written coefficient `k * core`: the sign of the constant factors, and the factors that are not constant.
-struct Factors {
-	int sign = 1;
-	vector<const Expression *> cores;
-};
-
-//! Splits a product into its constant factors and the others, in whatever order and grouping it was written.
-void SplitFactors(ClientContext &context, const Expression &expression, Factors &factors) {
-	auto &value = SkipCasts(DecideUnguarded(expression), false);
-	double constant;
-	if (FoldsTo(context, value, constant)) {
-		factors.sign *= SignOf(constant);
-	} else if (auto product = CallOf(value, "*", 2)) {
-		SplitFactors(context, *product->children[0], factors);
-		SplitFactors(context, *product->children[1], factors);
-	} else if (auto negation = CallOf(value, "-", 1)) {
-		factors.sign = -factors.sign;
-		SplitFactors(context, *negation->children[0], factors);
-	} else {
-		factors.cores.push_back(&value);
-	}
-}
-
-//! `a - b` of two numeric columns.
-bool ReadDifference(const Expression &expression, const BoundColumnRefExpression *&a,
-                    const BoundColumnRefExpression *&b) {
-	auto difference = CallOf(expression, "-", 2);
-	if (!difference) {
-		return false;
-	}
-	a = ColumnOf(*difference->children[0]);
-	b = ColumnOf(*difference->children[1]);
-	return a && b;
-}
-
-//! The cost the factors make, as two numeric columns: `ABS(a - b)` or `POWER(a - b, 2)` (a distance), or `a * b`.
-bool ReadCost(ClientContext &context, const Factors &factors, const BoundColumnRefExpression *&a,
-              const BoundColumnRefExpression *&b, bool &distance) {
-	distance = factors.cores.size() == 1;
-	if (!distance) {
-		if (factors.cores.size() != 2) {
-			return false;
-		}
-		a = ColumnOf(*factors.cores[0]);
-		b = ColumnOf(*factors.cores[1]);
-		return a && b;
-	}
-	double exponent;
-	if (auto absolute = CallOf(*factors.cores[0], "@", 1)) {
-		return ReadDifference(*absolute->children[0], a, b);
-	}
-	auto square = CallOf(*factors.cores[0], "**", 2);
-	return square && FoldsTo(context, *square->children[1], exponent) && exponent == 2.0 &&
-	       ReadDifference(*square->children[0], a, b);
-}
-
-bool IsIn(const vector<ColumnBinding> &columns, ColumnBinding binding) {
-	return std::find(columns.begin(), columns.end(), binding) != columns.end();
-}
-
-//! Whether the side's key fixes `position` on every row of a class: it is a column of the key, or the key holds a key
-//! of the position's table.
-bool Determines(const DirectSourceFacts &source, const Side &side, ColumnBinding position) {
-	if (IsIn(side.key, position)) {
-		return true;
-	}
-	for (auto &table_key : source.keys) {
-		if (table_key[0].table_index == position.table_index &&
-		    std::all_of(table_key.begin(), table_key.end(), [&](ColumnBinding at) { return IsIn(side.key, at); })) {
-			return true;
-		}
-	}
-	return false;
-}
 
 class Rule final : public DirectSolveRule {
 public:
@@ -193,25 +34,26 @@ public:
 	unique_ptr<DirectApplicabilityCondition> CheckCondition(const LogicalDecide &decide,
 	                                                        ClientContext &context) const override {
 		vector<DirectClause> clauses;
-		DirectObjective objective;
 		DirectSourceFacts source(context, decide);
-		if (source.left.empty() || !DirectIsOneRowDecision(decide, DirectDomain::BOOL) ||
-		    decide.bound.clauses.size() != 2 || !DirectReadClauses(context, decide, clauses) ||
-		    !DirectReadObjective(context, decide, objective)) {
-			return nullptr;
-		}
 		auto condition = make_uniq<Condition>();
-		Side first, second;
-		bool first_on_left, second_on_left;
-		if (!ProveClause(source, context, clauses[0], first, first_on_left) ||
-		    !ProveClause(source, context, clauses[1], second, second_on_left) || first_on_left == second_on_left) {
+		auto &pairs = condition->pairs;
+		if (!DirectIsOneRowDecision(decide, DirectDomain::BOOL) ||
+		    !DirectReadPairs(context, decide, source, clauses, pairs)) {
 			return nullptr;
 		}
-		condition->left = std::move(first_on_left ? first : second);
-		condition->right = std::move(first_on_left ? second : first);
-		if (!ProveCost(decide, source, objective, context, *condition)) {
+		// Each class is matched once: both constraints sum to 1.
+		for (auto &clause : clauses) {
+			double one;
+			if (!TryEvaluateFoldableDouble(context, clause.Rhs(), one, DIRECT_FINITE_CONSTANT) || one != 1.0) {
+				return nullptr;
+			}
+		}
+		// The cost is minimized. A distance of negative weight is a maximized distance, which no ranking gives.
+		if (pairs.distance && pairs.sign < 0) {
 			return nullptr;
 		}
+		// Equal ranks minimize a distance and, by the rearrangement inequality, a product of negative weight.
+		condition->opposite = !pairs.distance && pairs.sign > 0;
 		// The source's rows are read once: by the pairs (each side reads its own rows).
 		condition->source_reads = 1;
 		return std::move(condition);
@@ -222,151 +64,24 @@ public:
 	}
 	DirectSubstitute Apply(DirectSourceReader &reader, Optimizer &optimizer,
 	                       const DirectApplicabilityCondition &candidate) const override;
-
-private:
-	bool ProveClause(const DirectSourceFacts &source, ClientContext &context, const DirectClause &clause, Side &side,
-	                 bool &on_left) const;
-	bool ProveCost(const LogicalDecide &decide, const DirectSourceFacts &source, const DirectObjective &objective,
-	               ClientContext &context, Condition &condition) const;
 };
 
-//! A clause `per K: SUM(x) by (K) = 1`, where K is a relation key (a NULL is a value of its own) whose columns all come
-//! from one side of the cross product. `on_left` says which.
-bool Rule::ProveClause(const DirectSourceFacts &source, ClientContext &context, const DirectClause &clause, Side &side,
-                       bool &on_left) const {
-	double one;
-	bool plain_sum;
-	auto when = clause.Membership(plain_sum);
-	if (!clause.PerClass() || clause.classes.empty() || clause.Comparison() != ExpressionType::COMPARE_EQUAL ||
-	    !FoldsTo(context, clause.Rhs(), one) || one != 1.0 || !plain_sum || when) {
-		return false;
-	}
-	auto &sum = clause.lhs[0];
-	double coefficient;
-	if (!DirectSameKey(sum.by, clause.classes) || sum.terms.size() != 1 || !sum.terms[0].IsLinear() ||
-	    sum.terms[0].sign != 1 || !FoldsTo(context, *sum.terms[0].coefficient, coefficient) || coefficient != 1.0) {
-		return false;
-	}
-	for (idx_t i = 0; i < clause.classes.size(); i++) {
-		auto &element = clause.classes[i];
-		if (element.grouping->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
-			return false;
-		}
-		auto binding = element.grouping->Cast<BoundColumnRefExpression>().binding;
-		// A column of the key that may be NULL puts a row in no class, which the plan does not model.
-		if (element.no_group && !IsIn(source.not_null, binding)) {
-			return false;
-		}
-		auto in_left = IsIn(source.left, binding);
-		if (i > 0 && in_left != on_left) {
-			return false;
-		}
-		on_left = in_left;
-		side.key.push_back(binding);
-	}
-	side.class_key = DirectClassKeyOf(clause.classes, false);
-	return true;
-}
-
-//! The objective: one `SUM(k * cost * x)`, with the cost a distance minimized or a product of one position of each
-//! side. Records the position columns and the rank direction.
-bool Rule::ProveCost(const LogicalDecide &decide, const DirectSourceFacts &source, const DirectObjective &objective,
-                     ClientContext &context, Condition &condition) const {
-	if (objective.parts.size() != 1 || decide.bound.objective.scope.when) {
-		return false;
-	}
-	auto &part = objective.parts[0];
-	if (!part.IsPlainSum() || part.filter || part.terms.size() != 1 || !part.terms[0].IsLinear() ||
-	    !DirectReadLinearPart(decide, context, part, objective.written, condition.cost)) {
-		return false;
-	}
-	auto &cost = condition.cost;
-	Factors factors;
-	factors.sign = cost.sign * cost.terms[0].sign * SignOf(cost.factor.value);
-	SplitFactors(context, *cost.terms[0].coefficient, factors);
-	const BoundColumnRefExpression *a, *b;
-	bool distance;
-	if (!ReadCost(context, factors, a, b, distance)) {
-		return false;
-	}
-	// The positions: one column of each side, in either order, which that side's key determines.
-	auto place = [&](const BoundColumnRefExpression &of_left, const BoundColumnRefExpression &of_right) {
-		auto &left = condition.left;
-		auto &right = condition.right;
-		left.position = of_left.binding;
-		left.position_type = of_left.return_type;
-		right.position = of_right.binding;
-		right.position_type = of_right.return_type;
-		return Determines(source, left, left.position) && Determines(source, right, right.position);
-	};
-	if (!place(*a, *b) && !place(*b, *a)) {
-		return false;
-	}
-	// A NULL position costs nothing against any partner, which the order of the positions cannot place: the plan must
-	// know that no position is NULL.
-	if (!IsIn(source.not_null, condition.left.position) || !IsIn(source.not_null, condition.right.position)) {
-		return false;
-	}
-	// The cost is minimized. A distance of negative weight is a maximized distance, which no ranking gives.
-	if (distance && factors.sign < 0) {
-		return false;
-	}
-	// Equal ranks minimize a distance and, by the rearrangement inequality, a product of negative weight.
-	condition.opposite = !distance && factors.sign > 0;
-	return true;
-}
-
-//! Builds the plan of one problem whose condition holds, the shape of a hand plan: each side ranks and chooses its copy
-//! of every class on its own rows, and the pairs are formed once. The work whose keys come from one side runs below the
-//! cross product (eager aggregation, applied to windows); a plan that ranks on the pairs would sort and group n^2 rows
-//! for the n a side has.
+//! Builds the plan of one problem whose condition holds (DirectBuildPairs): each side ranks and chooses its copy of
+//! every class on its own rows, and the pairs are formed once. A plan that ranks on the pairs would sort and group n^2
+//! rows for the n a side has.
 class PlanBuilder {
 public:
-	PlanBuilder(const Condition &condition_p, Optimizer &optimizer_p, const vector<ColumnBinding> &source_bindings_p,
-	            const vector<LogicalType> &source_types_p, idx_t left_width_p)
-	    : condition(condition_p), optimizer(optimizer_p), binder(optimizer_p.binder), calc(optimizer_p.context),
-	      source_bindings(source_bindings_p), source_types(source_types_p), left_width(left_width_p) {
-	}
-
-	//! The verdict on every pair (DirectSourceReader::Gate): true when the written coefficient is a valid number on
-	//! each of them, and otherwise the error of a pair that raises it. `left` and `right` are one read of each side;
-	//! their pairs are the source's rows.
-	unique_ptr<LogicalOperator> CheckPairs(DirectSourceReader::Read left, DirectSourceReader::Read right) const {
-		// The source's columns as the two reads have them.
-		vector<ColumnBinding> read_columns;
-		vector<unique_ptr<Expression>> as_read;
-		for (idx_t i = 0; i < source_bindings.size(); i++) {
-			auto on_left = i < left_width;
-			read_columns.emplace_back(on_left ? left.table_index : right.table_index, on_left ? i : i - left_width);
-			as_read.push_back(calc.Out(calc.Col(source_types[i], read_columns.back())));
-		}
-		DirectProjectionStage p1(binder.GenerateTableIndex());
-		p1.Forward(read_columns, source_types);
-		// The written coefficient on every pair, as the solver reads it.
-		auto &cost = condition.cost;
-		auto &term = cost.terms[0];
-		auto written = term.coefficient->Copy();
-		DirectReplaceColumns(written, source_bindings, as_read);
-		auto coefficient = p1.Add(DirectScaledTerm(optimizer, std::move(written), cost.sign * term.sign, cost.factor));
-		vector<unique_ptr<Expression>> checks;
-		if (auto valid =
-		        DirectCheckNumber(optimizer, coefficient, cost.names[0], DirectValuesOn(cost, 0), cost.factor)) {
-			checks.push_back(std::move(valid));
-		} else {
-			// No value can make it past the DOUBLE range, but DuckDB's own evaluation of it can still raise, and only
-			// a check that reads the number keeps it computed.
-			checks.push_back(calc.Out(
-			    calc.Coalesce({calc.Fn("isfinite", calc.Col(LogicalType::DOUBLE, coefficient)), calc.Bool(true)})));
-		}
-		auto pairs = LogicalCrossProduct::Create(std::move(left.plan), std::move(right.plan));
-		return DirectAllRowsValid(optimizer, p1.Finish(std::move(pairs)), DirectAllHold(calc, std::move(checks)));
+	PlanBuilder(Optimizer &optimizer_p, const vector<ColumnBinding> &source_bindings_p,
+	            const vector<LogicalType> &source_types_p)
+	    : optimizer(optimizer_p), binder(optimizer_p.binder), calc(optimizer_p.context),
+	      source_bindings(source_bindings_p), source_types(source_types_p) {
 	}
 
 	//! One side over its read `rows`, whose columns are `columns` of `types` (the side's own bindings, which the
 	//! caller re-points at the read): the same columns, then the rank of the row's class by position (greatest first
 	//! when `descending`), the number of classes, and whether the row is the one copy of its class that pairs. The
 	//! columns are those of the projection `index`.
-	unique_ptr<LogicalOperator> Rank(unique_ptr<LogicalOperator> rows, const Side &side, bool descending,
+	unique_ptr<LogicalOperator> Rank(unique_ptr<LogicalOperator> rows, const DirectPairSide &side, bool descending,
 	                                 const vector<ColumnBinding> &columns, const vector<LogicalType> &types,
 	                                 idx_t index) const {
 		// Rows of one class are peers: the order names the position, then every other column of the key. The key
@@ -413,7 +128,7 @@ public:
 	//! The substitute over the `pairs` of the two ranked sides (Rank, with the projections `left` and `right`): the
 	//! source columns, then 1 on the one pair of each matched pair of classes, and the class-count check that keeps
 	//! the sides' ranks live.
-	DirectSubstitute Assign(unique_ptr<LogicalOperator> pairs, idx_t left, idx_t right) const {
+	DirectSubstitute Assign(unique_ptr<LogicalOperator> pairs, idx_t left, idx_t right, idx_t left_width) const {
 		DirectProjectionStage result(binder.GenerateTableIndex());
 		for (idx_t i = 0; i < source_bindings.size(); i++) {
 			auto on_left = i < left_width;
@@ -446,47 +161,28 @@ public:
 	}
 
 private:
-	const Condition &condition;
 	Optimizer &optimizer;
 	Binder &binder;
 	ExpressionBuilder calc;
-	//! The source's columns, the first `left_width` of them the left side's.
+	//! The source's columns, the left side's first.
 	const vector<ColumnBinding> &source_bindings;
 	const vector<LogicalType> &source_types;
-	idx_t left_width;
 };
 
 DirectSubstitute Rule::Apply(DirectSourceReader &reader, Optimizer &optimizer,
                              const DirectApplicabilityCondition &candidate) const {
 	auto &condition = static_cast<const Condition &>(candidate);
-	// The source is read once, so the reader hands back DECIDE's own cross product. O1's shape has no bound table and
-	// no row check, which would be reads of their own and a gate on it. The node stays in the plan as the cross
-	// product of the ranked sides: the rule driver keeps a reference to it.
-	auto pairs = reader.TakeRecomputedSource();
-	D_ASSERT(pairs && pairs->type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT && pairs->children.size() == 2);
-	// One reader for each side: it reads the side's rows twice, once for the check of the coefficient and once to rank,
-	// and makes the choice between a rescan and a copy of n rows for each side.
-	DirectSourceReader left(optimizer, std::move(pairs->children[0]), 2, vector<idx_t>());
-	DirectSourceReader right(optimizer, std::move(pairs->children[1]), 2, vector<idx_t>());
-	auto left_width = left.SourceBindings().size();
-	PlanBuilder plan(condition, optimizer, reader.SourceBindings(), reader.SourceTypes(), left_width);
-	// Verify, then stream: the left side ranks once every pair is known to be valid.
-	left.Gate(plan.CheckPairs(left.ReadSource(), right.ReadSource()));
-	auto rank = [&](DirectSourceReader &side_reader, const Side &side, bool descending, idx_t index) {
-		return DirectBuildOverRead(side_reader, side_reader.ReadSource(), [&](unique_ptr<LogicalOperator> rows) {
-			return plan.Rank(std::move(rows), side, descending, side_reader.SourceBindings(), side_reader.SourceTypes(),
-			                 index);
-		});
-	};
-	auto left_index = optimizer.binder.GenerateTableIndex();
-	auto right_index = optimizer.binder.GenerateTableIndex();
-	pairs->children[0] = rank(left, condition.left, false, left_index);
-	pairs->children[1] = rank(right, condition.right, condition.opposite, right_index);
-	pairs->ResolveOperatorTypes();
-	auto substitute = plan.Assign(std::move(pairs), left_index, right_index);
-	// The check reads the right side's copy, so that is outermost.
-	substitute.child = right.Finish(left.Finish(std::move(substitute.child)));
-	return substitute;
+	PlanBuilder plan(optimizer, reader.SourceBindings(), reader.SourceTypes());
+	return DirectBuildPairs(
+	    reader, optimizer, condition.pairs.cost,
+	    [&](unique_ptr<LogicalOperator> rows, bool left, const vector<ColumnBinding> &columns,
+	        const vector<LogicalType> &types, idx_t index) {
+		    auto &side = left ? condition.pairs.left : condition.pairs.right;
+		    return plan.Rank(std::move(rows), side, !left && condition.opposite, columns, types, index);
+	    },
+	    [&](unique_ptr<LogicalOperator> pairs, idx_t left, idx_t right, idx_t left_width) {
+		    return plan.Assign(std::move(pairs), left, right, left_width);
+	    });
 }
 
 } // namespace direct_o1_monge_assignment
