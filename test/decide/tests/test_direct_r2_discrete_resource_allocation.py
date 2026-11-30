@@ -1,8 +1,8 @@
 """R2 (discrete separable convex resource allocation), checked three ways: the independent oracle, the solver path,
 the direct path.
 
-Every case is one DECIDE query with one `INT` decision `x` on each row, in a box, under one budget `L <= SUM(x) <= U`
-(possibly per group, under a `when`, or with a limit read from the data), minimizing a sum of one square per row and
+Every case is one DECIDE query with one `INT` decision `x` on each row, in a box, under one budget `L <= SUM(c*x) <= U`
+(possibly per group, under a `when`, or with a limit read from the data, and `c` a whole constant), minimizing a sum of one square per row and
 linear terms. The rows are a temporary
 table that declares the target and the linear coefficient NOT NULL: a square that reads a nullable column is missing on
 the rows where it is NULL, which R2 declines as R3 does. A parent query reads the same problem with the square written
@@ -134,6 +134,8 @@ DATA_WHOLE = (
     _row(4, 1.2, k="b", l=2.0),
     _row(5, 0.6, k="c", l=None),
 )
+# Own whole minima of 2, 2 and 3 that the floors at price 0 fall two units short of: both units owed are needed.
+SHORT_TWO = (_row(1, 1.6), _row(2, 1.6), _row(3, 3.3))
 MANY = tuple(
     _row(i, round(-3.0 + (i * 7.31) % 15.0, 2), lo=float(i % 3), hi=float(4 + i % 9), s=round((i % 5) * 0.37, 2))
     for i in range(1, 51)
@@ -156,6 +158,8 @@ class Budget:
     limits: object
     #: row -> the key of the group whose budget holds the row, or None when no budget holds it.
     group: object = lambda row: ()
+    #: The constant coefficient `c` of every term of the sum; the limits are on `c * SUM(x)`.
+    weight: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -194,6 +198,12 @@ def _data(pick, side, strict=False):
 def _data_and_strict_two(members, rows):
     values = [row["l"] for row in members if row["l"] is not None]
     return (None, min(values + [2]))
+
+
+def _negative_data_strict(members, rows):
+    """`SUM(-x) > -l`: the tightest of the group's lower limits on `-SUM(x)`, each the whole number past `-l`."""
+    values = [-row["l"] + 1 for row in members if row["l"] is not None]
+    return (max(values) if values else None, None)
 
 
 def _by_k(row):
@@ -259,6 +269,18 @@ BUDGETS = {
     "by_data_strict_upper": Budget("SUM(x) by (k) < l", _data(min, "upper", strict=True), _by_k),
     "by_data_strict_lower": Budget("SUM(x) by (k) > l", _data(max, "lower", strict=True), _by_k),
     "data_and_strict_constant": Budget("SUM(x) <= l AND SUM(x) < 3", _data_and_strict_two),
+    # A constant coefficient: the limits divide by it, round toward the feasible side, and swap when it is negative.
+    "coefficient_divides": Budget("SUM(2*x) <= 10", _limits(None, 10), weight=2.0),
+    "coefficient_rounds_down": Budget("SUM(2*x) <= 9", _limits(None, 9), weight=2.0),
+    "coefficient_rounds_up": Budget("SUM(3*x) >= 61", _limits(61, None), weight=3.0),
+    "coefficient_written_twice": Budget("SUM(x + x) <= 9", _limits(None, 9), weight=2.0),
+    # Six terms of one coefficient: the weight is their sum divided by 6, where six quotients of 1/6 fall short of 1.
+    "coefficient_written_six_times": Budget("SUM(x + x + x + x + x + x) <= 1000", _limits(None, 1000), weight=6.0),
+    "coefficient_negative": Budget("SUM(-x) >= -5", _limits(-5, None), weight=-1.0),
+    "coefficient_negative_strict": Budget("SUM(-2*x) < -40", _limits(None, -41), weight=-2.0),
+    "coefficient_odd_equality": Budget("SUM(2*x) = 9", _limits(9, 9), weight=2.0),
+    "coefficient_data": Budget("SUM(2*x) by (k) <= l", _data(min, "upper"), _by_k, weight=2.0),
+    "coefficient_negative_data_strict": Budget("SUM(-x) by (k) > -l", _negative_data_strict, _by_k, weight=-1.0),
 }
 
 
@@ -368,6 +390,17 @@ add("data_limit_from_below_per_group_rounds_up", DATA_LIMITS, budget="by_data_lo
 add("data_limit_strict_per_group", DATA_WHOLE, budget="by_data_strict_upper")
 add("data_limit_strict_from_below_per_group", DATA_WHOLE, budget="by_data_strict_lower")
 add("data_limit_beside_a_strict_constant", DATA_LIMITS, budget="data_and_strict_constant")
+# A constant coefficient.
+add("coefficient_that_divides_the_limit", THREE, budget="coefficient_divides")
+add("coefficient_upper_limit_rounds_down", THREE, budget="coefficient_rounds_down")
+add("coefficient_lower_limit_rounds_up", THREE, budget="coefficient_rounds_up")
+add("coefficient_written_as_two_terms", THREE, budget="coefficient_written_twice")
+add("coefficient_written_as_six_terms", SHORT_TWO, budget="coefficient_written_six_times")
+add("coefficient_negative_swaps_the_sides", THREE, budget="coefficient_negative")
+add("coefficient_negative_strict_limit", THREE, budget="coefficient_negative_strict")
+add("coefficient_odd_equality_is_infeasible", THREE, budget="coefficient_odd_equality")
+add("coefficient_with_data_limits", DATA_LIMITS, budget="coefficient_data")
+add("coefficient_negative_with_strict_data_limits", DATA_WHOLE, budget="coefficient_negative_data_strict")
 add("fifty_rows_equality", MANY, budget="many")
 add("fifty_rows_upper_limit", MANY, budget="many_le", objective="linear_part")
 
@@ -432,7 +465,7 @@ def _solve_with_oracle(oracle_solver, case_):
         quadratic[(name, name)] = a
         linear[name] = b
     for index, (members, lower, upper) in enumerate(_groups(case_).values()):
-        weights = {f"x_{row['id']}": 1.0 for row in members}
+        weights = {f"x_{row['id']}": BUDGETS[case_.budget].weight for row in members}
         if lower is not None:
             oracle_solver.add_constraint(weights, ">=", lower, name=f"budget_{index}_lower")
         if upper is not None:
@@ -453,7 +486,7 @@ def _check_assignment(case_, rows, columns, oracle, mode):
         assert low is None or value >= math.ceil(low), (mode, value, low)
         assert high is None or value <= math.floor(high), (mode, value, high)
     for key, (members, lower, upper) in _groups(case_).items():
-        spent = sum(values[source["id"]] for source in members)
+        spent = BUDGETS[case_.budget].weight * sum(values[source["id"]] for source in members)
         assert lower is None or spent >= lower, (mode, key, spent, lower)
         assert upper is None or spent <= upper, (mode, key, spent, upper)
     objective = 0.0

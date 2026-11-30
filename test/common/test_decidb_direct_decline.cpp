@@ -2027,6 +2027,9 @@ duckdb::vector<Shape> R2AppliesShapes() {
 	shapes.push_back(R2("a per", "x <= cap AND per name: SUM(x) by (name) <= 5"));
 	shapes.push_back(R2("a limit read from the data", "x <= cap AND SUM(x) <= cap"));
 	shapes.push_back(R2("a strict limit read from the data", "x <= cap AND SUM(x) > cap"));
+	shapes.push_back(R2("a constant weight of 2", "x <= cap AND SUM(2 * x) <= 5"));
+	shapes.push_back(R2("a weight of -1", "x <= cap AND SUM(-x) >= -5"));
+	shapes.push_back(R2("a weight of 2 on a limit read from the data", "x <= cap AND SUM(-2 * x) < cap"));
 	// The box.
 	shapes.push_back(R2("a free box", "x >= -1e30 AND SUM(x) <= 5"));
 	shapes.push_back(R2("the default box", "SUM(x) <= 5"));
@@ -2056,9 +2059,9 @@ duckdb::vector<Shape> R2DeclineShapes() {
 	shapes.push_back(R2("no aggregate clause", "x <= cap"));
 	shapes.push_back(R2("a constant limit that is no bound", "x <= cap AND SUM(x) <> 5"));
 	shapes.push_back(R2("a limit of the data that is no bound", "x <= cap AND SUM(x) <> cap"));
-	// ProveWeight: a weight of 1.
-	shapes.push_back(R2("a constant weight of 2", "x <= cap AND SUM(2 * x) <= 5"));
-	shapes.push_back(R2("a weight of -1", "x <= cap AND SUM(-x) >= -5"));
+	// FoldWeight: one nonzero whole constant.
+	shapes.push_back(R2("a weight of 0.5", "x <= cap AND SUM(0.5 * x) <= 5"));
+	shapes.push_back(R2("a weight of 0", "x <= cap AND SUM(0 * x) <= 5"));
 	shapes.push_back(R2("a column weight", "x <= cap AND SUM(w * x) <= 5"));
 	// DirectReadPricedObjective.
 	shapes.push_back(R2Objective("a linear objective", "MINIMIZE SUM(w*x)"));

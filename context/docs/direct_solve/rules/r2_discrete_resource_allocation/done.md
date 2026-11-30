@@ -11,11 +11,15 @@ One `INT` decision on each row (`DirectIsOneRowDecision`), with:
 - **A box.** Per-row bounds from `DirectReadBounds`, constants or values of the row, the default `[0, ∞)` included,
   and infinite ends (D5). The solver path folds a bound into whole ends before any rule reads it, so `x <= 2.5` is
   `x <= 2`, and a bound read from a column never lowers the default floor of 0.
-- **One budget, in any scope.** `L <= SUM(x) <= U` in any spelling (`<=`, `>=`, `=`, `BETWEEN`, `<`, `>`, clauses
+- **One budget, in any scope.** `L <= SUM(c*x) <= U` in any spelling (`<=`, `>=`, `=`, `BETWEEN`, `<`, `>`, clauses
   written apart), the only aggregate clauses, over every row, per `by` group, `per K:` or under a `when` (outside or
   inside the sum), with limits constant or read from the data (the tightest of a group's applies). Each limit is
   rounded to the whole numbers the sum can take: an upper limit down, a lower one up, and a strict one past itself
   (`SUM(x) < 10` is `SUM(x) <= 9`). Of equal constant limits on one side, a strict one holds.
+- **A whole coefficient.** `c` is one nonzero whole constant (D3, D11), written once or as several terms
+  (`SUM(x + x)`). Each limit is divided by `c` before it is rounded, so `SUM(2*x) <= 9` is `SUM(x) <= 4`, and a
+  negative `c` swaps the sides: `SUM(-x) >= -5` is `SUM(x) <= 5`. This is MIP presolve's division of an integer row by
+  its common coefficient.
 - **One objective,** read as R3 reads it (`DirectReadPricedObjective`): `SUM` parts of linear terms, per-row
   constants and exactly one square `k*(w*x + t)^2`, on every row and convex, with `k` and `w` constants (D2). One
   curvature `K = k*w²` on every row. `SUM(POWER(x - target, 2))` is the common form; a square that reads a column the
@@ -23,8 +27,8 @@ One `INT` decision on each row (`DirectIsOneRowDecision`), with:
 
 ## What it does not admit (falls back to the solver)
 
-A `REAL` or `BOOL` decision, several decisions, a decision of the whole query or of a key, a weight other than 1 (R2-3),
-a `<>` on the sum, which bounds no side, and every objective R3 declines. The C++ decline cases
+A `REAL` or `BOOL` decision, several decisions (R2-3), a decision of the whole query or of a key, a weight read from the
+data, of 0 or that is no whole number (D11), a `<>` on the sum, which bounds no side, and every objective R3 declines. The C++ decline cases
 (`test_decidb_direct_decline.cpp`, `R2DeclineShapes`) name each.
 
 ## The answer
@@ -50,8 +54,8 @@ Every unit taken costs no more than every unit left, so the answer is the `T` ch
 cost the same are interchangeable: which tied rows take the last units follows the window's sort, and may differ from
 the solver's (D4, `../../architecture/policy.md`). The answer is a `BIGINT`, the decision's type.
 
-**Like the solver.** An empty box, limits that cross (an equality between two whole numbers, `SUM(x) = 11.5`,
-included), and a limit the rows cannot reach raise infeasible. A NaN target, an infinite linear coefficient and a NaN
+**Like the solver.** An empty box, limits that cross (an equality between two whole numbers, `SUM(x) = 11.5` or
+`SUM(2*x) = 9`, included), and a limit the rows cannot reach raise infeasible. A NaN target, an infinite linear coefficient and a NaN
 bound raise the solver's messages at the value. An empty source returns no rows, whatever the budget says. A floor past
 2^53 raises the whole-number range error the solver raises for an answer there (`DirectCheckWholeAnswer`), where the
 solver path itself may call such a query unbounded instead.
@@ -80,7 +84,8 @@ the result a parent reads.
   and the direct path agree on the objective, with every answer a whole number in its box and the budget met, for the
   worked example (a tie), a budget that binds for the continuous answers only and one that binds for the whole answers
   only, rounded targets, every unit owed tied, each limit spelling, limits that are no whole number, strict ones and
-  strict ones beside a tighter or looser limit, box ends of a half read from a column, an equality between two whole
+  strict ones beside a tighter or looser limit, coefficients that divide a limit or round it, one written as six terms, negative ones on constant
+and strict data limits, box ends of a half read from a column, an equality between two whole
   numbers, clamped rows, open, free and negative boxes, groups with a price each (where one rank over all rows would
   give a unit to the wrong group), `per K:`, a `when` outside and inside the sum and with a key, rows outside every
   budget, data limits from either side, fractional and strict, the objective forms, fifty rows, the infeasible cases,

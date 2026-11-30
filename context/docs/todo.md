@@ -8,7 +8,7 @@ direct_solve/rules/r2_discrete_resource_allocation/definition.md. Checks: direct
 any task.
 
 ## 1. Owner decisions
-- [ ] R2-3 Two curvatures in one budget — direct_solve/rules/r2_discrete_resource_allocation/todo.md § R2-3
+- [ ] R2-3 How several decisions' units reach the rows — direct_solve/rules/r2_discrete_resource_allocation/todo.md § R2-3
 - [ ] SQUARE-REACH Square reach as a reader fact — direct_solve/framework/todo.md § SQUARE-REACH
 - [ ] ONE-PATH-UNPIVOT R1's one-decision shortcut — direct_solve/framework/todo.md § ONE-PATH-UNPIVOT
 - [ ] NOT-NULL-FOLD Where a NOT NULL test is dropped — direct_solve/framework/todo.md § NOT-NULL-FOLD
@@ -17,7 +17,7 @@ any task.
 - [ ] R3-6 Sum the group totals outside the window — direct_solve/rules/r3_quadratic_knapsack/todo.md § R3-6
 
 ## 3. Rule R2 (one lane)
-- [ ] R2-3 Several decisions and a common coefficient — direct_solve/rules/r2_discrete_resource_allocation/todo.md § R2-3
+- [ ] R2-3 Several decisions — direct_solve/rules/r2_discrete_resource_allocation/todo.md § R2-3
 
 ## 4. Measurement
 - [ ] R2-4 Benchmark against hand plan and Gurobi — direct_solve/rules/r2_discrete_resource_allocation/todo.md § R2-4

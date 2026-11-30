@@ -17,7 +17,8 @@ decision, maximizing the count, or the fewest rows that reach `SUM(w*x) >= B`, p
 inside divisions inside one overall cap); **R4**, "share one resource as fairly as possible" (a maximized `MIN` of
 served fractions under one budget over a `REAL` decision); **R3**, "each row near its own target under one
 budget" (one square per row and decision under one budget over `REAL` decisions); and **R2**, the same over whole
-numbers (one square per row under one budget, per group or over every row, of an `INT` decision). Each class's `done.md` gives its
+numbers (one square per row under one budget, per group or over every row, of an `INT` decision with a whole
+coefficient). Each class's `done.md` gives its
 speed against Gurobi; every class measured is faster than Gurobi at every size measured, and R2's measurement is open
 (its [todo.md](rules/r2_discrete_resource_allocation/todo.md)). N1 also answers without a Gurobi license, where the
 solver path refuses a quadratic limit. The other 7 classes in the catalogue are not started.
@@ -55,7 +56,7 @@ solver path refuses a quadratic limit. The other 7 classes in the catalogue are 
 | [S3](rules/s3_max_cardinality_knapsack/) | Maximum-cardinality knapsack | Exact | **Works**, on by default, including per `by` group |
 | [S4](rules/s4_bottleneck_knapsack/) | Cardinality-constrained bottleneck knapsack | Exact | Not started |
 | [R1](rules/r1_continuous_knapsack/) | Continuous (fractional) knapsack | Exact | **Works**, on by default, including per `by` group |
-| [R2](rules/r2_discrete_resource_allocation/) | Discrete separable convex resource allocation | Exact | **Works**, on by default, one decision of weight 1 |
+| [R2](rules/r2_discrete_resource_allocation/) | Discrete separable convex resource allocation | Exact | **Works**, on by default, one decision with a whole coefficient |
 | [R3](rules/r3_quadratic_knapsack/) | Continuous quadratic knapsack | Exact | **Works**, on by default, including per `by` group |
 | [R4](rules/r4_max_min_fairness/) | Weighted max-min fair allocation | Exact | **Works**, on by default, including per `by` group |
 | [O1](rules/o1_monge_assignment/) | Monge assignment | Exact | **Works**, on by default |

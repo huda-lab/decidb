@@ -1135,7 +1135,7 @@ def _r2_late_error(constraints_sql, t_sql="4.2", hi_sql="10.0"):
 
 R2 = RuleFixture(
     rule="R2_DISCRETE_RESOURCE_ALLOCATION",
-    condition="min SUM(K*x^2 + b*x), x whole, l <= x <= u, L <= SUM(x) <= U",
+    condition="min SUM(K*x^2 + b*x), x whole, l <= x <= u, L <= SUM(c*x) <= U",
     # Targets 4.2 and 7.6 in [0, 10], and at most 10 in all, give 3 and 7, the one optimum. The square is written
     # apart from the target, so it reads no nullable column.
     applies="""
@@ -1164,17 +1164,17 @@ R2 = RuleFixture(
     """,
     table_change="ALTER TABLE direct_r2_life ADD COLUMN extra INTEGER;",
     # Each is the plain form (`x <= cap AND SUM(x) <= 5`, `MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)`) with one
-    # condition changed: a weight read from the data, a constant weight of 2, a `<>`, and a square that reads a column
-    # the source may hold NULL in.
+    # condition changed: a weight read from the data, a constant weight that is no whole number, a `<>`, and a square
+    # that reads a column the source may hold NULL in.
     near_misses=(
         ("x(INT)", "x <= cap AND SUM(w*x) <= 5", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
-        ("x(INT)", "x <= cap AND SUM(2*x) <= 5", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
+        ("x(INT)", "x <= cap AND SUM(0.5*x) <= 5", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
         ("x(INT)", "x <= cap AND SUM(x) <> 5", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
         ("x(INT)", "x <= cap AND SUM(x) <= 5", "MINIMIZE SUM(POWER(x - p, 2))"),
     ),
     # Forms that look like near misses and apply, each with one optimum: an equality over a box from 1, a strict
-    # limit, a lower limit maximized, a free box under an equality with a constant factor, a budget per key, and a
-    # limit read from the data.
+    # limit, a lower limit maximized, a free box under an equality with a constant factor, a budget per key, a limit
+    # read from the data, and a constant weight of 2.
     near_miss_applies=(
         ("x(INT)", "x BETWEEN 1 AND cap AND SUM(x) = 7", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
         ("x(INT)", "x <= cap AND SUM(x) < 6", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
@@ -1182,6 +1182,7 @@ R2 = RuleFixture(
         ("x(INT)", "x >= -1e30 AND SUM(x) = 5", "MINIMIZE SUM(3 * POWER(x, 2)) - SUM(p * x)"),
         ("x(INT)", "x <= cap AND SUM(x) by (id) <= 5", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
         ("x(INT)", "x <= cap AND SUM(x) <= lim", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
+        ("x(INT)", "x <= cap AND SUM(2*x) <= 9", "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * p * x)"),
     ),
     near_miss_source="FROM (VALUES (1, 2.3::DOUBLE, 2.0::DOUBLE, 5.0::DOUBLE, 6.0::DOUBLE), "
     "(2, 4.6::DOUBLE, 3.0::DOUBLE, 6.0::DOUBLE, 6.0::DOUBLE)) t(id,p,w,cap,lim)",

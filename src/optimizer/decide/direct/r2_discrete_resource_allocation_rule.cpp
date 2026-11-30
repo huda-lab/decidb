@@ -1,5 +1,7 @@
 #include "duckdb/optimizer/decide/direct/direct_rules.hpp"
 
+#include <cmath>
+
 #include "duckdb/optimizer/decide/direct/direct_budget_price.hpp"
 #include "duckdb/optimizer/decide/direct/direct_runtime_checks.hpp"
 #include "duckdb/optimizer/decide/direct/direct_source_reader.hpp"
@@ -17,7 +19,7 @@ namespace direct_r2_discrete_resource_allocation {
 constexpr const char *RULE_NAME = "R2_DISCRETE_RESOURCE_ALLOCATION";
 
 //! What CheckCondition proved: one row-scoped INT decision and a priced budget over it (DirectPricedProblem, whole),
-//! in any scope, with weight 1.
+//! in any scope, with a weight of 1 once FoldWeight has divided it out.
 struct Condition final : DirectApplicabilityCondition {
 	DirectPricedProblem problem;
 	//! The decision's name, which the whole-number range error quotes, where it is declared, which the error points at,
@@ -27,11 +29,44 @@ struct Condition final : DirectApplicabilityCondition {
 	LogicalType output_type;
 };
 
-//! The budget's weight on the decision folds to 1 (another weight is R2-3's). The class plan rounds its limits to the
-//! whole numbers the sum can take (DirectBudgetLimit).
-bool ProveWeight(ClientContext &context, const DirectBudget &budget) {
+//! D3: a budget whose weight on every decision is one nonzero whole constant `c` is the budget on `SUM(x)` with each
+//! limit divided by `c`, as MIP presolve divides an integer row by its common coefficient; the class plan then rounds
+//! each limit (D8), so `SUM(2*x) <= 9` is `SUM(x) <= 4`. A negative `c` swaps the sides. A weight that is no whole
+//! number declines (D11), and so does a weight of 0.
+bool FoldWeight(ClientContext &context, DirectBudget &budget) {
 	double weight;
-	return DirectFoldConstantSum(context, DirectValuesOn(budget.weights, 0), weight) && weight == 1.0;
+	if (!DirectFoldConstantSum(context, DirectValuesOn(budget.weights, 0), weight) || weight == 0.0 ||
+	    std::floor(weight) != weight) {
+		return false;
+	}
+	// The decision's terms become one, their signed sum divided by `c`: the sum folds to `c` exactly, where quotients
+	// term by term need not add up to 1 (six of 1/6 are 0.9999999999999999). A NULL guard around a value still makes
+	// the sum NULL on the row it skips.
+	ExpressionBuilder calc(context);
+	auto divide = [&](unique_ptr<Expression> value) {
+		return calc.Out(calc.Div(calc.Cast(calc.Wrap(std::move(value)), LogicalType::DOUBLE), calc.Num(weight)));
+	};
+	ExprPtr sum;
+	for (auto &value : DirectValuesOn(budget.weights, 0)) {
+		auto term = calc.Wrap(std::move(value.expr));
+		auto signed_term = value.sign < 0 ? calc.Neg(term) : term;
+		sum = sum ? calc.Add(sum, signed_term) : signed_term;
+	}
+	budget.weights.terms.clear();
+	budget.weights.terms.push_back({0, 1, divide(calc.Out(sum))});
+	for (auto &limit : budget.data_limits) {
+		limit.value = divide(std::move(limit.value));
+		if (weight < 0.0) {
+			limit.comparison = FlipComparisonExpression(limit.comparison);
+		}
+	}
+	budget.lower /= weight;
+	budget.upper /= weight;
+	if (weight < 0.0) {
+		std::swap(budget.lower, budget.upper);
+		std::swap(budget.lower_strict, budget.upper_strict);
+	}
+	return true;
 }
 
 class Rule final : public DirectSolveRule {
@@ -53,7 +88,7 @@ public:
 		auto &problem = condition->problem;
 		problem.whole = true;
 		problem.objective_written = objective.written;
-		if (!DirectReadBudget(decide, context, clauses, problem.budget) || !ProveWeight(context, problem.budget) ||
+		if (!DirectReadBudget(decide, context, clauses, problem.budget) || !FoldWeight(context, problem.budget) ||
 		    !DirectReadBounds(decide, clauses, context, problem.bounds) ||
 		    !DirectReadPricedObjective(decide, objective, context, problem)) {
 			return nullptr;
@@ -65,7 +100,7 @@ public:
 	}
 
 	string Summary() const override {
-		return "min SUM(K*x^2 + b*x), x whole, l <= x <= u, L <= SUM(x) <= U";
+		return "min SUM(K*x^2 + b*x), x whole, l <= x <= u, L <= SUM(c*x) <= U";
 	}
 
 	DirectSubstitute Apply(DirectSourceReader &reader, Optimizer &optimizer,
