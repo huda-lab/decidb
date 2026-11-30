@@ -309,11 +309,11 @@ void TakeTightestFrameBound(ExpressionType comparison, const string &written, op
                             vector<bool> &null_rows);
 
 //! The classes each group's rows stand for (language/guide.md §8.1, D28), kept for the diagnosis: under a `per K:`,
-//! K's classes among the group's kept rows, in the order its rows first read them; with no `per`, every kept row of
-//! the group; under `per ()`, the whole clause, one set its groups share. One SolverInput::ClassSet per group with
-//! kept rows, appended to `class_sets` and referenced from the result. `kept_row_group` maps each kept row to its
-//! group; empty when the clause has one implicit group, which then holds every kept row. `classes` reads K: each kept
-//! row's class (INVALID_INDEX in none) and each class's name.
+//! K's classes among the group's kept rows, in the order its rows first read them; with no `per`, the group itself,
+//! whose kept rows state one constraint; under `per ()`, the whole clause, one set its groups share. One
+//! SolverInput::ClassSet per group with kept rows, appended to `class_sets` and referenced from the result.
+//! `kept_row_group` maps each kept row to its group; empty when the clause has one implicit group, which then holds
+//! every kept row. `classes` reads K: each kept row's class (INVALID_INDEX in none) and each class's name.
 vector<idx_t> DecideGroupClassSets(const DecideClauseScope &scope, const vector<idx_t> &rows,
                                    const vector<idx_t> &kept_row_group, idx_t groups,
                                    const std::function<void(vector<idx_t> &, vector<GroupName> &)> &classes,

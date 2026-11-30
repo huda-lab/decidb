@@ -1240,7 +1240,7 @@ predicate.
 
 **A recorded bound is flattened aside too.** The box is how a written negative bound
 makes a decision signed, so every form of a bound reaches it. But a clause is one knob
-per kept row or class in an expanded diagnosis (D28), which one column bound cannot say.
+per kept row of a row-wise clause or per class in an expanded diagnosis (D28), which one column bound cannot say.
 So the comparison of every recorded bound (not a BOOLEAN restatement, below) is also
 marked `folded_clause_rows`, and the linear form lowers it into
 its root, a folded one (`DecideNode::folded`), instead of skipping it, throwing an

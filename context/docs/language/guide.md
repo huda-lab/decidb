@@ -891,7 +891,7 @@ A relation, one row per finding; a query that solves returns one row, `state = '
 
 | setting | effect |
 |---|---|
-| `diagnose_decide_infeasible_slack_scope` | `query` (default): one edit per SQL-level knob; `expanded`: one per kept row or per `per` class |
+| `diagnose_decide_infeasible_slack_scope` | `query` (default): one edit per SQL-level knob; `expanded`: one per `per` class, `by` group of a clause with no `per`, or kept row of a row-wise clause |
 | `diagnose_decide_escape_rate` | report a categorical slice at this escape rate or above (0.8) |
 | `diagnose_decide_categorical_ratio` | a column is categorical when distinct values ≤ ratio × rows (0.1) |
 | `diagnose_decide_min_categories` | floor on that cap (20) |

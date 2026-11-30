@@ -473,7 +473,10 @@ def test_a_hard_min_or_max_reports_once_per_class_too(decidb_cli):
         ),
         pytest.param(
             "max(t.cap * x) by (t.region) <= -10",
-            [("NULL", str(row + 1), 10, "expanded_row", "max(t.cap * x) by (t.region) <= 0") for row in range(4)],
+            [
+                ("t.region = 'E'", "NULL", 10, "expanded_group", "max(t.cap * x) by (t.region) <= 0"),
+                ("t.region = 'W'", "NULL", 10, "expanded_group", "max(t.cap * x) by (t.region) <= 0"),
+            ],
             id="easy-max-no-per",
         ),
         pytest.param(
@@ -507,7 +510,7 @@ def test_a_hard_min_or_max_reports_once_per_class_too(decidb_cli):
         ),
         pytest.param(
             "when t.id > 0: sum(x) + max(x) <= -5",
-            [("NULL", str(row + 1), 5, "expanded_row", "when t.id > 0: sum(x) + max(x) <= 0") for row in range(4)],
+            [("NULL", "NULL", 5, "source_literal", "when t.id > 0: sum(x) + max(x) <= 0")],
             id="composed-no-per",
         ),
     ],
@@ -553,17 +556,14 @@ def test_a_per_key_equal_to_the_by_key_reports_once_per_group(decidb_cli):
 
 
 @pytest.mark.diagnose
-def test_no_per_key_reports_once_per_kept_row(decidb_cli):
-    """`sum(x) by (t.region) >= 100` with no `per` is `per row`: every kept row is a class
-    of its own (ANR deck p. 17, 110), so the region's shortfall is reported on each of
-    its rows, `row` set and `group` NULL."""
+def test_no_per_key_reports_once_per_group(decidb_cli):
+    """`sum(x) by (t.region) >= 100` with no `per` states one constraint on every kept row of a region, so the
+    region's shortfall is reported once, named by the region (D28), not once on each of its rows."""
     findings = _findings(_diagnose(decidb_cli, "sum(x) by (t.region) >= 100"))
     change = "sum(x) by (t.region) >= {}"
     assert findings == [
-        ("NULL", "1", 40, "expanded_row", change.format(60)),
-        ("NULL", "2", 40, "expanded_row", change.format(60)),
-        ("NULL", "3", 40, "expanded_row", change.format(60)),
-        ("NULL", "4", 85, "expanded_row", change.format(15)),
+        ("t.region = 'E'", "NULL", 40, "expanded_group", change.format(60)),
+        ("t.region = 'W'", "NULL", 85, "expanded_group", change.format(15)),
     ]
 
 
@@ -798,7 +798,7 @@ def test_a_kept_row_finding_offsets_the_bound_as_written(decidb_cli):
         pytest.param(
             "sum(x) by (t.region) >= 'inf'::DOUBLE",
             [("NULL", "NULL")],
-            [("NULL", "1"), ("NULL", "2"), ("NULL", "3"), ("NULL", "4")],
+            [("t.region = 'E'", "NULL"), ("t.region = 'W'", "NULL")],
             id="no-per",
         ),
         pytest.param("per (): sum(x) >= 'inf'::DOUBLE", [("NULL", "NULL")], [("NULL", "NULL")], id="per-global"),
@@ -949,7 +949,7 @@ def test_the_unbounded_remedy_names_a_key_column_as_written(decidb_cli):
         ),
         pytest.param(
             "sum(power(x - 20, 2)) by (t.region) <= 4",
-            [("NULL", str(row + 1), 96, "expanded_row") for row in range(3)] + [("NULL", "4", 21, "expanded_row")],
+            [("t.region = 'E'", "NULL", 96, "expanded_group"), ("t.region = 'W'", "NULL", 21, "expanded_group")],
             id="no-per",
         ),
         pytest.param(

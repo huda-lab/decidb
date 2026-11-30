@@ -41,7 +41,7 @@ routes to exactly one terminal. The states below are its leaves.
 - `[infeasible/](infeasible/)` ★ — terminal `failed → infeasible`: elastic
   relaxation (**loosen** a too-small region). Its slack-scope policy has two modes:
   `query` folds each knob to one SQL edit and turns data conflicts into virtual offsets;
-  `expanded` exposes the profile per kept row or per `per` class.
+  `expanded` exposes the profile per `per` class, per `by` group, or per kept row of a row-wise clause.
 - `[foundations/](foundations/)` — the **substrate** every terminal sits on (not
   a terminal): structured solver result, constraint + variable provenance, the
   solver-behavior reference, the reporting relation.
@@ -122,7 +122,7 @@ exactly one DECIDE operator; how the flag travels and what it arms are in
 The engine's *tuning* knobs remain sticky session settings — they configure how it works
 once it is running, never whether it runs. The one that changes what you see most is
 `diagnose_decide_infeasible_slack_scope` (`query` default / `expanded`): one folded
-SQL-level edit per knob, vs. one per kept row or per `per` class. See `infeasible/done.md`.
+SQL-level edit per knob, vs. one per `per` class, `by` group or row-wise row. See `infeasible/done.md`.
 
 ---
 
@@ -460,8 +460,9 @@ with its `per` key value in `group`:
 └────────────┴───────────────────────────────────────┴───────────────────────────────────────┴────────┴──────────────────────┴────────────────┴──────┘
 ```
 
-Each kept row of a clause with no `per` key is a class of its own, so in `expanded` mode
-such a clause reports once per kept row, with the row in `row`, as I5 does. A NULL in a
+A clause with no `per` key states one constraint on all the kept rows of its `by` group, so in
+`expanded` mode it reports once per group, the `by` key's value in `group`; a row-wise clause
+reports once per kept row, with the row in `row`, as I5 does. A NULL in a
 written key column is no class, so no finding names it; a relation key's NULL is a value and prints as the
 text `NULL` in `group`.
 

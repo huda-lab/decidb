@@ -17,11 +17,11 @@ A number not in the table is retired and is not reused. Add a new ruling with th
 | D22 | A reducer or `norm` with no argument gets a binder message (`'sum()' has 0 arguments`) |
 | D24 | The value rewrite handles exactly: a decision beside a reducer, different `by` keys, a row-varying factor, a reducer inside another expression, a `MIN`/`MAX` beside another term with a `by` or a non-constant bound, a decision beside a `MIN`/`MAX` in a constraint, a query-wide product beside a reducer |
 | D27 | `EXPLAIN` names every auxiliary by what it stands for and prints one account line per rewrite under its clause |
-| D28 | DIAGNOSE's `group` column holds the `per` key value: in the expanded slack scope a `by`-grouped clause reports its group's finding once per class of its `per` key, and once per kept row when it has no `per` key (ANR deck pp. 16–17, 110) |
+| D28 | DIAGNOSE's `group` column holds the `per` key value: in the expanded slack scope a `by`-grouped clause reports its group's finding once per class of its `per` key, and once per group, named by its `by` key, when it has no `per` key, since its kept rows state one constraint (ANR deck pp. 16–17, 110; owner, 2026-11-30) |
 | D30 | Every clause follows the scope rules, bare clauses included |
 | D31 | There is one language; no clause carries a language tag |
 | D32 | One echo for every clause: the qualifier in front, no synthesized `per row:`, `by ()` not printed. Quoted text keeps the user's case and spacing; a node DeciDB reprints (a rewritten row, the decision structure of a plan's canonical layer) uses lower-case reducers and keywords |
-| D33 | The expanded DIAGNOSE scope reports per kept row for a clause with no `per` key (D28 read literally) |
+| D33 | The expanded DIAGNOSE scope reports once per distinct constraint: a clause with no `per` key once per `by` group, a clause whose rows state different constraints (a row-wise bound) once per kept row (owner, 2026-11-30) |
 | D34 | `count(*)` takes a `by`; `count(*) by (g)` counts a group's rows |
 | D35 | `norm(e, p)` takes a `by` |
 | D36 | A removed objective form (a flat `MIN`/`MAX`/`AVG` or an outer `AVG` with `PER`) is an ordinary syntax error (R13) |

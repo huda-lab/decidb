@@ -339,7 +339,7 @@ one group at a time. No test asserts an answer its docstring derives.
   rewrites and a nested objective's key as written, each of its reducers accounted a
   helper decision. The echo quotes each clause as typed, `when c per K:` in
   front, and no `per row:` or `by ()`. DIAGNOSE, in the expanded slack scope, reports a `by`-grouped
-  clause once per class: per value of its `per` key, or per kept row when it has none
+  clause once per class: per value of its `per` key, or once per group when it has none
   (D28); covers easy and hard MIN/MAX, absorbed and keyed bounds, unreachable bounds,
   composed clauses, quadratic clauses, the unbounded remedy naming a key column, and a
   suggested change that pastes back and runs. Pinned output text; no oracle.

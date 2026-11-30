@@ -637,7 +637,7 @@ vector<idx_t> DecideGroupClassSets(const DecideClauseScope &scope, const vector<
 	vector<idx_t> group_class_set(groups, DConstants::INVALID_INDEX);
 	if (keyed && scope.class_key == DConstants::INVALID_INDEX) {
 		group_class_set.assign(groups, class_sets.size());
-		class_sets.push_back({Kind::WHOLE_CLAUSE, {}, {}});
+		class_sets.push_back({Kind::WHOLE_CLAUSE, {}});
 		return group_class_set;
 	}
 	const bool one_group = kept_row_group.empty();
@@ -660,7 +660,7 @@ vector<idx_t> DecideGroupClassSets(const DecideClauseScope &scope, const vector<
 		if (rows_of[group].empty()) {
 			continue;
 		}
-		SolverInput::ClassSet set {keyed ? Kind::KEY_VALUES : Kind::KEPT_ROWS, {}, {}};
+		SolverInput::ClassSet set {keyed ? Kind::KEY_VALUES : Kind::WHOLE_GROUP, {}};
 		if (keyed) {
 			for (auto row : rows_of[group]) {
 				idx_t cls = class_ids[row];
@@ -668,10 +668,6 @@ vector<idx_t> DecideGroupClassSets(const DecideClauseScope &scope, const vector<
 					named_in[cls] = group;
 					set.classes.push_back(class_names[cls]);
 				}
-			}
-		} else {
-			for (auto row : rows_of[group]) {
-				set.rows.push_back(rows[row]);
 			}
 		}
 		group_class_set[group] = class_sets.size();
@@ -716,7 +712,7 @@ void DecideNameVariantClassSets(const vector<idx_t> &class_of, const vector<idx_
 	for (idx_t id = 0; id < class_of.size() && class_of.size() > variants_per_class.size(); id++) {
 		if (variants_per_class[class_of[id]] > 1) {
 			group_class_set[id] = class_sets.size();
-			class_sets.push_back({SolverInput::ClassSet::Kind::KEY_VALUES, {group_names[id]}, {}});
+			class_sets.push_back({SolverInput::ClassSet::Kind::KEY_VALUES, {group_names[id]}});
 		}
 	}
 }

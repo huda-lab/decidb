@@ -361,14 +361,14 @@ vector<ClauseEdit> FanOutByClass(ClauseEdit edit, const ConstraintProvenance &pr
 		}
 		return out;
 	}
-	if (set.kind == Kind::KEPT_ROWS && expanded) {
-		for (auto row : set.rows) {
-			ClauseEdit per_row = edit;
-			per_row.group.clear();
-			per_row.row = row;
-			per_row.edit_source = "expanded_row";
-			out.push_back(std::move(per_row));
+	// A clause with no `per` key states one constraint in each group: the expanded scope reports it once, named by its
+	// group (D28).
+	if (set.kind == Kind::WHOLE_GROUP && expanded) {
+		edit.row = DConstants::INVALID_INDEX;
+		if (!edit.group.empty()) {
+			edit.edit_source = "expanded_group";
 		}
+		out.push_back(std::move(edit));
 		return out;
 	}
 	edit.group.clear();

@@ -96,7 +96,7 @@ bound, and which way it moves: a bound at `+inf` is lowered, one at `-inf` raise
 (`UnreachableClause::too_low`). `amount` is NULL because there is no finite repair
 magnitude. A clause with a `per` key reports once per class it names, the key value in
 `group`, in either scope; one with no `per` key reports once in the `query` scope and
-once per kept row (`row`) in the `expanded` one (`FanOutByClass`, below). A clause fans
+once per `by` group in the `expanded` one (`FanOutByClass`, below). A clause fans
 into one model row per relation row, all rendering the same text, so findings are
 de-duplicated on `(label, group, row)` — the user wrote one clause and reads one
 finding, or one per class. Clause text comes from the same `MakeClauseLabel` the elastic
@@ -207,8 +207,8 @@ answers two different user questions with the same engine:
 - **`expanded`** — *"Which generated rows/classes are actually tight?"* Every clause
   reports once per class it stands for (D28): a clause with a `per K:` key once per value
   of K (`edit_source='expanded_group'`, the value in `group`), a clause with no `per` key
-  once per kept row (`edit_source='expanded_row'`, the row in `row`), and a `per ()`
-  clause once; a data RHS stays per-row, each conflicting row exposing its exact
+  once per `by` group (its kept rows state one constraint), and a `per ()`
+  clause once; a row-wise clause, a data RHS among them, stays per-row, each conflicting row exposing its exact
   overshoot. A debug/profile view, not necessarily a pasteable SQL edit.
 
 **Mechanism (one folding rule, two block keys).** The policy lives entirely in
@@ -238,7 +238,8 @@ the rest of the engine are unchanged. `BuildElasticModel(base, slack_scope)`:
   (`ConstraintProvenance::class_set` → `SolverModel::class_sets`, D28; `FanOutByClass` in
   `decide_diagnostic_render.cpp`, which the elastic readback and the unreachable-bound
   collector both read): per value of its `per` key (`expanded_group`, the value in
-  `group`), or per kept row when it has no `per` key (`expanded_row`, the row in `row`);
+  `group`), or once per group when it has no `per` key (a `WHOLE_GROUP` class set: `expanded_group` with the `by`
+  key's value in `group`, `source_literal` or `virtual_offset` with no `by`);
   `per ()` (a `WHOLE_CLAUSE` class set) is one finding (`source_literal` or
   `virtual_offset`). The aggregate row of a `by` group (one that reads a MIN/MAX helper included) and the
   easy MIN/MAX's member rows carry their group's classes.
@@ -277,7 +278,7 @@ reaches the repair model through its own clause's rows. A member scaled or shift
 constants is read by value (`max(2 * x) <= -10` is `x <= -5`). The `query` scope reports
 one edit on the clause as written, by the max overshoot
 (`per g: max(x) by (g) <= 2` → `per g: max(x) by (g) <= 4`); the `expanded` scope reports
-it once per class of its `per` key, or once per kept row when it has none. An easy
+it once per class of its `per` key, or once per `by` group when it has none. An easy
 MIN/MAX with a `when`, a reducer filter or a member scaled by data (`max(cap * x) <= K`)
 stays rows under diagnosis: its member rows carry their group's classes and fold within
 each group.
@@ -291,7 +292,7 @@ edit) + expanded per class; option validation for the pragma. TPC-H
 (`test_query_diagnostics_tpch.py`): `per l_orderkey: sum(x) by (l_orderkey) >= 5` folds in
 query and breaks out per failing order in expanded; `x >= l_quantity` reports the named
 virtual offset in query and per-row in expanded. The per-class readback — a `per` key finer
-or equal to the `by` key, no `per` key (per kept row), `per ()` (once), a `when` in front, a
+or equal to the `by` key, no `per` key (once per group), `per ()` (once), a `when` in front, a
 bound folded into a column box, a keyed decision's bound, an unreachable bound, a
 quadratic clause — is pinned in `test_scope_explain_diagnose.py`
 (`../../testing/scope_suite.md`).

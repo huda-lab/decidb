@@ -760,12 +760,11 @@ struct SolverInput {
 	struct ClassSet {
 		enum class Kind : uint8_t {
 			KEY_VALUES,  //!< `per K:`: K's values among the group's kept rows, in `classes`
-			KEPT_ROWS,   //!< no `per` key: every kept row is a class, in `rows`
+			WHOLE_GROUP, //!< no `per` key: the group states one constraint, so it is one class, named by its group
 			WHOLE_CLAUSE //!< `per ()`: one class, which has no key value
 		};
 		Kind kind;
 		vector<GroupName> classes;
-		vector<idx_t> rows;
 	};
 	vector<ClassSet> class_sets;
 
