@@ -3,6 +3,7 @@
 #include "test_helpers.hpp"
 
 #include "duckdb/optimizer/decide/decide_optimizer.hpp"
+#include "duckdb/optimizer/decide/direct/direct_bound_reader.hpp"
 #include "duckdb/optimizer/decide/direct/direct_rule.hpp"
 #include "duckdb/optimizer/optimizer.hpp"
 #include "duckdb/parser/parser.hpp"
@@ -13,6 +14,7 @@
 #include "duckdb/planner/decide/decide_source_provenance.hpp"
 #include "duckdb/planner/operator/decide/logical_decide.hpp"
 #include <algorithm>
+#include <limits>
 
 using namespace duckdb;
 
@@ -429,6 +431,56 @@ TEST_CASE("The readers read products and squares, and decline a nested objective
 	QueryReading nested(con, ReadQuery("x(INT)", "x <= 3", "MINIMIZE SUM(per id: MAX(w*x) by (id))"));
 	REQUIRE(!nested.objective_read);
 	REQUIRE(nested.objective.parts.empty());
+}
+
+TEST_CASE("The product reader reads two factors in two decisions and declines anything else", "[decidb]") {
+	DuckDB db(nullptr);
+	Connection con(db);
+	auto read = [&](const string &objective, DirectProductForm &product, bool &is_product) {
+		QueryReading query(con,
+		                   ReadQuery("x(REAL), y(REAL), z(REAL)", "x <= cap AND y <= cap AND z <= cap", objective));
+		REQUIRE(query.objective_read);
+		REQUIRE(query.objective.parts.size() == 1);
+		auto &terms = query.objective.parts[0].terms;
+		REQUIRE(terms.size() == 1);
+		is_product = terms[0].IsProduct();
+		return DirectReadProductTerm(*query.decide, terms[0], query.objective.written, product);
+	};
+	auto fold = [&](const duckdb::vector<DirectSignedValue> &values) {
+		double total = std::numeric_limits<double>::quiet_NaN();
+		CHECK(DirectFoldConstantSum(*con.context, values, total));
+		return total;
+	};
+	bool is_product;
+
+	// A weight times two affine factors, each in its own decision.
+	DirectProductForm accepted;
+	CHECK(read("MINIMIZE SUM(3*(x - 1)*(y + 2))", accepted, is_product));
+	CHECK(fold(accepted.weight) == 3.0);
+	CHECK(accepted.left.decision == 0);
+	CHECK(accepted.right.decision == 1);
+	CHECK(fold(accepted.left.linear) == 1.0);
+	CHECK(fold(accepted.left.constant) == -1.0);
+	CHECK(fold(accepted.right.linear) == 1.0);
+	CHECK(fold(accepted.right.constant) == 2.0);
+
+	// No product: a linear term and a square.
+	DirectProductForm linear;
+	CHECK(!read("MINIMIZE SUM(w*x)", linear, is_product));
+	CHECK(!is_product);
+	DirectProductForm square;
+	CHECK(!read("MINIMIZE SUM(w*x*x)", square, is_product));
+	CHECK(!is_product);
+
+	// A product whose factor is linear in two decisions.
+	DirectProductForm two_decisions;
+	CHECK(!read("MAXIMIZE SUM((x + y)*z)", two_decisions, is_product));
+	CHECK(is_product);
+
+	// A product whose two factors are in the same decision.
+	DirectProductForm same_decision;
+	CHECK(!read("MAXIMIZE SUM((x - 1)*(x + 2))", same_decision, is_product));
+	CHECK(is_product);
 }
 
 TEST_CASE("The clause reader reads an aggregate clause per class and declines a per-row clause per class", "[decidb]") {

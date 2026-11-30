@@ -50,7 +50,7 @@ public:
 	unique_ptr<DirectApplicabilityCondition> CheckCondition(const LogicalDecide &decide,
 	                                                        ClientContext &context) const override {
 		auto count = decide.bound.variables.size();
-		if (count < 2 || count > MAX_DECISIONS || !DirectAreRowDecisions(decide, DirectDomain::REAL)) {
+		if (count > MAX_DECISIONS || !DirectAreRowDecisions(decide, DirectDomain::REAL)) {
 			return nullptr;
 		}
 		vector<DirectClause> clauses;

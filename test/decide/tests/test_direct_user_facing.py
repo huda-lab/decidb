@@ -926,6 +926,28 @@ def test_a2_a_data_weight_is_the_solvers_word_for_word(decidb_cli, declaration, 
 
 
 @pytest.mark.correctness
+@pytest.mark.parametrize(
+    "w,cap,t,objective,message",
+    [
+        # A NaN weight of a product, an infinite constant in one of its factors and a NaN end name the value as the
+        # user wrote it; an end below the box empties it.
+        ("'NaN'", "1.0", "0.0", "MAXIMIZE SUM(w*x*y - x)", At("w*x*y")),
+        ("2.0", "1.0", "'Infinity'", "MINIMIZE SUM((x - t)*y)", At("t)*y")),
+        ("2.0", "'NaN'", "0.0", "MAXIMIZE SUM(w*x*y - x)", At("<= cap")),
+        ("2.0", "-1.0", "0.0", "MAXIMIZE SUM(w*x*y - x)", "is infeasible"),
+    ],
+)
+def test_a3_errors_are_the_solvers_word_for_word(decidb_cli, w, cap, t, objective, message):
+    sql = (
+        f"SELECT id, x, y FROM (FROM (VALUES (1, 1.0, 1.0, 0.0), (2, {w}::DOUBLE, {cap}::DOUBLE, {t}::DOUBLE)) "
+        "v(id, w, cap, t) DECIDE x(REAL), y(REAL) SUCH THAT x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2 AND x <= cap "
+        f"{objective}) q"
+    )
+    _expect(decidb_cli, sql, message)
+    assert _raw(decidb_cli, sql, mode="require").stderr == _raw(decidb_cli, sql, mode="off").stderr
+
+
+@pytest.mark.correctness
 def test_n1_a_number_past_a_double_names_the_objective_as_the_other_rules_do(decidb_cli):
     # The solver has no such number: it computes no sum of squares. The text is the one every rule raises for a number
     # computed past a DOUBLE, pointing at the objective.
