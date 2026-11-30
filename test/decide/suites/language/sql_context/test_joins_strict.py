@@ -1,0 +1,11 @@
+"""The twin of `test_joins.py`: its tests that reach `compare_solutions`, run again and judged
+against the oracle's whole model (`testkit/plugins/twins.py`). Written by `tools/twins.py`, which keeps
+`DEFECTS` and `UNJUDGED`."""
+
+from suites.language.sql_context import test_joins as _module
+from testkit.plugins.twins import twins
+
+DEFECTS = {}
+UNJUDGED = {}
+
+globals().update(twins(_module, defects=DEFECTS, unjudged=UNJUDGED))

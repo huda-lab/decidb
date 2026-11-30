@@ -78,8 +78,8 @@ Working rules:
 - Read .claude/CLAUDE.md and the reading list above before changing anything.
 - Do not make a design choice the brief does not settle. Stop and report it with the options you see.
 - Never loosen, flip or delete a test to make it pass. Report unexpected failures instead.
-- Never rename an oracle test or move it to another file (results are cached by node id; a miss needs a Gurobi licence).
 - Compare against independent solver oracles, never hand-computed answers.
+- A test for a new construct, rule, backend, mode, error, setting or reducer follows context/docs/testing/recipes.md.
 - The Bash tool is zsh: use a bash script for loops and globs. clangd errors are false positives; trust `make release`.
 - Do not edit docs (todo.md, done.md, README, architecture notes); the orchestrator writes them after review. If a doc
   is wrong or a doc fact matters, say so under SKIPPED / DOUBTS.

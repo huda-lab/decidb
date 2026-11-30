@@ -286,15 +286,15 @@ each group.
 **Tests.** C++ structural (`test_decidb_diagnostic_engines.cpp`): `BuildElasticModel` folds a
 grouped `SHARED_SCALAR` clause into one block in query mode and one per group in expanded; a
 data RHS folds to one block in query and stays independent per-row in expanded. Python
-differential (`test_query_diagnostics_relation.py`, both backends): data-RHS query virtual
+differential (`suites/diagnose/test_infeasible_findings.py`, both backends): data-RHS query virtual
 offset (named column) + expanded per-row profile; `per` aggregate query fold (one clause
 edit) + expanded per class; option validation for the pragma. TPC-H
-(`test_query_diagnostics_tpch.py`): `per l_orderkey: sum(x) by (l_orderkey) >= 5` folds in
+(`suites/workloads/test_diagnose.py`): `per l_orderkey: sum(x) by (l_orderkey) >= 5` folds in
 query and breaks out per failing order in expanded; `x >= l_quantity` reports the named
 virtual offset in query and per-row in expanded. The per-class readback — a `per` key finer
 or equal to the `by` key, no `per` key (once per group), `per ()` (once), a `when` in front, a
 bound folded into a column box, a keyed decision's bound, an unreachable bound, a
-quadratic clause — is pinned in `test_scope_explain_diagnose.py`
+quadratic clause — is pinned in `suites/diagnose/test_scoped_clauses.py`
 (`../../testing/scope_suite.md`).
 
 ## Elastic engine: per-shape slack placement (shared blocks, `per` classes, multi-instance bounds)
@@ -345,7 +345,7 @@ clauses, each taking its position in that order. No
 count of the model's rows is the id space, since formulation drops rows (a natively
 stated construct, a `<>` moved into indicator rows), so the ids are fixed before
 formulation runs. Pinned by `TestNativeConstructDiagnosis` in
-`test/decide/tests/test_query_diagnostics_relation.py`, which applies the reported edit and
+`test/decide/suites/diagnose/test_infeasible_findings.py`, which applies the reported edit and
 re-runs the query, and compares the native and lowered arms against each other.
 
 **A grouped MIN/MAX clause folds like any other.** Its clause row is one aggregate row per group,
@@ -425,7 +425,7 @@ preferred when it can restore feasibility.
   loosening (100 → thousands), so dividing by the small RHS leaves it expensive and does not fix the
   degeneracy; coefficient-magnitude does. Structural weight assertion in
   `test_decidb_diagnostic_engines.cpp`; end-to-end flip on real TPC-H data in
-  `test_query_diagnostics_tpch.py::test_E_loosen_should_not_be_degenerate` (both backends).
+  `suites/workloads/test_diagnose.py::test_E_loosen_should_not_be_degenerate` (both backends).
 - **Boolean bound-folding revert.** The weights are only *reachable* once the
   diagnosis model can actually exercise the loosened constraint. `DecidePropagateImpliedBounds`
   tightens a variable's column box by folding a user row — e.g. `SUM(buy * price) <= 100` implies
@@ -565,7 +565,7 @@ defers to an editable knob; a query-mode data RHS folds to one virtual offset; s
 against `typed_k`; an AVG row renders `AVG(x)` with the raw slack; a quadratic constraint slacks
 its linear part only with Q untouched. C++ behavioral: a shared block with rigid floors reports
 the max overshoot (7), one edit, not the sum (10). Python differential
-(`test_query_diagnostics_relation.py`): an easy `max(x) <= 5` and a multi-instance bound
+(`suites/diagnose/test_infeasible_findings.py`): an easy `max(x) <= 5` and a multi-instance bound
 report total = max overshoot; `per grp: sum(x) by (grp) >= 5` folds to one edit in query mode
 and breaks out per class (`group` = `a` / `b`) in expanded mode, an empty-string key keeping
 its `''` label; `when grp='a': sum(x) >= 99` keeps its `sum(...)` wrapper and its `when` in
@@ -680,7 +680,7 @@ representations, and stale build-proven infeasibility is recomputed. A pinned-`<
 reports `edit_kind='drop'`; a loosenable
 conflict prefers the LOOSEN and never drops; an **aggregate `<>`** whose disjunction binary is
 a global-block column is named via the `global_variable_labels` channel (not `var_labels`) and
-reported as a drop. Python differential (`test_query_diagnostics_relation.py`, both backends):
+reported as a drop. Python differential (`suites/diagnose/test_infeasible_findings.py`, both backends):
 `x <> 0 AND x <> 1` on a BOOLEAN drops exactly one `<>` (min cardinality) and chooses the
 objective-best drop (`x <> 0` for `MINIMIZE SUM(x)`, `x <> 1` for `MAXIMIZE SUM(x)`), with the
 reported objective differential-checked against an independent re-solve of the fixed query;
@@ -795,7 +795,7 @@ limit the unbounded engine records.
 (caps `x ≤ 0`, `y ≤ 0` feeding rigid `x + y ≥ 10`, `MAXIMIZE x`) reports the x-cap edit and
 objective `10` — loosening `y` would give `0`; a stage-2-unbounded case (`MAXIMIZE y` with
 `y` free) reports the edit plus the `unbounded_after_fix` finding. Python differential
-(`test_query_diagnostics_relation.py`): the same shape end-to-end on both backends, with the
+(`suites/diagnose/test_infeasible_findings.py`): the same shape end-to-end on both backends, with the
 reported objective checked against an independent re-solve of the fixed query (the edit
 applied), never a hand-computed value. Every infeasible test that carries an objective exercises stage 2. The **no-objective
 loosen tie** (`x <= 0 AND y <= 0 AND x + y >= 10` with no MAXIMIZE, where the two backends
@@ -938,14 +938,14 @@ surface as bugs. The formulation pass above likewise keeps its narrow catch.
 The solved model is untouched by all of this — the golden dumps are byte-identical — because
 the second formulation runs on a copy.
 
-**The sweep** (`test_diagnosis_repair_sweep.py`). One invariant, swept across magnitudes
+**The sweep** (`suites/diagnose/test_repair_sweep.py`). One invariant, swept across magnitudes
 and clause shapes rather than argued case by case: an infeasible query under `DIAGNOSE`
 comes back with either a repair that makes it solve, or an explicit "could not analyse" —
 never a crash, never silence, never a repair that leaves the query infeasible. Hand-picked
 cases miss whole classes, and the defects it targets sit in the arithmetic *around* the
 repair, where they produce advice that looks reasonable and does not work.
 
-**Tests** (`test_query_diagnostics_relation.py::TestRepairsTheModelCanReach`). The five
+**Tests** (`suites/diagnose/test_infeasible_findings.py::TestRepairsTheModelCanReach`). The five
 `_WIDENING_CASES` — two controls with no encoding at all, then a lowered `<>`,
 an L0 `norm` and a McCormick product — are asserted three ways. `assert_backends_agree` across
 Gurobi native, Gurobi lowered and HiGHS catches a constant that only one formulation bakes.
@@ -1043,19 +1043,19 @@ infeasibility findings.
 
 **Tests.** C++ (`test_decidb_diagnostic_engines.cpp`) asserts the typed schema, renderer,
 statement-scoped handoff, loosen/drop builders, virtual offsets, and expanded identities.
-Python differential (`test_query_diagnostics_relation.py`) asserts the flat relation directly
+Python differential (`suites/diagnose/test_infeasible_findings.py`) asserts the flat relation directly
 and then applies its reported edits: query-mode data uses `virtual_offset`, expanded data uses
 `expanded_row`, and remove-only clauses use `remove_only`.
 
 ## Tests
 
-`TestUnreachableBound` in `test/decide/tests/test_query_diagnostics_relation.py` covers the
+`TestUnreachableBound` in `test/decide/suites/diagnose/test_infeasible_findings.py` covers the
 pre-solve verdict: the bare, aggregate, and MIN/MAX spellings each name their clause and
 emit `unreachable_bound` with no edit rows; one clause over three relation rows reports once;
 two out-of-reach bounds are two findings; a vacuous `x <= +inf` is not a finding and the real
 conflict beside it still gets an ordinary loosen edit; and a merely far-out-of-reach finite
 bound still goes through the elastic solve. The infinite-bound cases run on both backends;
-`test_infinite_bounds.py` (`test_highs_answers_an_unreachable_bound_as_infeasible`,
+`suites/language/constraints/test_infinite_bounds.py` (`test_highs_answers_an_unreachable_bound_as_infeasible`,
 `test_highs_still_solves_a_vacuous_infinity`) pins that the unprefixed verdict keys on direction
 rather than on the infinity; its unreachable cases assert the named verdict rather than just
 the word "infeasible".
@@ -1067,7 +1067,7 @@ equality row loosens via its two-sided slack (`x = 5` → `x = 8`); a rigid-only
 with a non-helping relaxable row renders the elastic-infeasible row; and an all-rigid
 model returns invalid (→ `undiagnosed` at the operator). End-to-end differential coverage
 (both backends, vs `oracle_solver`, including singleton-row-bound and BETWEEN cases) is in
-`test/decide/tests/test_query_diagnostics_relation.py`. That file's `_apply_reported_fix`
+`test/decide/suites/diagnose/test_infeasible_findings.py`. That file's `_apply_reported_fix`
 harness guards the core least-change promise mechanically: for each asserted infeasible
 diagnosis it applies every reported edit to the SQL (loosen → replace the clause with its
 `suggested_change`; drop → remove the clause) and asserts the edited query actually solves.

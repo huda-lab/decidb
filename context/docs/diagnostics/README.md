@@ -107,7 +107,7 @@ too-open one.
   a clean move and the leftover bound folds into something *better* than what was
   written: `(SELECT 7) >= x + 2` becomes `x <= 5`, turning an opaque subquery into a
   number the user can edit. Quoting the written form there would be a regression, so it
-  does not fire. Tests: `test/decide/tests/test_diagnosis_written_clause.py`.
+  does not fire. Tests: `test/decide/suites/diagnose/test_written_clause.py`.
 - **Differential testing** — every phase tests against `oracle_solver` on
   constructed cases, never hand-computed answers.
 

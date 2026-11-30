@@ -90,11 +90,11 @@ quickly; O2 sorts each side's n rows, so the gap grows with the side.
 
 ## Verified by
 
-`test/decide/tests/test_direct_o2_monge_transportation.py` compares O2 with the independent oracle: the definition's
+`test/decide/suites/direct/rules/test_o2_monge_transportation.py` compares O2 with the independent oracle: the definition's
 example, unequal side sizes, a zero mass, equal positions, both costs, unit masses (O1's answer), totals equal only
 within the tolerance, a column key that holds the mass, and the infeasible cases (totals that differ, a negative mass,
 an infinite one), beside a tiny negative mass that answers. Error cases compare the full text with the solver's: a NaN
 mass with both sides present, and with the other side empty (no rows, no error). A plan test checks that the rule
-driver takes no read for the row checks. The standard tests (`_direct_rule_fixtures.py`) cover O2 as every rule;
+driver takes no read for the row checks. The standard tests (`suites/direct/rule_fixtures.py`) cover O2 as every rule;
 `test/common/test_decidb_direct_decline.cpp` holds the forms O2 takes, one decline per branch of its proof, and its row
 in the overlap test against every other rule.

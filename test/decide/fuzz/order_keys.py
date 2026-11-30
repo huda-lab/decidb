@@ -11,11 +11,13 @@ from __future__ import annotations
 import random
 import unicodedata
 
-from solver.types import ObjSense, VarType
-from tests._anr_oracle import PER_ROW, AnrModel, Col, Decision, Objective, Over, Var, clause, le, reduce
+from testkit.oracle.model import ObjSense, VarType
+from testkit.oracle.language import PER_ROW, AnrModel, Col, Decision, Objective, Over, Var, clause, le, reduce
+from testkit.cases.build import Text, number
+from testkit.cases.sqltext import inline
 
 from .frames import frame
-from .runner import Case, Reference, Text, inline, number
+from .runner import Case, Reference
 
 COLUMNS = (("id", "INT"), ("k", "VARCHAR"), ("v", "DOUBLE"), ("w", "VARCHAR"))
 LETTERS = ("a", "A", "b", "B", "c", "C", "d", "D", "é", "e", "E", "É", "Z", "z", "aa", "AA")
@@ -42,7 +44,8 @@ NULL_ORDERS = {
 
 
 class OrderModel(AnrModel):
-    """``_anr_oracle``'s reading, over an order key that sorts as the session's collation and NULL order say."""
+    """The language oracle's reading (``testkit/oracle/language.py``), over an order key that sorts as the session's
+    collation and NULL order say."""
 
     @staticmethod
     def collate(collation: str, text: str) -> str:

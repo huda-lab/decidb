@@ -19,12 +19,14 @@ from functools import partial
 from pathlib import Path
 from typing import Mapping, Sequence
 
-from solver.factory import get_solver
-from solver.types import ObjSense, SolverStatus
-from tests._anr_oracle import AnrModel, Col, Const, Objective, ScopeError
-from tests._output_helpers import assert_no_internal_leak
+from testkit.oracle.recorder import get_solver
+from testkit.oracle.model import ObjSense, SolverStatus
+from testkit.oracle.language import AnrModel, Objective, ScopeError
+from testkit.harness.output import assert_no_internal_leak
 
 from . import known
+from testkit.judge.answer import judge_language
+from testkit.oracle.tolerance import ORACLE_INTEGRALITY
 
 MODULES = ("nests", "frames", "bounds", "order_keys")
 DIRECT_MODES = ("off", "auto")
@@ -32,7 +34,7 @@ DIRECT_MODES = ("off", "auto")
 #: The header the shell prints in front of every error.
 _ERROR_HEADER = re.compile(r"^[A-Za-z ]*Error:", re.MULTILINE)
 _TIMEOUT = 60.0
-_TOLERANCE = 1e-5
+_TOLERANCE = ORACLE_INTEGRALITY
 
 
 def decidb_exe() -> str:
@@ -40,59 +42,6 @@ def decidb_exe() -> str:
     return os.environ.get("DECIDB_EXE_PATH") or str(
         Path(__file__).resolve().parents[3] / "build" / "release" / "decidb"
     )
-
-
-# -- SQL text -----------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Text:
-    """An expression twice: as the query writes it and as the oracle reads it."""
-
-    sql: str
-    node: object
-
-    def __add__(self, other: "Text") -> "Text":
-        return Text(f"({self.sql} + {other.sql})", self.node + other.node)
-
-    def __sub__(self, other: "Text") -> "Text":
-        return Text(f"({self.sql} - {other.sql})", self.node - other.node)
-
-    def __mul__(self, other: "Text") -> "Text":
-        return Text(f"{self.sql} * {other.sql}", self.node * other.node)
-
-
-def number(value) -> Text:
-    return Text(str(value), Const(float(value)))
-
-
-def column(name: str) -> Text:
-    return Text(f"t.{name}", Col(name))
-
-
-def literal(value) -> str:
-    if value is None:
-        return "NULL"
-    if isinstance(value, bool):
-        return "TRUE" if value else "FALSE"
-    if isinstance(value, str):
-        return "'" + value.replace("'", "''") + "'"
-    return repr(value)
-
-
-def stored(name: str, columns: Sequence[tuple[str, str]], rows: Sequence[Mapping]) -> str:
-    """``CREATE TABLE`` and ``INSERT`` for ``rows``; ``columns`` are (name, type) pairs."""
-    names = ", ".join(f"{column} {kind}" for column, kind in columns)
-    values = ", ".join("(" + ", ".join(literal(row[column]) for column, _ in columns) + ")" for row in rows)
-    return f"CREATE TABLE {name}({names});\nINSERT INTO {name} VALUES {values};\n"
-
-
-def inline(alias: str, columns: Sequence[tuple[str, str]], rows: Sequence[Mapping]) -> str:
-    """``rows`` as a VALUES source; every value is cast, so a column of NULLs keeps its type."""
-    values = ", ".join(
-        "(" + ", ".join(f"CAST({literal(row[column])} AS {kind})" for column, kind in columns) + ")" for row in rows
-    )
-    return f"(VALUES {values}) {alias}({', '.join(column for column, _ in columns)})"
 
 
 # -- The reference -------------------------------------------------------------
@@ -138,7 +87,7 @@ class Reference:
     def fault_in(self, answer: list[dict], expected: Expected) -> str | None:
         """What is wrong with ``answer``, read against every generated instance and the optimum."""
         try:
-            reached = self.model.judge(answer, self.clauses, self.objective)
+            reached = judge_language(self.model, answer, self.clauses, self.objective)
         except AssertionError as error:
             return f"an answer that breaks the language: {error}"
         if abs(reached - expected.objective) > _TOLERANCE * max(1.0, abs(expected.objective)):

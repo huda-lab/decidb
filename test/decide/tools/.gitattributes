@@ -1,0 +1,3 @@
+# A patch keeps the lines of its diff as they are, and a blank context line is a single space: git's whitespace check
+# would report each one.
+*.patch -whitespace

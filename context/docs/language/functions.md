@@ -10,7 +10,7 @@ mechanics (Big-M constants, envelope rows, McCormick corners) belong to stages 0
   `decide_body` after `where_clause`; `makeDecideClause()` (`third_party/libpg_query/grammar/grammar.cpp`) merges them
   into one `PGDecideClause`, so nothing after the parser knows which order was used. The `in_decide_clause` lexer flag
   is cleared when the declaration slot reduces and set again on `SUCH`, so `CASE WHEN` in a `JOIN … ON` or `WHERE`
-  between the slots lexes as plain SQL. Tests: `test_clause_order.py`.
+  between the slots lexes as plain SQL. Tests: `suites/language/sql_context/test_clause_order.py`.
 - **Types.** `variable_type: INT_P | REAL | BOOL_P` in `select.y`. The binder maps `REAL` to `DOUBLE`, `INT` to
   `BIGINT` and `BOOL` to `INTEGER`. `BOOL` stays `INTEGER` so it can appear in arithmetic (`x * weight`), which
   `BOOLEAN` cannot. The domain signal is separate: `is_boolean_var`, carried from the binder to `SolverInput`.
@@ -18,29 +18,32 @@ mechanics (Big-M constants, envelope rows, McCormick corners) belong to stages 0
   auxiliaries, and the model builder gives it the `[0, 1]` box. Nothing is added to `SUCH THAT` for the domain.
 - **A `BOOL` bound outside `[0, 1]`** is Boolean arithmetic: a bound that always holds (`x <= 5`) changes nothing; one
   that cannot hold (`x >= 2`) empties the box and raises before any row is read, quoting the bound
-  (`DecideGlobalSinkState`). Under a `when` it is an ordinary row. Tests: `test_bool_bound_outside_domain.py`.
+  (`DecideGlobalSinkState`). Under a `when` it is an ordinary row. Tests:
+  `suites/language/declarations/test_bool_bound_outside_domain.py`.
 - **Signed variables.** Singleton-row folding (`decide_singleton_row_folding.cpp`) starts each lower bound at −1e30
   so the `std::max` combiner keeps the tightest `>=` bound for negatives too, and records whether any lower bound was
   written; `Finalize` gives 0 to a variable with none. The model builder takes the resolved lower bound directly
   instead of clamping it to the type default. A bound of magnitude 1e20 or more is no bound (D66), and a literal
   `x >= -'inf'` frees `x` below the same way (D65). Implied-bound propagation
   does not run for a variable with a negative lower bound (skipping is sound), so a signed variable in a bilinear
-  product needs a written upper bound. Tests: `test_signed_variables.py`.
+  product needs a written upper bound. Tests: `suites/language/declarations/test_signed_variables.py`.
 - **A bound on one decision admits what DuckDB admits** (D64). `DecideReadSingletonRow`
   (`decide_singleton_row_folding.cpp`) gives the interval a comparison like `0.1 * x <= c` admits as two DOUBLE
   expressions; on a whole-numbered decision each end is a whole number the written comparison, evaluated by DuckDB with
-  that number cast to the decision's type, passes. The optimizer folds a literal interval, stage 08 evaluates a data
-  one per row, and direct solve reads the same expressions. An infinite end keeps its SQL meaning (D65): an open end is
-  no bound, and an end that admits nothing is answered infeasible before any backend (`SolverModel::ProvesInfeasible`).
-  Tests: `test_singleton_row.py`, `test_infinite_bounds.py`.
+  that number cast to the decision's type, passes. The optimizer folds a literal interval, stage 08 evaluates a data one
+  per row, and direct solve reads the same expressions. An infinite end keeps its SQL meaning (D65): an open end is no
+  bound, and an end that admits nothing is answered infeasible before any backend (`SolverModel::ProvesInfeasible`).
+  Tests: `suites/language/constraints/test_bound_on_one_decision.py`,
+  `suites/language/constraints/test_infinite_bounds.py`.
 - **Query-wide decisions** occupy their own block of `VarIndexer` (`[row | keyed | query-wide | auxiliary]`), below
   `global_block_start`, so "user decisions occupy `[0, global_block_start)`" holds for the model builder and the
-  diagnostic labeller. `Get()` ignores the row for them. A query-wide coefficient counts **once per
-  model row** when it stands beside a reducer, and over the counted rows when it is inside one: execution keeps the
-  first on one row (`CountOnce`) and the model builder sums every row. A reducer whose body is row-invariant is refused
-  at every position in `BindAggregate` via `IsRowInvariantExpression` (`decide_binder.cpp`). Under DIAGNOSE a
-  query-wide decision has one instance, so an unbounded report carries no escape count. Tests:
-  `test_global_scope.py`, `test_scalar_var_in_aggregate.py`.
+  diagnostic labeller. `Get()` ignores the row for them. A query-wide coefficient counts **once per model row** when it
+  stands beside a reducer, and over the counted rows when it is inside one: execution keeps the first on one row
+  (`CountOnce`) and the model builder sums every row. A reducer whose body is row-invariant is refused at every position
+  in `BindAggregate` via `IsRowInvariantExpression` (`decide_binder.cpp`). Under DIAGNOSE a query-wide decision has one
+  instance, so an unbounded report carries no escape count. Tests:
+  `suites/language/declarations/test_query_wide_decisions.py`,
+  `suites/language/declarations/test_query_wide_beside_reducer.py`.
 - **Keyed decisions** resolve as in [scopes.md](scopes.md#binder); `KeyedScopeInfo` (`logical_decide.hpp`) holds the
   key as written, its bindings and types, the relations it reads (`source_table_indices`) and the decisions declared
   on it. Physical index resolution is in `plan_decide.cpp`.
@@ -90,18 +93,19 @@ mechanics (Big-M constants, envelope rows, McCormick corners) belong to stages 0
   coefficient as 0 before like terms merge, so `NULL*SUM(x) + SUM(x)` keeps the second term; objective extraction
   then treats a NULL as an internal error. The direct-solve rules read the same filter tests (`part.filter`), guard
   their coefficients with a CASE, and open a box or limit whose value is NULL. NaN in a bound or a coefficient is an
-  error, unlike SQL, because no solver reads a NaN; an infinite coefficient is an error because a model cannot hold
-  one, and an infinite bound keeps its SQL meaning (D65). Both paths raise `DecideInvalidValueMessage`, which names the
-  value as written and points at it, and suggests no edit (`errors.md`). A `when` drops its rows before
-  any frame is computed, so it moves every frame's timeline; the NULL skips that row's instance alone. Integer
-  arithmetic is DuckDB's: a bound is computed in DuckDB's types before the model reads it as `DOUBLE`, so a `HUGEINT`
-  overflow raises as in SQL and division by zero gives
-  DuckDB's `inf`, `nan` or NULL. A `DOUBLE` bound that overflows in SQL (`x <= b + b` with `b` = 1e308) is DuckDB's
-  infinity and keeps that meaning: +inf is no bound, and -inf makes the query infeasible, which DIAGNOSE reports as the
-  clause `x <= -inf` with "raise this bound". A number DeciDB itself computes past a `DOUBLE` is an error instead
-  (`errors.md`). A bound's reducer stands in for the reducer as written and takes its location, so a
-  render quotes it as written. `COALESCE`/`IFNULL` work inline when decision-free. Tests: `test_null_values.py`,
-  `test_null_coalesce_reducer.py`, `test_rhs_aggregate_window.py`, the R1/S1/A1 rule files.
+  error, unlike SQL, because no solver reads a NaN; an infinite coefficient is an error because a model cannot hold one,
+  and an infinite bound keeps its SQL meaning (D65). Both paths raise `DecideInvalidValueMessage`, which names the value
+  as written and points at it, and suggests no edit (`errors.md`). A `when` drops its rows before any frame is computed,
+  so it moves every frame's timeline; the NULL skips that row's instance alone. Integer arithmetic is DuckDB's: a bound
+  is computed in DuckDB's types before the model reads it as `DOUBLE`, so a `HUGEINT` overflow raises as in SQL and
+  division by zero gives DuckDB's `inf`, `nan` or NULL. A `DOUBLE` bound that overflows in SQL (`x <= b + b` with `b` =
+  1e308) is DuckDB's infinity and keeps that meaning: +inf is no bound, and -inf makes the query infeasible, which
+  DIAGNOSE reports as the clause `x <= -inf` with "raise this bound". A number DeciDB itself computes past a `DOUBLE` is
+  an error instead (`errors.md`). A bound's reducer stands in for the reducer as written and takes its location, so a
+  render quotes it as written. `COALESCE`/`IFNULL` work inline when decision-free. Tests:
+  `suites/language/variants_null_empty/test_null_values.py`,
+  `suites/language/variants_null_empty/test_null_imputation.py`,
+  `suites/pipeline/s05_optimizer/test_bound_side_reducers.py`, the R1/S1/A1 rule files.
 
 ## Objectives
 
@@ -129,13 +133,13 @@ mechanics (Big-M constants, envelope rows, McCormick corners) belong to stages 0
   `RewriteRhsAggregates`: each bound reducer becomes a DuckDB window column partitioned by its `by` key over the kept
   rows (a keyed reducer counts the first row of each class via `ROW_NUMBER`). So the solver and direct solve
   read one number computed in DuckDB's own types, and nothing is computed on a dropped row. `AVG` on a bound keeps its
-  fractional value. Tests: `test_cons_rhs_aggregate.py`.
+  fractional value. Tests: `suites/language/constraints/test_reducer_as_bound.py`.
 - **`AVG`.** Binding keeps `AVG` (and its `DOUBLE` type, so a fractional bound survives coercion). The reducer stays an `AVG`
   (`DecideReducerKind::AVG`) to the linear form, which marks its terms `avg_scale`; execution scales linear coefficients and the weight of
   each product
   group (a square or a product of decisions) by `1/n`. In a nested objective read in place, `avg` inside scales each
   row by `1/n_g`. Flat `MAXIMIZE AVG(e)` has the same argmax as `SUM(e)`, but mixed terms keep their own scaling, so
-  `AVG(a) + SUM(b)` is not `SUM(a) + SUM(b)`. Tests: `test_avg.py`.
+  `AVG(a) + SUM(b)` is not `SUM(a) + SUM(b)`. Tests: `suites/language/reducers/test_avg.py`.
 - **`MIN`/`MAX`.** The inner expression is any linear combination plus a constant (`max((cost + 1) * x)`,
   `max(cost * x + 5)`). Each link row is summed per solver column before emission (the model builder's
   `SparseCoeffAccumulator`, then one reused `MinMaxLinkRow` per link: `EmitExtremumLink` asks an
@@ -147,8 +151,9 @@ mechanics (Big-M constants, envelope rows, McCormick corners) belong to stages 0
   `RewriteMinMaxConstraints` (`decide_rewrite_minmax.cpp`).
 - **A reducer's own relation key.** `sum(per D: e)` binds onto an exact key scope on `D`'s stored columns, with one
   `KeyedMapping` and one de-duplication mask, and reads one value per variant of each tuple (D71). A key of several
-  relations (`sum(per D, T: e)`) is every named relation's stored columns, sorted by binding, so order does not
-  matter. A query-wide decision inside is allowed unless it is the whole body. Tests: `test_qualified_reducer.py`.
+  relations (`sum(per D, T: e)`) is every named relation's stored columns, sorted by binding, so order does not matter.
+  A query-wide decision inside is allowed unless it is the whole body. Tests:
+  `suites/language/reducers/test_inner_relation_key.py`.
 
 ## Scalar functions and operators
 
@@ -164,31 +169,32 @@ mechanics (Big-M constants, envelope rows, McCormick corners) belong to stages 0
   - A factor of exactly zero reads as positive, like any other number. `ABS` over data is plain SQL.
   - Code: `FindExactAbs` and `RewriteAbs` (`decide_rewrite_abs.cpp`) record each ABS in
     `LogicalDecide::helper_definitions`; `EmitAbsConstraints` (`linearization_bilinear_abs.cpp`) emits Path B, objective
-    and constraint alike. Tests: `test_abs_linearization.py`.
+    and constraint alike. Tests: `suites/language/functions/test_abs.py`.
 - **Other functions and operators over a decision** are refused by the shape check (`decide_shape_check.cpp`), once,
   after canonicalization and before any rewrite, in every position (per row, inside a reducer, inside `ABS`). It allows
   `+`, `-`, `*`, a division by data, `POWER` with a whole exponent known before the query runs, `ABS` and the reducers;
-  any other function reads *"function 'sqrt' over a decision is not supported"*, any other operator (`%`,
-  `COALESCE`) *"operator '%' over a decision is not supported"*, a `POWER` with another exponent reads *"the exponent
-  '0.5' of POWER over a decision is not a constant whole number"*, and a `CASE` over a decision gets its own message.
-  Each points at the term. Without the check, such a
-  function would be dropped or reach execution unmodelled. `POWER(x, 1)` is `x` and `POWER(x, 0)` is 1. Tests:
-  `test_error_binder.py`, `test_product_normal_form.py`, `test_error_case_expression.py`.
+  any other function reads *"function 'sqrt' over a decision is not supported"*, any other operator (`%`, `COALESCE`)
+  *"operator '%' over a decision is not supported"*, a `POWER` with another exponent reads *"the exponent '0.5' of POWER
+  over a decision is not a constant whole number"*, and a `CASE` over a decision gets its own message. Each points at
+  the term. Without the check, such a function would be dropped or reach execution unmodelled. `POWER(x, 1)` is `x` and
+  `POWER(x, 0)` is 1. Tests: `suites/messages/test_semantic_errors.py`,
+  `suites/pipeline/s04_canonicalizer/test_product_normal_form.py`, `suites/language/functions/test_case_expression.py`.
 - **Every name DuckDB registers for a function** answers as that function: `pow`, `power`, `**` and `^`; `abs` and
   `@`; `add`, `subtract` and `multiply` beside `+`, `-` and `*`; `mean` beside `avg`. Plans and messages quote the
   name as written (`../pipeline/02_binder/done.md` § One spelling per function). The prefix `@` binds more loosely than
   `*`, as in PostgreSQL: `@(a - b) * x` is `@((a - b) * x)`, so a factor outside the absolute value needs parentheses,
-  `(@(a - b)) * x`, or `ABS(a - b) * x`. Tests: `test_function_aliases.py`.
+  `(@(a - b)) * x`, or `ABS(a - b) * x`. Tests: `suites/language/functions/test_aliases.py`.
 - **Functions and operators over data only** (`%`, bitwise, `mod()`, `floor()`, `POWER(qty, 3)`, `COALESCE`, `CASE`) are
   per-row coefficients: the term is an atom nothing opens, and DuckDB's `ExpressionExecutor` evaluates it. A data-only
   *aggregate* inside a reducer (`SUM(avg(col) * x)`) is refused, since it needs the whole row set; compute it as a
-  scalar subquery. Tests: `test_error_unsupported_operator.py`, `test_power_over_data.py`.
+  scalar subquery. Tests: `suites/language/functions/test_operators_over_data.py`,
+  `suites/language/functions/test_power_over_data.py`.
 - **Division** by a constant or data column folds into the coefficient (`x / col` → `1/col[row]`), in per-row
   constraints, reducers and quadratic bases; division by a decision is refused (*"division by a decision is not supported"*). Code: `DecideTermSplitter::Split` (`decide_term_split.cpp`), `DecideShapeCheck`.
 - **Per-row linear left sides** (`x + 3 <= 10`, `x - col <= 1`, `-x <= -2`, `x / 2 + 1 <= 3`): the term splitter
   separates decision terms from constants and data, and the model builder moves the latter to the per-row bound. A
   decision under anything else is an opaque term or a shape-check refusal, never read as a plain variable. Tests:
-  `test_cons_perrow.py`.
+  `suites/language/constraints/test_per_row.py`.
 - **`IN` on a decision** binds as a marker; `RewriteInDomain` (`decide_rewrite_norm_in.cpp`) lowers it to K binaries
   with `Σ z = 1` and `x = Σ v·z`. `x IN (0, 1)` on a `BOOL` is dropped; `x IN (v)` becomes `x = v`. Large K grows the
   model; a range is cheaper when it fits.
@@ -205,7 +211,7 @@ mechanics (Big-M constants, envelope rows, McCormick corners) belong to stages 0
     (`SET decide_l0_tolerance`; `L0ToleranceSetCallback`). Automatic `M` is filled after implied-bound propagation
     (`DecideTightPerRowBigM`).
   - The user supplies the weight; automatic weight selection is deliberately not built.
-  - Tests: `test_norm.py`.
+  - Tests: `suites/language/reducers/test_norm.py`.
 - **Logical operators.** `AND` separates constraints at the top level and is a plain `and` inside a `when`. `OR` is
   data inside a `when` or subquery and refused between constraints. `IS NULL` works in `when` and `WHERE`, not over
   decisions.

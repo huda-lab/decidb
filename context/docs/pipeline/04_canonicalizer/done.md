@@ -840,15 +840,15 @@ The focused files below, then `./test/decide/golden/check.sh` (diffs `baseline.g
 
 | File | Contract |
 |---|---|
-| `test_canonicalize_cast.py` | Mixed BIGINT/DECIMAL against direct DuckDB evaluation around `2^53`; every explicit decision-cast spelling rejected; data casts remain part of bounds and coefficients |
-| `test_canonicalize_scale.py` | Composed query-wide multiplication and division around reducers are supported; a row-varying or correlated factor on a constraint's reducer is read per row; an `INT` decision factor is refused and a `BOOL` one answers |
-| `test_canonicalize_sign.py` | A term that crosses the relation is classified by its sign: a negated ABS needs Big-M; a negated MIN/MAX reducer, a leading negative one and a subtracted objective reducer answer as the oracle's model |
-| `test_canonicalize_side_agnostic.py` | Correlated bounds on both sides |
-| `test_canonicalize_homogeneity.py` | A query-wide decision beside a reducer (aggregate shape, under `per` too); a per-row or keyed decision, or a row-varying coefficient on a query-wide one, beside a reducer answered per row |
-| `test_canonicalize_idempotence.py` | Byte-identical emitted models for non-canonical and fixed-point spellings — side swaps, exact casts, scales, `when` and `per` scopes |
-| `test_query_diagnostics_relation.py` | Forward and reversed uncorrelated subquery bounds emit the same editable SQL suggestion |
-| `test_product_normal_form.py` | Each spelling of a square answers as the oracle's model of the polynomial it denotes, on Gurobi and (for a constant coefficient) HiGHS; `POWER(x, 0)` and `POWER(x, 1)`; a product of `BOOL` decisions; each shape-check refusal quotes the clause and points at the term; a data weight on a square is refused on HiGHS by the gate |
-| `test_bilinear.py` (`TestFactoredProductDegree`) | `SUM((x + y) * z)` is accepted in both clauses |
+| `suites/pipeline/s04_canonicalizer/test_cast_policy.py` | Mixed BIGINT/DECIMAL against direct DuckDB evaluation around `2^53`; every explicit decision-cast spelling rejected; data casts remain part of bounds and coefficients |
+| `suites/pipeline/s04_canonicalizer/test_reducer_scales.py` | Composed query-wide multiplication and division around reducers are supported; a row-varying or correlated factor on a constraint's reducer is read per row; an `INT` decision factor is refused and a `BOOL` one answers |
+| `suites/pipeline/s04_canonicalizer/test_term_sign.py` | A term that crosses the relation is classified by its sign: a negated ABS needs Big-M; a negated MIN/MAX reducer, a leading negative one and a subtracted objective reducer answer as the oracle's model |
+| `suites/pipeline/s04_canonicalizer/test_placement.py` | Correlated bounds on both sides |
+| `suites/language/scopes/test_decision_beside_reducer.py` | A query-wide decision beside a reducer (aggregate shape, under `per` too); a per-row or keyed decision, or a row-varying coefficient on a query-wide one, beside a reducer answered per row |
+| `suites/pipeline/s04_canonicalizer/test_fixed_point.py` | Byte-identical emitted models for non-canonical and fixed-point spellings — side swaps, exact casts, scales, `when` and `per` scopes |
+| `suites/diagnose/test_infeasible_findings.py` | Forward and reversed uncorrelated subquery bounds emit the same editable SQL suggestion |
+| `suites/pipeline/s04_canonicalizer/test_product_normal_form.py` | Each spelling of a square answers as the oracle's model of the polynomial it denotes, on Gurobi and (for a constant coefficient) HiGHS; `POWER(x, 0)` and `POWER(x, 1)`; a product of `BOOL` decisions; each shape-check refusal quotes the clause and points at the term; a data weight on a square is refused on HiGHS by the gate |
+| `suites/language/functions/test_bilinear.py` (`TestFactoredProductDegree`) | `SUM((x + y) * z)` is accepted in both clauses |
 
 To see a diagnosis, prefix the query with `DIAGNOSE` — it returns findings instead of
 raising, so a single statement is enough and nothing has to survive an error.
@@ -891,4 +891,4 @@ or debug-only:
 | Generated-constraint / rewritten-objective entry points | `src/planner/operator/decide/logical_decide.cpp` |
 | Verification at physical-plan entry | `src/execution/physical_plan/plan_decide.cpp` |
 | Canonical model corpus | `test/decide/golden/` |
-| Behavior tests | `test/decide/tests/test_canonicalize_*.py` |
+| Behavior tests | `test/decide/suites/pipeline/s04_canonicalizer/` and `test/decide/suites/language/scopes/test_decision_beside_reducer.py` |

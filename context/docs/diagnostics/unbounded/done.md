@@ -280,10 +280,10 @@ it bounds any clause-aware enrichment of this engine.
 ## Tests
 
 Differential vs `oracle_solver` / pinned scenarios:
-`test/decide/tests/test_query_diagnostics_unbounded_variables.py` (REAL var,
+`test/decide/suites/diagnose/test_unbounded_variables.py` (REAL var,
 INTEGER/MILP via the HiGHS `INF_OR_UNBD` path, MINIMIZE improving direction,
 multi-var dedup, prefix-triggered naming, and state-only unprefixed failures) ·
-`test/decide/tests/test_query_diagnostics_escaping_instances.py` (a decision per
+`test/decide/suites/diagnose/test_escaping_instances.py` (a decision per
 row: partial → categorical rule, total escape, scattered → count fallback; a keyed
 decision: key-column and constant join-column rules; all three
 characterization pragmas `escape_rate` / `categorical_ratio` / `min_categories`
@@ -291,7 +291,7 @@ changing what is reported plus validating their bounds; a SELECT-only column nam
 from its user-written projection alias vs. an unaliased computed column that stays
 suppressed to the bare count;
 both backends, with oracle-confirmed unbounded constructed cases for the
-cardinality-knob tests) · `test/decide/tests/test_query_diagnostics_relation.py`
+cardinality-knob tests) · `test/decide/suites/diagnose/test_infeasible_findings.py`
 (the flat relation's schema and types, and that the diagnosis does not outlive its
 statement) · `test/common/test_decidb_diagnostic_engines.cpp` (`DiagnoseUnbounded` with
 injected grouping, plus the renderer and the statement-scoped handoff) · `test/common/test_decidb_escape_characterization.cpp`

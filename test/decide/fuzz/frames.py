@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import random
 
-from solver.types import ObjSense, VarType
-from tests._anr_oracle import (
+from testkit.oracle.model import ObjSense, VarType
+from testkit.oracle.language import (
     PER_ROW,
     AnrModel,
     At,
@@ -27,8 +27,10 @@ from tests._anr_oracle import (
     eq,
     reduce,
 )
+from testkit.cases.build import Text, column, number
+from testkit.cases.sqltext import inline, stored
 
-from .runner import Case, Reference, Text, column, inline, number, stored
+from .runner import Case, Reference
 
 COLUMNS = (("id", "INT"), ("p", "VARCHAR"), ("s", "INT"), ("v", "INT"), ("w", "INT"), ("o", "INT"), ("f", "BOOLEAN"))
 NULL = Text("NULL", Col(lambda row: None))

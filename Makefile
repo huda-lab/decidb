@@ -1,4 +1,4 @@
-.PHONY: all opt unit clean debug release test unittest allunit benchmark docs doxygen format sqlite decide-setup decide-test decide-test-debug decide-golden decide-coverage decide-coverage-build decide-bench decide-bench-setup decide-bench-manual decide-view grammar grammar-build
+.PHONY: all opt unit clean debug release test unittest allunit benchmark docs doxygen format sqlite decide-setup decide-test decide-test-debug decide-fuzz decide-extended decide-golden decide-smoke decide-clean-results decide-coverage decide-coverage-build decide-bench decide-bench-setup decide-bench-manual decide-view grammar grammar-build
 
 all: release
 opt: release
@@ -549,17 +549,42 @@ decide-setup:
 # `test/decide/golden/capture.sh --solver <gurobi|highs>` and commit the new
 # baseline with the change that moved it.
 decide-test: decide-golden
-	test/decide/run_tests.sh
+	test/decide/run_tests.sh --oracle-prune
 
 decide-golden:
 	test/decide/golden/check.sh
 
+# The smoke tier, serially: under xdist every worker would collect the whole suite first.
+decide-smoke:
+	DECIDE_TEST_JOBS=0 test/decide/run_tests.sh -m smoke
+
 # The Python suite against build/debug/decidb (make debug builds it), with the timing tests' budgets (time limits,
 # interrupt delays, subprocess timeouts, latency and CPU bounds) multiplied by DECIDE_DEBUG_TIME_SCALE
-# (test/decide/decidb_cli.py, scaled). The goldens are not run: they read the release build.
+# (test/decide/testkit/harness/config.py, scaled). The goldens are not run: they read the release build.
 DECIDE_DEBUG_TIME_SCALE ?= 8
 decide-test-debug:
 	DECIDB_EXE_PATH=$(PROJ_DIR)build/debug/decidb DECIDB_TEST_TIME_SCALE=$(DECIDE_DEBUG_TIME_SCALE) test/decide/run_tests.sh
+
+# Many fuzz seeds, inside the ranges fuzz/known.py records its failures from, so that only a new failure fails:
+# FUZZ_COUNT seeds of each module on DeciDB's own backend, then FUZZ_HIGHS_COUNT under HiGHS.
+FUZZ_COUNT ?= 1000
+FUZZ_HIGHS_COUNT ?= 400
+decide-fuzz:
+	cd test/decide && .venv/bin/python -m fuzz all --count $(FUZZ_COUNT)
+	cd test/decide && .venv/bin/python -m fuzz all --count $(FUZZ_HIGHS_COUNT) --solver highs
+
+# The extended tier, for nightly and release runs: the fuzz seeds above and the suite on the debug build (run make
+# debug first). Coverage is make decide-coverage.
+decide-extended: decide-fuzz decide-test-debug
+
+# Deletes the run logs in test/decide/results/: the matrix_* folders of run_direct_matrix.sh. The oracle cache
+# (oracle_cache.v2.json) goes only with ORACLE_CACHE=1, because it spares the next run its solves. The suite_log_*
+# folders of capture_suite_log.sh go only with SUITE_LOGS=1, because a suite log can be the baseline of a comparison,
+# and making it again means building its commit and capturing four modes.
+decide-clean-results:
+	rm -rf test/decide/results/matrix_*/
+	$(if $(filter 1,$(ORACLE_CACHE)),rm -f test/decide/results/oracle_cache.v2.json)
+	$(if $(filter 1,$(SUITE_LOGS)),rm -rf test/decide/results/suite_log_*/)
 
 # Vendors HiGHS release HIGHS_VERSION into third_party/highs and reapplies its patch series (third_party/highs/README.md).
 upgrade-highs:

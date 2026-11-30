@@ -99,7 +99,7 @@ is "no", so they are two **types**, not two halves of one struct:
 
 | Type | Fields | `false` means |
 |---|---|---|
-| `SolverConstructSupport` | `abs`, `min_max`, `not_equal`, `bilinear` | A lowering always exists, so stage 05 lowers as it always has. An optimization; the lowering path is never deleted. |
+| `SolverConstructSupport` | `abs`, `min_max`, `not_equal` | A lowering always exists, so stage 05 lowers as it always has. An optimization; the lowering path is never deleted. |
 | `SolverModelClass` | `quadratic_constraints`, `nonconvex_quadratic`, `miqp`, `singular_quadratic` | No lowering exists. A gate: the answer is refusal, at plan time, blaming the host rather than the query. |
 
 Splitting them is what lets each predicate take exactly the table it reads.
@@ -107,6 +107,22 @@ Splitting them is what lets each predicate take exactly the table it reads.
 what a query demands against what a backend accepts — so it is a plain containment test
 with nothing to ignore. A registry row asks each backend the two questions apart
 (`ModelClasses()`, `Constructs()`), because their answers have different costs.
+
+What each registered backend takes: one row per backend, and one column per model class, the three every backend takes
+(`linear`, `mixed_integer`, and `convex_quadratic`, a convex quadratic objective whose Q is diagonal) and the four
+fields of `SolverModelClass`. `solves` means the backend loads the class and returns its optimum; `refuses` means a
+query of the class is refused at plan time with the cause that the causes' table of `language/errors.md` §3 names.
+`test/decide/suites/pipeline/s07_solver/test_backend_conformance.py` runs one query of each class on each backend and
+checks its cell, and fails when the registry holds a backend, or the header a model class, that the table lacks.
+
+| Backend | linear | mixed_integer | convex_quadratic | quadratic_constraints | nonconvex_quadratic | miqp | singular_quadratic |
+|---|---|---|---|---|---|---|---|
+| `gurobi` | solves | solves | solves | solves | solves | solves | solves |
+| `highs` | solves | solves | solves | refuses | refuses | refuses | refuses |
+
+A square of decisions shared by rows reaches the gate already lifted to a residual helper
+(`../05_optimizer/done.md` § The square lift), so on HiGHS `singular_quadratic` is a square that reads a row decision,
+which is the cell's query.
 
 A backend's model classes are mathematics, the same on every host: `ModelClasses()`
 opens no library and checks no licence. So a refusal can name a solver the host lacks,
@@ -161,8 +177,8 @@ Which construct flag gates a given `GeneralConstraintKind` is one table,
 added without a flag reads as undeclared and trips a loud internal error. That table is
 the check that a general constraint reaching a backend was declared by it, not the
 routing table for the capability set as a whole: a site that decides to go native is
-rewriting one known construct and reads its flag directly, and `not_equal` and
-`bilinear` have no `GeneralConstraintKind` to look up.
+rewriting one known construct and reads its flag directly, and `not_equal` has no
+`GeneralConstraintKind` to look up.
 
 ### Selection
 
@@ -224,29 +240,29 @@ HiGHS reads the clock only at its checkpoints (MIP `checkLimits`, simplex bailou
 the binary objective columns into cliques with a pairwise loop before the first one, so upstream a model with many
 clique-sharing objective binaries (Q2) runs past any limit. The vendored `HighsCliqueTable::cliquePartition` calls
 `checkLimits` once per 100,000 neighbourhood queries and, past a limit, leaves the remaining columns as singletons, a
-weaker but valid partition. Each hunk is marked `DeciDB patch (SOL-1)`; `third_party/highs/README.md` says how to
-find every DeciDB patch to carry over on an upgrade (upstream has the same loop). Ctrl-C reaches the same checkpoints: `HighsSession::SetInterruptPoll` sets HiGHS's MIP, simplex and IPM interrupt
-callbacks, and `kInterrupt` maps as Gurobi's `GRB_INTERRUPTED` does. Tests: `test_error_time_limit.py`
+weaker but valid partition. Each hunk is marked `DeciDB patch (SOL-1)`; `third_party/highs/README.md` says how to find
+every DeciDB patch to carry over on an upgrade (upstream has the same loop). Ctrl-C reaches the same checkpoints:
+`HighsSession::SetInterruptPoll` sets HiGHS's MIP, simplex and IPM interrupt callbacks, and `kInterrupt` maps as
+Gurobi's `GRB_INTERRUPTED` does. Tests: `suites/pipeline/s07_solver/test_time_limit.py`
 (`test_highs_limit_bounds_clique_partition`, `test_highs_interrupt_reaches_clique_partition`).
 
 Upstream, HiGHS's symmetry detection (`presolve/HighsSymmetry.cpp`) has no check: its search compares the whole model
 graph at each leaf, so its cost grows with leaves times edges, and Q10 at `large` (18M edges) stops 380 s past a 300 s
-limit.
-Neither the data's repeated quantities nor ABS's two-sided rows cause it: Q10 with distinct quantities stalls the same
-way, and dropping the rows slows the solve. The vendored detection (`DeciDB patch (BUG-3)`) stops at the time limit or
-a Ctrl-C, checked once per 100 refined cells and once per search node, and keeps the generators already found, as its
+limit. Neither the data's repeated quantities nor ABS's two-sided rows cause it: Q10 with distinct quantities stalls the
+same way, and dropping the rows slows the solve. The vendored detection (`DeciDB patch (BUG-3)`) stops at the time limit
+or a Ctrl-C, checked once per 100 refined cells and once per search node, and keeps the generators already found, as its
 own generator cap does. The check reads only: the search runs on a worker thread beside the root LP, so it reads the
-clock and calls the interrupt callback with local data instead of calling `checkLimits`, which writes the MIP's
-status. Each node also checks the task's cancellation, so a MIP solved during the search does not wait for it.
-Tests: `test_decidb_highs_symmetry.cpp` (each stop, with a stop already due) and `test_error_time_limit.py`
-(`test_highs_limit_bounds_symmetry_detection`, `test_highs_interrupt_reaches_symmetry_detection`,
-`test_highs_solved_mip_does_not_wait_for_symmetry_search`).
+clock and calls the interrupt callback with local data instead of calling `checkLimits`, which writes the MIP's status.
+Each node also checks the task's cancellation, so a MIP solved during the search does not wait for it. Tests:
+`test_decidb_highs_symmetry.cpp` (each stop, with a stop already due) and
+`suites/pipeline/s07_solver/test_time_limit.py` (`test_highs_limit_bounds_symmetry_detection`,
+`test_highs_interrupt_reaches_symmetry_detection`, `test_highs_solved_mip_does_not_wait_for_symmetry_search`).
 
 HiGHS's presolve checks the clock once per 1,024 reductions, and its dominated-columns pass
 (`HPresolve::dominatedColumns`) scans each column's rows in full while it may make none: Q3 at `large`, with rows over
 all 120,000 adjustments, stays in it 339 s past a 300 s limit upstream. The vendored pass (`DeciDB patch (BUG-23)`) checks the
 clock once per 1,024 columns, before a column's work starts, and stops through presolve's own `kStopped`. Test:
-`test_error_time_limit.py` (`test_highs_limit_bounds_dominated_columns`).
+`suites/pipeline/s07_solver/test_time_limit.py` (`test_highs_limit_bounds_dominated_columns`).
 
 Every limit check of presolve, upstream's once per 1,024 reductions and each vendored one above, goes through
 `HPresolve::checkTimeLimit`, which upstream reads only the clock: a Ctrl-C waited for presolve to end, about 1 s on
@@ -258,24 +274,24 @@ its `kStopped`, as at the time limit, and the solve's first check reports the in
 `test_decidb_highs_presolve_interrupt.cpp` (each kind of presolve, with an interrupt already due).
 
 Upstream, Q1 at `large` (1M binaries over 8 rows, a MIP gap of 0) runs past 420 s under a 300 s limit in one of two
-loops, depending on the run. Presolve's probing extracts variable bounds from each row by pairing every binary with every
-non-binary column (`HighsCliqueTable::extractCliques`); after presolve merges duplicate binaries into integers a row
-holds about 146,000 of each, and the pass takes 215 s. At the root, line-search rounding fixes every integer and runs
-conflict analysis on the infeasible point; each explanation scans a row of about 700,000 entries, and one analysis
-outlasts the limit. The vendored loops (`DeciDB patch (BUG-25)`) call `checkLimits` once per 2^20 pairs or row
-entries, a stride by work rather than by iteration since one iteration costs up to a second here, and line-search
-rounding calls it before each rounded point. Past a limit, extraction keeps the bounds it found and skips the rest of
-the row; conflict analysis abandons the conflict and adds no cut, so Q1 stops at 300 s. Test:
-`test_error_time_limit.py` (`test_highs_limit_bounds_clique_extraction`); the conflict-analysis stop has no small
-model that reaches it on every run, so Q1 at `large` is its check.
+loops, depending on the run. Presolve's probing extracts variable bounds from each row by pairing every binary with
+every non-binary column (`HighsCliqueTable::extractCliques`); after presolve merges duplicate binaries into integers a
+row holds about 146,000 of each, and the pass takes 215 s. At the root, line-search rounding fixes every integer and
+runs conflict analysis on the infeasible point; each explanation scans a row of about 700,000 entries, and one analysis
+outlasts the limit. The vendored loops (`DeciDB patch (BUG-25)`) call `checkLimits` once per 2^20 pairs or row entries,
+a stride by work rather than by iteration since one iteration costs up to a second here, and line-search rounding calls
+it before each rounded point. Past a limit, extraction keeps the bounds it found and skips the rest of the row; conflict
+analysis abandons the conflict and adds no cut, so Q1 stops at 300 s. Test:
+`suites/pipeline/s07_solver/test_time_limit.py` (`test_highs_limit_bounds_clique_extraction`); the conflict-analysis
+stop has no small model that reaches it on every run, so Q1 at `large` is its check.
 
-Presolve's parallel rows and columns pass (`HPresolve::detectParallelRowsAndCols`) hashes every column and every
-row and compares each pair in a hash bucket; upstream it reads the clock only after a reduction, so a bucket whose
-members share a hash but never merge runs quadratically with no check: one row over 120,000 integers with distinct
-coefficients takes 25 s under a 1 s limit, and 110,000 two-column inequalities 23.5 s. The vendored pass
-(`DeciDB patch (BUG-28)`) counts the candidates both bucket loops compare and calls `checkTimeLimit()` once per
-2^20 of them, before a candidate's work, stopping through presolve's `kStopped`; earlier reductions are complete
-on the postsolve stack. Tests: `test_error_time_limit.py` (`test_highs_limit_bounds_parallel_columns`,
+Presolve's parallel rows and columns pass (`HPresolve::detectParallelRowsAndCols`) hashes every column and every row and
+compares each pair in a hash bucket; upstream it reads the clock only after a reduction, so a bucket whose members share
+a hash but never merge runs quadratically with no check: one row over 120,000 integers with distinct coefficients takes
+25 s under a 1 s limit, and 110,000 two-column inequalities 23.5 s. The vendored pass (`DeciDB patch (BUG-28)`) counts
+the candidates both bucket loops compare and calls `checkTimeLimit()` once per 2^20 of them, before a candidate's work,
+stopping through presolve's `kStopped`; earlier reductions are complete on the postsolve stack. Tests:
+`suites/pipeline/s07_solver/test_time_limit.py` (`test_highs_limit_bounds_parallel_columns`,
 `test_highs_limit_bounds_parallel_rows`). Phases the time checks still do not reach, none seen to stall: the root
 analytic-centre IPM (`HighsMipSolverData.cpp`, awaited by its task group), the probing loop after clique extraction,
 rounding's fixing loop and the other presolve passes between their checks every 1,024 reductions.
@@ -433,7 +449,7 @@ variable" while the guard was holding the variable's name.
 Deliberately in the shared facade rather than in an adapter: the limitation is
 arithmetic, not vendor behaviour, and a new backend inherits the guard for free.
 
-Tests: `test/decide/tests/test_unbounded_bigm.py` — the native-path trio.
+Tests: `test/decide/suites/pipeline/s06_formulation/test_unbounded_bigm.py` — the native-path trio.
 
 ---
 
@@ -501,20 +517,19 @@ presolve can also call a point optimal that violates a bound or a row outright, 
 no integer point at all (`3 * y = 1`, `y` whole, beside columns presolve fixes), and report the
 same solve error; a last run without presolve then settles the model's status itself.
 
-A `kError` from `highs.run()` is a solve HiGHS could not finish, not a DeciDB fault, so
-`HighsSession` returns it as `SolverStatus::OTHER` with the model status's text in
-`status_text`, and the operator raises the ordinary "the DECIDE query could not be solved: Solve error". The known case is HiGHS's QP solver: it is an active-set method that keeps a
-dense matrix over the variables that end strictly inside their bounds, and it stops with
-"Large nullspace" (model status 4) when there are more than its `qp_nullspace_limit` of
-4,000. A box-bounded QP on 9,000 rows with about half the optima inside their range hits
-it in under a second (`test_quadratic.py::test_highs_qp_it_cannot_finish_is_an_ordinary_error`).
-Raising the limit does not scale: at 100,000 such variables the matrix needs about 20 GB.
-Gurobi solves the same model.
+A `kError` from `highs.run()` is a solve HiGHS could not finish, not a DeciDB fault, so `HighsSession` returns it as
+`SolverStatus::OTHER` with the model status's text in `status_text`, and the operator raises the ordinary "the DECIDE
+query could not be solved: Solve error". The known case is HiGHS's QP solver: it is an active-set method that keeps a
+dense matrix over the variables that end strictly inside their bounds, and it stops with "Large nullspace" (model
+status 4) when there are more than its `qp_nullspace_limit` of 4,000. A box-bounded QP on 9,000 rows with about half the
+optima inside their range hits it in under a second
+(`suites/language/functions/test_quadratic_objectives.py::test_highs_qp_it_cannot_finish_is_an_ordinary_error`). Raising
+the limit does not scale: at 100,000 such variables the matrix needs about 20 GB. Gurobi solves the same model.
 
 A model with no column, where every decision has no instance, is solved: HiGHS returns `kModelEmpty` before it reads a
 bound, and `HighsSession` reads it as `OPTIMAL` with an empty solution, the answer Gurobi gives the same model. A row
 with no term that fails never reaches the session, because `SolverModel::ProvesInfeasible` answers it first
-(`test_query_diagnostics_solver_results.py::test_highs_answers_a_model_with_no_column`).
+(`suites/pipeline/s07_solver/test_result_statuses.py::test_highs_answers_a_model_with_no_column`).
 
 An integer column is loaded with whole bounds: `ceil(lower)` and `floor(upper)`, each read
 within HiGHS's default `mip_feasibility_tolerance` (1e-6) of a whole number. Handed a

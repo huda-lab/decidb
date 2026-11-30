@@ -3,7 +3,7 @@
 #
 # Usage:
 #   ./run_tests.sh                    # Run all tests
-#   ./run_tests.sh -m var_boolean     # Run only boolean variable tests
+#   ./run_tests.sh -m large_scale     # Run only the two scale tests
 #   ./run_tests.sh -k test_q01        # Run tests matching pattern
 #   ./run_tests.sh --setup-only       # Just create/update the venv
 #
@@ -27,14 +27,32 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 PIP=("${VENV_DIR}/bin/python3" -m pip)
 PIP_ARGS=(-q --trusted-host pypi.org --trusted-host files.pythonhosted.org)
 
+# The kit needs Python 3.11 or newer (enum.StrEnum, typing.Self). The newest of 3.11-3.13 on the PATH is preferred,
+# since gurobipy's wheels trail Python releases; DECIDE_PYTHON names another interpreter.
+new_enough() { "$1" -c 'import sys; sys.exit(sys.version_info < (3, 11))' >/dev/null 2>&1; }
+PYTHON="${DECIDE_PYTHON:-}"
+if [ -z "${PYTHON}" ]; then
+    for candidate in python3.13 python3.12 python3.11 python3; do
+        if command -v "${candidate}" >/dev/null && new_enough "${candidate}"; then PYTHON="${candidate}"; break; fi
+    done
+fi
+
 if [ -d "${VENV_DIR}" ] && ! "${VENV_DIR}/bin/python3" -m pip --version >/dev/null 2>&1; then
     echo "Virtualenv at ${VENV_DIR} is unusable (moved repo?) — rebuilding ..."
     rm -rf "${VENV_DIR}"
 fi
+if [ -d "${VENV_DIR}" ] && ! new_enough "${VENV_DIR}/bin/python3"; then
+    echo "Virtualenv at ${VENV_DIR} runs Python older than 3.11 — rebuilding ..."
+    rm -rf "${VENV_DIR}"
+fi
 
 if [ ! -d "${VENV_DIR}" ]; then
-    echo "Creating virtualenv at ${VENV_DIR} ..."
-    python3 -m venv "${VENV_DIR}"
+    if [ -z "${PYTHON}" ]; then
+        echo "ERROR: the test suite needs Python 3.11 or newer, and none is on the PATH." >&2
+        exit 1
+    fi
+    echo "Creating virtualenv at ${VENV_DIR} with $("${PYTHON}" --version) ..."
+    "${PYTHON}" -m venv "${VENV_DIR}"
     echo "Installing dependencies ..."
     "${PIP[@]}" install --upgrade pip "${PIP_ARGS[@]}"
     "${PIP[@]}" install -r "${REQ_FILE}" "${PIP_ARGS[@]}"
@@ -65,10 +83,8 @@ if [[ "${1:-}" == "--setup-only" ]]; then
 fi
 
 # ── Run pytest ───────────────────────────────────────────────────────────
-# The suite parallelizes almost perfectly.  Its cost is dominated by tests that
-# sit on a wall-clock solver time limit rather than by CPU work — one file,
-# test_query_diagnostics_slow.py, is ~46% of a serial run — so the wall time
-# collapses across workers: ~132s serial vs ~25s at -n 8 on an 11-core host.
+# Eight workers by default. On 24 November 2026 the default run took 58 s for
+# the 8,512 tests on an 8-core machine.
 #
 # Override with DECIDE_TEST_JOBS (0 runs everything in-process, i.e. serial).
 # An explicit -n from the caller always wins.
@@ -81,5 +97,7 @@ for arg in "$@"; do
 done
 
 cd "${SCRIPT_DIR}"
-exec "${VENV_DIR}/bin/python3" -m pytest tests/ -v \
+# A fixed hash seed fixes the order of set iteration, which some oracle models are built in, and so their cache keys.
+export PYTHONHASHSEED="${PYTHONHASHSEED:-0}"
+exec "${VENV_DIR}/bin/python3" -m pytest suites/ -v \
     ${PARALLEL[@]+"${PARALLEL[@]}"} "$@"

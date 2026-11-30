@@ -110,4 +110,4 @@ supported; a signed variable needs a finite lower bound.
 | Q and quadratic constraints | `ilp_model_builder.cpp` (`AddProductGroupRow`, `BuildQuadraticConstraint`, `nonconvex_quadratic`) |
 | Model class | `ClassifyDecideModel`, `IsNonconvexProductGroup` (`decide_solver_capabilities.hpp`) |
 | Solvers | `gurobi_solver.cpp` (`GRBaddqpterms`, `GRBaddqconstr`, `NonConvex=2`); `deterministic_naive.cpp` (HiGHS, `passHessian`) |
-| Tests | `test_bilinear.py`, `test_quadratic.py`, `test_quadratic_constraints.py`, `test_cons_comparison.py::test_bilinear_bool_int_strict_oracle` |
+| Tests | `suites/language/functions/test_bilinear.py`, `suites/language/functions/test_quadratic_objectives.py`, `suites/language/functions/test_quadratic_constraints.py`, `suites/language/constraints/test_comparison_operators.py::test_bilinear_bool_int_strict_oracle` |

@@ -622,12 +622,10 @@ SinkFinalizeType PhysicalDecide::FinalizeSolveResult(ClientContext &context, Dec
 			// stderr with the results.
 			fprintf(stderr,
 			        "DECIDE is returning a feasible solution — the solver could not prove it is the best possible.\n");
-			// Machine-readable twin of the caveat above, for the test harness only. The
-			// caveat's wording is owned by the user-facing-output principle and will keep
-			// moving; a suite that greps its prose silently stops matching (it already did
-			// once, turning the QCQP retry into a flake). Tests key on this instead, and
-			// `decidb_cli.py` strips DECIDB_STATUS lines before classifying stderr. Gated
-			// on the env var so user-facing output is unchanged.
+			// Machine-readable twin of the caveat above, for the test harness only. The caveat's wording moves with the
+			// user-facing output, so a test that read its prose would stop matching; tests key on this line instead,
+			// and the harness lifts it out of stderr (`extract_status`, test/decide/testkit/harness/output.py).
+			// Gated on the env var so user-facing output is unchanged.
 			if (std::getenv("DECIDB_STATUS_MARKERS")) {
 				fprintf(stderr, "DECIDB_STATUS: SUBOPTIMAL\n");
 			}

@@ -265,7 +265,7 @@ it and no automatic path.
   into the operator tree by the time `BindDiagnose` walks it. **Only the prefix is
   refused**: the same queries solve unprefixed.
 
-Tested in `test/decide/tests/test_diagnose_trigger.py` (both backends).
+Tested in `test/decide/suites/diagnose/test_trigger.py` (both backends).
 
 ## Diagnosis engine seam
 
@@ -317,7 +317,7 @@ defined once and no file keeps its own copy:
 A diagnostics defect does not fail a test the way a wrong answer does. The solve still fails,
 the diagnosis still appears, and its numbers are often still right — what breaks is *which line
 of the user's query gets blamed*. The suite stays green while the feature's promise stops
-holding. `test/decide/tests/_diagnostic_invariants.py` asserts that promise mechanically, on
+holding. `test/decide/testkit/judge/invariants.py` asserts that promise mechanically, on
 every diagnostics test, rather than per construct: there are eight auxiliary kinds that reach the
 elastic engine (`<>` per-row and aggregate, ABS, MIN/MAX, `norm` 0/1/inf,
 bilinear), and a hand-written assertion only ever guards the one its author had in mind.
@@ -345,7 +345,7 @@ same edit that makes a test pass. Token grounding needs no such hatch, because a
 re-spelling reuses the query's own names and numbers.
 
 Rule 1 is wired into `_apply_reported_fix`, so every clause-edit test in
-`test_query_diagnostics_relation.py` checks it without opting in. It is the release-build
+`suites/diagnose/test_infeasible_findings.py` checks it without opting in. It is the release-build
 counterpart to `assert_blamable_row`, whose `D_ASSERT` does not run in a release binary.
 
 ## The reporting relation — what `DIAGNOSE` returns
@@ -391,5 +391,5 @@ this section is the mechanics.
   in `RegisterDecideDiagnosticOptions` and read into `DecideDiagParams`; each engine's doc
   says what its options do.
 
-Tested in `test/decide/tests/test_query_diagnostics_relation.py` (both backends) and
+Tested in `test/decide/suites/diagnose/test_infeasible_findings.py` (both backends) and
 `test/common/test_decidb_diagnostic_engines.cpp` (a clause-shaped stub row).

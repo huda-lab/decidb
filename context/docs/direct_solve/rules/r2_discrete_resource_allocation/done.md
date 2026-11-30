@@ -120,7 +120,7 @@ decisions in 91 s with an objective of 1,428,582,935,456, 0.004% above the direc
 
 ## Verified by
 
-- `test_direct_r2_discrete_resource_allocation.py`: an independent Gurobi oracle (integer variables), the solver path
+- `suites/direct/rules/test_r2_discrete_resource_allocation.py`: an independent Gurobi oracle (integer variables), the solver path
   and the direct path agree on the objective, with every answer a whole number in its box and the budget met, for the
   worked example (a tie), a budget that binds for the continuous answers only and one that binds for the whole answers
   only, rounded targets, every unit owed tied, each limit spelling, limits that are no whole number, strict ones and
@@ -130,6 +130,6 @@ and strict data limits, box ends of a half read from a column, an equality betwe
   give a unit to the wrong group), `per K:`, a `when` outside and inside the sum and with a key, rows outside every
   budget, data limits from either side, fractional and strict, the objective forms, fifty rows, the infeasible cases,
   three parent queries, and the error cases on both paths.
-- `test_direct_rule_conformance.py` (`R2` in `_direct_rule_fixtures.py`): schema, prepared plans, serialization,
+- `suites/direct/test_rule_conformance.py` (`R2` in `suites/direct/rule_fixtures.py`): schema, prepared plans, serialization,
   EXPLAIN, near misses, and errors on the last of 5,000 rows, the whole-number range error among them.
 - `test_decidb_direct_decline.cpp`: `R2AppliesShapes`, `R2DeclineShapes`, and R2's row in `EveryRuleWithItsShapes`.

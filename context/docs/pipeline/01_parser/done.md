@@ -194,7 +194,7 @@ the lexer emits DECIDE-only tokens inside the clause:
   `decide_declared_before_from` is saved with the rest, so an inner declaration
   cannot make the outer clause look like a duplicate `DECIDE`. Sixteen levels are
   restored exactly; deeper still parses. Pinned by
-  `test/decide/tests/test_nested_decide.py`.
+  `test/decide/suites/language/sql_context/test_nested_decide.py`.
 - While armed, `CASE` increments `decide_case_depth` and `END` decrements it, so a
   `CASE ... WHEN ... END` keeps its ordinary `WHEN` and still parses.
 - A depth-0 `WHEN` becomes `WHEN_DECIDE`, which the scope grammar reads (`decide_when`).

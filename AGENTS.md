@@ -7,7 +7,7 @@ DeciDB extends DuckDB with SQL-native constrained optimization (`DECIDE`). Synta
 
 - `src/` — C++ code; headers in `src/include/duckdb/`. DECIDE spans `src/decidb/` and the parser, planner, optimizer
   and execution layers. Change behavior in the layer that owns it.
-- `test/decide/tests/` — Python tests; `test/decide/golden/` — model baselines; `test/common/` — C++ regressions.
+- `test/decide/suites/` — Python tests; `test/decide/golden/` — model baselines; `test/common/` — C++ regressions.
 - `benchmark/decide/` — performance work.
 - `context/docs/` — internal docs; `context/website/` — website. Direct solve starts at
   `context/docs/direct_solve/README.md`.
@@ -35,7 +35,7 @@ fix, no internal names, no solver terms. `DIAGNOSE` is the feature that proposes
 | `make release` | build the CLI and library |
 | `build/release/decidb` | SQL shell |
 | `make grammar-build` | regenerate the parser grammar and rebuild |
-| `make decide-setup` | create the Python test environment |
+| `make decide-setup` | create the Python test environment (Python 3.11 or newer) |
 | `./test/decide/run_tests.sh -k <pattern>` | focused Python tests |
 | `make decide-test` | goldens + full pytest suite (~1 min) |
 | `build/release/test/unittest "[decidb]"` | C++ tests |
@@ -50,8 +50,7 @@ DuckDB conventions: PascalCase types and methods, snake_case variables and files
 
 **What to run:**
 
-- **While developing:** build, then `run_tests.sh -k <pattern>` over the tests the change touches. Always pass `-k` or
-  `-m`: a file-only run prunes the oracle cache.
+- **While developing:** build, then `run_tests.sh -k <pattern>` over the tests the change touches.
 - **At each commit:** `make decide-test` once. Exception: lane commits inside `/phase` run only their focused tests;
   the phase's one full gate covers them at combine. Add `unittest "[decidb]"` if the change touches C++ tests or the code
   they cover (serialization, the direct IR).
@@ -72,6 +71,9 @@ Never rerun a suite without a code change since its last run.
   A grid case must reach a branch no other case reaches. Lizard measures complexity:
   `test/decide/.venv/bin/python -m lizard -l cpp <files>`.
 - Code deleted → the tests that only reached it are deleted in the same change.
+- Adding a construct, rewrite, direct-solve rule, solver backend, mode, error, setting, DIAGNOSE finding or
+  reducer: follow `context/docs/testing/recipes.md`; the suite's layers, oracles and judges are in
+  `context/docs/testing/design.md`. A language test names what it pins in a `Cites:` paragraph of its docstring.
 - Inspect golden diffs before regenerating; commit intentional baseline changes with the code.
 
 ## Commits

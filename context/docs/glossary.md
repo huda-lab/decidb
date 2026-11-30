@@ -73,8 +73,8 @@ pattern step and the condition step are one, because a DECIDE query has a single
 ### Problem classes
 
 The slug names the folder (`rules/<id>_<slug>/`), the rule's files and namespace (`<id>_<slug>_rule.cpp`,
-`direct_<id>_<slug>`), the Python differential test (`test_direct_<id>_<slug>.py`) and, upper-cased, the `EXPLAIN`
-value. Classes without code take the name in docs only until their code exists.
+`direct_<id>_<slug>`), the Python differential test (`suites/direct/rules/test_<id>_<slug>.py`) and, upper-cased, the
+`EXPLAIN` value. Classes without code take the name in docs only until their code exists.
 
 | Id | Textbook name | Slug | `EXPLAIN` value | Source |
 |---|---|---|---|---|
@@ -100,8 +100,8 @@ value. Classes without code take the name in docs only until their code exists.
 
 | Name | Standard idea | Source | Covers |
 |---|---|---|---|
-| differential oracle test | The same case run on an independent oracle, the solver path and the direct path; all must agree | Differential testing (McKeeman 1998); test oracles | `test_direct_<id>_<slug>.py` per rule; `_direct_differential.py` |
-| conformance suite | One suite every rule must pass, fed by a fixture per rule | Conformance testing | `test_direct_rule_conformance.py`; `_direct_rule_fixtures.py` |
+| differential oracle test | The same case run on an independent oracle, the solver path and the direct path; all must agree | Differential testing (McKeeman 1998); test oracles | `suites/direct/rules/test_<id>_<slug>.py` per rule; `suites/direct/differential.py` |
+| conformance suite | One suite every rule must pass, fed by a fixture per rule | Conformance testing | `suites/direct/test_rule_conformance.py`; `suites/direct/rule_fixtures.py` |
 | test matrix | The checks run under every setting combination | Standard | `test/decide/run_direct_matrix.sh` |
 | C++ regressions | Unit tests of the readers and the rule driver | none | `test_decidb_direct_readers.cpp`, `test_decidb_direct_rule_driver.cpp` |
 
@@ -112,11 +112,6 @@ A few names stay as they are because renaming them would break something or beca
 - **Serialized names.** The plan serializer's property `"proof"` (id 209, `direct_result_adapter.cpp`; the field behind it
   is `condition`) and the extension name `decidb_direct_solve_result_v4` (`DIRECT_RESULT_EXTENSION`). Renaming either
   would stop older plans or database files from reading back.
-- **Oracle cache keys.** A Python test's cached oracle answer is keyed on its node id and its function's source, so
-  outside the direct-solve suites some test function and class names, parameter ids, and strings inside oracle test
-  bodies keep older wording. In `test_direct_user_facing.py` the same holds for
-  `test_a1_unused_wide_columns_stay_out_of_the_barrier_and_computed_errors_stay_in` and the four `test_second_read_*`
-  tests. Changing any of them means re-solving those tests with Gurobi.
 - **Benchmark flags.** `--pins` and the JSON key `pins` in `benchmark/decide/direct_solve/archive/profile_direct_s1_api.*`, because the
   measurement commands in `direct_solve/rules/s1_uniform_matroid/done.md` use them.
 - **Other meanings.** DuckDB's aggregate-state `Absorb`; "pin" (a test pins `require`) and "boundary" in their

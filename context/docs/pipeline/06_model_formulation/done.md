@@ -114,9 +114,9 @@ A box inverted by rounding alone is one point: a floor above its top by no more 
 boxes are derived in floating point from several sources (a bound divided by its coefficient, a helper's box through an
 AVG's 1/n); a wider inversion stays, an infeasible model. `SolverModel::Build` closes every column once its box is
 final, whatever formed or narrowed it: a decision's box, a helper's reach, a per-row bound folded in, a global
-auxiliary's box (`test_edge_cases.py::test_rounded_box_is_one_point`, the tolerance relative to the top included). A
-`binary` column's bounds are clamped to `[0,1]`: a BOOLEAN is 0 or 1 whatever is written on it (`x >= -1` widens
-nothing; D41 lowers a numeric decision's floor, not a BOOLEAN's).
+auxiliary's box (`suites/robustness/test_edge_cases.py::test_rounded_box_is_one_point`, the tolerance relative to the
+top included). A `binary` column's bounds are clamped to `[0,1]`: a BOOLEAN is 0 or 1 whatever is written on it
+(`x >= -1` widens nothing; D41 lowers a numeric decision's floor, not a BOOLEAN's).
 
 Bounds and type flags then expand across `NumInstances(var)` for each variable, each
 instance's floor read through `SolverInput::InstanceLower`.
@@ -816,7 +816,7 @@ TOO_LARGE of a helper link names the clause that first read the helper as writte
 member or group sum past a DOUBLE (`LinearizeReducerValueLinks`), a member's constant (`DecideModelEmitter::ValueLinks`)
 and a member's computed coefficient (`DecideTreeColumns::Numbers`), through `ReducerValueLinkSpec::source_clause_id` or
 the helper definition's `origin` and `DecideWrittenClause` (the objective when none reads it), on both backends
-(`test_invalid_value_message.py`, `HELPER_SUMS`).
+(`suites/messages/test_invalid_values.py`, `HELPER_SUMS`).
 
 ### A helper written where it is read
 
@@ -840,12 +840,13 @@ nothing:
   (`SolverInput::objective_coefficients`, §3); the constants they carry are in `objective_constant`.
 - **The column layout** gives a written-in instance no column (`SolverInput::written_in`, §1).
 
-`x >= sum(from 2 previous to previous else 0: x) over (...) - t.w` has one column and one row per input row, the
-windows written into their anchors' rows, where a helper per window doubled both. The running example has the deck's
-model, 8 columns and 7 rows (p. 115). DIAGNOSE formulates its repair model from the same input, so it reads the same
-rows, and its findings name them as written. Tests: `test_anr_inlining.py` and `test_anr_nested.py` (model sizes and
-answers), `test/common/test_decidb_helper_form.cpp` (the plan rule), `test/common/test_decidb_helper_inlining.cpp`
-(the layout, the summed row and the objective's members, on hand-built inputs).
+`x >= sum(from 2 previous to previous else 0: x) over (...) - t.w` has one column and one row per input row, the windows
+written into their anchors' rows, where a helper per window doubled both. The running example has the deck's model, 8
+columns and 7 rows (p. 115). DIAGNOSE formulates its repair model from the same input, so it reads the same rows, and
+its findings name them as written. Tests: `suites/pipeline/s06_formulation/test_helper_inlining.py` and
+`suites/language/reducers/test_nested_reducers.py` (model sizes and answers), `test/common/test_decidb_helper_form.cpp`
+(the plan rule), `test/common/test_decidb_helper_inlining.cpp` (the layout, the summed row and the objective's members,
+on hand-built inputs).
 
 ### MIN/MAX objectives
 

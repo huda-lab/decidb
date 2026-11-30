@@ -160,8 +160,8 @@ that is not the plan, so each carries what its rule owes:
 
 A comparator is cheaper than the rule's plan only where the plan does work the comparator does not need. Where a check
 has nothing to raise on the benchmark data (every box is finite and starts at 0), the comparator's header says so and
-leaves it out. `test_direct_comparators.py` checks that every query has exactly one comparator and that each gives the
-answer of its direct plan on a small TPC-H database, to 1e-9.
+leaves it out. `suites/workloads/test_direct_benchmark_comparators.py` checks that every query has exactly one
+comparator and that each gives the answer of its direct plan on a small TPC-H database, to 1e-9.
 
 **The measure.** Both sides run in one `decidb` process under `PRAGMA enable_profiling='json'`, one statement per
 repeat, best of `--repeats`. The first run of each side is not timed: it reads the table in. Each query runs once on all

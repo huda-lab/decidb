@@ -499,7 +499,7 @@ an outer product rather than a linear row.
 entries when writing the matrix row, so collection leaves the golden dump unchanged
 and no result-level test can see it. It spares every other consumer from handling a
 repeated variable index, such as an implied-bound derivation that reads a single
-term's coefficient instead of the sum. `test_like_term_collection.py` pins the
+term's coefficient instead of the sum. `suites/pipeline/s05_optimizer/test_like_term_collection.py` pins the
 *non*-merges, which are the observable direction.
 
 **Why it is triggered from `plan_decide.cpp` rather than inside `OptimizeDecide`.**
@@ -837,7 +837,7 @@ no removal group (§ The value rewrite).
 internal error when a member of a MIN/MAX value link is not linear. The easy identity
 (`BoundDecideClause::minmax_easy`) bounds each member in its own quadratic row, holds no link, and is
 exempt. A body tree preparation misses fails there by name instead of losing its square. Tests:
-`test_minmax_body_definition.py`.
+`suites/pipeline/s05_optimizer/test_nonlinear_body_definition.py`.
 
 ### The value rewrite — `RewriteScopedReducers`
 

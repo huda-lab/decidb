@@ -1,7 +1,7 @@
 """Differential fuzzers for the DECIDE evaluator: nests, frames, bounds and order keys.
 
-Each module generates a query from a seed together with its reading in ``tests/_anr_oracle.py``. The runner runs the
-query on the CLI and judges the answer against that reading, so a later rewrite of the evaluator is measured against
+Each module generates a query from a seed together with its reading in ``testkit/oracle/language.py``. The runner runs
+the query on the CLI and judges the answer against that reading, so a later rewrite of the evaluator is measured against
 what the language defines and not against what the code did. From ``test/decide``::
 
     .venv/bin/python -m fuzz nests --seed 1 --count 200
@@ -15,5 +15,5 @@ as it does for the suite. ``--broken`` swaps in a deliberately wrong oracle, whi
 a fuzzer shows it can fail. A generator stays clear of the open defects the Q7 review lists, each where it draws, and a
 failure ``known.py`` records is counted under its defect and fails no run; the fix of a defect takes its seeds out.
 
-``make decide-test`` runs only ``tests/test_fuzz_smoke.py``: a few seeds of each module.
+``make decide-test`` runs only ``suites/robustness/test_fuzz_smoke.py``: a few seeds of each module.
 """

@@ -77,11 +77,11 @@ needed.
 
 ## Verified by
 
-- `test/decide/tests/test_direct_r4_max_min_fairness.py`: the oracle file, which checks each DeciDB assignment's
+- `test/decide/suites/direct/rules/test_r4_max_min_fairness.py`: the oracle file, which checks each DeciDB assignment's
   feasibility and objective against an independent Gurobi model, on `off` and `require`, with an error table and the
   no-row and empty-source cases pinned on both paths.
-- The R4 `RuleFixture` in `_direct_rule_fixtures.py`, run by `test_direct_rule_conformance.py`, with `late_errors`
-  over many groups and the near misses.
+- The R4 `RuleFixture` in `suites/direct/rule_fixtures.py`, run by `suites/direct/test_rule_conformance.py`, with
+  `late_errors` over many groups and the near misses.
 - `test/common/test_decidb_direct_decline.cpp`: `R4DeclineShapes` and R4's row in `EveryRuleWithItsShapes`.
 
 ## Performance

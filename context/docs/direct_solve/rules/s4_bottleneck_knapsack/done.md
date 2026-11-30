@@ -89,11 +89,11 @@ on `s4` is not monotone in the size (200,000 decisions took less than 100,000); 
 
 ## Verified by
 
-`test/decide/tests/test_direct_s4_bottleneck_knapsack.py` compares S4 with an independent 0-1 oracle: the worked
+`test/decide/suites/direct/rules/test_s4_bottleneck_knapsack.py` compares S4 with an independent 0-1 oracle: the worked
 example, `k = 1`, `k = 0`, `k` equal to the rows, an anchor among and outside the `k` lightest, a best anchor that does
 not fit, negative weights and budgets, negative rewards, NULL rewards beside a negative one, every reward NULL, an
 objective `when` that drops rows, ties in weight and reward, a data budget, `by` groups, and each infeasible case. It
 also checks a parent `LIMIT` and filter, a joined source, ties that end a parallel sort, an empty source, the error
 texts word for word, and a NaN reward on a row the MAX drops (no error on either path). The standard tests
-(`_direct_rule_fixtures.py`) cover S4 as every rule; `test/common/test_decidb_direct_decline.cpp` holds the forms S4
+(`suites/direct/rule_fixtures.py`) cover S4 as every rule; `test/common/test_decidb_direct_decline.cpp` holds the forms S4
 takes, one decline per branch of its proof, and its row in the overlap test against every other rule.

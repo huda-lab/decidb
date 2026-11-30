@@ -13,8 +13,8 @@ from __future__ import annotations
 import math
 import random
 
-from solver.types import ObjSense, VarType
-from tests._anr_oracle import (
+from testkit.oracle.model import ObjSense, VarType
+from testkit.oracle.language import (
     GLOBAL,
     PER_ROW,
     Abs,
@@ -33,8 +33,11 @@ from tests._anr_oracle import (
     le,
     reduce,
 )
+from testkit.cases.build import Text, column, number
+from testkit.cases.sqltext import inline, stored
 
-from .runner import Case, Reference, Text, column, inline, number, stored
+from .runner import Case, Reference
+from testkit.oracle.tolerance import FLOAT
 
 COLUMNS = (
     ("id", "INT"),
@@ -273,7 +276,7 @@ def binding(rng: random.Random, model: AnrModel, scoped, goal: Objective, domain
     held = model.generate(list(before))
     draws = ({atom: rng.choice(list(domains[atom.name])) for atom in free} for _ in range(DRAWS))
     others = (model.evaluate(form, values) for values in draws if model.feasible(held, values))
-    other = next((value for value in others if abs(value - optimum) > 1e-9), optimum)
+    other = next((value for value in others if abs(value - optimum) > FLOAT), optimum)
     if sense == "=":
         return sense, round(other)
     if sense == "<>":

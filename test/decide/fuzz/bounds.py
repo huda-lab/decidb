@@ -10,8 +10,8 @@ from __future__ import annotations
 import dataclasses
 import random
 
-from solver.types import ObjSense, VarType
-from tests._anr_oracle import (
+from testkit.oracle.model import ObjSense, VarType
+from testkit.oracle.language import (
     ABSENT,
     CONSTANT,
     PER_ROW,
@@ -29,8 +29,9 @@ from tests._anr_oracle import (
     clause,
     reduce,
 )
+from testkit.cases.sqltext import inline, stored
 
-from .runner import Case, Reference, inline, stored
+from .runner import Case, Reference
 
 COLUMNS = (
     ("id", "INT"),
@@ -86,8 +87,9 @@ def holds_extremum(expr) -> bool:
 
 
 class BoundModel(AnrModel):
-    """``_anr_oracle``'s reading, where ``=`` refuses a group bound by two values (D85). A MIN or MAX under ``=`` says
-    infeasible instead, as its rewrite splits ``=`` in two (Q7 review, older false errors, finding 12)."""
+    """The language oracle's reading (``testkit/oracle/language.py``), where ``=`` refuses a group bound by two values
+    (D85). A MIN or MAX under ``=`` says infeasible instead, as its rewrite splits ``=`` in two (Q7 review, older false
+    errors, finding 12)."""
 
     def generate(self, clauses):
         instances = []

@@ -22,7 +22,7 @@ INSERT INTO kw VALUES (1, 2, 3, 1, 5), (4, 5, 6, 2, 7);
 
 # ---------------------------------------------------------------------------
 # Scopes parse and bind (their meaning is tested in
-# test/decide/tests/test_scope_*.py). A scope inside an ordinary SQL subquery
+# test/decide/suites/language/). A scope inside an ordinary SQL subquery
 # written in the clause is not supported -- a Not implemented Error, which
 # proves the parser accepted it there too.
 # ---------------------------------------------------------------------------

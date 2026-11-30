@@ -76,10 +76,10 @@ branching; A3 compares four corners per row in one pass, so its time barely move
 
 ## Verified by
 
-`test/decide/tests/test_direct_a3_multilinear_box.py` compares A3 with the independent oracle on Gurobi: the worked
+`test/decide/suites/direct/rules/test_a3_multilinear_box.py` compares A3 with the independent oracle on Gurobi: the worked
 example in both senses, two, three and four decisions, shifted factors, ends read from the row (NULL and `inf`
 included), the pricing query, equal corner values, a coefficient of 0, a NULL weight, an empty box, and parent
-queries. `test_direct_user_facing.py` compares the error texts with the solver's. The standard tests
-(`_direct_rule_fixtures.py`, forced to Gurobi) cover A3 as every rule; `test/common/test_decidb_direct_decline.cpp`
+queries. `suites/direct/test_user_facing.py` compares the error texts with the solver's. The standard tests
+(`suites/direct/rule_fixtures.py`, forced to Gurobi) cover A3 as every rule; `test/common/test_decidb_direct_decline.cpp`
 holds the forms A3 takes, one decline per branch of its proof, and its row in the overlap test against every other
 rule; `test_decidb_direct_readers.cpp` reaches each arm of the product reader.

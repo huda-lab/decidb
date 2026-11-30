@@ -1,374 +1,172 @@
-# DECIDE Test Framework
+# DECIDE test suite
 
-Pytest-based testing for DeciDB's DECIDE clause. Each correctness test has a
-hand-written Python oracle that builds an ILP model using gurobipy directly —
-no SQL parsing in the oracle. Oracle results are cached on disk so the solver
-only runs when a test or the database changes.
+The pytest suite of DeciDB's DECIDE clause. A correctness test judges DeciDB's answer against an oracle that reads no
+SQL. How the suite is built: [`context/docs/testing/design.md`](../../context/docs/testing/design.md). What to touch
+for each kind of change: [`recipes.md`](../../context/docs/testing/recipes.md). The oracle, fixtures and adding a test
+step by step: [`oracle.md`](../../context/docs/testing/oracle.md). Which tests cover what:
+[`inventory.md`](../../context/docs/testing/inventory.md).
 
-## Quick Start
+## Running tests
+
+Build first with `make release`: the suite runs `build/release/decidb` (`DECIDB_EXE_PATH` names another binary). From
+the repository root:
 
 ```bash
-# From the repo root — creates .venv, installs deps, runs all tests:
-make decide-test
-
-# Or directly:
-./test/decide/run_tests.sh
-
-# Just set up the virtualenv without running tests:
-make decide-setup
+make decide-test                                 # the golden model check, then the whole suite
+make decide-smoke                                # the smoke tier, serially, in seconds
+./test/decide/run_tests.sh -k bilinear           # tests whose name, file or folder holds the text
+./test/decide/run_tests.sh -k s08_execution      # a folder of the suite
+./test/decide/run_tests.sh -m "not timing"       # every test but those that wait on a real clock
+./test/decide/run_tests.sh -m ci                 # DeciDB on HiGHS, gurobipy's bundled licence
+./test/decide/run_tests.sh -m large_scale        # only the scale tests
+make decide-setup                                # create or refresh the virtualenv; runs no test
 ```
 
-The `run_tests.sh` script automatically creates a virtualenv at
-`test/decide/.venv/` on first run, installs all dependencies, and then
-invokes pytest.
+`run_tests.sh` creates `test/decide/.venv/` on first run with Python 3.11 or newer (the newest of 3.13, 3.12 and 3.11
+on the PATH, or `DECIDE_PYTHON`), installs `requirements.txt`, stops unless gurobipy can start a Gurobi environment,
+and runs pytest on `suites/`; its arguments go to pytest. A virtualenv made with an older Python is rebuilt.
 
-### Parallelism
+`-k` matches text, ignoring case, in a test's name and parameter id, its file, folder and class, and the names of its
+marks. The tier marks are listed in `design.md` § Tiers.
 
-Tests run across **8 xdist workers by default** (~25s, vs ~130s serially). The
-suite parallelizes well because its cost is dominated by tests that sit on a
-wall-clock solver time limit rather than by CPU work — `test_query_diagnostics_slow.py`
-alone is ~46% of a serial run.
+Tests run on 8 xdist workers by default:
 
 ```bash
 DECIDE_TEST_JOBS=4 ./test/decide/run_tests.sh   # 4 workers
-DECIDE_TEST_JOBS=0 ./test/decide/run_tests.sh   # serial, for readable output
-./test/decide/run_tests.sh -n 2                 # explicit -n always wins
+DECIDE_TEST_JOBS=0 ./test/decide/run_tests.sh   # serial, for readable output or an order-dependent failure
 ```
 
-Run serially when you need a single test's stdout/stderr uninterleaved, or when
-bisecting an order-dependent failure.
+## Modes
 
-## Setup (Manual)
+| Mode | Variable | Effect |
+|---|---|---|
+| auto | none | DeciDB picks its backend (Gurobi when available); direct solve is on |
+| off | `DECIDB_TEST_DIRECT_SOLVE=off` | direct solve is off, so the solver answers |
+| serializer | `DECIDB_VERIFY_SERIALIZER=1` | DuckDB serializes each bound plan, reads it back and runs the copy |
+| highs | `DECIDB_FORCE_SOLVER=highs` | DeciDB solves with HiGHS |
+
+DeciDB reads `DECIDB_FORCE_SOLVER` from its environment, so it reaches every query except those of a test that pins
+its own backend (`decidb_cli_gurobi`, `decidb_cli_highs`). The harness (`testkit/harness/cli.py`) hands the other two
+to each DeciDB process as startup commands (`SET decide_direct_solve`, `PRAGMA verify_serializer`), and does the same
+for `DECIDB_TEST_DECIDE_DEBUG` (`SET decide_debug`). `execute_interactive` and `execute_interrupted` start DeciDB
+without these settings, `execute_counting_cpu` skips the serializer, and `dump_model` always runs with direct solve off,
+since only the solver path builds a model.
+
+`test/decide/modes.sh` is the one list of the four modes. `test/decide/run_direct_matrix.sh` runs `make decide-test`
+in each mode and `build/release/test/unittest "[decidb]"`, prints one line each, and writes its logs to
+`results/matrix_<time>/`. `make decide-test-debug` runs the suite against `build/debug/decidb` with the timing tests'
+budgets multiplied by `DECIDE_DEBUG_TIME_SCALE` (default 8).
+
+## The oracle and its licence
+
+The oracle solves with gurobipy, so the suite needs a Gurobi licence (check it with `grbprobe`, or point
+`GRB_LICENSE_FILE` at it). Without a licence file, gurobipy starts on the size-limited licence its wheel bundles, and a
+model past its limits fails at its solve. DeciDB runs every query on `decidb.db`, the TPC-H database at the repository
+root (`DECIDB_DB_PATH` names another). The oracle reads the same data from `_tpch_oracle.duckdb`, which the suite
+generates on first use with plain DuckDB (`CALL dbgen(sf=0.01)`).
+
+## Oracle cache
+
+Oracle results are cached in `results/oracle_cache.v2.json`, keyed by the model a test builds: the sha256 of the
+recorded model, its solve settings and the replay file (`testkit/oracle/solvers/gurobi.py`). Tests that build one model
+share its entry, a renamed or moved test keeps its entries, and a changed model solves again. `run_tests.sh` sets
+`PYTHONHASHSEED=0`, because a few tests build their model in the order of a set; another seed only costs solves. The
+key holds no gurobipy version: after upgrading gurobipy, delete the file once.
+
+Only `make decide-test` prunes, by passing `--oracle-prune`: when its run of the whole suite passes, it drops the
+entries the run did not use. Every other run keeps every entry. Each run ends with one line of counts (lookups, hits,
+misses, stored, pruned, conflicts). The format and the merge of the workers' entries are in `oracle.md` §3.4.
 
 ```bash
-# Create virtualenv
-python3 -m venv test/decide/.venv
-source test/decide/.venv/bin/activate
-
-# Install dependencies (vanilla duckdb, gurobipy, pytest)
-pip install -r test/decide/requirements.txt
-# gurobipy requires a valid Gurobi license; run_tests.sh pre-flights this.
-
-# Ensure decidb executable + decidb.db exist
-make                   # build DeciDB executable (build/release/decidb)
-# decidb.db should already exist; if not, generate TPC-H data via DeciDB
+rm test/decide/results/oracle_cache.v2.json    # force a full re-solve
+make decide-clean-results                      # delete the matrix logs; ORACLE_CACHE=1 and SUITE_LOGS=1 add those
 ```
 
-> **Note:** The DeciDB Python package (`tools/pythonpkg`) is **not** required.
-> DECIDE queries run via the native CLI executable, and oracle data fetching
-> uses vanilla `duckdb` with a separately generated TPC-H database.
+## Golden model dumps
 
-## Running Tests
+`make decide-test` first diffs the model DeciDB builds for each query of `golden/corpus.sql` against the committed
+baselines, one per backend, and fails on any difference: two models can share every optimum, so only this check sees a
+change to a model that keeps every answer. `make decide-golden` runs it alone. When a change is meant to move a model,
+read the diff, then regenerate and commit the baselines with the change:
 
 ```bash
-# Run all tests
-make decide-test
-
-# Run by category marker (-m)
-./test/decide/run_tests.sh -m var_boolean            # boolean variable tests
-./test/decide/run_tests.sh -m var_integer            # integer variable tests
-./test/decide/run_tests.sh -m cons_aggregate         # SUM constraint tests
-./test/decide/run_tests.sh -m cons_perrow            # per-row bound tests
-./test/decide/run_tests.sh -m cons_between           # BETWEEN constraint tests
-./test/decide/run_tests.sh -m cons_comparison        # comparison operator tests (=, <, >)
-./test/decide/run_tests.sh -m cons_in                # IN domain tests
-./test/decide/run_tests.sh -m edge_case              # boundary / degenerate input tests
-./test/decide/run_tests.sh -m when_constraint        # when c: in front of a constraint
-./test/decide/run_tests.sh -m when_objective         # when c: in front of the objective
-./test/decide/run_tests.sh -m when_row            # when c: on a per-row bound
-./test/decide/run_tests.sh -m when_compound          # compound when conditions (and/or)
-./test/decide/run_tests.sh -m per_clause             # per K: in front of a constraint
-./test/decide/run_tests.sh -m explain                # EXPLAIN / EXPLAIN ANALYZE output tests
-./test/decide/run_tests.sh -m sql_joins              # JOIN tests
-./test/decide/run_tests.sh -m query_diagnostics      # DECIDE diagnostic failure/reporting tests
-./test/decide/run_tests.sh -m large_scale            # the two oracle-checked scale tests
-
-# Meta markers — combine multiple categories
-./test/decide/run_tests.sh -m "correctness"          # all oracle comparison tests
-./test/decide/run_tests.sh -m "error"                # all error tests (parser + binder + infeasible)
-./test/decide/run_tests.sh -m "not large_scale"      # skip the scale tests
-
-# Boolean expressions on markers
-./test/decide/run_tests.sh -m "when_constraint or when_objective"   # all when tests on constraints + objectives
-./test/decide/run_tests.sh -m "correctness and not large_scale"     # oracle comparisons without the scale tests
-
-# Run a specific test file or function
-./test/decide/run_tests.sh -k test_var_boolean
-./test/decide/run_tests.sh -k test_q01_knapsack_binary
+test/decide/golden/capture.sh --solver gurobi
 ```
-
-## Test Categories
-
-### Variable Types
-
-| Marker | File |
-|--------|------|
-| `var_boolean` | `test_var_boolean.py` |
-| `var_integer` | `test_var_integer.py` |
-| `var_multi` | `test_var_multi.py` |
-
-### Constraints
-
-| Marker | File |
-|--------|------|
-| `cons_aggregate` | `test_cons_aggregate.py` |
-| `cons_perrow` | `test_cons_perrow.py` |
-| `cons_mixed` | `test_cons_mixed.py` |
-| `cons_between` | `test_cons_between.py` |
-| `cons_multi` | `test_cons_multi.py` |
-| `cons_subquery` | `test_cons_subquery.py` |
-| `cons_comparison` | `test_cons_comparison.py` |
-| `cons_in` | `test_cons_in.py` |
-
-### Objectives
-
-| Marker | File |
-|--------|------|
-| `obj_maximize` | tests across many files |
-| `obj_minimize` | `test_obj_minimize.py` |
-| `obj_complex` | `test_obj_complex_coeffs.py` |
-
-### `when` in front of a clause
-
-| Marker | File |
-|--------|------|
-| `when_constraint` | `test_when_constraint.py` |
-| `when_objective` | `test_when_objective.py` |
-| `when_row` | `test_when_row.py` |
-| `when_compound` | `test_when_compound.py` |
-
-### SQL Features
-
-| Marker | File |
-|--------|------|
-| `sql_joins` | `test_sql_joins.py` |
-| `sql_subquery` | `test_cons_subquery.py`, `test_nested_decide.py` |
-
-### Edge Cases
-
-| Marker | File |
-|--------|------|
-| `edge_case` | `test_edge_cases.py` |
-
-### Error Cases
-
-| Marker | File |
-|--------|------|
-| `error_parser` | `test_error_parser.py` |
-| `error_binder` | `test_error_binder.py` |
-| `error_infeasible` | `test_error_infeasible.py` |
-
-### `per` in front of a constraint
-
-| Marker | File |
-|--------|------|
-| `per_clause` | `test_per_clause.py` |
-
-### The scope language
-
-The `per` / `when` / `by` language as a whole is covered by the scope suites,
-`tests/test_scope_*.py`, which no single marker selects (`-k test_scope` does):
-declarations, constraint scopes, `by`, a reducer's own scope, the objective,
-determination, the helper-decision rewrite, the deck examples, bare clauses,
-combinations, the EXPLAIN / DIAGNOSE echo and the old forms that are now syntax errors. They are judged
-by `tests/_scope_oracle.py` or `tests/_brute_force.py` rather than a hand-built
-gurobipy model; see `context/docs/testing/oracle.md` §3.10 and
-`context/docs/testing/scope_suite.md`.
-
-### EXPLAIN Output
-
-| Marker | File |
-|--------|------|
-| `explain` | `test_explain.py` |
-
-### Query Diagnostics
-
-| Marker | Coverage |
-|--------|----------|
-| `query_diagnostics` | Structured solver statuses, the `DIAGNOSE` prefix as the only trigger, the flat findings relation's schema and composability, unbounded variable naming, escaping-instance characterization, and slow-solve reporting / continuation |
-
-### Scale & Performance
-
-| Marker | File |
-|--------|------|
-| `large_scale` | `test_large_scale.py` |
-
-See `context/docs/performance/benchmarking/scale_tests.md`.
-
-### Meta Markers
-
-These select across multiple files:
-
-| Marker | What it selects |
-|--------|----------------|
-| `correctness` | All oracle-comparison correctness tests |
-| `error` | All error tests (parser + binder + infeasible) |
-| `performance` | All performance measurement tests |
-
-## Solution Comparison
-
-Each correctness test compares DeciDB output against the oracle at two levels:
-
-1. **Objective value** — the total objective must match within tolerance (1e-4).
-2. **Decision variable vector** — both sides are sorted by all non-decision
-   columns, then variable assignments are compared element-wise.
-
-The comparison produces a status:
-
-| Status | Meaning |
-|--------|---------|
-| `identical` | Objective AND all variable assignments match |
-| `optimal` | Objective matches but at least one assignment differs (alternate optimal) |
-
-Both the status and the full decide vector are stored in the perf JSON and
-oracle cache. Both DeciDB (via dynamic-loaded libgurobi in the CLI) and the
-oracle (gurobipy) use Gurobi. Most tests report `identical`; the `optimal`
-status appears when the problem has multiple optima and the two Gurobi runs
-pick different ones — that is not a correctness failure, it's an alternate
-optimal solution at the same objective value.
-
-## Oracle Cache
-
-Oracle solver results are cached in `results/oracle_cache.json`. What a hit and a miss do, how an entry is keyed and
-invalidated, and when stale entries are pruned: `context/docs/testing/oracle.md` §3.4.
-
-Under xdist each worker builds its own `OracleCache` over the slice of tests it
-was handed, so **no worker writes the shared file**: its GC would prune every
-entry the other workers owned, and the last writer would win. Workers hand back
-a `worker_report()` (entries solved this session + the set of test IDs they
-visited) over xdist's `workeroutput` channel; the controller merges them in
-`pytest_sessionfinish` and GCs against the union. The report rides the worker's
-shutdown event rather than a file the worker drops on its way out, which is what
-makes the GC safe: a worker that crashes and gets replaced delivers no report,
-the controller notices the gap and skips pruning. A missing *file* would have
-been indistinguishable from a worker that legitimately touched nothing.
-
-To force a full re-solve, delete the cache file:
 
 ```bash
-rm test/decide/results/oracle_cache.json
+test/decide/golden/capture.sh --solver highs
 ```
 
-## Adding a New Test
+More in `oracle.md` §9.
 
-The steps, with a worked example: `context/docs/testing/oracle.md` §7.
+## Suite log
 
-Write DECIDE in the current syntax (`context/docs/language/guide.md`).
-`decidb_cli` fails any run whose output shows an internal error or an internal name.
-
-### Never assert on user-facing message text
-
-Error messages, caveats and diagnostic prose are owned by the user-facing-output principle
-(see `CLAUDE.md`) and get reworded whenever the wording can be made clearer or less jargon-y.
-A test that greps them silently stops matching — it does not fail loudly, it just stops doing
-its job. That already happened once: the QCQP retry in `test_quadratic_constraints.py` matched
-`solver status 13|[Ss]uboptimal`, the caveat was reworded to *"DECIDE is returning a feasible
-solution — the solver could not prove it is the best possible"*, and the file turned into an
-intermittent red.
-
-To recognize a **solver terminal**, use the marker channel instead of the prose:
-
-- DeciDB emits `DECIDB_STATUS: <TERMINAL>` on stderr when `DECIDB_STATUS_MARKERS` is set
-  (currently `SUBOPTIMAL` only; `physical_decide.cpp`, SOLVED arm). Gated on the env var so
-  user-facing output is byte-identical without it.
-- `DeciDBCli.execute` sets that env var, strips marker lines before classifying stderr, and
-  exposes the terminal as `DeciDBCliError.status`. Branch on `e.status == "SUBOPTIMAL"`, never
-  on `str(e)`.
-- `execute_raw` / `execute_script` / `execute_interactive` deliberately do **not** request
-  markers: their callers classify raw stderr themselves and would read a marker line as an
-  error. If a new terminal needs surfacing there, strip it at the call site first.
-
-Asserting that an error *is about* the right thing (`assert "quadratic" in msg.lower()`) is
-still fine — that is a coarse topic check, not a dependency on exact wording.
-
-## Performance Results
-
-After each run, a summary table is printed and a JSON file is saved to
-`results/perf_YYYYMMDD_HHMMSS.json`. Each record includes timing data,
-the comparison status (`identical`/`optimal`), and the full decide vector.
-
-One run produces exactly one file regardless of worker count: under xdist each
-worker returns its records over `workeroutput` and the controller writes the
-merged set. These files are never pruned automatically, so `results/` grows by
-one file per run — delete `results/perf_*.json` periodically (it reached 549
-files / 83MB before its first cleanup).
-
-## Suite Log
-
-A log of what every query of the suite prints, in each mode, so that a change to the evaluator can be measured
-against the output from before it: each query must print what it printed then.
+A log of what every query of the suite prints, in each mode, so a change can be measured against the output from
+before it.
 
 ```bash
 test/decide/capture_suite_log.sh capture                       # four modes into results/suite_log_<short hash>/
-test/decide/capture_suite_log.sh capture --modes auto -k anr   # one mode, part of the suite
-test/decide/capture_suite_log.sh compare OLD NEW [--limit N]   # query by query
+test/decide/capture_suite_log.sh capture --modes auto -k avg   # one mode, part of the suite
+test/decide/capture_suite_log.sh compare OLD NEW [--again OLD_AGAIN] [--limit N]
 ```
 
-**Capture.** `DECIDB_SUITE_LOG=<dir>` turns on `_log_query` in `decidb_cli.py`; unset, nothing is written. Each query
-the wrapper runs becomes one JSON line in its xdist worker's file: the mode, the test, the environment the wrapper
-added, the SQL, the exit code, stdout and stderr. The script runs the four modes of `run_direct_matrix.sh` (`auto`,
-`off`, `serializer`, `highs`). Each mode's folder also holds `junit.xml`, `pytest.log` and a manifest of the commit, the
-uncommitted `src` files and the binary's checksum. Any other `DECIDB_` variable stays on, as it does for the suite.
-Only queries that go through the wrapper are logged:
-`golden/capture.sh` and the fuzz runner call the binary themselves.
+A capture sets `DECIDB_SUITE_LOG=<dir>`, and the harness appends one JSON line per query (mode, test, environment, SQL,
+exit code, stdout, stderr). The compare pairs queries by SQL and environment, never by test; what a run may vary
+(numbers past 6 places, row order, timings, temporary paths) is in the docstring of `testkit/harness/suite_log.py`. A
+query with several optimal answers can print another in a second run of the same binary: `--again` names a second log
+of OLD's commit, and an output either run printed counts as seen. Exit code 0 means no difference, 1 some, 2 a log
+with no mode. `golden/capture.sh` and the fuzz runner call the binary themselves and are not logged.
 
-**Compare.** `suite_log.py` pairs queries by SQL and wrapper environment, never by test, since a session fixture's query
-runs under whichever test a worker reached first. A query's runs compare as a set. What a run may vary is listed in its
-docstring:
-- numbers: stdout alone goes through `golden/normalize_results.py`, since stderr's spaces place an error's caret;
-- row order: rows are sorted unless the query is an EXPLAIN or has an ORDER BY outside every parenthesis;
-- timings and the `DECIDB_PROFILE` lines;
-- temporary paths in the SQL and the environment (no query has printed one);
-- `unproven`: a solve every run stopped before it proved an answer. What it held at the stop is waived: its report past
-  what stopped it, and in its box the values of each column a declarator names (`x` of `x(BOOL)`). That holds only
-  when every test that ran the query passed in both logs and the rest of the output matches: the row count, the keys,
-  the types and every other column. A stop's rows come back only in a box (`execute_interrupted`,
-  `execute_interactive`), so rows in another form, or a column computed from a decision, keep their values and differ.
+## Coverage
 
-Any other change is a difference, a changed value included. No output states the objective, so the log cannot tell an
-alternate optimum from a wrong answer, and a person reads each one. The exit code is 0 with no difference, 1 with some
-(a query or a mode only one log holds counts), and 2 when a log holds no mode. `tests/test_suite_log_compare.py` tests
-each rule on logged records: a pair of two captures where a rule waives what moved between them, otherwise a record
-changed in what the rule is about.
+`make decide-coverage` (8 minutes or more) builds an instrumented DeciDB in `build/coverage`, runs the suite with one
+profile per test (`run_coverage.sh`) and `unittest "[decidb]"`, and reports which branch arms each test reaches and
+every arm no test reaches. `COVERAGE_SOURCES` names the instrumented files (default: the direct-solve code and
+`decide_rewrite_rhs_bounds.cpp`). The report is `build/coverage/run/report.json` (`COVERAGE_RUN_DIR` names another
+folder); `test/decide/coverage_report.py compare OLD_DIR NEW_DIR` lists the arms one run reaches and the other does
+not.
 
-`test_r1_a_volatile_source_is_read_once` reads an unseeded `random()`, so it differs in every compare, even between
-two captures of one binary. Compare a first capture with a second one of the same commit before using it as a
-baseline.
+## Fuzzers
 
-## Architecture
+`fuzz/` generates a query from each seed with its reading in `testkit/oracle/language.py`, runs it and judges the answer
+against that reading. `make decide-test` runs a few seeds of each module (`suites/robustness/test_fuzz_smoke.py`). From
+`test/decide`:
+
+```bash
+.venv/bin/python -m fuzz nests --seed 1 --count 200
+.venv/bin/python -m fuzz all --count 300 --solver highs
+```
+
+`make decide-fuzz` runs `FUZZ_COUNT` seeds of each module (default 1000) on DeciDB's own backend, then
+`FUZZ_HIGHS_COUNT` (default 400) under HiGHS, inside the seed ranges `fuzz/known.py` records its failures from, so only
+a new failure fails. `make decide-extended`, for nightly and release runs, is `decide-fuzz` then `decide-test-debug`
+(run `make debug` first). The rest is in the docstring of `fuzz/__init__.py`.
+
+## Writing a test
+
+The steps, with a worked example, are `oracle.md` §7; write DECIDE in the current syntax
+(`context/docs/language/guide.md`). Assert an error by its kind and place with `assert_error_at`, never by its wording.
+Read a solver's terminal status from `DeciDBCliError.status`, never from the message: only `execute` asks DeciDB for
+its `DECIDB_STATUS:` marker line, keeps it out of the error it raises, and puts the status in `DeciDBCliError.status`.
+
+## Layout
 
 ```
 test/decide/
-├── conftest.py          # Fixtures (CLI wrapper, duckdb conn, solver, cache, perf)
-├── decidb_cli.py        # Subprocess wrapper for build/release/decidb executable
-├── capture_suite_log.sh # Capture the suite log in each mode; compare two (see Suite Log)
-├── suite_log.py         # Compare two suite logs, query by query
-├── oracle_cache.py      # Oracle result cache + CachedOracleSolver wrapper
-├── solver/              # Gurobi-only oracle solver abstraction
-├── comparison/          # Solution comparison (objective + variable vector)
-├── performance/         # Perf tracking and reporting
-├── _tpch_oracle.duckdb  # Auto-generated vanilla TPC-H database (gitignored)
-├── results/             # JSON output (gitignored)
-│   ├── oracle_cache.json
-│   └── perf_*.json
-└── tests/               # All test files by category
+├── run_tests.sh            # virtualenv, licence check, pytest
+├── modes.sh                # the four modes, each a label and its switch
+├── run_direct_matrix.sh    # the four modes and the C++ tests, one line each
+├── capture_suite_log.sh    # capture the suite log in each mode; compare two logs
+├── run_coverage.sh         # the suite with one coverage profile per test
+├── conftest.py             # fixtures
+├── pytest.ini              # registered marks, --strict-markers, pythonpath, the kit's plugins
+├── coverage_plugin.py      # per-test coverage profiles, inert unless DECIDB_COVERAGE_DIR is set
+├── coverage_report.py      # coverage report and comparison
+├── testkit/                # the kit: harness/, oracle/, judge/, cases/, plugins/ (design.md § The kit's layers)
+├── suites/                 # the tests, one folder per kind of promise (design.md § Where a test goes)
+├── golden/                 # golden model dumps: corpus, baselines, check and capture
+├── fuzz/                   # differential fuzzers
+├── tools/                  # inventory.py and citations.py write the generated pages; twins.py the twin modules
+├── _tpch_oracle.duckdb     # the oracle's TPC-H data (generated, gitignored)
+└── results/                # oracle_cache.v2.json and run logs (gitignored)
 ```
-
-### Data Flow
-
-```
-┌─────────────────────────────────┐    ┌──────────────────────────────────┐
-│  DeciDB (DECIDE queries)        │    │  Oracle (data fetching + ILP)    │
-│                                 │    │                                  │
-│  build/release/decidb (CLI)     │    │  vanilla duckdb (Python package) │
-│  ↕ subprocess                   │    │  ↕ in-process                    │
-│  decidb.db (DeciDB format)      │    │  _tpch_oracle.duckdb (vanilla)   │
-│  solver: Gurobi (dlopen libgrb) │    │  solver: gurobipy                │
-└─────────────────────────────────┘    └──────────────────────────────────┘
-         │                                        │
-         └──── compare_solutions() ◄──────────────┘
-```
-
-Both databases contain identical TPC-H data (same deterministic dbgen
-algorithm and scale factor).  The oracle is completely independent of
-DeciDB — no `import decidb` anywhere in the test code.

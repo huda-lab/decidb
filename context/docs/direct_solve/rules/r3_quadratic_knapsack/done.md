@@ -127,12 +127,12 @@ and the plan's three reads and its window cost `r3_groups` more than Gurobi's so
 
 ## Verified by
 
-- `test_direct_r3_quadratic_knapsack.py`: an independent Gurobi oracle, the solver path and the direct path agree on the
+- `suites/direct/rules/test_r3_quadratic_knapsack.py`: an independent Gurobi oracle, the solver path and the direct path agree on the
   objective and the amounts, for each limit spelling, an equality, clamped rows, coincident breakpoints, weights of
   mixed sign and zero, infinite ends, the linear forms, groups, `when`, `per`, data limits from either side, the
   infeasible cases, three parent queries, several decisions in one budget (two curvatures, a decision the budget does
   not name, decisions under a key), a target divided by a constant, a NOT NULL target read through a subquery, a CTE
   and a join, and the error cases on both paths.
-- `test_direct_rule_conformance.py` (`R3` in `_direct_rule_fixtures.py`): schema, prepared plans, serialization,
+- `suites/direct/test_rule_conformance.py` (`R3` in `suites/direct/rule_fixtures.py`): schema, prepared plans, serialization,
   EXPLAIN, near misses, and errors on the last of 5,000 rows in fifty groups.
 - `test_decidb_direct_decline.cpp`: `R3AppliesShapes`, `R3DeclineShapes`, and R3's row in `EveryRuleWithItsShapes`.

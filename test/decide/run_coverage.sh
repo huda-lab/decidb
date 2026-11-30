@@ -41,12 +41,8 @@ fi
 export DECIDB_EXE_PATH="${EXE}"
 export DECIDB_COVERAGE_DIR="${OUT_DIR}"
 # A test's profile is written when its CLI exits, under the LLVM_PROFILE_FILE of that test; a long-lived
-# session (decidb_cli.py) is started once and killed, so it would write none.
+# session (testkit/harness/process.py) is started once and killed, so it would write none.
 export DECIDB_TEST_REUSE_PROCESS=0
 export PYTHONPATH="${SCRIPT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
 
-# `-m` is not a test filter here. conftest.py prunes the oracle cache after a run that has no
-# -k/-m, on the grounds that it saw every test; a run of a subset (node ids) would delete the
-# cache entries of every other test, and a miss needs a Gurobi licence. A marker expression that
-# matches everything keeps that pruning off. No test carries this marker.
-exec "${SCRIPT_DIR}/run_tests.sh" -p coverage_plugin -m "not h30_no_such_marker" "$@"
+exec "${SCRIPT_DIR}/run_tests.sh" -p coverage_plugin "$@"

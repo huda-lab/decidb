@@ -115,15 +115,15 @@ and constant weights that add up past a DOUBLE raise the solver's TOO_LARGE text
 
 ## Tests
 
-- Conformance: the `S3` fixture in `test/decide/tests/_direct_rule_fixtures.py` (the worked example; near misses for a
+- Conformance: the `S3` fixture in `test/decide/suites/direct/rule_fixtures.py` (the worked example; near misses for a
   value per row in the objective, a strict `<` over an integer weight, an objective `when` that is not the budget's, a
   second constraint and `>=` with a maximized count; `2 * SUM(x)`, a constant weight of 2, a budget `when`, the same
   `when` on the objective, a row fixed to 1 and `>=` with a minimized count apply; a NaN weight on the last of 5,000
   rows).
-- Differential oracle: `test/decide/tests/test_direct_s3_max_cardinality_knapsack.py`, `CASES`: the worked example in
-  both orders, zero and negative weights, a negative budget met by negative weights, ties, a budget that fits every row
-  and one that fits only the empty prefix, a column limit and a group reducer limit, `by` groups with column and
-  constant budgets, rows whose `by` key is NULL, constant factors outside and inside the sum, a constant weight,
+- Differential oracle: `test/decide/suites/direct/rules/test_s3_max_cardinality_knapsack.py`, `CASES`: the worked
+  example in both orders, zero and negative weights, a negative budget met by negative weights, ties, a budget that fits
+  every row and one that fits only the empty prefix, a column limit and a group reducer limit, `by` groups with column
+  and constant budgets, rows whose `by` key is NULL, constant factors outside and inside the sum, a constant weight,
   duplicate rows and a NULL weight; a `when` in front of the budget, inside its sum and both, with negative weights,
   `by` groups and limits read on kept rows, and the objective's `when` equal to the budget's; rows fixed to 1 and to 0
   of each sign of weight, constant and data bounds, a fixed total meeting the budget exactly or rescued by a negative
@@ -146,7 +146,7 @@ and constant weights that add up past a DOUBLE raise the solver's TOO_LARGE text
   `test_s3_fixed_rows_past_a_double_raise_where_the_solver_answers`.
 - Ties under a parallel sort: `test_s3_a_budget_that_ends_inside_a_run_of_ties_holds_when_the_sort_runs_in_parallel`
   (250,000 rows over more than one row group, four threads; below about 200,000 rows DuckDB keeps one tie order).
-- Error text: `test_s3_infeasible_error_is_the_solvers_error_word_for_word` in `test_direct_user_facing.py`.
+- Error text: `test_s3_infeasible_error_is_the_solvers_error_word_for_word` in `suites/direct/test_user_facing.py`.
 - C++: `S3AppliesShapes` and `S3DeclineShapes` in `test/common/test_decidb_direct_decline.cpp`, one decline per
   `CheckCondition` branch, and the partition test against every other rule.
 

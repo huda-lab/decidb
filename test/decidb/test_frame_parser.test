@@ -217,7 +217,7 @@ SELECT id, x FROM T DECIDE x(REAL) SUCH THAT at(previous else at(next: x) over (
 Binder Error: a frame selector inside 'at(previous else at(next: x) over (T.period): x) over (T.period)' is not allowed
 
 # a data coefficient on a decision frame is a linear term (a decision or a square on one is a quadratic term,
-# test_anr_frames.py)
+# suites/language/frames/test_frames.py)
 query II
 SELECT id, x FROM T DECIDE x(INT) SUCH THAT x <= 9 AND T.price * at(previous: x) over (T.period within T.product) <= 3 MAXIMIZE sum(x) ORDER BY id;
 ----
