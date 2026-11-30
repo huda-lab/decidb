@@ -4,7 +4,7 @@ Every case is one DECIDE query over a cross product of two temporary tables, sou
 destinations `d(did, dpos, demand)`, whose positions and masses are declared NOT NULL (the rule reads no other): one
 REAL flow per pair, `per s` shipping each source's supply and `per d` receiving each destination's demand. The oracle
 builds its own model from the raw rows: one continuous variable of at least 0 for each pair row, one equality for each
-distinct source row and each distinct destination row (a class is a whole row). DeciDB runs the query with
+distinct source row and each distinct destination row (a class is a whole row, or the columns a column key names). DeciDB runs the query with
 `decide_direct_solve='off'` (the solver) and `'require'` (direct solve; a query the rule does not apply to fails). The
 case passes when all three agree: both runs return flows that meet every class's mass and reach the oracle's objective
 (the flows may differ on ties), or all three say infeasible.
@@ -112,6 +112,17 @@ ORACLE_CASES = {
         _abs,
         sources=[(1, 1.0, -1e-7), (2, 5.0, 5.0)],
     ),
+    # A column key that holds the mass column keeps the mass a column of the source: rows 1 and 2 are one class of
+    # (position, supply), which ships 2 once.
+    "column_key_holding_the_mass": _case(
+        f"MINIMIZE SUM({ABS} * flow)",
+        _abs,
+        sources=[(1, 1.0, 2.0), (2, 1.0, 2.0), (3, 5.0, 3.0), (4, 2.0, 1.0)],
+        destinations=[(1, 0.0, 2.0), (2, 6.0, 4.0)],
+        per_side="per s.spos, s.supply: SUM(flow) by (s.spos, s.supply) = s.supply "
+        "AND per d: SUM(flow) by (d) = d.demand",
+        source_class=(1, 2),
+    ),
     # Infeasible: totals 5 and 6, and a mass of -1 though the totals balance.
     "totals_differ": _case(f"MINIMIZE SUM({ABS} * flow)", _abs, destinations=[(1, 2.0, 1.0), (2, 4.0, 5.0)]),
     "negative_mass": _case(
@@ -141,7 +152,7 @@ def _tables(case):
 
 
 def _sql(case, wrap="plain"):
-    decide = f"FROM s CROSS JOIN d DECIDE flow(REAL) SUCH THAT {PER_SIDE} {case['objective']}"
+    decide = f"FROM s CROSS JOIN d DECIDE flow(REAL) SUCH THAT {case.get('per_side', PER_SIDE)} {case['objective']}"
     select = "SELECT sid, spos, supply, did, dpos, demand, flow"
     setup = _tables(case)
     if wrap == "plain":
@@ -154,16 +165,24 @@ def _sql(case, wrap="plain"):
     raise ValueError(wrap)
 
 
+def _source_class(case, row):
+    """The class of a source row: the whole row under `per s`, or the columns a column key names."""
+    return tuple(row[k] for k in case.get("source_class", range(3)))
+
+
 def _oracle_model(oracle_solver, case):
-    """One continuous variable of at least 0 for each pair row, one equality for each distinct row of each side."""
+    """One continuous variable of at least 0 for each pair row, one equality for each source class and each distinct
+    destination row."""
     sources, destinations = case["sources"], case["destinations"]
     oracle_solver.create_model("direct_o2_monge_transportation")
     pairs = {(i, j): f"flow_{i}_{j}" for i in range(len(sources)) for j in range(len(destinations))}
     for name in pairs.values():
         oracle_solver.add_variable(name, VarType.CONTINUOUS, lb=0.0)
-    for distinct in set(sources):
+    for distinct in {_source_class(case, row): row[2] for row in sources}.items():
         oracle_solver.add_constraint(
-            {n: 1.0 for (i, _), n in pairs.items() if sources[i] == distinct}, "=", float(distinct[2])
+            {n: 1.0 for (i, _), n in pairs.items() if _source_class(case, sources[i]) == distinct[0]},
+            "=",
+            float(distinct[1]),
         )
     for distinct in set(destinations):
         oracle_solver.add_constraint(
@@ -183,10 +202,12 @@ def _check_flows(case, oracle, rows, columns, mode):
     assert columns == ["sid", "spos", "supply", "did", "dpos", "demand", "flow"], mode
     assert Counter(tuple(row[:6]) for row in rows) == Counter(s + d for s in sources for d in destinations), mode
     assert all(type(row[6]) is float and row[6] >= -TOLERANCE for row in rows), mode
-    for classes, part in ((sources, slice(0, 3)), (destinations, slice(3, 6))):
-        for distinct in set(classes):
-            shipped = sum(row[6] for row in rows if tuple(row[part]) == distinct)
-            assert shipped == pytest.approx(distinct[2], abs=TOLERANCE), (mode, distinct, shipped)
+    for distinct, mass in {_source_class(case, row): row[2] for row in sources}.items():
+        shipped = sum(row[6] for row in rows if _source_class(case, row[0:3]) == distinct)
+        assert shipped == pytest.approx(mass, abs=TOLERANCE), (mode, distinct, shipped)
+    for distinct in set(destinations):
+        shipped = sum(row[6] for row in rows if tuple(row[3:6]) == distinct)
+        assert shipped == pytest.approx(distinct[2], abs=TOLERANCE), (mode, distinct, shipped)
     cost = sum(case["cost"](row[1], row[4]) * row[6] for row in rows)
     assert cost == pytest.approx(oracle.objective_value, rel=1e-9, abs=TOLERANCE), (mode, cost, oracle.objective_value)
 

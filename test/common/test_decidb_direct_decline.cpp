@@ -1520,6 +1520,11 @@ duckdb::vector<Shape> O2AppliesShapes() {
 	shapes.push_back(O2Cost("a squared distance", "MINIMIZE SUM(POWER(l.position - r.rposition, 2) * x)"));
 	shapes.push_back(O2Cost("the right position first", "MINIMIZE SUM(ABS(r.rposition - l.position) * x)"));
 	shapes.push_back(O2Cost("a factor on the sum", "MINIMIZE 3 * SUM(ABS(l.position - r.rposition) * x)"));
+	shapes.push_back(O2Cost("a zero factor", "MINIMIZE 0 * SUM(ABS(l.position - r.rposition) * x)"));
+	// A column key that holds the mass column keeps the mass a column of the source.
+	shapes.push_back(O2("a column key that holds the mass column",
+	                    "per l.position, l.supply: SUM(x) by (l.position, l.supply) = l.supply AND per r: SUM(x) by "
+	                    "(r) = r.demand"));
 	shapes.push_back(O2("the right key first", "per r: SUM(x) by (r) = r.demand AND per l: SUM(x) by (l) = l.supply"));
 	shapes.push_back(O2Cost("whole-number masses and positions", O2_OBJECTIVE, "o2_left_int l CROSS JOIN o2_right r"));
 	shapes.push_back(O2Cost("a filter on one side", O2_OBJECTIVE, "o2_left l CROSS JOIN o2_right r WHERE l.id > 0"));
@@ -1549,6 +1554,8 @@ duckdb::vector<Shape> O2DeclineShapes() {
 	shapes.push_back(
 	    O2("a mass that is not a column", "per l: SUM(x) by (l) = l.supply + 1 AND per r: SUM(x) by (r) = r.demand"));
 	shapes.push_back(O2("a constant mass", "per l: SUM(x) by (l) = 2 AND per r: SUM(x) by (r) = r.demand"));
+	shapes.push_back(O2("a right mass that is not a column",
+	                    "per l: SUM(x) by (l) = l.supply AND per r: SUM(x) by (r) = r.demand + 1"));
 	shapes.push_back(
 	    O2("a mass of the other side", "per l: SUM(x) by (l) = r.demand AND per r: SUM(x) by (r) = r.demand"));
 	shapes.push_back(
@@ -1557,8 +1564,9 @@ duckdb::vector<Shape> O2DeclineShapes() {
 	                    "per l: SUM(x) by (l) = m.m AND per r: SUM(x) by (r) = r.demand", O2_OBJECTIVE, "x(REAL)",
 	                    O2_MIDDLE_SOURCE));
 	// A column key reads the mass from a table of its class's values, which is no column of the source.
-	shapes.push_back(O2("a column key", "per l.id: SUM(x) by (l.id) = l.supply AND per r: SUM(x) by (r) = r.demand",
-	                    O2_OBJECTIVE, "x(REAL)", "o2_left_pk l CROSS JOIN o2_right r"));
+	shapes.push_back(O2("a column key without the mass column",
+	                    "per l.id: SUM(x) by (l.id) = l.supply AND per r: SUM(x) by (r) = r.demand", O2_OBJECTIVE,
+	                    "x(REAL)", "o2_left_pk l CROSS JOIN o2_right r"));
 	return shapes;
 }
 
