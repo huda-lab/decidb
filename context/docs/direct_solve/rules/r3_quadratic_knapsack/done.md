@@ -105,19 +105,24 @@ totals in the window took 0.93 to 1.06 s on `r3` and 0.17 to 0.19 s on `r3_group
 R4's near miss (a lower bound of 1) takes 1.4 times as long on the same machine, above the 0.14 ms that
 `architecture/rules.md` and R4's `done.md` record.
 
-**Against Gurobi.** `run.py --sf 0.125 0.25 0.5 1 --queries r3 r3_groups --modes direct gurobi`: a fresh `decidb`
-process per run, median of 3, every objective agreeing. The run below had a machine load of 10 to 20:
+**Against Gurobi.** `run.py --sf 0.0125 0.125 0.25 0.5 1 --queries r3 r3_groups --modes direct gurobi`: a fresh
+`decidb` process per run, median of 3, every objective agreeing, machine load 12 to 18:
 
 | query | decisions | direct s | Gurobi s | speedup |
 |---|---:|---:|---:|---:|
-| r3 | 100,000 | 0.163 | 0.194 | 1.2x |
-| r3 | 800,000 | 1.028 | 1.275 | 1.2x |
-| r3_groups | 100,000 | 0.091 | 0.236 | 2.6x |
-| r3_groups | 800,000 | 0.354 | 1.625 | 4.6x |
+| r3 | 9,600 | 0.030 | 0.033 | 1.1x |
+| r3 | 100,000 | 0.068 | 0.136 | 2.0x |
+| r3 | 200,000 | 0.077 | 0.251 | 3.3x |
+| r3 | 400,000 | 0.163 | 0.534 | 3.3x |
+| r3 | 800,000 | 0.281 | 0.973 | 3.5x |
+| r3_groups | 9,600 | 0.051 | 0.041 | 0.8x |
+| r3_groups | 100,000 | 0.071 | 0.167 | 2.3x |
+| r3_groups | 200,000 | 0.083 | 0.308 | 3.7x |
+| r3_groups | 400,000 | 0.110 | 0.712 | 6.5x |
+| r3_groups | 800,000 | 0.175 | 1.247 | 7.1x |
 
-A second run at a load of 5, with 9.4 GB of swap in use, took four to five times as long on both sides and gave the
-same ratios: `r3` 1.1 times at every size, `r3_groups` 2.1 times at 100,000 decisions to 7.2 times at 800,000.
-Gurobi's time grows with the rows, as the plan's does. `r3`'s ratio is the latency of the hand-plan comparison above.
+Gurobi's time grows with the rows faster than the plan's. At 9,600 decisions both take a few hundredths of a second,
+and the plan's three reads and its window cost `r3_groups` more than Gurobi's solve.
 
 ## Verified by
 

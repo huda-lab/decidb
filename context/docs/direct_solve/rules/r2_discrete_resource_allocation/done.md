@@ -78,6 +78,47 @@ cost is `2K*(floor - c) + K`, so with one `K` the order is the same). Over that,
 The window holds every row before it gives one, and the checks stand below it, so an error raises however little of
 the result a parent reads.
 
+## Performance
+
+Queries `r2` (one budget) and `r2_groups` (a budget per supplier) in `benchmark/decide/direct_solve/queries/`, over
+TPC-H `partsupp`: ship whole crates of 10 units, each offer as close to `ps_availqty` as its cap of 500 crates allows,
+under a budget on the crates, `SUM(crates) <= 15000000` or `SUM(crates) by (ps_suppkey) <= 15000`. The square is
+`POWER(10 * crates - ps_availqty, 2)`: the same target written `POWER(crates - ps_availqty / 10.0, 2)` declines, as
+the framework's todo records (NULL-DIVIDE).
+
+**Against a hand-written plan.** `run.py --compare --sf 1 --queries r2 r2_groups` (800,000 rows, best of 5, machine
+load 11 to 13 for `r2` and 4 to 5 for `r2_groups`, on 11 cores). Each comparator in `hand/` runs R3's breakpoint search
+for the whole target, floors each answer at the price, gives the units owed by one `ROW_NUMBER` in order of the next
+unit's cost, and carries the rule's value checks and whole-number range check:
+
+| query | direct CPU ms | hand CPU ms | ratio | direct latency ms | hand latency ms | threads: direct, hand |
+|---|---:|---:|---:|---:|---:|---:|
+| r2 | 1,337.7 | 939.6 | 1.42 | 253.3 | 334.2 | 3.72, 1.95 |
+| r2_groups | 1,452.0 | 930.3 | 1.56 | 216.6 | 135.4 | 3.76, 3.82 |
+
+DECIDE planning adds 1.6 ms. The answers are identical. The threads column is how many times faster each plan runs on
+all threads than on one.
+
+**Against Gurobi.** `run.py --sf 0.0125 0.125 0.25 0.5 1 --queries r2 r2_groups --modes direct gurobi --timeout 300
+--repeat-budget 60 --solver-budget 300`: a fresh `decidb` process per run, median of 3 (one run for a cell past 60 s),
+machine load 12 to 18. The solver path proves its answer optimal (`decide_mip_gap` defaults to 0), and every answer it
+returned agrees with the direct one:
+
+| query | decisions | direct s | Gurobi s | speedup |
+|---|---:|---:|---:|---:|
+| r2 | 9,600 | 0.032 | 0.034 | 1.1x |
+| r2 | 100,000 | 0.071 | past 300 | - |
+| r2 | 800,000 | 0.388 | not run | - |
+| r2_groups | 9,600 | 0.061 | 75.9 | 1,250x |
+| r2_groups | 100,000 | 0.089 | past 300 | - |
+| r2_groups | 800,000 | 0.390 | not run | - |
+
+At 9,600 decisions `r2`'s budget does not bind: every offer takes its own whole minimum, and both sides take the same
+time. Once a budget binds, the solver path must prove a whole-number optimum, and at 100,000 decisions it returns none
+within 300 s on either query; the runner then skips the larger sizes. The direct plan takes 0.4 s at
+800,000. Allowed a gap of 1e-4 (`SET decide_mip_gap=1e-4`), Gurobi returns `r2` at 100,000
+decisions in 91 s with an objective of 1,428,582,935,456, 0.004% above the direct plan's 1,428,524,081,956.
+
 ## Verified by
 
 - `test_direct_r2_discrete_resource_allocation.py`: an independent Gurobi oracle (integer variables), the solver path

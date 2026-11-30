@@ -65,11 +65,3 @@ A budget that does not bind takes `T` as the sum of the items' own whole-number 
   each item below the group's cut and hands out the tied units by a running count over the group. No query of the
   benchmark or the tests has the shape, so R2 reads one decision and several decline. Admitting them would also take
   D10's one curvature across decisions and a common whole coefficient, and decline a decision the budget does not name.
-
-## R2-4 — Benchmark
-
-- **Problem.** R2's cost against a hand plan and against Gurobi is unmeasured.
-- **Change.** Add `r2` and `r2_groups` to `benchmark/decide/direct_solve/queries/` and `hand/`, and measure them as
-  R3's are measured: `run.py --compare --sf 1` and a Gurobi sweep at sf 0.125 to 1.
-- **Needs.** Nothing.
-- **Done when.** The figures are in R2's `done.md`.

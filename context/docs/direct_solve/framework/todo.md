@@ -91,3 +91,17 @@ solver path answers those queries, so none of them is wrong, only slower.
   one fact; or keep the reader's check.
 - **Decision needed.** Where the removal lives. (agent, 2026-11-28): kept in the reader.
 - **Done when.** `run_tests.sh -k "null or r3 or n1"` and `unittest "[decidb]"` pass.
+
+## NULL-DIVIDE — a division by a constant keeps its NULL test
+
+- **Problem.** `SkipNullData` tests a decision-free value for NULL whole unless it is NULL exactly when one of its
+  columns is (`NullOnlyFromColumns`: columns, constants, `+`, `-`, `*`, casts). A division can be NULL by a zero
+  divisor, so `ps_availqty / 10.0` keeps a test that cannot fail, and `CanFail` keeps every test on a value that is
+  not a column. A square over it then reads as on some rows (`DirectSquareOnSomeRows`), and R2 and R3 decline
+  `POWER(x - ps_availqty / 10.0, 2)` where they take `POWER(x - ps_availqty * 0.1, 2)`.
+- **Change.** `NullOnlyFromColumns` admits a division whose divisor is a nonzero constant; or the test is dropped
+  from statistics where NOT-NULL-FOLD places the removal.
+- **Decision needed.** Whether this rides on NOT-NULL-FOLD's answer. (agent, 2026-11-30): the divisor rule, as a fact
+  of the value that every path reads.
+- **Done when.** `run_tests.sh -k "null or r2 or r3 or n1"` and `unittest "[decidb]"` pass, and a test reaches the
+  division with a constant divisor and a column divisor.
