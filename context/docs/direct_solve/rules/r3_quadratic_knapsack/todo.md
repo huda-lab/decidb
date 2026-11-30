@@ -28,9 +28,9 @@ finds the `λ` where `S` meets the binding limit and clamps every row there.
   does (N1 `done.md` § What it admits). Constants and NOT NULL columns (`DirectSourceFacts`) are admitted.
   - *(agent, 2026-11-28)* `SkipNullData` tests every column a reducer reads, nullable or not, so before this R3 read
     every `SUM(POWER(x - t, 2))` with a column `t` as guarded. The clause reader now drops the test of a column a
-    directly scanned table declares NOT NULL, which is how a NOT NULL column is admitted. A VALUES list, a CTE or a
-    join declares nothing, so there the square is admitted only when it reads no column, as in
-    `SUM(POWER(x, 2)) - SUM(2*t*x)`.
+    scanned table declares NOT NULL, read through a subquery, a CTE or an inner join too, which is how a NOT NULL
+    column is admitted. A VALUES list declares nothing, so there the square is admitted only when it reads no column,
+    as in `SUM(POWER(x, 2)) - SUM(2*t*x)`.
 - **D4 — one curvature for every row (owner, 2026-11-27).** `k*(w*x + t)^2` with a row-valued `w` gives each row its
   own `K` and makes `K = 0` reachable from data. R3 folds `k` and `w` to constants (`DirectFoldConstantSum`), as N1
   does, and declines a row-valued `w`. `SUM(POWER(x - target, 2))`, the common form, has `w = 1`.

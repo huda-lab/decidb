@@ -157,7 +157,7 @@ TEST_CASE("The source facts hold the source columns declared NOT NULL", "[decidb
 		    ReadPlan(con, "SELECT * FROM (FROM " + source + " DECIDE x(BOOL) SUCH THAT SUM(x) <= 1 MAXIMIZE SUM(x)) q");
 		auto *decide = FindReadDecide(*plan);
 		REQUIRE(decide != nullptr);
-		return DirectSourceFacts(*decide).not_null;
+		return DirectSourceFacts(*con.context, *decide).not_null;
 	};
 	// A declared column is in it, and so is a primary key; an undeclared one is not.
 	auto scanned = read("t");
@@ -167,8 +167,20 @@ TEST_CASE("The source facts hold the source columns declared NOT NULL", "[decidb
 	REQUIRE(scanned[1].column_index == 2);
 	// A filter passes the scan's bindings through.
 	REQUIRE(read("t WHERE b > 0").size() == 2);
-	// A projection makes bindings of its own.
-	REQUIRE(read("(SELECT a + 0 AS a FROM t) p").empty());
+	// A projection's output is in it when it is NULL only from columns that are (DecideNullOnlyFromColumns): of a + 0,
+	// b + 0, a / 2.0, a / b, a // 0 and a NULL constant, only the first and third.
+	auto projected =
+	    read("(SELECT a + 0 AS a, b + 0 AS b, a / 2.0 AS h, a / b AS q, a // 0 AS d, NULL::INTEGER AS z FROM t) p");
+	duckdb::vector<idx_t> outputs;
+	for (auto &binding : projected) {
+		outputs.push_back(binding.column_index);
+	}
+	CHECK(outputs == duckdb::vector<idx_t>({0, 2}));
+	// An inner join passes both sides' through; an outer join passes none.
+	REQUIRE_NO_FAIL(con.Query("CREATE TABLE v (c INTEGER NOT NULL)"));
+	REQUIRE_NO_FAIL(con.Query("INSERT INTO v VALUES (2)"));
+	CHECK(read("t JOIN v ON t.b = v.c").size() == 3);
+	CHECK(read("t LEFT JOIN v ON t.b = v.c").empty());
 	// A table with the same columns, undeclared, is not in it.
 	REQUIRE_NO_FAIL(con.Query("CREATE TABLE u AS SELECT * FROM t"));
 	REQUIRE(read("u").empty());
@@ -732,7 +744,7 @@ TEST_CASE("The source facts hold the two sides of a cross product", "[decidb]") 
 		QueryReading query(
 		    con, "SELECT sel FROM l CROSS JOIN r WHERE l.pos > 0 DECIDE sel(BOOL) SUCH THAT per l: "
 		         "SUM(sel) BY (l) = 1 AND per r: SUM(sel) BY (r) = 1 MINIMIZE SUM(POWER(l.pos - r.pos, 2) * sel)");
-		DirectSourceFacts sides(*query.decide);
+		DirectSourceFacts sides(*con.context, *query.decide);
 		auto source_bindings = query.decide->SourceBindings();
 		// l stores (id, pos) and r stores (id, pos): each side holds exactly its own columns, left first.
 		REQUIRE(sides.left.size() == 2);
@@ -748,7 +760,7 @@ TEST_CASE("The source facts hold the two sides of a cross product", "[decidb]") 
 		QueryReading query(
 		    con, "SELECT sel FROM l CROSS JOIN r WHERE l.pos < r.pos DECIDE sel(BOOL) SUCH THAT per l: "
 		         "SUM(sel) BY (l) = 1 AND per r: SUM(sel) BY (r) = 1 MINIMIZE SUM(POWER(l.pos - r.pos, 2) * sel)");
-		DirectSourceFacts sides(*query.decide);
+		DirectSourceFacts sides(*con.context, *query.decide);
 		REQUIRE(sides.left.empty());
 		REQUIRE(sides.right.empty());
 	}
@@ -756,7 +768,7 @@ TEST_CASE("The source facts hold the two sides of a cross product", "[decidb]") 
 	SECTION("A single table has no sides") {
 		QueryReading query(
 		    con, "SELECT sel FROM l DECIDE sel(BOOL) SUCH THAT per l: SUM(sel) BY (l) = 1 MINIMIZE SUM(pos * sel)");
-		DirectSourceFacts sides(*query.decide);
+		DirectSourceFacts sides(*con.context, *query.decide);
 		REQUIRE(sides.left.empty());
 		REQUIRE(sides.right.empty());
 	}
@@ -783,7 +795,7 @@ TEST_CASE("The source facts hold the keys of the tables the source scans", "[dec
 	auto read = [&](const string &source) {
 		QueryReading query(con, "SELECT * FROM (FROM " + source +
 		                            " DECIDE x(BOOL) SUCH THAT SUM(x) <= 1 MAXIMIZE SUM(x)) q");
-		return DirectSourceFacts(*query.decide).keys;
+		return DirectSourceFacts(*con.context, *query.decide).keys;
 	};
 
 	SECTION("A key is a UNIQUE or PRIMARY KEY constraint whose columns are all NOT NULL") {
@@ -810,6 +822,9 @@ TEST_CASE("The source facts hold the keys of the tables the source scans", "[dec
 	}
 	SECTION("A projection makes bindings of its own") {
 		REQUIRE(read("(SELECT d + 0 AS d FROM k) p").empty());
+	}
+	SECTION("A join's rows have no key") {
+		REQUIRE(read("k JOIN plain ON k.d = plain.a").empty());
 	}
 }
 

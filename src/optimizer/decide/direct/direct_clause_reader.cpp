@@ -50,7 +50,7 @@ bool HasUnknownTerm(const vector<DecideSplitTerm> &terms, bool nested = false) {
 class DirectClauseReader {
 public:
 	DirectClauseReader(ClientContext &context_p, const LogicalDecide &decide_p)
-	    : context(context_p), decide(decide_p), splitter(context_p, decide_p), source(decide_p) {
+	    : context(context_p), decide(decide_p), splitter(context_p, decide_p), source(context_p, decide_p) {
 		// The clauses are what the user wrote. After OptimizeDecide the operator holds a solver formulation instead.
 		D_ASSERT(!decide.optimized && !decide.num_auxiliary_vars);
 	}
@@ -67,8 +67,10 @@ private:
 	//===--------------------------------------------------------------------===//
 
 	//! Whether a test DecideCanonicalizer::SkipNullData added can fail. SkipNullData tests every column it reads; one
-	//! that a directly scanned table declares NOT NULL (DirectSourceFacts) passes on every row. A test the optimizer
-	//! has rewritten is read as one that can fail.
+	//! the source holds no NULL in (DirectSourceFacts::not_null) passes on every row. A test the optimizer has
+	//! rewritten is read as one that can fail. Direct solve runs before statistics propagation, which folds the same
+	//! tests for the solver path (StatisticsPropagator::FoldSkipNullTests), so the reader reads the declared facts
+	//! itself.
 	bool CanFail(const Expression &test) const {
 		if (test.GetExpressionType() != ExpressionType::OPERATOR_IS_NOT_NULL) {
 			return true;

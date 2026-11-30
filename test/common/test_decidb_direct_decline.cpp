@@ -939,6 +939,10 @@ duckdb::vector<Shape> N1AppliesShapes() {
 	shapes.push_back(Over(N1Objective("a square of a NOT NULL column with a linear term elsewhere",
 	                                  "MINIMIZE SUM(POWER(x - w, 2)) + SUM(f*x)"),
 	                      NOT_NULL_ROWS));
+	// A quotient by a constant other than 0 is NULL only where its dividend is, so a NOT NULL dividend needs no guard.
+	shapes.push_back(Over(N1Objective("a square of a quotient of a NOT NULL column by a constant",
+	                                  "MINIMIZE SUM(POWER(x - w / 2, 2)) + SUM(f*x)"),
+	                      NOT_NULL_ROWS));
 	return shapes;
 }
 
@@ -1052,9 +1056,9 @@ duckdb::vector<Shape> N1DeclineShapes() {
 	                             "MINIMIZE SUM(when flag: POWER(x, 2)) + SUM(f*x)"));
 	shapes.push_back(N1Objective("a square under a NULL guard with a linear term elsewhere",
 	                             "MINIMIZE SUM(POWER(x - w, 2)) + SUM(f*x)"));
-	// A quotient of a NOT NULL column is NULL where it divides by zero, so its guard stays.
-	shapes.push_back(Over(N1Objective("a square of a quotient of a NOT NULL column with a linear term elsewhere",
-	                                  "MINIMIZE SUM(POWER(x - w / 2, 2)) + SUM(f*x)"),
+	// A quotient by a column is NULL where the column is 0, so its guard stays though both columns are NOT NULL.
+	shapes.push_back(Over(N1Objective("a square of a quotient of NOT NULL columns with a linear term elsewhere",
+	                                  "MINIMIZE SUM(POWER(x - w / f, 2)) + SUM(f*x)"),
 	                      NOT_NULL_ROWS));
 	return shapes;
 }
@@ -1355,6 +1359,9 @@ duckdb::vector<Shape> O1AppliesShapes() {
 	                    "o1_left_pk l CROSS JOIN o1_right r"));
 	shapes.push_back(O1("a column key of the position's table beside another table", O1_KEY_CONSTRAINTS, nullptr,
 	                    O1_OBJECTIVE, "x(BOOL)", "o1_left_pk l CROSS JOIN o1_left_unique m CROSS JOIN o1_right_pk r"));
+	// A projection's output NULL only from a NOT NULL column holds no NULL (DirectSourceFacts::not_null).
+	shapes.push_back(O1Cost("a position that a projection computes", O1_OBJECTIVE,
+	                        "(SELECT id, position + 0 AS position, flag FROM o1_left) l CROSS JOIN o1_right r"));
 	return shapes;
 }
 
@@ -1430,8 +1437,9 @@ duckdb::vector<Shape> O1DeclineShapes() {
 	    O1Cost("a position that is not a key column", "MINIMIZE SUM(ABS(m.m - r.rposition) * x)", O1_THREE_SOURCE));
 	shapes.push_back(O1Cost("a left position that may be NULL", O1_OBJECTIVE, "o1_left_null l CROSS JOIN o1_right r"));
 	shapes.push_back(O1Cost("a right position that may be NULL", O1_OBJECTIVE, "o1_left l CROSS JOIN o1_right_null r"));
-	shapes.push_back(O1Cost("a position that a projection computes", O1_OBJECTIVE,
-	                        "(SELECT id, position + 0 AS position, flag FROM o1_left) l CROSS JOIN o1_right r"));
+	shapes.push_back(O1Cost("a position that a projection may make NULL", O1_OBJECTIVE,
+	                        "(SELECT id, CASE WHEN flag THEN position END AS position, flag FROM o1_left) l "
+	                        "CROSS JOIN o1_right r"));
 	shapes.push_back(O1Cost("a distance maximized", "MAXIMIZE SUM(ABS(l.position - r.rposition) * x)"));
 	shapes.push_back(O1Cost("a negated distance", "MINIMIZE -SUM(ABS(l.position - r.rposition) * x)"));
 	shapes.push_back(O1Cost("a negated distance term", "MINIMIZE SUM(-ABS(l.position - r.rposition) * x)"));
@@ -1907,6 +1915,11 @@ duckdb::vector<Shape> R3AppliesShapes() {
 	shapes.push_back({"the square apart from its target", "x(REAL)", R3_CONSTRAINTS,
 	                  "MINIMIZE SUM(POWER(x, 2)) - SUM(2 * w * x)", nullptr});
 	shapes.push_back({"a constant target", "x(REAL)", R3_CONSTRAINTS, "MINIMIZE SUM(POWER(x - 1, 2))", nullptr});
+	// A division by a constant other than 0 is NULL only where its dividend is (NullOnlyFromColumns), so its NULL test
+	// is the dividend's, which the table's NOT NULL passes.
+	shapes.push_back(R3Objective("a target divided by a constant", "MINIMIZE SUM(POWER(x - w / 10.0, 2))"));
+	shapes.push_back(R3Objective("a target's whole quotient by a constant", "MINIMIZE SUM(POWER(x - w // 2, 2))"));
+	shapes.push_back(R3Objective("a target's remainder by a constant", "MINIMIZE SUM(POWER(x - w % 3, 2))"));
 	// Several decisions: each has its own square, in one part or apart, and the budget may leave one out.
 	shapes.push_back(R3("two decisions in one budget", "x <= cap AND y <= 1 AND SUM(x + 2 * y) <= 5", nullptr,
 	                    "MINIMIZE SUM(POWER(x - w, 2)) + SUM(3 * POWER(y - f, 2))", "x(REAL), y(REAL)"));
@@ -1964,6 +1977,10 @@ duckdb::vector<Shape> R3DeclineShapes() {
 	shapes.push_back(R3Objective("a nullable column in the square's part", "MINIMIZE SUM(POWER(x - w, 2) + cap*x)"));
 	shapes.push_back({"a square of a column the source does not declare NOT NULL", "x(REAL)", R3_CONSTRAINTS,
 	                  R3_OBJECTIVE, nullptr});
+	// A division is NULL by a divisor of 0 (under integer_division or without IEEE floating point), so one that may
+	// be 0 keeps its NULL test.
+	shapes.push_back(R3Objective("a target divided by 0", "MINIMIZE SUM(POWER(x - w / 0, 2))"));
+	shapes.push_back(R3Objective("a target divided by a column", "MINIMIZE SUM(POWER(x - w / f, 2))"));
 	// SquareIsConvex (D4).
 	shapes.push_back(R3Objective("a row-valued factor on the square", "MINIMIZE SUM(w * POWER(x - 1, 2))"));
 	shapes.push_back(R3Objective("a row-valued slope in the square", "MINIMIZE SUM(POWER(w * x - 1, 2))"));

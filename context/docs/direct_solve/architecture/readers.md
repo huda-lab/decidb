@@ -88,12 +88,16 @@ that admits a new shape teaches a reader to read it or to return false.
   from the columns. A one-side `WHERE` keeps it, because filter pushdown runs before the DECIDE optimizer and places
   the filter inside its side; a filter across both sides makes a join, and any operator between DECIDE and the cross
   product leaves both empty. Looking through operators would need a proof per operator, so the reader does not.
-- `not_null` holds the source columns that a table the source scans directly declares `NOT NULL` (a `PRIMARY KEY`
-  column carries the constraint too). `keys` holds each `UNIQUE` or `PRIMARY KEY` constraint whose columns the scan
-  reads and the table declares all `NOT NULL`. The reader walks down from DECIDE's child through filters and cross
-  products, which pass values through unchanged, to each table scan; any other operator ends the walk, because a
-  projection or an outer join can make a NULL the table never holds. A declared constraint holds for every row a plan
-  reads; column statistics describe the data when the plan was built, so they prove nothing.
+- `not_null` holds the source columns that hold no NULL: a column a scanned table declares `NOT NULL` (a `PRIMARY
+  KEY` column carries the constraint too), and a projection's output that is NULL only where one of its columns is
+  (`DecideNullOnlyFromColumns`, the predicate `SkipNullData` reads) when every column it reads is in `not_null`. The
+  reader walks down from DECIDE's child through filters and cross products, which pass values through unchanged, and
+  through projections and inner joins, which pass `not_null` alone; any other operator ends the walk, because an
+  outer join or an aggregate can make a NULL its input never holds. A subquery or a CTE that DuckDB inlines is such a
+  projection. `keys` holds each `UNIQUE` or `PRIMARY KEY` constraint whose columns the scan reads and the table
+  declares all `NOT NULL`, read through filters and cross products only: a table's key is no key of a join's rows. A
+  declared constraint holds for every row a plan reads; column statistics describe the data when the plan was built,
+  so they prove nothing here.
 - A per-row comparison carries the solver path's own reading of it (`DecideReadSingletonRow`): `singleton_row` when it
   is a bound on one decision, and `bound`, the interval of values it admits as DuckDB evaluates the comparison (D64).
   `variable_bound` is set when the solver path folds it into its decision's box instead of emitting a model row (an

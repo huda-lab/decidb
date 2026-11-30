@@ -20,9 +20,10 @@ priced by the same budget, and each answers in its own column. With:
   decision, in one part or apart, convex once the part's sign and factor are applied, with `k` and `w` constants (D4):
   one curvature `K = k*w²` per decision, the same on every row. `SUM(POWER(x - target, 2))` is the common form.
 - **A square on every row (D3).** No `when` on the square's part or on the objective, and no value its part reads may
-  be NULL: a constant, or a column a directly scanned table declares NOT NULL (the clause reader drops the NULL test of
-  such a column, framework `done.md` § NULL values). Over a VALUES list, a CTE or a join, which declare nothing, the
-  square is admitted when it reads no column: `SUM(POWER(x, 2)) - SUM(2*t*x)` is the same problem.
+  be NULL: a constant, or a column a scanned table declares NOT NULL, read directly or through a subquery, a CTE or
+  an inner join, and a value NULL only where such columns are, such as `t / 10.0` (the clause reader drops the NULL
+  test of such a column, framework `done.md` § NULL values). Over a VALUES list, which declares nothing, the square is
+  admitted when it reads no column: `SUM(POWER(x, 2)) - SUM(2*t*x)` is the same problem.
 
 ## What it does not admit (falls back to the solver)
 
@@ -130,7 +131,8 @@ and the plan's three reads and its window cost `r3_groups` more than Gurobi's so
   objective and the amounts, for each limit spelling, an equality, clamped rows, coincident breakpoints, weights of
   mixed sign and zero, infinite ends, the linear forms, groups, `when`, `per`, data limits from either side, the
   infeasible cases, three parent queries, several decisions in one budget (two curvatures, a decision the budget does
-  not name, decisions under a key), and the error cases on both paths.
+  not name, decisions under a key), a target divided by a constant, a NOT NULL target read through a subquery, a CTE
+  and a join, and the error cases on both paths.
 - `test_direct_rule_conformance.py` (`R3` in `_direct_rule_fixtures.py`): schema, prepared plans, serialization,
   EXPLAIN, near misses, and errors on the last of 5,000 rows in fifty groups.
 - `test_decidb_direct_decline.cpp`: `R3AppliesShapes`, `R3DeclineShapes`, and R3's row in `EveryRuleWithItsShapes`.

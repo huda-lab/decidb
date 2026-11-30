@@ -194,7 +194,7 @@ public:
 	                                                        ClientContext &context) const override {
 		vector<DirectClause> clauses;
 		DirectObjective objective;
-		DirectSourceFacts source(decide);
+		DirectSourceFacts source(context, decide);
 		if (source.left.empty() || !DirectIsOneRowDecision(decide, DirectDomain::BOOL) ||
 		    decide.bound.clauses.size() != 2 || !DirectReadClauses(context, decide, clauses) ||
 		    !DirectReadObjective(context, decide, objective)) {

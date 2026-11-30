@@ -162,20 +162,33 @@ bool DecideCanonicalizer::ReferencesDecideVar(const Expression &expr) const {
 	return BoundExpressionReferencesDecide(expr, decide_index);
 }
 
-//! True when `expr` is NULL exactly when one of its columns is: a column, a constant, or
-//! `+`, `-`, `*` and casts over such. A division can be NULL over values (by zero).
-static bool NullOnlyFromColumns(const Expression &expr) {
+//! True when `expr` is a constant that is neither NULL nor 0.
+static bool IsNonzeroConstant(ClientContext &context, const Expression &expr) {
+	Value value;
+	return expr.IsFoldable() && ExpressionExecutor::TryEvaluateScalar(context, expr, value) && !value.IsNull() &&
+	       value.DefaultTryCastAs(LogicalType::DOUBLE) && value.GetValue<double>() != 0.0;
+}
+
+//! A division (`/`, `//`, `%`) is NULL over values where its divisor is 0, so it is NULL only from its columns when
+//! its divisor is a constant other than 0, and then by its dividend alone.
+bool DecideNullOnlyFromColumns(ClientContext &context, const Expression &expr) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::BOUND_COLUMN_REF:
-	case ExpressionClass::BOUND_CONSTANT:
 		return true;
+	case ExpressionClass::BOUND_CONSTANT:
+		return !expr.Cast<BoundConstantExpression>().value.IsNull();
 	case ExpressionClass::BOUND_CAST:
 		if (expr.Cast<BoundCastExpression>().try_cast) {
 			return false;
 		}
 		break;
 	case ExpressionClass::BOUND_FUNCTION: {
-		auto &name = expr.Cast<BoundFunctionExpression>().function.name;
+		auto &function = expr.Cast<BoundFunctionExpression>();
+		auto &name = function.function.name;
+		if (name == "/" || name == "//" || name == "%") {
+			return IsNonzeroConstant(context, *function.children[1]) &&
+			       DecideNullOnlyFromColumns(context, *function.children[0]);
+		}
 		if (name != "+" && name != "-" && name != "*") {
 			return false;
 		}
@@ -185,8 +198,8 @@ static bool NullOnlyFromColumns(const Expression &expr) {
 		return false;
 	}
 	bool only = true;
-	ExpressionIterator::EnumerateChildren(expr,
-	                                      [&](const Expression &child) { only = only && NullOnlyFromColumns(child); });
+	ExpressionIterator::EnumerateChildren(
+	    expr, [&](const Expression &child) { only = only && DecideNullOnlyFromColumns(context, child); });
 	return only;
 }
 
@@ -214,7 +227,8 @@ static void AddColumnsOf(const Expression &expr, vector<unique_ptr<Expression>> 
 //! one over data alone is a decision-free part, NULL where its group has no value. A frame is
 //! tested whole, over data or decisions: it reads another row, or nothing (D84), so no
 //! column of the row itself says whether it has a value.
-static void CollectNullableData(const Expression &expr, idx_t decide_index, vector<unique_ptr<Expression>> &out) {
+static void CollectNullableData(ClientContext &context, const Expression &expr, idx_t decide_index,
+                                vector<unique_ptr<Expression>> &out) {
 	idx_t frame;
 	if (TryGetDecideFrame(expr, frame)) {
 		AddNullTest(expr, out);
@@ -228,7 +242,7 @@ static void CollectNullableData(const Expression &expr, idx_t decide_index, vect
 		if (expr.IsFoldable()) {
 			return;
 		}
-		if (NullOnlyFromColumns(expr)) {
+		if (DecideNullOnlyFromColumns(context, expr)) {
 			AddColumnsOf(expr, out);
 		} else {
 			AddNullTest(expr, out);
@@ -244,7 +258,7 @@ static void CollectNullableData(const Expression &expr, idx_t decide_index, vect
 		return;
 	}
 	ExpressionIterator::EnumerateChildren(
-	    expr, [&](const Expression &child) { CollectNullableData(child, decide_index, out); });
+	    expr, [&](const Expression &child) { CollectNullableData(context, child, decide_index, out); });
 }
 
 //! The written key columns of each keyed decision `expr` reads outside a nested reducer: a
@@ -284,7 +298,7 @@ void DecideCanonicalizer::SkipNullData(Expression &expr, const vector<KeyedScope
 	auto &reducer = expr.Cast<BoundDecideReducerExpression>();
 	vector<unique_ptr<Expression>> data;
 	for (auto &child : reducer.children) {
-		CollectNullableData(*child, decide_index, data);
+		CollectNullableData(context, *child, decide_index, data);
 		CollectAbsentDecisionKeys(*child, decide_index, variable_scopes, scopes, keys, data);
 	}
 	for (auto &value : data) {

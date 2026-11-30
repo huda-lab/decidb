@@ -76,7 +76,10 @@ mechanics (Big-M constants, envelope rows, McCormick corners) belong to stages 0
   `AVG(cap)` and `AVG(w * x)` divide by the rows kept. `DecideCanonicalizer::SkipNullData` (`Binder::PlanDecide`, after
   canonicalization and before any rewrite copies a filter) ANDs an `e IS NOT NULL` under a
   `BoundDecideNullTestExpression` into a reducer's filter for
-  each data factor of its summand, so the term masks and AVG's row count do the skipping. Where DuckDB's statistics
+  each data factor of its summand, so the term masks and AVG's row count do the skipping. A factor that is NULL only
+  where one of its columns is (`+`, `-`, `*`, casts and a division by a constant other than 0 over columns and
+  constants, `DecideNullOnlyFromColumns`) has its columns tested; any other factor, such as `a / b`, NULL where `b` is
+  0 under `integer_division` or without IEEE floating point, is tested whole. Where DuckDB's statistics
   prove the factor never NULL, `StatisticsPropagator` folds the test to TRUE (its LOGICAL_DECIDE case, as it folds a
   filter's `IS NOT NULL`); the node keeps the folded constant as its test, and stage 08 reads no filter for it. A
   reducer over data

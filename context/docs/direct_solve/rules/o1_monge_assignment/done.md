@@ -33,8 +33,9 @@ MINIMIZE SUM(POWER(l.position - r.position, 2) * x);
     `k > 0`.
 
   `a` is a numeric column of one side and `b` of the other, in either order, with casts looked through.
-- **The positions.** `a` and `b` are declared `NOT NULL` on the tables their sides scan directly
-  (`DirectSourceFacts::not_null`).
+- **The positions.** `a` and `b` hold no NULL (`DirectSourceFacts::not_null`): each is a column its table declares
+  `NOT NULL`, read directly or through a projection or an inner join, or a projection's output that is NULL only where
+  such columns are, such as `position + 0`.
 - **The key determines the position.** Rows that agree on a side's key agree on its position: the key holds the
   position column, or it holds a key of the position's table (`DirectSourceFacts::keys`). So `per l.id` answers when
   `id` is a key of the table `l` scans, and its classes are `per l`'s.
@@ -86,7 +87,7 @@ on these shapes is in [todo.md](todo.md).
 |---|---|
 | A maximized distance: `k < 0` in the minimization (`MAXIMIZE k * ABS(a - b)` with `k > 0`) | Opposite ranks are optimal there, but not proved for the rule. |
 | `TRY_CAST` around a position | It can make a NULL the table never holds. |
-| A position column not declared `NOT NULL`, or read through a projection, outer join or computed expression | A NULL position makes its item free (`SUM` drops the term), and ranks no longer place it. |
+| A position that may be NULL: a column not declared `NOT NULL`, or one read through an outer join or computed by an expression that can make a NULL (a `CASE`, a quotient by a column) | A NULL position makes its item free (`SUM` drops the term), and ranks no longer place it. |
 | A column key that does not determine the position (`per l.name` with no key on `name`, one column of a composite key), or a key column that may be NULL | Rows of one class may hold different positions, and a NULL puts its row in no class. |
 | A `WHERE` reading both sides | It makes a join: not every pair exists. |
 | A `when`, a third constraint, fixed pairs, a bound other than `= 1` | Not a plain matching. |
@@ -104,7 +105,7 @@ on these shapes is in [todo.md](todo.md).
   misses that decline, forms that apply, the infeasible late error).
 - Differential oracle: `test/decide/tests/test_direct_o1_monge_assignment.py`: every objective form, sign and spelling,
   duplicate rows, a NULL key value, tied, negative and integer positions, one-side `WHERE`s, unequal sizes, against the
-  oracle; parent contexts; an empty side; a `WHERE` across both sides and nullable positions keep the solver; NaN
+  oracle; parent contexts and a side read through a projection; an empty side; a `WHERE` across both sides and nullable positions keep the solver; NaN
   positions fail on both paths; a NaN on the last of 71 × 71 pairs raises under `LIMIT 1` and `COUNT(*)`. A side
   copied once (left, right, both, both with duplicates) applies and holds the copies `EXPLAIN` counts; duplicate rows
   with a NULL key on both sides; -0.0 against 0.0 and NaN in a key column are one class each, as on the solver path; a

@@ -1,7 +1,7 @@
 # Shared engine — what exists today
 
-Latest full run, 2026-11-30: `test/decide/run_direct_matrix.sh`, 8,688 tests in each suite; auto, off, serializer and
-highs all passed. C++ `build/release/test/unittest "[decidb]"` 15,624 assertions in 130 cases. A debug build, 2026-11-22: `make decide-test-debug` 8,514 passed (8,500 in the full run, the
+Latest full run, 2026-11-30: `test/decide/run_direct_matrix.sh`, 8,694 tests in each suite; auto, off, serializer and
+highs all passed. C++ `build/release/test/unittest "[decidb]"` 15,806 assertions in 130 cases. A debug build, 2026-11-22: `make decide-test-debug` 8,514 passed (8,500 in the full run, the
 other 14 by name once two debug-only checks matched the code), its C++ suite 11,510 assertions in 114 cases, no
 assertion, ASan or UBSan report. It is the baseline for every direct-solve task and rule. Design: `../architecture/`.
 
@@ -432,9 +432,14 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
     choice among equal optima are not guaranteed. Tests: `test_rhs_aggregate_window.py`, `test_bound_side_tables.py`.
 - **NULL values.** A NULL is skipped where it is read, as on the solver path (deck p. 50). A reducer's NULL summand
   arrives as the tests `DecideCanonicalizer::SkipNullData` added to its filter; the clause reader moves them out of
-  `part.filter` into the part's tests. It drops the test of a column a directly scanned table declares NOT NULL
-  (`DirectSourceFacts::not_null`), which passes on every row, so such a column guards nothing; the test of a value
-  computed from it stays, since a quotient is NULL where it divides by zero. `GuardCoefficients` reads a coefficient as 0 on a row they fail, so the SUM
+  `part.filter` into the part's tests. It drops the test of a column the source holds no NULL in
+  (`DirectSourceFacts::not_null`: a NOT NULL column of a scanned table, read through filters, cross products,
+  projections and inner joins), which passes on every row, so such a column guards nothing. `SkipNullData` tests the
+  columns of a value that is NULL only where one of them is (`DecideNullOnlyFromColumns`: `+`, `-`, `*`, casts and a
+  division by a constant other than 0), so `t / 10.0` over a NOT NULL `t` guards nothing either; a value it tests
+  whole, such as a quotient by a column, keeps its test, since it is NULL where it divides by zero. The solver path
+  folds the same tests by DuckDB's statistics (`StatisticsPropagator::FoldSkipNullTests`), which run after direct
+  solve, so the reader reads the declared facts itself rather than the planner dropping a test before either path. `GuardCoefficients` reads a coefficient as 0 on a row they fail, so the SUM
   adds nothing for it: every coefficient, a square's weight and the implicit 1 of a term with no coefficient among
   them, each wrapped in a `BoundDecideNullGuardExpression` (a Decorator over the CASE) so a rule that needs the
   constant reads through it (`DecideUnguarded`). The guarded coefficients include the terms inside an ABS; a product

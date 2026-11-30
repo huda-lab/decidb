@@ -236,6 +236,8 @@ OBJECTIVES = {
     # The square apart from its target: (x - t)^2 less the constant t^2. Its square reads no column, so it is on every
     # row whatever the source declares.
     "apart": Objective("MINIMIZE SUM(POWER(x, 2)) - SUM(2 * t * x)", lambda row: (1.0, 1.0, 0.0)),
+    # (x - t/4)^2 is (4x - t)^2 / 16. The quotient is NULL only where t is, which the table declares NOT NULL.
+    "divided": Objective("MINIMIZE SUM(POWER(x - t / 4, 2))", lambda row: (1.0 / 16.0, 4.0, 0.0)),
 }
 
 
@@ -288,6 +290,7 @@ add("maximize_a_concave_square", THREE, objective="maximize")
 add("linear_part_beside_the_square", LINEAR, objective="linear_part")
 add("linear_term_inside_the_square_part", LINEAR, objective="linear_inside")
 add("square_apart_from_its_target", THREE, objective="apart")
+add("square_of_a_target_divided_by_a_constant", THREE, objective="divided")
 # Groups, a `when` and data limits.
 add("groups_each_have_a_price", TWO_GROUPS, budget="by")
 add("groups_per_class", TWO_GROUPS, budget="per")
@@ -439,6 +442,23 @@ CONTEXT_CASES = [
 def test_r3_agrees_inside_a_parent_query(decidb_cli, oracle_solver, base, wrap):
     case_ = R3_CASES[base]
     _agree(decidb_cli, oracle_solver, case_, _sql_in_context(case_, wrap))
+
+
+# The table declares the target NOT NULL, and that reaches the square through a subquery, a CTE and an inner join
+# (DirectSourceFacts), so the square is on every row and the direct path answers.
+NOT_NULL_SOURCES = {
+    "subquery": "FROM (SELECT * FROM r3_rows) s",
+    "cte": "WITH c AS (SELECT * FROM r3_rows) FROM c",
+    "join": "FROM r3_rows JOIN (SELECT id AS jid FROM r3_rows) j ON r3_rows.id = j.jid",
+}
+
+
+@pytest.mark.correctness
+@pytest.mark.parametrize("source", sorted(NOT_NULL_SOURCES))
+def test_r3_a_not_null_target_reaches_the_square_through_the_source(decidb_cli, oracle_solver, source):
+    case_ = R3_CASES["worked_example_the_budget_binds"]
+    sql = f"{_table(case_)}SELECT id, x FROM ({NOT_NULL_SOURCES[source]} {_sql_body(case_)}) q ORDER BY id"
+    _agree(decidb_cli, oracle_solver, case_, sql)
 
 
 @pytest.mark.correctness

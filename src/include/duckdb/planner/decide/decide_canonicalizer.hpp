@@ -189,6 +189,12 @@ struct DecideFramePlacement {
 unique_ptr<Expression> DecideNormDefinition(ClientContext &context, unique_ptr<Expression> body,
                                             const DecideNorm &norm);
 
+//! Whether `expr` is NULL exactly when one of its columns is, so that a NULL test of its columns is a NULL test of
+//! it: a column, a constant other than NULL, or `+`, `-`, `*`, casts and a division by a constant other than 0 over
+//! such. DecideCanonicalizer::SkipNullData tests such a value's columns, and direct solve reads a source projection's
+//! output of NOT NULL columns as NOT NULL by it (DirectSourceFacts).
+bool DecideNullOnlyFromColumns(ClientContext &context, const Expression &expr);
+
 class DecideCanonicalizer {
 public:
 	//! Whether `expr` holds a reducer anywhere, itself included. A frame's marker is none: `at(F: e)` is a point

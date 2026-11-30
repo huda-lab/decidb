@@ -3,25 +3,65 @@
 #include "duckdb/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "duckdb/parser/constraints/not_null_constraint.hpp"
 #include "duckdb/parser/constraints/unique_constraint.hpp"
+#include "duckdb/planner/decide/decide_canonicalizer.hpp"
+#include "duckdb/planner/expression/bound_columnref_expression.hpp"
+#include "duckdb/planner/expression_iterator.hpp"
 #include "duckdb/planner/operator/decide/logical_decide.hpp"
+#include "duckdb/planner/operator/logical_comparison_join.hpp"
 #include "duckdb/planner/operator/logical_get.hpp"
+#include "duckdb/planner/operator/logical_projection.hpp"
 
 namespace duckdb {
 
-DirectSourceFacts::DirectSourceFacts(const LogicalDecide &decide) {
+DirectSourceFacts::DirectSourceFacts(ClientContext &context, const LogicalDecide &decide) {
 	auto &source = *decide.children[0];
 	if (source.type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
 		left = source.children[0]->GetColumnBindings();
 		right = source.children[1]->GetColumnBindings();
 	}
-	ReadTableFacts(source);
+	ReadTableFacts(context, source);
 }
 
-void DirectSourceFacts::ReadTableFacts(const LogicalOperator &op) {
+void DirectSourceFacts::ReadNotNull(ClientContext &context, const LogicalOperator &op) {
+	DirectSourceFacts below;
+	for (auto &child : op.children) {
+		below.ReadTableFacts(context, *child);
+	}
+	if (op.type != LogicalOperatorType::LOGICAL_PROJECTION) {
+		not_null.insert(not_null.end(), below.not_null.begin(), below.not_null.end());
+		return;
+	}
+	// An output NULL only from its columns holds none when none of them does.
+	std::function<bool(const Expression &)> columns_not_null = [&](const Expression &expr) {
+		if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+			auto &binding = expr.Cast<BoundColumnRefExpression>().binding;
+			return std::find(below.not_null.begin(), below.not_null.end(), binding) != below.not_null.end();
+		}
+		bool all = true;
+		ExpressionIterator::EnumerateChildren(expr,
+		                                      [&](const Expression &child) { all = all && columns_not_null(child); });
+		return all;
+	};
+	auto &projection = op.Cast<LogicalProjection>();
+	for (idx_t i = 0; i < projection.expressions.size(); i++) {
+		auto &expr = *projection.expressions[i];
+		if (DecideNullOnlyFromColumns(context, expr) && columns_not_null(expr)) {
+			not_null.emplace_back(projection.table_index, i);
+		}
+	}
+}
+
+void DirectSourceFacts::ReadTableFacts(ClientContext &context, const LogicalOperator &op) {
 	if (op.type == LogicalOperatorType::LOGICAL_FILTER || op.type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
 		for (auto &child : op.children) {
-			ReadTableFacts(*child);
+			ReadTableFacts(context, *child);
 		}
+		return;
+	}
+	if (op.type == LogicalOperatorType::LOGICAL_PROJECTION ||
+	    (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+	     op.Cast<LogicalComparisonJoin>().join_type == JoinType::INNER)) {
+		ReadNotNull(context, op);
 		return;
 	}
 	if (op.type != LogicalOperatorType::LOGICAL_GET || !op.Cast<LogicalGet>().GetTable()) {

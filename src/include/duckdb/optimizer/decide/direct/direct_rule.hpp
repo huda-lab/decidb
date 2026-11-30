@@ -193,13 +193,15 @@ optional_idx DirectPlace(const LogicalDecide &decide, const Expression &expr);
 
 //! What the plan below the DECIDE node declares, read by the rule that wants it (O1).
 struct DirectSourceFacts {
-	explicit DirectSourceFacts(const LogicalDecide &decide);
+	DirectSourceFacts(ClientContext &context, const LogicalDecide &decide);
 
 	//! The two sides of a source that is a complete cross product: every row of one side meets every row of the other.
 	//! Only DECIDE's own child counts: a projection, filter or join between them leaves both empty.
 	vector<ColumnBinding> left;
 	vector<ColumnBinding> right;
-	//! The source bindings of a directly scanned table's columns that the table declares NOT NULL.
+	//! The source bindings that hold no NULL: a scanned table's columns it declares NOT NULL, and a projection's
+	//! outputs that are NULL only from such columns (DecideNullOnlyFromColumns), read through filters, cross products,
+	//! projections and inner joins.
 	vector<ColumnBinding> not_null;
 	//! The keys of the directly scanned tables, each as the source bindings of its columns: a UNIQUE constraint (the
 	//! PRIMARY KEY included) whose columns the scan reads and the table declares all NOT NULL. Two rows of one table
@@ -208,9 +210,14 @@ struct DirectSourceFacts {
 	vector<vector<ColumnBinding>> keys;
 
 private:
+	DirectSourceFacts() = default;
+
 	//! The walk goes down through filters and cross products, which pass their children's bindings and values
-	//! through; any other operator (a projection, a join) ends it, so a binding it makes is never recorded.
-	void ReadTableFacts(const LogicalOperator &op);
+	//! through; a projection or an inner join passes on NOT NULL alone (ReadNotNull), and any other operator ends it.
+	void ReadTableFacts(ClientContext &context, const LogicalOperator &op);
+	//! NOT NULL under a projection or an inner join. A table's key is no key of a join's rows, and the rules that read
+	//! keys read them on the scan, so none is carried.
+	void ReadNotNull(ClientContext &context, const LogicalOperator &op);
 };
 
 //! Only CheckCondition can construct an applicability condition. Apply receives this

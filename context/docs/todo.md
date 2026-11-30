@@ -9,5 +9,3 @@ Read first: direct_solve/README.md, direct_solve/architecture/rules.md. Checks: 
 ## 1. Owner decisions
 - [ ] SQUARE-REACH Square reach as a reader fact — direct_solve/framework/todo.md § SQUARE-REACH
 - [ ] ONE-PATH-UNPIVOT R1's one-decision shortcut — direct_solve/framework/todo.md § ONE-PATH-UNPIVOT
-- [ ] NOT-NULL-FOLD Where a NOT NULL test is dropped — direct_solve/framework/todo.md § NOT-NULL-FOLD
-- [ ] NULL-DIVIDE A division by a constant keeps its NULL test — direct_solve/framework/todo.md § NULL-DIVIDE

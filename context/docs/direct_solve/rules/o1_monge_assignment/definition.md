@@ -149,7 +149,7 @@ evaluates round each term once, far inside the solver's own tolerance.
 >
 > • There is no additional objective term, secondary objective, or other coupling constraint.
 >
-> • Positions are columns declared `NOT NULL` on the tables their sides scan directly; scale values are finite constants.
+> • Positions hold no NULL: columns declared `NOT NULL` on the tables their sides scan, read directly or through a projection or an inner join; scale values are finite constants.
 >
 > • Ties use stable internal identities rather than an unproved user key.
 >

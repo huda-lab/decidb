@@ -83,8 +83,7 @@ the result a parent reads.
 Queries `r2` (one budget) and `r2_groups` (a budget per supplier) in `benchmark/decide/direct_solve/queries/`, over
 TPC-H `partsupp`: ship whole crates of 10 units, each offer as close to `ps_availqty` as its cap of 500 crates allows,
 under a budget on the crates, `SUM(crates) <= 15000000` or `SUM(crates) by (ps_suppkey) <= 15000`. The square is
-`POWER(10 * crates - ps_availqty, 2)`: the same target written `POWER(crates - ps_availqty / 10.0, 2)` declines, as
-the framework's todo records (NULL-DIVIDE).
+`POWER(10 * crates - ps_availqty, 2)`.
 
 **Against a hand-written plan.** `run.py --compare --sf 1 --queries r2 r2_groups` (800,000 rows, best of 5, machine
 load 11 to 13 for `r2` and 4 to 5 for `r2_groups`, on 11 cores). Each comparator in `hand/` runs R3's breakpoint search

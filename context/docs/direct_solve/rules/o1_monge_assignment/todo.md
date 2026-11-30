@@ -23,4 +23,7 @@ wrong admit is a wrong answer.
   a table their side scans directly; otherwise the rule declines. `SUM` drops a NULL term (guide § NULL; deck p. 56),
   so an item with a NULL position pairs with anyone at no cost, and rank pairing is no longer optimal. A declared
   constraint holds for every row the plan will read, which column statistics do not promise.
+  - *(agent, 2026-11-30)* The source facts read a declared `NOT NULL` through projections and inner joins too, as
+    the framework settles for every rule, so a position read through a subquery or a CTE, or computed as
+    `position + 0`, answers. Still declared constraints only.
 - **Lean.** No new shared helper until a second rule needs it; no case outside the shapes above.

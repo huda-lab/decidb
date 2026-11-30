@@ -153,11 +153,13 @@ def _tables(case):
 
 def _sql(case, wrap="plain"):
     where = f"WHERE {case['where']}" if "where" in case else ""
-    source = f"FROM o1_left l CROSS JOIN o1_right r {where}"
+    # A side read through a projection that computes its position from the NOT NULL column holds no NULL position.
+    left = "(SELECT lid, lpos + 0 AS lpos FROM o1_left)" if wrap == "projected_side" else "o1_left"
+    source = f"FROM {left} l CROSS JOIN o1_right r {where}"
     decide = f"DECIDE x(BOOL) SUCH THAT {PER_SIDE} {case['objective']}"
     select = "SELECT lid, lpos, rid, rpos, x"
     setup = _tables(case)
-    if wrap == "plain":
+    if wrap in ("plain", "projected_side"):
         return f"{setup} {select} FROM ({source} {decide}) q"
     if wrap in ("limit_one", "count"):
         reads = "*" if wrap == "limit_one" else "COUNT(*)"
@@ -244,7 +246,7 @@ def test_o1_monge_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name
 @pytest.mark.cons_aggregate
 @pytest.mark.sql_subquery
 @pytest.mark.correctness
-@pytest.mark.parametrize("wrap", ["parent_join", "recombined_filters"])
+@pytest.mark.parametrize("wrap", ["parent_join", "recombined_filters", "projected_side"])
 def test_o1_monge_agrees_inside_a_parent_context(decidb_cli, oracle_solver, wrap):
     _agree(decidb_cli, oracle_solver, "squared_min", wrap)
 
