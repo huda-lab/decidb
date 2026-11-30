@@ -60,24 +60,31 @@ solver path answers those queries, so none of them is wrong, only slower.
   projection stages and leaves pruning to DuckDB. A gated read carries the gate's own column, so the chain must forward
   the columns the rule names: a second forwarding helper, not the end of forwarding. It fits A1, A2 and N1 of the nine
   rules; measured, the helper adds 97 lines and A1's conversion removes 32, and the projection over the rules it fits
-  is about 40 lines removed.
-
-## SQUARE-REACH — whether a square reaches every row, as a reader fact
-
-- **Problem.** N1 and R3 infer that a square misses some rows from a NULL guard on its slope
-  (`DirectSquareOnSomeRows`): the guard of a nullable value wraps every coefficient of the term. A guard that spared
-  the slope would leave the check blind.
-- **Change.** `DirectReadQuadraticPart` records per square whether it is on every row the objective reads, and N1 and
-  R3 read that fact.
-- **Decision needed.** It changes how D3 is decided, not only where. (agent, 2026-11-28): filed, not done; the shared
-  helper keeps the inference as it is.
-- **Done when.** `run_tests.sh -k "n1 or r3"` and `unittest "[decidb]"` pass.
+  is about 40 lines removed. **Ruling (owner, 2026-11-30).** Not done either: recording per square whether it reaches
+  every row as a reader fact, in place of `DirectSquareOnSomeRows` reading a NULL guard on its slope. The guard of a
+  nullable value wraps every coefficient of its term, the slope's among them, and no query builds a guard that spares
+  the slope.
 
 ## ONE-PATH-UNPIVOT — R1's one-decision shortcut
 
-- **Problem.** R1 skips the cross product with the numbers relation when a row has one decision, a second route for
-  one shape; R3 always crosses, two events per item.
-- **Change.** Drop the shortcut so every R1 shape takes `DirectCrossWithNumbers`, or keep it as a measured gain.
-- **Decision needed.** It changes a measured plan (`r1`, `r1_global`). (agent, 2026-11-28): kept; measure
-  `run.py --compare --sf 1 --queries r1 r1_global` with and without it first.
-- **Done when.** The figures in R1's `done.md` are renewed and `run_tests.sh -k r1` passes.
+- **Problem.** R1 skips the cross product with the numbers relation when a row has one decision
+  (`prices.size() == 1` in `r1_continuous_knapsack_rule.cpp`), a second route for one shape; R3 always crosses, two
+  events per item.
+- **Change.** Measure `run.py --compare --sf 1 --queries r1 r1_global` with and without the shortcut, alternating the
+  two binaries at one machine load. Delete the shortcut, and the tests that reach only it, unless its gain is beyond
+  the noise (±15% of CPU, § Small gains). Record the figures in R1's `done.md` either way.
+- **Done when.** `./test/decide/run_tests.sh -k r1` and `build/release/test/unittest "R1*"` pass, and R1's `done.md`
+  gives the figures.
+
+## DOC-SYNC — direct-solve docs that lag the code
+
+- **Problem.** `direct_solve/README.md` says R2's measurement is open, which R2's `done.md` gives, and its rows of
+  `done.md` and `todo.md` links leave out R4, R3 and R2. The query and comparator tables of
+  `performance/benchmarking/direct_solve.md` leave out `a2*`, `n1_weighted*`, `r4*` and `s2`, which `queries/` and
+  `hand/` hold. The ruling of 2026-11-11 above declines dividing `SUM(c*x)` by `c`, and R2 divides a whole `c` under
+  its own D3 and D11.
+- **Change.** Bring the README sentence and link rows to the eleven working classes; add a row per missing query
+  file and comparator, read from its header; add one sentence to the 2026-11-11 ruling that R2 folds a whole `c`
+  in its own rule (R2 `todo.md` D3, D11).
+- **Done when.** Every link in the README resolves and each file in `queries/` and `hand/` has its row. Doc-only, no
+  checks.
