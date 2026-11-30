@@ -21,7 +21,8 @@ numbers (one square per row under one budget, per group or over every row, of an
 coefficient). Each class's `done.md` gives its
 speed against Gurobi; every class measured is faster than Gurobi at every size measured, and R2's measurement is open
 (its [todo.md](rules/r2_discrete_resource_allocation/todo.md)). N1 also answers without a Gurobi license, where the
-solver path refuses a quadratic limit. The other 7 classes in the catalogue are not started.
+solver path refuses a quadratic limit. Of the other six classes in the catalogue, O2, S4, A3 and D1
+are planned and A4 and A6 are deferred.
 
 ## Where to look
 
@@ -33,7 +34,7 @@ solver path refuses a quadratic limit. The other 7 classes in the catalogue are 
 | See what a working class covers, where it differs from the solver, how it is tested and how fast it is | `rules/<id>_<slug>/done.md`: [S1](rules/s1_uniform_matroid/done.md), [A1](rules/a1_separable_box/done.md), [R1](rules/r1_continuous_knapsack/done.md), [N1](rules/n1_euclidean_ball/done.md), [A2](rules/a2_single_facility_location/done.md), [O1](rules/o1_monge_assignment/done.md), [S3](rules/s3_max_cardinality_knapsack/done.md), [S2](rules/s2_laminar_matroid/done.md) |
 | See what is open for a working class | `rules/<id>_<slug>/todo.md`: [S1](rules/s1_uniform_matroid/todo.md), [A1](rules/a1_separable_box/todo.md), [R1](rules/r1_continuous_knapsack/todo.md), [N1](rules/n1_euclidean_ball/todo.md), [A2](rules/a2_single_facility_location/todo.md), [O1](rules/o1_monge_assignment/todo.md), [S3](rules/s3_max_cardinality_knapsack/todo.md), [S2](rules/s2_laminar_matroid/todo.md) |
 | Work on the shared engine or error wording | [framework/](framework/) |
-| See a class that is not built yet, or start one | `rules/<id>_<slug>/todo.md`: planned [O2](rules/o2_monge_transportation/todo.md), [S4](rules/s4_bottleneck_knapsack/todo.md); to evaluate [A3](rules/a3_multilinear_box/todo.md), [A4](rules/a4_bounded_least_squares/todo.md), [A6](rules/a6_rank_one_least_squares/todo.md), [D1](rules/d1_block_decomposition/todo.md) |
+| See a class that is not built yet, or start one | `rules/<id>_<slug>/todo.md`: planned [O2](rules/o2_monge_transportation/todo.md), [S4](rules/s4_bottleneck_knapsack/todo.md), [A3](rules/a3_multilinear_box/todo.md), [D1](rules/d1_block_decomposition/todo.md); deferred [A4](rules/a4_bounded_least_squares/todo.md), [A6](rules/a6_rank_one_least_squares/todo.md) |
 | Time direct solve against Gurobi on TPC-H | [../performance/benchmarking/direct_solve.md](../performance/benchmarking/direct_solve.md) |
 | Rerun an archived measurement a doc cites | [../performance/benchmarking/archive_profilers.md](../performance/benchmarking/archive_profilers.md) |
 | Know why `auto` is the default, or what a user can notice | [architecture/policy.md](architecture/policy.md) |
@@ -46,9 +47,9 @@ solver path refuses a quadratic limit. The other 7 classes in the catalogue are 
 |---|---|---|---|
 | [A1](rules/a1_separable_box/) | Separable box-constrained problem | Exact | **Works**, on by default |
 | [A2](rules/a2_single_facility_location/) | Single-facility location (1-D) | Exact | **Works**, on by default, including keyed decisions |
-| [A3](rules/a3_multilinear_box/) | Multilinear optimization over a box | Exact | To evaluate |
-| [A4](rules/a4_bounded_least_squares/) | Bounded-variable least squares | Prototype | To evaluate |
-| [A6](rules/a6_rank_one_least_squares/) | Rank-one bounded least squares | Exact | To evaluate |
+| [A3](rules/a3_multilinear_box/) | Multilinear optimization over a box | Exact | Planned |
+| [A4](rules/a4_bounded_least_squares/) | Bounded-variable least squares | Prototype | Deferred |
+| [A6](rules/a6_rank_one_least_squares/) | Rank-one bounded least squares | Exact | Deferred |
 | [N1](rules/n1_euclidean_ball/) | Euclidean-ball projection and ellipsoid support function | Exact | **Works**, on by default, including per `by` group |
 | [S1](rules/s1_uniform_matroid/) | Uniform-matroid optimization | Exact | **Works**, on by default, including per `by` group |
 | [S2](rules/s2_laminar_matroid/) | Laminar-matroid optimization | Exact | **Works**, on by default, including per `by` group |
@@ -60,7 +61,7 @@ solver path refuses a quadratic limit. The other 7 classes in the catalogue are 
 | [R4](rules/r4_max_min_fairness/) | Weighted max-min fair allocation | Exact | **Works**, on by default, including per `by` group |
 | [O1](rules/o1_monge_assignment/) | Monge assignment | Exact | **Works**, on by default |
 | [O2](rules/o2_monge_transportation/) | Monge transportation problem | Prototype | Planned |
-| [D1](rules/d1_block_decomposition/) | Block-diagonal decomposition | Exact | To evaluate |
+| [D1](rules/d1_block_decomposition/) | Block-diagonal decomposition | Exact | Planned, after O2 and S4 |
 
 The shared engine (readers, rule driver, plan fragments, runtime checks, bound reader, result adapter) is in [framework/](framework/).
 
@@ -70,8 +71,8 @@ The general rules are in [../README.md](../README.md). In this area:
 
 - Each folder under `rules/` has a `definition.md`: the class as the catalogue defines it (worked example, recognition,
   construction, correctness, eligibility). It is the only copy. Edit it when the code proves something different.
-- Every class also has a `todo.md`: its rulings and open tasks. A class to evaluate has one task that decides whether
-  to build it. Once something works, it also has a `done.md`.
+- Every class also has a `todo.md`: its rulings and open tasks. A class not built has the tasks that build it, or a
+  ruling that defers it. Once something works, it also has a `done.md`.
 - `framework/done.md` starts with one stamp: the date and result of the latest full run, the baseline for every rule.
   Re-run and update it when a change gets its full gate; `test/decide/run_direct_matrix.sh` renews it in one command
   (about 3 minutes). The rule `done.md` files carry no count.
