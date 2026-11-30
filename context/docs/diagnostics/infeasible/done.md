@@ -877,6 +877,11 @@ comes from the column itself:
   coefficient is what makes a price-weighted row state its demand in the column's units
   rather than its own.
 
+  Every clause row states a demand, whatever its comparison: a `<>` row's bound widens its columns as a `<=` row's
+  would, which only loosens the Big-M constants derived from the box, and a quadratic row's demand reads its linear
+  part, so a column read only inside its products gets the floor. The ABS auxiliary's ceiling reads only the rows
+  that push it up or down (`DemandedAuxReach`), so a `<>` asks nothing of it.
+
 Per column is the whole point. One model-wide widening would couple every number in the
 elastic model to the largest number anywhere in the query: a price-weighted row would drag an
 unrelated `x <= 5` out to 1e15, the Big-M would follow, and HiGHS could no longer load the
