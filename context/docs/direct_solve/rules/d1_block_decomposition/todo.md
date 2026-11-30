@@ -14,9 +14,9 @@ D1 splits a query whose decisions form independent problems and hands each to th
   `MAXIMIZE SUM(ps_supplycost * pick) - SUM(POWER(ship - 5000, 2))`: an S1 part and an A1 part. Gurobi takes 0.44 s
   at 100,000 rows and 3.6 s at 800,000; HiGHS refuses it ("a squared objective beside a whole-number value"). Each
   part alone runs on its rule in 0.02 to 0.03 s, and the two objectives add up to the joint one.
-- **D2 — to evaluate (owner, 2026-11-30).** A user with independent decision columns can write them as separate queries,
+- **D2 — the gain (owner, 2026-11-30).** A user with independent decision columns can write them as separate queries,
   and D1 is a framework feature (one rule handing parts to others), the largest piece of the remaining work. Its gain
-  is unmeasured: D1-1 settles it.
+  is unmeasured: D3 settles it.
 
 ## D1-2 — Design: one rule that hands parts to others
 
