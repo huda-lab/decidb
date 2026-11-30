@@ -131,6 +131,8 @@ add("negative_rewards_every_row", _rows([-10.0, -9.0, -4.0], [8.0, 6.0, 2.0]), 3
 # A reward of -1 beside five NULL rewards, five of six rows: the MAX reads only the -1 row, so leaving it out scores 0.
 NULLS = _rows([-1.0, None, None, None, None, None], [1.0] * 6)
 add("null_rewards_beside_a_negative_one", NULLS, 5, 10)
+# Every reward NULL: the MAX reads no row, so the objective is 0 whatever the pick and any 2 rows that fit 4 answer.
+add("null_rewards_every_row", _rows([None, None, None, None], [3.0, 1.0, 2.0, 4.0]), 2, 4)
 # The row the MAX reads is among the k lightest, so leaving it out takes the next lightest row: 2 + 3 fits 5, not 4.
 LEFT_OUT = _rows([-1.0, None, None], [1.0, 2.0, 3.0])
 add("left_out_row_needs_the_next_lightest", LEFT_OUT, 2, 5)
@@ -255,7 +257,10 @@ def _agree(decidb_cli, oracle_solver, case, wrap="plain"):
     def check_assignment(rows, columns, mode):
         _check_assignment(case, rows, columns, oracle, mode)
 
-    agree_with_oracle(decidb_cli, sql, oracle, check_assignment)
+    # The solver path warns of an objective that is 0 on every row when the MAX reads no row of the source.
+    reads_none = not any(_read(case, row) for row in case.rows)
+    warnings = ("the objective is 0 whatever the decisions",) if reads_none else ()
+    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, warnings=warnings)
 
 
 @pytest.mark.var_boolean
