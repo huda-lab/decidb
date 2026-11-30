@@ -48,6 +48,7 @@
 #include "duckdb/planner/decide/decide_reducer_path.hpp"
 #include "duckdb/planner/decide/decide_source_provenance.hpp"
 #include "duckdb/planner/expression/bound_aggregate_expression.hpp"
+#include "duckdb/planner/expression/bound_cast_expression.hpp"
 #include "duckdb/planner/expression/bound_columnref_expression.hpp"
 #include "duckdb/planner/expression/bound_comparison_expression.hpp"
 #include "duckdb/planner/expression/bound_conjunction_expression.hpp"
@@ -534,10 +535,11 @@ private:
 
 	//! The check of a `value` its `role` refuses -- a NaN bound, a coefficient that is not finite --: the row raises,
 	//! and any other holds; null when `value` cannot be either. `written` is the value as the query writes it, at
-	//! `place`.
+	//! `place`. A bound reads through its casts (CanBeNan); a coefficient does not, since a cast of an exact number to
+	//! FLOAT can be infinite (the largest UHUGEINT).
 	ExprPtr NanCheck(const Expression &value, const string &written, optional_idx place,
 	                 DecideValueRole role = DecideValueRole::BOUND) const {
-		if (value.return_type != LogicalType::FLOAT && value.return_type != LogicalType::DOUBLE) {
+		if (role == DecideValueRole::BOUND ? !CanBeNan(value) : !IsFloatingPoint(value.return_type)) {
 			return nullptr;
 		}
 		// The tree evaluates the check, so the value keeps the definitions its kept calls name (`Of` forgets them).
@@ -547,6 +549,25 @@ private:
 		                   ? calc.Fn("isnan", number)
 		                   : calc.Cmp(ExpressionType::COMPARE_EQUAL, calc.Fn("isfinite", number), calc.Bool(false));
 		return calc.If(std::move(refused), calc.RaiseInvalidValue(role, written, place), calc.Bool(true));
+	}
+
+	static bool IsFloatingPoint(const LogicalType &type) {
+		return type == LogicalType::FLOAT || type == LogicalType::DOUBLE;
+	}
+
+	//! Whether `value` can be NaN: a FLOAT or a DOUBLE can, except a cast of a number that cannot. Any other number is
+	//! exact, and a cast of a NaN to one raises. A cast of a value that is not a number can (`'nan'::DOUBLE`).
+	static bool CanBeNan(const Expression &value) {
+		if (!IsFloatingPoint(value.return_type)) {
+			return false;
+		}
+		if (value.GetExpressionClass() == ExpressionClass::BOUND_CAST) {
+			auto &operand = *value.Cast<BoundCastExpression>().child;
+			if (operand.return_type.IsNumeric()) {
+				return CanBeNan(operand);
+			}
+		}
+		return true;
 	}
 
 	void AddValueCheck(unique_ptr<Expression> message) {

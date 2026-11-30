@@ -9,6 +9,7 @@ optimum, and a case a rule takes also runs under `require`. Each case names the 
 """
 
 import math
+import re
 
 import pytest
 
@@ -622,3 +623,69 @@ def test_a_norm_of_a_decision_holds_a_subquery(decidb_cli):
         SUCH THAT x <= 10 MINIMIZE norm(x - (SELECT 1), 1) ORDER BY id"""
     for mode in ("off", "auto"):
         assert [row[1] for row in run(decidb_cli, sql, mode)[0]] == pytest.approx([1] * 4), mode
+
+
+# Group a holds a NaN `c`, read as a DOUBLE column `d` or cast where the bound reads it.
+NAN_BOUND_ROWS = (
+    "(SELECT id, s, c, c::DOUBLE AS d, score, w FROM (VALUES (1, 'a', 'nan', 4.0, 1.0), (2, 'a', 'nan', 2.0, 2.0), "
+    "(3, 'b', '1', 3.0, 1.0)) v(id, s, c, score, w)) t"
+)
+
+
+def _value_checks(cli, source, decide):
+    """The names of the invalid-value checks in the direct-solve plan of `decide`, by role (0 a coefficient, 1 a
+    bound): what `__internal_decide_invalid_value` raises with."""
+    sql = f"SET decide_direct_solve = 'require'; EXPLAIN (FORMAT JSON) SELECT id, x FROM {source} DECIDE {decide}"
+    out = cli.execute_raw(sql).stdout
+    assert '"Direct solve rule": "R1_CONTINUOUS_KNAPSACK"' in out, out
+    return re.findall(r"__internal_decide_invalid_value\((\d), '([^']*)'\)", out)
+
+
+@pytest.mark.explain
+@pytest.mark.parametrize(
+    "column_type, bound, checked",
+    [
+        # CanBeNan: an exact column, which the comparison casts to DOUBLE, holds no NaN.
+        ("INTEGER", "t.cap", False),
+        ("DECIMAL(15,2)", "t.cap", False),
+        # A cast of a FLOAT reads through to the exact column under it.
+        ("INTEGER", "t.cap::FLOAT", False),
+        ("DOUBLE", "t.cap", True),
+        ("DOUBLE", "t.cap::FLOAT", True),
+        # A cast of a value that is not a number can be NaN: 'nan'::DOUBLE is.
+        ("INTEGER", "t.cap::VARCHAR::DOUBLE", True),
+    ],
+)
+def test_a_bound_that_cannot_be_nan_has_no_nan_check(decidb_cli, column_type, bound, checked):
+    source = (
+        f"(SELECT id, s, cap::{column_type} AS cap, score, w FROM (VALUES (1, 'a', 1, 4.0, 1.0), "
+        "(2, 'a', 1, 2.0, 2.0), (3, 'b', 1, 3.0, 1.0)) v(id, s, cap, score, w)) t"
+    )
+    checks = _value_checks(
+        decidb_cli, source, f"x(REAL) SUCH THAT x <= 5 AND SUM(w * x) by (s) = {bound} MAXIMIZE SUM(score * x)"
+    )
+    assert [name for role, name in checks if role == "1"] == ([bound] if checked else []), checks
+
+
+@pytest.mark.explain
+def test_a_coefficient_of_an_exact_type_cast_to_float_keeps_its_check(decidb_cli):
+    """A coefficient refuses an infinity too, which the largest UHUGEINT is as a FLOAT: its check stays (NanCheck reads
+    through casts for a bound only)."""
+    source = "(SELECT id, cap::UHUGEINT AS cap, s FROM (VALUES (1, 1, 'a'), (2, 2, 'b')) v(id, cap, s)) t"
+    decide = "x(REAL) SUCH THAT x <= 5 AND SUM(x) <= 4 MAXIMIZE SUM(x * sum(t.cap::FLOAT) by (t.s))"
+    assert ("0", "t.cap") in _value_checks(decidb_cli, source, decide)
+
+
+@pytest.mark.error
+@pytest.mark.parametrize("bound", ["t.d", "t.c::DOUBLE"])
+def test_a_nan_bound_is_named_on_every_path(decidb_cli, bound):
+    """A DOUBLE bound and a cast of a VARCHAR to one hold a NaN, which every path raises as the bound's."""
+    sql = f"""SELECT id, x FROM {NAN_BOUND_ROWS} DECIDE x(REAL)
+        SUCH THAT x <= 5 AND SUM(w * x) by (s) = {bound} MAXIMIZE SUM(score * x)"""
+    for mode in ("off", "auto", "require"):
+        decidb_cli.assert_error_at(
+            f"SET decide_direct_solve = '{mode}'; {sql}",
+            kind="Invalid Input Error",
+            at=bound,
+            word=f"the bound '{bound}' is NaN on some rows",
+        )
