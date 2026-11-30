@@ -16,7 +16,7 @@ target and spreads it over the decisions. The class is in [definition.md](defini
      beyond its box, which few queries have.
 
   HiGHS has no answer for the class, and only a rule would give one. The solver path's rewrite of a square into a
-  helper decision (`../../../pipeline/06_model_formulation/todo.md` § SQUARE-LIFT) leaves it out: written with a row
+  helper decision (`../../../pipeline/05_optimizer/done.md` § The square lift) leaves it out: written with a row
   decision `z = 2*x + y - ps_availqty` and `SUM(POWER(z, 2))`, it fails on HiGHS (a solve error after 207 s at 9,600
   rows, the time limit after 348 s at 100,000), since each row's optimum is a segment, the flat valley HiGHS stops in.
   Reopen if users without Gurobi write this shape.

@@ -13,7 +13,7 @@ decides shape, parses SQL, executes relations, or calls a solver.
   `decide_rewrite_norm_in.cpp`, `decide_rewrite_notequal_avg.cpp`,
   `decide_rewrite_abs.cpp`, `decide_rewrite_minmax.cpp`,
   `decide_rewrite_bilinear.cpp`, `decide_rewrite_scoped.cpp` (the value rewrite),
-  `decide_singleton_row_folding.cpp`
+  `decide_rewrite_square.cpp` (the square lift), `decide_singleton_row_folding.cpp`
 - `src/optimizer/decide/decide_linear_form.cpp` — the flattening
 - `src/include/duckdb/optimizer/decide/decide_optimizer.hpp`
 - `src/include/duckdb/optimizer/decide/decide_optimizer_internal.hpp` — helpers
@@ -125,10 +125,10 @@ the only honest answer is refusal.
 Three of the four model classes are about what a backend can *express*. The fourth,
 `singular_quadratic`, is about what it can express *correctly*: HiGHS loads a
 rank-deficient Q without complaint and then answers it wrong — stopping partway along
-the flat valley of optima, or failing outright, on roughly half of them. It is gated
-for the same reason as the others (there is nothing to lower it into) but for a
-different cause, and it should be lifted when HiGHS's QP solver improves rather than
-treated as a permanent property of the backend.
+the flat valley of optima, or failing outright, on roughly half of them. A square of decisions shared by rows reaches
+the gate as a square of one helper (§ The square lift), so what the gate refuses is a square that reads a row
+decision, where each row's optimum is itself a flat valley and no helper removes it. It should be lifted when HiGHS's
+QP solver improves rather than treated as a permanent property of the backend.
 
 The refusal is here rather than at bind time, and rather than at model load, for two
 different reasons:
@@ -220,7 +220,11 @@ is verified this way.
 An `=` bound's checks are scope checks made before any rule runs: its NaN check, then its `=` check (two values in
 one group, `AddDisagreementCheck`): one check per `by` group, whose message names the group and points at the bound
 (R15), made before any rule can; the NaN check stands with it, so every path raises the same error of the two. Every
-other data bound's NaN check is a scope check too. A check copies the value it reads whole (`NanCheck`,
+other data bound's NaN check is a scope check too. A bound that cannot be NaN has none (`CanBeNan`): one of an exact
+type, or a cast to `FLOAT` or `DOUBLE` of a number that cannot be NaN, read through each cast. A cast of a value that
+is not a number keeps it (`'nan'::DOUBLE` is NaN). Whether it can be NaN is read before a `per` key's guard wraps the
+bound. A coefficient's check is read from its type alone: an exact number cast to `FLOAT` can be infinite. A check
+copies the value it reads whole (`NanCheck`,
 `AddAbsValueCheck`): the tree reads a frame by its `frame` index, a reducer by its node and a query-wide value by its
 entry of `computed_values` or its record. The `=` check speaks only
 where each of the clause's reducers with a `when` of its own keeps a row of the group: a group with none holds no
@@ -254,8 +258,9 @@ term splitter use them:
 | 9 | `RewriteNotEqual` | Creates `<>` indicators. |
 | 10 | `AccountAvg` | Records the account of each AVG over decisions, which stays an AVG. |
 | 11 | `RewriteAbs` | Decides which ABS is exact from its body's owner, once the rewrites that join a helper's readers (2, 7, 8) have run. Allocates the ABS helpers, records each ABS in `helper_definitions` for the tree and stage 06, and adds the check of each ABS argument's data. It emits no row and no indicator. Hands each body whose ABS got a helper back to the bilinear entry. |
-| 12 | `FoldSingletonRows` | Must be last of all the rewrites — see below. |
-| 13 | `ChooseHelperForms` | Sets each reducer helper's form (`DecideReducerValueDefinition::form`) from where the plan reads it, a fact joined over the helper's readers, so it runs once every rewrite has added its readers. It rewrites nothing. |
+| 12 | `LiftSharedSquares` | On a backend that declares no `singular_quadratic`, reads each square of the objective over decisions shared by rows through a helper defined by its form (§ The square lift). After every helper a form may read exists. |
+| 13 | `FoldSingletonRows` | Must be last of all the rewrites — see below. |
+| 14 | `ChooseHelperForms` | Sets each reducer helper's form (`DecideReducerValueDefinition::form`) from where the plan reads it, a fact joined over the helper's readers, so it runs once every rewrite has added its readers. It rewrites nothing. |
 
 The `optimizer.decide` span of `DECIDB_PROFILE=1` times the whole block.
 
@@ -1109,6 +1114,32 @@ reads as the frame's DEFINED column. The value rewrite's helpers no longer stand
 (`ScopeRowPerInstance`): no key's classes name its windows, and the rows of one window say the same. A range over data
 stays a value of the row, which the linear form makes one REDUCED column.
 
+### The square lift — `LiftSharedSquares`
+
+`decide_rewrite_square.cpp`. A square of a linear form over two or more decisions puts a rank-one block in Q
+(`POWER(y - a - b*c, 2)` couples `a` and `b`), which a backend that declares no `singular_quadratic` answers wrong. On
+such a backend, each square of the objective whose decisions are all shared by rows (query-wide or keyed) is read
+through a residual: a helper decision `z` defined by the row `z = e`, so the objective squares one decision and Q is
+diagonal. This is CVXPY's residual variable for `sum_squares(A x - b)`, and the same definition
+`PrepareDefinitionFunctions` makes for a reducer's non-linear body (`DecideBodyDefinition`, `=`): the form stays where
+it is written and names its definition (`NameDefinition`), which the term splitter, the tree and stage 06 read as
+the helper. The objective goes back through `SetObjective`.
+
+- **Which squares.** A factor of power 2 of a product in its one spelling (`ReadDecideProduct`), so `POWER(e, 2)`,
+  `e*e`, `w*POWER(e, 2)` and a norm's square are one case. Its form must read two or more decisions, each query-wide or
+  keyed. A row decision, a frame read or a term the splitter does not open keeps the gate's refusal.
+- **The helper.** `DOUBLE`, free, one instance per instance of the form's scope (`ScopeOf`): per row for a fit's
+  residual, which reads row data; per class for a form of keyed decisions and constants. Its `when` is the objective's
+  narrowed by every enclosing reducer's own. It is never an answer column, and `EXPLAIN` shows its account (`e`
+  becomes a helper decision per row, equal to its value).
+- **What stays.** The weight stays outside the form, so the gate still reads its sign: a square under `MAXIMIZE`, of a
+  data-signed weight or beside a whole-number decision is refused with the same text. A square in a constraint is a
+  quadratic constraint, which such a backend takes in no form, so only the objective is lifted. A backend that
+  declares `singular_quadratic` (Gurobi) returns before the walk, so its model is unchanged.
+
+The lift makes HiGHS correct, not fast: on 100,000 rows of `partsupp`, one fit of `ps_availqty` on `ps_supplycost`
+takes 13.7 s and 1,250 fits per supplier 77 s, where Gurobi answers each in under 0.1 s.
+
 ### Singleton-row folding — `FoldSingletonRows`
 
 `x <= 10` is one fact about a column, so it belongs in that column's box rather than
@@ -1369,6 +1400,7 @@ Each is a precondition on an earlier stage's promise ([`../architecture.md`](../
 | The easy identity of a MIN or MAX | `src/optimizer/decide/decide_rewrite_minmax.cpp` |
 | The value rewrite (VALUE-shape reducers to helper decisions) | `src/optimizer/decide/decide_rewrite_scoped.cpp` |
 | Bilinear McCormick | `src/optimizer/decide/decide_rewrite_bilinear.cpp` |
+| The square lift (a residual helper for a square of shared decisions) | `src/optimizer/decide/decide_rewrite_square.cpp` |
 | Non-linear reducer body F-node preparation | `src/optimizer/decide/decide_tree_definition.cpp` |
 | Singleton-row folding | `src/optimizer/decide/decide_singleton_row_folding.cpp` |
 | Linear-form flattening | `src/optimizer/decide/decide_linear_form.cpp` |
