@@ -9,15 +9,7 @@ folder per kind of promise under `test/decide/suites/`, a layered `test/decide/t
 model content, one answer judge with strict twins, tiers, and self-checking lists. Its own account is
 `context/docs/testing/redesign.md` and `design.md` on that branch. Nothing of it is trusted unchecked: INT-2 to INT-7
 prove, against its base, that it keeps every test, check, query and branch arm the base has. Work happens on
-detached HEADs or a local branch deleted afterwards; only INT-1 and INT-18 push, each on the owner's word.
-
-## INT-1 — Push master
-
-- **Problem.** Local `master` holds 46 commits `origin/master` lacks, and `origin/master` holds one (`738d5a41ef`,
-  website files only) that local `master` lacks.
-- **Change.** Rebase local `master` onto `origin/master`, build, and push `master`.
-- **Done when.** `make release` and `make decide-test` pass on the rebased tree, and `git rev-list --count
-  origin/master..master` prints 0 after the push.
+detached HEADs or a local branch deleted afterwards; only INT-18 pushes, on the owner's word.
 
 ## INT-2 — Every base test exists on the branch with its outcome
 
@@ -25,7 +17,10 @@ detached HEADs or a local branch deleted afterwards; only INT-1 and INT-18 push,
   unnoticed.
 - **Change.** Collect `42d142acb4` and `origin/Sami-Test` in the four modes (`test/decide/modes.sh`), translate base
   node ids through `test/decide/tools/rehome_map.json` and the Phase 6 id rule (`F::N` to `F::test_case[N]`), and
-  compare ids and outcomes. Account for every base id with no counterpart: each must be a deletion the branch's
+  compare ids and outcomes. Each tree is collected by the command its `make decide-test` runs, so a test its default
+  run deselects counts as lost, and so does a pass that becomes a skip or an xfail. The map is checked as a claim:
+  one-to-one, every target collected, the same parameter count per function. Account for every base id with no
+  counterpart: each must be a deletion the branch's
   `redesign.md` names (the 15 kit cases, the scope-oracle comparison tests, the when/var/obj tests restated as cases),
   and each restated test is read beside its case.
 - **Done when.** A script in the scratchpad prints zero unaccounted base ids and zero changed outcomes per mode, and
@@ -46,8 +41,9 @@ detached HEADs or a local branch deleted afterwards; only INT-1 and INT-18 push,
 ## INT-4 — The same queries reach DeciDB
 
 - **Problem.** A test can keep its name and assertions yet send DeciDB another query.
-- **Change.** The branch's suite-log gate, run by us: two captures of `42d142acb4` and one of `origin/Sami-Test` in
-  the four modes (`test/decide/capture_suite_log.sh capture` and `compare --again`).
+- **Change.** Both suites run against one binary built at `42d142acb4`, behind a wrapper at `DECIDB_EXE_PATH` that
+  records every invocation and its input before it runs the binary; the log is written outside both harnesses. The
+  multisets of queries per mode are compared. The same wrapper serves INT-12.
 - **Done when.** The compare exits 0, or each difference is a query of the branch's list of queries known to vary or
   another optimum of the same query, read and shown.
 
@@ -65,8 +61,9 @@ detached HEADs or a local branch deleted afterwards; only INT-1 and INT-18 push,
 - **Change.** About 12 single-edit mutants of `src/` (a flipped comparison in a rewrite, an off-by-one Big-M, a
   dropped `when`, a wrong sign on a coefficient, a skipped row check), each built once and run under both suites in
   `auto` mode. Estimate the run before starting it.
-- **Done when.** The set of mutants the branch's suite kills contains the set the base kills; the table of mutants
-  and kills is reported.
+  Mutants that return a feasible answer that is wrong or slightly off are preferred over ones that crash.
+- **Done when.** For each mutant, every base test that fails has its mapped counterpart fail on the branch; the table
+  of mutants and failing tests is reported.
 
 ## INT-7 — Independent review of the test kit
 
@@ -92,7 +89,7 @@ detached HEADs or a local branch deleted afterwards; only INT-1 and INT-18 push,
 - **Change.** On a copy of `origin/Sami-Test`, `git merge master`; rename detection carries the edits of the 9
   modified files into their relocated copies. Bring the 6 new files into the layout with the branch's own tools
   (`tools/migrate/strip_markers.py`, `tools/rehome.py` with new map entries) and rewrite their imports.
-- **Needs.** INT-1, INT-8.
+- **Needs.** INT-8.
 - **Done when.** `test/decide/tests/` does not exist, the combined tree builds, and
   `./test/decide/run_tests.sh -k "direct or square_lift or bound_side or scope_explain"` passes.
 
