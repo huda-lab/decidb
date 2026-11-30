@@ -227,6 +227,10 @@ struct DirectApplicabilityCondition {
 	//! How many times the rule's plan reads the source. The rule driver adds one read per row check and builds the one
 	//! reader of the source (DirectSourceReader) for that total.
 	idx_t source_reads = 1;
+	//! True when the rule makes the row checks (LogicalDecide::value_checks) itself, on the pairs of its cross-product
+	//! source, in the pass that checks every pair (DirectBuildPairs): the rule driver then adds no read of the source
+	//! for them, which would copy the pairs.
+	bool checks_on_pairs = false;
 };
 
 //! A complete relational child plus an explicit map back to DECIDE outputs: the source columns in order, then one

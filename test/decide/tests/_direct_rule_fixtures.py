@@ -1214,7 +1214,82 @@ R2 = RuleFixture(
 )
 
 
-RULE_FIXTURES = (S1, S2, A1, R1, N1, A2, O1, S3, R4, R3, R2)
+_O2_PER_SIDE = "per n: SUM(flow) by (n) = n.n_regionkey AND per r: SUM(flow) by (r) = r.r_regionkey"
+_O2_SQUARED = "MINIMIZE SUM(POWER(n.n_nationkey - r.r_regionkey, 2) * flow)"
+# The rule reads positions and masses declared NOT NULL on a table each side scans. Nations 5 to 9 ship their region
+# keys (0, 3, 3, 2, 2) and the five regions take theirs (0 to 4): ten units a side.
+_O2_SOURCE = f"{_O1_ALL_PAIRS} WHERE n.n_nationkey BETWEEN 5 AND 9"
+
+
+O2 = RuleFixture(
+    rule="O2_MONGE_TRANSPORTATION",
+    condition="x >= 0, SUM(x) = mass in each left and each right class, min SUM(ABS(a - b)*x) or SUM((a - b)^2*x)",
+    # A squared distance is strictly Monge, so the monotone flow is the one optimum, and every flow is a whole number:
+    # the rows equal the solver's exactly, on forced HiGHS too.
+    applies=f"""
+        SELECT n_nationkey, r_regionkey, flow FROM (
+            {_O2_SOURCE}
+            DECIDE flow(REAL) SUCH THAT {_O2_PER_SIDE}
+            {_O2_SQUARED}
+        ) q ORDER BY n_nationkey, r_regionkey
+    """,
+    empty_applies=f"""
+        SELECT n_nationkey, r_regionkey, flow FROM (
+            {_O2_SOURCE} AND r.r_name LIKE '%none%'
+            DECIDE flow(REAL) SUCH THAT {_O2_PER_SIDE}
+            {_O2_SQUARED}
+        ) q ORDER BY n_nationkey, r_regionkey
+    """,
+    table_setup="""
+        CREATE TEMP TABLE direct_o2_left(lid INTEGER, lpos DOUBLE NOT NULL, supply DOUBLE NOT NULL);
+        CREATE TEMP TABLE direct_o2_right(rid INTEGER, rpos DOUBLE NOT NULL, demand DOUBLE NOT NULL);
+        INSERT INTO direct_o2_left VALUES (1,1,3),(2,5,2);
+        INSERT INTO direct_o2_right VALUES (7,2,1),(8,4,4);
+    """,
+    table_applies="""
+        SELECT lid, rid, flow FROM (
+            FROM direct_o2_left l CROSS JOIN direct_o2_right r
+            DECIDE flow(REAL) SUCH THAT per l: SUM(flow) by (l) = l.supply AND per r: SUM(flow) by (r) = r.demand
+            MINIMIZE SUM(ABS(l.lpos - r.rpos) * flow)
+        ) q
+    """,
+    table_change="ALTER TABLE direct_o2_left ADD COLUMN extra INTEGER;",
+    # Each is the plain form with one condition changed: a column key (the rewrite reads its mass from a table of the
+    # class's values), a mass that is computed, a third constraint, a product cost and a maximized distance. A mass or
+    # position not declared NOT NULL needs a source of its own, so it is the C++ cases'.
+    near_misses=(
+        (
+            "flow(REAL)",
+            "per n.n_nationkey: SUM(flow) by (n.n_nationkey) = n.n_regionkey AND per r: SUM(flow) by (r) = r.r_regionkey",
+            _O2_SQUARED,
+        ),
+        (
+            "flow(REAL)",
+            "per n: SUM(flow) by (n) = n.n_regionkey + 0 AND per r: SUM(flow) by (r) = r.r_regionkey",
+            _O2_SQUARED,
+        ),
+        ("flow(REAL)", f"{_O2_PER_SIDE} AND flow <= 3", _O2_SQUARED),
+        ("flow(REAL)", _O2_PER_SIDE, "MINIMIZE SUM(n.n_nationkey * r.r_regionkey * flow)"),
+        ("flow(REAL)", _O2_PER_SIDE, "MAXIMIZE SUM(POWER(n.n_nationkey - r.r_regionkey, 2) * flow)"),
+    ),
+    # Forms that look like near misses and apply: an absolute distance, the difference the other way round and a
+    # constant factor.
+    near_miss_applies=(
+        ("flow(REAL)", _O2_PER_SIDE, "MINIMIZE SUM(ABS(n.n_nationkey - r.r_regionkey) * flow)"),
+        ("flow(REAL)", _O2_PER_SIDE, "MINIMIZE SUM(POWER(r.r_regionkey - n.n_nationkey, 2) * flow)"),
+        ("flow(REAL)", _O2_PER_SIDE, "MINIMIZE 2 * SUM(POWER(n.n_nationkey - r.r_regionkey, 2) * flow)"),
+    ),
+    near_miss_source=_O2_SOURCE,
+    near_miss_column="n_nationkey",
+    late_errors=(
+        # The totals differ (50 units on the 25 nations, 10 on the regions), which only a read of every row can tell.
+        (f"{_O1_ALL_PAIRS} DECIDE flow(REAL) SUCH THAT {_O2_PER_SIDE} {_O2_SQUARED}", "infeasible"),
+    ),
+    late_column="n_nationkey",
+)
+
+
+RULE_FIXTURES = (S1, S2, A1, R1, N1, A2, O1, S3, R4, R3, R2, O2)
 
 
 # Bounds S1 applies that the oracle checks, as (constraint, the bound's value over the source

@@ -46,6 +46,9 @@ struct DirectPairs {
 	bool distance = false;
 	//! The sign of the constant factors of the minimized cost (`k`'s): a distance of negative weight is maximized.
 	int sign = 1;
+	//! The row checks the plan makes on every pair (DirectApplicabilityCondition::checks_on_pairs), copies of
+	//! LogicalDecide::value_checks; empty for a rule that leaves them to the rule driver.
+	vector<unique_ptr<Expression>> checks;
 };
 
 //! Reads a source that is a cross product whose two constraints sum the one decision per a class of each side, and
@@ -66,11 +69,21 @@ const BoundColumnRefExpression *DirectPairColumnOf(const Expression &expression)
 //! of the column's table.
 bool DirectPairDetermines(const DirectSourceFacts &source, const DirectPairSide &side, ColumnBinding column);
 
+//! A window over one side's `rows` that orders the side's classes: by position (greatest first when `descending`),
+//! then every other column of the key, so the rows of one class are peers and the rows of two classes are not. The key
+//! determines the position, so the rows that agree on the key agree on it. The window computes the ranking functions
+//! `types` in that order, as the columns of the window `index`.
+unique_ptr<LogicalOperator> DirectPairClassOrder(Optimizer &optimizer, const DirectPairSide &side, bool descending,
+                                                 const vector<ExpressionType> &types, unique_ptr<LogicalOperator> rows,
+                                                 idx_t index);
+
 //! Builds the plan of a pair problem as a hand plan does (eager aggregation, applied to windows): the work whose keys
 //! come from one side runs on that side's own rows, below the cross product, and the pairs are formed once.
 //! `reader` hands back DECIDE's own cross product (`source_reads = 1`); each side gets its own reader, which reads the
-//! side's rows twice, once for the check of the written coefficient `cost` on every pair (the verdict gates the left
-//! side: verify, then stream) and once for `side`. The right reader is finished outermost, because the left side's
+//! side's rows twice, once for the checks on every pair (the verdict gates the left side: verify, then stream) and once
+//! for `side`. The checks on a pair are the rule's row checks (`pairs.checks`), in the solver's order, then the check
+//! of the written coefficient `pairs.cost`. A check is made on the pairs, as the solver makes it, so a side with no
+//! rows leaves nothing to check on the other. The right reader is finished outermost, because the left side's
 //! verdict reads the right side's copy.
 //! - `side` builds one side's plan over its rows, whose columns are the side's own bindings and types, as the
 //!   projection `index`; `left` says which side it is.
@@ -81,7 +94,7 @@ using DirectPairSidePlan = std::function<unique_ptr<LogicalOperator>(unique_ptr<
                                                                      const vector<LogicalType> &types, idx_t index)>;
 using DirectPairAssign =
     std::function<DirectSubstitute(unique_ptr<LogicalOperator> pairs, idx_t left, idx_t right, idx_t left_width)>;
-DirectSubstitute DirectBuildPairs(DirectSourceReader &reader, Optimizer &optimizer, const DirectLinearPart &cost,
+DirectSubstitute DirectBuildPairs(DirectSourceReader &reader, Optimizer &optimizer, const DirectPairs &pairs,
                                   const DirectPairSidePlan &side, const DirectPairAssign &assign);
 
 } // namespace duckdb

@@ -12,6 +12,7 @@
 #include "duckdb/planner/expression/bound_columnref_expression.hpp"
 #include "duckdb/planner/expression/bound_function_expression.hpp"
 #include "duckdb/planner/operator/logical_cross_product.hpp"
+#include "duckdb/planner/operator/logical_window.hpp"
 
 namespace duckdb {
 
@@ -245,10 +246,11 @@ bool DirectReadPairs(ClientContext &context, const LogicalDecide &decide, const 
 	return DirectPairReadObjective(decide, source, objective, context, pairs);
 }
 
-//! The verdict on every pair (DirectSourceReader::Gate): true when the written coefficient is a valid number on each
-//! of them, and otherwise the error of a pair that raises it. `left` and `right` are one read of each side; their
-//! pairs are the source's rows, whose columns are `source_bindings`, the first `left_width` of them the left side's.
-static unique_ptr<LogicalOperator> DirectCheckPairs(Optimizer &optimizer, const DirectLinearPart &cost,
+//! The verdict on every pair (DirectSourceReader::Gate): true when the row checks hold and the written coefficient is
+//! a valid number on each of them, and otherwise the error of a pair that raises it. `left` and `right` are one read
+//! of each side; their pairs are the source's rows, whose columns are `source_bindings`, the first `left_width` of them
+//! the left side's.
+static unique_ptr<LogicalOperator> DirectCheckPairs(Optimizer &optimizer, const DirectPairs &problem,
                                                     const vector<ColumnBinding> &source_bindings,
                                                     const vector<LogicalType> &source_types, idx_t left_width,
                                                     DirectSourceReader::Read left, DirectSourceReader::Read right) {
@@ -263,12 +265,19 @@ static unique_ptr<LogicalOperator> DirectCheckPairs(Optimizer &optimizer, const 
 	}
 	DirectProjectionStage p1(optimizer.binder.GenerateTableIndex());
 	p1.Forward(read_columns, source_types);
+	// The row checks on every pair, in the solver's order, first: each raises where it is computed.
+	vector<unique_ptr<Expression>> checks;
+	for (auto &check : problem.checks) {
+		auto on_pair = check->Copy();
+		DirectReplaceColumns(on_pair, source_bindings, as_read);
+		checks.push_back(calc.Out(calc.Col(LogicalType::BOOLEAN, p1.Add(std::move(on_pair)))));
+	}
 	// The written coefficient on every pair, as the solver reads it.
+	auto &cost = problem.cost;
 	auto &term = cost.terms[0];
 	auto written = term.coefficient->Copy();
 	DirectReplaceColumns(written, source_bindings, as_read);
 	auto coefficient = p1.Add(DirectScaledTerm(optimizer, std::move(written), cost.sign * term.sign, cost.factor));
-	vector<unique_ptr<Expression>> checks;
 	if (auto valid = DirectCheckNumber(optimizer, coefficient, cost.names[0], DirectValuesOn(cost, 0), cost.factor)) {
 		checks.push_back(std::move(valid));
 	} else {
@@ -281,20 +290,47 @@ static unique_ptr<LogicalOperator> DirectCheckPairs(Optimizer &optimizer, const 
 	return DirectAllRowsValid(optimizer, p1.Finish(std::move(pairs)), DirectAllHold(calc, std::move(checks)));
 }
 
-DirectSubstitute DirectBuildPairs(DirectSourceReader &reader, Optimizer &optimizer, const DirectLinearPart &cost,
+unique_ptr<LogicalOperator> DirectPairClassOrder(Optimizer &optimizer, const DirectPairSide &side, bool descending,
+                                                 const vector<ExpressionType> &types, unique_ptr<LogicalOperator> rows,
+                                                 idx_t index) {
+	ExpressionBuilder calc(optimizer.context);
+	auto window = make_uniq<LogicalWindow>(index);
+	for (auto type : types) {
+		// Hand-built: a window is an operator-specific node, which the builder (scalar expressions) has no operation
+		// for.
+		auto ranking = make_uniq<BoundWindowExpression>(type, LogicalType::BIGINT, nullptr, nullptr);
+		ranking->start = WindowBoundary::UNBOUNDED_PRECEDING;
+		ranking->end = WindowBoundary::UNBOUNDED_FOLLOWING;
+		auto order = [&](const LogicalType &column_type, ColumnBinding column, OrderType direction) {
+			ranking->orders.emplace_back(direction, OrderByNullType::NULLS_LAST,
+			                             calc.Out(calc.Col(column_type, column)));
+		};
+		order(side.position_type, side.position, descending ? OrderType::DESCENDING : OrderType::ASCENDING);
+		for (idx_t i = 0; i < side.key.size(); i++) {
+			if (side.key[i] != side.position) {
+				order(side.class_key.types[i], side.key[i], OrderType::ASCENDING);
+			}
+		}
+		window->expressions.push_back(std::move(ranking));
+	}
+	window->children.push_back(std::move(rows));
+	return std::move(window);
+}
+
+DirectSubstitute DirectBuildPairs(DirectSourceReader &reader, Optimizer &optimizer, const DirectPairs &problem,
                                   const DirectPairSidePlan &side, const DirectPairAssign &assign) {
-	// The source is read once, so the reader hands back DECIDE's own cross product. The shape has no bound table and no
-	// row check, which would be reads of their own and a gate on it. The node stays in the plan as the cross product of
-	// the two sides: the rule driver keeps a reference to it.
+	// The source is read once, so the reader hands back DECIDE's own cross product. The shape has no bound table, and
+	// its row checks are made on the pairs here, not as reads of their own and a gate on the source. The node stays in
+	// the plan as the cross product of the two sides: the rule driver keeps a reference to it.
 	auto pairs = reader.TakeRecomputedSource();
 	D_ASSERT(pairs && pairs->type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT && pairs->children.size() == 2);
-	// One reader for each side: it reads the side's rows twice, once for the check of the coefficient and once for the
+	// One reader for each side: it reads the side's rows twice, once for the checks on the pairs and once for the
 	// side's plan, and makes the choice between a rescan and a copy of n rows for each side.
 	DirectSourceReader left(optimizer, std::move(pairs->children[0]), 2, vector<idx_t>());
 	DirectSourceReader right(optimizer, std::move(pairs->children[1]), 2, vector<idx_t>());
 	auto left_width = left.SourceBindings().size();
 	// Verify, then stream: the left side's plan runs once every pair is known to be valid.
-	left.Gate(DirectCheckPairs(optimizer, cost, reader.SourceBindings(), reader.SourceTypes(), left_width,
+	left.Gate(DirectCheckPairs(optimizer, problem, reader.SourceBindings(), reader.SourceTypes(), left_width,
 	                           left.ReadSource(), right.ReadSource()));
 	auto plan_side = [&](DirectSourceReader &side_reader, bool is_left, idx_t index) {
 		return DirectBuildOverRead(side_reader, side_reader.ReadSource(), [&](unique_ptr<LogicalOperator> rows) {

@@ -21,6 +21,7 @@ add_library_unity(
   direct_source_reader.cpp
   n1_euclidean_ball_rule.cpp
   o1_monge_assignment_rule.cpp
+  o2_monge_transportation_rule.cpp
   r1_continuous_knapsack_rule.cpp
   r2_discrete_resource_allocation_rule.cpp
   r3_quadratic_knapsack_rule.cpp

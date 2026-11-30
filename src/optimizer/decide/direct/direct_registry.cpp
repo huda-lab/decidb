@@ -16,6 +16,7 @@ vector<unique_ptr<DirectSolveRule>> RegisteredDirectRules() {
 	rules.push_back(MakeR4MaxMinFairnessRule());
 	rules.push_back(MakeR3QuadraticKnapsackRule());
 	rules.push_back(MakeR2DiscreteResourceAllocationRule());
+	rules.push_back(MakeO2MongeTransportationRule());
 	return rules;
 }
 

@@ -84,30 +84,11 @@ public:
 	unique_ptr<LogicalOperator> Rank(unique_ptr<LogicalOperator> rows, const DirectPairSide &side, bool descending,
 	                                 const vector<ColumnBinding> &columns, const vector<LogicalType> &types,
 	                                 idx_t index) const {
-		// Rows of one class are peers: the order names the position, then every other column of the key. The key
-		// determines the position, so the rows that agree on the key agree on it.
 		auto rank_index = binder.GenerateTableIndex();
-		auto ranks = make_uniq<LogicalWindow>(rank_index);
-		for (auto type :
-		     {ExpressionType::WINDOW_ROW_NUMBER, ExpressionType::WINDOW_RANK, ExpressionType::WINDOW_RANK_DENSE}) {
-			// Hand-built: a window is an operator-specific node, which the builder (scalar expressions) has no
-			// operation for.
-			auto window = make_uniq<BoundWindowExpression>(type, LogicalType::BIGINT, nullptr, nullptr);
-			window->start = WindowBoundary::UNBOUNDED_PRECEDING;
-			window->end = WindowBoundary::UNBOUNDED_FOLLOWING;
-			auto order = [&](const LogicalType &column_type, ColumnBinding column, OrderType direction) {
-				window->orders.emplace_back(direction, OrderByNullType::NULLS_LAST,
-				                            calc.Out(calc.Col(column_type, column)));
-			};
-			order(side.position_type, side.position, descending ? OrderType::DESCENDING : OrderType::ASCENDING);
-			for (idx_t i = 0; i < side.key.size(); i++) {
-				if (side.key[i] != side.position) {
-					order(side.class_key.types[i], side.key[i], OrderType::ASCENDING);
-				}
-			}
-			ranks->expressions.push_back(std::move(window));
-		}
-		ranks->children.push_back(std::move(rows));
+		auto ranks = DirectPairClassOrder(
+		    optimizer, side, descending,
+		    {ExpressionType::WINDOW_ROW_NUMBER, ExpressionType::WINDOW_RANK, ExpressionType::WINDOW_RANK_DENSE},
+		    std::move(rows), rank_index);
 		// ROW_NUMBER, RANK and DENSE_RANK: the first copy of a class is where the first two agree, and the greatest
 		// dense rank counts the classes. The count is a window over the one sorted order, not a second sort.
 		auto copy_number = calc.Col(LogicalType::BIGINT, ColumnBinding(rank_index, 0));
@@ -174,7 +155,7 @@ DirectSubstitute Rule::Apply(DirectSourceReader &reader, Optimizer &optimizer,
 	auto &condition = static_cast<const Condition &>(candidate);
 	PlanBuilder plan(optimizer, reader.SourceBindings(), reader.SourceTypes());
 	return DirectBuildPairs(
-	    reader, optimizer, condition.pairs.cost,
+	    reader, optimizer, condition.pairs,
 	    [&](unique_ptr<LogicalOperator> rows, bool left, const vector<ColumnBinding> &columns,
 	        const vector<LogicalType> &types, idx_t index) {
 		    auto &side = left ? condition.pairs.left : condition.pairs.right;

@@ -686,6 +686,30 @@ def test_o1_monge_infeasible_error_is_the_solvers_error_word_for_word(decidb_cli
     assert direct == _raw(decidb_cli, sql, mode="off").stderr
 
 
+_O2_SQL = """
+    CREATE OR REPLACE TEMP TABLE s(sid INTEGER, spos DOUBLE NOT NULL, supply DOUBLE NOT NULL);
+    CREATE OR REPLACE TEMP TABLE d(did INTEGER, dpos DOUBLE NOT NULL, demand DOUBLE NOT NULL);
+    INSERT INTO s VALUES (1, 1.0, {supply}), (2, 5.0, 2.0);
+    INSERT INTO d VALUES (1, 2.0, 1.0), (2, 4.0, 4.0);
+    SELECT sid, did, flow FROM (
+        FROM s CROSS JOIN d
+        DECIDE flow(REAL) SUCH THAT per s: SUM(flow) by (s) = s.supply AND per d: SUM(flow) by (d) = d.demand
+        MINIMIZE SUM(ABS(s.spos - d.dpos) * flow)
+    ) q
+"""
+
+
+@pytest.mark.correctness
+@pytest.mark.parametrize("supply, word", [("4.0", "infeasible"), ("'NaN'::DOUBLE", "NaN")])
+def test_o2_monge_errors_are_the_solvers_error_word_for_word(decidb_cli, supply, word):
+    # Totals of 6 against 5 are infeasible, with no row position, so one function builds the text for both paths. A NaN
+    # supply raises the bound-side rewrite's own check, made on the pairs, with its caret under the bound.
+    sql = _O2_SQL.format(supply=supply)
+    direct = _raw(decidb_cli, sql, mode="require").stderr
+    assert word in direct, direct
+    assert direct == _raw(decidb_cli, sql, mode="off").stderr
+
+
 @pytest.mark.correctness
 def test_s3_infeasible_error_is_the_solvers_error_word_for_word(decidb_cli):
     # No prefix of the weights meets the budget, the empty one included. The error has no row position, so one function

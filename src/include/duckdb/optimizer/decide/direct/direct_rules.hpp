@@ -57,4 +57,10 @@ unique_ptr<DirectSolveRule> MakeR3QuadraticKnapsackRule();
 //! convex resource allocation).
 unique_ptr<DirectSolveRule> MakeR2DiscreteResourceAllocationRule();
 
+//! The twelfth direct-solve rule: one row-scoped REAL flow per pair of a cross product, each class of each side
+//! shipping or receiving the mass a column of its side holds, under a distance cost of one position of each class,
+//! answered by laying each side's classes end to end on one mass line in order of position and shipping the overlap of
+//! each pair's intervals (O2, the Monge transportation problem).
+unique_ptr<DirectSolveRule> MakeO2MongeTransportationRule();
+
 } // namespace duckdb

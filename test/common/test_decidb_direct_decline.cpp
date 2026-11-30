@@ -1476,6 +1476,107 @@ TEST_CASE("O1 declines each shape that is not exactly its class", "[decidb]") {
 }
 
 //===--------------------------------------------------------------------===//
+// O2
+//===--------------------------------------------------------------------===//
+
+//! The tables of the sources below. A mass declared NOT NULL is one the rule can lay on the mass line.
+void CreateO2Tables(Connection &con) {
+	for (auto sql :
+	     {"CREATE TABLE o2_left (id INTEGER, position DOUBLE NOT NULL, supply DOUBLE NOT NULL)",
+	      "CREATE TABLE o2_right (rid INTEGER, rposition DOUBLE NOT NULL, demand DOUBLE NOT NULL)",
+	      "CREATE TABLE o2_left_int (id INTEGER, position INTEGER NOT NULL, supply INTEGER NOT NULL)",
+	      "CREATE TABLE o2_left_null (id INTEGER, position DOUBLE NOT NULL, supply DOUBLE)",
+	      "CREATE TABLE o2_left_pk (id INTEGER PRIMARY KEY, position DOUBLE NOT NULL, supply DOUBLE NOT NULL)",
+	      "CREATE TABLE o2_middle (m DOUBLE NOT NULL)"}) {
+		REQUIRE_NO_FAIL(con.Query(sql));
+	}
+	for (auto name : {"o2_left", "o2_left_int", "o2_left_null", "o2_left_pk"}) {
+		REQUIRE_NO_FAIL(con.Query(string("INSERT INTO ") + name + " VALUES (1, 1, 3), (2, 4, 2)"));
+	}
+	REQUIRE_NO_FAIL(con.Query("INSERT INTO o2_right VALUES (1, 2, 4), (2, 6, 1)"));
+	REQUIRE_NO_FAIL(con.Query("INSERT INTO o2_middle VALUES (1)"));
+}
+
+//! Two sides of a cross product: l(id, position, supply) and r(rid, rposition, demand).
+const char *O2_SOURCE = "o2_left l CROSS JOIN o2_right r";
+//! The same with a third relation on the left side, which the left side's relation key does not name.
+const char *O2_MIDDLE_SOURCE = "o2_left l CROSS JOIN o2_middle m CROSS JOIN o2_right r";
+const char *O2_CONSTRAINTS = "per l: SUM(x) by (l) = l.supply AND per r: SUM(x) by (r) = r.demand";
+const char *O2_OBJECTIVE = "MINIMIZE SUM(ABS(l.position - r.rposition) * x)";
+
+Shape O2(const string &branch, const string &constraints, const string &objective = O2_OBJECTIVE,
+         const string &declaration = "x(REAL)", const char *source = O2_SOURCE) {
+	return {branch, declaration, constraints, objective, nullptr, source};
+}
+
+//! The plain constraints with an objective.
+Shape O2Cost(const string &branch, const string &objective, const char *source = O2_SOURCE) {
+	return O2(branch, O2_CONSTRAINTS, objective, "x(REAL)", source);
+}
+
+duckdb::vector<Shape> O2AppliesShapes() {
+	duckdb::vector<Shape> shapes;
+	shapes.push_back(O2Cost("plain form: the absolute distance of one position of each side", O2_OBJECTIVE));
+	shapes.push_back(O2Cost("a squared distance", "MINIMIZE SUM(POWER(l.position - r.rposition, 2) * x)"));
+	shapes.push_back(O2Cost("the right position first", "MINIMIZE SUM(ABS(r.rposition - l.position) * x)"));
+	shapes.push_back(O2Cost("a factor on the sum", "MINIMIZE 3 * SUM(ABS(l.position - r.rposition) * x)"));
+	shapes.push_back(O2("the right key first", "per r: SUM(x) by (r) = r.demand AND per l: SUM(x) by (l) = l.supply"));
+	shapes.push_back(O2Cost("whole-number masses and positions", O2_OBJECTIVE, "o2_left_int l CROSS JOIN o2_right r"));
+	shapes.push_back(O2Cost("a filter on one side", O2_OBJECTIVE, "o2_left l CROSS JOIN o2_right r WHERE l.id > 0"));
+	shapes.push_back(O2("a key that holds the relation of the mass",
+	                    "per l, m: SUM(x) by (l, m) = m.m AND per r: SUM(x) by (r) = r.demand", O2_OBJECTIVE, "x(REAL)",
+	                    O2_MIDDLE_SOURCE));
+	return shapes;
+}
+
+duckdb::vector<Shape> O2DeclineShapes() {
+	duckdb::vector<Shape> shapes;
+	// DirectIsOneRowDecision.
+	shapes.push_back(O2("a BOOL decision", O2_CONSTRAINTS, O2_OBJECTIVE, "x(BOOL)"));
+	shapes.push_back(O2("an INT decision", O2_CONSTRAINTS, O2_OBJECTIVE, "x(INT)"));
+	shapes.push_back(O2("two decisions", O2_CONSTRAINTS, O2_OBJECTIVE, "x(REAL), y(REAL)"));
+	// DirectReadPairs, which O1 shares.
+	shapes.push_back(
+	    O2Cost("a source that is a join", O2_OBJECTIVE, "o2_left l, o2_right r WHERE l.position < r.rposition"));
+	shapes.push_back(O2("a third constraint", string(O2_CONSTRAINTS) + " AND x <= 3"));
+	shapes.push_back(
+	    O2("a clause that is not an equality", "per l: SUM(x) by (l) <= l.supply AND per r: SUM(x) by (r) = r.demand"));
+	// A distance minimized.
+	shapes.push_back(O2Cost("a product cost", "MINIMIZE SUM(l.position * r.rposition * x)"));
+	shapes.push_back(O2Cost("a distance maximized", "MAXIMIZE SUM(ABS(l.position - r.rposition) * x)"));
+	shapes.push_back(O2Cost("a negated distance", "MINIMIZE -SUM(ABS(l.position - r.rposition) * x)"));
+	// ReadMass.
+	shapes.push_back(
+	    O2("a mass that is not a column", "per l: SUM(x) by (l) = l.supply + 1 AND per r: SUM(x) by (r) = r.demand"));
+	shapes.push_back(O2("a constant mass", "per l: SUM(x) by (l) = 2 AND per r: SUM(x) by (r) = r.demand"));
+	shapes.push_back(
+	    O2("a mass of the other side", "per l: SUM(x) by (l) = r.demand AND per r: SUM(x) by (r) = r.demand"));
+	shapes.push_back(
+	    O2("a mass that may be NULL", O2_CONSTRAINTS, O2_OBJECTIVE, "x(REAL)", "o2_left_null l CROSS JOIN o2_right r"));
+	shapes.push_back(O2("a mass the key does not determine",
+	                    "per l: SUM(x) by (l) = m.m AND per r: SUM(x) by (r) = r.demand", O2_OBJECTIVE, "x(REAL)",
+	                    O2_MIDDLE_SOURCE));
+	// A column key reads the mass from a table of its class's values, which is no column of the source.
+	shapes.push_back(O2("a column key", "per l.id: SUM(x) by (l.id) = l.supply AND per r: SUM(x) by (r) = r.demand",
+	                    O2_OBJECTIVE, "x(REAL)", "o2_left_pk l CROSS JOIN o2_right r"));
+	return shapes;
+}
+
+TEST_CASE("O2 applies to the forms of its class", "[decidb]") {
+	DuckDB db(nullptr);
+	Connection con(db);
+	CreateO2Tables(con);
+	ExpectApplies(MakeO2MongeTransportationRule, con, O2AppliesShapes());
+}
+
+TEST_CASE("O2 declines each shape that is not exactly its class", "[decidb]") {
+	DuckDB db(nullptr);
+	Connection con(db);
+	CreateO2Tables(con);
+	ExpectDeclines(MakeO2MongeTransportationRule, con, O2DeclineShapes());
+}
+
+//===--------------------------------------------------------------------===//
 // S3
 //===--------------------------------------------------------------------===//
 
@@ -2127,6 +2228,7 @@ duckdb::vector<RuleShapes> EveryRuleWithItsShapes() {
 	rows.push_back({MakeR4MaxMinFairnessRule, R4AppliesShapes()});
 	rows.push_back({MakeR3QuadraticKnapsackRule, R3AppliesShapes()});
 	rows.push_back({MakeR2DiscreteResourceAllocationRule, R2AppliesShapes()});
+	rows.push_back({MakeO2MongeTransportationRule, O2AppliesShapes()});
 	return rows;
 }
 
@@ -2136,6 +2238,7 @@ TEST_CASE("Every rule and every other rule never apply to the same query", "[dec
 	DuckDB db(nullptr);
 	Connection con(db);
 	CreateO1Tables(con);
+	CreateO2Tables(con);
 	CreateNotNullRows(con);
 	auto rows = EveryRuleWithItsShapes();
 

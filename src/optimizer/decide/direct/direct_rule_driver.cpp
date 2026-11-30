@@ -259,13 +259,15 @@ bool ApplyDirectSolveRules(unique_ptr<LogicalOperator> &op, unique_ptr<LogicalOp
 	}
 	// One reader of the source for the whole plan: the rule's reads, one per bound and one per row check, so it makes
 	// its copy decision once, from the real total. The bounds join every read, and the checks gate every read the rule
-	// takes.
+	// takes. A rule that makes the checks on its pairs takes no read for them.
+	auto row_check_reads = condition->checks_on_pairs ? 0 : decide.value_checks.size();
 	DirectSourceReader reader(optimizer, std::move(decide.children[0]),
-	                          condition->source_reads + decide.bound.bound_aggregates.size() +
-	                              decide.value_checks.size(),
+	                          condition->source_reads + decide.bound.bound_aggregates.size() + row_check_reads,
 	                          late_materialization.stored_columns);
 	DirectAddBoundTables(optimizer, reader, decide);
-	DirectAddRowChecks(optimizer, reader, decide.value_checks);
+	if (!condition->checks_on_pairs) {
+		DirectAddRowChecks(optimizer, reader, decide.value_checks);
+	}
 	auto substitute = selected->Apply(reader, optimizer, *condition);
 	// A rule passes every column of its read along: the node's source columns, then the source row id and the bounds'
 	// values. The node's outputs have neither of the last, so the adapter is not told of them.
