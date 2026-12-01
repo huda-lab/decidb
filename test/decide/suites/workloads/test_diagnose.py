@@ -21,10 +21,13 @@ Runs under both backends.
 
 import csv
 import io
+import re
 
 import pytest
 
 from suites.diagnose import relation as _diagnose_relation
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.oracle.tolerance import SOLVER
 
 
 _BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
@@ -107,7 +110,7 @@ class TestSolidBranches:
         assert not [r for r in rows if r["attribute"] == "escaping_group"]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_D_per_group_query_folds_expanded_breaks_out(self, mode_cli):
+    def test_D_per_group_query_folds_expanded_breaks_out(self, mode_cli, duckdb_conn, oracle_solver):
         """`per l_orderkey: sum(x) by (l_orderkey) >= 5`: exactly the orders with < 5 line
         items are infeasible. T3 query mode (default): the per clause is ONE SQL literal, so
         it folds to a single clause-level edit whose amount is the max shortfall across
@@ -123,7 +126,6 @@ class TestSolidBranches:
                 "GROUP BY l_orderkey HAVING count(*) < 5",
             )
         }
-        total_rows = _scalar(cli, "SELECT count(*) FROM lineitem WHERE l_orderkey <= 40")
 
         sql = (
             "SELECT l_orderkey, x FROM lineitem WHERE l_orderkey <= 40 "
@@ -156,8 +158,22 @@ class TestSolidBranches:
             assert edit["clause"] == "per l_orderkey: sum(x) by (l_orderkey) >= 5"
             assert int(float(edit["amount"])) == 5 - size
             assert edit["suggested_change"] == (f"per l_orderkey: sum(x) by (l_orderkey) >= {size}")
-        # once loosened, MAXIMIZE SUM(x) can select every row
-        assert float(_attr(e, "model", "achievable_objective")) == float(total_rows)
+        # The objective DIAGNOSE reaches is the optimum of the query with each group's floor as it repaired it.
+        keys = [
+            str(key)
+            for (key,) in duckdb_conn.execute("SELECT l_orderkey FROM lineitem WHERE l_orderkey <= 40").fetchall()
+        ]
+        oracle_solver.create_model("per_group_floors_repaired")
+        for i in range(len(keys)):
+            oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+        for key in dict.fromkeys(keys):
+            edit = by_group.get(f"l_orderkey = {key}")
+            floor = 5.0 - (float(edit["amount"]) if edit else 0.0)
+            oracle_solver.add_constraint({f"x_{i}": 1.0 for i, k in enumerate(keys) if k == key}, ">=", floor)
+        oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(keys))}, ObjSense.MAXIMIZE)
+        expected = oracle_solver.solve()
+        assert expected.status == SolverStatus.OPTIMAL
+        assert float(_attr(e, "model", "achievable_objective")) == pytest.approx(expected.objective_value, abs=SOLVER)
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_F_per_row_data_query_mode_virtual_offset(self, mode_cli):
@@ -264,11 +280,11 @@ class TestSolidBranches:
         assert _attr(rows, "variable", "escaping_group") == "n.n_name = 'GERMANY'"
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_E_loosen_should_not_be_degenerate(self, mode_cli):
+    def test_E_loosen_should_not_be_degenerate(self, mode_cli, duckdb_conn, oracle_solver):
         """The tight constraint is the dollar budget; loosening the count floor to
         0 (select nothing, objective 0) is feasible but useless. Scale-normalized
-        slack weights (T1) loosen the budget instead, keeping a nonzero achievable
-        objective."""
+        slack weights (T1) loosen the budget instead, and the achievable objective is
+        the optimum of the query with the budget as repaired."""
         cli = mode_cli
         sql = (
             "SELECT l_orderkey, buy FROM lineitem WHERE l_orderkey <= 100 "
@@ -276,5 +292,25 @@ class TestSolidBranches:
             "SUCH THAT SUM(buy) >= 30 AND SUM(buy * l_extendedprice) <= 100 "
             "MAXIMIZE SUM(buy)"
         )
-        rows = _rows(_diagnose(cli, sql))
-        assert float(_attr(rows, "model", "achievable_objective")) > 0
+        result = _diagnose(cli, sql)
+        edits = [f for f in _flat(result) if f["edit_source"] == "source_literal"]
+        assert [f["clause"] for f in edits] == ["SUM(buy * l_extendedprice) <= 100"], edits
+        budget = re.fullmatch(r"SUM\(buy \* l_extendedprice\) <= (\S+)", edits[0]["suggested_change"])
+        assert budget, edits
+
+        prices = [
+            price
+            for (price,) in duckdb_conn.execute(
+                "SELECT CAST(l_extendedprice AS DOUBLE) FROM lineitem WHERE l_orderkey <= 100"
+            ).fetchall()
+        ]
+        oracle_solver.create_model("budget_repaired")
+        for i in range(len(prices)):
+            oracle_solver.add_variable(f"buy_{i}", VarType.BINARY)
+        oracle_solver.add_constraint({f"buy_{i}": 1.0 for i in range(len(prices))}, ">=", 30.0)
+        oracle_solver.add_constraint({f"buy_{i}": p for i, p in enumerate(prices)}, "<=", float(budget.group(1)))
+        oracle_solver.set_objective({f"buy_{i}": 1.0 for i in range(len(prices))}, ObjSense.MAXIMIZE)
+        expected = oracle_solver.solve()
+        assert expected.status == SolverStatus.OPTIMAL
+        achieved = float(_attr(_rows(result), "model", "achievable_objective"))
+        assert achieved == pytest.approx(expected.objective_value, abs=SOLVER)
