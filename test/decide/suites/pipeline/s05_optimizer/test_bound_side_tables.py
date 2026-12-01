@@ -462,6 +462,20 @@ def test_an_equal_bound_in_a_macro_tail_names_its_group_with_no_caret(decidb_cli
         assert "LINE" not in message, (mode, message)
 
 
+@pytest.mark.xfail(strict=True, reason="BUG-56: the two values of an = bound print alike at six significant digits")
+def test_an_equal_bound_names_two_close_values_as_two_numbers(decidb_cli):
+    """2^53 and 2^53 + 2 are two DOUBLEs: the message prints each as a number that reads back to it."""
+    low, high = 9007199254740992.0, 9007199254740994.0
+    sql = (
+        f"SELECT id, x FROM (VALUES (1, 'a', {low:.0f}::DOUBLE), (2, 'a', {high:.0f}::DOUBLE)) t(id, g, cap) "
+        "DECIDE x(REAL) SUCH THAT x <= 9 AND sum(x) by (g) = t.cap MAXIMIZE sum(x)"
+    )
+    message = decidb_cli.execute_raw(f"SET decide_direct_solve = 'off'; {sql}").stderr
+    assert_error_text(message, kind="Invalid Input Error", at="t.cap", word="takes two values")
+    printed = re.search(r"takes two values \((\S+) and (\S+)\)", message)
+    assert printed and sorted(map(float, printed.groups())) == [low, high], message
+
+
 RULE_BOUND_ROWS = (
     "(VALUES (1, 'a', 'p', 3, 4.0, 1.0), (2, 'a', 'p', 4, 2.0, 2.0), (3, 'a', 'q', 3, 5.0, 1.0), "
     "(4, 'b', 'q', 2, 1.0, 3.0)) t(id, g, h, cap, score, w)"

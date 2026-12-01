@@ -2372,3 +2372,15 @@ def test_abs_over_a_bool_product_still_answers(decidb_cli, mode, operand, value,
         lambda a: sum(abs(value(a[f"b{i}"], a[f"x{i}"])) for i in range(2)),
         maximize,
     )
+
+
+@pytest.mark.xfail(strict=True, reason="BUG-57: the error quotes the constant DeciDB split from ABS's argument")
+def test_an_infinite_constant_in_abs_is_named_by_the_query_text(decidb_cli):
+    """`v - v` overflows on the row where v is 1e308: the message quotes text the query holds, not a sum DeciDB made."""
+    sql = (
+        "SELECT id, c FROM (VALUES (1, 2.0::DOUBLE), (2, 1e308::DOUBLE)) t(id, v) DECIDE c(REAL) "
+        "SUCH THAT c BETWEEN 0 AND 10 MINIMIZE SUM(ABS(c - v - v))"
+    )
+    message = decidb_cli.execute_raw(sql).stderr
+    quoted = re.search(r"Invalid Input Error: '(.+?)' is NaN or infinite on some rows", message)
+    assert quoted and quoted.group(1) in sql, message

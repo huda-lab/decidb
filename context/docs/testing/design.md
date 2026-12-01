@@ -196,4 +196,4 @@ Two tools write the pages from the tree, parsing with `ast`:
 
 Every query the harness runs fails its test on an internal error or an internal name in the output (the leak guard). A
 warning a test does not declare fails it. The skip audit (`plugins/skip_audit.py`) fails a run on a skip whose reason
-`DECLARED_SKIPS` does not list.
+`DECLARED_SKIPS` does not list, and lists every xfail with its reason, so an open bug stays in view in every run.

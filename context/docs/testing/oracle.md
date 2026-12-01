@@ -504,9 +504,10 @@ glance, exactly like a run that lost a test. The audit prints the sum, which is
 stable, and names each skip that made it move.
 
 **What is declared, and what is not.** Environment skips are declared: no usable Gurobi, no `decidb.db`, no binary, no
-solver and no oracle cache. One behavioral skip is declared — the quadratic constraint suite's `_expect_gurobi`
-(`suites/language/functions/test_quadratic_constraints.py`), where Gurobi returns SUBOPTIMAL on a non-convex QCQP after
-three retries. That is real solver nondeterminism and the audit reports it by name each time it fires.
+solver and no oracle cache. No behavioral skip is declared. Where Gurobi answers a non-convex QCQP SUBOPTIMAL
+(`suites/language/functions/test_quadratic_constraints.py`), the test judges the answer on every constraint of the
+oracle's model, leaving out the optimum (`judge_against_oracle(..., objective=False)`), and checks that its caveat is
+printed.
 
 A skip taken because *DeciDB* refused the query is not declarable. It is a
 property of the run rather than of the host, and it makes a test report green
