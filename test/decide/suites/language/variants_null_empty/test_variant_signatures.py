@@ -152,13 +152,17 @@ def test_a_value_the_key_does_not_fix_is_a_variant(
 
 
 @pytest.mark.smoke
-def test_only_kept_rows_are_compared(decidb_cli):
+def test_only_kept_rows_are_compared(decidb_cli, scope_solver):
     """D2's capacity differs from D1's, but `when` keeps only D1 and D3 in their regions."""
-    rows, _ = decidb_cli.execute(
-        _query("when D.depotID <> 'D2' per D.region: sum(ship) by (D.region) <= D.capacity", EAST_SPLIT)
+    clause = Scoped(
+        (Reduce("sum", SHIP, by=("region",)),),
+        "<=",
+        (CAPACITY,),
+        per=("region",),
+        when=lambda r: r["depotID"] != "D2",
     )
-    ships = [ship for _, ship in rows]
-    assert sum(ships[:2]) == 25 and ships[2:] == [30, 15, 20]
+    sql = "when D.depotID <> 'D2' per D.region: sum(ship) by (D.region) <= D.capacity"
+    _answers(decidb_cli, scope_solver, sql, [clause], EAST_SPLIT)
 
 
 def test_a_null_variant_skips_its_instance(decidb_cli, scope_solver):

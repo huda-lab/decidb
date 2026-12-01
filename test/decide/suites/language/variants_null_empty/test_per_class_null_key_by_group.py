@@ -16,12 +16,22 @@ import math
 
 import pytest
 
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import agree_with_oracle, sql_literal
-from testkit.oracle.tolerance import SOLVER
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
+
+# Row i's x is the oracle's x_i.
+BY_ID = by_template({"x": "x_{id}"})
+
+
+def _judge(oracle):
+    """The check ``agree_with_oracle`` runs on each mode's answer: the judge against ``oracle``'s whole model."""
+    return lambda rows, columns, mode: judge_against_oracle(rows, columns, oracle, BY_ID)
+
 
 TYPES = ["INTEGER", "VARCHAR", "INTEGER", "DOUBLE", "DOUBLE"]
 
@@ -69,18 +79,7 @@ def _agree(cli, oracle_solver, rows, shape):
         oracle_solver.add_constraint({f"x_{row[0]}": weight(row) for row in rows if row[1] == group}, "<=", bound)
     oracle_solver.set_objective({f"x_{row[0]}": row[4] for row in rows}, ObjSense.MAXIMIZE)
     oracle = oracle_solver.solve()
-
-    def check_assignment(result, columns, mode):
-        assert columns == ["id", "x"], mode
-        chosen = {row[0]: row[1] for row in result}
-        assert set(chosen) == {row[0] for row in rows}, mode
-        for group in reached:
-            used = sum(weight(row) * chosen[row[0]] for row in rows if row[1] == group)
-            assert used <= bound + SOLVER, (mode, group, used)
-        value = sum(row[4] * chosen[row[0]] for row in rows)
-        assert math.isclose(value, oracle.objective_value, abs_tol=SOLVER), (mode, value, oracle.objective_value)
-
-    agree_with_oracle(cli, _sql(rows, shape), oracle, check_assignment)
+    agree_with_oracle(cli, _sql(rows, shape), oracle, _judge(oracle))
 
 
 @pytest.mark.parametrize("shape", ["bool", "real"])
@@ -119,15 +118,7 @@ def test_a_composed_min_max_holds_only_with_a_class(decidb_cli, oracle_solver, c
                 oracle_solver.add_constraint(coefficients, "<=", 7.0)
     oracle_solver.set_objective({f"x_{i}": v for i, _, v in rows}, ObjSense.MAXIMIZE)
     oracle = oracle_solver.solve()
-
-    def check_assignment(result, columns, mode):
-        chosen = {row[0]: row[1] for row in result}
-        if class_row is not None:
-            assert max(chosen.values()) + min(chosen.values()) <= 1, (mode, chosen)
-        value = sum(v * chosen[i] for i, _, v in rows)
-        assert math.isclose(value, oracle.objective_value, abs_tol=SOLVER), (mode, value, oracle.objective_value)
-
-    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, modes=("off",))
+    agree_with_oracle(decidb_cli, sql, oracle, _judge(oracle), modes=("off",))
 
 
 # id, k, c. Row 2 is in no class of k and its c is NaN: nothing below `per k` reads it, so no query raises.
@@ -173,18 +164,4 @@ def test_a_nan_on_a_row_in_no_class_is_read_by_no_reducer(decidb_cli, oracle_sol
         oracle_solver.add_constraint({f"x_{row[0]}": row[2] for row in classed}, "<=", -1.5)
         oracle_solver.set_objective({f"x_{row[0]}": 1.0 for row in NAN_ROWS}, ObjSense.MINIMIZE)
     oracle = oracle_solver.solve()
-
-    def check_assignment(result, columns, mode):
-        chosen = {row[0]: row[1] for row in result}
-        assert set(chosen) == {row[0] for row in NAN_ROWS}, mode
-        sums = [sum(row[2] * chosen[row[0]] for row in classed if row[1] == group) for group in groups]
-        if shape == "sum_objective":
-            value = sum(sums)
-        elif shape == "max_objective":
-            value = max(sums)
-        else:
-            assert sum(sums) <= -1.5 + SOLVER, (mode, sums)
-            value = sum(chosen.values())
-        assert math.isclose(value, oracle.objective_value, abs_tol=SOLVER), (mode, value, oracle.objective_value)
-
-    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, modes=("off",))
+    agree_with_oracle(decidb_cli, sql, oracle, _judge(oracle), modes=("off",))

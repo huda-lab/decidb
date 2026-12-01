@@ -52,11 +52,6 @@ def test_coalesce_inside_constraint_reducer_matches_oracle(decidb_cli, oracle_so
     )
     oracle = oracle_solver.solve()
     assert oracle.status == SolverStatus.OPTIMAL
-
-    ci = {name: idx for idx, name in enumerate(cols)}
-    actual = {int(row[ci["id"]]): int(row[ci["keep"]]) for row in rows}
-    expected = {row_id: round(oracle.variable_values[f"keep_{row_id}"]) for row_id, _, _ in _CONSTRAINT_ROWS}
-    assert actual == expected == {1: 1, 2: 1, 3: 0}
     judge_against_oracle(rows, cols, oracle, by_template({"keep": "keep_{id}"}))
 
 
@@ -93,11 +88,6 @@ def test_imputation_inside_objective_reducer_matches_oracle(decidb_cli, oracle_s
     )
     oracle = oracle_solver.solve()
     assert oracle.status == SolverStatus.OPTIMAL
-
-    ci = {name: idx for idx, name in enumerate(cols)}
-    actual = {int(row[ci["id"]]): int(row[ci["keep"]]) for row in rows}
-    expected = {row_id: round(oracle.variable_values[f"keep_{row_id}"]) for row_id, _ in source_rows}
-    assert actual == expected == {1: 0, 2: 0, 3: 1}
     judge_against_oracle(rows, cols, oracle, by_template({"keep": "keep_{id}"}))
 
 

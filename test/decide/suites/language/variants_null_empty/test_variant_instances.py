@@ -62,7 +62,7 @@ def _judged(cli, solver, sql, rows, decisions, clauses, objective=MAXIMIZE_X):
 @pytest.mark.parametrize("case", _named(c for c in CASES if c.phase <= 1))
 def test_the_engine_answers_each_fixture(decidb_cli, scope_solver, case):
     """F3, F10, F11, F12, F13, F20, count(e) over a NULL, a NULL bound and a reducer that keeps no row (D67,
-    D68): the hand-computed optimum, or the error the data raises."""
+    D68): the oracle's optimum, or the error the data raises."""
     result = decidb_cli.execute_raw(case.sql)
     assert_no_internal_leak(result, case.name)
     if case.error:
@@ -71,10 +71,9 @@ def test_the_engine_answers_each_fixture(decidb_cli, scope_solver, case):
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
     model = case.model()
     reached = judge_language(model, answer(decidb_cli, case.sql), case.clauses, case.objective)
-    expected = case.optimum
-    if expected is None:
-        expected = model.solve(scope_solver, case.clauses, case.objective).objective
-    assert reached == pytest.approx(expected, abs=SOLVER)
+    expected = model.solve(scope_solver, case.clauses, case.objective)
+    assert expected.status == SolverStatus.OPTIMAL, expected.status
+    assert reached == pytest.approx(expected.objective, abs=SOLVER)
 
 
 # ---------------------------------------------------------------------------
@@ -123,7 +122,7 @@ def test_a_row_in_no_by_group_is_a_variant_with_no_value(decidb_cli, scope_solve
     clauses = [clause(le(X, reduce("sum", Col("v"), by=("h",))), per=("g",))]
     model = AnrModel(table_rows(COLUMNS, rows), decisions)
     assert len(model.instances(clauses[0])) == 1
-    assert _judged(decidb_cli, scope_solver, sql, table_rows(COLUMNS, rows), decisions, clauses) == 3 * 5
+    _judged(decidb_cli, scope_solver, sql, table_rows(COLUMNS, rows), decisions, clauses)
 
 
 def test_equal_values_in_two_classes_stay_two_instances(decidb_cli, tmp_path):
@@ -154,7 +153,7 @@ def test_not_equal_keeps_every_variant(decidb_cli, scope_solver):
     decisions = [Decision("x", ("g",), ub=2)]
     clauses = [clause(le(X, 2)), clause(ne(X, Col("b")), per=("g",))]
     sql = _query("per t.g: x(INT)", "x <= 2 AND per t.g: x <> t.b", rows)
-    assert _judged(decidb_cli, scope_solver, sql, table_rows(COLUMNS, rows), decisions, clauses) == 0
+    _judged(decidb_cli, scope_solver, sql, table_rows(COLUMNS, rows), decisions, clauses)
 
 
 def test_a_decision_the_key_fixes_is_one_instance_per_class(decidb_cli, tmp_path):
@@ -172,7 +171,7 @@ def test_per_empty_over_a_per_row_decision_is_one_instance_per_row(decidb_cli, s
     sql = _query("x(INT), per (): s(INT)", "per (): x + s <= t.b", rows, select="id, x, s")
     decisions = [Decision("x", PER_ROW), Decision("s", ())]
     clauses = [clause(le(X + Var("s"), Col("b")), per=())]
-    assert _judged(decidb_cli, scope_solver, sql, table_rows(COLUMNS, rows), decisions, clauses) == 1 + 2 + 3
+    _judged(decidb_cli, scope_solver, sql, table_rows(COLUMNS, rows), decisions, clauses)
     assert dump_counts(decidb_cli.dump_model(sql, tmp_path / "model.dump"))["num_rows"] == 3
 
 

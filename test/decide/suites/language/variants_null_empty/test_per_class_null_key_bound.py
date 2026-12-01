@@ -11,16 +11,24 @@ row for each class, with that class's bound; a row in no class gives none. The s
 Cites: guide §6.2, guide §7.2, D5, D6.
 """
 
-import math
-
 import pytest
 
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import agree_with_oracle, run, sql_literal
-from testkit.oracle.tolerance import SOLVER
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
+
+# Row i's x is the oracle's x_i.
+BY_ID = by_template({"x": "x_{id}"})
+
+
+def _judge(oracle):
+    """The check ``agree_with_oracle`` runs on each mode's answer: the judge against ``oracle``'s whole model."""
+    return lambda rows, columns, mode: judge_against_oracle(rows, columns, oracle, BY_ID)
+
 
 NAN = float("nan")
 TYPES = ["INTEGER", "VARCHAR", "DOUBLE", "DOUBLE", "DOUBLE"]
@@ -74,18 +82,7 @@ def _agree(cli, oracle_solver, rows, shape, bound="cap"):
         oracle_solver.add_constraint({f"x_{row[0]}": weight(row) for row in rows}, "<=", limits[name])
     oracle_solver.set_objective({f"x_{row[0]}": row[3] for row in rows}, ObjSense.MAXIMIZE)
     oracle = oracle_solver.solve()
-
-    def check_assignment(result, columns, mode):
-        assert columns == ["id", "x"], mode
-        chosen = {row[0]: row[1] for row in result}
-        assert set(chosen) == {row[0] for row in rows}, mode
-        used = sum(weight(row) * chosen[row[0]] for row in rows)
-        for name, limit in limits.items():
-            assert used <= limit + SOLVER, (mode, name, used, limit)
-        value = sum(row[3] * chosen[row[0]] for row in rows)
-        assert math.isclose(value, oracle.objective_value, abs_tol=SOLVER), (mode, value, oracle.objective_value)
-
-    agree_with_oracle(cli, _sql(rows, shape, bound), oracle, check_assignment)
+    agree_with_oracle(cli, _sql(rows, shape, bound), oracle, _judge(oracle))
 
 
 @pytest.mark.parametrize("shape", ["bool", "real"])
@@ -141,11 +138,4 @@ def test_a_relation_key_with_a_null_column_still_forms_its_class(decidb_cli, ora
         oracle_solver.add_constraint({f"x_{i}": 1.0 for i in values}, "<=", limit)
     oracle_solver.set_objective({f"x_{i}": v for i, v in values.items()}, ObjSense.MAXIMIZE)
     oracle = oracle_solver.solve()
-
-    def check_assignment(result, columns, mode):
-        chosen = {row[0]: row[1] for row in result}
-        assert sum(chosen.values()) <= 1, (mode, chosen)
-        value = sum(values[i] * chosen[i] for i in values)
-        assert math.isclose(value, oracle.objective_value, abs_tol=SOLVER), (mode, value, oracle.objective_value)
-
-    agree_with_oracle(decidb_cli, sql, oracle, check_assignment)
+    agree_with_oracle(decidb_cli, sql, oracle, _judge(oracle))

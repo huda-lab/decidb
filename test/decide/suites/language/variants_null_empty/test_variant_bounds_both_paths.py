@@ -4,16 +4,38 @@ tightest bound. The solver path (`off`) and the direct path (`require`, S1) read
 column is a class of its own, a column key's NULL row is in none, a collated key groups under its collation -- over a
 single table and over a join, and answer alike.
 
+Each case states its source rows as the language reads the clause: a row in a class gives one instance, over the rows
+of its `by` group, with its own bound; a row in no class gives none. Both paths' answers are judged against that model.
+
 Cites: guide §7.1, guide §10, D70, S3.
 """
 
 import pytest
 
-from suites.direct.oracle_common import run
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
+from testkit.oracle.model import ObjSense, VarType
+
+from suites.direct.oracle_common import agree_with_oracle
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
-MODES = ("off", "require")
+
+def _agree(cli, oracle_solver, sql, data):
+    """Both paths judged against the model of ``data``: one row ``(id, v, cap, group)`` per source row of the answer,
+    ``cap`` None for a row in no class."""
+    oracle_solver.create_model("variant_bounds_both_paths")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+    for _, _, cap, group in data:
+        if cap is not None:
+            members = {f"x_{i}": 1.0 for i, row in enumerate(data) if row[3] == group}
+            oracle_solver.add_constraint(members, "<=", float(cap))
+    oracle_solver.set_objective({f"x_{i}": row[1] for i, row in enumerate(data)}, ObjSense.MAXIMIZE)
+    oracle = oracle_solver.solve()
+    align = by_data(data, ["x"])
+    agree_with_oracle(cli, sql, oracle, lambda rows, columns, mode: judge_against_oracle(rows, columns, oracle, align))
+
 
 #: Stored tables, so the join below is not a VALUES list the binder could fold.
 STORED = (
@@ -35,49 +57,48 @@ CASES = [
         "SELECT id, x FROM (VALUES ('D1', 'East'), ('D1', NULL)) D(dk, region) "
         "JOIN (VALUES (1, 'D1', 9.0, 3), (2, 'D1', 8.0, 5)) S(id, dk, v, cap) ON D.dk = S.dk "
         "DECIDE x(BOOL) SUCH THAT per D: SUM(x) <= S.cap MAXIMIZE SUM(S.v * x) ORDER BY id, x",
-        # Two classes (East and the NULL region), each with caps 3 and 5: the total of all four rows is at most 3.
-        [(1, True), (1, True), (2, False), (2, True)],
+        # Two classes (East and the NULL region), each with caps 3 and 5, over all four rows.
+        [(1, 9.0, 3, ()), (1, 9.0, 3, ()), (2, 8.0, 5, ()), (2, 8.0, 5, ())],
         id="null-relation-column-is-a-class",
     ),
     pytest.param(
         "SELECT id, x FROM (VALUES (1, 'a', 'x', 9.0, 3), (2, 'a', NULL, 8.0, 1), (3, 'a', NULL, 7.0, 2), "
         "(4, 'b', 'y', 6.0, 2), (5, 'b', 'y', 5.0, 4)) t(id, g, h, v, cap) "
         "DECIDE x(BOOL) SUCH THAT per t.g, t.h: SUM(x) <= cap MAXIMIZE SUM(v * x) ORDER BY id",
-        # The rows whose h is NULL are in no class, so their caps bound nothing: the tightest is 2.
-        [(1, True), (2, True), (3, False), (4, False), (5, False)],
+        # The rows whose h is NULL are in no class, so their caps bound nothing.
+        [(1, 9.0, 3, ()), (2, 8.0, None, ()), (3, 7.0, None, ()), (4, 6.0, 2, ()), (5, 5.0, 4, ())],
         id="null-column-key-in-no-class",
     ),
     pytest.param(
         "SELECT id, x FROM (SELECT id, g COLLATE NOCASE AS g, v, cap FROM (VALUES (1, 'b', 9.0, 2), (2, 'B', 8.0, 5), "
         "(3, 'a', 7.0, 1), (4, 'A', 6.0, 3), (5, 'c', 5.0, 1)) v(id, g, v, cap)) t "
         "DECIDE x(BOOL) SUCH THAT per t.g: SUM(x) <= cap MAXIMIZE SUM(v * x) ORDER BY id",
-        # The tightest cap of every class is 1.
-        [(1, True), (2, False), (3, False), (4, False), (5, False)],
+        # Every row is in a class of the collated key.
+        [(1, 9.0, 2, ()), (2, 8.0, 5, ()), (3, 7.0, 1, ()), (4, 6.0, 3, ()), (5, 5.0, 1, ())],
         id="collated-key",
     ),
     pytest.param(
         STORED.format(cap=3) + STORED_JOIN,
-        [(1, True), (1, True), (2, False), (2, True), (3, False), (3, False)],
+        [(1, 9.0, 3, ()), (1, 9.0, 3, ()), (2, 8.0, 5, ()), (2, 8.0, 5, ()), (3, 7.0, 5, ()), (3, 7.0, 5, ())],
         id="join-source",
     ),
     pytest.param(
         STORED.format(cap=3) + STORED_TABLE + " ORDER BY id",
-        [(1, True), (2, True), (3, True)],
+        [(1, 9.0, 2, "a"), (2, 8.0, 2, "b"), (3, 7.0, 2, "b")],
         id="table-source",
     ),
 ]
 
 
-@pytest.mark.parametrize("sql, expected", CASES)
-def test_both_paths_answer_the_variants_alike(decidb_cli, sql, expected):
-    answers = [[tuple(row) for row in run(decidb_cli, sql, mode)[0]] for mode in MODES]
-    assert answers[0] == answers[1] == expected, answers
+@pytest.mark.parametrize("sql, data", CASES)
+def test_both_paths_answer_the_variants_alike(decidb_cli, oracle_solver, sql, data):
+    _agree(decidb_cli, oracle_solver, sql, data)
 
 
-def test_a_join_source_keeps_its_rows(decidb_cli):
+def test_a_join_source_keeps_its_rows(decidb_cli, oracle_solver):
     """The rule reads the join through its reader; it solves as the solver path does."""
-    sql = STORED.format(cap=5) + STORED_JOIN
-    assert run(decidb_cli, sql, "require") == run(decidb_cli, sql, "off")
+    data = [(1, 9.0, 5, ()), (1, 9.0, 5, ()), (2, 8.0, 5, ()), (2, 8.0, 5, ()), (3, 7.0, 5, ()), (3, 7.0, 5, ())]
+    _agree(decidb_cli, oracle_solver, STORED.format(cap=5) + STORED_JOIN, data)
 
 
 def test_diagnose_names_a_join_source_column_by_the_users_name(decidb_cli):
