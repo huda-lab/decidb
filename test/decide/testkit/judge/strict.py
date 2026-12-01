@@ -1,5 +1,5 @@
-"""``strictly()``: the context a twin runs its test in, where ``compare_solutions`` also judges DeciDB's rows against
-the whole model the oracle solved.
+"""``strictly()``: the context every test runs in (``conftest.py``), where ``compare_solutions`` also judges DeciDB's
+rows against the whole model the oracle solved.
 
 Inside it, ``compare_solutions`` (``testkit/judge/answer.py``), after its own checks, judges the answer with every
 check enforced (``origin="strict"``): ``by_data`` pairs DeciDB's rows with the oracle's data by rank, the reference is

@@ -2,7 +2,13 @@
 
 ## Open
 
-None.
+- **BUG-54. An unknown table in a DECIDE clause names the internal relation.** `SELECT s.s_suppkey, x FROM supplier
+  s DECIDE x(BOOL) SUCH THAT x <= unknown_table.a MAXIMIZE SUM(x)` raises `Referenced table "unknown_table" not
+  found! Candidate tables: "decide_variables"`, in a `by (...)` key or a clause body. The same reference in a plain
+  `WHERE` lists `"s"`. The binder registers the decisions as the generic binding `decide_variables`
+  (`decide_declarations_binder.cpp`), and DuckDB's candidate list offers it. `errors.md` forbids internal names in an
+  error. Test: `test_per_unknown_qualifier_gives_clean_error` (`suites/language/scopes/test_per_qualified.py`), a
+  strict xfail.
 
 ## Limitations (not bugs)
 

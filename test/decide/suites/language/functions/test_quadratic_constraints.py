@@ -18,13 +18,13 @@ Cites: guide §3, guide §3.1.
 """
 
 import functools
-import re
 
 import pytest
 
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.oracle.tolerance import QUADRATIC, SQUARE
+from testkit.judge.errors import assert_installation_gap
 
 
 def _expect_gurobi(func, _retries=3):
@@ -58,9 +58,7 @@ def _expect_gurobi(func, _retries=3):
                 if e.status == "SUBOPTIMAL":
                     last_suboptimal = str(e)
                     continue  # Gurobi nondeterminism — retry for a proven optimum
-                assert re.search(
-                    r"is not supported on this installation", str(e)
-                ), f"Unexpected error (expected quadratic rejection): {e}"
+                assert_installation_gap(kwargs["decidb_cli"].backend(), str(e))
                 return
         pytest.skip(
             "Gurobi returned SUBOPTIMAL on this non-convex QCQP on every attempt "

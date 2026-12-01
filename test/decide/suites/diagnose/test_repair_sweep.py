@@ -19,7 +19,6 @@ import pytest
 
 from suites.diagnose.test_infeasible_findings import (
     _apply_reported_fix,
-    _attrs,
     _clause_edits,
     _diagnose,
     _errors,
@@ -191,9 +190,8 @@ CASES = _cases()
 )
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_the_reported_repair_repairs_the_query(name, cli_fixture, mode_cli):
-    """Either a repair that works, or an explicit "could not analyse" — never a third
-    thing. A repair that does not restore feasibility is the worst outcome available: it
-    reads as a confident answer and wastes the edit the user makes on its say-so."""
+    """Every case gets a repair, and the repair works. A repair that does not restore feasibility is the worst
+    outcome available: it reads as a confident answer and wastes the edit the user makes on its say-so."""
     sql, subject_to_sql = CASES[name]
     cli = mode_cli
 
@@ -206,26 +204,18 @@ def test_the_reported_repair_repairs_the_query(name, cli_fixture, mode_cli):
     result = _diagnose(cli, sql, expect_number_range=large)
     assert not _errors(result), f"{name}: DIAGNOSE raised instead of reporting: {result.stderr}"
     rows = _rows(result)
-    edits = _clause_edits(rows)
-    if not edits:
-        # The elastic model is deliberately harder than the query's own, so a backend can
-        # fail to load or solve it. Saying so is a valid answer; saying nothing is not.
-        assert "undiagnosed" in _attrs(rows, "model", "NULL"), f"{name}: no repair and no explanation:\n{rows}"
-        return
+    assert _clause_edits(rows), f"{name}: no repair:\n{rows}"
     _apply_reported_fix(cli, sql, rows, subject_to_sql, expect_number_range=_warns_on(name, backend))
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_both_backends_blame_the_same_clauses(request, name, decidb_cli_gurobi, decidb_cli_highs):
     """Rule 2 across the whole sweep: a user moving hosts must not be told to edit a
-    different line of their own query. A backend that cannot analyse the repair model at
-    all is a different thing from one that blames a different clause, and only the second
-    is a defect."""
+    different line of their own query."""
     sql, _ = CASES[name]
     reported = {}
     for label, cli in (("gurobi", decidb_cli_gurobi), ("highs", decidb_cli_highs)):
         rows = _rows(_diagnose(cli, sql, expect_number_range=_warns_on(name, label)(sql)))
         reported[label] = sorted(e["subject"] for e in _clause_edits(rows))
-    if not reported["gurobi"] or not reported["highs"]:
-        return  # one host could not analyse it; covered by the test above
+    assert reported["gurobi"] and reported["highs"], f"{name}: {reported}"
     assert reported["gurobi"] == reported["highs"], f"{name}: {reported}"

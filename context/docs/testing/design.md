@@ -93,14 +93,20 @@ reference's variables:
 4. every constraint holds;
 5. the objective reaches the optimum.
 
-`judge` raises the checks its caller names. `compare_solutions`, `judge_rows`, `judge_assignment` and `judge_language`
-are Adapters over it, each raising exactly what its comparison always raised.
+`judge` raises the checks its caller names, and fails a check it names but cannot decide (a completion with no
+backend, a reference with no model): a judgment that cannot decide never passes. `compare_solutions`, `judge_rows`,
+`judge_assignment` and `judge_language` are Adapters over it, each raising what its comparison raises.
 
-`compare_solutions` checks the objective, not the constraints. A strict twin closes that gap: `test_<name>_strict.py`,
-beside a module whose tests reach `compare_solutions`, runs those tests again inside `strictly()` (`judge/strict.py`,
-`plugins/twins.py`), where every row of the oracle's model must hold on DeciDB's values too. `tools/twins.py` writes
-and refreshes the twins. A twin's `DEFECTS` table turns a named known defect into an xfail; `UNJUDGED` names tests the
-strict judge cannot read.
+`compare_solutions` checks the objective, then judges DeciDB's rows against the whole model the oracle solved, every
+check enforced. Every test runs inside `strictly()` (`judge/strict.py`, an autouse fixture in `conftest.py`), which
+records the model of each oracle solve so the judgment can read it. The rows pair with the oracle's data by rank
+(`by_data`, `judge/alignment.py`): each data row starts with the columns the answer prints beside its decisions, in
+the order it prints them, and further fields are model inputs the answer does not print. A pair is checked over the
+printed columns; a data row narrower than them is a finding.
+
+A test never sees a known bug and passes. A test that reproduces one asserts the correct behavior and carries
+`@pytest.mark.xfail(strict=True, reason="BUG-<n>: ...")`, naming an open entry of `../issues/bugs.md`; once the bug is
+fixed the xfail passes and fails the run.
 
 `judge/mutants.py` breaks each kind of reference in one stated way, and `plugins/judge_mutants.py` (loaded with `-p`)
 checks that the judge rejects every mutant (mutation analysis of the judge itself).
@@ -176,7 +182,7 @@ fails the catalog test until it has its entry.
 
 A test names what it pins: a `Cites:` paragraph in the docstring of a module, class or function, or `cites=` on a case
 record. A citation is `guide §N[.M]`, a decision `D<n>` or `S<n>` of `../language/decisions.md`, or `stage NN`, which a
-module under `suites/pipeline/sNN_*/` cites by its folder. Every module under `suites/language/` cites, twins aside.
+module under `suites/pipeline/sNN_*/` cites by its folder. Every module under `suites/language/` cites.
 Two tools write the pages from the tree, parsing with `ast`:
 
 - [inventory.md](inventory.md): every folder of the suite, what it tests and its files (`tools/inventory.py`);

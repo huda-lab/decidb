@@ -104,7 +104,7 @@ def test_in_domain_restriction(decidb_cli, duckdb_conn, oracle_solver):
 def test_in_single_value(decidb_cli, duckdb_conn, oracle_solver):
     """x IN (3) — single-value IN, equivalent to x = 3."""
     sql = """
-        SELECT l_orderkey, l_linenumber, l_quantity, x
+        SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
         FROM lineitem WHERE l_orderkey < 50
         DECIDE x(INT)
         SUCH THAT x IN (3)
@@ -152,7 +152,7 @@ def test_in_negative_domain_lowers_floor(decidb_cli, duckdb_conn, oracle_solver)
     pinned against the oracle rather than against the model dump.
     """
     sql = """
-        SELECT l_orderkey, l_linenumber, l_quantity, x
+        SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
         FROM lineitem WHERE l_orderkey < 50
         DECIDE x(INT)
         SUCH THAT x IN (-5, 3, 7)
@@ -205,7 +205,7 @@ def test_in_arithmetic_domain_lowers_floor(decidb_cli, duckdb_conn, oracle_solve
     literals, no floor row is emitted, x stays >= 0, and the solver quietly answers 3.
     """
     sql = """
-        SELECT l_orderkey, l_linenumber, l_quantity, x
+        SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
         FROM lineitem WHERE l_orderkey < 50
         DECIDE x(INT)
         SUCH THAT x IN (0 - 5, 3, 7)
@@ -256,7 +256,7 @@ def test_in_cast_domain_floor_uses_cast_value(decidb_cli, duckdb_conn, oracle_so
     negative domain value out of the model, leaving the solver to answer 3.
     """
     sql = """
-        SELECT l_orderkey, l_linenumber, l_quantity, x
+        SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
         FROM lineitem WHERE l_orderkey < 50
         DECIDE x(INT)
         SUCH THAT x IN (CAST(-5.6 AS INTEGER), 3)
@@ -466,7 +466,7 @@ def test_in_negative_value_with_negative_upper_bound(decidb_cli, duckdb_conn, or
     query as "x is non-negative", although -5 is allowed.
     """
     sql = """
-        SELECT l_orderkey, l_linenumber, l_quantity, x
+        SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
         FROM lineitem WHERE l_orderkey < 50
         DECIDE x(INT)
         SUCH THAT x IN (-5, 0, 5) AND x <= -3
@@ -509,7 +509,7 @@ def test_in_negative_value_with_per_row_upper_bound(decidb_cli, duckdb_conn, ora
     Rows whose bound is below 0 can only take -5; rows whose bound is 0 to 3 take 0.
     """
     sql = """
-        SELECT l_orderkey, l_linenumber, l_quantity, x
+        SELECT l_orderkey, l_linenumber, l_extendedprice, l_quantity, x
         FROM lineitem WHERE l_orderkey < 50
         DECIDE x(INT)
         SUCH THAT x IN (-5, 0, 5) AND x <= l_linenumber - 4

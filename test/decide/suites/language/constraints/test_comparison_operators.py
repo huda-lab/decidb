@@ -11,7 +11,6 @@ the remaining operators:
 Cites: guide §3.
 """
 
-import re
 
 import pytest
 
@@ -21,6 +20,7 @@ from testkit.judge.answer import compare_solutions
 
 from testkit.oracle.encodings import add_ne_indicator
 from testkit.oracle.tolerance import QUADRATIC, SOLVER
+from testkit.judge.errors import assert_installation_gap
 
 # A strict inequality over a REAL decision is refused at bind time: the declared
 # type settles it without reading a row, so the message names the variable and
@@ -718,10 +718,7 @@ def test_bilinear_int_int_strict_oracle(decidb_cli, oracle_solver):
     try:
         rows, cols = decidb_cli.execute(sql)
     except DeciDBCliError as e:
-        # HiGHS rejects quadratic constraints with a clear message — treat as pass.
-        assert re.search(
-            r"is not supported on this installation", e.message
-        ), f"Unexpected error on int×int quadratic constraint: {e.message}"
+        assert_installation_gap(decidb_cli.backend(), e.message)
         return
 
     n_rows = 2

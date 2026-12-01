@@ -26,16 +26,16 @@ Open work on the test suites. How the suite is built is [design.md](design.md); 
 - **Done when.** A tooling case of each passes in `suites/tooling/test_testkit_scoped.py`, and
   `./test/decide/run_tests.sh -k "scoped or language_oracle"` passes.
 
-## TK-3 — A strict twin fails when its strict judgment is undecided
+## TK-3 — Known defects stay visible
 
-- **Problem.** A twin passes when its completion is undecided (`testkit/judge/answer.py`, step 4) or the pairing went
-  unchecked (`Placement.unchecked_pairing`, `testkit/judge/alignment.py`); the only guard is that some strict judgment
-  ran (`testkit/plugins/twins.py`). A twin's `DEFECTS` entry turns any `JudgeFailure` into an xfail, not only its named
-  defect, and the skip audit does not count xfails.
-- **Change.** An undecided completion or an unchecked pairing fails the twin; a `DEFECTS` xfail matches its defect's
-  finding; the skip audit reports xfails beside skips.
-- **Done when.** `./test/decide/run_tests.sh -k "twins or strict or skip_audit"` passes, with a tooling case for each
-  path.
+- **Problem.** The skip audit (`testkit/plugins/skip_audit.py`) counts passes and skips, not xfails, so a growing
+  number of strict xfails for open bugs is not reported. The fuzzer's known-defect table (`fuzz/known.py`) counts a
+  recorded failure apart and exits 0, and does not name a recorded seed that no longer fails, which its docstring
+  promises. Its one entry, D3 (AVG coefficients summing to 6.999999999999999 reported infeasible), has no seeds and no
+  entry in `../issues/bugs.md`.
+- **Change.** The skip audit reports xfails beside skips. The fuzzer fails a run on a recorded seed that passes. D3 is
+  reproduced and filed in `bugs.md` with a strict-xfail test, or removed if it no longer reproduces.
+- **Done when.** `./test/decide/run_tests.sh -k "skip_audit or fuzz_smoke"` passes, with a tooling case for each path.
 
 ## TK-4 — Product hooks that would shorten the tests
 
@@ -47,3 +47,13 @@ Open work on the test suites. How the suite is built is [design.md](design.md); 
 - **Decision needed.** Whether any of the three is worth its product surface.
 - **Recommendation.** The answering-path line first: it replaces string matching in the direct-solve and backend
   tests.
+
+## TK-5 — A skip that DeciDB's own answer decides
+
+- **Problem.** `_expect_gurobi` in `suites/language/functions/test_quadratic_constraints.py` retries a query Gurobi
+  answers SUBOPTIMAL and skips the test after three such answers, a skip `DECLARED_SKIPS` allows. The skip follows
+  from DeciDB's answer, not from the host.
+- **Decision needed.** Keep the declared skip, or judge the SUBOPTIMAL answer: its rows hold every constraint and
+  the caveat is printed.
+- **Recommendation.** Judge it: check its rows against every constraint of the oracle's model and check that the
+  caveat is printed. Gurobi's SUBOPTIMAL answer is feasible; only its optimality is unproven.

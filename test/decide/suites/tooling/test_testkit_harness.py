@@ -277,7 +277,7 @@ def test_the_backend_and_direct_solve_follow_the_overlay_then_the_environment(
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
     cli = DeciDBCli(EXE, DB, env=overlay)
-    assert (cli.warning_backend(), cli.leaves_direct_solve_on()) == (backend, direct_solve_on)
+    assert (cli.backend(), cli.leaves_direct_solve_on()) == (backend, direct_solve_on)
 
 
 @pytest.mark.parametrize(

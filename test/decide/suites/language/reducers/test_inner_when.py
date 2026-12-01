@@ -56,6 +56,7 @@ def _run_constraint_test(
     data_sql,
     build_oracle,
     decidb_obj_fn,
+    decisions=("x",),
 ):
     rows, cols = decidb_cli.execute(decide_sql)
     data = duckdb_conn.execute(data_sql).fetchall()
@@ -69,7 +70,7 @@ def _run_constraint_test(
         cols,
         result,
         data,
-        ["x"],
+        list(decisions),
         decidb_objective_fn=decidb_obj_fn,
     )
 
@@ -1514,6 +1515,7 @@ def test_when_with_parallel_sum_and_offset(decidb_cli, duckdb_conn, oracle_solve
         data_sql=data_sql,
         build_oracle=build,
         decidb_obj_fn=decidb_obj,
+        decisions=("x", "y"),
     )
 
 

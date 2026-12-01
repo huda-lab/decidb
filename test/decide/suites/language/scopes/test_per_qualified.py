@@ -18,8 +18,11 @@ These tests pin down both:
 Cites: guide §6.2.
 """
 
+import pytest
+
 from testkit.oracle.model import VarType, ObjSense
 from testkit.judge.answer import compare_solutions
+from testkit.judge.errors import assert_error_output
 from testkit.oracle.encodings import group_indices
 from testkit.oracle.tolerance import SOLVER
 
@@ -45,7 +48,8 @@ def test_per_single_qualified_column_in_constraint(decidb_cli, duckdb_conn, orac
         """
         SELECT CAST(s.s_suppkey AS BIGINT),
                CAST(s.s_acctbal AS DOUBLE),
-               CAST(s.s_nationkey AS BIGINT)
+               CAST(s.s_nationkey AS BIGINT),
+               n.n_name
         FROM supplier s JOIN nation n ON s.s_nationkey = n.n_nationkey
     """
     ).fetchall()
@@ -254,16 +258,12 @@ def test_per_qualified_in_objective(decidb_cli):
     assert rows, "Expected result rows from objective-side qualified PER"
 
 
+@pytest.mark.xfail(
+    strict=True, reason="BUG-54: an unknown table in a DECIDE clause names the relation decide_variables"
+)
 def test_per_unknown_qualifier_gives_clean_error(decidb_cli):
-    """`per unknown_table.col:` must produce a clean error, not crash.
-
-    A non-existent table qualifier should be rejected at bind time with a
-    diagnostic naming the offending reference. The test asserts the
-    rejection path stays well-formed even though the parser now accepts
-    the qualified form — without this, a future name-resolution change
-    that mishandles the key's column reference could produce an uninformative
-    error or even a crash.
-    """
+    """`per unknown_table.col:` and `by (unknown_table.col)` are refused at bind time with a binder error that names
+    the unknown table and no internal relation (errors.md: no internal names in an error)."""
     sql = """
         SELECT s.s_suppkey, s.s_acctbal, x
         FROM supplier s
@@ -271,7 +271,6 @@ def test_per_unknown_qualifier_gives_clean_error(decidb_cli):
         SUCH THAT per unknown_table.s_nationkey: sum(x) by (unknown_table.s_nationkey) <= 3
         MAXIMIZE SUM(x * s.s_acctbal)
     """
-    # Must produce some error (not parse error since the grammar now accepts
-    # the form), but not crash. Accept either a binder error or a clean
-    # "not found" / "does not exist" / "no column" wording.
-    decidb_cli.assert_error(sql, match=r"(?i)(unknown_table|not found|does not exist|no column)")
+    result = decidb_cli.execute_raw(sql)
+    assert_error_output(result, match=r'Binder Error: Referenced table "unknown_table" not found')
+    assert "decide_variables" not in result.stderr + result.stdout

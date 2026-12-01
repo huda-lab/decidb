@@ -33,6 +33,7 @@ from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from suites.direct.oracle_common import without_gurobi
 from testkit.harness.config import DirectSolve, Mode
 from testkit.oracle.tolerance import QUADRATIC
+from testkit.judge.errors import assert_installation_gap
 
 
 # ---------------------------------------------------------------------------
@@ -527,7 +528,7 @@ class TestQuadraticMaximize:
         try:
             rows, cols = decidb_cli.execute(sql)
         except DeciDBCliError as e:
-            assert re.search(r"is not supported on this installation", e.message)
+            assert_installation_gap(decidb_cli.backend(), e.message)
             return
 
         data = duckdb_conn.execute(f"SELECT CAST(id AS BIGINT) FROM ({data_sql})").fetchall()
@@ -561,7 +562,7 @@ class TestQuadraticMaximize:
         try:
             rows, cols = decidb_cli.execute(sql)
         except DeciDBCliError as e:
-            assert re.search(r"is not supported on this installation", e.message)
+            assert_installation_gap(decidb_cli.backend(), e.message)
             return
 
         data = duckdb_conn.execute(f"SELECT CAST(id AS BIGINT) FROM ({data_sql})").fetchall()
@@ -684,10 +685,10 @@ class TestQuadraticMaximize:
         try:
             rows, cols = decidb_cli.execute(sql)
         except DeciDBCliError as e:
-            assert re.search(
-                r"a squared objective beside a whole-number value is not supported on this installation",
+            assert_installation_gap(
+                decidb_cli.backend(),
                 e.message,
-                re.IGNORECASE,
+                pattern=r"a squared objective beside a whole-number value is not supported on this installation",
             )
             return
 
@@ -771,7 +772,7 @@ class TestQuadraticErrors:
         try:
             rows, cols = decidb_cli.execute(sql)
         except DeciDBCliError as e:
-            assert re.search(r"is not supported on this installation", e.message)
+            assert_installation_gap(decidb_cli.backend(), e.message)
             return
 
         # Oracle: minimize x*y with both in [0,10].
@@ -805,7 +806,7 @@ class TestQuadraticErrors:
         try:
             rows, cols = decidb_cli.execute(sql)
         except DeciDBCliError as e:
-            assert re.search(r"is not supported on this installation", e.message)
+            assert_installation_gap(decidb_cli.backend(), e.message)
             return
 
         oracle_solver.create_model("qp_min_neg_nonconvex")

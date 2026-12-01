@@ -147,7 +147,7 @@ class DeciDBCli:
             return expect
         if direct_solve is None:
             direct_solve = self.leaves_direct_solve_on()
-        key = "direct" if direct_solve and "direct" in expect else self.warning_backend()
+        key = "direct" if direct_solve and "direct" in expect else self.backend()
         return expect.get(key, False)
 
     def _settle_number_range_warning(
@@ -168,9 +168,9 @@ class DeciDBCli:
         stderr = self._settle_number_range_warning(proc.stderr, expect_number_range)
         return subprocess.CompletedProcess(proc.args, proc.returncode, proc.stdout, stderr)
 
-    def warning_backend(self) -> str:
-        """The backend this wrapper's queries run on, as ``expect_number_range`` names it. An unforced run takes
-        the preferred one, Gurobi."""
+    def backend(self) -> str:
+        """The backend this wrapper's queries run on: the one ``DECIDB_FORCE_SOLVER`` forces, else Gurobi, which an
+        unforced run takes and the suite's installation has."""
         return mode_value(FORCE_SOLVER_ENV, self.env) or "gurobi"
 
     def _argv(self, *args: str) -> list[str]:

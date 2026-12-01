@@ -25,11 +25,11 @@ Cites: guide §3.1, guide §4, guide §5.3.
 """
 
 import functools
-import re
 
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.oracle.tolerance import QUADRATIC, SQUARE
+from testkit.judge.errors import assert_installation_gap
 
 
 def _expect_gurobi(func):
@@ -43,9 +43,7 @@ def _expect_gurobi(func):
         try:
             return func(*args, **kwargs)
         except DeciDBCliError as e:
-            assert re.search(
-                r"is not supported on this installation", str(e)
-            ), f"Unexpected error (expected QP/bilinear backend rejection): {e}"
+            assert_installation_gap(kwargs["decidb_cli"].backend(), str(e))
 
     return wrapper
 

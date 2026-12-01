@@ -234,7 +234,7 @@ def _run_mode(decidb_cli, mode, sql):
 def _check_wrapped_between(decidb_cli, oracle_solver, data, sense, query_tail, build):
     """Solves the oracle model `build` makes, then requires the same optimum from DeciDB on `off` and `auto`."""
     sql = (
-        f"SELECT id, g, s, flag, x FROM {_WRAPPED_BETWEEN_ROWS} "
+        f"SELECT id, g, s, cap, flag, x FROM {_WRAPPED_BETWEEN_ROWS} "
         f"DECIDE x(REAL) SUCH THAT {query_tail} {sense} SUM(s * x)"
     )
     oracle_solver.create_model("wrapped_between")

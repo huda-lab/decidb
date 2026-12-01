@@ -68,13 +68,11 @@ test/decide/
 │                              # replays a model in gurobipy; judge/ holds the one judge of an answer (answer.py,
 │                              # with its alignments, alignment.py, and references, reference.py, §3.2) and the
 │                              # mutants of its references (mutants.py); plugins/judge_mutants.py judges the suite's
-│                              # answers against them when a run loads it with -p; plugins/twins.py builds the twin
-│                              # modules and judge/strict.py their strict judgment (§3.2)
-├── tools/                     # inventory.py and citations.py write inventory.md and citations.md; twins.py
-│                              # writes the twin modules (§3.2)
+│                              # answers against them when a run loads it with -p; judge/strict.py records the
+│                              # model each oracle solve answers, for compare_solutions' strict judgment (§3.2)
+├── tools/                     # inventory.py and citations.py write inventory.md and citations.md
 ├── results/                   # oracle_cache.v2.json and run logs (gitignored)
-└── suites/                    # The tests, one folder per kind of promise; test_<name>_strict.py beside a test
-                               # module is its twin (§3.2)
+└── suites/                    # The tests, one folder per kind of promise
     ├── language/              # What a query means: scope_cases.py, the deck's relations and the scope suites'
     │                          # helpers (§3.9), and cases.py, the ANR fixtures
     ├── pipeline/              # How each stage keeps its contract, one folder per stage
@@ -305,25 +303,18 @@ computed as a restated objective against `recorded(oracle_result)` at `Abs(toler
 statement: `x0`, `x1`, ... for a per-row `x`); `judge_language(model, answer, clauses, objective)` judges against
 `language`, in the language oracle's order and words.
 
-**Twins (`testkit/plugins/twins.py`, `testkit/judge/strict.py`).** The stricter check runs only in new tests, the
-twins. A twin module, `test_<name>_strict.py` beside `test_<name>.py` (written and refreshed by
-`tools/twins.py`), holds its module's globals and a twin of each test that reaches `compare_solutions`
-through the module's own functions and is not `large_scale`. A twin runs its test inside `strictly()`, where
-`compare_solutions`, after its own checks, judges DeciDB's rows against the whole model the oracle solved, every check
-enforced: `by_data(oracle_data, decide_var_names)`, `recorded` with the model of the observed solve that returned
-`oracle_result` (`observe_solves()` in `testkit/oracle/recorder.py`, which changes no key and no cache entry), the
-restated objective at the call's `Abs(tolerance)`, and each `ROUND(<column>, n)` of the test's DECIDE SQL as the
-column's rounding. A twin passes when its test passes and the strict judgment finds nothing; a pass with no strict
-judgment fails. A case table (§3.10) has twins: its `test_case` calls the engine's `run`, whose last call is
-`compare_solutions`, so the twin rule counts that call as reaching it, and each case's twin is
-`test_<name>_strict.py::test_case[<id>]`. Each twin module states two tables, which `tools/twins.py` keeps:
+**The strict judgment (`testkit/judge/strict.py`).** Every test runs inside `strictly()`, an autouse fixture of
+`conftest.py`. There `compare_solutions`, after its own checks, judges DeciDB's rows against the whole model the oracle
+solved, every check enforced: `by_data(oracle_data, decide_var_names)`, `recorded` with the model of the observed
+solve that returned `oracle_result` (`observe_solves()` in `testkit/oracle/recorder.py`, which changes no key and no
+cache entry), the restated objective at the call's `Abs(tolerance)`, and each `ROUND(<column>, n)` of the test's
+DECIDE SQL as the column's rounding. `by_data` pairs by rank: each row of `oracle_data` starts with the columns the
+answer prints beside its decisions, in the order it prints them, and its further fields are model inputs; a pair is
+checked over the printed columns, and a data row narrower than them is a finding. A result no observed solve returned
+fails, and a check the judgment cannot decide fails (`judge`).
 
-- `DEFECTS`: a node id that reproduces a DeciDB defect filed under `## Open` in `context/docs/issues/bugs.md`, with
-  its modes. It is an xfail there, and a failure once the defect is gone.
-- `UNJUDGED`: a function the twin leaves out, or a node id it runs as it is, with the reason. A test whose
-  `oracle_data` or decision list does not line up its rows with the model's variables (`by_data` pairs by rank over
-  the answer's other columns) is left out by name; a case whose oracle finds it infeasible, where the test checks
-  DeciDB's error and never calls `compare_solutions`, runs as it is.
+A test that reproduces an open defect of `context/docs/issues/bugs.md` asserts the correct behavior and carries
+`@pytest.mark.xfail(strict=True, reason="BUG-<n>: ...")`; no test passes on a known defect.
 
 ### 3.3 Fixtures (`conftest.py`)
 

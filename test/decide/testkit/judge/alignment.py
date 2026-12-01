@@ -11,9 +11,10 @@ an owned name no cell gives are each an ``ALIGN`` finding.
   gives takes that value.
 - ``by_data(oracle_data, decisions)`` pairs DeciDB's rows with the rows the oracle was built from by rank: DeciDB's
   sorted by their other columns, the oracle's by all their fields (``compare_solutions``' rule). It owns
-  ``{d}_{i}`` for each row ``i`` of the data, checks the row count, and, when the answer's other columns are as many
-  as the data's fields, checks each pair field by field (``FLOAT``), which also shows a tie paired wrongly; when they
-  are not, the placement says the pairing went unchecked.
+  ``{d}_{i}`` for each row ``i`` of the data and checks the row count. Each data row starts with the answer's other
+  columns, in the order the answer prints them; any further fields are inputs of the model the answer does not print.
+  Each pair is checked over the printed columns (``FLOAT``), which also shows a tie paired wrongly. A data row with
+  fewer fields than the answer's other columns cannot be paired: a finding.
 - ``unaligned(reason)`` places nothing, for an answer that prints no decision value. With
   ``decisions_printed=True`` it says the answer prints decisions it cannot line up, which turns the recorded
   reference's prefix guard off.
@@ -45,11 +46,10 @@ class Placed:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Placement:
-    """What step 1 found: the placed cells in reading order, its findings, and whether a pairing went unchecked."""
+    """What step 1 found: the placed cells in reading order and its findings."""
 
     placed: tuple[Placed, ...]
     findings: tuple[Finding, ...] = ()
-    unchecked_pairing: bool = False
 
 
 class Alignment(Protocol):
@@ -214,16 +214,21 @@ class _ByData:
         findings = []
         if len(rows) != len(partners):
             findings.append(_finding("rows", f"the answer has {len(rows)} rows, and the oracle's data {len(partners)}"))
-        unchecked = any(len(others) != len(self.data[i]) for i in partners)
+        widths = sorted(w for w in {len(self.data[i]) for i in partners} if w < len(others))
+        if widths:
+            text = (
+                f"the answer shows {len(others)} columns beside its decisions, and the oracle's data rows {widths[0]}"
+            )
+            findings.append(_finding("rows", text))
         placed = []
         for row, partner in zip(rows, partners):
-            if not unchecked:
+            if not widths:
                 findings.extend(self._data_findings(answer, row, others, partner))
             for name in self.names:
                 variable = self.template.format(d=name, i=partner)
                 placed.append(Placed(variable=variable, value=answer.cell(row, name), row=row, column=name))
         placement = checked(placed, variables, self, extra=findings)
-        return Placement(placed=placement.placed, findings=placement.findings, unchecked_pairing=unchecked)
+        return Placement(placed=placement.placed, findings=placement.findings)
 
     def _data_findings(self, answer: Answer, row: int, others: Sequence[str], partner: int) -> list[Finding]:
         """A field of the paired data row that the answer's row does not show (``FLOAT`` for numbers)."""
@@ -279,7 +284,6 @@ class _Combined:
         return Placement(
             placed=tuple(cell for placement in placements for cell in placement.placed),
             findings=tuple(finding for placement in placements for finding in placement.findings),
-            unchecked_pairing=any(placement.unchecked_pairing for placement in placements),
         )
 
     def owns(self, name: Hashable) -> bool:

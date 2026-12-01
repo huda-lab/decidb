@@ -26,6 +26,17 @@ def assert_error_output(result: subprocess.CompletedProcess[str], *, match: str 
         )
 
 
+#: The end of every refusal of a model class the installation cannot solve (``language/errors.md``).
+INSTALLATION_GAP = r"is not supported on this installation"
+
+
+def assert_installation_gap(backend: str, message: str, *, pattern: str = INSTALLATION_GAP) -> None:
+    """``message`` refuses a model class this installation cannot solve, and the query ran on HiGHS. On Gurobi such a
+    query gets an answer (``language/errors.md`` § The causes of a solver gap), so a refusal there fails."""
+    assert re.search(pattern, message, re.IGNORECASE), f"Unexpected error: {message}"
+    assert backend == "highs", f"{backend} refused a model class it solves: {message}"
+
+
 def assert_error_text(
     stderr: str, *, kind: str, at: str | None = None, word: str | None = None, stdout: str = ""
 ) -> None:

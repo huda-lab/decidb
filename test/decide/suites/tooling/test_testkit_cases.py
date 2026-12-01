@@ -1,5 +1,4 @@
-"""The raw case and its engine (``testkit/cases/case.py``, ``testkit/cases/engine.py``), and the twin rule's clause for
-a case table (``testkit/plugins/twins.py``).
+"""The raw case and its engine (``testkit/cases/case.py``, ``testkit/cases/engine.py``).
 
 No test runs the binary or Gurobi: the CLI and the connection are stand-ins that log their calls, and the oracle is a
 ``RecordingSolver`` over a stand-in backend that answers per objective sense. The model is 3 rows with ``v=(5, 4, 3)``
@@ -8,12 +7,7 @@ and ``w=(2, 2, 3)``, ``SUM(x * w) <= 4``: maximizing ``SUM(x * v)`` gives 9 at `
 
 from __future__ import annotations
 
-import importlib.util
-import subprocess
-import sys
-import uuid
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
@@ -21,7 +15,6 @@ from testkit.cases import engine
 from testkit.cases.case import RawCase
 from testkit.oracle.model import ObjSense, RecordedModel, SolverResult, SolverStatus, SolveSettings, VarType
 from testkit.oracle.recorder import RecordingSolver
-from testkit.plugins.twins import twins
 
 COLUMNS = ["id", "v", "w", "x"]
 DATA = [(1, 5.0, 2.0), (2, 4.0, 2.0), (3, 3.0, 3.0)]
@@ -201,54 +194,3 @@ def test_a_wrong_oracle_fails():
 def test_a_flipped_sense_fails():
     with pytest.raises(AssertionError, match="Objective mismatch: DeciDB=9.000000, Oracle=0.000000"):
         ran(replace(CASE, model=knapsack(ObjSense.MINIMIZE)), RIGHT)
-
-
-# --------------------------------------------------------------------------- the twins of a case table
-
-_TABLE = """\
-import pytest
-
-{imports}
-
-CASES = []
-
-
-@pytest.mark.parametrize("case", CASES)
-def test_case(case, decidb_cli, duckdb_conn, oracle_solver):
-    run(case, decidb_cli, duckdb_conn, oracle_solver)
-"""
-
-
-def loaded(tmp_path: Path, imports: str, **names: object):
-    """A test module from ``_TABLE`` with ``imports``, and ``names`` set on it after loading."""
-    name = f"test_table_{uuid.uuid4().hex[:8]}"
-    path = tmp_path / f"{name}.py"
-    path.write_text(_TABLE.format(imports=imports), encoding="utf-8")
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    try:
-        spec.loader.exec_module(module)
-    finally:
-        sys.modules.pop(name)
-    vars(module).update(names)
-    return module
-
-
-def test_a_case_table_has_strict_twins(tmp_path):
-    module = loaded(tmp_path, "from testkit.cases.engine import run")
-    namespace = twins(module)
-    assert namespace["test_case"].__wrapped__ is module.test_case
-
-
-def _engine_module_elsewhere():
-    pass
-
-
-_engine_module_elsewhere.__module__ = "testkit.cases.engine"
-
-
-def test_a_function_named_run_elsewhere_reaches_nothing(tmp_path):
-    for other in (subprocess.run, _engine_module_elsewhere):  # another module's run; the engine module's other name
-        module = loaded(tmp_path, "", run=other)
-        assert "test_case" not in twins(module), other

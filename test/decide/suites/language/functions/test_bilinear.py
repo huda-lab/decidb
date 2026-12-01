@@ -36,6 +36,7 @@ from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer
 from testkit.oracle.encodings import add_bool_and
 from testkit.oracle.tolerance import BIG_M, QUADRATIC, SOLVER
+from testkit.judge.errors import assert_installation_gap
 
 
 # ===================================================================
@@ -249,7 +250,7 @@ class TestBilinearNonConvexObjectives:
         try:
             result, cols = decidb_cli.execute(sql)
         except DeciDBCliError as e:
-            assert re.search(r"is not supported on this installation", e.message), f"Unexpected error: {e.message}"
+            assert_installation_gap(decidb_cli.backend(), e.message)
             return
 
         oracle_solver.create_model("real_times_real_objective")
@@ -283,7 +284,7 @@ class TestBilinearNonConvexObjectives:
         try:
             result, cols = decidb_cli.execute(sql)
         except DeciDBCliError as e:
-            assert re.search(r"is not supported on this installation", e.message), f"Unexpected error: {e.message}"
+            assert_installation_gap(decidb_cli.backend(), e.message)
             return
 
         oracle_solver.create_model("int_times_int_objective")
@@ -317,7 +318,7 @@ class TestBilinearNonConvexObjectives:
         try:
             result, cols = decidb_cli.execute(sql)
         except DeciDBCliError as e:
-            assert re.search(r"is not supported on this installation", e.message), f"Unexpected error: {e.message}"
+            assert_installation_gap(decidb_cli.backend(), e.message)
             return
 
         oracle_solver.create_model("int_times_real_objective")

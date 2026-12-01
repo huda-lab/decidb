@@ -85,6 +85,7 @@ from testkit.oracle.model import (
     Variable,
     VarType,
 )
+from testkit.oracle.recorder import RecordingSolver
 from testkit.oracle.solvers.gurobi import GurobiBackend
 from testkit.oracle.tolerance import QUADRATIC, SOLVER, TWO_GAPS, Abs, Rel, Scaled, holds
 
@@ -995,9 +996,18 @@ def test_by_data_takes_nan_for_nan_and_compares_text_exactly():
     assert [f.message for f in found] == ["row 0 of the answer shows t = a, and its partner in the data b"]
 
 
-def test_by_data_says_when_the_widths_differ_and_the_pairing_goes_unchecked():
-    placement = by_data([(10, "extra"), (20, "extra")], ["x"]).place(answer_of(3, 1), {"x_0": None, "x_1": None})
-    assert placement.unchecked_pairing and placement.findings == ()
+def test_by_data_checks_the_printed_columns_and_leaves_the_models_further_fields():
+    # Branches: a data row wider than the printed columns pairs over its first fields; a narrower one is a finding.
+    wider = by_data([(10, "extra"), (20, "extra")], ["x"]).place(answer_of(3, 1), {"x_0": None, "x_1": None})
+    assert placed_names(wider) == [("x_0", 3), ("x_1", 1)] and wider.findings == ()
+    swapped = by_data([(20, "extra"), (30, "extra")], ["x"]).place(answer_of(3, 1), {"x_0": None, "x_1": None})
+    assert [f.message for f in swapped.findings][:1] == [
+        "row 0 of the answer shows k = 10, and its partner in the data 20"
+    ]
+    narrower = by_data([(), ()], ["x"]).place(answer_of(3, 1), {"x_0": None, "x_1": None})
+    assert [f.message for f in narrower.findings] == [
+        "the answer shows 1 columns beside its decisions, and the oracle's data rows 0"
+    ]
 
 
 def test_by_data_shows_a_tie_paired_against_the_data():
@@ -1021,9 +1031,8 @@ def test_combined_alignments_place_their_own_decisions_and_answer_for_the_names_
     assert placed_names(placement) == [("y", 5), ("x_0", 3), ("x_1", 0.0)] and placement.findings == ()
     assert align.decisions == {"s", "x"} and align.owns("y") and align.owns("x_7") and not align.owns("w")
     assert (align.missing("x_7"), align.missing("w")) == (0.0, None)
-    unchecked = combine(by_data([(10, "e", "f")], ["x"]), by_template({"s": "y"}))
-    unchecked = unchecked.place(answer, {"x_0": None, "y": None})
-    assert unchecked.unchecked_pairing
+    narrower = combine(by_data([(10,)], ["x"]), by_template({"s": "y"})).place(answer, {"x_0": None, "y": None})
+    assert checks_of(narrower) == [Check.ALIGN]
     failing = combine(by_template({"x": "x_{row}"})).place(answer, {})
     assert checks_of(failing) == [Check.ALIGN]
 
@@ -1983,10 +1992,22 @@ def heard():
 
 
 def compare(rows, *, objective=7.0, status=SolverStatus.OPTIMAL, tolerance=1e-4, **keywords):
-    """compare_solutions on rows (k, x) against an oracle whose x_0, x_1 are 3 and 1, maximizing 2 x_0 + x_1."""
+    """compare_solutions on rows (k, x) against an oracle whose x_0, x_1 are 3 and 1, maximizing 2 x_0 + x_1 with each x
+    in [0, 3]; the stand-in backend answers ``status`` and ``objective``."""
     keywords.setdefault("coeff_fn", lambda row: {"x": 2.0 if row[0] == 10 else 1.0})
-    result = SolverResult(status, objective, {"x_0": 3.0, "x_1": 1.0})
+    oracle = RecordingSolver(FakeBackend(SolverResult(status, objective, {"x_0": 3.0, "x_1": 1.0})))
+    oracle.create_model("compare")
+    for name in ("x_0", "x_1"):
+        oracle.add_variable(name, VarType.CONTINUOUS, lb=0.0, ub=3.0)
+    oracle.set_objective({"x_0": 2.0, "x_1": 1.0}, ObjSense.MAXIMIZE)
+    result = oracle.solve()
     return compare_solutions(rows, ["k", "x"], result, [(10,), (20,)], ["x"], tolerance=tolerance, **keywords)
+
+
+def restated(heard):
+    """The judgment compare_solutions makes of its restated objective, apart from its strict one."""
+    (judgment,) = [j for j in heard if j.verdict.origin == "compare_solutions"]
+    return judgment
 
 
 @pytest.mark.parametrize(
@@ -2006,8 +2027,8 @@ def test_compare_solutions_raises_its_text_past_its_tolerance_and_publishes_the_
         )
     else:
         assert compare(rows, objective=objective).status == "identical"
-    (judgment,) = heard
-    assert judgment.verdict.origin == "compare_solutions" and judgment.restated_objective == 7.0
+    judgment = restated(heard)
+    assert judgment.restated_objective == 7.0
     assert judgment.objective_tolerance == Abs(1e-4) and judgment.verdict.unaligned is not None
     assert checks_of(judgment.verdict) == ([Check.RESTATED] if raised else [])
 

@@ -1015,7 +1015,7 @@ def test_s1_nested_decisions_agree(decidb_cli, oracle_solver):
             rows,
             columns,
             second,
-            [(r["id"], r["g"], float(r["score"])) for r in rows_data],
+            [(r["id"], r["g"], float(r["score"]), x) for r, x in zip(rows_data, chosen)],
             ["y"],
             coeff_fn=lambda row: {"y": float(row[columns.index("score")] + row[columns.index("x")])},
         )

@@ -27,6 +27,7 @@ import pytest
 from testkit.oracle.recorder import get_solver
 from testkit.cases.checked_cli import CheckedCli
 from testkit.harness.config import FORCE_SOLVER_ENV
+from testkit.judge.strict import strictly
 
 _TPCH_SF = 0.01
 
@@ -171,6 +172,14 @@ def unforced_solver(monkeypatch):
     leaves no direct path, which ``require`` refuses.
     """
     monkeypatch.delenv(FORCE_SOLVER_ENV, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _judged_strictly():
+    """Every test runs inside ``strictly()`` (``testkit/judge/strict.py``), so ``compare_solutions`` judges each answer
+    against the whole model its oracle solved: bounds, whole values, every constraint and the optimum."""
+    with strictly():
+        yield
 
 
 @pytest.fixture(scope="session")

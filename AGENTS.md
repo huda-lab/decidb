@@ -67,6 +67,9 @@ Never rerun a suite without a code change since its last run.
 **How to write tests:**
 
 - Correctness tests compare CLI output with an independent Python solver oracle (needs a Gurobi license).
+- A test never sees a known bug and passes. A test that reproduces one asserts the correct behavior and carries
+  `@pytest.mark.xfail(strict=True, reason="BUG-<n>: ...")`. Never pin wrong output, accept a right-or-wrong result,
+  swallow a DeciDB failure or skip when DeciDB misbehaves; a check that cannot decide fails.
 - Every decision point a change adds gets a test that reaches it and fails if that branch is removed; name the branch.
   A grid case must reach a branch no other case reaches. Lizard measures complexity:
   `test/decide/.venv/bin/python -m lizard -l cpp <files>`.

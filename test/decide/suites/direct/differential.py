@@ -50,7 +50,7 @@ def compare_direct_with_solver(cli, generate, rng, cases, min_applies_share=0.7,
     """Runs `cases` generated queries on both paths and asserts they agree.
 
     A query the rule does not apply to is skipped: the solver path stays authoritative.
-    Otherwise both paths succeed or fail together (any error counts), and
+    Otherwise both paths succeed together or fail with the same class of error, and
     successes agree on row count and primary objective. The selected count is not
     compared, because a tied zero-contribution row may be chosen by only one path.
     """
@@ -67,6 +67,7 @@ def compare_direct_with_solver(cli, generate, rng, cases, min_applies_share=0.7,
         assert solver != ("error", "parser"), f"generator produced invalid syntax:\n{sql}"
         assert direct[0] == solver[0], f"direct {direct} vs solver {solver}\n{sql}"
         if direct[0] == "error":
+            assert direct[1] == solver[1], f"direct {direct} vs solver {solver}\n{sql}"
             continue
         compared += 1
         direct_count, direct_objective = direct[1]

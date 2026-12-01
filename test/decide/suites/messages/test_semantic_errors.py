@@ -11,6 +11,7 @@ from typing import NamedTuple
 import pytest
 
 from testkit.harness.output import DeciDBCliError, assert_no_internal_leak
+from testkit.judge.errors import assert_installation_gap
 
 
 class TestBinderErrors:
@@ -212,7 +213,7 @@ class TestBinderErrors:
         assert len(result) > 0
 
     def test_in_rhs_with_decide_variable(self, decidb_cli):
-        """IN domain constraints on DECIDE variables are not yet supported."""
+        """An IN list that names a decision is refused: its items are values."""
         decidb_cli.assert_error_at(
             """
                 SELECT l_quantity FROM lineitem
@@ -643,9 +644,7 @@ class TestBinderErrors:
         try:
             rows, _ = decidb_cli.execute(sql)
         except DeciDBCliError as e:
-            assert (
-                "is not supported on this installation" in e.message
-            ), f"degree 2 was rejected before reaching a backend: {e.message}"
+            assert_installation_gap(decidb_cli.backend(), e.message)
             return
         assert rows
 

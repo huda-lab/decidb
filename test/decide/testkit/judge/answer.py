@@ -99,7 +99,10 @@ def compare_solutions(
 
     1. Asserts that objectives match (raises on mismatch).
     2. Sorts both sides by non-decision columns and compares variable
-       assignments element-wise.
+       assignments element-wise (the status: "identical" or "optimal").
+    3. Judges DeciDB's rows against the whole model the oracle solved
+       (``_judge_strictly``): bounds, whole values, every constraint and the
+       optimum; a finding raises ``JudgeFailure``.
 
     Args:
         decidb_rows: Rows from DeciDB query.
@@ -300,9 +303,8 @@ class Verdict:
     reached: float | None  # the objective DeciDB's values reach on the reference
     optimum: float | None
     values: Mapping[Hashable, Cell]  # each variable's value in DeciDB's answer, after steps 1-2
-    undecided: tuple[Check, ...] = ()  # checks the reference could not decide: counted, never skipped
+    undecided: tuple[Check, ...] = ()  # checks the reference could not decide: an enforced one fails (judge)
     completed: bool = False  # steps 4-5 went through a completion of the helper variables
-    unchecked_pairing: bool = False  # by_data could not compare the paired rows' data
     unaligned: str | None = None  # the reason, when the alignment lines nothing up
     point: Mapping[Hashable, float] = field(default_factory=dict)  # where step 4 evaluated the rows
     objective_room: float = 0.0  # the room rounding brings to the objective reached
@@ -388,7 +390,6 @@ def _read(
 ) -> tuple[Placed, ...] | None:  # noqa: F821
     """Steps 1-3 into ``verdict``: the placed cells, or None when a finding ends the judgment."""
     placement = align.place(answer, reference.variables())
-    verdict.unchecked_pairing = placement.unchecked_pairing
     if verdict.add(placement.findings) or verdict.add(reference.namespace(answer, align)):
         return None
     verdict.values, findings = reference.read(answer, placement.placed)
@@ -409,7 +410,8 @@ def judge(
     checks: frozenset[Check] = EVERY_CHECK,
 ) -> Verdict:
     """``assess``, tell every judgment listener, then raise ``JudgeFailure`` with the findings whose check is in
-    ``checks``. With no ``align``, the reference's own alignment is used."""
+    ``checks``, or, with none, with a check of ``checks`` the judgment could not decide: an enforced check that cannot
+    be decided fails, never passes. With no ``align``, the reference's own alignment is used."""
     if align is None:
         align = reference.default_alignment()
         if align is None:
@@ -437,6 +439,10 @@ def judge(
     enforced = tuple(finding for finding in verdict.findings if finding.check in checks)
     if enforced:
         raise JudgeFailure(verdict, enforced)
+    undecided = [check for check in verdict.undecided if check in checks]
+    if undecided:
+        text = "the judge could not decide: " + ", ".join(str(check) for check in undecided)
+        raise JudgeFailure(verdict, (Finding(check=undecided[0], label="undecided", message=text),))
     return verdict
 
 
@@ -452,7 +458,6 @@ class _Draft:
     optimum: float | None = None
     values: Mapping[Hashable, Cell] = field(default_factory=dict)
     completed: bool = False
-    unchecked_pairing: bool = False
     point: Mapping[Hashable, float] = field(default_factory=dict)
     objective_room: float = 0.0
 
@@ -471,7 +476,6 @@ class _Draft:
             values=self.values,
             undecided=self.undecided,
             completed=self.completed,
-            unchecked_pairing=self.unchecked_pairing,
             unaligned=self.unaligned,
             point=self.point,
             objective_room=self.objective_room,
@@ -550,15 +554,16 @@ def _judge_strictly(
     decidb_obj: float,
     tolerance: float,
 ) -> None:
-    """Inside ``strictly()`` (``testkit/judge/strict.py``): DeciDB's rows, paired with the oracle's data by rank, against
-    the whole model whose solve returned ``oracle_result``, every check enforced. Outside it, nothing."""
+    """DeciDB's rows, paired with the oracle's data by rank, against the whole model whose solve returned
+    ``oracle_result``, every check enforced. The model comes from the ``strictly()`` context
+    (``testkit/judge/strict.py``) every test runs in (``conftest.py``)."""
     from testkit.judge import strict
     from testkit.judge.alignment import by_data
     from testkit.judge.reference import recorded
 
     state = strict.current()
     if state is None:
-        return
+        raise RuntimeError("compare_solutions runs inside strictly(), which records the model its oracle solved")
     solve = strict.observed_model(state, oracle_result)
     if solve is None:
         message = "the oracle's result has no recorded model: no solve of this test returned it"

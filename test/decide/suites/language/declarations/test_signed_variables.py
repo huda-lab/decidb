@@ -52,7 +52,9 @@ def test_signed_linear(decidb_cli, duckdb_conn, oracle_solver):
 
     data = duckdb_conn.execute(
         """
-        SELECT CAST(l_extendedprice AS DOUBLE),
+        SELECT CAST(l_orderkey AS BIGINT),
+               CAST(l_linenumber AS BIGINT),
+               CAST(l_extendedprice AS DOUBLE),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 50
     """
@@ -65,13 +67,13 @@ def test_signed_linear(decidb_cli, duckdb_conn, oracle_solver):
         oracle_solver.add_variable(vn, VarType.CONTINUOUS, lb=-3.0, ub=3.0)
 
     oracle_solver.add_constraint(
-        {vnames[i]: data[i][1] for i in range(n)},
+        {vnames[i]: data[i][3] for i in range(n)},
         ">=",
         0.0,
         name="sign_mix",
     )
     oracle_solver.set_objective(
-        {vnames[i]: data[i][0] for i in range(n)},
+        {vnames[i]: data[i][2] for i in range(n)},
         ObjSense.MINIMIZE,
     )
     result = oracle_solver.solve()
@@ -104,7 +106,9 @@ def test_signed_mccormick(decidb_cli, duckdb_conn, oracle_solver):
 
     data = duckdb_conn.execute(
         """
-        SELECT CAST(l_extendedprice AS DOUBLE)
+        SELECT CAST(l_orderkey AS BIGINT),
+               CAST(l_linenumber AS BIGINT),
+               CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 40
     """
     ).fetchall()
@@ -125,7 +129,7 @@ def test_signed_mccormick(decidb_cli, duckdb_conn, oracle_solver):
         name="card",
     )
     # Exact product objective: minimize SUM(price_i * b_i * x_i).
-    quadratic = {(bnames[i], xnames[i]): float(data[i][0]) for i in range(n)}
+    quadratic = {(bnames[i], xnames[i]): float(data[i][2]) for i in range(n)}
     oracle_solver.set_quadratic_objective({}, quadratic, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
@@ -162,7 +166,9 @@ def test_signed_lower_bound_only(decidb_cli, duckdb_conn, oracle_solver):
 
     data = duckdb_conn.execute(
         """
-        SELECT CAST(l_extendedprice AS DOUBLE)
+        SELECT CAST(l_orderkey AS BIGINT),
+               CAST(l_linenumber AS BIGINT),
+               CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 50
     """
     ).fetchall()
@@ -179,7 +185,7 @@ def test_signed_lower_bound_only(decidb_cli, duckdb_conn, oracle_solver):
         name="sum_floor",
     )
     oracle_solver.set_objective(
-        {vnames[i]: data[i][0] for i in range(n)},
+        {vnames[i]: data[i][2] for i in range(n)},
         ObjSense.MINIMIZE,
     )
     result = oracle_solver.solve()
@@ -209,7 +215,9 @@ def test_signed_integer(decidb_cli, duckdb_conn, oracle_solver):
 
     data = duckdb_conn.execute(
         """
-        SELECT CAST(l_extendedprice AS DOUBLE)
+        SELECT CAST(l_orderkey AS BIGINT),
+               CAST(l_linenumber AS BIGINT),
+               CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 50
     """
     ).fetchall()
@@ -226,7 +234,7 @@ def test_signed_integer(decidb_cli, duckdb_conn, oracle_solver):
         name="sum_floor",
     )
     oracle_solver.set_objective(
-        {vnames[i]: data[i][0] for i in range(n)},
+        {vnames[i]: data[i][2] for i in range(n)},
         ObjSense.MINIMIZE,
     )
     result = oracle_solver.solve()
@@ -259,7 +267,9 @@ def test_signed_default_preserved(decidb_cli, duckdb_conn, oracle_solver):
 
     data = duckdb_conn.execute(
         """
-        SELECT CAST(l_extendedprice AS DOUBLE)
+        SELECT CAST(l_orderkey AS BIGINT),
+               CAST(l_linenumber AS BIGINT),
+               CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 40
     """
     ).fetchall()
@@ -279,8 +289,8 @@ def test_signed_default_preserved(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.add_constraint(coeffs, ">=", 0.0, name="sum_floor")
     obj = {}
     for i in range(n):
-        obj[xs[i]] = data[i][0]
-        obj[ys[i]] = data[i][0]
+        obj[xs[i]] = data[i][2]
+        obj[ys[i]] = data[i][2]
     oracle_solver.set_objective(obj, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
@@ -318,7 +328,9 @@ def test_signed_mccormick_asymmetric(decidb_cli, duckdb_conn, oracle_solver):
 
     data = duckdb_conn.execute(
         """
-        SELECT CAST(l_extendedprice AS DOUBLE)
+        SELECT CAST(l_orderkey AS BIGINT),
+               CAST(l_linenumber AS BIGINT),
+               CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 40
     """
     ).fetchall()
@@ -337,7 +349,7 @@ def test_signed_mccormick_asymmetric(decidb_cli, duckdb_conn, oracle_solver):
         3.0,
         name="card",
     )
-    quadratic = {(bnames[i], xnames[i]): float(data[i][0]) for i in range(n)}
+    quadratic = {(bnames[i], xnames[i]): float(data[i][2]) for i in range(n)}
     oracle_solver.set_quadratic_objective({}, quadratic, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
@@ -369,10 +381,12 @@ def test_signed_abs_objective(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    nrows = duckdb_conn.execute("SELECT COUNT(*) FROM lineitem WHERE l_orderkey < 20").fetchone()[0]
+    keys = duckdb_conn.execute(
+        "SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT) FROM lineitem WHERE l_orderkey < 20"
+    ).fetchall()
 
     oracle_solver.create_model("signed_abs")
-    n = int(nrows)
+    n = len(keys)
     xs = [f"x_{i}" for i in range(n)]
     aux = [f"a_{i}" for i in range(n)]
     for vn in xs:
@@ -391,7 +405,7 @@ def test_signed_abs_objective(decidb_cli, duckdb_conn, oracle_solver):
         decidb_result,
         decidb_cols,
         result,
-        [(0.0,)] * n,
+        keys,
         ["x"],
         decidb_objective_fn=lambda rows, cols: sum(abs(float(r[xi])) for r in rows),
     )
@@ -414,7 +428,9 @@ def test_signed_strict_integer(decidb_cli, duckdb_conn, oracle_solver):
 
     data = duckdb_conn.execute(
         """
-        SELECT CAST(l_extendedprice AS DOUBLE)
+        SELECT CAST(l_orderkey AS BIGINT),
+               CAST(l_linenumber AS BIGINT),
+               CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 40
     """
     ).fetchall()
@@ -432,7 +448,7 @@ def test_signed_strict_integer(decidb_cli, duckdb_conn, oracle_solver):
         name="strict_step",
     )
     oracle_solver.set_objective(
-        {vnames[i]: data[i][0] for i in range(n)},
+        {vnames[i]: data[i][2] for i in range(n)},
         ObjSense.MINIMIZE,
     )
     result = oracle_solver.solve()

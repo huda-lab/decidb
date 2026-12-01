@@ -1750,7 +1750,7 @@ def test_composed_minmax_objective_hard_min(decidb_cli):
 
 
 # ============================================================================
-# Composed MIN/MAX with an entity-scoped variable — KNOWN DEFECT
+# Composed MIN/MAX with an entity-scoped variable
 # ============================================================================
 
 

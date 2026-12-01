@@ -166,7 +166,7 @@ test/decide/
 ├── suites/                 # the tests, one folder per kind of promise (design.md § Where a test goes)
 ├── golden/                 # golden model dumps: corpus, baselines, check and capture
 ├── fuzz/                   # differential fuzzers
-├── tools/                  # inventory.py and citations.py write the generated pages; twins.py the twin modules
+├── tools/                  # inventory.py and citations.py write the generated pages
 ├── _tpch_oracle.duckdb     # the oracle's TPC-H data (generated, gitignored)
 └── results/                # oracle_cache.v2.json and run logs (gitignored)
 ```

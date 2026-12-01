@@ -802,7 +802,7 @@ def test_qualified_reducer_with_aggregate_local_when_in_constraint(decidb_cli):
 
 
 # ---------------------------------------------------------------------------
-# Test 11: Composed MIN/MAX silently drops the qualifier — KNOWN DEFECT
+# Test 11: Composed MIN/MAX keeps the qualifier
 # ---------------------------------------------------------------------------
 
 

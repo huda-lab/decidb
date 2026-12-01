@@ -340,29 +340,22 @@ def test_the_citations_page_is_current():
     assert CITATIONS.main(["--check"]) == 0, f"stale: run {CITATIONS.COMMAND}"
 
 
-TWINS = "testkit.plugins.twins"
-
-
 def uncited_language_modules(suite: Path) -> list[str]:
-    """The test modules under ``suite``/suites/language/ whose own docstring cites nothing, a twin aside: a twin imports
-    ``testkit.plugins.twins`` to run its module's tests again, and the module it runs cites for them."""
+    """The test modules under ``suite``/suites/language/ whose own docstring cites nothing."""
     found = []
     for path in sorted((suite / "suites" / "language").rglob("test_*.py")):
         tree = ast.parse(path.read_bytes())
-        if any(isinstance(node, ast.ImportFrom) and node.module == TWINS for node in tree.body):
-            continue
         rel = PurePosixPath(path.relative_to(suite).as_posix())
         if rel.as_posix() not in {citer for citer, _, _ in CITATIONS.Module(rel, tree).cites}:
             found.append(rel.as_posix())
     return found
 
 
-def test_a_language_module_that_cites_nothing_itself_is_named_and_a_twin_is_not(tmp_path):
-    # Branches: a twin is skipped; a module counts only by its own docstring, not by a test function's.
+def test_a_language_module_that_cites_nothing_itself_is_named(tmp_path):
+    # Branch: a module counts only by its own docstring, not by a test function's.
     cites = '"""A.\n\nCites: guide §1.\n"""\n'
     function_only = '"""A."""\n\n\ndef test_a():\n    """A.\n\n    Cites: guide §1.\n    """\n'
-    twin = f'"""The twin of test_cites.py."""\n\nfrom {TWINS} import twins\n'
-    files = {"test_cites.py": cites, "test_function_only.py": function_only, "test_cites_strict.py": twin}
+    files = {"test_cites.py": cites, "test_function_only.py": function_only}
     files |= {"test_bare.py": '"""A."""\n', "support.py": '"""A."""\n'}
     suite = write_tree(tmp_path, {f"suites/language/a/{name}": text for name, text in files.items()})
     assert uncited_language_modules(suite) == [
