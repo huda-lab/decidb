@@ -163,22 +163,11 @@ class ResultCache:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Conflict:
-    """Two reports, or a report and the file, that hold different entries for one key: the merge kept ``kept``."""
-
-    key: str
-    kept: Entry
-    other: Entry
-    worker: str  # the process whose report held ``other``
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class MergeOutcome:
-    """What a merge did: how many entries it added and pruned, its conflicts, and why the file gave no entries."""
+    """What a merge did: how many entries it added and pruned, and why the file gave no entries."""
 
     stored: int
     pruned: int
-    conflicts: tuple[Conflict, ...]
     empty_because: str | None  # _read_entries' reason; None when the file held a cache
 
 
@@ -188,31 +177,22 @@ def merge_reports(
     """Merge the reports into the cache file at ``path``, and prune it when ``prune``, writing only what changed.
 
     The file is read again first. Reports merge in the order of their process ids; for a key that already has an entry,
-    from the file or an earlier report, that entry stays, and a different one is a conflict. Pruning drops the keys of
+    from the file or an earlier report, that entry stays. Pruning drops the keys of
     ``snapshot``, the file's keys when the session started, that no report looked up; a key another session wrote
     meanwhile is not in it and stays.
     """
     entries, empty_because = _read_entries(path)
     stored = 0
-    conflicts = []
     for worker in sorted(reports):
         for key, entry in reports[worker].stored.items():
-            kept = entries.get(key)
-            if kept is None:
+            if key not in entries:
                 entries[key] = entry
                 stored += 1
-            elif not _same_entry(kept, entry):
-                conflicts.append(Conflict(key=key, kept=kept, other=entry, worker=worker))
     stale = _unused(snapshot, entries, (report.accessed for report in reports.values())) if prune else []
     for key in stale:
         del entries[key]
     _write_if_changed(path, dumps(entries))
-    return MergeOutcome(stored=stored, pruned=len(stale), conflicts=tuple(conflicts), empty_because=empty_because)
-
-
-def _same_entry(a: Entry, b: Entry) -> bool:
-    """Whether two entries are one result: the same status, objectives equal or both None, values equal in order."""
-    return a["status"] == b["status"] and a["objective"] == b["objective"] and a["values"] == b["values"]
+    return MergeOutcome(stored=stored, pruned=len(stale), empty_because=empty_because)
 
 
 def _unused(snapshot: frozenset[str], entries: Mapping[str, Entry], accessed: Iterable[frozenset[str]]) -> list[str]:

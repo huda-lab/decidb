@@ -25,7 +25,7 @@ import pytest
 
 from testkit.oracle import cache as cache_module
 from testkit.oracle import model as model_module
-from testkit.oracle.cache import DEFINITIVE, CacheReport, Conflict, MergeOutcome, ResultCache, dumps, encode_entry
+from testkit.oracle.cache import DEFINITIVE, CacheReport, MergeOutcome, ResultCache, dumps, encode_entry
 from testkit.oracle.cache import merge_reports
 from testkit.oracle.model import (
     LinearConstraint,
@@ -584,7 +584,7 @@ def test_a_schema_2_file_without_entries_is_an_empty_cache(tmp_path):
     assert merge_reports(path, {}, snapshot=frozenset(), prune=False).empty_because is None
 
 
-def test_the_merge_keeps_the_files_entry_then_the_first_workers_and_counts_each_conflict(tmp_path):
+def test_the_merge_keeps_the_files_entry_then_the_first_workers(tmp_path):
     path = tmp_path / "oracle_cache.v2.json"
     one, two, three = (encode_entry(result(objective=value)) for value in (1.0, 2.0, 3.0))
     path.write_text(dumps({"f" * 64: one}), encoding="utf-8")
@@ -596,32 +596,6 @@ def test_the_merge_keeps_the_files_entry_then_the_first_workers_and_counts_each_
     on_file = ResultCache.load(path)
     assert (on_file.get("f" * 64).objective_value, on_file.get("k" * 64).objective_value) == (1.0, 2.0)
     assert outcome.stored == 1
-    assert outcome.conflicts == (
-        Conflict(key="f" * 64, kept=one, other=three, worker="gw1"),
-        Conflict(key="k" * 64, kept=two, other=three, worker="gw1"),
-    )
-
-
-@pytest.mark.parametrize(
-    ("first", "second"),
-    [
-        pytest.param(result(SolverStatus.INFEASIBLE, None), result(SolverStatus.INF_OR_UNBD, None), id="status"),
-        pytest.param(result(objective=1.0), result(objective=2.0), id="objective"),
-        pytest.param(result(x=1.0, y=0.0), result(y=0.0, x=1.0), id="values-in-another-order"),
-    ],
-)
-def test_entries_that_differ_in_status_objective_or_value_order_conflict(tmp_path, first, second):
-    reports = {"gw0": cache_report({"k": encode_entry(first)}), "gw1": cache_report({"k": encode_entry(second)})}
-    assert len(merge_reports(tmp_path / "c.json", reports, snapshot=frozenset(), prune=False).conflicts) == 1
-
-
-def test_the_conflicts_line_names_up_to_five_keys_by_their_first_sixteen_digits():
-    conflicts = tuple(Conflict(key=f"{n}" * 64, kept={}, other={}, worker="gw0") for n in range(7))
-    lines = summary_lines(
-        MergeOutcome(stored=0, pruned=0, conflicts=conflicts, empty_because=None), [], shown="c", refusal=None
-    )
-    assert lines[1] == "DECIDE oracle cache conflicts: " + ", ".join(f"{n}" * 16 for n in range(5))
-    assert " 7 conflicts " in lines[0]
 
 
 def test_pruning_drops_only_the_snapshot_keys_no_report_looked_up(tmp_path):
@@ -647,7 +621,7 @@ def test_a_merge_that_changes_nothing_leaves_the_file_unwritten(tmp_path, monkey
     path.write_text(dumps({"k": encode_entry(result())}), encoding="utf-8")
     monkeypatch.setattr(cache_module.tempfile, "mkstemp", None)  # a write would call it
     outcome = merge_reports(path, {"main": cache_report(accessed={"k"})}, snapshot=frozenset({"k"}), prune=True)
-    assert outcome == MergeOutcome(stored=0, pruned=0, conflicts=(), empty_because=None)
+    assert outcome == MergeOutcome(stored=0, pruned=0, empty_because=None)
 
 
 def test_the_merge_writes_a_temporary_file_beside_the_cache_and_renames_it(tmp_path, monkeypatch):
@@ -744,28 +718,26 @@ def test_a_complete_run_of_the_whole_suite_that_exits_0_may_prune(args):
 
 def test_no_reason_and_no_summary_line_holds_a_word_of_pytests_tally():
     reasons = [prune_refusal(**{**WHOLE, **param.values[0]}) for param in REFUSALS]
-    conflict = Conflict(key="0" * 64, kept={}, other={}, worker="gw0")
     lines = [
         line
         for refusal in [None, *reasons]
         for empty_because in [None, "no file", "unreadable", "another schema"]
         for line in summary_lines(
-            MergeOutcome(stored=1, pruned=2, conflicts=(conflict,), empty_because=empty_because),
+            MergeOutcome(stored=1, pruned=2, empty_because=empty_because),
             [cache_report(hits=3, misses=4)],
             shown="results/oracle_cache.v2.json",
             refusal=refusal,
         )
     ]
-    assert len(lines) == 2 * 4 * (len(REFUSALS) + 1)
+    assert len(lines) == 4 * (len(REFUSALS) + 1)
     assert [text for text in [*reasons, *lines] if TALLY_WORDS.search(text)] == []
 
 
 def test_the_counters_line_sums_the_reports():
-    outcome = MergeOutcome(stored=2, pruned=1, conflicts=(), empty_because=None)
+    outcome = MergeOutcome(stored=2, pruned=1, empty_because=None)
     reports = [cache_report(hits=3, misses=1), cache_report(hits=4)]
     assert summary_lines(outcome, reports, shown="results/c.json", refusal=None) == [
-        "DECIDE oracle cache: 8 lookups, 7 hits, 1 misses, 2 stored, 1 pruned, 0 conflicts (results/c.json); "
-        "pruning done"
+        "DECIDE oracle cache: 8 lookups, 7 hits, 1 misses, 2 stored, 1 pruned (results/c.json); pruning done"
     ]
 
 
@@ -792,7 +764,6 @@ def config_for(
     """
     values = {
         "oracle_cache": "results/oracle_cache.v2.json",
-        "oracle_provenance": None,
         "oracle_prune": True,
         "ignore": None,
         "ignore_glob": None,
@@ -846,7 +817,7 @@ def test_configure_keeps_the_session_in_the_stash_and_registers_it_as_a_plugin(t
     oracle_session.pytest_configure(config)
     session = config.stash[oracle_session._ORACLE_KEY]
     assert registered == [(session, "decidb-oracle-session")]
-    assert (session.path, session.process) == (tmp_path / "results" / "oracle_cache.v2.json", "main")
+    assert session.path == tmp_path / "results" / "oracle_cache.v2.json"
 
 
 def test_the_default_cache_is_the_suites_results_file(tmp_path):
@@ -871,8 +842,8 @@ def test_a_serial_run_merges_its_own_report_and_prunes_only_what_it_did_not_look
     session.pytest_sessionfinish(ended(config, tests=2))
     assert ResultCache.load(path).keys() == {"used", "new"}
     assert summary(session) == [
-        "DECIDE oracle cache: 2 lookups, 1 hits, 1 misses, 1 stored, 1 pruned, 0 conflicts "
-        "(results/oracle_cache.v2.json); pruning done"
+        "DECIDE oracle cache: 2 lookups, 1 hits, 1 misses, 1 stored, 1 pruned (results/oracle_cache.v2.json); "
+        "pruning done"
     ]
 
 
@@ -907,13 +878,6 @@ def test_a_worker_that_used_no_oracle_hands_back_an_empty_report(tmp_path):
     config = config_for(tmp_path, worker="gw0")
     oracle_session._OracleSession(config).pytest_sessionfinish(ended(config, tests=0))
     assert config.workeroutput["decidb_oracle"] == {"cache": cache_report().to_wire(), "deselected": 0}
-
-
-def test_a_worker_logs_its_solves_to_a_file_named_after_it(tmp_path):
-    config = config_for(tmp_path, worker="gw2", oracle_provenance="provenance")
-    log = oracle_session._OracleSession(config).observer("tests/t.py::t")
-    log(SolveRecord(key="k", model_index=1, hit=False, result=result()))
-    assert [found.name for found in (tmp_path / "provenance").iterdir()] == ["gw2.jsonl"]
 
 
 def node(worker: str, payload: dict | None) -> SimpleNamespace:
@@ -1006,52 +970,17 @@ def test_the_session_reads_the_exit_status_and_the_options_of_its_run(tmp_path, 
     assert session.refusal == reason
 
 
-def test_provenance_records_each_solve_and_each_conflict(tmp_path):
-    config = config_for(tmp_path, oracle_provenance="provenance", oracle_prune=False)
-    session = oracle_session._OracleSession(config)
-    backend = FakeBackend()
-    solver = RecordingSolver(backend, cache=session.cache(), on_solve=session.observer("tests/t.py::t"))
-    record_pinned(solver)
-    solver.solve()
-    ours = encode_entry(backend.answer)
-    theirs = encode_entry(result(objective=8.0))
-    session.path.parent.mkdir()
-    session.path.write_text(dumps({PINNED_KEY: theirs}), encoding="utf-8")  # another session finished first
-    session.pytest_sessionfinish(ended(config, tests=0))
-    lines = (tmp_path / "provenance" / "main.jsonl").read_text(encoding="utf-8").splitlines()
-    assert [json.loads(line) for line in lines] == [
-        {"test": "tests/t.py::t", "model": 1, "key": PINNED_KEY, "hit": False, "result": ours}
-    ]
-    lines = (tmp_path / "provenance" / "conflicts.jsonl").read_text(encoding="utf-8").splitlines()
-    assert [json.loads(line) for line in lines] == [
-        {"key": PINNED_KEY, "kept": theirs, "other": ours, "worker": "main"}
-    ]
-    assert summary(session)[1] == f"DECIDE oracle cache conflicts: {PINNED_KEY[:16]}"
-
-
-def test_without_provenance_there_is_no_observer_and_a_conflict_is_only_counted(tmp_path):
-    config = config_for(tmp_path, oracle_prune=False)
-    session = oracle_session._OracleSession(config)
-    assert session.observer("t") is None
-    session.cache().put("k", result(objective=2.0))
-    session.path.parent.mkdir()
-    session.path.write_text(dumps({"k": encode_entry(result(objective=1.0))}), encoding="utf-8")  # another session
-    session.pytest_sessionfinish(ended(config, tests=0))
-    assert summary(session)[1] == "DECIDE oracle cache conflicts: k"
-    assert [found.name for found in tmp_path.iterdir()] == ["results"]
-
-
 def fixture_solver(config: SimpleNamespace, test: str) -> RecordingSolver:
     """The solver the ``oracle_solver`` fixture gives the test ``test`` of the run that ``config`` stands for."""
     request = SimpleNamespace(config=config, node=SimpleNamespace(nodeid=test))
     return oracle_session.oracle_solver.__wrapped__(request)
 
 
-def test_the_oracle_solver_fixture_shares_the_sessions_cache_and_logs_each_solve_under_its_test(tmp_path, monkeypatch):
-    """Two tests build one model: the first solves it, the cache answers the second, and the log names both."""
+def test_the_oracle_solver_fixture_shares_the_sessions_cache(tmp_path, monkeypatch):
+    """Two tests build one model: the first solves it, the cache answers the second."""
     backend = FakeBackend()
     monkeypatch.setattr(oracle_session, "GurobiBackend", lambda: backend)
-    config = config_for(tmp_path, oracle_provenance="provenance")
+    config = config_for(tmp_path)
     session = oracle_session._OracleSession(config)
     config.stash[oracle_session._ORACLE_KEY] = session
     for test in ["tests/a.py::a", "tests/b.py::b"]:
@@ -1060,9 +989,6 @@ def test_the_oracle_solver_fixture_shares_the_sessions_cache_and_logs_each_solve
         solver.solve()
     assert len(backend.solved) == 1
     assert (session.report().hits, session.report().misses) == (1, 1)
-    lines = (tmp_path / "provenance" / "main.jsonl").read_text(encoding="utf-8").splitlines()
-    solves = [json.loads(line) for line in lines]
-    assert [(solve["test"], solve["hit"]) for solve in solves] == [("tests/a.py::a", False), ("tests/b.py::b", True)]
 
 
 def test_the_oracle_solver_fixture_skips_a_miss_where_gurobipy_does_not_import(
