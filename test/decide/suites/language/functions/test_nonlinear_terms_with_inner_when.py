@@ -24,30 +24,12 @@ wrong answer in a user query.
 Cites: guide §3.1, guide §4, guide §5.3.
 """
 
-import functools
-
-from testkit.harness.output import DeciDBCliError
 from testkit.judge.alignment import by_data
 from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.tolerance import QUADRATIC, SQUARE
-from testkit.judge.errors import assert_installation_gap
 
-
-def _expect_gurobi(func):
-    """Decorator: run test, accept HiGHS rejection (`Gurobi`/`quadratic`
-    in the error) as passing. Mirrors the pattern in
-    `suites/language/functions/test_quadratic_constraints.py` so the suite runs against either
-    backend without spurious failures."""
-
-    @functools.wraps(func)
-    def wrapper(*args, **kwargs):
-        try:
-            return func(*args, **kwargs)
-        except DeciDBCliError as e:
-            assert_installation_gap(kwargs["decidb_cli"].backend(), str(e))
-
-    return wrapper
+from suites.language.functions.suboptimal import answer_of, assert_oracle_obj, expect_gurobi
 
 
 # ===========================================================================
@@ -91,7 +73,7 @@ def test_quadratic_objective_with_when(decidb_cli, oracle_solver):
     judge_against_oracle(rows, cols, result, by_data(data, ["x"]), tolerance=SQUARE)
 
 
-@_expect_gurobi
+@expect_gurobi
 def test_quadratic_constraint_with_when_and_constant_offset(decidb_cli, oracle_solver):
     """`sum(when w: power(x, 2)) + 3 <= K` — quadratic constraint with
     WHEN AND additive constant. The WHEN path peels `+3` to the RHS;
@@ -106,7 +88,7 @@ def test_quadratic_constraint_with_when_and_constant_offset(decidb_cli, oracle_s
             AND x <= 10
         MAXIMIZE SUM(x)
     """
-    rows, cols = decidb_cli.execute(sql)
+    answer = answer_of(decidb_cli, sql)
     data = [(1, True), (2, False), (3, True)]
 
     oracle_solver.create_model("qcqp_when_offset")
@@ -119,8 +101,7 @@ def test_quadratic_constraint_with_when_and_constant_offset(decidb_cli, oracle_s
     oracle_solver.add_quadratic_constraint(linear, quadratic, "<=", 47.0, name="qp_off")
     oracle_solver.set_objective({xn: 1.0 for xn in xnames}, ObjSense.MAXIMIZE)
 
-    result = oracle_solver.solve()
-    judge_against_oracle(rows, cols, result, by_data(data, ["x"]), tolerance=1e-2)
+    assert_oracle_obj(oracle_solver, answer, by_data(data, ["x"]), tol=1e-2)
 
 
 # ===========================================================================
