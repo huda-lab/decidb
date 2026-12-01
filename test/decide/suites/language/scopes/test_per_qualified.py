@@ -23,7 +23,7 @@ from testkit.judge.alignment import by_data
 from testkit.judge.answer import judge_against_oracle
 from testkit.judge.errors import assert_error_text
 from testkit.oracle.encodings import group_indices
-from testkit.oracle.tolerance import BIG_M, SOLVER
+from testkit.oracle.tolerance import BIG_M
 
 _SUPPLIERS = """
     SELECT CAST(s.s_suppkey AS BIGINT), CAST(s.s_acctbal AS DOUBLE), CAST(s.s_nationkey AS BIGINT)
@@ -141,10 +141,8 @@ def test_per_multi_column_mixed_qualified_and_bare(decidb_cli, duckdb_conn, orac
     """`per col, t.col:` and `per t.col, col:` both parse and run.
 
     Confirms the rule doesn't accidentally require all-or-nothing on the
-    qualifier. Uses a simpler same-result-as-bare check instead of a full
-    oracle comparison — the semantic correctness is already covered by
-    the all-qualified case above; this test guards parse acceptance and
-    consistent results across mixed forms.
+    qualifier: the bare form and both mixed forms are judged against one
+    oracle model.
     """
     bare_sql = """
         SELECT s.s_suppkey, s.s_acctbal, s_nationkey, n_regionkey, x
@@ -165,21 +163,6 @@ def test_per_multi_column_mixed_qualified_and_bare(decidb_cli, duckdb_conn, orac
     bare_rows, bare_cols = decidb_cli.execute(bare_sql)
     mixed1_rows, mixed1_cols = decidb_cli.execute(mixed1_sql)
     mixed2_rows, mixed2_cols = decidb_cli.execute(mixed2_sql)
-
-    # Adding a qualifier to one or both columns is a purely syntactic change;
-    # the same selection should fall out of the solver (within the equivalent
-    # optimal set — compare objective values, not row-by-row identity, since
-    # multiple optima may exist).
-    def obj_value(rows):
-        # Reconstruct objective from the decision vector and the source data.
-        return sum(float(r[1]) for r in rows if r[-1] == 1)
-
-    assert (
-        abs(obj_value(bare_rows) - obj_value(mixed1_rows)) < SOLVER
-    ), "Mixed-qualifier PER produced a different objective than bare PER"
-    assert abs(obj_value(bare_rows) - obj_value(mixed2_rows)) < SOLVER, (
-        "Mixed-qualifier PER (other order) produced a different objective " "than bare PER"
-    )
 
     data = duckdb_conn.execute(
         """
@@ -204,8 +187,8 @@ def test_per_qualified_equivalent_to_unqualified(decidb_cli, duckdb_conn, oracle
     """Adding a qualifier to a `per` key must not change semantics — pure syntax.
 
     Runs the same DECIDE problem twice, differing only in whether the key
-    column carries a table qualifier, and compares the resulting objective
-    values. Direct regression check that the qualifier propagates through
+    column carries a table qualifier, and judges both answers against one
+    oracle model. Direct regression check that the qualifier propagates through
     the parse → bind → symbolic pipeline as a pure rename, not a different
     column resolution.
     """
@@ -218,12 +201,6 @@ def test_per_qualified_equivalent_to_unqualified(decidb_cli, duckdb_conn, oracle
     """
     bare_rows, bare_cols = decidb_cli.execute(base_sql.format(per_col="s_nationkey"))
     qual_rows, qual_cols = decidb_cli.execute(base_sql.format(per_col="s.s_nationkey"))
-
-    obj_bare = sum(float(r[1]) for r in bare_rows if r[-1] == 1)
-    obj_qual = sum(float(r[1]) for r in qual_rows if r[-1] == 1)
-    assert abs(obj_bare - obj_qual) < SOLVER, (
-        f"Qualified PER changed the objective: bare={obj_bare}, " f"qualified={obj_qual}"
-    )
 
     data = duckdb_conn.execute(_SUPPLIERS.format("JOIN nation n ON s.s_nationkey = n.n_nationkey")).fetchall()
     _judge_nation_capped(bare_rows, bare_cols, oracle_solver, data, "per_unqualified_equivalent", 3.0)

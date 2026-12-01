@@ -49,26 +49,6 @@ def test_when_constraint_ordering_invariance(decidb_cli, duckdb_conn, oracle_sol
             AND SUM(x) <= 20
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    result_before, cols_before = decidb_cli.execute(sql_before)
-    result_after, cols_after = decidb_cli.execute(sql_after)
-
-    assert cols_before == cols_after, "Column names should match"
-    assert len(result_before) == len(result_after), "Row counts should match"
-
-    # Sort by non-decision columns for deterministic comparison
-    key_indices = [i for i, c in enumerate(cols_before) if c != "x"]
-    sort_key = lambda row: tuple(row[i] for i in key_indices)
-
-    sorted_before = sorted(result_before, key=sort_key)
-    sorted_after = sorted(result_after, key=sort_key)
-
-    for rb, ra in zip(sorted_before, sorted_after):
-        for i in range(len(rb)):
-            try:
-                assert abs(float(rb[i]) - float(ra[i])) < SOLVER, f"Ordering changed results: before={rb} vs after={ra}"
-            except (ValueError, TypeError):
-                assert rb[i] == ra[i], f"Ordering changed results: before={rb} vs after={ra}"
-
     data = duckdb_conn.execute(
         """
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT), CAST(l_extendedprice AS DOUBLE),
@@ -84,7 +64,11 @@ def test_when_constraint_ordering_invariance(decidb_cli, duckdb_conn, oracle_sol
     returned = {f"x_{i}": data[i][3] for i in range(n) if data[i][4] == "R"}
     oracle_solver.add_constraint(returned, "<=", 50.0, name="when_r")
     oracle_solver.set_objective({f"x_{i}": data[i][2] for i in range(n)}, ObjSense.MAXIMIZE)
-    judge_against_oracle(result_before, cols_before, oracle_solver.solve(), by_data(data, ["x"]))
+    result = oracle_solver.solve()
+    # Both orders are judged against the one model: the order of the clauses cannot change it.
+    for sql in (sql_before, sql_after):
+        rows, cols = decidb_cli.execute(sql)
+        judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_when_null_condition_column(decidb_cli, duckdb_conn, oracle_solver):
@@ -108,26 +92,15 @@ def test_when_null_condition_column(decidb_cli, duckdb_conn, oracle_solver):
         MAXIMIZE SUM(x * val)
     """
     result, cols = decidb_cli.execute(sql)
-    assert len(result) > 0
 
-    id_idx = cols.index("id")
-    val_idx = cols.index("val")
-    flag_idx = cols.index("flag")
-    x_idx = cols.index("x")
-
-    # Verify WHEN constraint: only flag='R' rows contribute
-    when_sum = 0.0
-    for row in result:
-        flag = row[flag_idx]
-        if flag == 'R':
-            when_sum += int(row[x_idx]) * float(row[val_idx])
-
-    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-    assert when_sum <= 20 + 1e-4, f"when constraint violated: when flag='R': sum(x*val) = {when_sum} > 20"
-
-    # Verify NULL rows still appear in result (not dropped entirely)
-    null_rows = [row for row in result if row[flag_idx] is None]
-    assert len(null_rows) == 2, f"Expected 2 NULL-flag rows in result, got {len(null_rows)}"
+    # The NULL-flag rows stay in the answer (the alignment checks every row) and in no constraint.
+    data = [(1, 10.0, "R"), (2, 5.0, None), (3, 8.0, "N"), (4, 15.0, "R"), (5, 20.0, None)]
+    oracle_solver.create_model("when_null_condition_column")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+    oracle_solver.add_constraint({f"x_{i}": val for i, (_, val, flag) in enumerate(data) if flag == "R"}, "<=", 20.0)
+    oracle_solver.set_objective({f"x_{i}": val for i, (_, val, _) in enumerate(data)}, ObjSense.MAXIMIZE)
+    judge_against_oracle(result, cols, oracle_solver.solve(), by_data(data, ["x"]))
 
 
 @pytest.mark.smoke

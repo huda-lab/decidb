@@ -34,7 +34,7 @@ from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- sc
 from testkit.oracle.language import CONSTANT, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
-from testkit.oracle.tolerance import BIG_M, FLOAT, QUADRATIC, SOLVER, WHOLE
+from testkit.oracle.tolerance import BIG_M, QUADRATIC, SOLVER, WHOLE
 
 
 # ============================================================================
@@ -109,18 +109,7 @@ def test_per_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
 
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=BIG_M)
-
-    # Sanity: each group has at least one row with x=1 AND qty>=30
-    by_grp: dict[str, list[tuple[int, float]]] = {}
-    for row in decidb_result:
-        flag = str(row[ci["l_returnflag"]])
-        by_grp.setdefault(flag, []).append((int(row[ci["x"]]), float(row[ci["l_quantity"]])))
-    for g, rows in by_grp.items():
-        assert any(
-            x == 1 and qty >= K for x, qty in rows
-        ), f"Group {g} has no x=1 row with qty>={K} — per-group MAX>=K violated"
 
 
 # ============================================================================
@@ -201,18 +190,7 @@ def test_per_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
 
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=BIG_M)
-
-    # Sanity: each group has at least one row with x*qty <= K
-    by_grp: dict[str, list[float]] = {}
-    for row in decidb_result:
-        flag = str(row[ci["l_returnflag"]])
-        x_val = int(row[ci["x"]])
-        qty = float(row[ci["l_quantity"]])
-        by_grp.setdefault(flag, []).append(x_val * qty)
-    for g, vals in by_grp.items():
-        assert min(vals) <= K + SOLVER, f"Group {g} MIN(x*qty)={min(vals)} > {K} — per-group MIN<=K violated"
 
 
 # ============================================================================
@@ -301,18 +279,7 @@ def test_per_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
 
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=BIG_M)
-
-    # Sanity: each group has MAX(x*qty) == K
-    by_grp: dict[str, list[float]] = {}
-    for row in decidb_result:
-        flag = str(row[ci["l_returnflag"]])
-        x_val = int(row[ci["x"]])
-        qty = float(row[ci["l_quantity"]])
-        by_grp.setdefault(flag, []).append(x_val * qty)
-    for g, vals in by_grp.items():
-        assert abs(max(vals) - K) <= SOLVER, f"Group {g} MAX(x*qty)={max(vals)} != {K} — per-group MAX=K violated"
 
 
 # ============================================================================
@@ -395,19 +362,7 @@ def test_per_abs_aggregate(decidb_cli, oracle_solver):
 
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
-
-    # Sanity: per-group SUM(|x - target|) <= K
-    by_grp: dict[str, float] = {}
-    for row in decidb_result:
-        g = str(row[ci["grp"]])
-        x_val = float(row[ci["x"]])
-        target = float(row[ci["target"]])
-        by_grp[g] = by_grp.get(g, 0.0) + abs(x_val - target)
-    for g, total in by_grp.items():
-        # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-        assert total <= K + 1e-4, f"Group {g} SUM|x-target|={total:.6f} > {K} — per-group constraint violated"
 
 
 # ============================================================================
@@ -484,20 +439,7 @@ def test_per_multi_variable(decidb_cli, oracle_solver):
 
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x", "y"]), tolerance=WHOLE)
-
-    # Sanity: per-group SUM(x*w) <= 12 and global SUM(y) <= 8
-    by_grp: dict[str, float] = {}
-    sum_y = 0
-    for row in decidb_result:
-        g = str(row[ci["grp"]])
-        xw = int(row[ci["x"]]) * int(row[ci["w"]])
-        by_grp[g] = by_grp.get(g, 0.0) + xw
-        sum_y += int(row[ci["y"]])
-    for g, total in by_grp.items():
-        assert total <= 12, f"Group {g} SUM(x*w)={total} > 12 — PER violated"
-    assert sum_y <= 8, f"SUM(y)={sum_y} > 8 — global constraint violated"
 
 
 # ============================================================================
@@ -574,21 +516,9 @@ def test_when_per_multi_variable(decidb_cli, oracle_solver):
 
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: j for j, name in enumerate(decidb_cols)}
     # the answer prints (id, grp, w, v) beside its decisions; `active` is an input it does not print
     printed = [(i, grp, w, v) for i, grp, _, w, v in data]
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(printed, ["x", "y"]), tolerance=WHOLE)
-
-    # Sanity: per-group WHEN-filtered sum <= 18
-    row_by_id = {int(row[ci["id"]]): row for row in decidb_result}
-    by_grp_active: dict[str, float] = {}
-    for row_id, grp, active, w, v in data:
-        if active:
-            row = row_by_id[row_id]
-            contrib = int(row[ci["x"]]) * w + int(row[ci["y"]]) * v
-            by_grp_active[grp] = by_grp_active.get(grp, 0.0) + contrib
-    for g, total in by_grp_active.items():
-        assert total <= 18 + FLOAT, f"Group {g} WHEN-filtered SUM(x*w+y*v)={total} > 18 — constraint violated"
 
 
 # ============================================================================
@@ -656,24 +586,7 @@ def test_qp_objective_per_constraint(
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: j for j, name in enumerate(decidb_cols)}
-    # Decidb-side objective: strip the constant t_i^2 term to match the
-    # oracle's constant-free formulation.
-    decidb_obj = sum(
-        (float(row[ci["x"]]) - float(row[ci["target"]])) ** 2 - float(row[ci["target"]]) ** 2 for row in decidb_result
-    )
-    assert abs(decidb_obj - result.objective_value) <= QUADRATIC, (
-        f"QP+PER objective mismatch: DeciDB={decidb_obj:.6f}, " f"Oracle={result.objective_value:.6f}"
-    )
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=QUADRATIC)
-
-    # Invariant: `per` constraint must hold per group.
-    by_grp: dict[str, float] = {}
-    for row in decidb_result:
-        g = str(row[ci["grp"]])
-        by_grp[g] = by_grp.get(g, 0.0) + float(row[ci["x"]])
-    for g, total in by_grp.items():
-        assert total >= 5 - SOLVER, f"Group {g} SUM(x)={total:.4f} < 5 — PER constraint violated"
 
 
 # ============================================================================

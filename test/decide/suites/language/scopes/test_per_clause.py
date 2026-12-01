@@ -18,7 +18,7 @@ Cites: guide §6.2, D5, D70.
 
 import pytest
 
-from testkit.oracle.model import VarType, ObjSense
+from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.encodings import group_indices as _group_indices, add_ne_bigm as _add_ne_bigm
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
@@ -209,7 +209,14 @@ def test_per_not_equal(decidb_cli, duckdb_conn, oracle_solver):
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
-def test_per_not_equal_varying_bound_keeps_every_exclusion(decidb_cli, oracle_solver):
+@pytest.mark.parametrize(
+    "scope",
+    [
+        pytest.param("", id="no_per_key"),
+        pytest.param("per grp: ", id="under_per_key", marks=pytest.mark.smoke),
+    ],
+)
+def test_per_not_equal_varying_bound_keeps_every_exclusion(decidb_cli, oracle_solver, scope):
     """C3: a `<>` bound that varies within a `by` group excludes every value it takes,
     not just the tightest one (standing decision 3).
 
@@ -220,21 +227,22 @@ def test_per_not_equal_varying_bound_keeps_every_exclusion(decidb_cli, oracle_so
     *between* the two excluded values. A wrong reading that collapsed the varying
     bound to its tightest value (as `<=`/`>=` do) would keep only `<> 3` and answer 7;
     keeping both gives 6, the next value down from the excluded ceiling.
+
+    The `per grp:` spelling is one instance per variant of the class (D70): the
+    class's total excludes 3 and 7 alike, so the same model holds.
     """
     rows, cols = decidb_cli.execute(
-        """
+        f"""
         SELECT id, grp, x FROM (
             VALUES (1, 'a', 3), (2, 'a', 7)
         ) t(id, grp, cap)
         DECIDE x(INT)
         SUCH THAT x BETWEEN 0 AND 10
             AND SUM(x) >= 3 AND SUM(x) <= 7
-            AND sum(x) by (grp) <> cap
+            AND {scope}sum(x) by (grp) <> cap
         MAXIMIZE SUM(x)
     """
     )
-    xi = cols.index("x")
-    actual_sum = sum(int(r[xi]) for r in rows)
 
     oracle_solver.create_model("per_not_equal_varying_bound")
     oracle_solver.add_variable("x_1", VarType.INTEGER, lb=0.0, ub=10.0)
@@ -246,30 +254,8 @@ def test_per_not_equal_varying_bound_keeps_every_exclusion(decidb_cli, oracle_so
     _add_ne_bigm(oracle_solver, coeffs, rhs=7.0, row_count=2, name="ne_a_7")
     oracle_solver.set_objective(coeffs, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
-
-    assert actual_sum == pytest.approx(result.objective_value)
-    assert actual_sum == 6, f"expected the optimum strictly between 3 and 7, got {actual_sum}"
+    assert result.status == SolverStatus.OPTIMAL
     judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}))
-
-
-@pytest.mark.smoke
-def test_per_not_equal_varying_bound_under_per_key_is_two_exclusions(decidb_cli):
-    """The `per grp:` spelling of the clause above is one instance per variant of the class
-    (D70): the class's total excludes 3 and 7 alike, so the optimum is 6 again."""
-    rows, cols = decidb_cli.execute(
-        """
-        SELECT id, grp, x FROM (
-            VALUES (1, 'a', 3), (2, 'a', 7)
-        ) t(id, grp, cap)
-        DECIDE x(INT)
-        SUCH THAT x BETWEEN 0 AND 10
-            AND SUM(x) >= 3 AND SUM(x) <= 7
-            AND per grp: sum(x) by (grp) <> cap
-        MAXIMIZE SUM(x)
-    """
-    )
-    xi = cols.index("x")
-    assert sum(int(r[xi]) for r in rows) == 6
 
 
 _NULL_KEY_ROWS = [
@@ -440,9 +426,9 @@ def test_a_when_leaves_rows_out_of_the_one_row_per_class(decidb_cli, oracle_solv
     # Each depot's r is read on both of its rows by the objective.
     oracle_solver.set_objective({"r_D1": 2.0, "r_D2": 2.0}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
     rows, cols = decidb_cli.execute(sql)
     depot_of = {1: "r_D1", 2: "r_D1", 3: "r_D2", 4: "r_D2"}
-    assert rows == [(i, round(result.variable_values[depot_of[i]])) for i in (1, 2, 3, 4)]
 
     # The answer prints the id, not the depot: each row's r is its depot's.
     def place(found):

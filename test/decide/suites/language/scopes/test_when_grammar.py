@@ -18,6 +18,8 @@ from testkit.oracle.model import VarType, ObjSense
 import pytest
 from testkit.cases.case import RawCase
 from testkit.cases.engine import run
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 
 
 # ===========================================================================
@@ -25,8 +27,9 @@ from testkit.cases.engine import run
 # ===========================================================================
 
 
-def test_when_unparen_eq_objective_matches_parenthesized(decidb_cli):
-    """A simple objective comparison belongs inside WHEN without a repair pass."""
+def test_when_unparen_eq_objective_matches_parenthesized(decidb_cli, oracle_solver):
+    """A simple objective comparison belongs inside WHEN without a repair pass: both spellings are judged against one
+    model."""
     template = """
         SELECT id, val, tier, x FROM (
             VALUES (1, 10.0, 'high'),
@@ -37,9 +40,17 @@ def test_when_unparen_eq_objective_matches_parenthesized(decidb_cli):
         SUCH THAT SUM(x) <= 1
         MAXIMIZE when {condition}: sum(x * val)
     """
-    unparenthesized = decidb_cli.execute(template.format(condition="tier = 'high'"))
-    parenthesized = decidb_cli.execute(template.format(condition="(tier = 'high')"))
-    assert unparenthesized == parenthesized
+    data = [(1, 10.0, "high"), (2, 5.0, "low"), (3, 7.0, "high")]
+    oracle_solver.create_model("when_unparen_objective")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+    oracle_solver.add_constraint({f"x_{i}": 1.0 for i in range(len(data))}, "<=", 1.0, name="one")
+    high = {f"x_{i}": val for i, (_, val, tier) in enumerate(data) if tier == "high"}
+    oracle_solver.set_objective(high, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    for condition in ("tier = 'high'", "(tier = 'high')"):
+        rows, cols = decidb_cli.execute(template.format(condition=condition))
+        judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def _model_when_paren_not_constraint(oracle, data):

@@ -23,34 +23,62 @@ from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.tolerance import ORACLE_GAP
 
 
-def test_query_wide_decision_beside_data_reducer(decidb_cli):
+_S = lambda r: {"s": 1}  # noqa: E731
+_S_CAP = Scoped((_S,), "<=", (lambda r: {CONSTANT: 10},))
+_MAXIMIZE_S = ScopedObjective(ObjSense.MAXIMIZE, (_S,))
+
+
+def test_query_wide_decision_beside_data_reducer(decidb_cli, scope_solver):
     """A scalar decision is row-invariant and may sit beside a data reducer."""
-    rows, cols = decidb_cli.execute(
+    rows = [{"id": 1, "p": 1}, {"id": 2, "p": 2}, {"id": 3, "p": 3}]
+    model = ScopedModel(rows, [Decision("s", GLOBAL)])
+    clauses = [
+        Scoped((Reduce("sum", lambda r: {CONSTANT: r["p"]}), _S), "<=", (lambda r: {CONSTANT: 10},)),
+        _S_CAP,
+    ]
+    result = answer(
+        decidb_cli,
         """
         SELECT id, p, s
         FROM (VALUES (1, 1), (2, 2), (3, 3)) t(id, p)
         DECIDE per (): s(INT)
         SUCH THAT SUM(p) + s <= 10 AND s <= 10
         MAXIMIZE s
-    """
+        ORDER BY id
+    """,
     )
-    si = cols.index("s")
-    assert {int(r[si]) for r in rows} == {4}, rows
+    assert model.judge(result, clauses, _MAXIMIZE_S) == pytest.approx(
+        model.solve(scope_solver, clauses, _MAXIMIZE_S), abs=ORACLE_GAP
+    )
 
 
-def test_query_wide_decision_beside_per_data_reducer(decidb_cli):
+def test_query_wide_decision_beside_per_data_reducer(decidb_cli, scope_solver):
     """The same query-wide decision participates in every per class's reduced bound."""
-    rows, cols = decidb_cli.execute(
+    rows = [{"id": 1, "grp": "a", "p": 1}, {"id": 2, "grp": "a", "p": 2}, {"id": 3, "grp": "b", "p": 3}]
+    model = ScopedModel(rows, [Decision("s", GLOBAL)])
+    clauses = [
+        Scoped(
+            (Reduce("sum", lambda r: {CONSTANT: r["p"]}, by=("grp",)), _S),
+            "<=",
+            (lambda r: {CONSTANT: 10},),
+            per=("grp",),
+        ),
+        _S_CAP,
+    ]
+    result = answer(
+        decidb_cli,
         """
         SELECT id, grp, p, s
         FROM (VALUES (1, 'a', 1), (2, 'a', 2), (3, 'b', 3)) t(id, grp, p)
         DECIDE per (): s(INT)
         SUCH THAT per grp: sum(p) by (grp) + s <= 10 AND s <= 10
         MAXIMIZE s
-    """
+        ORDER BY id
+    """,
     )
-    si = cols.index("s")
-    assert {int(r[si]) for r in rows} == {7}, rows
+    assert model.judge(result, clauses, _MAXIMIZE_S) == pytest.approx(
+        model.solve(scope_solver, clauses, _MAXIMIZE_S), abs=ORACLE_GAP
+    )
 
 
 def test_row_scoped_decision_inside_reducer_remains_legal(decidb_cli, duckdb_conn, oracle_solver):
@@ -64,9 +92,6 @@ def test_row_scoped_decision_inside_reducer_remains_legal(decidb_cli, duckdb_con
         MAXIMIZE SUM(x)
     """
     )
-    xi = cols.index("x")
-    assert sum(int(r[xi]) * int(r[cols.index("p")]) for r in rows) <= 6
-
     data = duckdb_conn.execute("SELECT id, p FROM (VALUES (1, 1), (2, 2), (3, 3)) t(id, p)").fetchall()
     oracle_solver.create_model("row_scoped_inside_reducer")
     for i in range(len(data)):

@@ -27,7 +27,7 @@ from suites.language.scope_cases import (
 from testkit.oracle.language import CONSTANT, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
-from testkit.oracle.model import ObjSense
+from testkit.oracle.model import ObjSense, VarType
 from testkit.judge.answer import judge_language
 from testkit.oracle.tolerance import ORACLE_GAP
 
@@ -389,10 +389,8 @@ def test_a_reducer_inside_a_reducer_is_read_at_every_row(decidb_cli, scope_solve
     objective = anr.Objective(ObjSense.MAXIMIZE, anr.reduce("sum", x))
     model = anr.AnrModel(table_rows(COLUMNS, ROWS), [anr.Decision("x")])
     sql = _query("x(INT)", "x <= cap AND SUM(MAX(x)) <= 5", "MAXIMIZE SUM(x)")
-    assert (
-        judge_language(model, answer(decidb_cli, sql), clauses, objective)
-        == pytest.approx(model.solve(scope_solver, clauses, objective).objective)
-        == 3
+    assert judge_language(model, answer(decidb_cli, sql), clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective).objective
     )
 
 
@@ -529,16 +527,14 @@ def test_negative_floor_is_read_by_value(scope_solver, mode_cli, bound, clause):
     """Every spelling of the bound `x >= -2` -- shifted, scaled, negated, divided, on `x` or
     on an easy `min(x)` -- lets the decision reach -2 (D41 by value). Before the fix only a
     literal `x >= -2` / `min(x) >= -2` did, and `x - 1 >= -3` kept `x >= 0`."""
-    cli = mode_cli
-    xs = _judged(
-        cli,
+    _judged(
+        mode_cli,
         scope_solver,
         _query("x(INT)", f"x <= cap AND {bound}", "MINIMIZE SUM(x)"),
         [CAP_BOUND, clause],
         MINIMIZE_X,
         _SIGNED_X,
     )
-    assert min(xs) == -2, xs
 
 
 @pytest.mark.parametrize(
@@ -570,13 +566,25 @@ def test_affine_bound_builds_the_model_of_a_column_bound(decidb_cli, tmp_path, b
     )
 
 
-@pytest.mark.parametrize("bound", ["x >= w - 4", "2 * x >= (SELECT -4)", "w * x >= -4", "max(-w * x) <= 4"])
-def test_a_data_bound_keeps_the_default_floor(decidb_cli, bound):
+@pytest.mark.parametrize(
+    "bound, clause",
+    [
+        pytest.param("x >= w - 4", Scoped((X,), ">=", (lambda r: {CONSTANT: r["w"] - 4},)), id="column"),
+        pytest.param("2 * x >= (SELECT -4)", Scoped((_X_TIMES(2),), ">=", (const(-4),)), id="subquery"),
+        pytest.param("w * x >= -4", Scoped((lambda r: {"x": r["w"]},), ">=", (const(-4),)), id="column-factor"),
+        pytest.param(
+            "max(-w * x) <= 4",
+            Scoped((Reduce("max", lambda r: {"x": -r["w"]}),), "<=", (const(4),)),
+            id="column-factor-in-max",
+        ),
+    ],
+)
+def test_a_data_bound_keeps_the_default_floor(decidb_cli, scope_solver, bound, clause):
     """A side that is data -- a column, a subquery, a column factor, inside a MIN/MAX too --
     is not a bound known before the query runs: each narrows the decision's box and never
-    replaces its default floor (D41)."""
+    replaces its default floor (D41), which the oracle's decision keeps at 0."""
     sql = _query("x(INT)", f"x <= cap AND {bound}", "MINIMIZE SUM(x)")
-    assert [row["x"] for row in answer(decidb_cli, sql)] == [0, 0, 0]
+    _judged(decidb_cli, scope_solver, sql, [CAP_BOUND, clause], MINIMIZE_X)
 
 
 # ---------------------------------------------------------------------------
@@ -827,15 +835,28 @@ def test_a_negative_bound_on_an_absolute_value_names_it(decidb_cli):
     )
 
 
+_AT_LEAST_MINUS_ONE = Scoped((X,), ">=", (const(-1),))
+
+
 @pytest.mark.parametrize(
-    "mode_cli, bound",
-    on_highs_too([pytest.param(b, id=b) for b in ("x >= -1", "min(x) >= -1", "x BETWEEN -1 AND 5")], {"x >= -1"}),
+    "mode_cli, bound, clauses",
+    on_highs_too(
+        [
+            pytest.param("x >= -1", [_AT_LEAST_MINUS_ONE], id="x >= -1"),
+            pytest.param("min(x) >= -1", [Scoped((Reduce("min", X),), ">=", (const(-1),))], id="min(x) >= -1"),
+            pytest.param(
+                "x BETWEEN -1 AND 5",
+                [_AT_LEAST_MINUS_ONE, Scoped((X,), "<=", (const(5),))],
+                id="x BETWEEN -1 AND 5",
+            ),
+        ],
+        {"x >= -1"},
+    ),
     indirect=["mode_cli"],
 )
-def test_a_negative_floor_does_not_widen_a_bool(mode_cli, bound):
+def test_a_negative_floor_does_not_widen_a_bool(mode_cli, scope_solver, bound, clauses):
     """A BOOLEAN is 0 or 1 whatever is written on it: D41 lowers a numeric decision's
     floor, not a BOOLEAN's. `x >= -1` was once sent as an integer in [-1, 1], answering -1. A direct rule (A1)
     answers `x >= -1` and the BETWEEN spelling, so the solver runs with direct solve off."""
-    cli = mode_cli
-    rows = answer(cli, "SET decide_direct_solve = 'off'; " + _query("x(BOOL)", bound, "MINIMIZE SUM(x)"))
-    assert {row["x"] for row in rows} == {0}, rows
+    sql = "SET decide_direct_solve = 'off'; " + _query("x(BOOL)", bound, "MINIMIZE SUM(x)")
+    _judged(mode_cli, scope_solver, sql, clauses, MINIMIZE_X, (Decision("x", var_type=VarType.BINARY),))

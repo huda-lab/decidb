@@ -144,8 +144,7 @@ def test_per_row_written_follows_the_new_rules(decidb_cli, scope_solver, clause)
     model = ScopedModel(joined(), SHIP)
     clauses = [SHIP_BOUND, Scoped((Reduce("max", lambda r: {"ship": 1}),), ">", (lambda r: {CONSTANT: 11},))]
     objective = ScopedObjective(ObjSense.MINIMIZE, (Reduce("sum", lambda r: {"ship": 1}),))
-    result = _check_optimum(decidb_cli, scope_solver, sql, model, clauses, objective)
-    assert max(row["ship"] for row in result) == 12
+    _check_optimum(decidb_cli, scope_solver, sql, model, clauses, objective)
 
 
 @pytest.mark.parametrize(
@@ -247,8 +246,7 @@ def test_a_null_per_key_is_no_class(decidb_cli, scope_solver, tmp_path):
             (Reduce("sum", lambda r: {"ship": 1}, by=("region",)),), "<=", (lambda r: {CONSTANT: 12},), per=("region",)
         ),
     ]
-    result = _check_optimum(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert result[4]["ship"] == joined(depots=depots)[4]["demand"]
+    _check_optimum(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 # ---------------------------------------------------------------------------
@@ -271,8 +269,7 @@ def test_classes_form_from_kept_rows_only(decidb_cli, scope_solver, tmp_path):
             per=("depotID",),
         ),
     ]
-    result = _check_optimum(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert result[3]["ship"] == 3
+    _check_optimum(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 def test_a_reducer_reads_the_kept_rows_only(decidb_cli, scope_solver):
@@ -288,8 +285,7 @@ def test_a_reducer_reads_the_kept_rows_only(decidb_cli, scope_solver):
             when=lambda r: r["priority"],
         ),
     ]
-    result = _check_optimum(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert [row["ship"] for row in result] == [10, 20, 30, 15, 25]
+    _check_optimum(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
     sql = _ship_query("when S.priority: ship <= 0.25 * sum(S.demand)")
     clauses[1] = Scoped(
         (lambda r: {"ship": 1},),
@@ -297,8 +293,7 @@ def test_a_reducer_reads_the_kept_rows_only(decidb_cli, scope_solver):
         (Reduce("sum", lambda r: {CONSTANT: r["demand"]}, factor=lambda r: 0.25),),
         when=lambda r: r["priority"],
     )
-    result = _check_optimum(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert [row["ship"] for row in result] == [10, 20, 16, 15, 16]
+    _check_optimum(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 @pytest.mark.smoke
@@ -310,8 +305,7 @@ def test_null_condition_drops_the_row(decidb_cli, scope_solver):
         SHIP_BOUND,
         Scoped((lambda r: {"ship": 1},), "<=", (lambda r: {CONSTANT: 1},), when=lambda r: r["priority"]),
     ]
-    result = _check_optimum(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert [row["ship"] for row in result] == [1, 20, 1, 15, 1]
+    _check_optimum(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 def test_compound_condition_without_parentheses(decidb_cli, scope_solver):
@@ -328,14 +322,19 @@ def test_compound_condition_without_parentheses(decidb_cli, scope_solver):
             per=("depotID",),
         ),
     ]
-    result = _check_optimum(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert [row["ship"] for row in result] == [10, 20, 9, 15, 9]
+    _check_optimum(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
-def test_a_subquery_in_the_condition(decidb_cli):
+def test_a_subquery_in_the_condition(decidb_cli, scope_solver):
     """The condition may hold a subquery; a BETWEEN binds it once per half."""
-    rows, _ = decidb_cli.execute(_ship_query("when S.demand > (SELECT 12): ship BETWEEN 2 AND 4"))
-    assert [ship for _, ship in rows] == [10, 4, 4, 4, 4]
+    sql = _ship_query("when S.demand > (SELECT 12): ship BETWEEN 2 AND 4")
+    kept = lambda r: r["demand"] > 12  # noqa: E731
+    clauses = [
+        SHIP_BOUND,
+        Scoped((lambda r: {"ship": 1},), ">=", (lambda r: {CONSTANT: 2},), when=kept),
+        Scoped((lambda r: {"ship": 1},), "<=", (lambda r: {CONSTANT: 4},), when=kept),
+    ]
+    _check_optimum(decidb_cli, scope_solver, sql, ScopedModel(joined(), SHIP), clauses, MAXIMIZE_SHIP)
 
 
 TARGET_COLUMNS = ("id", "target")
