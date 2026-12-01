@@ -34,6 +34,15 @@ def rows(result):
     return list(csv.DictReader(io.StringIO(result.stdout)))
 
 
+def amount_text(raw):
+    """The relation's `amount` is a DOUBLE, so CSV renders 5 as `5.0`. These tests read
+    it as the user's own magnitude, so print it back the way the query wrote it."""
+    if raw in (None, "", "NULL"):
+        return ""
+    value = float(raw)
+    return str(int(value)) if value == int(value) else repr(value)
+
+
 def as_eav(flat_rows):
     """Re-express flat findings as long-form (subject_kind, subject, attribute, value)
     rows. One finding fans back out into the attributes it carries."""
