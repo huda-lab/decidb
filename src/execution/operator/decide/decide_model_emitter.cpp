@@ -317,10 +317,10 @@ void DecideModelEmitter::KeyedMappings() {
 	auto &groups = descent.DecisionGroups();
 	auto &key_values = descent.DecisionKeyValues();
 	for (idx_t scope = 0; tree.diagnose && scope < groups.size(); scope++) {
-		if (tree.keyed_scopes[scope].signature != DConstants::INVALID_INDEX ||
-		    key_values[scope].size() != groups[scope].size()) {
+		if (tree.keyed_scopes[scope].signature != DConstants::INVALID_INDEX) {
 			continue;
 		}
+		D_ASSERT(key_values[scope].size() == groups[scope].size());
 		auto &values = mappings[scope].class_values;
 		values.resize(groups[scope].size());
 		for (idx_t slot = 0; slot < groups[scope].size(); slot++) {
