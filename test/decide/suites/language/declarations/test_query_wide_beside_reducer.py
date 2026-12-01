@@ -20,11 +20,35 @@ slack variable that absorbs whatever an aggregate constraint cannot meet.
 Cites: guide §2.2, guide §5.
 """
 
+from testkit.judge.answer import compare_solutions
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.oracle.tolerance import SOLVER
 
 
-def test_scalar_slack_absorbs_aggregate_shortfall(decidb_cli):
+def _judge_with_scalar(oracle_solver, name, rows, cols, data, x_bounds, s_bounds, groups, cap, sense):
+    """DeciDB's answer against ``x_lo <= x <= x_hi``, ``s_lo <= s <= s_hi`` and ``sum(x over a group) + cap[1] * s <=
+    cap[0]`` for each group of row indices, optimizing SUM(x) (``sense`` MAXIMIZE) or s (MINIMIZE). The query-wide
+    ``s`` is one copy per row, every copy equal to the first; each constraint and the objective read the first."""
+    oracle_solver.create_model(name)
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=x_bounds[0], ub=x_bounds[1])
+        oracle_solver.add_variable(f"s_{i}", VarType.INTEGER, lb=s_bounds[0], ub=s_bounds[1])
+        if i:
+            oracle_solver.add_constraint({f"s_{i}": 1.0, "s_0": -1.0}, "=", 0.0, name=f"one_s_{i}")
+    for k, group in enumerate(groups):
+        row = {f"x_{i}": 1.0 for i in group}
+        row["s_0"] = cap[1]
+        oracle_solver.add_constraint(row, "<=", cap[0], name=f"agg_{k}")
+    if sense == ObjSense.MAXIMIZE:
+        oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, sense)
+        objective = lambda answer, columns: sum(float(r[columns.index("x")]) for r in answer)  # noqa: E731
+    else:
+        oracle_solver.set_objective({"s_0": 1.0}, sense)
+        objective = lambda answer, columns: float(answer[0][columns.index("s")])  # noqa: E731
+    compare_solutions(rows, cols, oracle_solver.solve(), data, ["x", "s"], decidb_objective_fn=objective)
+
+
+def test_scalar_slack_absorbs_aggregate_shortfall(decidb_cli, duckdb_conn, oracle_solver):
     """``SUM(x) - s <= 4`` with ``MINIMIZE s`` — the paper's max_shortfall shape.
 
     Four rows, each x forced to 3 by a lower bound, so SUM(x) = 12 and s must be at
@@ -40,12 +64,23 @@ def test_scalar_slack_absorbs_aggregate_shortfall(decidb_cli):
         MINIMIZE s
     """
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    svals = {int(r[ci["s"]]) for r in rows}
-    assert svals == {8}, f"expected s = 8 (SUM(x)=12, 12 - s <= 4), got {svals}"
+    data = duckdb_conn.execute("SELECT id FROM (VALUES (1), (2), (3), (4)) t(id)").fetchall()
+    every = [list(range(len(data)))]
+    _judge_with_scalar(
+        oracle_solver,
+        "scalar_slack_shortfall",
+        rows,
+        cols,
+        data,
+        (3, 3),
+        (0, None),
+        every,
+        (4.0, -1.0),
+        ObjSense.MINIMIZE,
+    )
 
 
-def test_scalar_var_added_to_aggregate(decidb_cli):
+def test_scalar_var_added_to_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     """``SUM(x) + s <= 10`` with ``s`` forced to 4 — leaves SUM(x) <= 6.
 
     Fanning `s` out over 3 rows would leave ``SUM(x) <= 10 - 12``, i.e. infeasible
@@ -59,9 +94,20 @@ def test_scalar_var_added_to_aggregate(decidb_cli):
         MAXIMIZE SUM(x)
     """
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    total = sum(int(r[ci["x"]]) for r in rows)
-    assert total == 6, f"expected SUM(x) = 6, got {total}"
+    data = duckdb_conn.execute("SELECT id FROM (VALUES (1), (2), (3)) t(id)").fetchall()
+    every = [list(range(len(data)))]
+    _judge_with_scalar(
+        oracle_solver,
+        "scalar_added_to_aggregate",
+        rows,
+        cols,
+        data,
+        (0, 9),
+        (4, 4),
+        every,
+        (10.0, 1.0),
+        ObjSense.MAXIMIZE,
+    )
 
 
 def test_scalar_slack_oracle_verified(decidb_cli, oracle_solver):
@@ -106,7 +152,7 @@ def test_scalar_slack_oracle_verified(decidb_cli, oracle_solver):
     assert len({int(r[ci["s"]]) for r in rows}) == 1
 
 
-def test_scalar_var_in_per_aggregate(decidb_cli):
+def test_scalar_var_in_per_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     """``per g: sum(x) by (g) + s <= 8`` — the `per` accumulator fans out separately from the
     ungrouped one, so it needs the same rule and would otherwise be wrong only for
     grouped constraints.
@@ -124,8 +170,17 @@ def test_scalar_var_in_per_aggregate(decidb_cli):
         MAXIMIZE SUM(x)
     """
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    per_group = {}
-    for r in rows:
-        per_group.setdefault(r[ci["g"]], []).append(int(r[ci["x"]]))
-    assert {g: sum(v) for g, v in per_group.items()} == {"A": 6, "B": 6}, f"expected 6 per group, got {per_group}"
+    data = duckdb_conn.execute("SELECT id, g FROM (VALUES (1, 'A'), (2, 'A'), (3, 'B'), (4, 'B')) t(id, g)").fetchall()
+    groups = [[i for i, row in enumerate(data) if row[1] == g] for g in sorted({row[1] for row in data})]
+    _judge_with_scalar(
+        oracle_solver,
+        "scalar_in_per_aggregate",
+        rows,
+        cols,
+        data,
+        (0, 9),
+        (2, 2),
+        groups,
+        (8.0, 1.0),
+        ObjSense.MAXIMIZE,
+    )

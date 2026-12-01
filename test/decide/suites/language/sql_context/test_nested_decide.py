@@ -30,6 +30,7 @@ Cites: guide §3.
 
 import pytest
 
+from testkit.judge.answer import compare_solutions
 from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.tolerance import SOLVER
 
@@ -359,12 +360,25 @@ def test_a_missing_column_in_a_construct_is_reported_as_written(decidb_cli):
 
 # A subquery in a clause that correlates to the DECIDE's own rows is not a read of an outer
 # query: its own binder resolves the column, and the refusal leaves it alone.
-def test_a_subquery_correlated_to_the_decide_rows_still_solves(decidb_cli):
-    rows, _ = decidb_cli.execute(
+def test_a_subquery_correlated_to_the_decide_rows_still_solves(decidb_cli, duckdb_conn, oracle_solver):
+    subquery = "(SELECT MAX(u.v) FROM (VALUES (1, 5e0)) u(id, v) WHERE u.id = t.id)"
+    rows, cols = decidb_cli.execute(
         f"SELECT id, x FROM {_INNER_T} DECIDE x(REAL) SUCH THAT x BETWEEN 0 AND 3 AND "
-        "x <= (SELECT MAX(u.v) FROM (VALUES (1, 5e0)) u(id, v) WHERE u.id = t.id) MAXIMIZE SUM(v * x)"
+        f"x <= {subquery} MAXIMIZE SUM(v * x)"
     )
     assert len(rows) == 1
+
+    # (id, v, the subquery's value at the row), the subquery evaluated by DuckDB.
+    data = duckdb_conn.execute(f"SELECT id, v, {subquery} FROM {_INNER_T}").fetchall()
+    oracle_solver.create_model("subquery_correlated_to_decide_rows")
+    for i, (_, _, bound) in enumerate(data):
+        oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, ub=3.0)
+        oracle_solver.add_constraint({f"x_{i}": 1.0}, "<=", float(bound), name=f"subquery_{i}")
+    oracle_solver.set_objective({f"x_{i}": float(v) for i, (_, v, _) in enumerate(data)}, ObjSense.MAXIMIZE)
+    v_by_id = {row[0]: float(row[1]) for row in data}
+    compare_solutions(
+        rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": v_by_id[row[cols.index("id")]]}
+    )
 
 
 # A DECIDE in another DECIDE's FROM (or WITH) is a two-stage pipeline: the inner problem

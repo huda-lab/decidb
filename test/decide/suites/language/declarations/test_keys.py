@@ -284,7 +284,7 @@ def test_key_column_survives_pruning_on_values(decidb_cli, scope_solver, tmp_pat
     assert model.judge(answer, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
-def test_keyed_plan_survives_a_serialization_round_trip(decidb_cli, tmp_path):
+def test_keyed_plan_survives_a_serialization_round_trip(decidb_cli, scope_solver, tmp_path):
     """Key scopes and keyed variables survive the plan round trip: the copy builds the
     same model and gives the same answer."""
     sql = f"""
@@ -295,7 +295,27 @@ def test_keyed_plan_survives_a_serialization_round_trip(decidb_cli, tmp_path):
         ORDER BY shipmentID"""
     copied = decidb_cli.with_verify_serializer()
     assert copied.dump_model(sql, tmp_path / "copied.dump") == decidb_cli.dump_model(sql, tmp_path / "plain.dump")
-    assert copied.execute(sql) == decidb_cli.execute(sql)
+    rows, columns = decidb_cli.execute(sql)
+    assert copied.execute(sql) == (rows, columns)
+
+    model = ScopeModel(
+        _joined(),
+        [
+            Decision("ship"),
+            Decision("open", DEPOT_COLUMNS, VarType.BINARY, ub=1.0),
+            Decision("r", ("region",)),
+            Decision("cap", GLOBAL),
+        ],
+    )
+    clauses = [
+        RowClause(lambda r: {"ship": 1, "open": -r["demand"]}, "<=", lambda r: 0),
+        RowClause(lambda r: {"ship": 1, "cap": -1}, "<=", lambda r: 0),
+        RowClause(lambda r: {"r": 1}, "<=", lambda r: r["capacity"]),
+        RowClause(lambda r: {"cap": 1}, "<=", lambda r: 22),
+    ]
+    objective = Objective(ObjSense.MAXIMIZE, rows=lambda r: {"ship": 1, "r": 1, "open": -10}, once={"cap": -1})
+    answer = _aligned([dict(zip(columns, row)) for row in rows], model, "shipmentID")
+    assert model.judge(answer, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 # ---------------------------------------------------------------------------
@@ -337,7 +357,7 @@ def test_a_null_key_value_has_no_decision(decidb_cli, scope_solver):
     assert model.judge(answer, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
-def test_both_clause_orders(decidb_cli, tmp_path):
+def test_both_clause_orders(decidb_cli, scope_solver, tmp_path):
     """The declaration may come after WHERE or before FROM."""
     after_where = f"""
         SELECT shipmentID, reserve {_from()} WHERE S.demand > 10
@@ -355,7 +375,14 @@ def test_both_clause_orders(decidb_cli, tmp_path):
     assert decidb_cli.dump_model(after_where, tmp_path / "after.dump") == decidb_cli.dump_model(
         before_from, tmp_path / "before.dump"
     )
-    assert decidb_cli.execute(after_where) == decidb_cli.execute(before_from)
+    rows, columns = decidb_cli.execute(after_where)
+    assert (rows, columns) == decidb_cli.execute(before_from)
+
+    model = ScopeModel([row for row in _joined() if row["demand"] > 10], [Decision("reserve", ("depotID",))])
+    clauses = [RowClause(lambda r: {"reserve": 1}, "<=", lambda r: r["demand"])]
+    objective = Objective(ObjSense.MAXIMIZE, rows=lambda r: {"reserve": 1})
+    answer = _aligned([dict(zip(columns, row)) for row in rows], model, "shipmentID")
+    assert model.judge(answer, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 # ---------------------------------------------------------------------------

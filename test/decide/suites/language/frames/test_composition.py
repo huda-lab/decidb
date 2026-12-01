@@ -13,6 +13,7 @@ makes a reducer over ``previous`` absent there.
 Cites: guide §5.6, D67, D68, D70, D73, D75, D82, D84, D87, D88.
 """
 
+import re
 import pytest
 
 from suites.language.cases import F3_COLUMNS, F3_DATA
@@ -50,6 +51,7 @@ from suites.language.scope_cases import (
 from testkit.oracle.model import ObjSense, SolverStatus
 from testkit.judge.answer import judge_language
 from testkit.oracle.tolerance import SOLVER
+from testkit.judge.errors import INFEASIBLE
 
 X, SHIP = Var("x"), Var("ship")
 MAXIMIZE_X = Objective(ObjSense.MAXIMIZE, reduce("sum", X))
@@ -538,7 +540,7 @@ class TestUnderAbs:
             MINIMIZE sum(x) ORDER BY id"""
         result = decidb_cli.execute_raw(sql)
         if expected is None:
-            assert "is infeasible" in result.stderr, result.stderr
+            assert re.search(INFEASIBLE, result.stderr), result.stderr
             return
         assert sum(row["x"] for row in answer(decidb_cli, sql)) == pytest.approx(expected)
 

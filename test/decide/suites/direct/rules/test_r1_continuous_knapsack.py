@@ -37,6 +37,7 @@ from testkit.oracle.number_range import writes_number_out_of_range
 from suites.direct.oracle_common import agree_with_oracle
 from suites.direct.oracle_common import outcome as _run_all, run as _run, sql_literal, values_clause
 from testkit.oracle.tolerance import FLOAT, ORACLE_GAP, SOLVER
+from testkit.judge.errors import INFEASIBLE
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -2889,7 +2890,7 @@ def test_r1_several_decisions_unread_decisions_still_raise(decidb_cli):
     )
     for select in ("SELECT id", "SELECT id, a", "SELECT COUNT(*)"):
         for mode in ("off", "require"):
-            with pytest.raises(DeciDBCliError, match="infeasible"):
+            with pytest.raises(DeciDBCliError, match=INFEASIBLE):
                 _run(decidb_cli, f"{select} FROM ({source} {decide}) q", mode)
 
 

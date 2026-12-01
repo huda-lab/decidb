@@ -24,7 +24,7 @@ import pytest
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.oracle.tolerance import QUADRATIC, SQUARE
-from testkit.judge.errors import assert_installation_gap
+from testkit.judge.errors import INFEASIBLE, assert_installation_gap
 
 
 def _expect_gurobi(func, _retries=3):
@@ -1198,7 +1198,7 @@ class TestQuadraticConstraintEdgeCases:
                 AND POWER(x, 2) <= -1
             MAXIMIZE SUM(x)
         """
-        decidb_cli_gurobi.assert_error(sql, match=r"(?i)infeasible")
+        decidb_cli_gurobi.assert_error(sql, match=INFEASIBLE)
 
         oracle_solver.create_model("qcp_infeasible")
         oracle_solver.add_variable("x", VarType.CONTINUOUS, lb=0.0, ub=10.0)

@@ -46,6 +46,7 @@ from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense, VarType
 from testkit.harness.config import DirectSolve, Mode, Native
 from testkit.oracle.tolerance import ORACLE_GAP
+from testkit.judge.errors import INFEASIBLE
 
 #: The decision as a tuple term of a clause.
 X = lambda r: {"ship": 1}  # noqa: E731
@@ -711,7 +712,7 @@ def test_a_reducer_inside_abs(decidb_cli):
     rows = answer(decidb_cli, _ship_query("abs(sum(ship) by (D.region) - 20) <= 5"))
     _judge_apart(rows, lambda row: row["region"], lambda region, ships: abs(sum(ships) - 20) <= 5)
     result = decidb_cli.execute_raw(_ship_query("abs(sum(ship) by (D.region) - 40) <= 5"))
-    assert "infeasible" in result.stderr, result.stderr
+    assert re.search(INFEASIBLE, result.stderr), result.stderr
     demands = {}
     for row in joined():
         demands.setdefault(row["region"], []).append(range(row["demand"] + 1))
@@ -824,7 +825,7 @@ def test_abs_around_a_helper_in_the_hard_direction(decidb_cli_gurobi, decidb_cli
         result = cli.execute_raw(_t_query(clause))
         assert_no_internal_leak(result, clause)
         if expected is None:
-            assert "infeasible" in result.stderr, result.stderr
+            assert re.search(INFEASIBLE, result.stderr), result.stderr
             continue
         assert result.returncode == 0 and not result.stderr.strip(), result.stderr
         assert sum(row["x"] for row in answer(cli, _t_query(clause))) == expected

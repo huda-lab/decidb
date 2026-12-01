@@ -12,6 +12,7 @@ is pinned; and the refusals of D80 are named.
 Cites: guide §5.5, D5, D67, D68, D70, D79, D80, D81, D83, D87, D88, D89.
 """
 
+import re
 import itertools
 
 import pytest
@@ -46,6 +47,7 @@ from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.judge.answer import judge_language
 from testkit.harness.config import Mode, Native
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
+from testkit.judge.errors import INFEASIBLE
 
 X = Var("x")
 MAXIMIZE_X = Objective(ObjSense.MAXIMIZE, reduce("sum", X))
@@ -609,7 +611,7 @@ def test_a_constant_bound_on_a_nest(decidb_cli, scope_solver, sense, outer, inne
     result = decidb_cli.execute_raw(sql)
     assert_no_internal_leak(result, f"a constant bound on {nest_sql}")
     if solved.status != SolverStatus.OPTIMAL:
-        assert "is infeasible" in result.stderr, (solved.status, result.stderr)
+        assert re.search(INFEASIBLE, result.stderr), (solved.status, result.stderr)
         return
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
     assert judge_language(model, answer(decidb_cli, sql), clauses, goal) == pytest.approx(
@@ -652,7 +654,7 @@ def test_a_nest_no_value_can_meet_is_infeasible(mode_cli, native, nest_sql, sens
         MAXIMIZE SUM(x)"""
     result = cli.execute_raw(sql)
     assert_no_internal_leak(result, nest_sql)
-    cli.assert_error_at(sql, kind="Invalid Input Error", word="infeasible")
+    cli.assert_error(sql, match=INFEASIBLE)
     diagnosis = cli.execute_raw("DIAGNOSE " + sql)
     assert_no_internal_leak(diagnosis, "DIAGNOSE " + nest_sql)
     assert diagnosis.returncode == 0 and "infeasible" in diagnosis.stdout, diagnosis.stderr

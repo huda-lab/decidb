@@ -13,19 +13,20 @@ import pytest
 
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.tolerance import SOLVER
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
 # (pattern, class). The first match wins; anything unmatched compares by text.
 ERROR_CLASSES = [
     (r"(?i)parser error|syntax error", "parser"),
     (r"decide_direct_solve is 'require'", "direct_not_applied"),
     (r"takes two values", "equality_varies"),
-    (r"(?i)infeasible", "infeasible"),
+    (INFEASIBLE, "infeasible"),
     # A NaN bound reads "the bound v is NaN on some rows" on both paths.
     (r"(?i)is NULL|NULL or NaN|contains NULL|the bound .* is NaN on some rows", "null_bound"),
     # A coefficient that is NaN or infinite reads "v is NaN or infinite on some rows"; one DeciDB computed from finite
     # values may name its clause instead ("computes a number too large for a DOUBLE"). Both are one error.
     (r"(?i)is NaN or infinite on some rows|computes a number too large for a DOUBLE", "invalid_value"),
-    (r"(?i)is unbounded", "unbounded"),
+    (UNBOUNDED, "unbounded"),
     # An INT answer beyond what a double holds exactly. The solver names the variable; direct solve cannot.
     (r"(?i)past 2\^53", "int_range"),
 ]

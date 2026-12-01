@@ -15,6 +15,8 @@ import pytest
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 from testkit.harness.output import assert_no_internal_leak
+from testkit.judge.answer import compare_solutions
+from testkit.oracle.encodings import group_indices
 
 # (id, nat, bal): `nat` picks the CASE's branch, `bal` is a weight.
 _ROWS = [(1, 1, 10.0), (2, 5, 20.0), (3, 1, 5.0), (4, 7, 8.0), (5, 5, 12.0)]
@@ -370,11 +372,34 @@ class TestCaseAnswersEverywhere:
     }
 
     @pytest.mark.parametrize("position", list(_ACCEPTED))
-    def test_case_in_sql_positions_is_still_accepted(self, decidb_cli, position):
+    def test_case_in_sql_positions_is_still_accepted(self, decidb_cli, duckdb_conn, oracle_solver, position):
         sql = f"""
             SELECT id, x FROM {_TABLE} DECIDE x(BOOL)
             SUCH THAT {self._ACCEPTED[position]}
             MAXIMIZE SUM(x * bal)
         """
-        rows, _ = decidb_cli.execute(sql)
+        rows, cols = decidb_cli.execute(sql)
         assert rows, position
+
+        # (id, bal, the CASE's value), the CASE evaluated by DuckDB.
+        data = duckdb_conn.execute(f"SELECT id, CAST(bal AS DOUBLE), {_CASE} FROM {_TABLE}").fetchall()
+        n = len(data)
+        if position == "when condition":
+            groups = [[i for i in range(n) if data[i][2] == 1]]
+            cap = 3.0
+        elif position == "by key":
+            groups = list(group_indices(data, lambda r: r[2]).values())
+            cap = 3.0
+        else:
+            groups = [list(range(n))]
+            cap = float(duckdb_conn.execute(f"SELECT {_CASE} FROM {_TABLE} WHERE id = 1").fetchone()[0])
+        oracle_solver.create_model(f"case_in_sql_position_{position.replace(' ', '_')}")
+        for i in range(n):
+            oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+        for k, group in enumerate(groups):
+            oracle_solver.add_constraint({f"x_{i}": 1.0 for i in group}, "<=", cap, name=f"sum_{k}")
+        oracle_solver.set_objective({f"x_{i}": data[i][1] for i in range(n)}, ObjSense.MAXIMIZE)
+        bal = {int(row[0]): row[1] for row in data}
+        compare_solutions(
+            rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": bal[int(row[cols.index("id")])]}
+        )

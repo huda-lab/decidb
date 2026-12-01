@@ -17,11 +17,10 @@ from testkit.judge.answer import judge_assignment as judge, judge_rows
 from testkit.oracle.brute_force import optimum
 from testkit.harness.config import Mode, Native
 from testkit.oracle.tolerance import FLOAT, ORACLE_GAP, SOLVER
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
 _INFINITY = "CAST('Infinity' AS DOUBLE)"
 _MINUS_INFINITY = "CAST('-Infinity' AS DOUBLE)"
-_INFEASIBLE = r"infeasible"
-_UNBOUNDED = r"unbounded"
 
 
 def _lowered(cli):
@@ -357,7 +356,7 @@ def test_hard_max_under_when_with_an_infinite_bound(decidb_cli_gurobi, decidb_cl
         ORDER BY id"""
     for cli in (decidb_cli_gurobi, decidb_cli_highs):
         if excluded_by == "Infinity":
-            _refused(_lowered(cli), sql, _INFEASIBLE)
+            _refused(_lowered(cli), sql, INFEASIBLE)
         else:
             judge_rows(
                 _answer(_lowered(cli), sql),
@@ -415,9 +414,9 @@ def test_min_out_of_reach_is_infeasible_natively_and_lowered(decidb_cli_gurobi, 
         SELECT id, x FROM (VALUES (1), (2), (3)) t(id) DECIDE x(REAL)
         SUCH THAT x <= 5 AND min(x) <= -3
         MINIMIZE SUM(x)"""
-    _refused(_native(decidb_cli_gurobi), sql, _INFEASIBLE)
-    _refused(_lowered(decidb_cli_gurobi), sql, _INFEASIBLE)
-    _refused(decidb_cli_highs, sql, _INFEASIBLE)
+    _refused(_native(decidb_cli_gurobi), sql, INFEASIBLE)
+    _refused(_lowered(decidb_cli_gurobi), sql, INFEASIBLE)
+    _refused(decidb_cli_highs, sql, INFEASIBLE)
 
 
 # ---------------------------------------------------------------------------
@@ -608,7 +607,7 @@ def test_hard_abs_clause_with_an_infinite_bound_is_infeasible(decidb_cli_gurobi,
             SELECT id, x FROM {_ABS_ROWS} DECIDE x(INT)
             SUCH THAT x >= 0 AND x <= 9 AND SUM(ABS(x - w)) >= {_INFINITY}
             MINIMIZE SUM(x)"""
-        _refused(_lowered(cli), sql, _INFEASIBLE)
+        _refused(_lowered(cli), sql, INFEASIBLE)
 
 
 def test_native_abs_over_a_coefficient_that_is_zero_on_a_row(decidb_cli_gurobi):
@@ -673,7 +672,7 @@ _HELPER_ROWS = "(VALUES (1, 'a'), (2, 'a'), (3, 'b')) t(id, g)"
             "'x' has no finite bound, which MIN or MAX needs",
         ),
         # MIN helper whose members are open above: nothing bounds the maximum.
-        ("x >= 0", "x <= min(x) by (t.g) + 5", "MAXIMIZE SUM(x)", _UNBOUNDED),
+        ("x >= 0", "x <= min(x) by (t.g) + 5", "MAXIMIZE SUM(x)", UNBOUNDED),
     ],
     ids=[
         "max, members open below",
@@ -691,7 +690,7 @@ def test_reducer_helper_with_an_open_closing_side(
         SUCH THAT {bounds} AND {clause}
         {objective}"""
     for cli in (decidb_cli_gurobi, decidb_cli_highs):
-        if message is _UNBOUNDED:
+        if message is UNBOUNDED:
             _refused(_lowered(cli), sql, message)
         else:
             _refused(_lowered(cli), sql, message, at=clause)

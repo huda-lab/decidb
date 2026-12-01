@@ -23,9 +23,9 @@ import re
 import pytest
 
 from testkit.harness.output import DeciDBCliError
+from testkit.judge.errors import INFEASIBLE
 
 _WINDOW = range(-50, 51)
-_INFEASIBLE = r"infeasible"
 
 # (id, source row, SUCH THAT clause, objective sense). The source has one row, `t(id, c)`.
 _CASES = [
@@ -77,7 +77,7 @@ def test_answer_is_the_value_duckdb_admits(
         for mode in ("off", "auto"):
             full = f"SET decide_direct_solve='{mode}'; {sql}"
             if expected is None:
-                with pytest.raises(DeciDBCliError, match=_INFEASIBLE):
+                with pytest.raises(DeciDBCliError, match=INFEASIBLE):
                     cli.execute(full, expect_number_range=large)
             else:
                 rows, _ = cli.execute(full, expect_number_range=large)

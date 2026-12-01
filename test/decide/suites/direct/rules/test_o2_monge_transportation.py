@@ -292,7 +292,7 @@ def test_o2_monge_a_total_past_a_double_raises_on_both_paths(decidb_cli):
     sql = _sql(_case(f"MINIMIZE SUM({ABS} * flow)", _abs, sources=big, destinations=[(1, 2.0, 1e308), (2, 4.0, 1e308)]))
     with pytest.raises(DeciDBCliError, match="too large for a DOUBLE"):
         run(decidb_cli, sql, "require")
-    with pytest.raises(DeciDBCliError):
+    with pytest.raises(DeciDBCliError, match="Invalid Input Error: the DECIDE query "):
         run(decidb_cli, sql, "off", expect_number_range=True)
 
 

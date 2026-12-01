@@ -16,6 +16,7 @@ import pytest
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.answer import compare_solutions
 from testkit.oracle.tolerance import BIG_M, FLOAT, SOLVER
+from testkit.judge.errors import INFEASIBLE
 
 
 def test_single_row(decidb_cli, duckdb_conn, oracle_solver):
@@ -257,11 +258,11 @@ def test_maximize_sum_max_per_with_empty_when_group(decidb_cli, duckdb_conn, ora
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
     data = [
-        (1, 'A', 10.0, True),
-        (2, 'A', 7.0, True),
-        (3, 'A', 4.0, False),
-        (4, 'B', 12.0, False),
-        (5, 'B', 6.0, False),
+        (1, "A", 10.0, True),
+        (2, "A", 7.0, True),
+        (3, "A", 4.0, False),
+        (4, "B", 12.0, False),
+        (5, "B", 6.0, False),
     ]
     n = len(data)
 
@@ -355,13 +356,13 @@ def test_avg_per_constraint_with_empty_group(decidb_cli, duckdb_conn, oracle_sol
     x_idx, grp_idx, val_idx = cols.index("x"), cols.index("grp"), cols.index("val")
 
     # Group B keeps no row under `when flag` → no class → both B rows selected.
-    b_rows = [r for r in rows if r[grp_idx] == 'B']
+    b_rows = [r for r in rows if r[grp_idx] == "B"]
     assert all(int(r[x_idx]) == 1 for r in b_rows), (
         f"Group B (empty after WHEN) should have no constraint; expected " f"all x=1, got {[r[x_idx] for r in b_rows]}"
     )
 
     # Group A enforces AVG(x*val) <= 8, i.e. SUM(x*val over flag rows) <= 8 * 3 = 24.
-    a_rows = [r for r in rows if r[grp_idx] == 'A']
+    a_rows = [r for r in rows if r[grp_idx] == "A"]
     a_when_sum = sum(float(r[val_idx]) * int(r[x_idx]) for r in a_rows)
     assert a_when_sum <= 24.0 + SOLVER, f"Group A AVG cap violated: SUM={a_when_sum} > 24"
 
@@ -902,7 +903,7 @@ def test_rounded_box_is_one_point(decidb_cli, oracle_solver, case):
 
     if not feasible:
         assert result.status == SolverStatus.INFEASIBLE
-        decidb_cli.assert_error_at(sql, kind="Invalid Input Error", word="infeasible")
+        decidb_cli.assert_error(sql, match=INFEASIBLE)
         return
 
     assert result.status == SolverStatus.OPTIMAL
@@ -943,7 +944,7 @@ def test_rounded_box_is_one_point_on_the_direct_plan(decidb_cli, oracle_solver, 
 
     if not feasible:
         assert result.status == SolverStatus.INFEASIBLE
-        decidb_cli.assert_error_at(query, kind="Invalid Input Error", word="infeasible")
+        decidb_cli.assert_error(query, match=INFEASIBLE)
         return
 
     assert result.status == SolverStatus.OPTIMAL

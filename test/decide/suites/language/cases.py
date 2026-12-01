@@ -12,6 +12,7 @@ comparison: a per-row decision ``x`` is ``x1``, ``x2``, ... by row, a keyed one
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Mapping
 
@@ -41,6 +42,7 @@ from testkit.oracle.language import (
 )
 from suites.language.scope_cases import literal, table, values
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.judge.errors import INFEASIBLE
 
 MAXIMIZE, MINIMIZE = ObjSense.MAXIMIZE, ObjSense.MINIMIZE
 
@@ -1546,7 +1548,7 @@ def fixing_clauses(model: AnrModel, values: Mapping[Column, float], alias: str, 
 def decidb_feasible(cli, sql: str) -> bool:
     """Whether DeciDB finds the query feasible; any other error fails the caller."""
     result = cli.execute_raw(sql)
-    if "is infeasible" in result.stderr:
+    if re.search(INFEASIBLE, result.stderr):
         return False
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
     return True

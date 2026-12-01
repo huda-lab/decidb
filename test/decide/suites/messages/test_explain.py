@@ -14,7 +14,7 @@ import re
 
 import pytest
 
-from testkit.harness.output import INTERNAL_TAG_RE
+from testkit.harness.output import INTERNAL_NAME_RE
 
 
 @pytest.fixture(autouse=True)
@@ -235,8 +235,8 @@ def test_explain_constraints_render_sql_not_internal_tags(decidb_cli):
     """
     text = _plan_text(_explain(decidb_cli, sql))
 
-    assert INTERNAL_TAG_RE.search(text) is None, (
-        f"internal tag leaked into EXPLAIN: " f"{INTERNAL_TAG_RE.search(text).group(0)!r}\n{text}"
+    assert INTERNAL_NAME_RE.search(text) is None, (
+        f"internal tag leaked into EXPLAIN: " f"{INTERNAL_NAME_RE.search(text).group(0)!r}\n{text}"
     )
     # Both constraints must be recognizable. Matched loosely on purpose: this
     # test pins only that the user's own terms reach the page, not the exact
@@ -318,8 +318,8 @@ def test_explain_json_constraints_render_sql_not_internal_tags(decidb_cli):
     """
     out = _explain_json(decidb_cli, sql)
 
-    assert INTERNAL_TAG_RE.search(out) is None, (
-        f"internal tag leaked into JSON EXPLAIN: " f"{INTERNAL_TAG_RE.search(out).group(0)!r}\n{out}"
+    assert INTERNAL_NAME_RE.search(out) is None, (
+        f"internal tag leaked into JSON EXPLAIN: " f"{INTERNAL_NAME_RE.search(out).group(0)!r}\n{out}"
     )
     assert re.search(r"sum\(.*l_quantity.*\)\s*<=", out), out
     assert "when l_returnflag = 'R':" in out, out
@@ -766,7 +766,7 @@ def test_a_product_respelled_as_one_decision_prints_its_name(decidb_cli):
         MAXIMIZE SUM(POWER(x, 1))
     """
     out = _explain(decidb_cli, sql)
-    assert INTERNAL_TAG_RE.search(out) is None, _plan_text(out)
+    assert INTERNAL_NAME_RE.search(out) is None, _plan_text(out)
     packed = _packed(out)
     assert "≡sum(x+w*x)<=5" in packed, _plan_text(out)
     assert "MAXIMIZESUM(POWER(x,1))≡sum(x)" in packed, _plan_text(out)

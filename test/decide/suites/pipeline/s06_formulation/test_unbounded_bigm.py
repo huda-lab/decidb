@@ -45,6 +45,7 @@ import pytest
 from testkit.harness.output import DeciDBCliError
 from testkit.harness.config import Mode, Native
 from testkit.oracle.tolerance import QUADRATIC
+from testkit.judge.errors import UNBOUNDED
 
 # Three rows is enough for every shape here; the point is the model, not the data.
 _ROWS = "(VALUES (1),(2),(3)) t(id)"
@@ -131,6 +132,10 @@ def test_refusal_is_identical_on_both_backends(decidb_cli_highs, decidb_cli_guro
     with pytest.raises(DeciDBCliError) as gurobi_error:
         decidb_cli_gurobi.with_env(lowering).execute(sql)
     assert highs_error.value.message == gurobi_error.value.message
+    for cli in (decidb_cli_highs, decidb_cli_gurobi):
+        cli.with_env(lowering).assert_error_at(
+            sql, kind="Invalid Input Error", at="MAX(x) >= 5", word="no finite bound"
+        )
 
 
 def test_derived_bound_still_answers(decidb_cli):
@@ -228,7 +233,7 @@ def test_native_path_reports_unbounded_rather_than_the_integer_ceiling(decidb_cl
         SUCH THAT x >= 0 AND SUM(x) <> 500
         MAXIMIZE SUM(x)
     """
-    native.assert_error_at(sql, kind="Invalid Input Error", word="the DECIDE query is unbounded")
+    native.assert_error(sql, match=UNBOUNDED)
     # The answer is no integer ceiling.
     assert "2147483647" not in native.execute_raw(sql).stderr
 

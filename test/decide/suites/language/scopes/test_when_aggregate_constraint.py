@@ -12,13 +12,14 @@ Cites: guide §6.3.
 
 import pytest
 
+from testkit.judge.answer import compare_solutions
 from testkit.oracle.model import VarType, ObjSense
 from testkit.oracle.tolerance import SOLVER
 from testkit.cases.case import RawCase
 from testkit.cases.engine import run
 
 
-def test_when_constraint_ordering_invariance(decidb_cli):
+def test_when_constraint_ordering_invariance(decidb_cli, duckdb_conn, oracle_solver):
     """WHEN must apply only to its constraint regardless of AND ordering.
 
     Regression test: a scope covers exactly one constraint, so "A AND when C: B"
@@ -65,6 +66,30 @@ def test_when_constraint_ordering_invariance(decidb_cli):
                 assert abs(float(rb[i]) - float(ra[i])) < SOLVER, f"Ordering changed results: before={rb} vs after={ra}"
             except (ValueError, TypeError):
                 assert rb[i] == ra[i], f"Ordering changed results: before={rb} vs after={ra}"
+
+    data = duckdb_conn.execute(
+        """
+        SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT), CAST(l_extendedprice AS DOUBLE),
+               CAST(l_quantity AS DOUBLE), l_returnflag
+        FROM lineitem WHERE l_orderkey < 100
+    """
+    ).fetchall()
+    n = len(data)
+    oracle_solver.create_model("when_ordering_invariance")
+    for i in range(n):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+    oracle_solver.add_constraint({f"x_{i}": 1.0 for i in range(n)}, "<=", 20.0, name="count")
+    returned = {f"x_{i}": data[i][3] for i in range(n) if data[i][4] == "R"}
+    oracle_solver.add_constraint(returned, "<=", 50.0, name="when_r")
+    oracle_solver.set_objective({f"x_{i}": data[i][2] for i in range(n)}, ObjSense.MAXIMIZE)
+    compare_solutions(
+        result_before,
+        cols_before,
+        oracle_solver.solve(),
+        data,
+        ["x"],
+        coeff_fn=lambda row: {"x": float(row[cols_before.index("l_extendedprice")])},
+    )
 
 
 def test_when_null_condition_column(decidb_cli, duckdb_conn, oracle_solver):

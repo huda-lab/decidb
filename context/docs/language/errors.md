@@ -29,6 +29,7 @@ These are the rules for every error DECIDE raises. Code and tests follow them; n
 6. **A message with the right kind is finished.** No task is filed to improve a wording or a caret.
 7. **Tests assert the kind, and the place when the message gives one**, with `assert_error_at`
    (`../testing/oracle.md` §3.6), never the full text. A test that compares two runs compares their kind or first
+   line. A solve's verdict (`infeasible`, `unbounded`) is the query's answer, not wording: a test pins its whole
    line. A change to error paths alone runs only the error tests it touches.
 
 A message names the kind of error and gives details when they are at hand; nothing is built only to make an error

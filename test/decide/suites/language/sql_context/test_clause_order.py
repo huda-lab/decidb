@@ -21,6 +21,7 @@ Cites: guide §1.
 
 import re
 
+from testkit.judge.answer import compare_solutions
 from testkit.oracle.model import VarType, ObjSense
 from testkit.oracle.tolerance import ORACLE_GAP
 
@@ -164,7 +165,7 @@ def test_orders_produce_the_same_plan(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-def test_scalar_declaration_in_split_slot(decidb_cli):
+def test_scalar_declaration_in_split_slot(decidb_cli, duckdb_conn, oracle_solver):
     """A query-wide declaration parses in the pre-FROM slot and still yields one
     shared column."""
     rows, cols = decidb_cli.execute(
@@ -181,8 +182,26 @@ def test_scalar_declaration_in_split_slot(decidb_cli):
     cap_idx = cols.index("cap")
     assert len({row[cap_idx] for row in rows}) == 1, "scalar must be one value"
 
+    # The query-wide cap as one copy per row, every copy equal to the first; the objective reads the first.
+    data = duckdb_conn.execute("SELECT CAST(c_custkey AS BIGINT) FROM customer WHERE c_custkey <= 20").fetchall()
+    oracle_solver.create_model("scalar_declaration_in_split_slot")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"ship_{i}", VarType.INTEGER)
+        oracle_solver.add_variable(f"cap_{i}", VarType.INTEGER, ub=4.0)
+        oracle_solver.add_constraint({f"ship_{i}": 1.0, f"cap_{i}": -1.0}, "<=", 0.0, name=f"ship_le_cap_{i}")
+        if i:
+            oracle_solver.add_constraint({f"cap_{i}": 1.0, "cap_0": -1.0}, "=", 0.0, name=f"one_cap_{i}")
+    objective = {f"ship_{i}": 1.0 for i in range(len(data))}
+    objective["cap_0"] = -2.0
+    oracle_solver.set_objective(objective, ObjSense.MAXIMIZE)
 
-def test_keyed_declaration_in_split_slot(decidb_cli):
+    def decidb_objective(answer, columns):
+        return sum(float(row[columns.index("ship")]) for row in answer) - 2 * float(answer[0][columns.index("cap")])
+
+    compare_solutions(rows, cols, oracle_solver.solve(), data, ["ship", "cap"], decidb_objective_fn=decidb_objective)
+
+
+def test_keyed_declaration_in_split_slot(decidb_cli, duckdb_conn, oracle_solver):
     """A keyed declaration (`per n:`) parses in the pre-FROM slot and still shares one
     variable per entity across the join's repeated rows."""
     rows, cols = decidb_cli.execute(
@@ -204,6 +223,33 @@ def test_keyed_declaration_in_split_slot(decidb_cli):
     for nkey, values in per_entity.items():
         assert len(values) == 1, f"nation {nkey} got inconsistent values {values}"
     assert sum(next(iter(v)) for v in per_entity.values()) <= 2
+
+    # The keyed `keep` as one copy per row, every copy equal to its nation's first; the nation's reducers read that one.
+    data = duckdb_conn.execute(
+        """
+        SELECT CAST(n.n_nationkey AS BIGINT)
+        FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
+        WHERE n.n_regionkey = 0 AND c.c_custkey <= 200
+    """
+    ).fetchall()
+    first = {}
+    oracle_solver.create_model("keyed_declaration_in_split_slot")
+    for i, (nkey,) in enumerate(data):
+        oracle_solver.add_variable(f"keep_{i}", VarType.BINARY)
+        if nkey in first:
+            oracle_solver.add_constraint(
+                {f"keep_{i}": 1.0, f"keep_{first[nkey]}": -1.0}, "=", 0.0, name=f"one_keep_{i}"
+            )
+        else:
+            first[nkey] = i
+    oracle_solver.add_constraint({f"keep_{i}": 1.0 for i in first.values()}, "<=", 2.0, name="sum_per_n")
+    oracle_solver.set_objective({f"keep_{i}": float(nkey) for nkey, i in first.items()}, ObjSense.MAXIMIZE)
+
+    def decidb_objective(answer, columns):
+        kept = {row[columns.index("n_nationkey")]: row[columns.index("keep")] for row in answer}
+        return sum(float(nkey) * float(keep) for nkey, keep in kept.items())
+
+    compare_solutions(rows, cols, oracle_solver.solve(), data, ["keep"], decidb_objective_fn=decidb_objective)
 
 
 # ---------------------------------------------------------------------------

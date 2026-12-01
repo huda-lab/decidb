@@ -24,6 +24,7 @@ from suites.diagnose.relation import rows as diagnose_rows
 from suites.diagnose.relation import run as run_diagnose
 from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import (
+    DEPOT_COLUMNS,
     DEPOTS,
     MAXIMIZE_SHIP,
     SHIP,
@@ -752,7 +753,7 @@ def test_a_key_or_condition_ending_in_a_colon_is_quoted_in_the_echo(decidb_cli):
         assert any(row["clause"] == clause and row["suggested_change"] == suggested for row in findings), findings
 
 
-def test_scoped_plan_survives_a_serialization_round_trip(decidb_cli, tmp_path):
+def test_scoped_plan_survives_a_serialization_round_trip(decidb_cli, scope_solver, tmp_path):
     """The `by` keys, the scope checks and the objective's mark are on the plan: the copy
     builds the same model and gives the same answer, also when a reducer reads no row."""
     sql = f"""
@@ -765,7 +766,42 @@ def test_scoped_plan_survives_a_serialization_round_trip(decidb_cli, tmp_path):
         ORDER BY shipmentID"""
     copied = decidb_cli.with_verify_serializer()
     assert copied.dump_model(sql, tmp_path / "copied.dump") == decidb_cli.dump_model(sql, tmp_path / "plain.dump")
-    assert copied.execute(sql) == decidb_cli.execute(sql)
+    rows, columns = decidb_cli.execute(sql)
+    assert copied.execute(sql) == (rows, columns)
+    model = ScopedModel(joined(), SHIP + RESERVE)
+    clauses = [
+        SHIP_BOUND,
+        Scoped((lambda r: {"reserve": 1},), "<=", (lambda r: {CONSTANT: r["capacity"]},), per=("depotID",)),
+        Scoped(
+            (Reduce("sum", lambda r: {"ship": 1}, by=("depotID",)),),
+            "<=",
+            (lambda r: {CONSTANT: r["priorityCapacity"]},),
+            when=lambda r: r["priority"],
+            per=("depotID",),
+        ),
+        Scoped(
+            (
+                Reduce(
+                    "sum",
+                    lambda r: {"reserve": r["capacity"]},
+                    when=lambda r: r["status"] == "active",
+                    per=DEPOT_COLUMNS,
+                    by=("region",),
+                ),
+            ),
+            "<=",
+            (lambda r: {CONSTANT: 900},),
+        ),
+    ]
+    objective = ScopedObjective(
+        ObjSense.MAXIMIZE,
+        (Reduce("sum", lambda r: {"ship": 1}), Reduce("sum", lambda r: {"reserve": 1})),
+        when=lambda r: r["demand"] > 12,
+    )
+    result = aligned([dict(zip(columns, row)) for row in rows], model)
+    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
+        model.solve_scoped(scope_solver, clauses, objective)
+    )
     # The reducer reads no row in any region, so its clause has no instance, which stderr says.
     empty = sql.replace("S.status = 'active'", "S.status = 'lost'")
     warnings = ["'sum(when S.status = 'lost' per D: D.capacity * reserve) by (D.region) <= 900' constrains nothing"]

@@ -16,6 +16,7 @@ import pytest
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.answer import compare_solutions
+from testkit.judge.errors import UNBOUNDED
 
 
 def test_q10_logic_dependency(decidb_cli, duckdb_conn, oracle_solver):
@@ -247,7 +248,7 @@ def _check_wrapped_between(decidb_cli, oracle_solver, data, sense, query_tail, b
     result = oracle_solver.solve()
     if result.status == SolverStatus.UNBOUNDED:
         for mode in _WRAPPED_BETWEEN_MODES:
-            with pytest.raises(DeciDBCliError, match=r"(?i)unbounded"):
+            with pytest.raises(DeciDBCliError, match=UNBOUNDED):
                 _run_mode(decidb_cli, mode, sql)
         return
     for mode in _WRAPPED_BETWEEN_MODES:

@@ -51,6 +51,7 @@ import pytest
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.harness.config import DirectSolve, Mode
 from testkit.oracle.tolerance import FLOAT, SOLVER
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
 
 # `SUM(w * x)` over two rows, as both DeciDB SQL and an oracle model. The weight and the
@@ -208,8 +209,8 @@ def test_a_bound_past_the_solvers_infinity_is_answered(decidb_cli_highs, decidb_
     `infinite_bound` and HiGHS answers the question it was asked.
     """
     sql = _BOUND_SQL.format(clause=clause)
-    decidb_cli_highs.assert_error(sql, match=r"(?i)infeasible", expect_number_range=True)
-    decidb_cli_gurobi.assert_error(sql, match=r"(?i)infeasible", expect_number_range=True)
+    decidb_cli_highs.assert_error(sql, match=INFEASIBLE, expect_number_range=True)
+    decidb_cli_gurobi.assert_error(sql, match=INFEASIBLE, expect_number_range=True)
 
 
 @pytest.mark.parametrize("clause", ["SUM(x) <= 1e25", "SUM(x) >= -1e25"])
@@ -392,10 +393,9 @@ def test_a_scaled_columns_open_side_stays_open(decidb_cli_highs, oracle_solver, 
     oracle_solver.set_objective({"x": 1.0}, sense[1])
     assert oracle_solver.solve().status == SolverStatus.UNBOUNDED
 
-    decidb_cli_highs.assert_error_at(
+    decidb_cli_highs.assert_error(
         f"SELECT id, x FROM (VALUES (1),(2)) t(id) DECIDE x(REAL) SUCH THAT {clauses} {sense[0]} SUM(x)",
-        kind="Invalid Input Error",
-        word="unbounded",
+        match=UNBOUNDED,
         expect_number_range=True,
     )
 

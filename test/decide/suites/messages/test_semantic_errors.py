@@ -6,12 +6,31 @@ now succeed and are omitted.
 """
 
 import re
+from collections import Counter
 from typing import NamedTuple
 
 import pytest
 
 from testkit.harness.output import DeciDBCliError, assert_no_internal_leak
+from testkit.judge.answer import compare_solutions
 from testkit.judge.errors import assert_installation_gap
+from testkit.oracle.encodings import add_ne_indicator
+from testkit.oracle.model import ObjSense, VarType
+
+
+def _assert_decision_free_rows(decidb_cli, rows, plain_sql, limit=None):
+    """An answer that prints no decision is the rows of the same query without DECIDE (``plain_sql``), run through
+    the same CLI: all of them, or ``limit`` of them for a LIMIT with no ORDER BY."""
+    plain = decidb_cli.execute(plain_sql)[0]
+    if limit is None:
+        assert sorted(rows) == sorted(plain), (rows, plain)
+    else:
+        assert len(rows) == min(limit, len(plain)), rows
+        assert not Counter(rows) - Counter(plain), rows
+
+
+def _sum_x(row):
+    return {"x": 1.0}
 
 
 class TestBinderErrors:
@@ -70,11 +89,11 @@ class TestBinderErrors:
             at="x IS NULL",
         )
 
-    def test_data_only_aggregate_rhs_still_allowed(self, decidb_cli):
+    def test_data_only_aggregate_rhs_still_allowed(self, decidb_cli, duckdb_conn, oracle_solver):
         """A data-only aggregate is fine as a constraint RHS (`SUM(x) <= AVG(p)`), and so is a
         genuine DECIDE aggregate `AVG(x * p)`. (As a coefficient it answers too:
         suites/pipeline/s02_binder/test_algebra_handoff.py.)"""
-        rows, _ = decidb_cli.execute(
+        rows, cols = decidb_cli.execute(
             """
             SELECT id, p, x FROM (VALUES (1,10.0),(2,20.0)) t(id, p)
             DECIDE x(BOOL)
@@ -83,7 +102,7 @@ class TestBinderErrors:
         """
         )
         assert rows  # solved, not rejected
-        rows2, _ = decidb_cli.execute(
+        rows2, cols2 = decidb_cli.execute(
             """
             SELECT id, p, x FROM (VALUES (1,10.0),(2,20.0)) t(id, p)
             DECIDE x(BOOL)
@@ -92,6 +111,23 @@ class TestBinderErrors:
         """
         )
         assert rows2
+
+        data = duckdb_conn.execute("SELECT id, CAST(p AS DOUBLE) FROM (VALUES (1,10.0),(2,20.0)) t(id, p)").fetchall()
+        avg_p = duckdb_conn.execute("SELECT avg(p) FROM (VALUES (1,10.0),(2,20.0)) t(id, p)").fetchone()[0]
+        n = len(data)
+        oracle_solver.create_model("data_only_aggregate_rhs")
+        for i in range(n):
+            oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+        oracle_solver.add_constraint({f"x_{i}": 1.0 for i in range(n)}, "<=", float(avg_p), name="sum_le_avg_p")
+        oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(n)}, ObjSense.MAXIMIZE)
+        compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=_sum_x)
+
+        oracle_solver.create_model("decide_avg_rhs")
+        for i in range(n):
+            oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+        oracle_solver.add_constraint({f"x_{i}": data[i][1] / n for i in range(n)}, ">=", 5.0, name="avg_xp_ge_5")
+        oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(n)}, ObjSense.MAXIMIZE)
+        compare_solutions(rows2, cols2, oracle_solver.solve(), data, ["x"], coeff_fn=_sum_x)
 
     def test_sum_with_in_not_allowed(self, decidb_cli):
         """SUM(x) IN (...) is not a valid constraint form.
@@ -211,6 +247,7 @@ class TestBinderErrors:
             """
         )
         assert len(result) > 0
+        _assert_decision_free_rows(decidb_cli, result, "SELECT l_quantity FROM lineitem", limit=1)
 
     def test_in_rhs_with_decide_variable(self, decidb_cli):
         """An IN list that names a decision is refused: its items are values."""
@@ -259,6 +296,7 @@ class TestBinderErrors:
             """
         )
         assert len(result) > 0
+        _assert_decision_free_rows(decidb_cli, result, "SELECT l_quantity FROM lineitem WHERE l_orderkey <= 3")
 
     def test_sum_equal_non_scalar(self, decidb_cli):
         """`SUM(x) = l_quantity` (C2): a bare column is a legal `=` bound in general
@@ -291,6 +329,7 @@ class TestBinderErrors:
         )
         # Query runs; row count reflects the LIMIT clause.
         assert len(rows) > 0
+        _assert_decision_free_rows(decidb_cli, rows, "SELECT l_quantity FROM lineitem", limit=1)
 
     def test_objective_bare_column(self, decidb_cli):
         """MAXIMIZE with a bare column (not SUM) is not allowed."""
@@ -505,19 +544,27 @@ class TestBinderErrors:
             at="POWER(x, 0.5)",
         )
 
-    def test_power_over_data_column_allowed(self, decidb_cli):
+    def test_power_over_data_column_allowed(self, decidb_cli, duckdb_conn, oracle_solver):
         """POWER(col, 3) where col is a table column is fine — folds to a
         per-row constant. Only POWER wrapping a DECIDE variable is gated."""
-        # Just ensure no BinderException; correctness of POWER-of-data is a
-        # separate pre-existing question.
-        decidb_cli.execute(
-            """
+        sql = """
                 SELECT l_quantity, x FROM lineitem WHERE l_orderkey < 10
                 DECIDE x(BOOL)
                 SUCH THAT SUM(x * POWER(l_quantity, 2)) <= 1000
                 MAXIMIZE SUM(x * l_quantity) LIMIT 1
             """
-        )
+        assert len(decidb_cli.execute(sql)[0]) == 1
+
+        # LIMIT 1 prints one row of the answer, which alone cannot be judged: the answer is judged without it.
+        rows, cols = decidb_cli.execute(sql.replace(" LIMIT 1", ""))
+        data = duckdb_conn.execute("SELECT CAST(l_quantity AS DOUBLE) FROM lineitem WHERE l_orderkey < 10").fetchall()
+        n = len(data)
+        oracle_solver.create_model("power_over_data_column")
+        for i in range(n):
+            oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+        oracle_solver.add_constraint({f"x_{i}": data[i][0] ** 2 for i in range(n)}, "<=", 1000.0, name="sum_xq2")
+        oracle_solver.set_objective({f"x_{i}": data[i][0] for i in range(n)}, ObjSense.MAXIMIZE)
+        compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": float(row[0])})
 
     def test_power_wrapping_bilinear_rejected(self, decidb_cli):
         """POWER(x * y, 2) — base is bilinear, so total degree is 4.
@@ -602,14 +649,16 @@ class TestBinderErrors:
 
         The shape check judges the canonical tree, so a respelled product keeps the source
         location of the term as written; a plan-time refusal could not point at all."""
-        decidb_cli.assert_error(
+        decidb_cli.assert_error_at(
             """
                 SELECT l_quantity FROM lineitem
                 DECIDE x(INT), y(INT)
                 SUCH THAT x * y * x <= 5 AND SUM(x) >= 1
                 MAXIMIZE SUM(x) LIMIT 1
             """,
-            match=r"LINE \d+:",
+            kind="Not implemented Error",
+            at="x * y * x",
+            word="degree 3",
         )
 
     # Each spelling of degree 2 takes its own route through the walk.
@@ -647,6 +696,9 @@ class TestBinderErrors:
             assert_installation_gap(decidb_cli.backend(), e.message)
             return
         assert rows
+        _assert_decision_free_rows(
+            decidb_cli, rows, "SELECT l_quantity FROM (SELECT * FROM lineitem LIMIT 3) lineitem", limit=1
+        )
 
     def test_power_squared_scaled_by_constant_still_accepted(self, decidb_cli):
         """Guard the other side of the degree change: a constant factor adds no
@@ -794,9 +846,9 @@ class TestBinderErrors:
             at="x / y",
         )
 
-    def test_not_equal_still_accepted(self, decidb_cli):
+    def test_not_equal_still_accepted(self, decidb_cli, duckdb_conn, oracle_solver):
         """`<>` is rewritten into an OR only after binding, so the OR check never sees it."""
-        rows, _ = decidb_cli.execute(
+        rows, cols = decidb_cli.execute(
             """
                 FROM (VALUES (1, 1.0), (2, 2.0)) t(id, s)
                 DECIDE x(INT)
@@ -807,6 +859,18 @@ class TestBinderErrors:
         assert len(rows) == 2
         assert all(row[-1] != 3 for row in rows)
         assert sum(row[-1] for row in rows) != 6
+
+        data = duckdb_conn.execute("SELECT id, CAST(s AS DOUBLE) FROM (VALUES (1, 1.0), (2, 2.0)) t(id, s)").fetchall()
+        n = len(data)
+        oracle_solver.create_model("not_equal_still_accepted")
+        for i in range(n):
+            oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, ub=3.0)
+            add_ne_indicator(oracle_solver, {f"x_{i}": 1.0}, 3.0, name=f"row_ne_3_{i}")
+        add_ne_indicator(oracle_solver, {f"x_{i}": 1.0 for i in range(n)}, 6.0, name="sum_ne_6")
+        oracle_solver.set_objective({f"x_{i}": data[i][1] for i in range(n)}, ObjSense.MAXIMIZE)
+        compare_solutions(
+            rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": float(row[cols.index("s")])}
+        )
 
 
 # --- Refusals that hold in every spelling ---
@@ -819,6 +883,24 @@ TABLES = """WITH t AS (SELECT * FROM (VALUES (1, 3, 'A'), (2, 5, 'A'), (3, 7, 'B
                 f AS (SELECT * FROM (VALUES ('A', 2), ('B', 4)) v(g, k))"""
 
 SPELLINGS = ["", "per row: ", "per (): "]
+
+
+def _judge_max_sum_x(oracle_solver, name, rows, data, row_bounds, sums=()):
+    """DeciDB's ``id, x`` answer against MAXIMIZE SUM(x) over INT ``x >= 0``: row ``i`` (``data[i]`` starts with its id)
+    takes each upper bound in ``row_bounds[i]``, and each ``(coefficients by row, sense, rhs)`` in ``sums`` is one
+    linear constraint."""
+    n = len(data)
+    oracle_solver.create_model(name)
+    for i in range(n):
+        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER)
+        for k, bound in enumerate(row_bounds[i]):
+            oracle_solver.add_constraint({f"x_{i}": 1.0}, "<=", float(bound), name=f"bound_{i}_{k}")
+    for k, (coeffs, sense, rhs) in enumerate(sums):
+        oracle_solver.add_constraint(
+            {f"x_{i}": float(c) for i, c in enumerate(coeffs)}, sense, float(rhs), name=f"sum_{k}"
+        )
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(n)}, ObjSense.MAXIMIZE)
+    compare_solutions(rows, ["id", "x"], oracle_solver.solve(), data, ["x"], coeff_fn=_sum_x)
 
 
 def _refusal(decidb_cli, sql, match, context):
@@ -853,7 +935,7 @@ class TestRefusalsInEverySpelling:
             at="OR",
         )
 
-    def test_or_inside_a_when_condition_still_filters(self, decidb_cli):
+    def test_or_inside_a_when_condition_still_filters(self, decidb_cli, duckdb_conn, oracle_solver):
         """An `OR` inside a condition is data, not a disjunction of constraints."""
         query = f"""{TABLES}
             SELECT id, x FROM t DECIDE x(INT)
@@ -862,7 +944,14 @@ class TestRefusalsInEverySpelling:
             MAXIMIZE SUM(x)"""
         written = query.format(*["g = 'A' OR id = 3"] * 3)
         equivalent = query.format(*["id IN (1, 2, 3)"] * 3)
-        assert decidb_cli.execute(written)[0] == decidb_cli.execute(equivalent)[0]
+        rows = decidb_cli.execute(written)[0]
+        assert rows == decidb_cli.execute(equivalent)[0]
+
+        data = duckdb_conn.execute(f"{TABLES} SELECT id, cap, g = 'A' OR id = 3 FROM t").fetchall()
+        (top,) = duckdb_conn.execute(f"{TABLES} SELECT max(cap) FROM t WHERE g = 'A' OR id = 3").fetchone()
+        bounds = [[cap, top] + ([1] if kept else []) for _, cap, kept in data]
+        kept_sum = ([1 if kept else 0 for _, _, kept in data], "<=", 4)
+        _judge_max_sum_x(oracle_solver, "or_inside_a_when", rows, data, bounds, [kept_sum])
 
     @pytest.mark.parametrize(
         "clauses,where",
@@ -882,7 +971,7 @@ class TestRefusalsInEverySpelling:
             at="random()",
         )
 
-    def test_volatile_function_in_the_source_is_data(self, decidb_cli):
+    def test_volatile_function_in_the_source_is_data(self, decidb_cli, duckdb_conn, oracle_solver):
         """A value computed once per row before DECIDE is ordinary data."""
         rows = decidb_cli.execute(
             f"""{TABLES}
@@ -891,26 +980,47 @@ class TestRefusalsInEverySpelling:
         )[0]
         assert sum(int(row[1]) for row in rows) == 16
 
-    def test_data_only_aggregate_in_a_divided_term_as_a_scalar_or_moved(self, decidb_cli):
+        data = duckdb_conn.execute(f"{TABLES} SELECT id, random() * 0 + 4 FROM t").fetchall()
+        total = ([1] * len(data), "<=", sum(r for _, r in data))
+        _judge_max_sum_x(oracle_solver, "volatile_in_source", rows, data, [[] for _ in data], [total])
+
+    def test_data_only_aggregate_in_a_divided_term_as_a_scalar_or_moved(self, decidb_cli, duckdb_conn, oracle_solver):
         """A data-only aggregate divided together with a decision term (`(sum(x) + sum(cap)) / 2`) as a scalar
         subquery, or moved to the bound side, gives one answer."""
         query = f"""{TABLES}
             SELECT id, x FROM t DECIDE x(INT) SUCH THAT x <= cap AND per row: {{}} MAXIMIZE SUM(x)"""
         scalar = query.format("(sum(x) + (SELECT sum(cap) FROM t)) / 2 <= 20")
         moved = query.format("sum(x) / 2 <= 20 - sum(cap) / 2")
-        assert decidb_cli.execute(scalar)[0] == decidb_cli.execute(moved)[0]
+        rows = decidb_cli.execute(scalar)[0]
+        assert rows == decidb_cli.execute(moved)[0]
 
-    def test_and_or_inside_a_data_value_bind_as_data(self, decidb_cli):
+        # `per row:` scopes the constraint, not its reducer: each row's instance reads every row.
+        data = duckdb_conn.execute(f"{TABLES} SELECT id, cap FROM t").fetchall()
+        (total,) = duckdb_conn.execute(f"{TABLES} SELECT sum(cap) FROM t").fetchone()
+        halved = ([0.5] * len(data), "<=", 20 - total / 2)
+        _judge_max_sum_x(oracle_solver, "divided_term", rows, data, [[cap] for _, cap in data], [halved])
+
+    def test_and_or_inside_a_data_value_bind_as_data(self, decidb_cli, duckdb_conn, oracle_solver):
         """A conjunction inside an operand is a value, not a list of constraints: its
         `OR` is no disjunction of constraints, and a column under it is no constraint."""
         query = f"""{TABLES}, b AS (SELECT *, cap > 4 AS big FROM t)
             SELECT id, x FROM b DECIDE x(INT) SUCH THAT x <= cap AND x <= 1 + CAST({{}} AS INT)
             MAXIMIZE SUM(x)"""
         nested = query.format("((SELECT true) AND ((SELECT true) OR (SELECT false)))")
-        assert decidb_cli.execute(nested)[0] == decidb_cli.execute(query.format("true"))[0]
-        assert decidb_cli.execute(query.format("(big AND big)"))[0] == decidb_cli.execute(query.format("big"))[0]
+        nested_rows = decidb_cli.execute(nested)[0]
+        assert nested_rows == decidb_cli.execute(query.format("true"))[0]
+        doubled_rows = decidb_cli.execute(query.format("(big AND big)"))[0]
+        assert doubled_rows == decidb_cli.execute(query.format("big"))[0]
 
-    def test_data_only_aggregate_bound_and_scalar_divisor_still_allowed(self, decidb_cli):
+        source = f"{TABLES}, b AS (SELECT *, cap > 4 AS big FROM t)"
+        for name, rows, value in (
+            ("data_value_nested", nested_rows, "((SELECT true) AND ((SELECT true) OR (SELECT false)))"),
+            ("data_value_doubled", doubled_rows, "(big AND big)"),
+        ):
+            data = duckdb_conn.execute(f"{source} SELECT id, cap, 1 + CAST({value} AS INT) FROM b").fetchall()
+            _judge_max_sum_x(oracle_solver, name, rows, data, [[cap, bound] for _, cap, bound in data])
+
+    def test_data_only_aggregate_bound_and_scalar_divisor_still_allowed(self, decidb_cli, duckdb_conn, oracle_solver):
         """Divided on the bound side, or replaced by a scalar subquery, the aggregate is one number."""
         query = f"""{TABLES}
             SELECT id, x FROM t DECIDE x(INT)
@@ -918,7 +1028,20 @@ class TestRefusalsInEverySpelling:
             MAXIMIZE SUM(x)"""
         written = query.format("sum(cap)", "(SELECT sum(cap) FROM t)")
         precomputed = query.format(*["(SELECT sum(cap) FROM t)"] * 2)
-        assert decidb_cli.execute(written)[0] == decidb_cli.execute(precomputed)[0]
+        rows = decidb_cli.execute(written)[0]
+        assert rows == decidb_cli.execute(precomputed)[0]
+
+        data = duckdb_conn.execute(f"{TABLES} SELECT id, cap FROM t").fetchall()
+        (total,) = duckdb_conn.execute(f"{TABLES} SELECT sum(cap) FROM t").fetchone()
+        n = len(data)
+        oracle_solver.create_model("bound_and_scalar_divisor")
+        for i, (_, cap) in enumerate(data):
+            oracle_solver.add_variable(f"x_{i}", VarType.INTEGER)
+            oracle_solver.add_constraint({f"x_{i}": 1.0}, "<=", float(cap), name=f"cap_{i}")
+            oracle_solver.add_constraint({f"x_{i}": 1.0}, "<=", total / 3, name=f"third_{i}")
+            oracle_solver.add_constraint({f"x_{i}": 1.0 / total}, "<=", 0.25, name=f"share_{i}")
+        oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(n)}, ObjSense.MAXIMIZE)
+        compare_solutions(rows, ["id", "x"], oracle_solver.solve(), data, ["x"], coeff_fn=_sum_x)
 
     def test_decision_free_objective_term_named_in_sql(self, decidb_cli):
         """The refusal of a row-varying objective term, which stays a term the objective reads and takes more

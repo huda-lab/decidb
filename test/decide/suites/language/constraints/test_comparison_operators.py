@@ -19,7 +19,7 @@ from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.answer import compare_solutions
 
 from testkit.oracle.encodings import add_ne_indicator
-from testkit.oracle.tolerance import QUADRATIC, SOLVER
+from testkit.oracle.tolerance import L0, QUADRATIC, SOLVER
 from testkit.judge.errors import assert_installation_gap
 
 # A strict inequality over a REAL decision is refused at bind time: the declared
@@ -457,7 +457,33 @@ def test_real_strict_rejection_names_variable_and_clause(decidb_cli):
     decidb_cli.assert_error_at(sql, kind=_NOT_IMPLEMENTED, at="qty < 5", word="'<' compares 'qty'")
 
 
-def test_real_strict_accepted_when_l0_count_is_integral(decidb_cli):
+def _l0_count_oracle(oracle_solver, name, data, sense, rhs):
+    """`new_qty BETWEEN 0 AND 100 AND norm(new_qty - q, 0, 1000) <sense> rhs` with MAXIMIZE SUM(new_qty), over
+    ``data`` rows ``(l_orderkey, l_linenumber, q)``; ``sense`` is ``<=`` or ``<>``. The count is exact: ``z_i = 0``
+    pins the row's difference to 0, and ``z_i = 1`` takes it to at least the L0 tolerance on one side (``u_i`` above,
+    ``v_i`` below)."""
+    oracle_solver.create_model(name)
+    n = len(data)
+    for i, (_, _, q) in enumerate(data):
+        oracle_solver.add_variable(f"new_qty_{i}", VarType.CONTINUOUS, lb=0.0, ub=100.0)
+        for helper in ("z", "u", "v"):
+            oracle_solver.add_variable(f"{helper}_{i}", VarType.BINARY)
+        oracle_solver.add_constraint({f"z_{i}": 1.0, f"u_{i}": -1.0, f"v_{i}": -1.0}, "=", 0.0, name=f"side_{i}")
+        oracle_solver.add_indicator_constraint(f"z_{i}", 0, {f"new_qty_{i}": 1.0}, "=", q, name=f"zero_{i}")
+        oracle_solver.add_indicator_constraint(f"u_{i}", 1, {f"new_qty_{i}": 1.0}, ">=", q + L0, name=f"above_{i}")
+        oracle_solver.add_indicator_constraint(f"v_{i}", 1, {f"new_qty_{i}": 1.0}, "<=", q - L0, name=f"below_{i}")
+        oracle_solver.add_constraint({f"new_qty_{i}": 1.0}, "<=", q + 1000.0, name=f"m_hi_{i}")
+        oracle_solver.add_constraint({f"new_qty_{i}": 1.0}, ">=", q - 1000.0, name=f"m_lo_{i}")
+    count = {f"z_{i}": 1.0 for i in range(n)}
+    if sense == "<>":
+        add_ne_indicator(oracle_solver, count, rhs, name="count_ne")
+    else:
+        oracle_solver.add_constraint(count, sense, rhs, name="count")
+    oracle_solver.set_objective({f"new_qty_{i}": 1.0 for i in range(n)}, ObjSense.MAXIMIZE)
+    return oracle_solver.solve()
+
+
+def test_real_strict_accepted_when_l0_count_is_integral(decidb_cli, duckdb_conn, oracle_solver):
     """A REAL decision under norm(..., 0, M) is ACCEPTED: the count is what is compared.
 
     The refusal is stated on the type of the *compared quantity*, not on every type
@@ -479,17 +505,30 @@ def test_real_strict_accepted_when_l0_count_is_integral(decidb_cli):
             AND norm(new_qty - l_quantity, 0, 1000) < 3
         MAXIMIZE SUM(new_qty)
     """
-    strict_rows, _ = decidb_cli.execute(sql)
+    strict_rows, cols = decidb_cli.execute(sql)
     assert strict_rows, "norm(..., 0, M) < 3 over a REAL decision should solve"
 
     # `< 3` and `<= 2` are the same cap on an integer count, so they must agree.
-    stepped_rows, _ = decidb_cli.execute(sql.replace("< 3", "<= 2"))
+    stepped_rows, stepped_cols = decidb_cli.execute(sql.replace("< 3", "<= 2"))
     assert stepped_rows, "norm(..., 0, M) <= 2 should solve"
     assert len(strict_rows) == len(stepped_rows)
 
     # `<>` follows the same rule — it is the same integer-step argument.
-    ne_rows, _ = decidb_cli.execute(sql.replace("< 3", "<> 3"))
+    ne_rows, ne_cols = decidb_cli.execute(sql.replace("< 3", "<> 3"))
     assert ne_rows, "norm(..., 0, M) <> 3 over a REAL decision should solve"
+
+    data = duckdb_conn.execute(
+        """
+        SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT), CAST(l_quantity AS DOUBLE)
+        FROM lineitem WHERE l_orderkey < 10
+    """
+    ).fetchall()
+    capped = _l0_count_oracle(oracle_solver, "l0_count_le_2", data, "<=", 2.0)
+    coeff = lambda row: {"new_qty": 1.0}  # noqa: E731
+    compare_solutions(strict_rows, cols, capped, data, ["new_qty"], coeff_fn=coeff)
+    compare_solutions(stepped_rows, stepped_cols, capped, data, ["new_qty"], coeff_fn=coeff)
+    excluded = _l0_count_oracle(oracle_solver, "l0_count_ne_3", data, "<>", 3.0)
+    compare_solutions(ne_rows, ne_cols, excluded, data, ["new_qty"], coeff_fn=coeff)
 
 
 def test_real_strict_rejected_when_term_stays_continuous(decidb_cli):
@@ -541,10 +580,20 @@ def test_a_constant_in_a_data_factor_takes_no_strict_step(decidb_cli, clause):
     decidb_cli.assert_error_at(sql, kind=_NOT_IMPLEMENTED, at=clause, word="'>' compares 'x * (w + 0.5)'")
 
 
-def test_a_whole_data_factor_with_a_constant_takes_the_strict_step(decidb_cli):
+def test_a_whole_data_factor_with_a_constant_takes_the_strict_step(decidb_cli, duckdb_conn, oracle_solver):
     """The same branch, taken the other way: `wi + 1` is whole, so `x * (wi + 1)` is and `>` steps."""
     sql = "SELECT id, x FROM (VALUES (1, 2), (2, 3)) t(id, wi) DECIDE x(INT) SUCH THAT x <= 5 AND SUM(x * (wi + 1)) > 2 MINIMIZE SUM(x)"
-    assert decidb_cli.execute(sql)[0]
+    rows, cols = decidb_cli.execute(sql)
+    assert rows
+
+    # The sum is whole on every assignment, so `> 2` is `>= 3`.
+    data = duckdb_conn.execute("SELECT id, wi FROM (VALUES (1, 2), (2, 3)) t(id, wi)").fetchall()
+    oracle_solver.create_model("whole_data_factor_strict_gt")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=5.0)
+    oracle_solver.add_constraint({f"x_{i}": float(wi + 1) for i, (_, wi) in enumerate(data)}, ">=", 3.0, name="gt_2")
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MINIMIZE)
+    compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": 1.0})
 
 
 _SMALL = "SELECT id, x, y FROM (VALUES (1), (2), (3)) t(id) DECIDE x(INT), y(INT) SUCH THAT x <= 3 AND y <= 3 AND {}"
@@ -592,7 +641,7 @@ def test_offset_beside_a_nonlinear_term_still_steps(decidb_cli_gurobi, clause, h
     assert sum(r[xi] + r[yi] for r in rows) == 3 * best, rows
 
 
-def test_strict_rejected_on_fractional_column_type(decidb_cli):
+def test_strict_rejected_on_fractional_column_type(decidb_cli, duckdb_conn, oracle_solver):
     """A DECIMAL column with a nonzero scale is refused even when its rows are whole.
 
     `l_quantity` is `DECIMAL(15,2)` and every row of it holds a whole number, so the
@@ -615,17 +664,31 @@ def test_strict_rejected_on_fractional_column_type(decidb_cli):
     )
 
     # The cast that states the assumption is accepted.
-    rows, _ = decidb_cli.execute(sql.replace("l_quantity)", "l_quantity::BIGINT)"))
+    rows, cols = decidb_cli.execute(sql.replace("l_quantity)", "l_quantity::BIGINT)"))
     assert rows, "the cast should solve"
 
+    # The cast sum is whole, so `< 100` is `<= 99`.
+    data = duckdb_conn.execute(
+        """
+        SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT), CAST(l_quantity AS BIGINT)
+        FROM lineitem WHERE l_orderkey < 50
+    """
+    ).fetchall()
+    oracle_solver.create_model("strict_lt_cast_quantity")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+    oracle_solver.add_constraint({f"x_{i}": float(r[2]) for i, r in enumerate(data)}, "<=", 99.0, name="lt_100")
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
+    compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": 1.0})
 
-def test_decimal_scale_zero_needs_no_cast(decidb_cli):
+
+def test_decimal_scale_zero_needs_no_cast(decidb_cli, duckdb_conn, oracle_solver):
     """`DECIMAL(p, 0)` carries its scale in the type, so it is provably whole.
 
     The counterpart to the test above: the rule is "scale > 0, or a floating type",
     not "any DECIMAL".
     """
-    rows, _ = decidb_cli.execute(
+    rows, cols = decidb_cli.execute(
         """
         SELECT id, x FROM (
             VALUES (1, 2::DECIMAL(15,0)), (2, 3::DECIMAL(15,0))
@@ -634,6 +697,17 @@ def test_decimal_scale_zero_needs_no_cast(decidb_cli):
     """
     )
     assert rows, "a scale-0 DECIMAL coefficient should need no cast"
+
+    # The sum is whole, so `< 10` is `<= 9`.
+    data = duckdb_conn.execute(
+        "SELECT id, CAST(w AS DOUBLE) FROM (VALUES (1, 2::DECIMAL(15,0)), (2, 3::DECIMAL(15,0))) t(id, w)"
+    ).fetchall()
+    oracle_solver.create_model("strict_lt_decimal_scale_zero")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=4.0)
+    oracle_solver.add_constraint({f"x_{i}": w for i, (_, w) in enumerate(data)}, "<=", 9.0, name="lt_10")
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
+    compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": 1.0})
 
 
 def test_mixed_bool_real_strict_rejected(decidb_cli):

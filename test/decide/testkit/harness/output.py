@@ -2,8 +2,9 @@
 model dumps; and the leak guard, the check every query's output passes.
 
 The leak guard holds what DeciDB's user-facing output must never contain. A rejection, a diagnostic and an EXPLAIN are
-all read by a SQL user, so none of them may expose the machinery underneath: a C++ trace, an assertion, or one of the
-internal tags the pipeline stamps into an expression's alias.
+all read by a SQL user, so none of them may expose the machinery underneath: a C++ trace, an assertion, one of the
+internal tags the pipeline stamps into an expression's alias, or ``decide_variables``, the one relation name the binder
+gives the decisions.
 
 The internal-tag check is deliberately a *pattern* rather than a list of known
 symbol names. A named-symbol list only pins the leaks someone already found, and
@@ -45,9 +46,10 @@ ERROR_HEADER: Final = re.compile(r"^[A-Za-z ]*Error:", re.MULTILINE)
 _MODEL_DUMP_BEGIN = "=== DECIDB MODEL DUMP ==="
 _MODEL_DUMP_END = "=== END MODEL DUMP ==="
 
-#: Tags are ``__name__`` with no internal ``__``; a helper's name carries digits
-#: (``__value_0__``), so the character class has to allow them.
-INTERNAL_TAG_RE = re.compile(r"__[A-Za-z0-9_]+__")
+#: Names the user never wrote: a tag is ``__name__`` with no internal ``__``, and a helper's name carries digits
+#: (``__value_0__``), so the character class has to allow them; ``decide_variables`` is the relation a query's
+#: decisions bind to (``BindContext::AddDecideBinding``).
+INTERNAL_NAME_RE = re.compile(r"__[A-Za-z0-9_]+__|\bdecide_variables\b")
 
 #: Markers that mean the user was shown an internal failure instead of an error.
 INTERNAL_ERROR_MARKERS = (
@@ -154,8 +156,8 @@ def assert_no_internal_leak(result: subprocess.CompletedProcess[str], context: s
 
     ``result`` is a completed ``DeciDBCli.execute_raw`` result; ``context``
     names the behaviour under test, so a failure says which path regressed.
-    ``written`` is the SQL that was run: a ``__name__`` it contains is the
-    user's own text (a value, an alias, the query echoed by an error), not a tag.
+    ``written`` is the SQL that was run: an internal name it contains is the
+    user's own text (a value, an alias, the query echoed by an error).
     """
     combined = result.stderr + result.stdout
 
@@ -167,9 +169,9 @@ def assert_no_internal_leak(result: subprocess.CompletedProcess[str], context: s
             f"stderr: {result.stderr[:500]}"
         )
 
-    leaked = next((m for m in INTERNAL_TAG_RE.finditer(combined) if m.group(0) not in written), None)
+    leaked = next((m for m in INTERNAL_NAME_RE.finditer(combined) if m.group(0) not in written), None)
     assert leaked is None, (
-        f"Found internal tag {leaked.group(0)!r} in user-facing output — "
+        f"Found internal name {leaked.group(0)!r} in user-facing output — "
         f"{context} is showing pipeline metadata instead of the user's SQL.\n"
         f"stdout: {result.stdout[:500]}\n"
         f"stderr: {result.stderr[:500]}"

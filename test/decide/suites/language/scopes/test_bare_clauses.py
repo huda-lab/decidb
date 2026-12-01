@@ -785,13 +785,13 @@ def test_not_equal_over_a_product_or_power_is_refused(decidb_cli_gurobi, decidb_
     two decisions neither of which is BOOL it is refused, never solved without those terms
     (it once returned an assignment the clause excludes). HiGHS refuses the product anyway."""
     sql = _query("x(INT), per (): s(INT)", f"x <= 3 AND s <= 3 AND {clause}", "MAXIMIZE SUM(x) + s", select="id, x, s")
-    decidb_cli_gurobi.assert_error_at(
-        sql,
-        kind="Not implemented Error",
-        at=clause,
-        word="<> over a product or a power of decisions is not supported",
-    )
-    assert "Error" in decidb_cli_highs.execute_raw(sql).stderr
+    for cli in (decidb_cli_gurobi, decidb_cli_highs):
+        cli.assert_error_at(
+            sql,
+            kind="Not implemented Error",
+            at=clause,
+            word="<> over a product or a power of decisions is not supported",
+        )
 
 
 @BOTH_SOLVERS

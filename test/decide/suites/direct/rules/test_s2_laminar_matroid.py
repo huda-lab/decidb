@@ -35,7 +35,7 @@ import pytest
 
 from testkit.judge.answer import compare_solutions
 from testkit.harness.output import DeciDBCliError
-from testkit.judge.errors import _assert_error_location
+from testkit.judge.errors import INFEASIBLE, _assert_error_location
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.differential import error_class
@@ -630,13 +630,13 @@ def test_s2_a_negative_remaining_cap_raises_the_same_error_on_both_paths(decidb_
     sql = _wrapped_sql(S2_CASES[name])
     errors = {}
     for mode in ("off", "require"):
-        with pytest.raises(DeciDBCliError, match=r"(?i)infeasible") as raised:
+        with pytest.raises(DeciDBCliError, match=INFEASIBLE) as raised:
             _run(decidb_cli, sql, mode)
         errors[mode] = error_class(str(raised.value))
     assert errors["off"] == errors["require"], errors
     # The error comes before the first row leaves: a parent that reads one row, or counts them, meets it too.
     for outer in (f"SELECT id FROM ({sql}) q LIMIT 1", f"SELECT COUNT(*) FROM ({sql}) q"):
-        with pytest.raises(DeciDBCliError, match=r"(?i)infeasible"):
+        with pytest.raises(DeciDBCliError, match=INFEASIBLE):
             _run(decidb_cli, outer, "require")
 
 
@@ -748,13 +748,13 @@ def test_s2_a_data_cap_that_cannot_be_met_raises_the_same_error_on_both_paths(de
     sql = _wrapped_sql(S2_DATA_CAP_CASES[name])
     errors = {}
     for mode in ("off", "require"):
-        with pytest.raises(DeciDBCliError, match=r"(?i)infeasible") as raised:
+        with pytest.raises(DeciDBCliError, match=INFEASIBLE) as raised:
             _run(decidb_cli, sql, mode)
         errors[mode] = error_class(str(raised.value))
     assert errors["off"] == errors["require"], errors
     # The error comes before the first row leaves: a parent that reads one row, or counts them, meets it too.
     for outer in (f"SELECT id FROM ({sql}) q LIMIT 1", f"SELECT COUNT(*) FROM ({sql}) q"):
-        with pytest.raises(DeciDBCliError, match=r"(?i)infeasible"):
+        with pytest.raises(DeciDBCliError, match=INFEASIBLE):
             _run(decidb_cli, outer, "require")
 
 

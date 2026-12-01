@@ -60,6 +60,7 @@ from suites.language.scope_cases import (
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.judge.answer import judge_language
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
+from testkit.judge.errors import INFEASIBLE
 
 T = table(
     "t", ("id", "product", "period", "demand", "price"), ((1, "A", 1, 5, 2.5), (2, "A", 2, 6, 1.5), (3, "B", 1, 7, 0.5))
@@ -319,7 +320,7 @@ class TestPoint:
             assert ScopeError.PHRASES[case.error] in result.stderr, result.stderr
             return
         if case.status == SolverStatus.INFEASIBLE:
-            assert "is infeasible" in result.stderr, result.stderr
+            assert re.search(INFEASIBLE, result.stderr), result.stderr
             return
         model = case.model()
         warnings = model.warnings(case.clauses, case.objective)
@@ -702,7 +703,7 @@ class TestPointShapes:
         result = decidb_cli.execute_raw(
             _edge("abs(x - at(previous: x) over (t.period within t.product)) <= -1", rows=rows)
         )
-        assert "is infeasible" in result.stderr, result.stderr
+        assert re.search(INFEASIBLE, result.stderr), result.stderr
 
     @pytest.mark.parametrize(
         "clause_sql, body",
@@ -1815,7 +1816,7 @@ class TestRangeErrors:
               AND t.w * at(3 next: x - y) over (t.period desc within t.g) + x
                   = count(from previous to last every 2: t.w) over (t.period within t.g)
             MINIMIZE sum(abs(x - at(next: x - y) over (t.period desc cyclic within t.g))) ORDER BY t.id"""
-        cli.assert_error_at(sql, kind="Invalid Input Error", word="infeasible")
+        cli.assert_error(sql, match=INFEASIBLE)
 
 
 class TestRangeReview:
@@ -1929,7 +1930,7 @@ class TestRangeReview:
         assert [int(row["x"]) for row in answer(decidb_cli, sql)] == [2, 3, 3]
 
     @pytest.mark.parametrize("limit, refused", [(14, True), (15, False)])
-    def test_split_windows_count_against_the_limit(self, decidb_cli, limit, refused):
+    def test_split_windows_count_against_the_limit(self, decidb_cli, duckdb_conn, scope_solver, limit, refused):
         """An `else` that reads the anchor's row parts a position's window per anchor, and
         each part reads the position's value again: five anchors on one position, each
         reading it once and its `else` twice, read 15 values."""
@@ -1946,6 +1947,19 @@ class TestRangeReview:
                 sql, kind="Invalid Input Error", at="sum(from previous to next else t.w: x) over (t.p)", word=message
             )
         assert refused or result.returncode == 0, result.stderr
+        if not refused:
+            source = "SELECT i AS id, 1 AS p, i AS w FROM range(5) r(i) ORDER BY id"
+            model = AnrModel(
+                table_rows(("id", "p", "w"), duckdb_conn.execute(source).fetchall()), [Decision("x", ("p",))]
+            )
+            frame = Range("sum", previous(), next_(), X, Over("p"), fallback=Col("w"))
+            clauses = [CAP, clause(le(frame, 50))]
+            objective = Objective(ObjSense.MAXIMIZE, reduce("sum", X, per=("p",)))
+            expected = model.solve(scope_solver, clauses, objective)
+            assert expected.status == SolverStatus.OPTIMAL, expected.status
+            # The query has no ORDER BY: its rows are put in the oracle's id order.
+            rows = sorted(answer(decidb_cli, sql), key=lambda row: row["id"])
+            assert judge_language(model, rows, clauses, objective) == pytest.approx(expected.objective, abs=SOLVER)
 
     @pytest.mark.parametrize("bound, optimum", [(4, None), (8, 20)])
     def test_a_reducer_beside_a_range_under_abs_keeps_its_own_helper(self, decidb_cli, scope_solver, bound, optimum):
@@ -1962,7 +1976,7 @@ class TestRangeReview:
         if optimum is None:
             model = AnrModel(table_rows(EDGE, EDGE_ROWS), [Decision("x")])
             assert model.solve(scope_solver, clauses, MAXIMIZE_X).status == SolverStatus.INFEASIBLE
-            assert "is infeasible" in decidb_cli.execute_raw(sql).stderr
+            assert re.search(INFEASIBLE, decidb_cli.execute_raw(sql).stderr)
             return
         assert (
             _judged(decidb_cli, scope_solver, sql, table_rows(EDGE, EDGE_ROWS), [Decision("x")], clauses, MAXIMIZE_X)

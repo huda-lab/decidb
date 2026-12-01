@@ -43,6 +43,7 @@ from suites.direct.differential import error_class
 from suites.direct.oracle_common import agree_with_oracle, outcome as _run_all, run as _run, sql_literal, values_clause
 from testkit.oracle.number_range import writes_number_out_of_range
 from testkit.oracle.tolerance import FLOAT, ORACLE_GAP
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -982,7 +983,7 @@ def test_a1_an_unused_decision_still_raises(decidb_cli):
     # The solver reads the whole problem even when no column of x is selected.
     sql = f"SELECT id FROM ({_problem(ROWS, bounds='x >= 0', obj='MAXIMIZE SUM(x)', tail='')}) q"
     for mode in ("off", "require"):
-        with pytest.raises(DeciDBCliError, match="unbounded"):
+        with pytest.raises(DeciDBCliError, match=UNBOUNDED):
             _run(decidb_cli, sql, mode)
 
 
@@ -1175,7 +1176,7 @@ def test_a1_a_problem_that_reads_a_column_raises_however_little_of_the_result_is
         "SELECT COUNT(*) FROM ({}) q",
         "SELECT id FROM ({}) q WHERE id = 3",
     ):
-        with pytest.raises(DeciDBCliError, match="infeasible"):
+        with pytest.raises(DeciDBCliError, match=INFEASIBLE):
             _run(decidb_cli, _constant_query("x(REAL)", problem, parent), "require")
     # No row, no verdict to fail: an empty source answers with no rows.
     empty = (
@@ -1280,7 +1281,7 @@ def test_a1_a_late_bad_row_raises_with_a_row_check_in_front_of_the_verdict(decid
     late = _reducer_bound(
         decide, q_sql="(i % 3 + 1)::DOUBLE", lo_sql="CASE WHEN i = 4999 THEN 10.0 ELSE 0.0 END", tail="LIMIT 1"
     )
-    with pytest.raises(DeciDBCliError, match="infeasible"):
+    with pytest.raises(DeciDBCliError, match=INFEASIBLE):
         _run(decidb_cli, late, "require")
     # The row check is the first obligation: with a NaN on row 0 as well, its message is the one raised.
     both = _reducer_bound(

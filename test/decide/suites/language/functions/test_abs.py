@@ -31,6 +31,7 @@ from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer, dump_counts, error_of
 from testkit.harness.config import DirectSolve, Mode, Native
 from testkit.oracle.tolerance import ORACLE_GAP, QUADRATIC, SOLVER
+from testkit.judge.errors import INFEASIBLE
 
 
 def _compute_abs_objective(decidb_rows, decidb_cols, var_name, ref_col):
@@ -1475,10 +1476,13 @@ def test_nested_abs_inner_auxiliary_cannot_float(mode_cli, clause):
     An inner auxiliary held only by its lower envelope could sit at 2 and satisfy the outer
     clause with any x."""
     cli = mode_cli
-    assert "infeasible" in error_of(
-        cli,
-        f"""SELECT id, x FROM (VALUES (1)) t(id)
+    assert re.search(
+        INFEASIBLE,
+        error_of(
+            cli,
+            f"""SELECT id, x FROM (VALUES (1)) t(id)
         DECIDE x(INT) SUCH THAT x >= -1 AND x <= 1 AND {clause} MINIMIZE sum(x)""",
+        ),
     )
 
 
@@ -1792,7 +1796,7 @@ def test_abs_sign_rows_are_sized_by_the_signed_interval(decidb_cli_highs, tmp_pa
 def test_abs_sign_rows_cover_a_demand_beyond_the_box(decidb_cli_highs, tmp_path):
     """`ABS(x) >= 5` over x in [-1, 1] cannot be met, and the interval grows to [-5, 5] so that widening x stays representable."""
     path = tmp_path / "demand.dump"
-    with pytest.raises(DeciDBCliError):
+    with pytest.raises(DeciDBCliError, match=INFEASIBLE):
         _abs_lowering(decidb_cli_highs).dump_model(
             "SELECT x FROM (SELECT 1 AS id) t DECIDE x(INT) SUCH THAT x >= -1 AND x <= 1 AND abs(x) >= 5 MINIMIZE SUM(x)",
             path,
@@ -2097,7 +2101,7 @@ def _judge_shared(cli, clause, feasible):
         judge_rows(answer(cli, _shared_sql(clause)), _SHARED_DOMAINS, feasible, _total, True)
     else:
         assert_none_feasible(_SHARED_DOMAINS, feasible)
-        assert "infeasible" in error_of(cli, _shared_sql(clause))
+        assert re.search(INFEASIBLE, error_of(cli, _shared_sql(clause)))
 
 
 def _shared_between(reducer, low=None, high=None):

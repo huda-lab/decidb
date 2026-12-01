@@ -27,6 +27,7 @@ from suites.diagnose import relation as _diagnose_relation
 from testkit.judge.invariants import assert_backends_agree, assert_edits_are_users_text
 from testkit.harness.config import Mode, Native
 from testkit.oracle.tolerance import QUADRATIC, SOLVER
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
 
 _BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
@@ -213,7 +214,7 @@ class TestDiagnoseRelationShape:
         cli = mode_cli
         result = cli.execute_script(f".mode csv\n{_UNBOUNDED_SQL};\n")
         err = result.stderr.lower()
-        assert "is unbounded" in err
+        assert re.search(UNBOUNDED, result.stderr)
         # None of the diagnosis's own vocabulary leaks into the bare error.
         assert "x <=" not in err
         assert "decide_diagnostics" not in err
@@ -1762,7 +1763,7 @@ class TestDiagnosticsRelation:
         sql = "SELECT x FROM (VALUES (1)) t(id) " "DECIDE x(REAL) SUCH THAT x <= 5 AND 2 * x >= 30 MAXIMIZE SUM(x)"
         result = cli.execute_script(f".mode csv\n{sql};\n")
         err = result.stderr.lower()
-        assert "is infeasible" in err
+        assert re.search(INFEASIBLE, result.stderr)
         assert "x <= 15" not in err
         assert not list(csv.DictReader(io.StringIO(result.stdout)))
 
@@ -2865,7 +2866,7 @@ class TestPrintedRepairIsTrue:
         assert reach.status == SolverStatus.OPTIMAL
         assert flat[0]["suggested_change"] == f"SUM(x) >= {round(reach.objective_value)}"
 
-        cli.assert_error(sql.replace("SUM(x) >= 50", flat[0]["suggested_change"]), match="unbounded")
+        cli.assert_error(sql.replace("SUM(x) >= 50", flat[0]["suggested_change"]), match=UNBOUNDED)
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(

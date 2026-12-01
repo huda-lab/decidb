@@ -18,12 +18,14 @@ escaping-variable naming exercises user vars; the aux→expression resolution is
 covered by the C++ unit test (test_decidb_variable_provenance.cpp).
 """
 
+import re
 import os
 import tempfile
 
 import pytest
 
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.judge.errors import UNBOUNDED
 
 from suites.diagnose import relation as _diagnose_relation
 
@@ -155,7 +157,7 @@ class TestUnboundedVariableDiagnostics:
         sql = "SELECT id, x FROM (VALUES (1), (2)) t(id) " "DECIDE x(REAL) SUCH THAT x >= 0 MAXIMIZE SUM(x)"
         result = cli.execute_script(f".mode csv\n{sql};\n")
         err = result.stderr.lower()
-        assert "is unbounded" in err
+        assert re.search(UNBOUNDED, result.stderr)
         assert "variable x" not in err
 
 
@@ -450,5 +452,5 @@ class TestNonConvexInfOrUnbd:
         incumbent with a caveat."""
         self._assert_model_is_unbounded_unless_capped(oracle_solver)
         result = decidb_cli_gurobi.execute_script(f".mode csv\n{_NONCONVEX_UNBOUNDED_SQL};\n")
-        assert "is unbounded" in result.stderr.lower()
+        assert re.search(UNBOUNDED, result.stderr)
         assert "k,s,x" not in result.stdout

@@ -23,6 +23,7 @@ import pytest
 from testkit.harness.output import DeciDBCliError
 
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.judge.errors import INFEASIBLE
 
 _ROWS = [(0, 1), (1, 2), (2, 3)]
 _SOURCE = "(VALUES (0, 1), (1, 2), (2, 3)) t(id, v)"
@@ -49,7 +50,6 @@ _AGGREGATES = [
 ]
 
 # The verdict of the solve, which the domain refusal ("the constraint cannot hold: ...") is not.
-_INFEASIBLE = "the DECIDE query is infeasible"
 _BOOL_WORD = "the constraint cannot hold: 'x' is a BOOL decision"
 _KIND = "Invalid Input Error"
 #: The bounds that cannot hold on their own: the error points at the bound rather than giving the solve's verdict.
@@ -115,7 +115,7 @@ def test_bool_bound_outside_domain_matches_oracle(decidb_cli, oracle_solver, bou
         if bound[0] in _CANNOT_HOLD:
             decidb_cli.assert_error_at(sql, kind=_KIND, at=bound[0], word=_BOOL_WORD)
         else:
-            decidb_cli.assert_error_at(sql, kind=_KIND, word=_INFEASIBLE)
+            decidb_cli.assert_error(sql, match=INFEASIBLE)
         return
     assert result.status == SolverStatus.OPTIMAL
     rows, _ = decidb_cli.execute(sql)
@@ -143,7 +143,7 @@ def test_bool_bound_outside_domain_with_when_matches_oracle(decidb_cli, oracle_s
         if bound[0] in _CANNOT_HOLD:
             decidb_cli.assert_error_at(sql, kind=_KIND, at=bound[0], word=_BOOL_WORD)
         else:
-            decidb_cli.assert_error_at(sql, kind=_KIND, word=_INFEASIBLE)
+            decidb_cli.assert_error(sql, match=INFEASIBLE)
         return
     assert result.status == SolverStatus.OPTIMAL
     rows, _ = decidb_cli.execute(sql)
@@ -208,7 +208,7 @@ def test_bool_bound_outside_domain_unfolded_spelling_is_read_per_row(decidb_cli,
     """
     messages = {}
     for mode in ("off", "require"):
-        with pytest.raises(DeciDBCliError, match=_INFEASIBLE) as error:
+        with pytest.raises(DeciDBCliError, match=INFEASIBLE) as error:
             decidb_cli.execute(f"SET decide_direct_solve='{mode}'; {sql}")
         messages[mode] = str(error.value)
     assert messages["off"] == messages["require"]

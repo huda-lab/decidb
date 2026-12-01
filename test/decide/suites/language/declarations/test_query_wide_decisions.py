@@ -21,6 +21,7 @@ import io
 
 import pytest
 
+from testkit.judge.answer import compare_solutions
 from testkit.oracle.model import VarType, ObjSense
 from testkit.oracle.tolerance import ORACLE_GAP, QUADRATIC
 
@@ -165,7 +166,7 @@ def test_scalar_is_one_column_regardless_of_cardinality(decidb_cli):
 
 
 @pytest.mark.smoke
-def test_scalar_value_repeated_on_every_row(decidb_cli):
+def test_scalar_value_repeated_on_every_row(decidb_cli, duckdb_conn, oracle_solver):
     """ "A scalar assignment is repeated on every output row" (paper §3.1)."""
     sql = """
         SELECT l_orderkey, l_linenumber, cap
@@ -179,6 +180,26 @@ def test_scalar_value_repeated_on_every_row(decidb_cli):
     assert len(rows) > 1, "need multiple rows to show repetition"
     values = {int(r[2]) for r in rows}
     assert len(values) == 1, f"scalar must repeat one value on every row, got {values}"
+
+    # The query-wide cap as one copy per row, every copy equal to the first; the objective reads the first.
+    data = duckdb_conn.execute(
+        "SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT) FROM lineitem WHERE l_orderkey <= 100"
+    ).fetchall()
+    oracle_solver.create_model("scalar_repeated_on_every_row")
+    for i, (_, linenumber) in enumerate(data):
+        oracle_solver.add_variable(f"cap_{i}", VarType.INTEGER, lb=0.0, ub=20.0)
+        oracle_solver.add_constraint({f"cap_{i}": 1.0}, ">=", float(linenumber), name=f"cap_ge_line_{i}")
+        if i:
+            oracle_solver.add_constraint({f"cap_{i}": 1.0, "cap_0": -1.0}, "=", 0.0, name=f"one_cap_{i}")
+    oracle_solver.set_objective({"cap_0": 1.0}, ObjSense.MINIMIZE)
+    compare_solutions(
+        rows,
+        cols,
+        oracle_solver.solve(),
+        data,
+        ["cap"],
+        decidb_objective_fn=lambda answer, columns: float(answer[0][columns.index("cap")]),
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -10,6 +10,7 @@ EXPLAIN ANALYZE and DIAGNOSE name the variants.
 Cites: guide §7.1, D5, D67, D70, D71, D72, D83.
 """
 
+import re
 import pytest
 
 from suites.language.cases import CASES, F10_SPLIT, F10_SUM, F11_VARYING, F20_JOINED_TERMS, F20_SPLIT_TERMS
@@ -34,6 +35,7 @@ from suites.language.scope_cases import answer, dump_counts, scope_solver, table
 from testkit.oracle.model import ObjSense, SolverStatus
 from testkit.judge.answer import judge_language
 from testkit.oracle.tolerance import SOLVER
+from testkit.judge.errors import INFEASIBLE
 
 X = Var("x")
 MAXIMIZE_X = Objective(ObjSense.MAXIMIZE, reduce("sum", X))
@@ -143,7 +145,7 @@ def test_equality_with_two_values_in_a_class_is_infeasible(decidb_cli, scope_sol
     solved = model.solve(scope_solver, [clause(eq(X, Col("b")), per=("g",))], MAXIMIZE_X)
     assert solved.status == SolverStatus.INFEASIBLE
     result = decidb_cli.execute_raw(_query("per t.g: x(INT)", "per t.g: x = t.b", rows))
-    assert "is infeasible" in result.stderr, result.stderr
+    assert re.search(INFEASIBLE, result.stderr), result.stderr
 
 
 def test_not_equal_keeps_every_variant(decidb_cli, scope_solver):

@@ -42,6 +42,7 @@ from suites.direct.differential import error_class
 from suites.direct.oracle_common import agree_with_oracle, outcome as _run_all, run as _run, sql_literal, values_clause
 from testkit.oracle.number_range import writes_number_out_of_range
 from testkit.oracle.tolerance import A2_SUBNORMAL, FLOAT, ORACLE_INTEGRALITY, ULP
+from testkit.judge.errors import INFEASIBLE
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -528,7 +529,7 @@ def test_a2_keyed_an_empty_interval_raises_the_solvers_infeasible_error(decidb_c
         f"SELECT id, c FROM (FROM (VALUES {_values(KEYED_ROWS)}) t({', '.join(_names(KEYED_ROWS))}) "
         "DECIDE per k: c(REAL) SUCH THAT c >= 5 AND c <= 3 MINIMIZE SUM(POWER(c - v, 2))) q"
     )
-    with pytest.raises(DeciDBCliError, match="(?i)infeasible") as direct:
+    with pytest.raises(DeciDBCliError, match=INFEASIBLE) as direct:
         _run(decidb_cli, sql, "require")
     for cli in (decidb_cli, decidb_cli_highs):
         with pytest.raises(DeciDBCliError) as solver:
@@ -732,7 +733,7 @@ def test_a2_an_empty_interval_raises_the_solvers_infeasible_error(decidb_cli, de
         f"SELECT id, c FROM (FROM (VALUES {_values(ROWS)}) t({', '.join(_names(ROWS))}) "
         f"DECIDE per (): c(REAL) SUCH THAT {bounds} MINIMIZE SUM(POWER(c - v, 2))) q"
     )
-    with pytest.raises(DeciDBCliError, match="(?i)infeasible") as direct:
+    with pytest.raises(DeciDBCliError, match=INFEASIBLE) as direct:
         _run(decidb_cli, sql, "require")
     assert "decide_direct_solve is 'require'" not in str(direct.value)
     for cli in (decidb_cli, decidb_cli_highs):
@@ -740,7 +741,7 @@ def test_a2_an_empty_interval_raises_the_solvers_infeasible_error(decidb_cli, de
             _run(cli, sql, "off")
         assert str(solver.value) == str(direct.value)
     # A count or a filter above still reads the problem.
-    with pytest.raises(DeciDBCliError, match="(?i)infeasible"):
+    with pytest.raises(DeciDBCliError, match=INFEASIBLE):
         _run(decidb_cli, f"SELECT COUNT(*) FROM ({sql}) z", "require")
 
 

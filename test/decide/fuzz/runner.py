@@ -23,6 +23,7 @@ from testkit.oracle.recorder import get_solver
 from testkit.oracle.model import ObjSense, SolverStatus
 from testkit.oracle.language import AnrModel, Objective, ScopeError
 from testkit.harness.output import assert_no_internal_leak
+from testkit.judge.errors import INFEASIBLE
 
 from . import known
 from testkit.judge.answer import judge_language
@@ -138,7 +139,7 @@ def execute(script: str, env: Mapping[str, str]) -> Outcome:
     if error:
         text = process.stderr[error.start() :].strip()
         # A bound the type cannot hold ("the constraint cannot hold") is the verdict infeasible, reached before a solve.
-        infeasible = "is infeasible" in text or "the constraint cannot hold" in text
+        infeasible = re.search(INFEASIBLE, text) is not None or "the constraint cannot hold" in text
         return Outcome("infeasible" if infeasible else "error", text=text)
     start = process.stdout.rfind("[{")
     return Outcome("answer", rows=json.loads(process.stdout[start:]) if start >= 0 else [])

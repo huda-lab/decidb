@@ -17,8 +17,6 @@ parsing will trip these.
 
 import pytest
 
-from testkit.harness.output import DeciDBCliError
-
 
 class TestNoGlobalGrammarPollution:
     """The DECIDE grammar must stay confined; global SQL parsing is untouched."""
@@ -45,20 +43,17 @@ class TestNoGlobalGrammarPollution:
     # The two productions of `func_application` the DECIDE rule sat beside: `func_name '(' ')'` and one with a
     # `func_arg_list` (any number of arguments, so a single argument adds no production).
     @pytest.mark.parametrize(
-        "call_sql",
+        "call_sql, name",
         [
-            "SELECT not_a_registered_function()",
-            "SELECT my_udf(a, b) FROM (VALUES (1, 2)) v(a, b)",
+            ("SELECT not_a_registered_function()", "not_a_registered_function"),
+            ("SELECT my_udf(a, b) FROM (VALUES (1, 2)) v(a, b)", "my_udf"),
         ],
     )
-    def test_unregistered_function_reaches_binder_not_parser(self, decidb_cli, call_sql):
+    def test_unregistered_function_reaches_binder_not_parser(self, decidb_cli, call_sql, name):
         """An unknown function name must PARSE (then fail at bind), not error at
         parse time. The bug produced a `syntax error`; the correct behavior is a
-        Catalog/binder error proving the call parsed."""
-        with pytest.raises(DeciDBCliError) as excinfo:
-            decidb_cli.execute(call_sql)
-        msg = str(excinfo.value).lower()
-        assert "syntax error" not in msg, f"Unregistered function call regressed to a parse error: {msg}"
+        Catalog error proving the call parsed."""
+        decidb_cli.assert_error_at(call_sql, kind="Catalog Error", at=name, word=f"name {name} does not exist")
 
     def test_simple_case_with_function_operand_parses(self, decidb_cli):
         """`CASE func() WHEN val THEN ...` (simple CASE, function operand) — the
@@ -69,15 +64,8 @@ class TestNoGlobalGrammarPollution:
     def test_case_when_after_decide_clause_still_parses(self, decidb_cli):
         """The DECIDE-context WHEN flag must be cleared at clause end so a CASE
         WHEN in a trailing GROUP BY / HAVING is not mis-tokenized."""
-        # Should not raise a parse error (semantic errors are fine/irrelevant here).
-        try:
-            decidb_cli.execute(
-                "SELECT l_orderkey FROM lineitem "
-                "DECIDE x(BOOL) SUCH THAT SUM(x) <= 1 "
-                "GROUP BY l_orderkey "
-                "HAVING max(l_quantity) > CASE WHEN l_orderkey > 0 THEN 0 ELSE 1 END"
-            )
-        except DeciDBCliError as e:
-            assert (
-                "syntax error" not in str(e).lower()
-            ), f"CASE WHEN after DECIDE clause regressed to a parse error: {e}"
+        # The kept columns read no decision, so the answer is the plain query's.
+        grouped = "GROUP BY l_orderkey HAVING max(l_quantity) > CASE WHEN l_orderkey > 0 THEN 0 ELSE 1 END"
+        rows, _ = decidb_cli.execute(f"SELECT l_orderkey FROM lineitem DECIDE x(BOOL) SUCH THAT SUM(x) <= 1 {grouped}")
+        plain, _ = decidb_cli.execute(f"SELECT l_orderkey FROM lineitem {grouped}")
+        assert plain and sorted(rows) == sorted(plain)

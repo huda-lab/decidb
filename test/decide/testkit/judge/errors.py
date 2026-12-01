@@ -26,6 +26,13 @@ def assert_error_output(result: subprocess.CompletedProcess[str], *, match: str 
         )
 
 
+#: The whole line of the error a solve's verdict raises (``language/errors.md`` rule 7: a verdict is the query's answer,
+#: so a test pins its line). Patterns, for ``assert_error(match=)``, ``pytest.raises(match=)`` and ``re.search``; each
+#: ends at the line's end, so ``the DECIDE query is infeasible or unbounded`` matches neither.
+INFEASIBLE = r"(?m)Invalid Input Error: the DECIDE query is infeasible$"
+UNBOUNDED = r"(?m)Invalid Input Error: the DECIDE query is unbounded$"
+
+
 #: The end of every refusal of a model class the installation cannot solve (``language/errors.md``).
 INSTALLATION_GAP = r"is not supported on this installation"
 

@@ -8,7 +8,9 @@ decides how to surface them. These tests pin the externally visible contract:
   * HiGHS's ambiguous MILP status 9 is disambiguated to a definitive error.
 """
 
+import re
 import pytest
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
 
 _OPTIMAL_SQL = """
@@ -72,7 +74,7 @@ def _combined_error(cli, sql: str) -> str:
 def _assert_friendly_error(cli, sql: str, required: str) -> None:
     combined = _combined_error(cli, sql)
     lower = combined.lower()
-    assert required.lower() in lower, f"Expected friendly error containing {required!r}, got:\n" f"{combined[:700]}"
+    assert re.search(required, combined), f"Expected the verdict {required!r}, got:\n" f"{combined[:700]}"
     assert "solver status" not in lower, (
         "Structured-result regression: raw backend status leaked through the user-facing " f"error:\n{combined[:700]}"
     )
@@ -94,8 +96,8 @@ class TestStructuredSolverResult:
     @pytest.mark.parametrize(
         ("sql", "required"),
         [
-            (_INFEASIBLE_SQL, "is infeasible"),
-            (_UNBOUNDED_LP_SQL, "is unbounded"),
+            (_INFEASIBLE_SQL, INFEASIBLE),
+            (_UNBOUNDED_LP_SQL, UNBOUNDED),
         ],
     )
     def test_highs_non_optimal_statuses_use_friendly_errors(self, decidb_cli_highs, sql, required):
@@ -128,7 +130,7 @@ class TestStructuredSolverResult:
         """
         combined = _combined_error(decidb_cli_highs, sql)
         lower = combined.lower()
-        assert "is unbounded" in lower, (
+        assert re.search(UNBOUNDED, combined), (
             "HiGHS status 9 was not disambiguated to a " f"definitive unbounded error:\n{combined[:700]}"
         )
         assert "infeasible or unbounded" not in lower, (
@@ -142,8 +144,8 @@ class TestStructuredSolverResult:
     @pytest.mark.parametrize(
         ("sql", "required"),
         [
-            (_INFEASIBLE_SQL, "is infeasible"),
-            (_UNBOUNDED_LP_SQL, "is unbounded"),
+            (_INFEASIBLE_SQL, INFEASIBLE),
+            (_UNBOUNDED_LP_SQL, UNBOUNDED),
         ],
     )
     def test_gurobi_non_optimal_statuses_use_friendly_errors(self, decidb_cli_gurobi, sql, required):

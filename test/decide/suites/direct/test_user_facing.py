@@ -11,11 +11,11 @@ import math
 
 import pytest
 
-from testkit.judge.errors import assert_error_text
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED, assert_error_text
 from testkit.harness.output import error_kind
 
 from suites.direct.oracle_common import outcome, without_gurobi
-from testkit.harness.output import INTERNAL_TAG_RE
+from testkit.harness.output import INTERNAL_NAME_RE
 from testkit.oracle.tolerance import FLOAT, N1_OBJECTIVE, SOLVER
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
@@ -194,7 +194,7 @@ def test_explain_of_a_direct_plan_shows_no_pipeline_tag(decidb_cli, shape):
     sql = "SELECT id, x FROM (VALUES (1, 2.0, 1.0), (2, 3.0, 2.0)) t(id, c, s) " f"DECIDE {_TAGGED_BOUNDS[shape]}"
     plan = _raw(decidb_cli, f"EXPLAIN {sql}").stdout
     assert "Direct solve" in plan, plan
-    leaked = INTERNAL_TAG_RE.search(plan)
+    leaked = INTERNAL_NAME_RE.search(plan)
     assert leaked is None, (leaked.group(0), plan)
 
 
@@ -635,8 +635,8 @@ def test_r1_infeasible_and_unbounded_errors_are_the_solvers_error_word_for_word(
     )
     direct = _raw(decidb_cli, sql, mode="require").stderr
     solver = _raw(decidb_cli, sql, mode="off").stderr
-    assert ("infeasible" in direct) == name.startswith("infeasible"), direct
-    assert ("unbounded" in direct) == name.startswith("unbounded"), direct
+    assert bool(re.search(INFEASIBLE, direct)) == name.startswith("infeasible"), direct
+    assert bool(re.search(UNBOUNDED, direct)) == name.startswith("unbounded"), direct
     assert direct == solver
 
 
@@ -656,7 +656,7 @@ def test_o1_monge_infeasible_error_is_the_solvers_error_word_for_word(decidb_cli
         ) q
     """
     direct = _raw(decidb_cli, sql, mode="require").stderr
-    assert "infeasible" in direct, direct
+    assert re.search(INFEASIBLE, direct), direct
     assert direct == _raw(decidb_cli, sql, mode="off").stderr
 
 

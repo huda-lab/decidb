@@ -438,19 +438,22 @@ For infeasible / unbounded tests, the oracle independently formulates the
 same ILP in gurobipy and asserts the solver's status matches:
 
 ```python
-decidb_cli.assert_error(sql, match=r"(?i)(infeasible|unbounded)")
+from testkit.judge.errors import INFEASIBLE
+
+decidb_cli.assert_error(sql, match=INFEASIBLE)
 
 # Independent cross-check:
 oracle_solver.create_model("infeas_case")
 # ... build the same ILP ...
-assert oracle_solver.solve().status in (
-    SolverStatus.INFEASIBLE, SolverStatus.UNBOUNDED,
-)
+assert oracle_solver.solve().status == SolverStatus.INFEASIBLE
 ```
 
 This guards against DeciDB falsely reporting infeasibility on a feasible
-problem (or vice versa). See `suites/messages/test_infeasible_and_unbounded.py` for the
-canonical pattern.
+problem (or vice versa). A verdict is the query's answer, so the test pins its whole line:
+`INFEASIBLE` and `UNBOUNDED` (`testkit/judge/errors.py`) match `Invalid Input Error: the DECIDE query is
+infeasible` or `… is unbounded` to the end of the line, and `the DECIDE query is infeasible or unbounded` matches
+neither. Every infeasible or unbounded check goes through them. See
+`suites/messages/test_infeasible_and_unbounded.py` for the canonical pattern.
 
 A test of an error asserts its kind and where it points, not its wording
 (`context/docs/pipeline/decisions.md` R16); the wording lives in

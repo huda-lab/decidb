@@ -9,6 +9,7 @@ on a feasible problem (or vice versa).
 import pytest
 
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
 
 class TestInfeasibleModels:
@@ -24,7 +25,7 @@ class TestInfeasibleModels:
             SUCH THAT x >= 10 AND x <= 5
             MAXIMIZE SUM(x * l_quantity)
         """,
-            match=r"(?i)infeasible",
+            match=INFEASIBLE,
         )
 
         data = duckdb_conn.execute("SELECT CAST(l_quantity AS DOUBLE) FROM lineitem WHERE l_orderkey < 10").fetchall()
@@ -47,7 +48,7 @@ class TestInfeasibleModels:
             SUCH THAT SUM(x) >= 999999
             MAXIMIZE SUM(x * l_quantity)
         """,
-            match=r"(?i)infeasible",
+            match=INFEASIBLE,
         )
 
         data = duckdb_conn.execute("SELECT CAST(l_quantity AS DOUBLE) FROM lineitem WHERE l_orderkey = 1").fetchall()
@@ -76,7 +77,7 @@ class TestInfeasibleModels:
             SUCH THAT SUM(x) >= 1 AND SUM(x * l_quantity) <= -1
             MAXIMIZE SUM(x)
         """,
-            match=r"(?i)infeasible",
+            match=INFEASIBLE,
         )
 
         data = duckdb_conn.execute("SELECT CAST(l_quantity AS DOUBLE) FROM lineitem WHERE l_orderkey < 5").fetchall()
@@ -113,7 +114,7 @@ class TestInfeasibleModels:
                 AND SUM(x) >= 1
             MAXIMIZE SUM(x * l_quantity)
         """,
-            match=r"(?i)(infeasible|WHEN conditions)",
+            match=INFEASIBLE,
         )
 
         data = duckdb_conn.execute(
@@ -288,7 +289,7 @@ class TestDegenerateConstraintRows:
         """Each spelling is reported as infeasible and names its own clause."""
         decidb_cli.assert_error(
             "SELECT id, x FROM (VALUES (1), (2)) t(id) " f"DECIDE x(INT) SUCH THAT x <= 5 AND {clause} MAXIMIZE SUM(x)",
-            match=r"(?i)infeasible",
+            match=INFEASIBLE,
         )
 
     # Every spelling ends as one kept coefficient-free row (`PushNormalizedConstraint`, `TryFoldPerRowBound`), and
@@ -348,7 +349,7 @@ class TestUnboundedModels:
             SUCH THAT x >= 1
             MAXIMIZE SUM(x)
         """,
-            match=r"(?i)unbounded",
+            match=UNBOUNDED,
         )
 
         data = duckdb_conn.execute("SELECT 1 FROM lineitem WHERE l_orderkey <= 5").fetchall()
@@ -371,7 +372,7 @@ class TestUnboundedModels:
             SUCH THAT x >= 0
             MAXIMIZE SUM(x)
         """,
-            match=r"(?i)unbounded",
+            match=UNBOUNDED,
         )
 
         data = duckdb_conn.execute("SELECT 1 FROM lineitem WHERE l_orderkey <= 5").fetchall()
@@ -403,7 +404,7 @@ class TestUnboundedModels:
             SUCH THAT SUM(x) <= 5
             MAXIMIZE SUM(x * val + y)
         """,
-            match=r"(?i)unbounded",
+            match=UNBOUNDED,
         )
 
         data = [(1, 10.0), (2, 20.0), (3, 30.0)]
@@ -439,5 +440,5 @@ class TestUnboundedModels:
             SUCH THAT x >= 1
             MAXIMIZE SUM(x)
         """,
-            match=r"(?i)unbounded",
+            match=UNBOUNDED,
         )

@@ -11,7 +11,9 @@ because every assertion here is observable from the statement itself. The relati
 contents are asserted in suites/diagnose/test_infeasible_findings.py.
 """
 
+import re
 import pytest
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
 
 _BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
@@ -35,7 +37,7 @@ class TestDiagnoseIsTheOnlyTrigger:
     )
     def test_a_bare_failure_reports_its_state_and_stops(self, mode_cli, sql, state):
         cli = mode_cli
-        cli.assert_error_at(sql, kind="Invalid Input Error", word=f"the DECIDE query is {state}")
+        cli.assert_error(sql, match={"unbounded": UNBOUNDED, "infeasible": INFEASIBLE}[state])
         out = _combined(cli.execute_raw(sql))
         # No clause, no repair, no second statement to run, and no pointer to the prefix.
         assert "suggested_change" not in out
@@ -223,8 +225,9 @@ class TestASiblingFailureIsNotACancellation:
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_no_cancellation_wording_when_a_sibling_fails(self, mode_cli):
         cli = mode_cli
-        out = _combined(cli.execute_raw(f"{_LIVE_SIBLING_WHEN_OTHER_FAILS};"))
-        assert "infeasible" in out, out[:600]
+        result = cli.execute_raw(f"{_LIVE_SIBLING_WHEN_OTHER_FAILS};")
+        out = _combined(result)
+        assert re.search(INFEASIBLE, result.stderr), out[:600]
         assert "at your request" not in out, f"A sibling's failure was reported as a cancellation:\n{out[:600]}"
         # The elapsed/memory tail belongs to that report and describes a solve that
         # was never the problem, so it must be gone too.

@@ -405,7 +405,7 @@ def test_multi_column_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_
     )
 
 
-def test_parenthesized_multi_column_per_is_the_supported_form(decidb_cli):
+def test_parenthesized_multi_column_per_is_the_supported_form(decidb_cli, duckdb_conn, oracle_solver):
     """A two-column per key (`per region, yr:` with `by (region, yr)`) binds and
     solves end-to-end."""
     sql = """
@@ -416,3 +416,14 @@ def test_parenthesized_multi_column_per_is_the_supported_form(decidb_cli):
     """
     rows, cols = decidb_cli.execute(sql)
     assert len(rows) == 2  # both singleton groups get their x selected
+
+    data = duckdb_conn.execute(
+        "SELECT id, region, yr FROM (VALUES (1,'EU',2024),(2,'US',2025)) t(id, region, yr)"
+    ).fetchall()
+    oracle_solver.create_model("per_multi_col_parenthesized")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+    for key, idxs in group_indices(data, lambda r: (r[1], r[2])).items():
+        oracle_solver.add_constraint({f"x_{i}": 1.0 for i in idxs}, ">=", 1.0, name=f"per_{key[0]}_{key[1]}")
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
+    compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": 1.0})

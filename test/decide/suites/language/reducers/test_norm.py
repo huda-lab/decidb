@@ -18,6 +18,7 @@ from testkit.oracle.model import ObjSense, VarType
 from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer, dump_counts
 from testkit.oracle.tolerance import L0, QUADRATIC, SOLVER
+from testkit.judge.errors import INFEASIBLE
 
 # Sole-norm objective so the achieved norm value *is* the objective (unique at
 # the optimum even when the assignment is not). l_orderkey <= 3 keeps it small.
@@ -227,7 +228,7 @@ def test_norm_l0_lower_bound_infeasible_explicit_m(decidb_cli):
         SUCH THAT x = 0 AND norm(x, 0, 100) >= 2
         MINIMIZE SUM(x)
     """,
-        match=r"(?i)infeasible",
+        match=INFEASIBLE,
     )
 
 
@@ -240,7 +241,7 @@ def test_norm_l0_lower_bound_infeasible_auto_m(decidb_cli):
         SUCH THAT x = 0 AND norm(x, 0) >= 2
         MINIMIZE SUM(x)
     """,
-        match=r"(?i)infeasible",
+        match=INFEASIBLE,
     )
 
 
@@ -252,7 +253,7 @@ def test_norm_l0_equality_infeasible(decidb_cli):
         SUCH THAT x = 0 AND norm(x, 0, 100) = 2
         MINIMIZE SUM(x)
     """,
-        match=r"(?i)infeasible",
+        match=INFEASIBLE,
     )
 
 
@@ -265,7 +266,7 @@ def test_norm_l0_lower_bound_infeasible_highs(decidb_cli_highs):
         SUCH THAT x = 0 AND norm(x, 0, 100) >= 2
         MINIMIZE SUM(x)
     """,
-        match=r"(?i)infeasible",
+        match=INFEASIBLE,
     )
 
 
@@ -290,7 +291,7 @@ def test_norm_l0_maximize_not_inflated(decidb_cli):
         SUCH THAT x = 0 AND norm(x, 0, 100) >= 1
         MAXIMIZE norm(x, 0, 100)
     """,
-        match=r"(?i)infeasible",
+        match=INFEASIBLE,
     )
 
 
@@ -323,7 +324,7 @@ def test_norm_l0_tolerance_pragma(decidb_cli):
     rows, _ = decidb_cli.execute(sql)
     assert rows  # default tolerance: x=1 is nonzero -> feasible
 
-    decidb_cli.assert_error("SET decide_l0_tolerance=2.0;\n" + sql, match=r"(?i)infeasible")
+    decidb_cli.assert_error("SET decide_l0_tolerance=2.0;\n" + sql, match=INFEASIBLE)
 
     # Below the floor is rejected up front.
     decidb_cli.assert_error_at(

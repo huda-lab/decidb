@@ -35,6 +35,7 @@ from testkit.oracle.model import SolverStatus, VarType
 from testkit.judge.answer import judge_language
 from testkit.harness.config import DirectSolve, Mode
 from testkit.oracle.tolerance import SOLVER
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
 #: One row of a VALUES list, and the list itself, which runs to the list's closing parenthesis. A cell is a literal, so
 #: a row holds no parenthesis but in a string, and the rows are written `(VALUES (..), (..))` on one line. A list
@@ -90,9 +91,13 @@ def _orders(sql: str, seed: str) -> dict[str, tuple]:
 def _judge(cli, solver, case: Case, sql: str) -> None:
     """Judge ``sql``, which is ``case.sql`` in some row order, as the case's phase suite judges ``case.sql``."""
     if case.error or case.status != SolverStatus.OPTIMAL:
-        refusal = _REFUSALS[case.error] if case.error else "is infeasible"
         result = cli.execute_raw(sql)
-        assert refusal in result.stderr, result.stderr
+        if case.error:
+            assert _REFUSALS[case.error] in result.stderr, result.stderr
+        else:
+            assert re.search(
+                {SolverStatus.INFEASIBLE: INFEASIBLE, SolverStatus.UNBOUNDED: UNBOUNDED}[case.status], result.stderr
+            ), result.stderr
         return
     model = case.model()
     rows = answer(cli, sql, model.warnings(case.clauses, case.objective))

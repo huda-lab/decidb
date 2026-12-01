@@ -14,6 +14,7 @@ from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
+from testkit.judge.errors import INFEASIBLE
 
 # (id, w, c): w is a data weight, c a linear coefficient.
 _ROWS = [(1, 2.0, 3.0), (2, 1.0, 5.0), (3, 4.0, 1.0)]
@@ -237,7 +238,7 @@ class TestEverySpellingIsOnePolynomial:
         result = oracle_solver.solve()
         if result.status == SolverStatus.INFEASIBLE:
             refused = decidb_cli.execute_raw(sql)
-            assert "infeasible" in refused.stderr, refused.stderr
+            assert re.search(INFEASIBLE, refused.stderr), refused.stderr
             return
         assert result.status == SolverStatus.OPTIMAL
         out, cols = decidb_cli.execute(sql)

@@ -264,10 +264,11 @@ def test_a_bound_over_a_stored_table_is_the_oracles(decidb_cli, scope_solver):
 # (execute_raw fails on an internal tag). The solver path keeps the side table in its plan.
 @pytest.mark.parametrize("explain", ["EXPLAIN", "EXPLAIN (FORMAT JSON)"])
 def test_a_side_table_shows_no_internal_tag(decidb_cli, explain):
-    decidb_cli.execute_raw(
+    result = decidb_cli.execute_raw(
         f"SET decide_direct_solve = 'off'; {explain} SELECT id, x FROM {TABLE} DECIDE x(BOOL) "
         "SUCH THAT SUM(x) by (g) <= SUM(cap) by (g) AND SUM(x) <= SUM(per k: v) MAXIMIZE SUM(p * x)"
     )
+    assert result.returncode == 0 and "DECIDE" in result.stdout, result.stderr
 
 
 KEYED_COLUMNS = ("id", "g", "h", "c", "v", "t")

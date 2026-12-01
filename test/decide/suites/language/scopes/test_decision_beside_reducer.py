@@ -13,12 +13,12 @@ Cites: guide §6.4, D30.
 
 import pytest
 
-from testkit.judge.answer import judge_rows
+from testkit.judge.answer import compare_solutions, judge_rows
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from testkit.oracle.language import CONSTANT, GLOBAL, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
-from testkit.oracle.model import ObjSense
+from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.tolerance import ORACLE_GAP
 
 
@@ -52,7 +52,7 @@ def test_query_wide_decision_beside_per_data_reducer(decidb_cli):
     assert {int(r[si]) for r in rows} == {7}, rows
 
 
-def test_row_scoped_decision_inside_reducer_remains_legal(decidb_cli):
+def test_row_scoped_decision_inside_reducer_remains_legal(decidb_cli, duckdb_conn, oracle_solver):
     """Row scope is legal when the reducer owns the row-to-one collapse."""
     rows, cols = decidb_cli.execute(
         """
@@ -65,6 +65,14 @@ def test_row_scoped_decision_inside_reducer_remains_legal(decidb_cli):
     )
     xi = cols.index("x")
     assert sum(int(r[xi]) * int(r[cols.index("p")]) for r in rows) <= 6
+
+    data = duckdb_conn.execute("SELECT id, p FROM (VALUES (1, 1), (2, 2), (3, 3)) t(id, p)").fetchall()
+    oracle_solver.create_model("row_scoped_inside_reducer")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=3.0)
+    oracle_solver.add_constraint({f"x_{i}": float(data[i][1]) for i in range(len(data))}, "<=", 6.0, name="sum_px")
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
+    compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": 1.0})
 
 
 def test_row_scoped_decision_beside_data_reducer_answers(decidb_cli, scope_solver):

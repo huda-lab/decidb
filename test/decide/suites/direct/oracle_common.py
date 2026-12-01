@@ -21,6 +21,7 @@ import pytest
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import SolverStatus
 from testkit.cases.sqltext import typed_literal as sql_literal  # noqa: F401 -- the direct suites import it from here
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
 from suites.direct.differential import error_class
 
@@ -77,7 +78,7 @@ def agree_with_oracle(cli, sql, oracle, check_assignment, modes=("off", "require
     0), before its answer or its error; the direct path prints none.
     """
     if oracle.status in (SolverStatus.INFEASIBLE, SolverStatus.UNBOUNDED):
-        pattern = r"(?i)infeasible" if oracle.status == SolverStatus.INFEASIBLE else r"(?i)unbounded"
+        pattern = INFEASIBLE if oracle.status == SolverStatus.INFEASIBLE else UNBOUNDED
         for mode in modes:
             with pytest.raises(DeciDBCliError, match=pattern):
                 run(cli, sql, mode, number_range and mode == "off", warnings if mode == "off" else ())

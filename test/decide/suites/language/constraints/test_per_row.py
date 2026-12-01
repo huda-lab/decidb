@@ -460,7 +460,7 @@ def test_perrow_division_by_zero_column_errors_cleanly(decidb_cli):
     """When a coefficient expression evaluates to NaN/Infinity at some row
     (e.g., `x / col` with a zero in the column), the NaN guard must fire
     instead of silently feeding garbage to the solver."""
-    decidb_cli.assert_error(
+    decidb_cli.assert_error_at(
         """
         WITH data AS (
             SELECT 1 AS id, 2.0 AS w UNION ALL
@@ -473,5 +473,7 @@ def test_perrow_division_by_zero_column_errors_cleanly(decidb_cli):
             AND x <= 5
         MAXIMIZE SUM(x)
     """,
-        match=r"NaN|Infinity|Division by zero",
+        kind="Invalid Input Error",
+        at="w",
+        word="is NaN or infinite on some rows",
     )

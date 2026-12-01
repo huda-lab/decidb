@@ -8,6 +8,8 @@ that stay are checked here too: `scalar` as a name and a relation-qualified name
 import pytest
 
 from suites.language.scope_cases import table
+from testkit.judge.answer import compare_solutions
+from testkit.oracle.model import ObjSense, VarType
 
 COLUMNS = ("id", "cap", "g")
 ROWS = ((1, 3, "A"), (2, 5, "A"), (3, 7, "B"))
@@ -16,6 +18,17 @@ T = table("t", COLUMNS, ROWS)
 
 def _query(declarations="x(INT)", clauses="x <= cap", objective="MAXIMIZE SUM(x)", select="id, x"):
     return f"SELECT {select} {T} DECIDE {declarations} SUCH THAT {clauses} {objective} ORDER BY id"
+
+
+def _judge_capped(oracle_solver, name, rows, cols, decision, data):
+    """DeciDB's ``id, <decision>`` answer against MAXIMIZE SUM(decision) over INT ``0 <= decision <= cap``, ``data``
+    holding each row's ``(id, cap)``."""
+    oracle_solver.create_model(name)
+    for i, (_, cap) in enumerate(data):
+        oracle_solver.add_variable(f"{decision}_{i}", VarType.INTEGER)
+        oracle_solver.add_constraint({f"{decision}_{i}": 1.0}, "<=", float(cap), name=f"cap_{i}")
+    oracle_solver.set_objective({f"{decision}_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
+    compare_solutions(rows, cols, oracle_solver.solve(), data, [decision], coeff_fn=lambda row: {decision: 1.0})
 
 
 # ---------------------------------------------------------------------------
@@ -115,16 +128,26 @@ def test_a_relation_qualified_decision_in_a_when_per_or_by_is_refused(decidb_cli
     )
 
 
-def test_scalar_stays_a_name(decidb_cli):
+def test_scalar_stays_a_name(decidb_cli, duckdb_conn, oracle_solver):
     """`scalar` is a decision name like any other."""
-    assert decidb_cli.execute(_query("scalar(INT)", "scalar <= cap", "MAXIMIZE SUM(scalar)", "id, scalar"))[0]
+    rows, cols = decidb_cli.execute(_query("scalar(INT)", "scalar <= cap", "MAXIMIZE SUM(scalar)", "id, scalar"))
+    assert rows
+    data = duckdb_conn.execute(f"SELECT id, cap {T}").fetchall()
+    _judge_capped(oracle_solver, "scalar_stays_a_name", rows, cols, "scalar", data)
 
 
-def test_qualified_names_that_are_not_decisions_still_bind(decidb_cli):
+def test_qualified_names_that_are_not_decisions_still_bind(decidb_cli, duckdb_conn, oracle_solver):
     """A struct field or a relation's column named like a decision is data."""
     sql = f"""SELECT id, open FROM (SELECT *, {{'open': cap}} AS s FROM (VALUES (1, 3), (2, 5)) v(id, cap)) t
         DECIDE open(INT) SUCH THAT open <= t.s.open AND open <= s.open MAXIMIZE SUM(open) ORDER BY id"""
-    assert decidb_cli.execute(sql)[0] == decidb_cli.execute(sql.replace("t.s.open", "cap").replace("s.open", "cap"))[0]
+    rows, cols = decidb_cli.execute(sql)
+    assert rows == decidb_cli.execute(sql.replace("t.s.open", "cap").replace("s.open", "cap"))[0]
+
+    # The struct field, read by DuckDB, is each row's cap: both bounds are the same number.
+    data = duckdb_conn.execute(
+        "SELECT id, t.s.open FROM (SELECT *, {'open': cap} AS s FROM (VALUES (1, 3), (2, 5)) v(id, cap)) t"
+    ).fetchall()
+    _judge_capped(oracle_solver, "struct_field_named_like_a_decision", rows, cols, "open", data)
 
 
 def test_a_relation_before_a_colon_is_a_syntax_error(decidb_cli):

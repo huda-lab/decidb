@@ -65,6 +65,7 @@ import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.oracle.tolerance import SOLVER
+from testkit.judge.errors import INFEASIBLE
 
 
 def test_infinite_bound_survives_the_rebuilt_rhs(decidb_cli, duckdb_conn, oracle_solver):
@@ -118,7 +119,7 @@ def test_infinite_bound_wrong_direction_is_infeasible(decidb_cli):
     infeasible before any backend reads it, as the rebuilt spelling's is.
     """
     for bound in ("x + l_linenumber >= 1e1000::DOUBLE", "x >= 1e1000::DOUBLE"):
-        decidb_cli.assert_error_at(
+        decidb_cli.assert_error(
             f"""
             SELECT l_orderkey, x
             FROM lineitem WHERE l_orderkey <= 3
@@ -126,8 +127,7 @@ def test_infinite_bound_wrong_direction_is_infeasible(decidb_cli):
             SUCH THAT x <= 6 AND {bound}
             MAXIMIZE SUM(x)
         """,
-            kind="Invalid Input Error",
-            word="infeasible",
+            match=INFEASIBLE,
         )
 
 
@@ -213,7 +213,7 @@ def test_unreachable_minmax_bound_is_infeasible(decidb_cli):
     half and this hard half, and the easy half is satisfiable on its own.
     """
     for constraint in ("MAX(x) >= 1e1000::DOUBLE", "MIN(x) <= -1e1000", "MAX(x) = 1e1000::DOUBLE"):
-        decidb_cli.assert_error_at(
+        decidb_cli.assert_error(
             f"""
             SELECT l_orderkey, x
             FROM lineitem WHERE l_orderkey <= 3
@@ -221,8 +221,7 @@ def test_unreachable_minmax_bound_is_infeasible(decidb_cli):
             SUCH THAT x >= 0 AND x <= 6 AND {constraint}
             MAXIMIZE SUM(x)
         """,
-            kind="Invalid Input Error",
-            word="infeasible",
+            match=INFEASIBLE,
         )
 
 
@@ -409,7 +408,7 @@ def test_data_reducer_unreachable_bound_is_infeasible(decidb_cli):
     emitted per row carrying the unreachable bound, exactly as the literal
     spelling already was.
     """
-    decidb_cli.assert_error_at(
+    decidb_cli.assert_error(
         """
         WITH data AS (
             SELECT 0 AS g, -1e1000::DOUBLE AS cap UNION ALL
@@ -422,8 +421,7 @@ def test_data_reducer_unreachable_bound_is_infeasible(decidb_cli):
         SUCH THAT x >= 0 AND x <= 6 AND per g: min(x) by (g) <= max(cap) by (g)
         MAXIMIZE SUM(x)
     """,
-        kind="Invalid Input Error",
-        word="infeasible",
+        match=INFEASIBLE,
     )
 
 
@@ -477,7 +475,7 @@ def test_highs_answers_an_unreachable_bound_as_infeasible(decidb_cli_highs, cons
         SUCH THAT x >= 0 AND x <= 6 AND {constraint}
         MAXIMIZE SUM(x)
     """,
-        match=r"(?i)infeasible",
+        match=INFEASIBLE,
     )
 
 
@@ -518,6 +516,4 @@ def test_an_unreachable_floor_is_infeasible_wherever_it_is_written(
     sql = f"SELECT id FROM (VALUES (1, 'a'), (2, 'b')) t(id, g) DECIDE {declare} SUCH THAT {clause} {objective}"
     for cli in (decidb_cli_gurobi, decidb_cli_highs):
         for mode in ("off", "auto"):
-            cli.assert_error_at(
-                f"SET decide_direct_solve='{mode}'; {sql}", kind="Invalid Input Error", word="infeasible"
-            )
+            cli.assert_error(f"SET decide_direct_solve='{mode}'; {sql}", match=INFEASIBLE)

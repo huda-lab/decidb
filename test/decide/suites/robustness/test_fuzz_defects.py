@@ -4,6 +4,7 @@ import pytest
 
 from suites.language.scope_cases import answer
 from testkit.harness.config import Mode, Solver
+from testkit.judge.errors import INFEASIBLE
 
 SETUP = "SET decide_direct_solve = 'off';\n"
 
@@ -72,9 +73,7 @@ def test_a_crossed_box_leaves_every_helper_bounded_on_highs(decidb_cli):
             <= ((t.cap - max(min(per t.k: t.v) by (t.h, t.w + t.v)) by (t.g)) - 5)
         MAXIMIZE sum(t.c * x) + sum(y) + sum(z) + min(when t.p: (y + min(when t.v > 1 per t.h: y) by (t.h, t.w + t.v)))
         ORDER BY t.id"""
-    decidb_cli.under(Mode(solver=Solver.HIGHS)).assert_error_at(
-        SETUP + sql, kind="Invalid Input Error", word="infeasible"
-    )
+    decidb_cli.under(Mode(solver=Solver.HIGHS)).assert_error(SETUP + sql, match=INFEASIBLE)
 
 
 #: Group b's rows fail the reducer's own `when`, so it holds no instance and constrains nothing: its bound, 4 and 5, is

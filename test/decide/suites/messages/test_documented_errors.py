@@ -22,6 +22,7 @@ import pytest
 
 from suites.messages import documented_errors
 from testkit.harness.config import Mode, Solver
+from testkit.judge.errors import assert_error_text
 
 ERRORS_MD = Path(__file__).resolve().parents[4] / "context" / "docs" / "language" / "errors.md"
 
@@ -536,14 +537,13 @@ def test_a_case_states_a_word_of_its_row(key):
 
 @_EACH_CASE
 def test_the_row_is_raised(decidb_cli, key):
+    """The case raises its row, and not a row whose message holds its word and more (`the DECIDE query is infeasible`
+    is not reached by `the DECIDE query is infeasible or unbounded`)."""
     case, row = CASES[key], ROWS[key]
-    decidb_cli.under(case.mode).assert_error_at(
-        case.sql,
-        kind=row.kind or case.kind,
-        at=case.at,
-        word=case.word,
-        expect_number_range=case.expect_number_range,
-    )
+    result = decidb_cli.under(case.mode).execute_raw(case.sql, expect_number_range=case.expect_number_range)
+    assert_error_text(result.stderr, kind=row.kind or case.kind, at=case.at, word=case.word, stdout=result.stdout)
+    longer = [other for other in ROWS if other != key and case.word in other and other in result.stderr]
+    assert not longer, f"the case raises {longer[0]!r}, not {key!r}:\n{result.stderr[:500]}"
 
 
 @pytest.mark.parametrize("key", list(REACHED_BY))

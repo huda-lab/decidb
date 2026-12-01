@@ -10,6 +10,7 @@ import pytest
 
 from testkit.judge.answer import judge_rows
 from testkit.oracle.tolerance import FLOAT
+from testkit.judge.errors import INFEASIBLE
 
 _ROWS = "(VALUES (1, -2), (2, 3), (3, -1)) t(id, c)"
 _DATA = (-2, 3, -1)
@@ -426,7 +427,7 @@ def test_a_bound_below_every_value_is_infeasible_not_a_box(mode_cli):
         DECIDE x(INT)
         SUCH THAT x <= 5 AND x <= -'inf'::DOUBLE
         MAXIMIZE SUM(x)"""
-    cli.assert_error_at(sql, kind="Invalid Input Error", word="infeasible")
+    cli.assert_error(sql, match=INFEASIBLE)
 
 
 def test_an_objective_adds_a_positive_term_after_the_first_term_beside_its_max(decidb_cli_gurobi, decidb_cli_highs):
