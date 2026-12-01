@@ -25,7 +25,6 @@ Cites: guide §2, D41.
 
 import pytest
 
-from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.encodings import add_in_domain

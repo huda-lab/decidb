@@ -367,9 +367,9 @@ one group at a time. No test asserts an answer its docstring derives.
 
 - **`suites/tooling/test_language_oracle.py`** — the ANR evaluator against three independent readings: the deck's and
   the rulings' hand computations (every case's instances, optimum, error and status; the shared extremum of deck p. 115
-  and the collapsed singleton of p. 112); exhaustive enumeration over small domains against the solved model; and
-  DeciDB's feasibility with every decision fixed, assignment by assignment, over a helper-decision clause and a keyed
-  decision (the status grid). Oracle, hand-checked and brute force.
+  and the collapsed singleton of p. 112); and exhaustive enumeration over small domains against the solved model.
+  Oracle, hand-checked and brute force. DeciDB's feasibility with every decision fixed, assignment by assignment, over a
+  helper-decision clause and a keyed decision (the status grid) is in `suites/language/reducers/test_by.py`.
 
 ## Old spellings and the leak guard
 

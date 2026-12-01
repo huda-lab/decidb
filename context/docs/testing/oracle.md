@@ -171,7 +171,7 @@ that no name fits keeps its number.
 
 Beside the nine names the module holds `L0`, the default of `decide_l0_tolerance` (`norm(e, 0)` counts a row when
 `|e| >= L0`), which `suites/tooling/test_testkit_judge.py` checks against the binary; a register of constants measured
-on one direct-solve rule's cases (`N1_BALL`, `N1_DIRECT_BALL`, `N1_OBJECTIVE`, `R4_OBJECTIVE`, `A2_SUBNORMAL`, and
+on one direct-solve rule's cases (`N1_DIRECT_BALL`, `N1_OBJECTIVE`, `R4_OBJECTIVE`, `A2_SUBNORMAL`, and
 `N1_SOLVER`, twice `QUADRATIC`), kept at their measured values; and `TWO_GAPS`, the room of an objective where DeciDB
 and the oracle each stop within the oracle's gap of the optimum, `Rel(2 * ORACLE_GAP, QUADRATIC)`.
 

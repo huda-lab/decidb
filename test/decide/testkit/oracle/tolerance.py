@@ -50,8 +50,6 @@ L0: Final = 1e-4
 
 # The register: constants measured on one rule's cases (context/docs/direct_solve/rules/), kept at their values.
 
-#: N1's ball constraint on the solver path's answer, relative to the limit (n1_euclidean_ball/done.md).
-N1_BALL: Final = 1e-7
 #: N1's ball constraint on the direct path's answer, relative to the limit (n1_euclidean_ball/done.md).
 N1_DIRECT_BALL: Final = 1e-14
 #: N1's objective, relative (n1_euclidean_ball/done.md).
