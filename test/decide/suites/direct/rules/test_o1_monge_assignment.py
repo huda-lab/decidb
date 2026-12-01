@@ -23,6 +23,8 @@ from collections import Counter
 
 import pytest
 
+from testkit.judge.alignment import Placed, mapped
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import agree_with_oracle, outcome, run, same_error_on_both_paths, sql_literal
@@ -206,18 +208,26 @@ def _oracle_model(oracle_solver, case):
     return oracle_solver.solve()
 
 
-def _check_assignment(case, oracle, rows, columns, mode):
-    """The rows are the whole pair set, each class has one selected pair, and the cost is the oracle's."""
+def _check_assignment(case, oracle, rows, columns, mode, keys=("lid", "lpos", "rid", "rpos"), same=tuple):
+    """The rows are the whole pair set, and the oracle judges their x. `same` reads a pair as SQL equality sees it."""
     left, right = _kept(case)
-    assert columns == ["lid", "lpos", "rid", "rpos", "x"], mode
-    assert Counter(tuple(row[:4]) for row in rows) == Counter(l + r for l in left for r in right), mode
-    assert all(type(row[4]) is int and row[4] in (0, 1) for row in rows), mode
-    for classes, part in ((left, slice(0, 2)), (right, slice(2, 4))):
-        for distinct in set(classes):
-            selected = sum(row[4] for row in rows if tuple(row[part]) == distinct)
-            assert selected == 1, (mode, distinct, selected)
-    cost = sum(_coefficient(case, row[1], row[3]) * row[4] for row in rows)
-    assert cost == pytest.approx(oracle.objective_value, abs=SOLVER), (mode, cost, oracle.objective_value)
+    assert columns == [*keys, "x"], mode
+    assert Counter(same(row[:4]) for row in rows) == Counter(same(l + r) for l in left for r in right), mode
+    assert all(type(row[4]) is int for row in rows), mode
+    # Each row on the variable of its pair; equal pairs share their variables in any order.
+    variables = {}
+    for i, l in enumerate(left):
+        for j, r in enumerate(right):
+            variables.setdefault(same(l + r), []).append(f"x_{i}_{j}")
+
+    def place(answer):
+        free = {pair: list(names) for pair, names in variables.items()}
+        for row in range(len(answer.rows)):
+            pool = free.get(same(tuple(answer.cell(row, key) for key in keys)))
+            yield Placed(variable=pool.pop() if pool else None, value=answer.cell(row, "x"), row=row, column="x")
+
+    owned = {name for names in variables.values() for name in names}
+    judge_against_oracle(rows, columns, oracle, mapped(place, owned.__contains__, decisions=["x"]), tolerance=SOLVER)
 
 
 def _agree(decidb_cli, oracle_solver, name, wrap="plain"):
@@ -457,17 +467,8 @@ def _same_value(value):
 
 def _check_keyed_assignment(case, oracle, rows, columns, mode):
     """`_check_assignment` for a DOUBLE key, whose classes are compared as SQL compares them."""
-    left, right = case["left"], case["right"]
-    assert columns == ["lkey", "lpos", "rkey", "rpos", "x"], mode
-    same = lambda row: tuple(_same_value(v) for v in row)
-    assert Counter(same(row[:4]) for row in rows) == Counter(same(l + r) for l in left for r in right), mode
-    assert all(type(row[4]) is int and row[4] in (0, 1) for row in rows), mode
-    for classes, part in ((left, slice(0, 2)), (right, slice(2, 4))):
-        for distinct in {same(row) for row in classes}:
-            selected = sum(row[4] for row in rows if same(row[part]) == distinct)
-            assert selected == 1, (mode, distinct, selected)
-    cost = sum(_coefficient(case, row[1], row[3]) * row[4] for row in rows)
-    assert cost == pytest.approx(oracle.objective_value, abs=SOLVER), (mode, cost, oracle.objective_value)
+    same = lambda row: tuple(_same_value(v) for v in row)  # noqa: E731
+    _check_assignment(case, oracle, rows, columns, mode, ("lkey", "lpos", "rkey", "rpos"), same)
 
 
 @pytest.mark.parametrize("name", sorted(KEYED_CASES))

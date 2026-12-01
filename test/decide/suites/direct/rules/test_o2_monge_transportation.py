@@ -17,6 +17,8 @@ from collections import Counter
 
 import pytest
 
+from testkit.judge.alignment import Placed, mapped
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.tolerance import FLOAT, SOLVER
 from testkit.oracle.model import ObjSense, VarType
 
@@ -197,20 +199,31 @@ def _oracle_model(oracle_solver, case):
 
 
 def _check_flows(case, oracle, rows, columns, mode):
-    """The rows are the whole pair set, every flow is at least 0 and every class ships its mass, all within the
-    tolerance, and the cost is the oracle's."""
+    """The rows are the whole pair set, and the oracle judges their flows."""
     sources, destinations = case["sources"], case["destinations"]
     assert columns == ["sid", "spos", "supply", "did", "dpos", "demand", "flow"], mode
     assert Counter(tuple(row[:6]) for row in rows) == Counter(s + d for s in sources for d in destinations), mode
-    assert all(type(row[6]) is float and row[6] >= -TOLERANCE for row in rows), mode
-    for distinct, mass in {_source_class(case, row): row[2] for row in sources}.items():
-        shipped = sum(row[6] for row in rows if _source_class(case, row[0:3]) == distinct)
-        assert shipped == pytest.approx(mass, abs=TOLERANCE), (mode, distinct, shipped)
-    for distinct in set(destinations):
-        shipped = sum(row[6] for row in rows if tuple(row[3:6]) == distinct)
-        assert shipped == pytest.approx(distinct[2], abs=TOLERANCE), (mode, distinct, shipped)
-    cost = sum(case["cost"](row[1], row[4]) * row[6] for row in rows)
-    assert cost == pytest.approx(oracle.objective_value, rel=FLOAT, abs=TOLERANCE), (mode, cost, oracle.objective_value)
+    assert all(type(row[6]) is float for row in rows), mode
+    # Each row on the variable of its pair; equal pairs share their variables in any order.
+    variables = {}
+    for i, s in enumerate(sources):
+        for j, d in enumerate(destinations):
+            variables.setdefault(s + d, []).append(f"flow_{i}_{j}")
+
+    def place(answer):
+        free = {pair: list(names) for pair, names in variables.items()}
+        for row in range(len(answer.rows)):
+            pool = free.get(tuple(answer.cell(row, column) for column in columns[:6]))
+            yield Placed(variable=pool.pop() if pool else None, value=answer.cell(row, "flow"), row=row, column="flow")
+
+    owned = {name for names in variables.values() for name in names}
+    judge_against_oracle(
+        rows,
+        columns,
+        oracle,
+        mapped(place, owned.__contains__, decisions=["flow"]),
+        tolerance=max(TOLERANCE, FLOAT * abs(oracle.objective_value)),
+    )
 
 
 def _agree(decidb_cli, oracle_solver, name, wrap="plain"):
@@ -234,11 +247,9 @@ def test_o2_monge_agrees_inside_a_parent_join(decidb_cli, oracle_solver):
     oracle = _oracle_model(oracle_solver, case)
     sql = _sql(case, wrap="parent_join")
     for mode in ("off", "require"):
-        rows, _ = run(decidb_cli, sql, mode)
-        # The parent keeps every pair of every source, so the destinations' totals are whole too.
-        assert len(rows) == len(case["sources"]) * len(case["destinations"]), mode
-        cost = sum(case["cost"](row[1], row[4]) * row[6] for row in rows)
-        assert cost == pytest.approx(oracle.objective_value, rel=FLOAT, abs=TOLERANCE), mode
+        # The parent keeps every pair of every source, so the answer is the whole pair set.
+        rows, columns = run(decidb_cli, sql, mode)
+        _check_flows(case, oracle, rows, columns, mode)
 
 
 @pytest.mark.parametrize("empty", ["sources", "destinations"])

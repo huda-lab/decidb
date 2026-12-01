@@ -46,16 +46,16 @@ from suites.direct.oracle_common import (
     values_clause,
     without_gurobi,
 )
-from testkit.oracle.tolerance import N1_BALL, N1_DIRECT_BALL, N1_OBJECTIVE, QUADRATIC, ULP
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
+from testkit.oracle.tolerance import N1_DIRECT_BALL, N1_OBJECTIVE, QUADRATIC, ULP
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
 
 BIG = 1e30  # the oracle reads a bound this large as none
 
-_BALL_TOLERANCE = N1_BALL
 _DIRECT_BALL_TOLERANCE = N1_DIRECT_BALL
-_BOX_TOLERANCE = 1e-5  # a zero threshold: no oracle side, so not ORACLE_INTEGRALITY
 _OBJECTIVE_TOLERANCE = N1_OBJECTIVE
 
 # ---------------------------------------------------------------------------
@@ -559,26 +559,27 @@ def _solve_with_oracle(oracle_solver, case_):
 def _check_assignment(case_, rows, columns, oracle, mode):
     assert columns == ["id", "x"], mode
     assert [row[0] for row in rows] == [row["id"] for row in case_.rows], mode
+    assert all(isinstance(row[1], float) for row in rows), (mode, rows)
+    _judge(rows, columns, oracle)
+    if mode != "require":
+        return
+    # The direct path holds the ball to its own rounding, which is tighter than the judge's room.
     values = {row[0]: row[1] for row in rows}
-    for source in case_.rows:
-        value = values[source["id"]]
-        assert isinstance(value, float), (mode, source["id"], value)
-        assert case_.free or value >= -_BOX_TOLERANCE, (mode, source["id"], value)
     ball = BALLS[case_.ball]
-    tolerance = _DIRECT_BALL_TOLERANCE if mode == "require" else _BALL_TOLERANCE
     for key, (members, limit) in _groups(case_).items():
         length = sum(ball.factor(row) * values[row["id"]] ** 2 for row in members)
-        assert length <= limit + tolerance * max(1.0, abs(limit)), (mode, key, length, limit)
-    objective = OBJECTIVES[case_.objective]
-    if objective.coefficients is None:
-        return
-    total = 0.0
-    for source in case_.rows:
-        k, b = objective.coefficients(source)
-        value = values[source["id"]]
-        total += k * value * value + b * value
-    expected = oracle.objective_value
-    assert abs(total - expected) <= _OBJECTIVE_TOLERANCE * max(1.0, abs(expected)), (mode, total, expected)
+        assert length <= limit + _DIRECT_BALL_TOLERANCE * max(1.0, abs(limit)), (mode, key, length, limit)
+
+
+def _judge(rows, columns, oracle):
+    """`rows` (id, x) against the oracle, whose variables are `x_<id>`."""
+    judge_against_oracle(
+        rows,
+        columns,
+        oracle,
+        by_template({"x": "x_{id}"}),
+        tolerance=_OBJECTIVE_TOLERANCE * max(1.0, abs(oracle.objective_value)),
+    )
 
 
 def _agree(decidb_cli, oracle_solver, case_, wrap="plain"):
@@ -881,13 +882,14 @@ def test_n1_a_subnormal_h_under_a_huge_limit_stays_inside_the_ball(decidb_cli):
     assert _on_the_ball(values, 1.0, 1e300), values
 
 
-def _objective(scores, values):
-    return sum(score * value for score, value in zip(scores, values))
+def _judge_scaled(values, scale, oracle):
+    """The direct answer (ids 1, 2, ...) mapped onto the unit problem by `z = x * scale`, against the unit oracle."""
+    _judge([(id_, value * scale) for id_, value in enumerate(values, start=1)], ["id", "x"], oracle)
 
 
 def test_n1_a_huge_limit_over_a_small_factor_is_the_unit_ball_scaled(decidb_cli, oracle_solver):
     # The oracle solves the same scores on the unit ball (B = 1, q = 1). Scaling every x by sqrt(B / q) maps its answer
-    # onto the ball of limit 1e300 and factor 1e-10, so the direct objective divided by that radius equals the oracle's.
+    # onto the ball of limit 1e300 and factor 1e-10, so the direct answer divided by that radius is the oracle's.
     # B / q = 1e310 passes a DOUBLE, so the radius is written sqrt(B) / sqrt(q).
     unit = Case((_row(1, 3.0), _row(2, 4.0)), "b1", "max")
     oracle = _solve_with_oracle(oracle_solver, unit)
@@ -897,15 +899,14 @@ def test_n1_a_huge_limit_over_a_small_factor_is_the_unit_ball_scaled(decidb_cli,
     )
     values = _direct_values(decidb_cli, sql)
     radius = math.sqrt(1e300) / math.sqrt(1e-10)
-    objective = _objective((3.0, 4.0), values) / radius
-    assert abs(objective - oracle.objective_value) <= _OBJECTIVE_TOLERANCE * max(1.0, abs(oracle.objective_value))
+    _judge_scaled(values, 1.0 / radius, oracle)
     assert _on_the_ball(values, 1e-10, 1e300), values
 
 
 def test_n1_a_subnormal_h_under_a_huge_limit_is_the_unit_ball_scaled(decidb_cli, oracle_solver):
     # The oracle solves scores 1 and 2 on the unit ball. Scores 2^-537 and 2^-536 are those times 2^-537, and their
     # squares sum to the subnormal h = 5 * 2^-1074. The answer on B = 1e300 is the oracle's times sqrt(B), so the direct
-    # objective divided by 2^-537 * sqrt(B) equals the oracle's. The plan warns that h is below the normal range.
+    # answer divided by sqrt(B) is the oracle's. The plan warns that h is below the normal range.
     unit = Case((_row(1, 1.0), _row(2, 2.0)), "b1", "max")
     oracle = _solve_with_oracle(oracle_solver, unit)
     sql = (
@@ -914,9 +915,7 @@ def test_n1_a_subnormal_h_under_a_huge_limit_is_the_unit_ball_scaled(decidb_cli,
         "DECIDE x(REAL) SUCH THAT SUM(POWER(x, 2)) <= l MAXIMIZE SUM(s * x)) q ORDER BY id"
     )
     values = _direct_values(decidb_cli, sql, number_range=True)
-    score_scale = 2.0**-537
-    objective = _objective((score_scale, 2 * score_scale), values) / (score_scale * math.sqrt(1e300))
-    assert abs(objective - oracle.objective_value) <= _OBJECTIVE_TOLERANCE * max(1.0, abs(oracle.objective_value))
+    _judge_scaled(values, 1.0 / math.sqrt(1e300), oracle)
 
 
 def test_n1_a_square_factor_of_1e308_has_the_target_of_the_factor_one_problem(decidb_cli, oracle_solver):
@@ -960,10 +959,8 @@ def test_n1_weights_from_1e_150_to_1e150_are_the_unit_problem_scaled(decidb_cli,
     oracle = _solve_with_oracle(oracle_solver, Case(WORKED, "root_b5", "max"))
     values = _direct_values(decidb_cli, _weighted_pair(scale, ratio, limit))
     weight = float(scale)
-    # The objective on the scale z = unscale * x is the unit problem's.
-    assert _objective((1.0, 4.0), values) * unscale(weight) == pytest.approx(
-        oracle.objective_value, rel=_OBJECTIVE_TOLERANCE
-    )
+    # On the scale z = unscale * x the answer is the unit problem's.
+    _judge_scaled(values, unscale(weight), oracle)
     # Both rows sit on the ball: the sum of q * x^2 is the limit, written as a norm so that no square leaves the range.
     q = (q_of(weight), q_of(weight * ratio))
     assert math.hypot(*(math.sqrt(factor) * value for factor, value in zip(q, values))) == pytest.approx(
