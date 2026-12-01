@@ -85,7 +85,6 @@ def test_a_declared_bound_beyond_int32_returns_the_optimum(decidb_cli, oracle_so
     result = _single_int_oracle(oracle_solver, "declared_bound", _LIMIT)
 
     assert result.status == SolverStatus.OPTIMAL
-    assert rows[0][1] == result.objective_value == _LIMIT
     judge_against_oracle(rows, cols, result, by_template({"x": "x"}))
 
 
@@ -100,7 +99,6 @@ def test_a_bound_read_from_data_beyond_int32_returns_the_optimum(decidb_cli, ora
     result = _single_int_oracle(oracle_solver, "bound_from_data", _LIMIT)
 
     assert result.status == SolverStatus.OPTIMAL
-    assert rows[0][1] == result.objective_value == _LIMIT
     judge_against_oracle(rows, cols, result, by_template({"x": "x"}))
 
 
@@ -116,7 +114,6 @@ def test_an_aggregate_row_beyond_int32_returns_the_optimum(decidb_cli, oracle_so
     result = _single_int_oracle(oracle_solver, "aggregate_row", _LIMIT)
 
     assert result.status == SolverStatus.OPTIMAL
-    assert rows[0][1] == result.objective_value == _LIMIT
     judge_against_oracle(rows, cols, result, by_template({"x": "x"}))
 
 
@@ -142,7 +139,6 @@ def test_a_large_bound_with_a_small_answer_still_answers(decidb_cli, oracle_solv
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    assert rows[0][1] == result.objective_value == 10
     judge_against_oracle(rows, cols, result, by_template({"x": "x"}))
 
 
@@ -162,7 +158,6 @@ def test_the_int32_boundary_reads_back_exactly(decidb_cli, oracle_solver):
     result = _single_int_oracle(oracle_solver, "int32_boundary", boundary)
 
     assert result.status == SolverStatus.OPTIMAL
-    assert rows[0][1] == result.objective_value == boundary
     judge_against_oracle(rows, cols, result, by_template({"x": "x"}))
 
 
@@ -179,7 +174,7 @@ def test_an_int_decision_is_a_bigint_column(decidb_cli):
     assert rows[0][1] == "BIGINT"
 
 
-def test_a_bool_decision_is_unaffected(decidb_cli):
+def test_a_bool_decision_is_unaffected(decidb_cli, oracle_solver):
     """`BOOL` did not widen, and did not need to.
 
     Its domain is 0/1, so it cannot reach the range that broke `INT`; widening it
@@ -187,7 +182,7 @@ def test_a_bool_decision_is_unaffected(decidb_cli):
     in the same query, because the two sharing a query is what makes the mixed width
     observable at all.
     """
-    rows, _ = decidb_cli.execute(
+    rows, cols = decidb_cli.execute(
         """
         SELECT id, typeof(b) AS b_type, typeof(x) AS x_type, b, x
         FROM (VALUES (1)) t(id)
@@ -199,7 +194,14 @@ def test_a_bool_decision_is_unaffected(decidb_cli):
 
     assert rows[0][1] == "INTEGER"
     assert rows[0][2] == "BIGINT"
-    assert rows[0][3] + rows[0][4] == 5
+    oracle_solver.create_model("bool_beside_int")
+    oracle_solver.add_variable("b", VarType.BINARY)
+    oracle_solver.add_variable("x", VarType.INTEGER, lb=0.0)
+    oracle_solver.add_constraint({"b": 1.0, "x": 1.0}, "<=", 5.0, name="total")
+    oracle_solver.set_objective({"b": 1.0, "x": 1.0}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_template({"b": "b", "x": "x"}))
 
 
 def test_a_value_past_exact_integer_range_is_refused_in_sql_terms(decidb_cli):
@@ -230,16 +232,16 @@ def test_a_value_past_exact_integer_range_is_refused_in_sql_terms(decidb_cli):
     ],
     ids=["declared-bound", "bound-from-data", "aggregate-row"],
 )
-def test_the_backends_agree_beyond_int32(decidb_cli_highs, decidb_cli_gurobi, sql):
-    """Readback is backend-neutral, so neither solver may disagree about the value."""
-    highs_rows, _ = decidb_cli_highs.execute(sql, expect_number_range=True)
-    gurobi_rows, _ = decidb_cli_gurobi.execute(sql, expect_number_range=True)
+def test_the_backends_agree_beyond_int32(decidb_cli_highs, decidb_cli_gurobi, oracle_solver, sql):
+    """Readback is backend-neutral, so each solver's answer is the optimum."""
+    result = _single_int_oracle(oracle_solver, "beyond_int32", _LIMIT)
+    assert result.status == SolverStatus.OPTIMAL
+    for cli in (decidb_cli_highs, decidb_cli_gurobi):
+        rows, cols = cli.execute(sql, expect_number_range=True)
+        judge_against_oracle(rows, cols, result, by_template({"x": "x"}))
 
-    assert highs_rows == gurobi_rows
-    assert highs_rows[0][1] == _LIMIT
 
-
-def test_a_helper_beyond_int32_is_not_read_back(decidb_cli):
+def test_a_helper_beyond_int32_is_not_read_back(decidb_cli, oracle_solver):
     """The value rewrite's helper for `sum(x * 1000000000)` reaches 3e9, past int32, but
     no one reads it: the answer comes back, and no error names `__value_0__`."""
     rows, cols = decidb_cli.execute(
@@ -250,4 +252,15 @@ def test_a_helper_beyond_int32_is_not_read_back(decidb_cli):
         MINIMIZE SUM(x) + SUM(y)""",
         expect_number_range=True,
     )
-    assert sum(row[cols.index("x")] for row in rows) == 3, rows
+    oracle_solver.create_model("helper_beyond_int32")
+    for i in (1, 2, 3):
+        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=3.0)
+        oracle_solver.add_variable(f"y_{i}", VarType.INTEGER, lb=0.0, ub=0.0)
+    for i in (1, 2, 3):
+        scaled = {f"x_{j}": 1e9 for j in (1, 2, 3)}
+        scaled[f"y_{i}"] = 1.0
+        oracle_solver.add_constraint(scaled, ">=", 3e9, name=f"row_{i}")
+    oracle_solver.set_objective({f"{v}_{i}": 1.0 for v in "xy" for i in (1, 2, 3)}, ObjSense.MINIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}", "y": "y_{id}"}))

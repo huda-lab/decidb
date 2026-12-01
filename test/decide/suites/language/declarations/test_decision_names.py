@@ -6,7 +6,7 @@ import pytest
 
 from testkit.judge.alignment import by_data
 from testkit.judge.answer import judge_against_oracle
-from testkit.oracle.model import ObjSense, VarType
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 DATA = "(VALUES (1, 10), (2, 20)) t(a, v)"
 
@@ -41,12 +41,16 @@ def test_decision_in_where(decidb_cli, decisions, where, at):
     )
 
 
-def test_data_column_in_where_still_filters(decidb_cli):
-    rows, _ = decidb_cli.execute(
+def test_data_column_in_where_still_filters(decidb_cli, oracle_solver):
+    rows, cols = decidb_cli.execute(
         f"""SELECT a, x FROM {DATA} WHERE v > 10
         DECIDE x(INT) SUCH THAT x <= 3 MAXIMIZE SUM(x)"""
     )
-    assert [row[0] for row in rows] == [2]
+    # Only the row with v = 20 passes the WHERE.
+    oracle_solver.create_model("data_column_in_where")
+    oracle_solver.add_variable("x_0", VarType.INTEGER, lb=0.0, ub=3.0)
+    oracle_solver.set_objective({"x_0": 1.0}, ObjSense.MAXIMIZE)
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data([(2,)], ["x"]))
 
 
 def _helper_named_query(decision, coefficient, key):
@@ -59,13 +63,27 @@ def _helper_named_query(decision, coefficient, key):
 
 
 @pytest.mark.parametrize("decision", ["__abs_aux_0__", "__null_guard__", "x__value_0__"])
-def test_decision_name_like_a_helper_solves(decidb_cli, decision):
+def test_decision_name_like_a_helper_solves(decidb_cli, oracle_solver, decision):
     """A helper is found by its index, never by its name: a decision and the columns a clause reads may carry a
     helper's name, and the query solves as it does under any other names."""
-    plain, _ = decidb_cli.execute(_helper_named_query("x", "c", "k"))
-    named, _ = decidb_cli.execute(_helper_named_query(decision, "__body_0__", "__value_0__"))
-    assert named == plain
-    assert len(named) == 3
+    data = [(1, 5.0, 1), (2, -3.0, 1), (3, 4.0, 2)]  # (id, coefficient, key)
+    oracle_solver.create_model("helper_named_decision")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=-3.0, ub=3.0)
+        oracle_solver.add_variable(f"a_{i}", VarType.INTEGER, lb=0.0, ub=3.0)  # a_i = |x_i|
+        oracle_solver.add_constraint({f"a_{i}": 1.0, f"x_{i}": -1.0}, ">=", 0.0, name=f"abs_pos_{i}")
+        oracle_solver.add_constraint({f"a_{i}": 1.0, f"x_{i}": 1.0}, ">=", 0.0, name=f"abs_neg_{i}")
+    # `per key:` with no `by` makes one instance per key class, each reading every row: one sum over all three.
+    oracle_solver.add_constraint({f"a_{i}": 1.0 for i in range(len(data))}, "<=", 4.0, name="abs_sum")
+    oracle_solver.set_objective({f"x_{i}": row[1] for i, row in enumerate(data)}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    for name, query in (
+        ("x", _helper_named_query("x", "c", "k")),
+        (decision, _helper_named_query(decision, "__body_0__", "__value_0__")),
+    ):
+        rows, cols = decidb_cli.execute(query)
+        judge_against_oracle(rows, cols, result, by_data([(row[0],) for row in data], [name], template="x_{i}"))
 
 
 _NOT_FOUND = 'Referenced table "decide_variables" not found'

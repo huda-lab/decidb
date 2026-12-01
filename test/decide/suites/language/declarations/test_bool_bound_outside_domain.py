@@ -98,7 +98,7 @@ def _solve_oracle(oracle_solver, model_name, bound, aggregate, *, rows=_ROWS):
     if agg_sense is not None:
         oracle_solver.add_constraint({name: 1.0 for name in names}, agg_sense, agg_rhs, name="aggregate")
     oracle_solver.set_objective({names[i]: float(rows[i][1]) for i in range(len(rows))}, ObjSense.MINIMIZE)
-    return oracle_solver.solve(), names
+    return oracle_solver.solve()
 
 
 @pytest.mark.parametrize("bound, aggregate", _RUNS, ids=[f"{b[0]}-{a[0] or 'alone'}" for b, a in _RUNS])
@@ -112,7 +112,7 @@ def test_bool_bound_outside_domain_matches_oracle(decidb_cli, oracle_solver, bou
             MINIMIZE SUM(v * x)
         ) q ORDER BY id
     """
-    result, names = _solve_oracle(oracle_solver, "bool_bound_outside_domain", bound, aggregate)
+    result = _solve_oracle(oracle_solver, "bool_bound_outside_domain", bound, aggregate)
     if result.status == SolverStatus.INFEASIBLE:
         if bound[0] in _CANNOT_HOLD:
             decidb_cli.assert_error_at(sql, kind=_KIND, at=bound[0], word=_BOOL_WORD)
@@ -121,11 +121,6 @@ def test_bool_bound_outside_domain_matches_oracle(decidb_cli, oracle_solver, bou
         return
     assert result.status == SolverStatus.OPTIMAL
     rows, cols = decidb_cli.execute(sql)
-    assert [row[0] for row in rows] == [row[0] for row in _ROWS]
-    values = [row[1] for row in rows]
-    assert all(value in (0, 1) for value in values), values
-    assert values == [round(result.variable_values[name]) for name in names], (values, result.variable_values)
-    assert sum(_ROWS[i][1] * values[i] for i in range(len(_ROWS))) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}))
 
 
@@ -141,7 +136,7 @@ def test_bool_bound_outside_domain_with_when_matches_oracle(decidb_cli, oracle_s
             MINIMIZE SUM(v * x)
         ) q ORDER BY id
     """
-    result, names = _solve_oracle(oracle_solver, "bool_bound_outside_domain_when", bound, ("SUM(x) >= 1", ">=", 1.0))
+    result = _solve_oracle(oracle_solver, "bool_bound_outside_domain_when", bound, ("SUM(x) >= 1", ">=", 1.0))
     if result.status == SolverStatus.INFEASIBLE:
         if bound[0] in _CANNOT_HOLD:
             decidb_cli.assert_error_at(sql, kind=_KIND, at=bound[0], word=_BOOL_WORD)
@@ -150,8 +145,6 @@ def test_bool_bound_outside_domain_with_when_matches_oracle(decidb_cli, oracle_s
         return
     assert result.status == SolverStatus.OPTIMAL
     rows, cols = decidb_cli.execute(sql)
-    values = [row[1] for row in rows]
-    assert values == [round(result.variable_values[name]) for name in names], (values, result.variable_values)
     judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}))
 
 

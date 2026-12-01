@@ -39,7 +39,6 @@ def test_real_fractional_readback(decidb_cli, oracle_solver):
         MAXIMIZE SUM(x)
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    assert len(decidb_rows) == 3
 
     n = 3
     oracle_solver.create_model("real_fractional_readback")
@@ -59,14 +58,6 @@ def test_real_fractional_readback(decidb_cli, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    x_idx = decidb_cols.index("x")
-    decidb_sum = sum(float(r[x_idx]) for r in decidb_rows)
-    # DeciDB against a literal: no oracle side, so not ORACLE_GAP
-    assert abs(decidb_sum - 10.5) <= 1e-4, f"Readback lost fractional precision: SUM(x)={decidb_sum}, expected 10.5"
-    # Structural check: at least one value must be genuinely fractional.
-    # a separation margin: no oracle side, so not ORACLE_GAP
-    has_fractional = any(abs(float(r[x_idx]) - round(float(r[x_idx]))) > 1e-4 for r in decidb_rows)
-    assert has_fractional, f"No fractional value in readback; got x={[r[x_idx] for r in decidb_rows]}"
     # The oracle's x are interchangeable: one box, one weight, one sum.
     judge_against_oracle(decidb_rows, decidb_cols, result, by_template({"x": "x_{row}"}))
 

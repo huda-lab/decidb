@@ -33,7 +33,7 @@ from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- sc
 from testkit.oracle.language import CONSTANT, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
-from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
+from testkit.oracle.tolerance import ORACLE_GAP
 from testkit.judge.errors import INFEASIBLE
 from testkit.judge.alignment import Placed, by_data, mapped
 from testkit.judge.answer import judge_against_oracle
@@ -263,11 +263,6 @@ def test_signed_default_preserved(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
 
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x", "y"]))
-    # Independent invariant: every default-typed y must be non-negative.
-    yi = decidb_cols.index("y")
-    assert all(
-        float(r[yi]) >= -SOLVER for r in decidb_result
-    ), "default variable y went negative — the non-negative default was not preserved"
 
 
 def test_signed_mccormick_asymmetric(decidb_cli, duckdb_conn, oracle_solver):
@@ -395,7 +390,7 @@ def test_signed_strict_integer(decidb_cli, duckdb_conn, oracle_solver):
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["d"]))
 
 
-def test_signed_norm_l1_parity(decidb_cli):
+def test_signed_norm_l1_parity(decidb_cli, duckdb_conn, oracle_solver):
     """norm(x, 1) desugars to SUM(ABS(x)); on a signed variable the two forms
     must reach the same realized L1 value (audit: norm/ABS are sign-safe)."""
     base = """
@@ -405,14 +400,22 @@ def test_signed_norm_l1_parity(decidb_cli):
         SUCH THAT x BETWEEN -5 AND 5 AND SUM(x) = -3
         MINIMIZE {obj}
     """
-    r1, c1 = decidb_cli.execute(base.format(obj="norm(x, 1)"))
-    r2, c2 = decidb_cli.execute(base.format(obj="SUM(ABS(x))"))
-    xi1, xi2 = c1.index("x"), c2.index("x")
-    v1 = sum(abs(float(r[xi1])) for r in r1)
-    v2 = sum(abs(float(r[xi2])) for r in r2)
-    assert v1 == pytest.approx(v2, abs=1e-4)  # DeciDB against DeciDB: no oracle side, so not ORACLE_GAP
-    # DeciDB against a literal: no oracle side, so not ORACLE_GAP
-    assert v1 == pytest.approx(3.0, abs=1e-4)  # min L1 with sum fixed at -3
+    data = duckdb_conn.execute(
+        "SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT) FROM lineitem WHERE l_orderkey < 20"
+    ).fetchall()
+    oracle_solver.create_model("signed_norm_l1")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, lb=-5.0, ub=5.0)
+        oracle_solver.add_variable(f"a_{i}", VarType.CONTINUOUS, lb=0.0)  # a_i = |x_i|
+        oracle_solver.add_constraint({f"a_{i}": 1.0, f"x_{i}": -1.0}, ">=", 0.0, name=f"abs_pos_{i}")
+        oracle_solver.add_constraint({f"a_{i}": 1.0, f"x_{i}": 1.0}, ">=", 0.0, name=f"abs_neg_{i}")
+    oracle_solver.add_constraint({f"x_{i}": 1.0 for i in range(len(data))}, "=", -3.0, name="sum_fixed")
+    oracle_solver.set_objective({f"a_{i}": 1.0 for i in range(len(data))}, ObjSense.MINIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    for obj in ("norm(x, 1)", "SUM(ABS(x))"):
+        rows, cols = decidb_cli.execute(base.format(obj=obj))
+        judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 @pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
@@ -541,16 +544,6 @@ class _Lift:
         solver.set_objective(cost, ObjSense.MINIMIZE)
         return solver.solve()
 
-    def judge(self, rows, columns, result):
-        """DeciDB's answer reaches the oracle's optimum and gives every row of an instance one value."""
-        shown = dict(zip((r[columns.index("id")] for r in rows), (r[columns.index("x")] for r in rows)))
-        seen = {}
-        for row in self.rows:
-            value = seen.setdefault(self.instance(row), shown[row["id"]])
-            assert shown[row["id"]] == pytest.approx(value), shown
-        total = sum(seen.values()) if self.once else sum(shown[r["id"]] for r in self.rows)
-        assert total == pytest.approx(result.objective_value, abs=ORACLE_GAP), shown
-
     def alignment(self):
         """Each row's x on the oracle's column of the instance the row reads: the answer prints the id, not the key."""
         column_of = {row["id"]: self.names[self.instance(row)] for row in self.rows}
@@ -572,7 +565,6 @@ def _lift_check(cli, scope_solver, case):
             continue
         assert result.status == SolverStatus.OPTIMAL, result.status
         rows, columns = cli.execute(sql)
-        case.judge(rows, columns, result)
         judge_against_oracle(rows, columns, result, case.alignment())
 
 

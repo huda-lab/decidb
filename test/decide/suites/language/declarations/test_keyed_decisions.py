@@ -25,7 +25,7 @@ from suites.language.scope_cases import scope_solver  # noqa: F401 -- a fixture
 from testkit.oracle.language import CONSTANT, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
-from testkit.oracle.tolerance import ORACLE_GAP, QUADRATIC, SOLVER
+from testkit.oracle.tolerance import QUADRATIC, SOLVER, TWO_GAPS
 from testkit.judge.alignment import by_data, by_template
 from testkit.judge.answer import judge_against_oracle
 
@@ -50,16 +50,6 @@ def test_keyed_nation_selection(decidb_cli, duckdb_conn, oracle_solver):
         MAXIMIZE SUM(keepN * c.c_acctbal)
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-
-    # Verify: rows with the same n_nationkey have the same keepN value
-    nation_values = {}
-    for row in decidb_result:
-        nkey = int(row[1])
-        keep = int(row[3])
-        if nkey in nation_values:
-            assert nation_values[nkey] == keep, f"Nation {nkey} has inconsistent keepN: {nation_values[nkey]} vs {keep}"
-        else:
-            nation_values[nkey] = keep
 
     # Build oracle model: one variable per nation in region 0
     data = duckdb_conn.execute(
@@ -123,17 +113,7 @@ def test_keyed_consistency(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    # Group by nation and verify consistency
-    nation_values = {}
-    for row in decidb_result:
-        nkey = int(row[1])
-        keep = int(row[2])
-        if nkey in nation_values:
-            assert nation_values[nkey] == keep, f"Inconsistent keepN for nation {nkey}: {nation_values[nkey]} vs {keep}"
-        else:
-            nation_values[nkey] = keep
-
-    # Verify constraint holds (SUM counts join rows)
+    # SUM(keepN) counts join rows, so each nation weighs its row count.
     data = duckdb_conn.execute(
         """
         SELECT CAST(n.n_nationkey AS BIGINT), COUNT(*) as cnt
@@ -143,16 +123,7 @@ def test_keyed_consistency(decidb_cli, duckdb_conn, oracle_solver):
     """
     ).fetchall()
 
-    total_selected_rows = 0
-    for nkey_row in data:
-        nkey = int(nkey_row[0])
-        cnt = int(nkey_row[1])
-        if nation_values.get(nkey, 0) == 1:
-            total_selected_rows += cnt
-    assert total_selected_rows <= 5, f"Constraint violated: SUM(keepN) = {total_selected_rows} > 5"
-
-    # Oracle: verify objective optimality
-    nation_ids = sorted(nation_values.keys())
+    nation_ids = sorted(int(r[0]) for r in data)
     nation_count_map = {int(r[0]): int(r[1]) for r in data}
     nation_acctbal = {}
     for row in duckdb_conn.execute(
@@ -200,20 +171,6 @@ def test_keyed_integer(decidb_cli, duckdb_conn, oracle_solver):
         MAXIMIZE SUM(qty * c.c_acctbal)
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-
-    # Verify consistency: same nation → same qty
-    nation_values = {}
-    for row in decidb_result:
-        nkey = int(row[1])
-        q = int(row[2])
-        if nkey in nation_values:
-            assert nation_values[nkey] == q, f"Nation {nkey} has inconsistent qty: {nation_values[nkey]} vs {q}"
-        else:
-            nation_values[nkey] = q
-
-    # Verify per-row constraint: qty <= 3
-    for nkey, q in nation_values.items():
-        assert q <= 3, f"Nation {nkey} has qty={q} > 3"
 
     # Oracle: INTEGER vars per nation, bounded by 3, aggregate SUM(qty*cnt) <= 10
     data = duckdb_conn.execute(
@@ -272,33 +229,6 @@ def test_keyed_mixed_with_row_scoped(decidb_cli, duckdb_conn, oracle_solver):
         MAXIMIZE SUM(x * c.c_acctbal)
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-
-    # Verify entity consistency for keepN
-    nation_values = {}
-    for row in decidb_result:
-        nkey = int(row[1])
-        x_val = int(row[2])
-        keep_val = int(row[3])
-        if nkey in nation_values:
-            assert (
-                nation_values[nkey] == keep_val
-            ), f"Nation {nkey} has inconsistent keepN: {nation_values[nkey]} vs {keep_val}"
-        else:
-            nation_values[nkey] = keep_val
-
-        # Verify per-row constraint: x <= keepN
-        assert x_val <= keep_val, f"Per-row constraint violated: x={x_val} > keepN={keep_val} for custkey={row[0]}"
-
-    # Verify SUM(x) <= 10
-    total_x = sum(int(row[2]) for row in decidb_result)
-    assert total_x <= 10, f"Aggregate constraint violated: SUM(x) = {total_x} > 10"
-
-    # If a nation has keepN=0, all its customers must have x=0
-    for row in decidb_result:
-        nkey = int(row[1])
-        x_val = int(row[2])
-        if nation_values[nkey] == 0:
-            assert x_val == 0, f"Nation {nkey} has keepN=0 but customer {row[0]} has x={x_val}"
 
     # Oracle: binary vars per nation + per customer; x_c <= keepN_{nation(c)}, SUM(x) <= 10
     raw = duckdb_conn.execute(
@@ -359,16 +289,6 @@ def test_keyed_with_when(decidb_cli, duckdb_conn, oracle_solver):
         MAXIMIZE SUM(keepN)
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-
-    # Verify entity consistency
-    nation_values = {}
-    for row in decidb_result:
-        nkey = int(row[1])
-        keep = int(row[2])
-        if nkey in nation_values:
-            assert nation_values[nkey] == keep, f"Nation {nkey} inconsistent keepN: {nation_values[nkey]} vs {keep}"
-        else:
-            nation_values[nkey] = keep
 
     # Oracle: WHEN filters which rows contribute to constraint;
     # objective is SUM(keepN) counting all join rows
@@ -449,30 +369,6 @@ def test_keyed_with_per(decidb_cli, duckdb_conn, oracle_solver):
     decidb_result, decidb_cols = decidb_cli.execute(sql)
     assert len(decidb_result) > 0
 
-    nkey_idx = decidb_cols.index("n_nationkey")
-    keep_idx = decidb_cols.index("keepN")
-    region_idx = decidb_cols.index("r_name")
-
-    # Verify entity consistency: same nation → same keepN
-    nation_values = {}
-    for row in decidb_result:
-        nkey = int(row[nkey_idx])
-        keep = int(row[keep_idx])
-        if nkey in nation_values:
-            assert nation_values[nkey] == keep, f"Nation {nkey} has inconsistent keepN: {nation_values[nkey]} vs {keep}"
-        else:
-            nation_values[nkey] = keep
-
-    # Verify `per` constraint: SUM(keepN) <= 100 per region
-    region_sums = {}
-    for row in decidb_result:
-        region = str(row[region_idx])
-        keep = int(row[keep_idx])
-        region_sums[region] = region_sums.get(region, 0) + keep
-
-    for region, total in region_sums.items():
-        assert total <= 100, f"PER constraint violated: SUM(keepN) = {total} > 100 for region '{region}'"
-
     # Oracle: one BINARY var per nation, `per` constraint per region
     data = duckdb_conn.execute(
         """
@@ -540,24 +436,6 @@ def test_keyed_with_max(decidb_cli, duckdb_conn, oracle_solver):
     decidb_result, decidb_cols = decidb_cli.execute(sql)
     assert len(decidb_result) > 0
 
-    # Verify entity consistency
-    nation_values = {}
-    for row in decidb_result:
-        nkey = int(row[1])
-        keep = int(row[3])
-        if nkey in nation_values:
-            assert nation_values[nkey] == keep, f"Nation {nkey} has inconsistent keepN: {nation_values[nkey]} vs {keep}"
-        else:
-            nation_values[nkey] = keep
-
-    # Verify MAX constraint: for selected nations, all customer acctbal <= 8000
-    for row in decidb_result:
-        keep = int(row[3])
-        acctbal = float(row[2])
-        if keep == 1:
-            # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-            assert acctbal <= 8000 + 1e-4, f"MAX constraint violated: keepN=1 and c_acctbal={acctbal} > 8000"
-
     # Oracle: MAX easy case → if any customer in nation n has acctbal > 8000,
     # then keepN_n must be 0. Maximize SUM_n keepN_n * cnt_n.
     raw = duckdb_conn.execute(
@@ -611,17 +489,6 @@ def test_keyed_with_avg(decidb_cli, duckdb_conn, oracle_solver):
     decidb_result, decidb_cols = decidb_cli.execute(sql)
     assert len(decidb_result) > 0
 
-    # Verify entity consistency
-    nation_values = {}
-    for row in decidb_result:
-        nkey = int(row[1])
-        keep = int(row[2])
-        if nkey in nation_values:
-            assert nation_values[nkey] == keep, f"Nation {nkey} has inconsistent keepN: {nation_values[nkey]} vs {keep}"
-        else:
-            nation_values[nkey] = keep
-
-    # Verify AVG constraint: SUM(keepN * acctbal) / N <= 3000
     data = duckdb_conn.execute(
         """
         SELECT CAST(n.n_nationkey AS BIGINT),
@@ -632,14 +499,10 @@ def test_keyed_with_avg(decidb_cli, duckdb_conn, oracle_solver):
     ).fetchall()
 
     n_total = len(data)
-    weighted_sum = sum(nation_values.get(int(row[0]), 0) * float(row[1]) for row in data)
-    avg_val = weighted_sum / n_total
-    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-    assert avg_val <= 3000 + 1e-4, f"AVG constraint violated: AVG(keepN * c_acctbal) = {avg_val:.2f} > 3000"
 
     # Oracle: AVG rewrite → SUM(keepN * acctbal) <= 3000 * n_total
     oracle_solver.create_model("keyed_with_avg")
-    nation_ids = sorted(nation_values.keys())
+    nation_ids = sorted(set(int(r[0]) for r in data))
     nation_count2 = {}
     for r in data:
         nkey = int(r[0])
@@ -689,34 +552,6 @@ def test_keyed_when_per_triple(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
     assert len(decidb_result) > 0
-
-    nkey_idx = decidb_cols.index("n_nationkey")
-    keep_idx = decidb_cols.index("keepN")
-    region_idx = decidb_cols.index("r_name")
-    acctbal_idx = decidb_cols.index("c_acctbal")
-
-    # Verify entity consistency
-    nation_values = {}
-    for row in decidb_result:
-        nkey = int(row[nkey_idx])
-        keep = int(row[keep_idx])
-        if nkey in nation_values:
-            assert nation_values[nkey] == keep, f"Nation {nkey} has inconsistent keepN: {nation_values[nkey]} vs {keep}"
-        else:
-            nation_values[nkey] = keep
-
-    # Verify `when`+`per` constraint: per region, sum over high-balance customers <= 50000
-    region_sums = {}
-    for row in decidb_result:
-        acctbal = float(row[acctbal_idx])
-        if acctbal > 5000:  # WHEN filter
-            region = str(row[region_idx])
-            keep = int(row[keep_idx])
-            region_sums[region] = region_sums.get(region, 0.0) + keep * acctbal
-
-    for region, total in region_sums.items():
-        # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-        assert total <= 50000 + 1e-4, f"WHEN+PER constraint violated: region '{region}' sum={total:.2f} > 50000"
 
     # Oracle: BINARY var per nation; constraint uses only high-balance rows (WHEN filter)
     data = duckdb_conn.execute(
@@ -829,17 +664,6 @@ def test_keyed_max_hard_case(decidb_cli, duckdb_conn, oracle_solver):
     result, cols = decidb_cli.execute(sql)
     assert len(result) > 0
 
-    keepN_idx = cols.index("keepN")
-    acctbal_idx = cols.index("c_acctbal")
-
-    # Verify MAX constraint: at least one row has keepN=1 and acctbal >= 5000
-    max_selected = max(
-        (float(row[acctbal_idx]) for row in result if int(row[keepN_idx]) == 1),
-        default=0.0,
-    )
-    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-    assert max_selected >= 5000 - 1e-4, f"MAX >= 5000 constraint violated: max selected acctbal = {max_selected:.2f}"
-
     # Oracle: MAX hard case → at least one nation with max_acctbal >= 5000 selected.
     # SUM(keepN) <= 50 counts join rows. Maximize SUM_n keepN_n * cnt_n.
     raw = duckdb_conn.execute(
@@ -913,13 +737,6 @@ def test_keyed_mixed_when_per(
     result, cols = decidb_cli.execute("SET decide_mip_gap = 1e-4;\n" + sql)
     assert len(result) > 0
 
-    keepN_idx = cols.index("keepN")
-    x_idx = cols.index("x")
-    region_idx = cols.index("r_name")
-    acctbal_idx = cols.index("c_acctbal")
-    nkey_idx = cols.index("n_nationkey")
-    ckey_idx = cols.index("c_custkey")
-
     # Oracle mirrors the query exactly: one binary x_i per customer row, one
     # binary keepN_n per nation, linked by x_i <= keepN_{n(i)}. `per` grouping
     # partitions WHEN-filtered rows by region; the objective sums over all
@@ -976,29 +793,7 @@ def test_keyed_mixed_when_per(
 
     # Both solvers stop at Gurobi's default MIPGap (1e-4) from the true
     # optimum, so the two incumbents can differ by up to ~2*MIPGap of obj.
-    tol = max(1e-3, 2e-4 * abs(res.objective_value))
-
-    # Invariants: entity consistency + per-row x<=keepN + `when`+`per` group cap.
-    nation_values = {}
-    for row in result:
-        nkey = int(row[nkey_idx])
-        keep = int(row[keepN_idx])
-        if nkey in nation_values:
-            assert nation_values[nkey] == keep
-        else:
-            nation_values[nkey] = keep
-    for row in result:
-        nkey = int(row[nkey_idx])
-        assert int(row[x_idx]) <= nation_values[nkey]
-    region_sums: dict[str, float] = {}
-    for row in result:
-        ab = float(row[acctbal_idx])
-        if ab > 0:
-            region = str(row[region_idx])
-            region_sums[region] = region_sums.get(region, 0.0) + int(row[x_idx]) * ab
-    for region, total in region_sums.items():
-        # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-        assert total <= 15000 + 1e-4, f"WHEN+PER violated for region '{region}': {total:.2f} > 15000"
+    tol = TWO_GAPS.room(res.objective_value)
     judge_against_oracle(
         result, cols, res, by_template({"keepN": "keepN_{n_nationkey}", "x": "x_{c_custkey}"}), tolerance=tol
     )
@@ -1026,24 +821,6 @@ def test_keyed_when_on_objective(decidb_cli, duckdb_conn, oracle_solver):
     """
     result, cols = decidb_cli.execute(sql)
     assert len(result) > 0
-
-    keepN_idx = cols.index("keepN")
-    nkey_idx = cols.index("n_nationkey")
-    acctbal_idx = cols.index("c_acctbal")
-
-    # Verify entity consistency
-    nation_values = {}
-    for row in result:
-        nkey = int(row[nkey_idx])
-        keep = int(row[keepN_idx])
-        if nkey in nation_values:
-            assert nation_values[nkey] == keep, f"Nation {nkey} has inconsistent keepN"
-        else:
-            nation_values[nkey] = keep
-
-    # SUM(keepN) <= 10 (counts join rows)
-    total_rows = sum(int(row[keepN_idx]) for row in result)
-    assert total_rows <= 10, f"SUM(keepN) <= 10 violated: {total_rows}"
 
     # Oracle: WHEN filters objective; constraint counts all rows
     raw = duckdb_conn.execute(
@@ -1103,29 +880,6 @@ def test_keyed_multi_column_per(decidb_cli, duckdb_conn, oracle_solver):
     """
     result, cols = decidb_cli.execute(sql)
     assert len(result) > 0
-
-    keepN_idx = cols.index("keepN")
-    nkey_idx = cols.index("n_nationkey")
-    rkey_idx = cols.index("n_regionkey")
-    seg_idx = cols.index("c_mktsegment")
-
-    # Verify entity consistency
-    nation_values = {}
-    for row in result:
-        nkey = int(row[nkey_idx])
-        keep = int(row[keepN_idx])
-        if nkey in nation_values:
-            assert nation_values[nkey] == keep, f"Nation {nkey} has inconsistent keepN"
-        else:
-            nation_values[nkey] = keep
-
-    # Verify `per` constraint: per (region, segment), SUM(keepN) <= 30
-    group_sums = {}
-    for row in result:
-        key = (int(row[rkey_idx]), str(row[seg_idx]))
-        group_sums[key] = group_sums.get(key, 0) + int(row[keepN_idx])
-    for key, total in group_sums.items():
-        assert total <= 30, f"Multi-column PER violated for group {key}: SUM={total} > 30"
 
     # Oracle: per (region, segment) group, SUM_n keepN_n * cnt_{n,seg} <= 30
     raw = duckdb_conn.execute(
@@ -1199,26 +953,6 @@ def test_keyed_min_easy_case(decidb_cli, duckdb_conn, oracle_solver):
     result, cols = decidb_cli.execute(sql)
     assert len(result) > 0
 
-    keepN_idx = cols.index("keepN")
-    acctbal_idx = cols.index("c_acctbal")
-    nkey_idx = cols.index("n_nationkey")
-
-    # Verify entity consistency
-    nation_values = {}
-    for row in result:
-        nkey = int(row[nkey_idx])
-        keep = int(row[keepN_idx])
-        if nkey in nation_values:
-            assert nation_values[nkey] == keep, f"Nation {nkey} has inconsistent keepN"
-        else:
-            nation_values[nkey] = keep
-
-    # Verify MIN constraint: all rows with keepN=1 have acctbal >= 0
-    for row in result:
-        if int(row[keepN_idx]) == 1:
-            # a zero threshold: no oracle side, so not ORACLE_GAP
-            assert float(row[acctbal_idx]) >= -1e-4, f"MIN >= 0 violated: keepN=1 but acctbal={row[acctbal_idx]}"
-
     # Oracle: MIN easy case → nations where any customer has acctbal < 0 are blocked.
     # Maximize SUM_n keepN_n * cnt_n subject to SUM_n keepN_n * cnt_n <= 20.
     raw19 = duckdb_conn.execute(
@@ -1276,19 +1010,6 @@ def test_keyed_avg_per(decidb_cli, duckdb_conn, oracle_solver):
     """
     result, cols = decidb_cli.execute(sql)
     assert len(result) > 0
-
-    keepN_idx = cols.index("keepN")
-    nkey_idx = cols.index("n_nationkey")
-
-    # Verify entity consistency
-    nation_values = {}
-    for row in result:
-        nkey = int(row[nkey_idx])
-        keep = int(row[keepN_idx])
-        if nkey in nation_values:
-            assert nation_values[nkey] == keep, f"Nation {nkey} has inconsistent keepN"
-        else:
-            nation_values[nkey] = keep
 
     # Oracle: per r_name: avg(...) → per region: SUM_n keepN_n * acctbal_sum_n <= 2000 * n_rows_in_region
     raw20 = duckdb_conn.execute(
@@ -1450,39 +1171,6 @@ def test_keyed_two_tables(decidb_cli, duckdb_conn, oracle_solver):
     result, cols = decidb_cli.execute(sql)
     assert len(result) > 0
 
-    keepN_idx = cols.index("keepN")
-    keepR_idx = cols.index("keepR")
-    nkey_idx = cols.index("n_nationkey")
-    rkey_idx = cols.index("r_regionkey")
-
-    # Verify entity consistency for keepN (per nation)
-    nation_values = {}
-    for row in result:
-        nkey = int(row[nkey_idx])
-        keep = int(row[keepN_idx])
-        if nkey in nation_values:
-            assert nation_values[nkey] == keep, f"Nation {nkey} has inconsistent keepN"
-        else:
-            nation_values[nkey] = keep
-
-    # Verify entity consistency for keepR (per region)
-    region_values = {}
-    for row in result:
-        rkey = int(row[rkey_idx])
-        keep = int(row[keepR_idx])
-        if rkey in region_values:
-            assert region_values[rkey] == keep, f"Region {rkey} has inconsistent keepR"
-        else:
-            region_values[rkey] = keep
-
-    # Verify per-row: keepN <= keepR
-    for row in result:
-        assert int(row[keepN_idx]) <= int(row[keepR_idx]), f"keepN <= keepR violated for nation {row[nkey_idx]}"
-
-    # Verify SUM(keepR) <= 10 (counts join rows; 5 nations per region → at most 2 regions)
-    total_keepR_rows = sum(int(row[keepR_idx]) for row in result)
-    assert total_keepR_rows <= 10, f"SUM(keepR) <= 10 violated: {total_keepR_rows}"
-
     # Oracle: binary per nation + binary per region; keepN_n <= keepR_{r(n)};
     # SUM_r keepR_r * 5 <= 10 → at most 2 regions; maximize SUM_n keepN_n.
     raw22 = duckdb_conn.execute(
@@ -1630,16 +1318,6 @@ def test_keyed_is_real(decidb_cli, duckdb_conn, oracle_solver):
         MAXIMIZE SUM(budget * n_nationkey)
     """
     result, cols = decidb_cli.execute(sql)
-    assert len(result) == 15
-
-    nkey_idx = cols.index("n_nationkey")
-    budget_idx = cols.index("budget")
-
-    # Sanity: per-row constraint budget<=1000 and total<=5000
-    budgets = [float(row[budget_idx]) for row in result]
-    for b in budgets:
-        assert 0.0 <= b <= 1000.0 + SOLVER
-    assert sum(budgets) <= 5000.0 + 1e-4  # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
 
     # Oracle: one continuous var per nation in region<=2, ub=1000, SUM<=5000
     data = duckdb_conn.execute(
@@ -1667,10 +1345,6 @@ def test_keyed_is_real(decidb_cli, duckdb_conn, oracle_solver):
     )
     oracle_result = oracle_solver.solve()
 
-    decidb_obj = sum(float(row[nkey_idx]) * float(row[budget_idx]) for row in result)
-    assert (
-        abs(decidb_obj - oracle_result.objective_value) < QUADRATIC
-    ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
     judge_against_oracle(
         result, cols, oracle_result, by_template({"budget": "budget_{n_nationkey}"}), tolerance=QUADRATIC
     )
@@ -1692,22 +1366,6 @@ def test_keyed_hard_min_max(decidb_cli, duckdb_conn, oracle_solver):
     """
     result, cols = decidb_cli.execute(sql)
     assert len(result) > 0
-
-    nkey_idx = cols.index("n_nationkey")
-    qty_idx = cols.index("qty")
-
-    # Per-nation consistency check
-    per_nation = {}
-    for row in result:
-        k = int(row[nkey_idx])
-        q = int(row[qty_idx])
-        if k in per_nation:
-            assert per_nation[k] == q, f"Nation {k} inconsistent qty"
-        else:
-            per_nation[k] = q
-
-    # MIN<=3 means at least one nation has qty<=3
-    assert any(q <= 3 for q in per_nation.values()), f"MIN(qty)<=3 violated: per-nation qty = {per_nation}"
 
     # Oracle: per-nation INTEGER var [0, 10], SUM over join rows >= 60,
     # at least one nation with qty<=3 (Big-M indicator y_n: qty_n <= 3 + M*(1-y_n), SUM(y_n)>=1).
@@ -1757,10 +1415,6 @@ def test_keyed_hard_min_max(decidb_cli, duckdb_conn, oracle_solver):
     )
     oracle_result = oracle_solver.solve()
 
-    decidb_obj = sum(int(row[qty_idx]) for row in result)
-    assert (
-        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
-    ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
     judge_against_oracle(result, cols, oracle_result, by_template({"qty": "qty_{n_nationkey}"}))
 
 
@@ -1781,23 +1435,6 @@ def test_keyed_abs(decidb_cli, duckdb_conn, oracle_solver):
     """
     result, cols = decidb_cli.execute(sql)
     assert len(result) > 0
-
-    nkey_idx = cols.index("n_nationkey")
-    keepN_idx = cols.index("keepN")
-    acctbal_idx = cols.index("c_acctbal")
-
-    per_nation = {}
-    for row in result:
-        k = int(row[nkey_idx])
-        v = int(row[keepN_idx])
-        if k in per_nation:
-            assert per_nation[k] == v
-        else:
-            per_nation[k] = v
-
-    # Verify ABS constraint
-    abs_sum = sum(abs(float(row[acctbal_idx]) * int(row[keepN_idx]) - 3000.0) for row in result)
-    assert abs_sum <= 50000.0 + QUADRATIC
 
     # Oracle: one keepN_n per nation; per-row aux_i >= |acctbal_i*keepN_{n(i)} - 3000|
     data = duckdb_conn.execute(
@@ -1852,10 +1489,6 @@ def test_keyed_abs(decidb_cli, duckdb_conn, oracle_solver):
     )
     oracle_result = oracle_solver.solve()
 
-    decidb_obj = sum(int(row[keepN_idx]) for row in result)
-    assert (
-        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
-    ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
     judge_against_oracle(result, cols, oracle_result, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 
@@ -1876,11 +1509,6 @@ def test_keyed_abs_over_a_distinct_source(decidb_cli, duckdb_conn, oracle_solver
     """
     result, cols = decidb_cli.execute(sql)
     assert len(result) > 0
-
-    keepN_idx = cols.index("keepN")
-    acctbal_idx = cols.index("c_acctbal")
-    abs_sum = sum(abs(float(row[acctbal_idx]) * int(row[keepN_idx]) - 3000.0) for row in result)
-    assert abs_sum <= 50000.0 + QUADRATIC
 
     data = duckdb_conn.execute(
         """
@@ -1912,10 +1540,6 @@ def test_keyed_abs_over_a_distinct_source(decidb_cli, duckdb_conn, oracle_solver
     oracle_solver.set_objective({keep_v[n]: float(nation_cnt[n]) for n in nation_ids}, ObjSense.MAXIMIZE)
     oracle_result = oracle_solver.solve()
 
-    decidb_obj = sum(int(row[keepN_idx]) for row in result)
-    assert (
-        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
-    ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
     judge_against_oracle(result, cols, oracle_result, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 
@@ -1936,18 +1560,6 @@ def test_keyed_when_min_max_triple(decidb_cli, duckdb_conn, oracle_solver):
     """
     result, cols = decidb_cli.execute(sql)
     assert len(result) > 0
-
-    nkey_idx = cols.index("n_nationkey")
-    keepN_idx = cols.index("keepN")
-    acctbal_idx = cols.index("c_acctbal")
-
-    # Sanity: at least one row with acctbal>2000, keepN=1, acctbal>=5000 (Big-M satisfied)
-    qualifying = [
-        row
-        for row in result
-        if float(row[acctbal_idx]) > 2000.0 and int(row[keepN_idx]) == 1 and float(row[acctbal_idx]) >= 5000.0
-    ]
-    assert qualifying, "No row satisfies MAX >= 5000 WHEN c_acctbal>2000"
 
     # Oracle: the WHEN-filtered rows are candidates for the MAX. To satisfy
     # MAX >= 5000 among those rows, at least one (nation, row) with acctbal>2000
@@ -1987,10 +1599,6 @@ def test_keyed_when_min_max_triple(decidb_cli, duckdb_conn, oracle_solver):
     )
     oracle_result = oracle_solver.solve()
 
-    decidb_obj = sum(int(row[keepN_idx]) for row in result)
-    assert (
-        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
-    ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
     judge_against_oracle(result, cols, oracle_result, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 
@@ -2009,17 +1617,6 @@ def test_keyed_ne_oracle(decidb_cli, duckdb_conn, oracle_solver):
         MAXIMIZE SUM(qty * n_nationkey)
     """
     result, cols = decidb_cli.execute(sql)
-    assert len(result) == 15
-
-    nkey_idx = cols.index("n_nationkey")
-    qty_idx = cols.index("qty")
-
-    per_nation = {}
-    for row in result:
-        k = int(row[nkey_idx])
-        q = int(row[qty_idx])
-        per_nation[k] = q
-        assert 8 <= q <= 10 and q != 10, f"qty={q} out of domain {{8,9}}"
 
     # Oracle: qty_n ∈ {8, 9}. Maximize SUM(qty_n * n). Optimum qty_n=9 for
     # every nation with n>0; for n=0 the coefficient is 0, so 8 or 9 both
@@ -2059,10 +1656,6 @@ def test_keyed_ne_oracle(decidb_cli, duckdb_conn, oracle_solver):
     )
     oracle_result = oracle_solver.solve()
 
-    decidb_obj = sum(int(row[nkey_idx]) * int(row[qty_idx]) for row in result)
-    assert (
-        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
-    ), f"DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
     judge_against_oracle(result, cols, oracle_result, by_template({"qty": "qty_{n_nationkey}"}))
 
 
@@ -2185,19 +1778,6 @@ def test_keyed_subquery_per_three_way(decidb_cli, duckdb_conn, oracle_solver):
     res = oracle_solver.solve()
     assert res.status == SolverStatus.OPTIMAL
 
-    keep_idx = decidb_cols.index("keepN")
-    nkey_idx = decidb_cols.index("n_nationkey")
-    # Aggregate row-level keepN back to entity-level (same nation → same var).
-    nation_to_keep: dict[int, int] = {}
-    for row in decidb_rows:
-        nkey = int(row[nkey_idx])
-        k = int(row[keep_idx])
-        if nkey in nation_to_keep:
-            assert nation_to_keep[nkey] == k, f"Nation {nkey} inconsistent keepN: {nation_to_keep[nkey]} vs {k}"
-        else:
-            nation_to_keep[nkey] = k
-    decidb_obj = sum(nation_to_keep.values())
-    assert abs(decidb_obj - res.objective_value) < SOLVER, f"DeciDB={decidb_obj}, Oracle={res.objective_value}"
     judge_against_oracle(decidb_rows, decidb_cols, res, by_template({"keepN": "keepN_{n_nationkey}"}), tolerance=SOLVER)
 
 
@@ -2241,15 +1821,6 @@ def test_keyed_null_key(decidb_cli, oracle_solver):
     res = oracle_solver.solve()
     assert res.status == SolverStatus.OPTIMAL
 
-    keep_idx = decidb_cols.index("keep")
-    nk_idx = decidb_cols.index("nk")
-    val_idx = decidb_cols.index("val")
-    null_vals = [row[keep_idx] for row in decidb_rows if row[nk_idx] is None]
-    assert null_vals == [None, None], f"NULL-keyed rows should have no decision, got keep values: {null_vals}"
-    decidb_obj = sum(float(row[val_idx]) * int(row[keep_idx]) for row in decidb_rows if row[nk_idx] is not None)
-    assert decidb_obj == pytest.approx(
-        res.objective_value
-    ), f"DeciDB obj={decidb_obj}, oracle obj={res.objective_value}"
     judge_against_oracle(decidb_rows, decidb_cols, res, by_template({"keep": "keep_{nk}"}))
 
 
@@ -2282,18 +1853,6 @@ def test_keyed_three_way_join_per_region(decidb_cli, duckdb_conn, oracle_solver)
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
     assert len(decidb_rows) > 0
-
-    # Entity consistency: every row with the same nation must have the same keepN.
-    nk_idx = decidb_cols.index("n_nationkey")
-    keep_idx = decidb_cols.index("keepN")
-    nation_keep = {}
-    for row in decidb_rows:
-        nk = int(row[nk_idx])
-        kv = int(row[keep_idx])
-        if nk in nation_keep:
-            assert nation_keep[nk] == kv, f"nation {nk} has inconsistent keepN: " f"{nation_keep[nk]} vs {kv}"
-        else:
-            nation_keep[nk] = kv
 
     data = duckdb_conn.execute(
         """
@@ -2394,22 +1953,6 @@ def test_keyed_over_subquery_of_base_table(decidb_cli, duckdb_conn, oracle_solve
     res = oracle_solver.solve()
     assert res.status == SolverStatus.OPTIMAL
 
-    keep_idx = decidb_cols.index("keep")
-    val_idx = decidb_cols.index("val")
-    rk_idx = decidb_cols.index("rk")
-    decidb_obj = sum(int(row[keep_idx]) * float(row[val_idx]) for row in decidb_rows)
-    assert decidb_obj == pytest.approx(
-        res.objective_value
-    ), f"DeciDB obj={decidb_obj}, oracle obj={res.objective_value}"
-    # Entity consistency: rows with the same rk share the same keep value.
-    per_rk = {}
-    for row in decidb_rows:
-        rk = int(row[rk_idx])
-        keep = int(row[keep_idx])
-        if rk in per_rk:
-            assert per_rk[rk] == keep, f"rk={rk}: inconsistent keep"
-        else:
-            per_rk[rk] = keep
     judge_against_oracle(decidb_rows, decidb_cols, res, by_template({"keep": "keep_{rk}"}))
 
 
@@ -2447,12 +1990,6 @@ def test_keyed_over_cte_of_base_table(decidb_cli, duckdb_conn, oracle_solver):
     res = oracle_solver.solve()
     assert res.status == SolverStatus.OPTIMAL
 
-    keep_idx = decidb_cols.index("keep")
-    val_idx = decidb_cols.index("val")
-    decidb_obj = sum(int(row[keep_idx]) * float(row[val_idx]) for row in decidb_rows)
-    assert decidb_obj == pytest.approx(
-        res.objective_value
-    ), f"DeciDB obj={decidb_obj}, oracle obj={res.objective_value}"
     judge_against_oracle(decidb_rows, decidb_cols, res, by_template({"keep": "keep_{rk}"}))
 
 
@@ -2528,16 +2065,8 @@ def test_keyed_vs_per_null_semantics(decidb_cli, duckdb_conn, oracle_solver, sco
     res_a = oracle_solver.solve()
     assert res_a.status == SolverStatus.OPTIMAL
 
-    keep_idx = cols_entity.index("keep")
-    val_idx = cols_entity.index("val")
-    rk_idx = cols_entity.index("rk")
-    obj_a = sum(int(r[keep_idx]) * float(r[val_idx]) for r in rows_entity if r[rk_idx] is not None)
-    assert obj_a == pytest.approx(
-        res_a.objective_value
-    ), f"(A) entity-scope: DeciDB obj={obj_a}, oracle={res_a.objective_value}"
-    # NULL rows have no decision.
-    null_keeps = [r[keep_idx] for r in rows_entity if r[rk_idx] is None]
-    assert null_keeps and set(null_keeps) == {None}, f"(A) NULL-keyed rows should have no decision, got: {null_keeps}"
+    # NULL rows have no decision: their cells name no variable of the oracle, so they must be NULL.
+    judge_against_oracle(rows_entity, cols_entity, res_a, by_template({"keep": "keep_r{rk}"}))
 
     # --- (B) Row-scope + per rk: one picked row per group; the NULL-key rows are in none ---
     sql_per = (
@@ -2572,9 +2101,9 @@ def test_keyed_vs_per_null_semantics(decidb_cli, duckdb_conn, oracle_solver, sco
     # Divergence check: the two forms still give different optima on this shape
     # (each rk group keeps its best row under `per`; the entity scope keeps every
     # row of one rk).
-    assert obj_b > obj_a, (
+    assert oracle_b > res_a.objective_value, (
         f"Expected PER obj > entity-scope obj (one row per rk group under PER, "
-        f"all rows of one rk under the entity scope), got entity={obj_a}, per={obj_b}"
+        f"all rows of one rk under the entity scope), got entity={res_a.objective_value}, per={oracle_b}"
     )
 
 
@@ -2602,16 +2131,6 @@ def test_keyed_perrow_linear_lhs(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    # Verify entity consistency (same nation → same keepN) and upper bound.
-    nation_values = {}
-    for row in decidb_result:
-        nkey = int(row[1])
-        keep = int(row[2])
-        assert 0 <= keep <= 7, f"Nation {nkey} keepN={keep} violates entity-scoped x+3<=10 bound"
-        if nkey in nation_values:
-            assert nation_values[nkey] == keep, f"Nation {nkey} entity inconsistency: {nation_values[nkey]} vs {keep}"
-        nation_values[nkey] = keep
-
     # Oracle comparison: one var per nation with ub=7.
     data = duckdb_conn.execute(
         """
@@ -2637,12 +2156,6 @@ def test_keyed_perrow_linear_lhs(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    decidb_obj = 0.0
-    for r in data:
-        decidb_obj += nation_values.get(int(r[1]), 0) * float(r[2])
-    assert (
-        abs(decidb_obj - result.objective_value) < ORACLE_GAP
-    ), f"Entity-scoped per-row linear LHS: DeciDB={decidb_obj}, oracle={result.objective_value}"
     judge_against_oracle(decidb_result, decidb_cols, result, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 

@@ -24,7 +24,7 @@ import pytest
 from testkit.judge.alignment import by_data, by_template
 from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense
-from testkit.oracle.tolerance import ORACLE_GAP, QUADRATIC
+from testkit.oracle.tolerance import QUADRATIC
 
 
 # ---------------------------------------------------------------------------
@@ -75,9 +75,6 @@ def test_scalar_shared_bound(decidb_cli, duckdb_conn, oracle_solver):
     obj["cap"] = -20.0
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     oracle_result = oracle_solver.solve()
-
-    cap_values = {int(row[2]) for row in decidb_result}
-    assert len(cap_values) == 1, f"cap must be one value for the query, got {cap_values}"
 
     judge_against_oracle(
         decidb_result, decidb_cols, oracle_result, by_template({"ship": "ship_{c_custkey}", "cap": "cap"})
@@ -150,7 +147,6 @@ def test_scalar_is_one_column_regardless_of_cardinality(decidb_cli, duckdb_conn,
         """
         rows, cols = decidb_cli.execute(sql)
         caps = {int(r[0]) for r in rows}
-        assert len(caps) == 1, f"cap must be a single value, got {caps}"
 
         # One cap for the query, at least every row's line number.
         data = duckdb_conn.execute(f"SELECT CAST(l_linenumber AS BIGINT) FROM lineitem WHERE {where}").fetchall()
@@ -187,8 +183,6 @@ def test_scalar_value_repeated_on_every_row(decidb_cli, duckdb_conn, oracle_solv
     """
     rows, cols = decidb_cli.execute(sql)
     assert len(rows) > 1, "need multiple rows to show repetition"
-    values = {int(r[2]) for r in rows}
-    assert len(values) == 1, f"scalar must repeat one value on every row, got {values}"
 
     # The query-wide cap as one copy per row, every copy equal to the first; the objective reads the first.
     data = duckdb_conn.execute(
@@ -287,9 +281,6 @@ def test_scalar_times_data_inside_reducer_is_weighted_by_row_data(decidb_cli, du
         MAXIMIZE cap
     """
     result, columns = decidb_cli.execute(sql)
-    cap_values = {int(row[2]) for row in result}
-    assert len(cap_values) == 1, f"cap must be one value for the query, got {cap_values}"
-    cap_value = cap_values.pop()
 
     weight_sum, num_rows = duckdb_conn.execute(
         """
@@ -306,9 +297,6 @@ def test_scalar_times_data_inside_reducer_is_weighted_by_row_data(decidb_cli, du
     oracle_solver.add_constraint({"cap": weight_sum}, "<=", 300.0, name="cap_bound")
     oracle_solver.set_objective({"cap": 1.0}, ObjSense.MAXIMIZE)
     oracle_result = oracle_solver.solve()
-    oracle_cap = oracle_result.objective_value
-
-    assert abs(cap_value - oracle_cap) < ORACLE_GAP, f"cap mismatch: DeciDB={cap_value}, Oracle={oracle_cap}"
     judge_against_oracle(result, columns, oracle_result, by_template({"cap": "cap"}))
 
 
@@ -328,9 +316,6 @@ def test_scalar_plus_row_scoped_term_inside_reducer_is_legal(decidb_cli, oracle_
     num_rows = len(rows)
     assert num_rows > 1, "need multiple rows for the row-count weighting to matter"
 
-    cap_values = {int(r[2]) for r in rows}
-    assert len(cap_values) == 1
-
     # SUM(x + cap) is SUM(x) + n * cap.
     oracle_solver.create_model("scalar_plus_row_scoped_term")
     oracle_solver.add_variable("cap", VarType.INTEGER, lb=0.0, ub=5.0)
@@ -348,20 +333,21 @@ def test_scalar_plus_row_scoped_term_inside_reducer_is_legal(decidb_cli, oracle_
 # ---------------------------------------------------------------------------
 
 
-def test_scalar_still_usable_as_identifier(decidb_cli):
+def test_scalar_still_usable_as_identifier(decidb_cli, duckdb_conn):
     """SCALAR is an unreserved keyword, so existing queries that use it as a
-    column alias or CTE name keep working."""
-    rows, _ = decidb_cli.execute(
-        """
+    column alias or CTE name keep working: DeciDB answers as DuckDB does."""
+    sql = """
         WITH scalar AS (SELECT l_orderkey AS scalar FROM lineitem WHERE l_orderkey <= 3)
         SELECT scalar FROM scalar ORDER BY scalar LIMIT 3
     """
-    )
-    assert len(rows) > 0, "SCALAR should still lex as an identifier"
+    rows, _ = decidb_cli.execute(sql)
+    expected = duckdb_conn.execute(sql).fetchall()
+    assert expected, "the fixture must return rows"
+    assert [tuple(row) for row in rows] == [tuple(row) for row in expected]
 
 
 @pytest.mark.smoke
-def test_query_wide_decision_beside_a_column_named_scalar(decidb_cli):
+def test_query_wide_decision_beside_a_column_named_scalar(decidb_cli, duckdb_conn, oracle_solver):
     """A query-wide decision (`per (): cap(INT)`) beside an output column named
     `scalar`, an ordinary identifier (language/guide.md §1.2)."""
     rows, cols = decidb_cli.execute(
@@ -375,8 +361,13 @@ def test_query_wide_decision_beside_a_column_named_scalar(decidb_cli):
     """
     )
     assert len(rows) > 0
-    caps = {int(r[1]) for r in rows}
-    assert len(caps) == 1, f"cap must be a single query-wide value, got {caps}"
+    lines = duckdb_conn.execute("SELECT CAST(l_linenumber AS BIGINT) FROM lineitem WHERE l_orderkey <= 50").fetchall()
+    oracle_solver.create_model("scalar_beside_column_named_scalar")
+    oracle_solver.add_variable("cap", VarType.INTEGER, lb=0.0)
+    for i, (linenumber,) in enumerate(lines):
+        oracle_solver.add_constraint({"cap": 1.0}, ">=", float(linenumber), name=f"cap_ge_line_{i}")
+    oracle_solver.set_objective({"cap": 1.0}, ObjSense.MINIMIZE)
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_template({"cap": "cap"}))
 
 
 # ---------------------------------------------------------------------------
@@ -446,13 +437,6 @@ def test_scalar_with_abs_per_row_constraint(decidb_cli, oracle_solver):
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     oracle_result = oracle_solver.solve()
 
-    cap_idx, x_idx = cols.index("cap"), cols.index("x")
-    caps = {int(r[cap_idx]) for r in rows}
-    assert len(caps) == 1, f"cap must be one value, got {caps}"
-    cap_value = caps.pop()
-    for r in rows:
-        assert abs(int(r[x_idx]) - cap_value) <= 2, "ABS constraint violated"
-
     # The rows are alike: the oracle's x_i is DeciDB's row i.
     judge_against_oracle(rows, cols, oracle_result, by_template({"x": "x_{row}", "cap": "cap"}))
 
@@ -489,10 +473,6 @@ def test_scalar_with_quadratic_constraint(decidb_cli_gurobi, oracle_solver):
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     oracle_result = oracle_solver.solve()
 
-    cap_idx, x_idx = cols.index("cap"), cols.index("x")
-    cap_value = int(rows[0][cap_idx])
-    for r in rows:
-        assert (int(r[x_idx]) - cap_value) ** 2 <= 4, "quadratic constraint violated"
     # The rows are alike: the oracle's x_i is DeciDB's row i.
     judge_against_oracle(rows, cols, oracle_result, by_template({"x": "x_{row}", "cap": "cap"}))
 
@@ -536,10 +516,6 @@ def test_scalar_with_bilinear_per_row_constraint(decidb_cli, oracle_solver):
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     oracle_result = oracle_solver.solve()
 
-    cap_idx, b_idx = cols.index("cap"), cols.index("b")
-    cap_value = int(rows[0][cap_idx])
-    for r in rows:
-        assert int(r[b_idx]) * cap_value <= 4, "bilinear constraint violated"
     # The rows are alike: the oracle's b_i is DeciDB's row i.
     judge_against_oracle(rows, cols, oracle_result, by_template({"b": "b_{row}", "cap": "cap"}))
 
@@ -564,9 +540,6 @@ def test_scalar_with_not_equal(decidb_cli, oracle_solver):
     """
     )
     assert len(rows) > 1
-    cap_idx = cols.index("cap")
-    caps = {int(r[cap_idx]) for r in rows}
-    assert len(caps) == 1, f"cap must be one value, got {caps}"
 
     # cap <> 8 over the integers: cap <= 7 or cap >= 9, one side chosen by a binary.
     big_m = 20.0
@@ -629,11 +602,6 @@ def test_scalar_as_aggregate_rhs(decidb_cli, oracle_solver):
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     oracle_result = oracle_solver.solve()
 
-    cap_idx, x_idx = cols.index("cap"), cols.index("x")
-    cap_value = int(rows[0][cap_idx])
-    assert all(int(r[cap_idx]) == cap_value for r in rows), "cap is not query-wide"
-    total_x = sum(int(r[x_idx]) for r in rows)
-    assert total_x <= cap_value, f"SUM(x)={total_x} exceeds cap={cap_value}"
     # The rows are alike: the oracle's x_i is DeciDB's row i.
     judge_against_oracle(rows, cols, oracle_result, by_template({"x": "x_{row}", "cap": "cap"}))
 
@@ -676,14 +644,6 @@ def test_scalar_as_aggregate_rhs_with_per(decidb_cli, duckdb_conn, oracle_solver
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     oracle_result = oracle_solver.solve()
 
-    cap_idx, x_idx, nat_idx = cols.index("cap"), cols.index("x"), cols.index("c_nationkey")
-    cap_value = int(rows[0][cap_idx])
-    assert all(int(r[cap_idx]) == cap_value for r in rows), "cap is not query-wide"
-    totals = {}
-    for r in rows:
-        totals[r[nat_idx]] = totals.get(r[nat_idx], 0) + int(r[x_idx])
-    for g, total in totals.items():
-        assert total <= cap_value, f"group {g}: SUM(x)={total} exceeds cap={cap_value}"
     judge_against_oracle(rows, cols, oracle_result, by_template({"x": "x_{c_custkey}", "cap": "cap"}))
 
 
@@ -749,9 +709,6 @@ def test_scalar_inside_norm_is_weighted_per_row(decidb_cli, duckdb_conn, oracle_
         MAXIMIZE cap
     """
     rows, cols = decidb_cli.execute(sql)
-    cap_values = {int(r[cols.index("cap")]) for r in rows}
-    assert len(cap_values) == 1, f"cap must be one value, got {cap_values}"
-    cap_value = cap_values.pop()
 
     data = [
         r[0]
@@ -786,8 +743,6 @@ def test_scalar_inside_norm_is_weighted_per_row(decidb_cli, duckdb_conn, oracle_
         oracle_cap != collapsed and oracle_cap != unweighted
     ), "fixture no longer separates the correct weighting from the misreadings"
 
-    assert abs(cap_value - oracle_cap) < ORACLE_GAP, f"cap mismatch: DeciDB={cap_value}, Oracle={oracle_cap}"
-    assert sum(abs(d * cap_value - 3) for d in data) <= 85, "L1 norm bound violated"
     judge_against_oracle(rows, cols, oracle_result, by_template({"cap": "cap"}))
 
 
@@ -813,9 +768,6 @@ def test_scalar_inside_quadratic_objective_is_weighted_per_row(decidb_cli, duckd
         MINIMIZE SUM(POWER(l_linenumber * cap - 4, 2))
     """
     rows, cols = decidb_cli.execute(sql)
-    cap_values = {float(r[cols.index("cap")]) for r in rows}
-    assert len(cap_values) == 1, f"cap must be one value, got {cap_values}"
-    cap_value = cap_values.pop()
 
     data = [
         r[0]
@@ -837,10 +789,6 @@ def test_scalar_inside_quadratic_objective_is_weighted_per_row(decidb_cli, duckd
     oracle_solver.set_quadratic_objective(linear, quad, ObjSense.MINIMIZE, constant=constant)
     oracle_result = oracle_solver.solve()
 
-    # a separation margin: no oracle side, so not WHOLE
-    assert abs(cap_value - 4.0) > 0.5, "cap landed on the row-count-weighted optimum; the data weight was lost"
-
-    oracle_cap = oracle_result.variable_values["cap"]
-    assert abs(cap_value - oracle_cap) < ORACLE_GAP, f"cap mismatch: DeciDB={cap_value}, Oracle={oracle_cap}"
-
+    # The fixture is only meaningful if the row-count-weighted optimum (4) is far from the right one.
+    assert abs(oracle_result.variable_values["cap"] - 4.0) > 0.5, "fixture no longer separates the data weight"
     judge_against_oracle(rows, cols, oracle_result, by_template({"cap": "cap"}), tolerance=QUADRATIC)
