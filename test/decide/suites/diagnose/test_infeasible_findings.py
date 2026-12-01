@@ -23,6 +23,8 @@ import re
 
 import pytest
 
+from testkit.judge.answer import judge_language
+from testkit.oracle.language import Abs, AnrModel, Col, Decision, Objective, Solution, Var, clause, ge, le, ne, reduce
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from suites.diagnose import relation as _diagnose_relation
 from testkit.judge.invariants import assert_backends_agree, assert_edits_are_users_text
@@ -74,6 +76,58 @@ def _enumerated_optimum(domains, holds, value, maximize):
     points = [dict(zip(names, point)) for point in itertools.product(*domains.values())]
     values = [value(a) for a in points if holds(a)]
     return max(values) if maximize else min(values)
+
+
+def _repaired(written, edits):
+    """The clauses of `written` with the reported `edits` applied, as statements for an oracle. `written` maps each
+    clause's text to its statement as a function of how far the clause is loosened: a dropped clause leaves, and a
+    loosened one moves outward by the edit's amount. Subjects echo function names in lower case (D32)."""
+    key = lambda text: re.sub(r"\s", "", text.lower())
+    by_subject = {key(e["subject"]): e for e in edits}
+    assert len(by_subject) == len(edits), edits
+    assert set(by_subject) <= {key(text) for text in written}, (edits, list(written))
+    statements = []
+    for text, state in written.items():
+        edit = by_subject.get(key(text), {"edit_kind": "loosen", "amount": 0.0})
+        if edit["edit_kind"] != "drop":
+            statements.append(state(float(edit["amount"])))
+    return statements
+
+
+def _assert_is_optimum(value, expected):
+    """`value` is `expected`'s optimum, the oracle's for the repaired model, which must be feasible."""
+    assert expected.status == SolverStatus.OPTIMAL, expected
+    assert float(value) == pytest.approx(expected.objective, abs=SOLVER * max(1.0, abs(expected.objective)))
+
+
+def _assert_repair_reaches(cli, fixed_sql, reported, expected, reached, **execute):
+    """The repair's claims against `expected`, the oracle's optimum of the repaired model: the reported achievable
+    objective is that optimum, and so is what the edited query reaches when solved (`reached` reads it off its rows)."""
+    _assert_is_optimum(reported, expected)
+    rows, columns = cli.execute(fixed_sql, **execute)
+    _assert_is_optimum(reached([dict(zip(columns, row)) for row in rows]), expected)
+
+
+def _contrib(answer):
+    """The total of the `contrib` column: the objective of a query that projects its objective's terms."""
+    return sum(row["contrib"] for row in answer)
+
+
+def _per_group_max_oracle(text, weight):
+    """`SELECT g, x FROM (VALUES (0,1),(0,2),(1,3),(1,4)) t(g,c) DECIDE x(REAL) SUCH THAT x >= 0 AND x <= 9 AND <text>
+    MAXIMIZE SUM(x)`, where `text` is `per g: max(x * <weight> + c) by (g) >= 25`, for the language oracle: its model,
+    its clauses as written, and its objective."""
+    x = Var("x")
+    model = AnrModel(
+        [{"g": g, "c": c} for g, c in ((0, 1), (0, 2), (1, 3), (1, 4))],
+        [Decision("x", var_type=VarType.CONTINUOUS, lb=float("-inf"))],
+    )
+    written = {
+        "x >= 0": lambda d: clause(ge(x, 0 - d)),
+        "x <= 9": lambda d: clause(le(x, 9 + d)),
+        text: lambda d: clause(ge(reduce("max", x * weight + Col("c"), by=("g",)), 25 - d), per=("g",)),
+    }
+    return model, written, Objective(ObjSense.MAXIMIZE, reduce("sum", x))
 
 
 def _clause_edits(rows):
@@ -838,13 +892,13 @@ class TestDiagnosticsRelation:
         _apply_reported_fix(cli, sql, rows)
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_infeasible_boolean_pin_cap_edit_restores_feasibility(self, mode_cli):
+    def test_infeasible_boolean_pin_cap_edit_restores_feasibility(self, mode_cli, oracle_solver):
         """A1 (actively-wrong-edit repro): with the BOOLEAN pin `x <= 0` erased, the
         elastic model reached `SUM(x) + SUM(y) >= 9` by silently setting the erased x
         to 1 and reported `y <= 1` -> `y <= 2` — an edit that leaves the real query
         INFEASIBLE. With the pin re-emitted, whatever edit set is reported must
-        restore feasibility, and the reported achievable objective must match an
-        independent re-solve of the edited query."""
+        restore feasibility, and the reported achievable objective must be the optimum
+        of the oracle with the edit applied, which the edited query also reaches."""
         cli = mode_cli
         sql = (
             "SELECT id, x, y FROM (VALUES (1), (2), (3)) t(id) "
@@ -857,10 +911,23 @@ class TestDiagnosticsRelation:
         rows = _rows(result)
         assert {r["state"] for r in rows} == {"infeasible"}
         fixed_sql = _apply_reported_fix(cli, sql, rows)
-        # Oracle: the promised objective is achievable on the edited query.
-        reported = _attrs(rows, "model", "NULL")["achievable_objective"]
-        fixed = list(csv.DictReader(io.StringIO(cli.execute_script(".mode csv\n" + fixed_sql + ";\n").stdout)))
-        assert float(reported) == pytest.approx(sum(float(r["y"]) for r in fixed))
+        x, y = Var("x"), Var("y")
+        model = AnrModel([{"id": i} for i in (1, 2, 3)], [Decision("x", var_type=VarType.BINARY), Decision("y")])
+        written = {
+            "x <= 0": lambda d: clause(le(x, 0 + d)),
+            "y <= 1": lambda d: clause(le(y, 1 + d)),
+            "SUM(y) >= 5": lambda d: clause(ge(reduce("sum", y), 5 - d)),
+            "SUM(x) + SUM(y) >= 9": lambda d: clause(ge(reduce("sum", x) + reduce("sum", y), 9 - d)),
+        }
+        clauses = _repaired(written, _clause_edits(rows))
+        maximize = Objective(ObjSense.MAXIMIZE, reduce("sum", y))
+        _assert_repair_reaches(
+            cli,
+            fixed_sql,
+            _attrs(rows, "model", "NULL")["achievable_objective"],
+            model.solve(oracle_solver, clauses, maximize),
+            lambda answer: judge_language(model, answer, clauses, maximize),
+        )
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_boolean_equality_pin_is_diagnosed(self, mode_cli):
@@ -1974,8 +2041,27 @@ class TestInfeasibleHeadlineAndRendering:
         "MAXIMIZE SUM(x * v)"
     )
 
+    @staticmethod
+    def _composed_oracle(minimum, weight):
+        """`_COMPOSED_DATA_SQL`, its MIN written as `minimum` (`weight * MIN(x + c)`), for the language oracle: its
+        model, its clauses as written, and its objective."""
+        x = Var("x")
+        model = AnrModel(
+            [{"id": 1, "v": 1.0, "c": 0.0}, {"id": 2, "v": 2.0, "c": 100.0}],
+            [Decision("x", var_type=VarType.CONTINUOUS, lb=float("-inf"))],
+        )
+        written = {
+            "x >= 0": lambda d: clause(ge(x, 0 - d)),
+            "x <= 10": lambda d: clause(le(x, 10 + d)),
+            "SUM(x) >= 19": lambda d: clause(ge(reduce("sum", x), 19 - d)),
+            f"{minimum} + SUM(x) <= 22": lambda d: clause(
+                le(weight * reduce("min", x + Col("c")) + reduce("sum", x), 22 + d)
+            ),
+        }
+        return model, written, Objective(ObjSense.MAXIMIZE, reduce("sum", x * Col("v")))
+
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_composed_minmax_never_blames_its_own_big_m(self, mode_cli):
+    def test_composed_minmax_never_blames_its_own_big_m(self, mode_cli, oracle_solver):
         """A composed MIN/MAX lowers to an envelope, closing rows and an outer row. Only
         the outer row is the user's clause; the closing rows encode `z = MIN(...)`, carry
         the Big-M, and used to be marked loosenable, so the engine blamed one and printed
@@ -1996,12 +2082,18 @@ class TestInfeasibleHeadlineAndRendering:
 
         reported = _attrs(rows, "model", "NULL")["achievable_objective"]
         fixed_sql = _apply_reported_fix(cli, sql, rows)
-        # Oracle: the promised payoff is what the repaired query actually returns.
-        solved = list(csv.DictReader(io.StringIO(cli.execute_script(".mode csv\n" + fixed_sql + ";\n").stdout)))
-        assert float(reported) == pytest.approx(sum(float(r["contrib"]) for r in solved))
+        model, written, maximize = self._composed_oracle("MIN(x + c)", 1.0)
+        clauses = _repaired(written, edits)
+        _assert_repair_reaches(
+            cli,
+            fixed_sql,
+            reported,
+            model.solve(oracle_solver, clauses, maximize),
+            lambda answer: judge_language(model, answer, clauses, maximize),
+        )
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_composed_minmax_repair_is_in_the_users_units(self, mode_cli):
+    def test_composed_minmax_repair_is_in_the_users_units(self, mode_cli, oracle_solver):
         """The number, not the name. Slack on a closing row is measured in the auxiliary's
         units; the user's bound moves by that slack times the coefficient `z` carries in
         the outer row. With `3*MIN(...)` the two differ by 3 — the engine reported 8 where
@@ -2023,10 +2115,19 @@ class TestInfeasibleHeadlineAndRendering:
 
         reported = _attrs(rows, "model", "NULL")["achievable_objective"]
         fixed_sql = _apply_reported_fix(cli, sql, rows)
-        solved = list(csv.DictReader(io.StringIO(cli.execute_script(".mode csv\n" + fixed_sql + ";\n").stdout)))
-        assert float(reported) == pytest.approx(sum(float(r["contrib"]) for r in solved))
+        model, written, maximize = self._composed_oracle("3*MIN(x + c)", 3.0)
+        clauses = _repaired(written, _clause_edits(rows))
+        _assert_repair_reaches(
+            cli,
+            fixed_sql,
+            reported,
+            model.solve(oracle_solver, clauses, maximize),
+            lambda answer: judge_language(model, answer, clauses, maximize),
+        )
 
-    def test_composed_minmax_advice_does_not_depend_on_the_backend(self, request, decidb_cli_highs, decidb_cli_gurobi):
+    def test_composed_minmax_advice_does_not_depend_on_the_backend(
+        self, request, decidb_cli_highs, decidb_cli_gurobi, oracle_solver
+    ):
         """Invariant 2 in its observable form. The two backends state MIN/MAX differently
         (native vs lowered), so they hand the elastic engine different row sets; any repair
         choice not fixed by a stated rule falls out differently and a user moving hosts is
@@ -2040,6 +2141,9 @@ class TestInfeasibleHeadlineAndRendering:
                 "achievable_objective": _attrs(rows, "model", "NULL").get("achievable_objective"),
             }
         assert_backends_agree(by_backend, "composed MIN/MAX over a data column")
+        model, written, maximize = self._composed_oracle("MIN(x + c)", 1.0)
+        repaired = model.solve(oracle_solver, _repaired(written, by_backend["gurobi"]["edits"]), maximize)
+        _assert_is_optimum(by_backend["gurobi"]["achievable_objective"], repaired)
 
 
 class TestEqualityBoundConflict:
@@ -2306,6 +2410,14 @@ class TestNativeConstructDiagnosis:
         ("abs", "x(REAL), y(REAL)", "ABS(x - 3) >= 2"),
         ("not_equal", "x(INT), y(REAL)", "x <> 3"),
     ]
+    #: Each `_SHAPES` construct for the language oracle, as a function of how far it is loosened.
+    _CONSTRUCTS = {
+        "max": lambda d: clause(ge(reduce("max", Var("x")), 5 - d)),
+        "max_per": lambda d: clause(ge(reduce("max", Var("x"), by=("g",)), 5 - d), per=("g",)),
+        "min": lambda d: clause(ge(reduce("min", Var("x")), 5 - d)),
+        "abs": lambda d: clause(ge(Abs(Var("x") - 3), 2 - d)),
+        "not_equal": lambda d: clause(ne(Var("x"), 3)),
+    }
 
     @classmethod
     def _sql(cls, decls, construct, x_bound=""):
@@ -2315,7 +2427,7 @@ class TestNativeConstructDiagnosis:
 
     @pytest.mark.parametrize("mode_cli", _NATIVE_BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize("name, decls, construct", _SHAPES, ids=[s[0] for s in _SHAPES])
-    def test_repair_over_a_native_construct_actually_repairs(self, mode_cli, name, decls, construct):
+    def test_repair_over_a_native_construct_actually_repairs(self, mode_cli, oracle_solver, name, decls, construct):
         """The whole promise, on the shape that broke it: apply the reported edit and
         the query must solve. `x` is left unbounded above, which is the class that only
         reaches a model at all because the construct is stated natively — a Big-M
@@ -2332,11 +2444,26 @@ class TestNativeConstructDiagnosis:
         assert [e["subject"] for e in edits] == ["y <= 2"], rows
 
         fixed_sql = _apply_reported_fix(cli, sql, rows)
-        # Oracle: the objective the diagnosis promised is the one the repaired query
-        # actually reaches. Re-solved, never computed here.
-        reported = _attrs(rows, "model", "NULL")["achievable_objective"]
-        repaired = list(csv.DictReader(io.StringIO(cli.execute_script(".mode csv\n" + fixed_sql + ";\n").stdout)))
-        assert float(reported) == pytest.approx(sum(float(r["y"]) for r in repaired))
+        y = Var("y")
+        x_type = VarType.INTEGER if "x(INT)" in decls else VarType.CONTINUOUS
+        model = AnrModel(
+            [{"g": g} for g in (0, 0, 1, 1)],
+            [Decision("x", var_type=x_type), Decision("y", var_type=VarType.CONTINUOUS)],
+        )
+        written = {
+            "y <= 2": lambda d: clause(le(y, 2 + d)),
+            construct: self._CONSTRUCTS[name],
+            "SUM(y) >= 100": lambda d: clause(ge(reduce("sum", y), 100 - d)),
+        }
+        clauses = _repaired(written, edits)
+        minimize = Objective(ObjSense.MINIMIZE, reduce("sum", y))
+        _assert_repair_reaches(
+            cli,
+            fixed_sql,
+            _attrs(rows, "model", "NULL")["achievable_objective"],
+            model.solve(oracle_solver, clauses, minimize),
+            lambda answer: judge_language(model, answer, clauses, minimize),
+        )
 
     @pytest.mark.parametrize("mode_cli", _NATIVE_BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize("name, decls, construct", _SHAPES, ids=[s[0] for s in _SHAPES])
@@ -2359,7 +2486,7 @@ class TestNativeConstructDiagnosis:
         assert native == lowered, f"the two arms disagree on {construct!r}:\n{native}\n---\n{lowered}"
 
     @pytest.mark.parametrize("mode_cli", _NATIVE_BACKENDS, indirect=["mode_cli"])
-    def test_a_per_clause_reports_one_edit_not_one_per_group(self, mode_cli):
+    def test_a_per_clause_reports_one_edit_not_one_per_group(self, mode_cli, oracle_solver):
         """One line of SQL is one edit, however many groups it covers.
 
         A natively-stated `per g: max(e) by (g) >= K` emits one bound row per group, and those
@@ -2381,9 +2508,15 @@ class TestNativeConstructDiagnosis:
         assert edits[0]["edit_source"] == "source_literal", rows
 
         fixed_sql = _apply_reported_fix(cli, sql, rows)
-        reported = _attrs(rows, "model", "NULL")["achievable_objective"]
-        repaired = list(csv.DictReader(io.StringIO(cli.execute_script(".mode csv\n" + fixed_sql + ";\n").stdout)))
-        assert float(reported) == pytest.approx(sum(float(r["x"]) for r in repaired))
+        model, written, maximize = _per_group_max_oracle(edits[0]["subject"], 0.5)
+        clauses = _repaired(written, edits)
+        _assert_repair_reaches(
+            cli,
+            fixed_sql,
+            _attrs(rows, "model", "NULL")["achievable_objective"],
+            model.solve(oracle_solver, clauses, maximize),
+            lambda answer: judge_language(model, answer, clauses, maximize),
+        )
 
     #: `x` carries a fractional weight inside the MAX on purpose. Both this clause and
     #: the column bound `x <= 9` can repair the query, and with a weight of 1 they cost
@@ -2514,7 +2647,20 @@ class TestRepairsTheModelCanReach:
         "MAXIMIZE SUM(x * 6)"
     )
 
-    def test_abs_advice_does_not_depend_on_the_backend(self, decidb_cli_gurobi, decidb_cli_highs):
+    @staticmethod
+    def _abs_oracle():
+        """`_ABS_SQL` for the language oracle: its model, its clauses as written, and its objective. `x >= -1` makes
+        `x` signed, so the floor is a clause."""
+        x = Var("x")
+        model = AnrModel([{"id": 1}], [Decision("x", var_type=VarType.CONTINUOUS, lb=float("-inf"))])
+        written = {
+            "x >= -1": lambda d: clause(ge(x, -1 - d)),
+            "x <= 1": lambda d: clause(le(x, 1 + d)),
+            "ABS(x) >= 5": lambda d: clause(ge(Abs(x), 5 - d)),
+        }
+        return model, written, Objective(ObjSense.MAXIMIZE, reduce("sum", x * 6))
+
+    def test_abs_advice_does_not_depend_on_the_backend(self, decidb_cli_gurobi, decidb_cli_highs, oracle_solver):
         """Invariant 2 in its observable form, for ABS — `assert_backends_agree`'s
         intended caller. The lowered arm is exercised on Gurobi too, so the check is of
         the two FORMULATIONS and not of two solvers that happen to differ."""
@@ -2531,6 +2677,11 @@ class TestRepairsTheModelCanReach:
                 "achievable_objective": _attrs(rows, "model", "NULL").get("achievable_objective"),
             }
         assert_backends_agree(by_backend, "ABS over a boxed decision")
+        model, written, maximize = self._abs_oracle()
+        native = by_backend["gurobi (native)"]
+        _assert_is_optimum(
+            native["achievable_objective"], model.solve(oracle_solver, _repaired(written, native["edits"]), maximize)
+        )
 
     #: Each case carries a WITNESS repair: a single edit, verified by a real solve, that
     #: restores feasibility on its own. It is not the expected answer — it is a floor. A
@@ -2583,8 +2734,84 @@ class TestRepairsTheModelCanReach:
         ),
     }
 
+    #: Each `_WIDENING_CASES` query for gurobipy over its three rows (`x_i` is row i's `x`): the binaries it uses
+    #: besides `x` (`b` is the query's BOOL; `below` picks the side of `x <> 3`; `nonzero` is 0 only where `x` is), each
+    #: clause as written as a function of how far it is loosened, and the objective. A clause states the rows it adds,
+    #: each a recorder method and its arguments.
+    _WIDENING_ORACLES = {
+        "control, one box width": (
+            (),
+            {"SUM(x) >= 30": lambda d: [("add_constraint", {f"x_{i}": 1.0 for i in range(3)}, ">=", 30 - d)]},
+            "x",
+        ),
+        "control, three box widths": (
+            (),
+            {"SUM(x) >= 60": lambda d: [("add_constraint", {f"x_{i}": 1.0 for i in range(3)}, ">=", 60 - d)]},
+            "x",
+        ),
+        "through a <> disjunction": (
+            ("below",),
+            {
+                "x <> 3": lambda d: [
+                    ("add_indicator_constraint", f"below_{i}", side, {f"x_{i}": 1.0}, sense, 3 + step)
+                    for i in range(3)
+                    for side, sense, step in ((1, "<=", -1), (0, ">=", 1))
+                ],
+                "SUM(x) >= 60": lambda d: [("add_constraint", {f"x_{i}": 1.0 for i in range(3)}, ">=", 60 - d)],
+            },
+            "x",
+        ),
+        "through an L0 norm": (
+            ("nonzero",),
+            {
+                "norm(x, 0) <= 2": lambda d: [
+                    ("add_indicator_constraint", f"nonzero_{i}", 0, {f"x_{i}": 1.0}, "=", 0.0) for i in range(3)
+                ]
+                + [("add_constraint", {f"nonzero_{i}": 1.0 for i in range(3)}, "<=", 2 + d)],
+                "SUM(x) >= 30": lambda d: [("add_constraint", {f"x_{i}": 1.0 for i in range(3)}, ">=", 30 - d)],
+            },
+            "x",
+        ),
+        "through a McCormick envelope": (
+            ("b",),
+            {
+                "SUM(b * x) >= 30": lambda d: [
+                    ("add_quadratic_constraint", {}, {(f"b_{i}", f"x_{i}"): 1.0 for i in range(3)}, ">=", 30 - d)
+                ]
+            },
+            "b * x",
+        ),
+    }
+
+    @classmethod
+    def _widening_optimum(cls, solver, case, edits):
+        """The optimum of widening `case` with `edits` applied: one INT `x` per row, signed because the query writes its
+        floor, inside `x >= 0 AND x <= 5`, which every case writes."""
+        binaries, clauses, objective = cls._WIDENING_ORACLES[case]
+        written = {
+            "x >= 0": lambda d: [("add_constraint", {f"x_{i}": 1.0}, ">=", 0 - d) for i in range(3)],
+            "x <= 5": lambda d: [("add_constraint", {f"x_{i}": 1.0}, "<=", 5 + d) for i in range(3)],
+            **clauses,
+        }
+        solver.create_model("widening")
+        for i in range(3):
+            solver.add_variable(f"x_{i}", VarType.INTEGER, lb=float("-inf"))
+            for name in binaries:
+                solver.add_variable(f"{name}_{i}", VarType.BINARY)
+        for statement in _repaired(written, edits):
+            for method, *arguments in statement:
+                getattr(solver, method)(*arguments)
+        if objective == "x":
+            solver.set_objective({f"x_{i}": 1.0 for i in range(3)}, ObjSense.MAXIMIZE)
+        else:
+            solver.set_quadratic_objective({}, {(f"b_{i}", f"x_{i}"): 1.0 for i in range(3)}, ObjSense.MAXIMIZE)
+        result = solver.solve()
+        return Solution(result.status, result.objective_value)
+
     @pytest.mark.parametrize("case", sorted(_WIDENING_CASES))
-    def test_widening_advice_does_not_depend_on_the_backend(self, request, case, decidb_cli_gurobi, decidb_cli_highs):
+    def test_widening_advice_does_not_depend_on_the_backend(
+        self, request, case, decidb_cli_gurobi, decidb_cli_highs, oracle_solver
+    ):
         """The sharpest available oracle for a stale constant: whether the two hosts
         agree. A constant baked at the unrepaired box caps the repair, and the two
         backends do not bake the same ones — Gurobi states `<>` natively and derives no
@@ -2605,34 +2832,34 @@ class TestRepairsTheModelCanReach:
                 "achievable_objective": _attrs(rows, "model", "NULL").get("achievable_objective"),
             }
         assert_backends_agree(by_backend, f"a repair that widens the box — {case}")
+        native = by_backend["gurobi (native)"]
+        _assert_is_optimum(native["achievable_objective"], self._widening_optimum(oracle_solver, case, native["edits"]))
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize("case", sorted(_WIDENING_CASES))
-    def test_the_widened_payoff_survives_a_re_solve(self, case, mode_cli):
+    def test_the_widened_payoff_survives_a_re_solve(self, case, mode_cli, oracle_solver):
         """The promised payoff has to be one the repaired query actually delivers.
 
         This is what a stale constant gets wrong quietly: the repair it offers is valid
         (applying it does make the query solve), so only the number is off — the engine
         reports what the capped model could reach rather than what the widened one can.
-        Re-solving the edited query is the only check that catches that, and it needs no
-        hand-computed answer."""
+        The oracle states the query with the reported edit applied; the payoff and the
+        edited query's own solve are both its optimum."""
         sql, subject_to_sql, _ = self._WIDENING_CASES[case]
         cli = mode_cli
         rows = _rows(_diagnose(cli, sql))
         reported = _attrs(rows, "model", "NULL")["achievable_objective"]
         fixed_sql = _apply_reported_fix(cli, sql, rows, subject_to_sql)
-        solved = list(csv.DictReader(io.StringIO(cli.execute_script(".mode csv\n" + fixed_sql + ";\n").stdout)))
-        assert float(reported) == pytest.approx(
-            sum(float(r["contrib"]) for r in solved)
-        ), f"promised {reported} for:\n{fixed_sql}\n{solved}"
+        expected = self._widening_optimum(oracle_solver, case, _clause_edits(rows))
+        _assert_repair_reaches(cli, fixed_sql, reported, expected, _contrib)
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize("case", sorted(_WIDENING_CASES))
-    def test_the_repair_is_not_beaten_by_a_witness(self, case, mode_cli):
+    def test_the_repair_is_not_beaten_by_a_witness(self, case, mode_cli, oracle_solver):
         """A repair capped at the box it was meant to widen is still a VALID repair —
         apply it and the query solves — so nothing about the edited query catches it.
-        What catches it is a second repair that anyone could write down, solved for real:
-        if that one reaches further, the diagnosis left value on the table and reported a
+        What catches it is a second repair that anyone could write down, solved by the
+        oracle: if that one reaches further, the diagnosis left value on the table and reported a
         payoff smaller than the query can actually deliver.
 
         This is the only check here that covers the McCormick row. Both backends lower a
@@ -2640,15 +2867,13 @@ class TestRepairsTheModelCanReach:
         other while doing it."""
         sql, _, (before, after) = self._WIDENING_CASES[case]
         cli = mode_cli
-
         assert before in sql, f"witness edit {before!r} is not in:\n{sql}"
-        witness_sql = sql.replace(before, after, 1)
-        witness = cli.execute_script(".mode csv\n" + witness_sql + ";\n")
-        witness_rows = list(csv.DictReader(io.StringIO(witness.stdout)))
-        assert witness_rows, (
-            f"the witness repair does not solve, so it cannot bound anything:\n" f"{witness_sql}\n{witness.stderr}"
+        amount = float(after.split()[-1]) - float(before.split()[-1])
+        witness = self._widening_optimum(
+            oracle_solver, case, [{"subject": before, "edit_kind": "loosen", "amount": amount}]
         )
-        witness_objective = sum(float(r["contrib"]) for r in witness_rows)
+        assert witness.status == SolverStatus.OPTIMAL, f"the witness {after!r} does not solve, so it bounds nothing"
+        witness_objective = witness.objective
 
         rows = _rows(_diagnose(cli, sql))
         reported = float(_attrs(rows, "model", "NULL")["achievable_objective"])
@@ -2667,7 +2892,7 @@ class TestRepairsTheModelCanReach:
     )
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_a_small_edit_survives_beside_a_large_coefficient_row(self, mode_cli):
+    def test_a_small_edit_survives_beside_a_large_coefficient_row(self, mode_cli, oracle_solver):
         """Widening the box costs conditioning, so the readback has to tell a backend's
         rounding noise from a real edit. It must do that relative to the REPAIR and never
         relative to the model: here the repair is two units and the model's scale is a
@@ -2679,12 +2904,16 @@ class TestRepairsTheModelCanReach:
         assert edits, f"the repair was filtered away as noise:\n{rows}"
         reported = float(_attrs(rows, "model", "NULL")["achievable_objective"])
         fixed_sql = _apply_reported_fix(cli, self._SMALL_EDIT_SQL, rows, expect_number_range=True)
-        solved = list(
-            csv.DictReader(
-                io.StringIO(cli.execute_script(".mode csv\n" + fixed_sql + ";\n", expect_number_range=True).stdout)
-            )
-        )
-        assert reported == pytest.approx(sum(float(r["contrib"]) for r in solved))
+        x = Var("x")
+        model = AnrModel([{"id": i, "big": 1000000.0} for i in (1, 2, 3)], [Decision("x", lb=float("-inf"))])
+        written = {
+            "x >= 0": lambda d: clause(ge(x, 0 - d)),
+            "x <= 5": lambda d: clause(le(x, 5 + d)),
+            "SUM(big * x) <= 100000000": lambda d: clause(le(reduce("sum", Col("big") * x), 100000000 + d)),
+            "SUM(x) >= 20": lambda d: clause(ge(reduce("sum", x), 20 - d)),
+        }
+        expected = model.solve(oracle_solver, _repaired(written, edits), Objective(ObjSense.MAXIMIZE, reduce("sum", x)))
+        _assert_repair_reaches(cli, fixed_sql, reported, expected, _contrib, expect_number_range=True)
 
     #: Two independent conflicts in one query, four orders of magnitude apart. Both halves
     #: have to be reported: applying one without the other leaves the query infeasible.
@@ -2708,7 +2937,7 @@ class TestRepairsTheModelCanReach:
         _apply_reported_fix(cli, self._MIXED_SCALE_SQL, rows)
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_the_reported_repair_is_the_one_worth_more(self, mode_cli):
+    def test_the_reported_repair_is_the_one_worth_more(self, mode_cli, oracle_solver):
         """Of the two equally small repairs, the reported one is the better repair —
         and its stated payoff survives a real re-solve of the edited query."""
         cli = mode_cli
@@ -2720,8 +2949,9 @@ class TestRepairsTheModelCanReach:
 
         reported = _attrs(rows, "model", "NULL")["achievable_objective"]
         fixed_sql = _apply_reported_fix(cli, self._ABS_SQL, rows)
-        solved = list(csv.DictReader(io.StringIO(cli.execute_script(".mode csv\n" + fixed_sql + ";\n").stdout)))
-        assert float(reported) == pytest.approx(sum(float(r["contrib"]) for r in solved))
+        model, written, maximize = self._abs_oracle()
+        expected = model.solve(oracle_solver, _repaired(written, edits), maximize)
+        _assert_repair_reaches(cli, fixed_sql, reported, expected, _contrib)
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_the_abs_clause_wins_when_it_is_the_smaller_edit(self, mode_cli):
@@ -2745,7 +2975,7 @@ class TestRepairsTheModelCanReach:
         assert float(edits[0]["amount"]) == pytest.approx(4.5), rows
         _apply_reported_fix(cli, sql, rows)
 
-    def test_a_minmax_tie_goes_to_the_repair_worth_more(self, decidb_cli_gurobi, decidb_cli_highs):
+    def test_a_minmax_tie_goes_to_the_repair_worth_more(self, decidb_cli_gurobi, decidb_cli_highs, oracle_solver):
         """The same blind spot on MIN/MAX, where it never showed as a disagreement.
 
         `per g: max(x + c) by (g) >= 25` over `x` in [0, 9] boxes the extremum column at the
@@ -2778,8 +3008,15 @@ class TestRepairsTheModelCanReach:
 
             reported = _attrs(rows, "model", "NULL")["achievable_objective"]
             fixed_sql = _apply_reported_fix(runner, sql, rows)
-            solved = list(csv.DictReader(io.StringIO(runner.execute_script(".mode csv\n" + fixed_sql + ";\n").stdout)))
-            assert float(reported) == pytest.approx(sum(float(r["x"]) for r in solved)), label
+            model, written, maximize = _per_group_max_oracle("per g: max(x + c) by (g) >= 25", 1.0)
+            clauses = _repaired(written, edits)
+            _assert_repair_reaches(
+                runner,
+                fixed_sql,
+                reported,
+                model.solve(oracle_solver, clauses, maximize),
+                lambda answer: judge_language(model, answer, clauses, maximize),
+            )
 
 
 class TestPrintedRepairIsTrue:
