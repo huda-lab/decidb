@@ -235,7 +235,21 @@ def _picked_pair_ids(rows, cols, left, right):
     return {int(row[id_idx]) for row in rows if float(row[left_idx]) > 0.5 and float(row[right_idx]) > 0.5}
 
 
-def test_aggregate_bound_may_subtract(decidb_cli):
+def _judged_binary(oracle_solver, name, rows, cols, data, constraints, profit):
+    """DeciDB's `rows` against the oracle's model over `data` (the printed columns before `x`, one tuple per row, in
+    `id` order): one BOOL `x_i` per row, each constraint `({i: coefficient}, sense, rhs)`, and the maximum of
+    `profit(row)` times `x`."""
+    oracle_solver.create_model(name)
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+    for n, (coefficients, sense, rhs) in enumerate(constraints):
+        oracle_solver.add_constraint({f"x_{i}": c for i, c in coefficients.items()}, sense, rhs, name=f"c{n}")
+    oracle_solver.set_objective({f"x_{i}": profit(row) for i, row in enumerate(data)}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    compare_solutions(rows, cols, result, data, ["x"], coeff_fn=lambda row: {"x": profit(row[:-1])})
+
+
+def test_aggregate_bound_may_subtract(decidb_cli, oracle_solver):
     """A bound may subtract, not only add.
 
     The binder refused `-` on the bound side of a reduced constraint while allowing
@@ -254,8 +268,11 @@ def test_aggregate_bound_may_subtract(decidb_cli):
         SUCH THAT SUM(x * cost) <= {bound}
         MAXIMIZE SUM(x * value)
     """
+    data = [(1, 4.0, 10.0), (2, 5.0, 20.0), (3, 2.0, 15.0)]
     for bound, same_as in (("12 - 2", "10"), ("-(2) + 12", "10"), ("12.0 - 2.0::DOUBLE", "10")):
         rows, cols = decidb_cli.execute(query.format(bound=bound))
+        budget = ({i: row[1] for i, row in enumerate(data)}, "<=", 10.0)
+        _judged_binary(oracle_solver, "bound_may_subtract", rows, cols, data, [budget], lambda row: row[2])
         expected, expected_cols = decidb_cli.execute(query.format(bound=same_as))
         assert _picked_ids(rows, cols) == _picked_ids(
             expected, expected_cols
@@ -263,7 +280,7 @@ def test_aggregate_bound_may_subtract(decidb_cli):
 
 
 @pytest.mark.smoke
-def test_sum_body_data_only_offset_plain(decidb_cli):
+def test_sum_body_data_only_offset_plain(decidb_cli, oracle_solver):
     """`SUM(x + cost) <= K` subtracts SUM(cost), not just the scalar literals."""
     rows, cols = decidb_cli.execute(
         """
@@ -277,9 +294,12 @@ def test_sum_body_data_only_offset_plain(decidb_cli):
     """
     )
     assert _picked_ids(rows, cols) == {2}
+    data = [(1, 4.0, 10.0), (2, 5.0, 20.0), (3, 2.0, 15.0)]
+    constraints = [({i: 1.0 for i in range(3)}, "<=", 12.0 - sum(row[1] for row in data))]
+    _judged_binary(oracle_solver, "sum_body_offset_plain", rows, cols, data, constraints, lambda row: row[2])
 
 
-def test_sum_body_data_only_offset_weighted_repro_shape(decidb_cli):
+def test_sum_body_data_only_offset_weighted_repro_shape(decidb_cli, oracle_solver):
     """`SUM(q * (price + x))` keeps the data-only `q*price` aggregate offset."""
     rows, cols = decidb_cli.execute(
         """
@@ -293,6 +313,9 @@ def test_sum_body_data_only_offset_weighted_repro_shape(decidb_cli):
     """
     )
     assert _picked_ids(rows, cols) == {1, 3}
+    data = [(1, 1.0, 5.0), (2, 2.0, 3.0), (3, 3.0, 1.0)]
+    constraints = [({i: row[1] for i, row in enumerate(data)}, "<=", 18.0 - sum(row[1] * row[2] for row in data))]
+    _judged_binary(oracle_solver, "sum_body_offset_weighted", rows, cols, data, constraints, lambda row: row[1])
 
 
 def test_sum_body_data_only_offset_bilinear_constraint(decidb_cli):
@@ -311,7 +334,7 @@ def test_sum_body_data_only_offset_bilinear_constraint(decidb_cli):
     assert _picked_pair_ids(rows, cols, "x", "y") == {2, 3}
 
 
-def test_sum_body_data_only_offset_outer_when(decidb_cli):
+def test_sum_body_data_only_offset_outer_when(decidb_cli, oracle_solver):
     """Outer WHEN filters both decision and data-only aggregate contributions."""
     rows, cols = decidb_cli.execute(
         """
@@ -327,9 +350,14 @@ def test_sum_body_data_only_offset_outer_when(decidb_cli):
     """
     )
     assert _picked_ids(rows, cols) == {2, 3}
+    data = [(1, 4.0, True, 10.0), (2, 4.0, True, 20.0), (3, 100.0, False, 30.0)]
+    constraints = [
+        ({i: 1.0 for i, row in enumerate(data) if row[2]}, "<=", 9.0 - sum(row[1] for row in data if row[2]))
+    ]
+    _judged_binary(oracle_solver, "sum_body_offset_outer_when", rows, cols, data, constraints, lambda row: row[3])
 
 
-def test_sum_body_data_only_offset_per_group(decidb_cli):
+def test_sum_body_data_only_offset_per_group(decidb_cli, oracle_solver):
     """`per` subtracts the data-only aggregate offset separately for each group."""
     rows, cols = decidb_cli.execute(
         """
@@ -346,9 +374,15 @@ def test_sum_body_data_only_offset_per_group(decidb_cli):
     """
     )
     assert _picked_ids(rows, cols) == {2, 3, 4}
+    data = [(1, "A", 2.0, 10.0), (2, "A", 3.0, 20.0), (3, "B", 1.0, 5.0), (4, "B", 1.0, 6.0)]
+    constraints = [
+        ({i: 1.0 for i, row in enumerate(data) if row[1] == g}, "<=", 6.0 - sum(row[2] for row in data if row[1] == g))
+        for g in ("A", "B")
+    ]
+    _judged_binary(oracle_solver, "sum_body_offset_per_group", rows, cols, data, constraints, lambda row: row[3])
 
 
-def test_avg_body_data_only_offset(decidb_cli):
+def test_avg_body_data_only_offset(decidb_cli, oracle_solver):
     """AVG applies the denominator to data-only terms before moving them to RHS."""
     rows, cols = decidb_cli.execute(
         """
@@ -362,6 +396,11 @@ def test_avg_body_data_only_offset(decidb_cli):
     """
     )
     assert _picked_ids(rows, cols) == {2}
+    data = [(1, 2.0, 10.0), (2, 4.0, 20.0)]
+    constraints = [
+        ({i: 1.0 / len(data) for i in range(len(data))}, "<=", 3.5 - sum(row[1] for row in data) / len(data))
+    ]
+    _judged_binary(oracle_solver, "avg_body_offset", rows, cols, data, constraints, lambda row: row[2])
 
 
 # --- Aggregate constraint with division coefficients ---
