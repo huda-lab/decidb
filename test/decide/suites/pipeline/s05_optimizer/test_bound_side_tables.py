@@ -25,7 +25,7 @@ from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.judge.errors import assert_error_text
-from testkit.oracle.tolerance import ORACLE_GAP
+from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -619,30 +619,59 @@ RESCAN_SETUP = """SET threads=1; SET memory_limit='32MB';
     FROM range(200000) t(i); SET decide_direct_solve='require';"""
 
 
+#: `w`'s rows with each side table's value on them, as DuckDB computes it: the bounds the oracle's instances read.
+RESCAN_ROWS = """SELECT i % 4 AS g, i + 1 AS v, MAX(i % 3 + 1) OVER (PARTITION BY i % 5) AS by_h,
+    MAX(i % 3 + 1) OVER (PARTITION BY i % 2) AS by_k, MAX(i % 3 + 1) OVER (PARTITION BY i % 4) AS by_g
+    FROM range(200000) t(i) ORDER BY i"""
+
+
+def _rescan_s1(oracle, rows):
+    """`sum(x) by (g) <= max(c) by (h) AND sum(x) by (g) <= max(c) by (k)` over BOOL x: one instance per group of `g`
+    and value its rows read (instances alike are one row)."""
+    members = {}
+    for i, (g, *_rest) in enumerate(rows):
+        oracle.add_variable(f"x_{i}", VarType.BINARY)
+        members.setdefault(g, []).append(f"x_{i}")
+    for g, bound in sorted({(g, b) for g, _, by_h, by_k, _ in rows for b in (by_h, by_k)}):
+        oracle.add_constraint({x: 1.0 for x in members[g]}, "<=", float(bound))
+
+
+def _rescan_a1(oracle, rows):
+    """`x <= 10 AND x <= max(c) by (g)` over REAL x: one instance per row."""
+    for i, (_, _, _, _, by_g) in enumerate(rows):
+        oracle.add_variable(f"x_{i}", VarType.CONTINUOUS, lb=0.0, ub=10.0)
+        oracle.add_constraint({f"x_{i}": 1.0}, "<=", float(by_g))
+
+
 @pytest.mark.parametrize(
-    "rule, query, total",
+    "rule, query, build",
     [
-        # Every `max(c)` is 3, so each group of `g` takes its top 3 values of `v`.
         pytest.param(
             "S1",
             "DECIDE x(BOOL) SUCH THAT sum(x) by (g) <= max(c) by (h) AND sum(x) by (g) <= max(c) by (k) MAXIMIZE sum(x * v)",
-            2399934,
+            _rescan_s1,
             id="two-side-tables-under-s1",
         ),
-        # `x` is min(10, 3) on every row, so the total is 3 * sum(v).
         pytest.param(
-            "A1", "DECIDE x(REAL) SUCH THAT x <= 10 AND x <= max(c) by (g) MAXIMIZE sum(x * v)", 60000300000, id="a1"
+            "A1", "DECIDE x(REAL) SUCH THAT x <= 10 AND x <= max(c) by (g) MAXIMIZE sum(x * v)", _rescan_a1, id="a1"
         ),
     ],
 )
-def test_a_side_tables_value_is_read_on_the_rescan_route(decidb_cli, rule, query, total):
+def test_a_side_tables_value_is_read_on_the_rescan_route(decidb_cli, duckdb_conn, oracle_solver, rule, query, build):
     """200000 rows pass the copy budget, so a rule scans its source again and joins each side table to it: its value is
-    read past the source's columns, table by table (TakeRecomputedSource). `require` holds the rule to the query."""
+    read past the source's columns, table by table (TakeRecomputedSource). `require` holds the rule to the query. The
+    total it prints is the oracle's optimum."""
     source = f"SELECT v, x FROM w {query}"
     plan = decidb_cli.execute_raw(f"{RESCAN_SETUP} EXPLAIN {source}")
     assert rule in plan.stdout and "direct_source" not in plan.stdout, plan.stdout
     rows, _ = decidb_cli.execute(f"{RESCAN_SETUP} SELECT sum(x * v) FROM ({source})")
-    assert rows[0][0] == pytest.approx(total)
+    data = duckdb_conn.execute(RESCAN_ROWS).fetchall()
+    oracle_solver.create_model("rescan_route")
+    build(oracle_solver, data)
+    oracle_solver.set_objective({f"x_{i}": float(v) for i, (_, v, *_rest) in enumerate(data)}, ObjSense.MAXIMIZE)
+    expected = oracle_solver.solve()
+    assert expected.status == SolverStatus.OPTIMAL
+    assert float(rows[0][0]) == pytest.approx(expected.objective_value, abs=SOLVER * abs(expected.objective_value))
 
 
 @pytest.mark.parametrize(
