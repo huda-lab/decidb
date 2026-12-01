@@ -1,4 +1,5 @@
-"""The skip audit: every skip must be declared up front, and a run that shows any other fails.
+"""The skip audit: every skip must be declared up front, and a run that shows any other fails. It lists each xfail
+beside the skips, with its reason: an open bug a strict xfail reproduces stays in view in every run's tally.
 
 A skip that nobody declared makes the suite tally useless as a before/after signal, which is what every structural
 refactor verifies against: a run that reports one fewer pass and one more skip looks the same at a glance as a run that
@@ -52,19 +53,23 @@ def audit(session: pytest.Session) -> bool:
 
     passed = len(reporter.stats.get("passed", []))
     skipped = reporter.stats.get("skipped", [])
+    xfailed = reporter.stats.get("xfailed", [])
     declared, undeclared = [], []
     for report in skipped:
         reason = skip_reason(report)
         why = next((w for pattern, w in DECLARED_SKIPS if re.search(pattern, reason)), None)
         (declared if why else undeclared).append((getattr(report, "nodeid", "?"), reason, why))
 
+    total = passed + len(skipped) + len(xfailed)
     print(
-        f"\n  DECIDE skip audit: {passed} passed + {len(skipped)} skipped "
-        f"= {passed + len(skipped)} outcomes "
+        f"\n  DECIDE skip audit: {passed} passed + {len(skipped)} skipped + {len(xfailed)} xfailed "
+        f"= {total} outcomes "
         f"(compare this total across runs, not the pass count)"
     )
     for nodeid, _reason, why in declared:
         print(f"    declared skip: {nodeid} — {why}")
+    for report in xfailed:
+        print(f"    xfail: {getattr(report, 'nodeid', '?')} — {getattr(report, 'wasxfail', '')}")
     for nodeid, reason, _why in undeclared:
         print(f"    UNDECLARED SKIP: {nodeid} — {reason}")
     if undeclared:

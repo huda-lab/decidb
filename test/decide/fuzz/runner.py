@@ -194,6 +194,8 @@ class Report:
     failures: list[Failure] = field(default_factory=list)
     #: The solver the run solved with, which ``known.py`` records under; None under a broken oracle.
     solver: str | None = None
+    #: The recorded seeds the run reached that no longer fail, by defect (``known.no_longer_failing``).
+    fixed: dict[str, tuple[int, ...]] = field(default_factory=dict)
 
     def merge(self, other: "Report") -> None:
         self.counts.update(other.counts)
@@ -254,7 +256,7 @@ def run(
     name: str, seeds: Sequence[int], *, broken: str | None = None, solver: str | None = None, jobs: int = 1
 ) -> Report:
     """Every seed of one module; the report's order follows the seeds, whatever ``jobs`` is. Under the true oracle, a
-    failure ``known.py`` records carries its defect."""
+    failure ``known.py`` records carries its defect, and a recorded seed that no longer fails is in ``fixed``."""
     env = dict(os.environ)
     if solver:
         env["DECIDB_FORCE_SOLVER"] = solver
@@ -271,4 +273,6 @@ def run(
         report.solver = solver_of(env)
         for failure in report.failures:
             failure.known = known.defect_of(name, failure.seed, report.solver, failure.category)
+        failed = ((failure.seed, failure.category) for failure in report.failures)
+        report.fixed = known.no_longer_failing(name, report.solver, seeds, failed)
     return report

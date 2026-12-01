@@ -43,7 +43,7 @@ from testkit.harness.ledger import NUMBER_RANGE_WARNING, NumberRangeWarningMisma
 from testkit.harness.output import DeciDBCliError, read_rows
 from testkit.harness.suite_log import SuiteLog
 from testkit.judge.errors import assert_error_output
-from testkit.plugins import run_config
+from testkit.plugins import run_config, skip_audit
 
 #: The switches of the matrix and the time scale: unset before every test of this module.
 SWITCHES = (FORCE_SOLVER_ENV, DIRECT_SOLVE_ENV, VERIFY_SERIALIZER_ENV, DECIDE_DEBUG_ENV, TIME_SCALE_ENV, SUITE_LOG_ENV)
@@ -387,6 +387,40 @@ def test_a_suboptimal_answer_raises_with_its_status_and_its_rows(monkeypatch):
         [(1, 2.5)],
         ["id", "x"],
     )
+
+
+# ---------------------------------------------------------------------------
+# The skip audit
+# ---------------------------------------------------------------------------
+
+
+def audited_session(**stats):
+    """A session whose terminal reporter holds ``stats``, each a list of reports."""
+    reporter = SimpleNamespace(stats=stats)
+    plugins = SimpleNamespace(get_plugin=lambda name: reporter if name == "terminalreporter" else None)
+    return SimpleNamespace(config=SimpleNamespace(pluginmanager=plugins))
+
+
+def skipped(nodeid: str, reason: str) -> SimpleNamespace:
+    return SimpleNamespace(nodeid=nodeid, longrepr=("file.py", 1, f"Skipped: {reason}"))
+
+
+@pytest.mark.parametrize(
+    ("reason", "passes"),
+    [("Gurobi not available", True), ("anything else", False)],
+    ids=["declared", "undeclared"],
+)
+def test_skip_audit_lists_each_xfail_beside_the_skips_and_counts_it(capsys, reason, passes):
+    """A strict xfail for an open bug is an outcome of the run: counted in the total and listed with its reason, and
+    a run with one still fails on an undeclared skip."""
+    xfailed = SimpleNamespace(nodeid="suites/t.py::test_bug", wasxfail="BUG-1: the bug")
+    session = audited_session(
+        passed=[SimpleNamespace()] * 2, skipped=[skipped("suites/t.py::test_skip", reason)], xfailed=[xfailed]
+    )
+    assert skip_audit.audit(session) is passes
+    printed = capsys.readouterr().out
+    assert "2 passed + 1 skipped + 1 xfailed = 4 outcomes" in printed
+    assert "    xfail: suites/t.py::test_bug — BUG-1: the bug\n" in printed
 
 
 # ---------------------------------------------------------------------------

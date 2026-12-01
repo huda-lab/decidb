@@ -40,13 +40,15 @@ def main() -> int:
                 known.setdefault(failure.known, set()).add(failure.seed)
         for defect, failing in sorted(known.items()):
             print(f"  known {defect}: seeds {', '.join(map(str, sorted(failing)))}")
+        for defect, passing in report.fixed.items():
+            print(f"  FIXED {defect}: seeds {', '.join(map(str, passing))} no longer fail; take them out of known.py")
         new = [failure for failure in report.failures if not failure.known]
         shown = Counter()
         for failure in new:
             shown[failure.category] += 1
             if shown[failure.category] <= options.show:
                 print(f"\n{failure}")
-        failed = failed or bool(new)
+        failed = failed or bool(new) or bool(report.fixed)
     return 1 if failed else 0
 
 

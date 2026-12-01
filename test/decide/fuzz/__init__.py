@@ -13,7 +13,8 @@ in another order, the other shapes a module names) under both direct-solve modes
 script with the command that reruns it, to paste into ``build/release/decidb``. ``DECIDB_EXE_PATH`` picks another CLI,
 as it does for the suite. ``--broken`` swaps in a deliberately wrong oracle, which must report mismatches: that is how
 a fuzzer shows it can fail. A generator stays clear of the open defects the Q7 review lists, each where it draws, and a
-failure ``known.py`` records is counted under its defect and fails no run; the fix of a defect takes its seeds out.
+failure ``known.py`` records is named and counted under its defect and fails no run; a recorded seed that no longer
+fails fails the run, and the fix of a defect takes its seeds out.
 
 ``make decide-test`` runs only ``suites/robustness/test_fuzz_smoke.py``: a few seeds of each module.
 """

@@ -252,14 +252,37 @@ def test_a_recorded_failure_fails_no_run(tmp_path, monkeypatch, capsys, category
     assert "known D9" not in printed
 
 
+def test_a_recorded_seed_that_no_longer_fails_fails_the_run(monkeypatch, capsys):
+    """Frames' seed 4 answers cleanly on HiGHS (``SEEDS``). A record of it there fails the run and is named; a record of a
+    seed the run does not reach is not, nor is one under another solver or module (D9)."""
+    first = SEEDS["frames"][0]
+    record = {("frames", "highs", "wrong-answer"): (first, first + 1)}
+    decoy = {("frames", "gurobi", "wrong-answer"): (first,), ("nests", "highs", "wrong-answer"): (first,)}
+    monkeypatch.setattr(known, "DEFECTS", {"D0": ("a stand-in", record), "D9": ("a decoy", decoy)})
+    monkeypatch.setattr(sys, "argv", f"fuzz frames --seed {first} --count 1 --jobs 1 --solver highs".split())
+    assert entry.main() == 1
+    printed = capsys.readouterr().out
+    assert f"  FIXED D0: seeds {first} no longer fail" in printed and "D9" not in printed, printed
+
+
+def test_no_longer_failing_reads_the_category_a_seed_is_recorded_under(monkeypatch):
+    """A recorded seed that fails in another category than its record's no longer fails as recorded."""
+    record = {("frames", "highs", "internal"): (1, 2), ("frames", "highs", "crash"): (3,)}
+    monkeypatch.setattr(known, "DEFECTS", {"D0": ("a stand-in", record)})
+    failed = [(1, "internal"), (2, "crash"), (3, "crash")]
+    assert known.no_longer_failing("frames", "highs", range(1, 4), failed) == {"D0": (2,)}
+
+
 def test_a_broken_oracle_meets_no_record(tmp_path, monkeypatch, capsys):
-    """A broken oracle's mismatches are what the run looks for, so a record of the same failure does not excuse one."""
+    """A broken oracle's mismatches are what the run looks for, so a record of the same failure does not excuse one, and
+    a record it does not meet is not a fixed seed."""
     monkeypatch.setattr(known, "DEFECTS", {"D0": ("a stand-in", {("frames", "gurobi", "internal"): (1,)})})
     monkeypatch.delenv("DECIDB_FORCE_SOLVER", raising=False)
     stand_in(tmp_path, monkeypatch, "[ -n \"$DECIDB_FORCE_SOLVER\" ] || echo 'INTERNAL Error: a stand-in' >&2")
     monkeypatch.setattr(sys, "argv", "fuzz frames --seed 1 --count 1 --jobs 1 --broken one-further".split())
     assert entry.main() == 1
-    assert "known D0" not in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "known D0" not in printed and "FIXED" not in printed
 
 
 @pytest.mark.parametrize(
