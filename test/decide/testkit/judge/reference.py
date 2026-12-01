@@ -490,22 +490,16 @@ class LanguageReference:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _EnumeratedCells:
     """The enumeration's reading of an answer: a decision named bare in the domains is query-wide, one value on every
-    row; any other ``x`` is per row, its cells ``x0``, ``x1``, ... With ``names``, the answer is one assignment, each
-    name its own column."""
+    row; any other ``x`` is per row, its cells ``x0``, ``x1``, ..."""
 
     domains: tuple[str, ...]
-    names: tuple[Hashable, ...] | None = None
     reason: None = None
 
     @property
     def decisions(self) -> frozenset[str]:
-        if self.names is not None:
-            return frozenset(str(name) for name in self.names)
         return frozenset(name.rstrip("0123456789") for name in self.domains)
 
     def place(self, answer: Answer, variables: Mapping[Hashable, object]) -> Placement:
-        if self.names is not None:
-            return Placement(placed=tuple(_cell(answer, 0, name, name) for name in self.names))
         placed: list[Placed] = []
         rows = range(len(answer.rows))
         for name in {n.rstrip("0123456789") for n in self.domains}:
@@ -536,7 +530,6 @@ class EnumeratedReference:
     objective: Callable[[Mapping[str, int]], float]
     maximize: bool
     undecided: tuple[Check, ...] = ()
-    names: tuple[Hashable, ...] | None = None
 
     @property
     def sense(self) -> ObjSense:
@@ -575,7 +568,7 @@ class EnumeratedReference:
         return Evaluation(findings=(), reached=self.objective(whole), point=whole)
 
     def default_alignment(self) -> Alignment | None:
-        return _EnumeratedCells(domains=tuple(self.domains), names=self.names)
+        return _EnumeratedCells(domains=tuple(self.domains))
 
 
 def _enumerated_domain(values: Sequence[int] | None) -> Domain:
@@ -587,18 +580,3 @@ def _enumerated_domain(values: Sequence[int] | None) -> Domain:
 def _optimum(reference: EnumeratedReference) -> float:
     """The optimum over every assignment, enumerated when first asked for."""
     return brute_force.optimum(reference.domains, reference.feasible, reference.objective, reference.maximize)
-
-
-def assignment(
-    names: Sequence[Hashable],
-    feasible: Callable[[Mapping[str, int]], bool],
-    objective: Callable[[Mapping[str, int]], float],
-) -> Reference:
-    """One given assignment of ``names`` against ``feasible`` and ``objective``, with no domains and no optimum."""
-    return EnumeratedReference(
-        domains={name: None for name in names},
-        feasible=feasible,
-        objective=objective,
-        maximize=True,
-        names=tuple(names),
-    )

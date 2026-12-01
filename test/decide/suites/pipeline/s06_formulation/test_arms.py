@@ -14,8 +14,7 @@ from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 from testkit.judge.alignment import by_data, by_template
-from testkit.judge.answer import judge_against_oracle, judge_assignment as judge, judge_rows
-from testkit.oracle.brute_force import optimum
+from testkit.judge.answer import judge_against_oracle, judge_rows
 from testkit.harness.config import Mode, Native
 from testkit.oracle.tolerance import FLOAT, ORACLE_GAP, SOLVER
 from testkit.judge.errors import INFEASIBLE, UNBOUNDED
@@ -230,19 +229,18 @@ def test_not_equal_over_two_keyed_decisions_finds_each_columns_owner(decidb_cli_
         SUCH THAT a <= 3 AND b <= 3 AND SUM(a) + SUM(b) <> 24
         MAXIMIZE SUM(a) + SUM(b)
         ORDER BY k"""
-    keys = (1, 2, 3)
-    domains = {f"{n}{k}": range(4) for n in "ab" for k in keys}
+    keys = (1, 2, 3)  # one row per key: the i-th key's a and b are the solver columns a{i} and b{i}
+    domains = {f"{n}{i}": range(4) for n in "ab" for i in range(len(keys))}
 
     def total(v):
-        return sum((2 if k == 1 else 1) * v[f"{n}{k}"] for n in "ab" for k in keys)
+        return sum((2 if k == 1 else 1) * v[f"{n}{i}"] for n in "ab" for i, k in enumerate(keys))
 
     for cli in (decidb_cli_gurobi, decidb_cli_highs):
         rows = _answer(_lowered(cli), sql)
         by_key = {}
         for row in rows:
             assert by_key.setdefault(row["k"], row) == row
-        assignment = {f"{n}{k}": by_key[k][n] for n in "ab" for k in keys}
-        assert judge(assignment, lambda v: total(v) != 24, total) == optimum(domains, lambda v: total(v) != 24, total)
+        judge_rows([by_key[k] for k in keys], domains, lambda v: total(v) != 24, total)
 
 
 def test_not_equal_beside_a_product_of_other_decisions(decidb_cli_gurobi, decidb_cli_highs):

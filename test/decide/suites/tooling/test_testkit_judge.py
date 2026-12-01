@@ -28,7 +28,6 @@ from testkit.judge.answer import (
     Verdict,
     assess,
     judge,
-    judge_assignment,
     judge_language,
     judge_rows,
 )
@@ -36,7 +35,6 @@ from testkit.judge.invariants import assert_backends_agree
 from testkit.judge.reference import (
     KAPPA,
     Domain,
-    assignment,
     completion_backend,
     domain_findings,
     enumerated,
@@ -1450,20 +1448,6 @@ def test_the_enumerated_reference_minimizes_and_knows_its_domains():
     assert query_wide.decisions == {"s", "x"}
 
 
-def test_an_assignment_is_judged_by_its_names_with_no_domain():
-    reference = assignment(["x0", "y"], lambda a: a["x0"] < a["y"], lambda a: a["x0"] + a["y"])
-    verdict = assess(
-        Answer.of_dicts([{"x0": 1.0, "y": 2}]),
-        reference,
-        reference.default_alignment(),
-        origin="t",
-        objective_tolerance=EXACT,
-        objective=False,
-    )
-    assert verdict.findings == () and verdict.reached == 3 and verdict.values == {"x0": 1.0, "y": 2}
-    assert reference.default_alignment().decisions == {"x0", "y"}
-
-
 # --------------------------------------------------------------------------- the cross-backend invariant
 
 
@@ -1480,16 +1464,6 @@ def test_two_backends_whose_objectives_lie_ten_solver_rooms_apart_disagree():
 
 
 # --------------------------------------------------------------------------- the adapters
-
-
-def test_judge_assignment_returns_the_objective_and_raises_the_brute_force_judges_texts():
-    feasible, objective = (lambda a: a["x0"] <= a["y"]), (lambda a: a["x0"] + a["y"])
-    assert judge_assignment({"x0": 1.0, "y": 2}, feasible, objective) == 3
-    with pytest.raises(AssertionError) as error:
-        judge_assignment({"x0": 1.5, "y": 2}, feasible, objective)
-    assert type(error.value) is AssertionError and str(error.value) == "not whole: {'x0': 1.5, 'y': 2}"
-    with pytest.raises(AssertionError, match=r"^DeciDB's answer violates a constraint: \{'x0': 3, 'y': 2\}$"):
-        judge_assignment({"x0": 3, "y": 2}, feasible, objective)
 
 
 def rows_judged(rows, **keywords):

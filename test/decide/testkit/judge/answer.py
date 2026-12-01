@@ -3,9 +3,9 @@ alignment (``testkit/judge/alignment.py``) and raises the findings whose check i
 steps alone.
 
 ``judge_against_oracle`` judges DeciDB's rows, lined up by the test's alignment, against the whole model the test's
-oracle solved, every check enforced. ``judge_rows``, ``judge_assignment`` and ``judge_language`` are adapters: each
-judges with ``checks=frozenset()``, so nothing is raised by the judge, then raises what it raised before the one judge,
-decided by the same comparison on the same numbers, in the same order and words.
+oracle solved, every check enforced. ``judge_rows`` and ``judge_language`` are adapters: each judges with
+``checks=frozenset()``, so nothing is raised by the judge, then raises what it raised before the one judge, decided by
+the same comparison on the same numbers, in the same order and words.
 """
 
 from __future__ import annotations
@@ -370,27 +370,6 @@ def _raise_first(verdict: Verdict, *, unless: frozenset[Check] = frozenset()) ->
     for finding in verdict.findings:
         if finding.check not in unless:
             raise AssertionError(finding.message)
-
-
-def judge_assignment(
-    assignment: Mapping[str, int],
-    feasible: Callable[[Mapping[str, int]], bool],
-    objective: Callable[[Mapping[str, int]], float],
-) -> float:
-    """One assignment of solver columns, each whole, against ``feasible``: the objective it reaches. A value that is not
-    whole, then a broken constraint, raise ``AssertionError``."""
-    from testkit.judge.reference import assignment as one_assignment
-
-    verdict = judge(
-        Answer.of_dicts([assignment]),
-        one_assignment(list(assignment), feasible, objective),
-        origin="judge_assignment",
-        objective_tolerance=Abs(0.0),
-        objective=False,
-        checks=frozenset(),
-    )
-    _raise_first(verdict)
-    return verdict.reached
 
 
 def judge_rows(

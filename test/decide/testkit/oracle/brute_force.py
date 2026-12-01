@@ -3,8 +3,8 @@ decisions, ``POWER``, an L0 count, ``<>`` over an ``AVG``.
 
 It reads no SQL. A test names each solver column with a small whole-number domain, states
 the constraints and the objective as Python over one assignment, and ``optimum``
-enumerates every assignment. ``judge_assignment`` and ``judge_rows``
-(``testkit/judge/answer.py``) check DeciDB's answer against the same statement.
+enumerates every assignment. ``judge_rows``
+(``testkit/judge/answer.py``) checks DeciDB's answer against the same statement.
 """
 
 from __future__ import annotations
