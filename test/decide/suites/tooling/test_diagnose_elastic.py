@@ -8,7 +8,7 @@ them; none comes from DeciDB.
 import pytest
 
 from suites.diagnose.elastic import Elastic, Rows, Undefined, data, drop, edit, render
-from testkit.oracle.language import PER_ROW, AnrModel, Col, Decision, Var, clause, eq, ge, le, lt, ne, reduce
+from testkit.oracle.language import GLOBAL, PER_ROW, AnrModel, Col, Decision, Var, clause, eq, ge, le, lt, ne, reduce
 from testkit.oracle.model import VarType
 from testkit.oracle.tolerance import QUADRATIC
 
@@ -127,6 +127,52 @@ def test_a_quadratic_row_beside_another_editable_slack_is_undefined():
         program.weights()
 
 
+def test_a_row_reading_a_helper_beside_another_editable_slack_is_undefined():
+    """`max(2 * x) >= 20` over two rows reads the extremum's helper, which the docs do not formulate."""
+    model = AnrModel([{"id": 1}, {"id": 2}], [Decision("x", var_type=VarType.CONTINUOUS)])
+    program = Elastic(
+        model,
+        [
+            edit("x <= 5", lambda s: clause(le(X, 5 + s))),
+            edit("max(2 * x) >= 20", lambda s: clause(ge(reduce("max", 2 * X), 20 - s), per=GLOBAL)),
+        ],
+    )
+    with pytest.raises(Undefined, match="helper"):
+        program.weights()
+
+
+#: `c * x <= -10` shares one slack over rows of rms 1 and 3, so its weight is undefined beside another editable slack.
+SHARED_SQL = (
+    "SELECT x FROM (VALUES (1, 1), (2, 3)) t(id, c) DECIDE x(REAL) SUCH THAT c * x <= -10 AND x <= 5 AND x >= 0"
+)
+
+
+def _shared(beside):
+    model = AnrModel([{"id": 1, "c": 1}, {"id": 2, "c": 3}], [Decision("x", var_type=VarType.CONTINUOUS, lb=float("-inf"))])
+    return Elastic(model, [edit("c * x <= -10", lambda s: clause(le(Col("c") * X, -10 + s))), beside])
+
+
+def test_a_forced_repair_is_judged_without_weights(oracle_solver):
+    """Beside `x <= 5`, which cannot help, the shared slack alone repairs `x >= 0`: 10 is its least whatever the
+    weights. The domain floor stands in for `x >= 0` here."""
+    model = AnrModel([{"id": 1, "c": 1}, {"id": 2, "c": 3}], [Decision("x", var_type=VarType.CONTINUOUS)])
+    program = Elastic(
+        model,
+        [
+            edit("c * x <= -10", lambda s: clause(le(Col("c") * X, -10 + s))),
+            edit("x <= 5", lambda s: clause(le(X, 5 + s))),
+        ],
+    )
+    program.judge(oracle_solver, SHARED_SQL, [_finding("c * x <= -10", "c * x <= 0", 10.0)])
+
+
+def test_a_repair_the_weights_decide_is_undefined(oracle_solver):
+    """Beside an editable `x >= 0`, which can take the whole repair, the shared slack's 10 is not its least alone."""
+    program = _shared(edit("x >= 0", lambda s: clause(ge(X, 0 - s))))
+    with pytest.raises(Undefined, match="the weights decide"):
+        program.judge(oracle_solver, SHARED_SQL, [_finding("c * x <= -10", "c * x <= 0", 10.0)])
+
+
 def test_a_rows_part_is_stated(oracle_solver):
     """The quadratic row alone against a data floor: `x >= lo = 10` makes `x * x` reach 100, so the slack is 96."""
     model = AnrModel([{"id": 1, "lo": 10}], [Decision("x", var_type=VarType.CONTINUOUS)])
@@ -194,7 +240,8 @@ def test_either_least_repair_passes(oracle_solver):
 @pytest.mark.parametrize(
     "rows, message",
     [
-        pytest.param([], "no repair", id="no-repair"),
+        pytest.param([{**_finding("x <= 5", "x <= 15", 10.0), "state": "feasible"}], "not an infeasible", id="state"),
+        pytest.param([_finding("NULL", "NULL", 15.0, source="achievable_objective")], "no repair", id="no-repair"),
         pytest.param([_finding("NULL", "could not", "NULL", source="undiagnosed")], "not a repair", id="not-a-repair"),
         pytest.param([_finding("x <= 9", "x <= 19", 10.0)], "has not", id="unknown-clause"),
         pytest.param([_finding("x <= 5", "x <= 14", 10.0)], "reads", id="wrong-text"),
@@ -285,8 +332,8 @@ def _expanded():
 def test_an_expanded_repair_names_its_rows_and_groups(oracle_solver):
     """Rows 1 and 2 are 4 and 6 over a BOOLEAN; group a is 1 short, b 2."""
     rows = [
-        _finding("x >= hi", "x >= hi - 4", 4.0, source="expanded_row", row="1"),
-        _finding("x >= hi", "x >= hi - 6", 6.0, source="expanded_row", row="2"),
+        _finding("x >= 5", "x >= 1", 4.0, source="expanded_row", row="1"),
+        _finding("x >= 7", "x >= 1", 6.0, source="expanded_row", row="2"),
         _finding(
             "per g: sum(x) by (g) >= 3", "per g: sum(x) by (g) >= 2", 1.0, source="expanded_group", group="g = 'a'"
         ),
@@ -295,6 +342,29 @@ def test_an_expanded_repair_names_its_rows_and_groups(oracle_solver):
         ),
     ]
     _expanded().judge(oracle_solver, _EXPANDED_SQL, rows)
+
+
+def test_an_expanded_row_quote_past_the_kept_rows_names_no_clause(oracle_solver):
+    """`x >= hi` keeps three rows; a finding at row 4 names none of them."""
+    finding = _finding("x >= 5", "x >= 1", 4.0, source="expanded_row", row="4")
+    with pytest.raises(AssertionError, match="has not"):
+        _expanded().judge(oracle_solver, _EXPANDED_SQL, [finding])
+
+
+def test_an_expanded_row_quote_two_clauses_share_is_ambiguous(oracle_solver):
+    """At a row where `hi` and `lo` are both 2, `x >= 2` quotes `x >= hi` and `x >= lo` alike."""
+    model = AnrModel([{"id": 1, "hi": 2, "lo": 2}], [Decision("x", var_type=VarType.BINARY)])
+    program = Elastic(
+        model,
+        [
+            data("x >= hi", lambda s: clause(ge(X, Col("hi") - s)), key=PER_ROW),
+            data("x >= lo", lambda s: clause(ge(X, Col("lo") - s)), key=PER_ROW),
+        ],
+        scope="expanded",
+    )
+    sql = "SELECT x FROM (VALUES (1, 2, 2)) t(id, hi, lo) DECIDE x(BOOL) SUCH THAT x >= hi AND x >= lo"
+    with pytest.raises(AssertionError, match="2 clauses"):
+        program.judge(oracle_solver, sql, [_finding("x >= 2", "x >= 1", 1.0, source="expanded_row", row="1")])
 
 
 def test_one_expanded_slack_read_two_ways_fails(oracle_solver):

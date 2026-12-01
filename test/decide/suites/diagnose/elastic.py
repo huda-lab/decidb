@@ -24,14 +24,17 @@ the default one (D41), so a case with one states the decision signed and the flo
 An editable slack is weighted ``ref / rms``, ``rms`` the root-mean-square coefficient of its row and ``ref`` the
 least editable ``rms`` (the "Scale-normalized editable weights" paragraph). The docs leave three rows open. A row
 with no coefficient is weighted 1: its slack is fixed by its constant whatever the decisions do, so its weight adds
-the same cost to every repair and changes no choice. A slack shared by rows of different ``rms``, and a quadratic
-row, raise ``Undefined`` when the model has more than one editable slack, since only then can a weight change which
-repair is least.
+the same cost to every repair and changes no choice. A slack shared by rows of different ``rms``, a quadratic row,
+and a row that reads a helper the docs do not formulate (an extremum's) leave the weights ``Undefined`` when the model
+has more than one editable slack, since only then can a weight change which repair is least. ``judge`` then decides E
+without weights: each loosened slack must be its least with every other slack free, which makes the repair least
+under any weighting; when one is not, the weights decide, and it raises ``Undefined``.
 
 ``Elastic.judge`` reads DeciDB's repair from the relation and holds it to the program's optimum: the drop count is
 |G|*, the repair applied to this model (its drops omitted, every slack fixed at the amount reported for it) is
 feasible, its data offsets sum to D* and its weighted loosening to E*, and each suggested change is its clause
-rendered with the reported amount (``render``). It does not ask for the oracle's own repair: when several are least,
+rendered with the reported amount (``render``); in the expanded scope a per-row finding quotes its clause at its row's
+values (``x >= 5`` for ``x >= hi``, guide §8.1). It does not ask for the oracle's own repair: when several are least,
 each passes.
 """
 
@@ -214,6 +217,7 @@ class Elastic:
         self.model = AnrModel(model.rows, [*model.decisions.values(), *slacks])
         self._index = {id(row): i for i, row in enumerate(self.model.rows)}
         self._weights: dict | None = None
+        self._layer: list[tuple] = []
         self._optimum: Optimum | None = None
 
     # -- columns ---------------------------------------------------------------
@@ -240,7 +244,8 @@ class Elastic:
     # -- weights ---------------------------------------------------------------
 
     def _rows_of(self, part: _Part) -> list[tuple[str, float, bool]]:
-        """Each row of a part: its slack column, its rms coefficient (its slack aside) and whether it is quadratic."""
+        """Each row of a part: its slack column, its rms coefficient (its slack aside) and whether the docs leave
+        that rms open: a quadratic row, or one that reads a helper (an extremum) the docs do not formulate."""
         slack_names = {part.slack, part.minus}
         out = []
         if isinstance(part.statement, Rows):
@@ -260,7 +265,8 @@ class Elastic:
                 for a, v in instance.form.items()
                 if a != CONSTANT and not (isinstance(a, Column) and a.name in slack_names)
             ]
-            out.append((f"{part.slack}#{atoms[0].instance}", _rms(rest), False))
+            helper = any(a != CONSTANT and not isinstance(a, Column) for a in instance.form)
+            out.append((f"{part.slack}#{atoms[0].instance}", _rms(rest), helper))
         return out
 
     def weights(self) -> dict[str, float]:
@@ -270,14 +276,14 @@ class Elastic:
         rows: dict[str, list] = {}
         for part in self.parts:
             if part.knob.tier == EDIT:
-                for column, rms, quadratic in self._rows_of(part):
-                    rows.setdefault(column, []).append((rms, quadratic))
+                for column, rms, open_ in self._rows_of(part):
+                    rows.setdefault(column, []).append((rms, open_))
         norms = {}
         for column, readings in rows.items():
             values = {rms for rms, _ in readings}
             several = len(rows) > 1
-            if several and any(quadratic for _, quadratic in readings):
-                raise Undefined(f"the rms of a quadratic row ({column}) beside another editable slack")
+            if several and any(open_ for _, open_ in readings):
+                raise Undefined(f"the rms of a quadratic row, or of one reading a helper ({column}), beside another")
             if several and max(values) - min(values) > FLOAT * max(values):
                 raise Undefined(f"the rms of a slack shared by rows of rms {sorted(values)} ({column})")
             norms[column] = readings[0][0]
@@ -288,26 +294,30 @@ class Elastic:
 
     # -- solving ---------------------------------------------------------------
 
-    def _cost(self, tier: str) -> object:
-        """Σ (weighted) slack of a tier's parts: each slack column once, an ``=``'s two slacks both."""
-        weights = self.weights() if tier == EDIT else {}
+    def _cost(self, tier: str, weight: Callable[[str], float] | None = None) -> object:
+        """Σ weighted slack of a tier's parts, each slack column once and an ``=``'s two slacks both; ``weight`` maps
+        a slack column to its weight, by default ``weights()`` for the editable tier and 1 for the data tier."""
+        if weight is None:
+            weights = self.weights() if tier == EDIT else {}
+            weight = lambda column: weights.get(column, 1.0)
         index = self._index
         total = lift(0.0)
         for part in self.parts:
             if part.knob.tier != tier:
                 continue
-            weight = Col(lambda row, p=part: weights.get(self._column(p.slack, index[id(row)]), 1.0))
+            factor = Col(lambda row, p=part: weight(self._column(p.slack, index[id(row)])))
             body = Var(part.slack) + Var(part.minus) if part.minus else Var(part.slack)
             key = part.knob.key if self.scope == "expanded" else GLOBAL
-            total = total + reduce("sum", weight * body, per=key)
+            total = total + reduce("sum", factor * body, per=key)
         return total
 
     def _has(self, tier: str) -> bool:
         return any(part.knob.tier == tier for part in self.parts)
 
-    def _solve(self, solver, dropped, *, tier=None, budget=None, pins=None):
-        """The program with ``dropped`` omitted: minimizing ``tier``'s slack, under ``D <= budget``, or with each
-        slack pinned to ``pins`` (a slack column to its signed value; an absent one is 0)."""
+    def _solve(self, solver, dropped, *, tier=None, weight=None, budget=None, pins=None):
+        """The program with ``dropped`` omitted: minimizing ``tier``'s slack (weighted by ``weight``), under
+        ``D <= budget``, or with each slack pinned to ``pins`` (a slack column to its signed value; an absent one
+        is 0)."""
         clauses, rows = [], []
         for part in self.parts:
             if part.knob.text in dropped:
@@ -330,7 +340,7 @@ class Elastic:
                 for method, *arguments in part.statement.statements(column, slack):
                     getattr(recorder, method)(*arguments)
 
-        objective = None if tier is None else Objective(ObjSense.MINIMIZE, self._cost(tier))
+        objective = None if tier is None else Objective(ObjSense.MINIMIZE, self._cost(tier, weight))
         return self.model.solve(solver, clauses, objective, state if rows else None)
 
     def optimum(self, solver, *, edit_budget: bool = True) -> Optimum:
@@ -352,6 +362,7 @@ class Elastic:
             raise AssertionError("no drop set restores feasibility: the elastic program is infeasible")
         least = min(solution.objective for _, solution in layer)
         layer = [(d, s) for d, s in layer if TWO_GAPS.holds(s.objective, least)]
+        self._layer = [dropped for dropped, _ in layer]
         best = None
         for dropped, solution in layer:
             if edit_budget:
@@ -369,6 +380,7 @@ class Elastic:
     def judge(self, solver, sql: str, rows: Sequence[dict], *, edit_budget: bool = True) -> None:
         """Hold the repair in ``rows`` (the relation, one dict per row) to the program's optimum. ``edit_budget=False``
         leaves E unjudged, for a model whose weights are ``Undefined``."""
+        assert {r["state"] for r in rows} == {"infeasible"}, f"not an infeasible query's relation:\n{rows}"
         findings = [r for r in rows if r["edit_source"] not in _OBJECTIVE_ROWS]
         assert findings, f"no repair:\n{rows}"
         assert all(r["edit_source"] in (*_LOOSEN, "remove_only") for r in findings), f"not a repair:\n{rows}"
@@ -381,11 +393,9 @@ class Elastic:
             ],
             "reported repair",
         )
-        knobs = {knob.text: knob for knob in self.knobs}
         dropped, pins, named = [], {}, []
         for finding in findings:
-            knob = knobs.get(finding["clause"])
-            assert knob is not None, f"the repair names a clause the model has not: {finding['clause']!r}"
+            knob, text = self._knob_of(finding)
             named.append(knob.text)
             if finding["edit_source"] == "remove_only":
                 assert knob.tier == DROP, f"{knob.text!r} is removed, but it is not a drop-only group"
@@ -394,13 +404,19 @@ class Elastic:
                 continue
             assert knob.tier != DROP, f"{knob.text!r} is loosened, but it can only be removed"
             amount = float(finding["amount"])
-            part = self._part_of(knob, finding["suggested_change"], amount)
+            part = self._part_of(knob, text, finding["suggested_change"], amount)
             for column in self._columns_of(part, finding):
                 prior = pins.setdefault(column, amount)
                 assert TWO_GAPS.holds(amount, prior), f"one slack of {knob.text!r} reads {prior} and {amount}"
         if self.scope == "query":
             assert len(set(named)) == len(named), f"a clause is named twice:\n{findings}"
-        optimum = self.optimum(solver, edit_budget=edit_budget)
+        weights = None
+        if edit_budget:
+            try:
+                weights = self.weights()
+            except Undefined:
+                pass
+        optimum = self.optimum(solver, edit_budget=weights is not None)
         assert len(dropped) == len(
             optimum.dropped
         ), f"the repair drops {dropped}; the least repair drops {len(optimum.dropped)}, e.g. {optimum.dropped}"
@@ -408,25 +424,61 @@ class Elastic:
         assert feasible.status == SolverStatus.OPTIMAL, f"the repair leaves the query infeasible: {pins}"
         tiers = {p.slack: p.knob.tier for p in self.parts if p.slack}
         spent = {DATA: 0.0, EDIT: 0.0}
-        weights = self.weights() if edit_budget else {}
         for column, amount in pins.items():
             tier = tiers[column.split("#")[0]]
-            spent[tier] += abs(amount) * (weights.get(column, 1.0) if tier == EDIT else 1.0)
+            spent[tier] += abs(amount) * ((weights or {}).get(column, 1.0) if tier == EDIT else 1.0)
         assert TWO_GAPS.holds(spent[DATA], optimum.data), f"data offsets {spent[DATA]}, least {optimum.data}"
-        if edit_budget:
+        if weights is not None:
             assert TWO_GAPS.holds(spent[EDIT], optimum.edit), f"loosening {spent[EDIT]}, least {optimum.edit}"
+        elif edit_budget:
+            loosened = {c: a for c, a in pins.items() if tiers[c.split("#")[0]] == EDIT and a != 0.0}
+            self._forced(solver, loosened, optimum.data)
 
-    def _part_of(self, knob: Knob, suggested: str, amount: float) -> _Part:
-        """The part a finding moved: the one whose rendering with ``amount`` is the suggested change."""
+    def _forced(self, solver, loosened: dict, budget: float) -> None:
+        """E without weights: each loosened slack's least, every other slack free, under ``D <= D*`` over the least
+        drop sets. When each amount is its slack's least, every repair loosens each of these slacks at least as far,
+        so none costs less under any weighting; otherwise the weights decide, and the docs do not give them."""
+        for column, amount in loosened.items():
+            least = min(
+                self._solve(solver, dropped, tier=EDIT, weight=lambda c: float(c == column), budget=budget).objective
+                for dropped in self._layer
+            )
+            if not TWO_GAPS.holds(abs(amount), least):
+                raise Undefined(f"{column} is loosened {abs(amount)}, its least alone {least}: the weights decide")
+
+    def _knob_of(self, finding: dict) -> tuple[Knob, str]:
+        """The knob a finding names and the text it quotes: the clause as written, or in the expanded scope a kept
+        row's clause at that row's values (guide §8.1, "at its own row's values")."""
+        for knob in self.knobs:
+            if knob.text == finding["clause"]:
+                return knob, knob.text
+        if self.scope == "expanded" and finding["edit_source"] == "expanded_row":
+            r = int(finding["row"]) - 1
+            matches = []
+            for knob in self.knobs:
+                kept = self._kept(next(p for p in self.parts if p.knob is knob))
+                if (
+                    knob.tier != DROP
+                    and r < len(kept)
+                    and _at(knob.text, self.model.rows[kept[r]]) == finding["clause"]
+                ):
+                    matches.append(knob)
+            assert len(matches) <= 1, f"{finding['clause']!r} reads as {len(matches)} clauses at row {r + 1}"
+            if matches:
+                return matches[0], finding["clause"]
+        raise AssertionError(f"the repair names a clause the model has not: {finding['clause']!r}")
+
+    def _part_of(self, knob: Knob, text: str, suggested: str, amount: float) -> _Part:
+        """The part a finding moved: the one whose rendering of ``text`` with ``amount`` is the suggested change."""
         parts = [p for p in self.parts if p.knob is knob]
         renderings = []
         for j, part in enumerate(parts):
             amounts = [0.0] * len(parts)
             amounts[j] = amount
-            renderings.append(render(knob.text, amounts))
+            renderings.append(render(text, amounts))
             if suggested == renderings[-1]:
                 return part
-        raise AssertionError(f"{knob.text!r} loosened by {amount} reads {renderings}, not {suggested!r}")
+        raise AssertionError(f"{text!r} loosened by {amount} reads {renderings}, not {suggested!r}")
 
     def _columns_of(self, part: _Part, finding: dict) -> list[str]:
         """The slack column a finding reports: the part's one in the query scope; in the expanded scope the one at
@@ -443,6 +495,16 @@ class Elastic:
         columns = {self._column(part.slack, i) for i in rows} - {None}
         assert len(columns) == 1, f"{finding} names {len(columns)} slacks of {part.knob.text!r}"
         return list(columns)
+
+
+def _at(text: str, row: dict) -> str:
+    """``text`` at a row's values: each column the row has, spelled as its number."""
+
+    def value(match):
+        v = row.get(match.group(0))
+        return _number(float(v)) if isinstance(v, (int, float)) and not isinstance(v, bool) else match.group(0)
+
+    return re.sub(r"\b[A-Za-z_]\w*\b", value, text)
 
 
 def _rms(values: Sequence[float]) -> float:
