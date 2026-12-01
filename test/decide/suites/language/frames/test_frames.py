@@ -15,6 +15,8 @@ reducer of a bound, is not supported yet (F19, F21). The exact parse errors are
 Cites: guide §5.6, D5, D68, D72, D73, D75, D78, D79, D80, D82, D84, D85, D86, D89.
 """
 
+import datetime
+import math
 import re
 
 import pytest
@@ -517,6 +519,23 @@ def _edge(clause_sql, decide="x(INT)", objective="MAXIMIZE sum(x)", rows=EDGE_RO
 TIMELINE = Over("period", within=("product",))
 CAP = clause(le(X, 9))
 
+# `datediff('day', DATE '2020-01-01', t.d)` and a BOOLEAN read as a number, as the oracle reads them.
+DAYS = Col(lambda row: (row["d"] - datetime.date(2020, 1, 1)).days)
+FLAG = Col(lambda row: float(row["f"]))
+BY_ID_WITHIN_G = Over("id", within=("g",))
+DATA_FRAME = ("id", "g", "d", "f")
+DATA_FRAME_ROWS = (
+    (1, "a", datetime.date(2020, 1, 5), False),
+    (2, "a", datetime.date(2020, 1, 9), True),
+    (3, "b", datetime.date(2020, 1, 2), True),
+)
+DATA_RANGE = ("id", "g", "d", "n", "f")
+DATA_RANGE_ROWS = (
+    (1, "a", datetime.date(2020, 1, 5), 1, False),
+    (2, "a", datetime.date(2020, 1, 9), 2, True),
+    (3, "b", datetime.date(2020, 1, 2), 2, True),
+)
+
 
 class TestPointShapes:
     @pytest.mark.parametrize(
@@ -864,26 +883,37 @@ class TestPointShapes:
         assert _judged(decidb_cli, scope_solver, sql, table_rows(EDGE, rows), decisions, clauses, objective) == 9
 
     @pytest.mark.parametrize(
-        "clause_sql, expected",
+        "clause_sql, expected, body",
         [
             pytest.param(
-                "x <= datediff('day', DATE '2020-01-01', at(first: t.d) over (t.id within t.g))", [4, 4, 1], id="date"
+                "x <= datediff('day', DATE '2020-01-01', at(first: t.d) over (t.id within t.g))",
+                [4, 4, 1],
+                le(X, At(FIRST, DAYS, BY_ID_WITHIN_G)),
+                id="date",
             ),
             pytest.param(
                 "x <= datediff('day', DATE '2020-01-01', at(previous: t.d) over (t.id within t.g))",
                 [9, 4, 9],
+                le(X, At(previous(), DAYS, BY_ID_WITHIN_G)),
                 id="date-missing",
             ),
-            pytest.param("x <= at(previous else true: t.f) over (t.id within t.g)", [1, 0, 1], id="boolean-else"),
+            pytest.param(
+                "x <= at(previous else true: t.f) over (t.id within t.g)",
+                [1, 0, 1],
+                le(X, At(previous(), FLAG, BY_ID_WITHIN_G, fallback=Const(1.0))),
+                id="boolean-else",
+            ),
         ],
     )
-    def test_a_data_frame_reads_its_own_type(self, decidb_cli, clause_sql, expected):
+    def test_a_data_frame_reads_its_own_type(self, decidb_cli, scope_solver, clause_sql, expected, body):
         """A frame over data reads one value of its payload's type, a DATE or a BOOLEAN as much
         as a number; no arithmetic joins its payload to its `else`."""
         sql = f"""SELECT t.id, x FROM (VALUES (1, 'a', DATE '2020-01-05', false), (2, 'a', DATE '2020-01-09', true),
                   (3, 'b', DATE '2020-01-02', true)) t(id, g, d, f)
             DECIDE x(INT) SUCH THAT x <= 9 AND {clause_sql} MAXIMIZE sum(x) ORDER BY t.id"""
         assert [int(row["x"]) for row in answer(decidb_cli, sql)] == expected
+        rows = table_rows(DATA_FRAME, DATA_FRAME_ROWS)
+        _judged(decidb_cli, scope_solver, sql, rows, [Decision("x")], [CAP, clause(body)], MAXIMIZE_X)
 
     def test_a_decision_frame_in_an_l0_norm(self, decidb_cli):
         """`norm(e, 0)` counts the rows where `e` is not 0; its Big-M reads a frame read's
@@ -1646,14 +1676,17 @@ class TestRange:
             MAXIMIZE sum(x) ORDER BY t.id"""
         assert [int(row["x"]) for row in answer(decidb_cli, sql)] == [1, 4, 6]
 
-    def test_a_null_value_is_skipped(self, decidb_cli):
+    def test_a_null_value_is_skipped(self, decidb_cli, scope_solver):
         """D84: a range skips a NULL among its values, as SQL's aggregate does -- `sum` adds
         the others, `count` counts them."""
         rows = ((1, "A", 1, None, 2), (2, "A", 2, 6, 1), (3, "A", 3, 1, 3))
-        sql = _edge("x <= sum(from previous to next: t.v) over (t.period)", rows=rows)
-        assert [int(row["x"]) for row in answer(decidb_cli, sql)] == [6, 7, 7]
-        sql = _edge("x <= count(from previous to next: t.v) over (t.period)", rows=rows)
-        assert [int(row["x"]) for row in answer(decidb_cli, sql)] == [1, 2, 2]
+        for reducer, expected in (("sum", [6, 7, 7]), ("count", [1, 2, 2])):
+            sql = _edge(f"x <= {reducer}(from previous to next: t.v) over (t.period)", rows=rows)
+            assert [int(row["x"]) for row in answer(decidb_cli, sql)] == expected
+            body = le(X, Range(reducer, previous(), next_(), Col("v"), Over("period")))
+            _judged(
+                decidb_cli, scope_solver, sql, table_rows(EDGE, rows), [Decision("x")], [CAP, clause(body)], MAXIMIZE_X
+            )
 
     def test_a_null_coefficient_is_no_member(self, decidb_cli, scope_solver):
         """D84: over decisions, a member whose coefficient is NULL is skipped as a NULL value
@@ -1665,30 +1698,37 @@ class TestRange:
         _judged(decidb_cli, scope_solver, sql, table_rows(EDGE, rows), [Decision("x")], [CAP, clause(body)], MAXIMIZE_X)
 
     @pytest.mark.parametrize(
-        "clause_sql, expected",
+        "clause_sql, expected, body",
         [
             pytest.param(
                 "x <= datediff('day', DATE '2020-01-01', max(from previous to next: t.d) over (t.id within t.g))",
                 [8, 8, 1],
+                le(X, Range("max", previous(), next_(), DAYS, BY_ID_WITHIN_G)),
                 id="date-max",
             ),
             pytest.param(
                 "x <= sum(from previous to next else 0.5: t.n) over (t.id within t.g) * 2",
                 [7, 7, 6],
+                le(X, Range("sum", previous(), next_(), Col("n"), BY_ID_WITHIN_G, fallback=Const(0.5)) * 2),
                 id="fractional-else-over-whole-values",
             ),
             pytest.param(
-                "x <= count(from previous to next else true: t.f) over (t.id within t.g)", [3, 3, 3], id="boolean-count"
+                "x <= count(from previous to next else true: t.f) over (t.id within t.g)",
+                [3, 3, 3],
+                le(X, Range("count", previous(), next_(), FLAG, BY_ID_WITHIN_G, fallback=Const(1.0))),
+                id="boolean-count",
             ),
         ],
     )
-    def test_a_range_over_data_reads_its_reducer_type(self, decidb_cli, clause_sql, expected):
+    def test_a_range_over_data_reads_its_reducer_type(self, decidb_cli, scope_solver, clause_sql, expected, body):
         """A range over data reduces with SQL's own aggregate: a DATE's maximum is a DATE, an
         INTEGER payload with `else 0.5` sums as a decimal (the binder gives both one type)."""
         sql = f"""SELECT t.id, x FROM (VALUES (1, 'a', DATE '2020-01-05', 1, false),
                   (2, 'a', DATE '2020-01-09', 2, true), (3, 'b', DATE '2020-01-02', 2, true)) t(id, g, d, n, f)
             DECIDE x(INT) SUCH THAT x <= 9 AND {clause_sql} MAXIMIZE sum(x) ORDER BY t.id"""
         assert [int(row["x"]) for row in answer(decidb_cli, sql)] == expected
+        rows = table_rows(DATA_RANGE, DATA_RANGE_ROWS)
+        _judged(decidb_cli, scope_solver, sql, rows, [Decision("x")], [CAP, clause(body)], MAXIMIZE_X)
 
 
 class TestRangeDeck:
@@ -1757,7 +1797,7 @@ class TestRangeErrors:
             Objective(ObjSense.MAXIMIZE, reduce("sum", X) + Range("sum", LAST, FIRST, X, Over("period"))),
         )
 
-    def test_the_frame_limit(self, decidb_cli):
+    def test_the_frame_limit(self, decidb_cli, scope_solver):
         """`decide_frame_limit` caps the values one frame reads over its ranges: every row of
         every selected position, and every `else` standing in for a missing one."""
         sql = _edge("x <= sum(from first to last: t.v) over (t.period within t.product)")
@@ -1768,6 +1808,17 @@ class TestRangeErrors:
             word="the frame reads more than 4 values over its ranges, above decide_frame_limit (4)",
         )
         assert [int(row["x"]) for row in answer(decidb_cli, "SET decide_frame_limit = 5; " + sql)] == [9, 9, 9, 9, 9]
+        body = le(X, Range("sum", FIRST, LAST, Col("v"), TIMELINE))
+        rows = table_rows(EDGE, EDGE_ROWS)
+        _judged(
+            decidb_cli,
+            scope_solver,
+            "SET decide_frame_limit = 5; " + sql,
+            rows,
+            [Decision("x")],
+            [CAP, clause(body)],
+            MAXIMIZE_X,
+        )
         decidb_cli.assert_error_at(
             "SET decide_frame_limit = 0", kind="Invalid Input Error", word="decide_frame_limit must be >= 1"
         )
@@ -1911,7 +1962,7 @@ class TestRangeReview:
             MAXIMIZE_X,
         )
 
-    def test_a_window_all_makes_absent_reads_nothing(self, decidb_cli):
+    def test_a_window_all_makes_absent_reads_nothing(self, decidb_cli, scope_solver):
         """Under `all` a window with a missing position reads no row: the payload is never
         evaluated there, so a cast that fails on a row only such windows select raises
         nothing."""
@@ -1920,14 +1971,22 @@ class TestRangeReview:
                 x <= sum(from previous to next every 2 all: CAST(t.s AS INTEGER)) over (t.period)
             MAXIMIZE sum(x) ORDER BY t.id"""
         assert [int(row["x"]) for row in answer(decidb_cli, sql)] == [9, 5, 9]
+        # The cast raises where the oracle evaluates the payload on the row of 'none'.
+        payload = Col(lambda row: int(row["s"]))
+        body = le(X, Range("sum", previous(), next_(), payload, Over("period"), every=2, all=True))
+        rows = table_rows(("id", "period", "s"), ((1, 1, "4"), (2, 2, "none"), (3, 3, "1")))
+        _judged(decidb_cli, scope_solver, sql, rows, [Decision("x")], [CAP, clause(body)], MAXIMIZE_X)
 
-    def test_count_skips_a_null_else(self, decidb_cli):
+    def test_count_skips_a_null_else(self, decidb_cli, scope_solver):
         """`count` counts the values that are not NULL, its `else` among them, as SQL's
         `count(e)` does."""
         sql = """SELECT t.id, x FROM (VALUES (1, 1, 4, NULL), (2, 2, 6, 2), (3, 3, 1, 3)) t(id, period, v, n)
             DECIDE x(INT) SUCH THAT x <= 9 AND x <= count(from previous to next else t.n: t.v) over (t.period)
             MAXIMIZE sum(x) ORDER BY t.id"""
         assert [int(row["x"]) for row in answer(decidb_cli, sql)] == [2, 3, 3]
+        body = le(X, Range("count", previous(), next_(), Col("v"), Over("period"), fallback=Col("n")))
+        rows = table_rows(("id", "period", "v", "n"), ((1, 1, 4, None), (2, 2, 6, 2), (3, 3, 1, 3)))
+        _judged(decidb_cli, scope_solver, sql, rows, [Decision("x")], [CAP, clause(body)], MAXIMIZE_X)
 
     @pytest.mark.parametrize("limit, refused", [(14, True), (15, False)])
     def test_split_windows_count_against_the_limit(self, decidb_cli, duckdb_conn, scope_solver, limit, refused):
@@ -1996,35 +2055,39 @@ class TestAbsenceAndTies:
             SUCH THAT x <= 9 AND {clause_sql} {objective} ORDER BY id"""
 
     @pytest.mark.parametrize(
-        "rows, clause_sql, total",
+        "rows, clause_sql, total, bodies",
         [
             pytest.param(
                 ((1, "A", 1, 5), (2, None, 1, 7)),
                 "x <= t.d AND sum(sum(from first to last: x) over (t.p within t.g)) <= 2",
                 9,
+                [le(X, Col("d")), le(reduce("sum", Range("sum", FIRST, LAST, X, Over("p", within=("g",)))), 2)],
                 id="range-member",
             ),
             pytest.param(
                 ((1, "A", 1, 5), (2, None, 1, 1)),
                 "at(first else 2: x) over (t.p within t.g) <= t.d",
                 14,
+                [le(At(FIRST, X, Over("p", within=("g",)), fallback=Const(2)), Col("d"))],
                 id="point-else",
             ),
             pytest.param(
                 ((1, "A", 1, 5), (2, None, 1, 1)),
                 "x <= sum(from first to last else 100: t.d) over (t.p within t.g)",
                 14,
+                [le(X, Range("sum", FIRST, LAST, Col("d"), Over("p", within=("g",)), fallback=Const(100)))],
                 id="data-range-else",
             ),
             pytest.param(
                 ((1, "u", 1, 0), (2, "u", 2, 0), (3, None, 3, 0)),
                 "sum(sum(from previous to next else 1: x) over (t.p)) by (t.g) <= 4",
                 10,
+                [le(reduce("sum", Range("sum", previous(), next_(), X, Over("p"), fallback=Const(1)), by=("g",)), 4)],
                 id="range-else-by-group",
             ),
         ],
     )
-    def test_an_anchor_in_no_timeline_has_no_value(self, decidb_cli, rows, clause_sql, total):
+    def test_an_anchor_in_no_timeline_has_no_value(self, decidb_cli, scope_solver, rows, clause_sql, total, bodies):
         """The row whose `within` or `by` key is NULL is in no timeline (D75): its frame has
         no value, whatever its `else` (D84), so its member is dropped and its instance
         skipped. It had been read as present -- the range's whole constraint lost --, read
@@ -2032,22 +2095,53 @@ class TestAbsenceAndTies:
         result = decidb_cli.execute_raw(self._sql(rows, clause_sql))
         assert_no_internal_leak(result, "an anchor in no timeline")
         assert sum(row["x"] for row in answer(decidb_cli, self._sql(rows, clause_sql))) == pytest.approx(total)
+        clauses = [CAP] + [clause(body) for body in bodies]
+        model_rows = table_rows(self.COLUMNS, rows)
+        _judged(
+            decidb_cli,
+            scope_solver,
+            self._sql(rows, clause_sql),
+            model_rows,
+            [Decision("x", var_type=VarType.CONTINUOUS)],
+            clauses,
+            MAXIMIZE_X,
+        )
 
     @pytest.mark.parametrize(
-        "clause_sql, expected",
+        "clause_sql, expected, body",
         [
-            pytest.param("x <= sum(from previous to previous else 0: t.d) over (t.p)", [0, 0, 5], id="sum"),
-            pytest.param("x <= count(from first to last: t.d) over (t.p)", [2, 2, 2], id="count"),
+            pytest.param(
+                "x <= sum(from previous to previous else 0: t.d) over (t.p)",
+                [0, 0, 5],
+                le(X, Range("sum", previous(), previous(), Col("d"), Over("p"), fallback=Const(0))),
+                id="sum",
+            ),
+            pytest.param(
+                "x <= count(from first to last: t.d) over (t.p)",
+                [2, 2, 2],
+                le(X, Range("count", FIRST, LAST, Col("d"), Over("p"))),
+                id="count",
+            ),
         ],
     )
-    def test_a_range_reads_a_tied_position_once(self, decidb_cli, clause_sql, expected):
+    def test_a_range_reads_a_tied_position_once(self, decidb_cli, scope_solver, clause_sql, expected, body):
         """Rows 1 and 2 share period 1, one position holding one payload (D73), which a range
         reads once, as a point does: the previous period's demand is 5, not 10, and the
         timeline has two positions."""
         rows = ((1, "A", 1, 5), (2, "A", 1, 5), (3, "A", 2, 0))
         assert [row["x"] for row in answer(decidb_cli, self._sql(rows, clause_sql))] == expected
+        model_rows = table_rows(self.COLUMNS, rows)
+        _judged(
+            decidb_cli,
+            scope_solver,
+            self._sql(rows, clause_sql),
+            model_rows,
+            [Decision("x", var_type=VarType.CONTINUOUS)],
+            [CAP, clause(body)],
+            MAXIMIZE_X,
+        )
 
-    def test_a_range_over_a_keyed_decision_reads_its_position_once(self, decidb_cli):
+    def test_a_range_over_a_keyed_decision_reads_its_position_once(self, decidb_cli, scope_solver):
         """A decision keyed by the period reads one instance per position, so the window of
         both positions is x1 + x2 <= 10 whichever rows hold them: x1 + x2 is 10, where reading
         period 1's two rows had made it 2 * x1 + x2."""
@@ -2057,6 +2151,10 @@ class TestAbsenceAndTies:
         )
         x = [row["x"] for row in answer(decidb_cli, sql)]
         assert x[0] == x[1] and x[0] + x[2] == pytest.approx(10), x
+        decisions = [Decision("x", ("p",), VarType.CONTINUOUS)]
+        clauses = [CAP, clause(le(Range("sum", FIRST, LAST, X, Over("p")), 10))]
+        objective = Objective(ObjSense.MAXIMIZE, reduce("sum", X, per=("p",)))
+        _judged(decidb_cli, scope_solver, sql, table_rows(self.COLUMNS, rows), decisions, clauses, objective)
 
     @pytest.mark.parametrize(
         "payload, clause_sql",
@@ -2080,20 +2178,45 @@ class TestAbsenceAndTies:
         assert_no_internal_leak(decidb_cli.execute_raw(sql), "a tied position")
 
     @pytest.mark.parametrize(
-        "bound, expected",
+        "bound, expected, oracle_bound",
         [
-            pytest.param("coalesce(at(previous: t.d) over (t.p), 1)", [1, 1, 5], id="coalesce"),
-            pytest.param("ifnull(at(previous: t.d) over (t.p), 1)", [1, 1, 5], id="ifnull"),
-            pytest.param("at(previous: t.d) over (t.p) + 1", [9, 9, 6], id="unreduced"),
+            # A `coalesce` gives a missing position and a NULL payload alike the value an `else` would.
+            pytest.param(
+                "coalesce(at(previous: t.d) over (t.p), 1)",
+                [1, 1, 5],
+                At(previous(), Col(lambda row: 1 if row["d"] is None else row["d"]), Over("p"), fallback=Const(1)),
+                id="coalesce",
+            ),
+            pytest.param(
+                "ifnull(at(previous: t.d) over (t.p), 1)",
+                [1, 1, 5],
+                At(previous(), Col(lambda row: 1 if row["d"] is None else row["d"]), Over("p"), fallback=Const(1)),
+                id="ifnull",
+            ),
+            pytest.param(
+                "at(previous: t.d) over (t.p) + 1", [9, 9, 6], At(previous(), Col("d"), Over("p")) + 1, id="unreduced"
+            ),
         ],
     )
-    def test_a_missing_position_is_null_where_sql_reads_it(self, decidb_cli, bound, expected):
+    def test_a_missing_position_is_null_where_sql_reads_it(
+        self, decidb_cli, scope_solver, bound, expected, oracle_bound
+    ):
         """Period 1 has no previous position and period 2 reads a NULL demand: both are NULL,
         the deck's `else NULL` (pp. 43, 50). A `coalesce` gives each a value; a NULL that
         reaches the comparison skips the instance (D84). The missing position had skipped the
         instance through the `coalesce`."""
         rows = ((1, "A", 1, None), (2, "A", 2, 5), (3, "A", 3, 6))
         assert [row["x"] for row in answer(decidb_cli, self._sql(rows, f"x <= {bound}"))] == expected
+        sql, model_rows = self._sql(rows, f"x <= {bound}"), table_rows(self.COLUMNS, rows)
+        _judged(
+            decidb_cli,
+            scope_solver,
+            sql,
+            model_rows,
+            [Decision("x", var_type=VarType.CONTINUOUS)],
+            [CAP, clause(le(X, oracle_bound))],
+            MAXIMIZE_X,
+        )
 
     def test_a_square_over_a_frame_reads_two_columns(self, decidb_cli_gurobi, decidb_cli_highs):
         """`x - at(previous: x)` reads `x` at two rows, two columns: squared, it couples them,
@@ -2190,7 +2313,7 @@ class TestFieldsByKeys:
     """A frame is a signature field by its keys, as the deck's annotated tree holds it (D82,
     deck p. 99): its timeline and the anchor's position there, not the value it reads."""
 
-    def test_two_anchors_reading_one_instance_are_two_members(self, decidb_cli):
+    def test_two_anchors_reading_one_instance_are_two_members(self, decidb_cli, scope_solver):
         """Product A's periods 2 and 3 both read its one `y` through `previous`, from two
         positions: two members, so the sum is 2 * y_A + y_B <= 10 and the optimum 9. Compared
         by the value they read they would be one, y_A + y_B <= 10, and the optimum 10."""
@@ -2201,6 +2324,13 @@ class TestFieldsByKeys:
             MAXIMIZE sum(per t.product: y) ORDER BY tid"""
         y = [row["y"] for row in answer(decidb_cli, sql)]
         assert y[0] + y[3] == 9, y
+        rows = table_rows(
+            ("tid", "product", "period"), ((1, "A", 1), (2, "A", 2), (3, "A", 3), (4, "B", 1), (5, "B", 2))
+        )
+        frame = At(previous(), Y, Over("period", within=("product",)))
+        clauses = [clause(le(Y, 9)), clause(le(reduce("sum", frame, per=("product",)), 10))]
+        objective = Objective(ObjSense.MAXIMIZE, reduce("sum", Y, per=("product",)))
+        _judged(decidb_cli, scope_solver, sql, rows, [Decision("y", ("product",))], clauses, objective)
 
 
 FOLD = ("id", "g", "h", "b", "f", "n")
@@ -2208,9 +2338,24 @@ FOLD_ROWS = ((1, "a", "u", 9007199254740993, 1.0, "12"), (2, "b", None, 1, 4.0, 
 ONE_TIMELINE_EACH = "over (t.id within t.id)"
 
 
-def _folded(cli, bound, rows=FOLD_ROWS, warnings=()):
+def _folded_sql(bound, rows=FOLD_ROWS):
     sql = f"SELECT id, x {table('t', FOLD, rows)} DECIDE x(REAL) SUCH THAT x <= 7 AND x <= {bound} MAXIMIZE sum(x)"
-    return [row["x"] for row in answer(cli, f"{sql} ORDER BY id", warnings)]
+    return f"{sql} ORDER BY id"
+
+
+def _folded(cli, bound, rows=FOLD_ROWS, warnings=()):
+    return [row["x"] for row in answer(cli, _folded_sql(bound, rows), warnings)]
+
+
+def _judged_folded(cli, solver, bound, oracle_bound, rows=FOLD_ROWS):
+    """`_folded`'s query judged by the oracle, which reads `bound` as `oracle_bound`."""
+    clauses = [clause(le(X, 7)), clause(le(X, oracle_bound))]
+    decisions = [Decision("x", var_type=VarType.CONTINUOUS)]
+    _judged(cli, solver, _folded_sql(bound, rows), table_rows(FOLD, rows), decisions, clauses, MAXIMIZE_X)
+
+
+# `at(first: e) over (t.id within t.id)`: each row is its own timeline, so the frame reads the row's own `e`.
+OWN_ROW = Over("id", within=("id",))
 
 
 NAN_READERS = (
@@ -2285,36 +2430,51 @@ class TestFrameReducerFold:
         decidb_cli.assert_error_at(sql, kind="Invalid Input Error", at=clause[4])
         assert_no_internal_leak(result, "a NaN a frame reducer reads")
 
-    def test_a_norm_reads_only_the_rows_its_when_keeps(self, decidb_cli):
+    def test_a_norm_reads_only_the_rows_its_when_keeps(self, decidb_cli, scope_solver):
         """Row 2's NaN is out of the clause, and rows 1 and 3 count 2 nonzero values."""
         rows = values(((1, "1"), (2, "NaN"), (3, "4")), "v", ("id", "f"))
         sql = f"""SELECT id, x FROM (SELECT id, CAST(f AS DOUBLE) AS f FROM {rows}) t
             DECIDE x(REAL) SUCH THAT x <= 100 AND when NOT isnan(t.f): x <= norm(at(first: t.f) {ONE_TIMELINE_EACH}, 0)
             MAXIMIZE sum(x) ORDER BY id"""
         assert [row["x"] for row in answer(decidb_cli, sql)] == [2, 100, 2]
+        # `norm(e, 0)` over data counts the rows whose `e` is not 0.
+        nonzero = At(FIRST, Col(lambda row: float(row["f"] != 0)), OWN_ROW)
+        clauses = [clause(le(X, 100)), clause(le(X, reduce("sum", nonzero)), when=lambda row: not math.isnan(row["f"]))]
+        rows = table_rows(("id", "f"), ((1, 1.0), (2, math.nan), (3, 4.0)))
+        _judged(decidb_cli, scope_solver, sql, rows, [Decision("x", var_type=VarType.CONTINUOUS)], clauses, MAXIMIZE_X)
 
-    def test_a_nan_no_row_reads_is_no_error(self, decidb_cli):
+    def test_a_nan_no_row_reads_is_no_error(self, decidb_cli, scope_solver):
         """Row 1 comes first, so no `next` reads its NaN: the frame reads 2, 3 and, at the last row, nothing."""
         rows = values(((1, "NaN"), (2, "2"), (3, "3")), "v", ("id", "f"))
         sql = f"""SELECT id, x FROM (SELECT id, CAST(f AS DOUBLE) AS f FROM {rows}) t
             DECIDE x(REAL) SUCH THAT x <= 100 AND x <= min(at(next: t.f) over (t.id)) MAXIMIZE sum(x) ORDER BY id"""
         assert [row["x"] for row in answer(decidb_cli, sql)] == [2, 2, 2]
+        clauses = [clause(le(X, 100)), clause(le(X, reduce("min", At(next_(), Col("f"), Over("id")))))]
+        rows = table_rows(("id", "f"), ((1, math.nan), (2, 2.0), (3, 3.0)))
+        _judged(decidb_cli, scope_solver, sql, rows, [Decision("x", var_type=VarType.CONTINUOUS)], clauses, MAXIMIZE_X)
 
-    def test_a_count_counts_a_nan(self, decidb_cli):
+    def test_a_count_counts_a_nan(self, decidb_cli, scope_solver):
         """COUNT reads no number, so all three rows count (guide §3)."""
         rows = values(((1, "1"), (2, "NaN"), (3, "4")), "v", ("id", "f"))
         sql = f"""SELECT id, x FROM (SELECT id, CAST(f AS DOUBLE) AS f FROM {rows}) t
             DECIDE x(REAL) SUCH THAT x <= count(at(first: t.f) {ONE_TIMELINE_EACH}) MAXIMIZE sum(x) ORDER BY id"""
         assert [row["x"] for row in answer(decidb_cli, sql)] == [3, 3, 3]
+        clauses = [clause(le(X, reduce("count", At(FIRST, Col("f"), OWN_ROW))))]
+        rows = table_rows(("id", "f"), ((1, 1.0), (2, math.nan), (3, 4.0)))
+        _judged(decidb_cli, scope_solver, sql, rows, [Decision("x", var_type=VarType.CONTINUOUS)], clauses, MAXIMIZE_X)
 
-    def test_a_row_in_no_group_reads_no_value(self, decidb_cli):
+    def test_a_row_in_no_group_reads_no_value(self, decidb_cli, scope_solver):
         """Row 2's `h` is NULL, so it is in no group of the reducer: its bound has no value, and only `x <= 7` holds."""
-        assert _folded(decidb_cli, f"sum(at(first: t.f) {ONE_TIMELINE_EACH}) by (t.h)") == [1, 7]
+        bound = f"sum(at(first: t.f) {ONE_TIMELINE_EACH}) by (t.h)"
+        assert _folded(decidb_cli, bound) == [1, 7]
+        _judged_folded(decidb_cli, scope_solver, bound, reduce("sum", At(FIRST, Col("f"), OWN_ROW), by=("h",)))
 
-    def test_no_row_in_any_group_reads_no_value(self, decidb_cli):
+    def test_no_row_in_any_group_reads_no_value(self, decidb_cli, scope_solver):
         """Every `h` is NULL: there is no group at all, and every instance is skipped."""
         rows = tuple(row[:2] + (None,) + row[3:] for row in FOLD_ROWS)
-        assert _folded(decidb_cli, f"sum(at(first: t.f) {ONE_TIMELINE_EACH}) by (t.h)", rows, warnings=1) == [7, 7]
+        bound = f"sum(at(first: t.f) {ONE_TIMELINE_EACH}) by (t.h)"
+        assert _folded(decidb_cli, bound, rows, warnings=1) == [7, 7]
+        _judged_folded(decidb_cli, scope_solver, bound, reduce("sum", At(FIRST, Col("f"), OWN_ROW), by=("h",)), rows)
 
     @pytest.mark.parametrize(
         "reducer",
@@ -2329,14 +2489,78 @@ class TestFrameReducerFold:
             SUCH THAT x <= 100 AND x <= coalesce(struct_extract({reducer}, 'a'), 5) MAXIMIZE sum(x) ORDER BY id"""
         assert [row["x"] for row in answer(decidb_cli, sql)] == [5, 5]
 
-    def test_a_count_of_nothing_is_zero(self, decidb_cli):
+    def test_a_count_of_nothing_is_zero(self, decidb_cli, scope_solver):
         """The payload is NULL on every row: its one group counts 0 (deck p. 50; D68), which bounds every `x`."""
-        assert _folded(decidb_cli, f"count(at(first: nullif(t.f, t.f)) {ONE_TIMELINE_EACH})") == [0, 0]
+        bound = f"count(at(first: nullif(t.f, t.f)) {ONE_TIMELINE_EACH})"
+        assert _folded(decidb_cli, bound) == [0, 0]
+        _judged_folded(decidb_cli, scope_solver, bound, reduce("count", At(FIRST, Col(lambda row: None), OWN_ROW)))
 
 
 TIGHT = ("id", "g", "s", "c")
 TIGHT_ROWS = ((1, "a", 1, 3.0), (2, "a", 2, 4.0), (3, "a", 3, 9.0), (4, "b", 1, 2.0), (5, "b", 2, 6.0))
 OVER_S = "over (t.s within t.g)"
+
+# The oracle's reading of the frame bounds below: `c` at a position of the row's timeline `over (t.s within t.g)`.
+C_OVER_S = Over("s", within=("g",))
+FRAMES = {
+    "frame_previous": At(previous(), Col("c"), C_OVER_S),
+    "frame_next": At(next_(), Col("c"), C_OVER_S),
+    "first": At(FIRST, Col("c"), C_OVER_S),
+    "previous": At(previous(), Col("c"), C_OVER_S),
+}
+SUM_X, SUM_X_G, MAX_X_G = reduce("sum", X), reduce("sum", X, by=("g",)), reduce("max", X, by=("g",))
+# `(SELECT NULL::DOUBLE)`: one NULL, read on every row.
+NULL_FACTOR = Col(lambda row: None)
+
+
+# Each clause template of the tests below, as the oracle states it, given its frames.
+TIGHT_BODIES = {
+    "sum(x) by (t.g) <= {frame}": lambda f: le(SUM_X_G, f["frame"]),
+    "sum(x) by (t.g) = {frame}": lambda f: eq(SUM_X_G, f["frame"]),
+    "max(x) by (t.g) >= {frame}": lambda f: ge(MAX_X_G, f["frame"]),
+    "max(x) by (t.g) <= {frame}": lambda f: le(MAX_X_G, f["frame"]),
+    "sum(x) = {frame}": lambda f: eq(SUM_X, f["frame"]),
+    "sum(when t.c > 3: x) by (t.g) <= {frame}": lambda f: le(
+        reduce("sum", X, when=lambda r: r["c"] > 3, by=("g",)), f["frame"]
+    ),
+    "sum(when t.c > 3: x) <= {frame}": lambda f: le(reduce("sum", X, when=lambda r: r["c"] > 3), f["frame"]),
+    "max(when t.c > 3: x) by (t.g) <= {frame}": lambda f: le(
+        reduce("max", X, when=lambda r: r["c"] > 3, by=("g",)), f["frame"]
+    ),
+    "sum(when t.c > 100: x) = {frame}": lambda f: eq(reduce("sum", X, when=lambda r: r["c"] > 100), f["frame"]),
+    "sum(x) by (t.g) + sum(when t.c > 100: x) by (t.g) = {frame}": lambda f: eq(
+        SUM_X_G + reduce("sum", X, when=lambda r: r["c"] > 100, by=("g",)), f["frame"]
+    ),
+    "sum(x) by (t.g) + sum(when t.g = 'b': x) by (t.g) = {frame}": lambda f: eq(
+        SUM_X_G + reduce("sum", X, when=lambda r: r["g"] == "b", by=("g",)), f["frame"]
+    ),
+    "sum(when t.k > 0: x) by (t.g) <= {frame}": lambda f: le(
+        reduce("sum", X, when=lambda r: None if r["k"] is None else r["k"] > 0, by=("g",)), f["frame"]
+    ),
+    "2 * sum(x) <= {first} + 1": lambda f: le(2 * SUM_X, f["first"] + 1),
+    "-sum(x) >= -{first}": lambda f: ge(-SUM_X, -f["first"]),
+    "2 * sum(x) + 1 <= {first}": lambda f: le(2 * SUM_X + 1, f["first"]),
+    "2 * sum(x) - {first} <= 0": lambda f: le(2 * SUM_X - f["first"], 0),
+    "2 * sum(x) by (t.g) <= {previous} + 1": lambda f: le(2 * SUM_X_G, f["previous"] + 1),
+    "2 * max(x) by (t.g) >= {previous} + 1": lambda f: ge(2 * MAX_X_G, f["previous"] + 1),
+    "(SELECT NULL::DOUBLE) * sum(x) by (t.g) = {frame}": lambda f: eq(NULL_FACTOR * SUM_X_G, f["frame"]),
+    "(SELECT NULL::DOUBLE) * sum(x) = {frame}": lambda f: eq(NULL_FACTOR * SUM_X, f["frame"]),
+}
+
+
+def _judged_tight(cli, solver, sql, columns, rows, clauses, sense=ObjSense.MAXIMIZE, lb=0.0):
+    """`_judged` over `columns` and `rows` with one REAL decision `x` of floor `lb`, `sense` its sum; the oracle reads
+    the rows in `id` order, as the query returns them."""
+    decisions = [Decision("x", var_type=VarType.CONTINUOUS, lb=lb)]
+    objective = Objective(sense, reduce("sum", X))
+    return _judged(cli, solver, sql, table_rows(columns, sorted(rows)), decisions, clauses, objective)
+
+
+def _tight_clause(template, cap, frame=None, per=PER_ROW, when=None):
+    """The clauses of a test below: `x <= cap`, and `template` read with the frame named `frame` (or with both
+    `first` and `previous`), under `per` and `when`."""
+    frames = {"frame": FRAMES[frame]} if frame else {"first": FRAMES["first"], "previous": FRAMES["previous"]}
+    return [clause(le(X, cap)), clause(TIGHT_BODIES[template](frames), when=when, per=per)]
 
 
 class TestATightestFrameBound:
@@ -2344,11 +2568,13 @@ class TestATightestFrameBound:
     tag (`tightest_frame_bound`), so a cast around the frame reads the same. The answers are worked out by hand."""
 
     @pytest.mark.parametrize("rows", [TIGHT_ROWS, TIGHT_ROWS[::-1]], ids=["rows-in-order", "rows-reversed"])
-    def test_a_clause_over_every_row_takes_the_least_first_value(self, decidb_cli, rows):
+    def test_a_clause_over_every_row_takes_the_least_first_value(self, decidb_cli, scope_solver, rows):
         """`at(first)` reads 3 in group a and 2 in group b, and the one instance holds the least, in any row order."""
         sql = f"""SELECT id, x {table('t', TIGHT, rows)} DECIDE x(REAL)
             SUCH THAT x <= 10 AND sum(x) <= at(first: t.c) {OVER_S} MAXIMIZE sum(x) ORDER BY id"""
         assert sum(row["x"] for row in answer(decidb_cli, sql)) == pytest.approx(2)
+        clauses = [clause(le(X, 10)), clause(le(SUM_X, FRAMES["first"]))]
+        _judged_tight(decidb_cli, scope_solver, sql, TIGHT, rows, clauses)
 
     @pytest.mark.parametrize(
         "clause, objective, total",
@@ -2359,11 +2585,24 @@ class TestATightestFrameBound:
             pytest.param("max(x) by (t.g) <= {frame}", "MAXIMIZE", 13, id="easy-max-takes-its-least"),
         ],
     )
-    def test_a_clause_over_groups_takes_each_groups_tightest_value(self, decidb_cli, clause, objective, total):
+    def test_a_clause_over_groups_takes_each_groups_tightest_value(
+        self, decidb_cli, scope_solver, clause, objective, total
+    ):
+        template = clause
         frame = f"at(previous: t.c) {OVER_S}"
         sql = f"""SELECT id, x {table('t', TIGHT, TIGHT_ROWS)} DECIDE x(REAL)
-            SUCH THAT x <= 100 AND {clause.format(frame=frame)} {objective} sum(x) ORDER BY id"""
+            SUCH THAT x <= 100 AND {template.format(frame=frame)} {objective} sum(x) ORDER BY id"""
         assert sum(row["x"] for row in answer(decidb_cli, sql)) == pytest.approx(total)
+        clauses = _tight_clause(template, 100, "frame_previous")
+        _judged_tight(
+            decidb_cli,
+            scope_solver,
+            sql,
+            TIGHT,
+            TIGHT_ROWS,
+            clauses,
+            {"MAXIMIZE": ObjSense.MAXIMIZE, "MINIMIZE": ObjSense.MINIMIZE}[objective],
+        )
 
     def test_an_equal_bound_with_two_values_raises(self, decidb_cli):
         """Group a's `previous` reads 3 and 4, and `=` holds one value."""
@@ -2419,19 +2658,23 @@ class TestATightestFrameBound:
             pytest.param("max(when t.c > 3: x) by (t.g) <= {frame}", 214, id="easy-max"),
         ],
     )
-    def test_a_row_a_reducers_when_drops_still_bounds_its_group(self, decidb_cli, clause, total):
+    def test_a_row_a_reducers_when_drops_still_bounds_its_group(self, decidb_cli, scope_solver, clause, total):
         """Every kept row of a group bounds it, as a column read by `lead` would."""
+        template = clause
         frame = f"at(next: t.c) {OVER_S}"
         sql = f"""SELECT id, x {table('t', TIGHT, TIGHT_ROWS)} DECIDE x(REAL)
-            SUCH THAT x <= 100 AND {clause.format(frame=frame)} MAXIMIZE sum(x) ORDER BY id"""
+            SUCH THAT x <= 100 AND {template.format(frame=frame)} MAXIMIZE sum(x) ORDER BY id"""
         assert sum(row["x"] for row in answer(decidb_cli, sql)) == pytest.approx(total)
+        _judged_tight(decidb_cli, scope_solver, sql, TIGHT, TIGHT_ROWS, _tight_clause(template, 100, "frame_next"))
 
-    def test_a_row_the_clauses_when_drops_does_not(self, decidb_cli):
+    def test_a_row_the_clauses_when_drops_does_not(self, decidb_cli, scope_solver):
         """`when t.s > 1` keeps 4, 9 in group a, whose `next` reads 9, NULL, and 6 in group b, whose `next` reads NULL:
         a's two rows share 9, b has no instance, and the rows the `when` drops hold 100 each."""
         sql = f"""SELECT id, x {table('t', TIGHT, TIGHT_ROWS)} DECIDE x(REAL) SUCH THAT x <= 100
             AND when t.s > 1: sum(x) by (t.g) <= at(next: t.c) {OVER_S} MAXIMIZE sum(x) ORDER BY id"""
         assert sum(row["x"] for row in answer(decidb_cli, sql)) == pytest.approx(309)
+        clauses = _tight_clause("sum(x) by (t.g) <= {frame}", 100, "frame_next", when=lambda r: r["s"] > 1)
+        _judged_tight(decidb_cli, scope_solver, sql, TIGHT, TIGHT_ROWS, clauses)
 
     def test_an_equal_bound_counts_a_row_a_reducers_when_drops(self, decidb_cli):
         """Group a reads `next` 4 and 9 among its kept rows, though the reducer keeps only the rows of 9 and of NULL."""
@@ -2460,14 +2703,17 @@ class TestAFrameBoundReadsOnlyInstances:
             pytest.param("sum(x) = {frame}", id="no-by-under-equal"),
         ],
     )
-    def test_a_clause_with_no_class_holds_no_instance(self, decidb_cli, clause):
+    def test_a_clause_with_no_class_holds_no_instance(self, decidb_cli, scope_solver, clause):
         """Every `k` is NULL, so `per t.k` names no class and the clause constrains nothing: `x` is free, at 100 each.
         `previous` reads 3 and 4 in group a, which is no error here."""
+        template = clause
         rows = tuple((r[0], r[1], None, r[2], r[3]) for r in TIGHT_ROWS)
         frame = f"at(previous: t.c) {OVER_S}"
         sql = f"""SELECT id, x {table('t', CLASSED, rows)} DECIDE x(REAL)
-            SUCH THAT x <= 100 AND per t.k: {clause.format(frame=frame)} MAXIMIZE sum(x) ORDER BY id"""
+            SUCH THAT x <= 100 AND per t.k: {template.format(frame=frame)} MAXIMIZE sum(x) ORDER BY id"""
         assert sum(row["x"] for row in answer(decidb_cli, sql)) == pytest.approx(500)
+        clauses = _tight_clause(template, 100, "frame_previous", per=("k",))
+        _judged_tight(decidb_cli, scope_solver, sql, CLASSED, rows, clauses)
 
     @pytest.mark.parametrize(
         "clause, total",
@@ -2479,12 +2725,14 @@ class TestAFrameBoundReadsOnlyInstances:
             pytest.param("sum(x) by (t.g) + sum(when t.g = 'b': x) by (t.g) = {frame}", 303, id="one-group-is-empty"),
         ],
     )
-    def test_a_group_a_reducer_reads_no_row_of_is_no_check(self, decidb_cli, clause, total):
+    def test_a_group_a_reducer_reads_no_row_of_is_no_check(self, decidb_cli, scope_solver, clause, total):
+        template = clause
         frame = f"at(next: t.c) {OVER_S}"
         sql = f"""SELECT id, x {table('t', TIGHT, TIGHT_ROWS)} DECIDE x(REAL)
-            SUCH THAT x <= 100 AND {clause.format(frame=frame)} MAXIMIZE sum(x) ORDER BY id"""
+            SUCH THAT x <= 100 AND {template.format(frame=frame)} MAXIMIZE sum(x) ORDER BY id"""
         warnings = 1 if total == 500 else ()
         assert sum(row["x"] for row in answer(decidb_cli, sql, warnings=warnings)) == pytest.approx(total)
+        _judged_tight(decidb_cli, scope_solver, sql, TIGHT, TIGHT_ROWS, _tight_clause(template, 100, "frame_next"))
 
     @pytest.mark.parametrize(
         "clause, c, total",
@@ -2497,12 +2745,15 @@ class TestAFrameBoundReadsOnlyInstances:
             pytest.param("sum(x) by (t.g) = {frame}", (2, 5, 5, 5), 5, id="under-equal"),
         ],
     )
-    def test_a_row_in_no_class_bounds_nothing(self, decidb_cli, clause, c, total):
+    def test_a_row_in_no_class_bounds_nothing(self, decidb_cli, scope_solver, clause, c, total):
+        template = clause
         rows = tuple((i + 1, "a", None if i == 1 else 1, i + 1, value) for i, value in enumerate(c))
         frame = f"at(previous: t.c) {OVER_S}"
         sql = f"""SELECT id, x {table('t', CLASSED, rows)} DECIDE x(REAL)
-            SUCH THAT x <= 100 AND per t.k: {clause.format(frame=frame)} MAXIMIZE sum(x) ORDER BY id"""
+            SUCH THAT x <= 100 AND per t.k: {template.format(frame=frame)} MAXIMIZE sum(x) ORDER BY id"""
         assert sum(row["x"] for row in answer(decidb_cli, sql)) == pytest.approx(total)
+        clauses = _tight_clause(template, 100, "frame_previous", per=("k",))
+        _judged_tight(decidb_cli, scope_solver, sql, CLASSED, rows, clauses)
 
     @pytest.mark.parametrize("rows", [TIGHT_ROWS, TIGHT_ROWS[::-1]], ids=["rows-in-order", "rows-reversed"])
     @pytest.mark.parametrize(
@@ -2519,13 +2770,26 @@ class TestAFrameBoundReadsOnlyInstances:
             pytest.param("2 * max(x) by (t.g) >= {previous} + 1", "MINIMIZE", -146, id="hard-max"),
         ],
     )
-    def test_a_rebuilt_bound_is_still_tightest(self, decidb_cli, clause, objective, total, rows):
+    def test_a_rebuilt_bound_is_still_tightest(self, decidb_cli, scope_solver, clause, objective, total, rows):
         """A factor, a negation or a term moved across rebuilds the comparison through the canonicalizer, which keeps
         its own tags and makes a new right side: the first row's value bound, and row order changed the answer."""
+        template = clause
         first, previous = f"at(first: t.c) {OVER_S}", f"at(previous: t.c) {OVER_S}"
         sql = f"""SELECT id, x {table('t', TIGHT, rows)} DECIDE x(REAL) SUCH THAT x >= -50 AND x <= 100
-            AND {clause.format(first=first, previous=previous)} {objective} sum(x) ORDER BY id"""
+            AND {template.format(first=first, previous=previous)} {objective} sum(x) ORDER BY id"""
         assert sum(row["x"] for row in answer(decidb_cli, sql)) == pytest.approx(total)
+        # `x >= -50` on the bare decision replaces its floor 0 (D41).
+        clauses = _tight_clause(template, 100)
+        _judged_tight(
+            decidb_cli,
+            scope_solver,
+            sql,
+            TIGHT,
+            rows,
+            clauses,
+            {"MAXIMIZE": ObjSense.MAXIMIZE, "MINIMIZE": ObjSense.MINIMIZE}[objective],
+            lb=-50.0,
+        )
 
     def test_a_rebuilt_equal_bound_with_two_values_raises(self, decidb_cli):
         """`first` reads 3 and 2, so 3 - 10 and 2 - 10 are two values, and `=` holds one."""
@@ -2545,11 +2809,13 @@ class TestAFrameBoundReadsOnlyInstances:
             pytest.param("(SELECT NULL::DOUBLE) * sum(x) = {frame}", 500, id="no-by"),
         ],
     )
-    def test_a_group_a_null_left_side_skips_is_no_check(self, decidb_cli, clause, total):
+    def test_a_group_a_null_left_side_skips_is_no_check(self, decidb_cli, scope_solver, clause, total):
+        template = clause
         frame = f"at(previous: t.c) {OVER_S}"
         sql = f"""SELECT id, x {table('t', TIGHT, TIGHT_ROWS)} DECIDE x(REAL)
-            SUCH THAT x <= 100 AND {clause.format(frame=frame)} MAXIMIZE sum(x) ORDER BY id"""
+            SUCH THAT x <= 100 AND {template.format(frame=frame)} MAXIMIZE sum(x) ORDER BY id"""
         assert sum(row["x"] for row in answer(decidb_cli, sql, warnings=1)) == pytest.approx(total)
+        _judged_tight(decidb_cli, scope_solver, sql, TIGHT, TIGHT_ROWS, _tight_clause(template, 100, "frame_previous"))
 
     def test_a_group_a_null_factor_on_a_square_skips_is_no_check(self, decidb_cli_gurobi):
         """A square's NULL factor is read after the others, so the check has to wait for it. Only Gurobi takes a square."""
@@ -2574,12 +2840,18 @@ class TestAFrameBoundReadsOnlyInstances:
             pytest.param("sqrt(at(previous: t.c) {over})", (-4.0, 9.0, 7.0), 3, id="an-error-computing-it"),
         ],
     )
-    def test_a_row_in_no_class_computes_no_bound(self, decidb_cli, bound, c, total):
+    def test_a_row_in_no_class_computes_no_bound(self, decidb_cli, scope_solver, bound, c, total):
         """No instance reads the row's bound, so the bound is not computed there, as for a column."""
         rows = ", ".join(f"({i + 1}, 'a', {'NULL' if i == 1 else 1}, {i + 1}, '{v}'::DOUBLE)" for i, v in enumerate(c))
         sql = f"""SELECT id, x FROM (VALUES {rows}) t({', '.join(CLASSED)}) DECIDE x(REAL)
             SUCH THAT x <= 100 AND per t.k: sum(x) by (t.g) <= {bound.format(over=OVER_S)} MAXIMIZE sum(x) ORDER BY id"""
         assert sum(row["x"] for row in answer(decidb_cli, sql)) == pytest.approx(total)
+        # `sqrt` of a negative value raises: the oracle reads it as a NaN, which raises wherever it is read.
+        payload = Col(lambda r: math.sqrt(r["c"]) if r["c"] >= 0 else math.nan) if "sqrt" in bound else Col("c")
+        oracle_rows = tuple((i + 1, "a", None if i == 1 else 1, i + 1, float(v)) for i, v in enumerate(c))
+        body = le(SUM_X_G, At(previous(), payload, C_OVER_S))
+        clauses = [clause(le(X, 100)), clause(body, per=("k",))]
+        _judged_tight(decidb_cli, scope_solver, sql, CLASSED, oracle_rows, clauses)
 
     def test_a_row_in_a_class_still_raises_on_its_nan(self, decidb_cli):
         """Row 2 is in a class now, so its bound reads the NaN of row 1."""
