@@ -176,18 +176,6 @@ def test_a_ref_that_names_nothing_fails(tmp_path):
     assert errors(tmp_path, {PAGE: source}) == f"{PAGE}:3: 'D4' names no guide section, decision or stage"
 
 
-def test_a_cites_first_paragraph_of_a_module_fails_and_of_a_test_does_not(tmp_path):
-    # Branch: `module and number == 0`, for the module; a function's first paragraph may cite.
-    source = '\n"""Cites: D3.\n\nWhat the file tests.\n"""\n\n\ndef test_x():\n    """Cites: S1."""\n'
-    assert errors(tmp_path, {PAGE: source}) == (
-        f"{PAGE}:2: the module's first paragraph is its inventory line, and cannot be a Cites: paragraph"
-    )
-    assert cited(tmp_path / "other", {PAGE: source.replace("Cites: D3.", "What.\n\nCites: D3.")}) == {
-        "D3": [PAGE],
-        "S1": [f"{PAGE}::test_x"],
-    }
-
-
 @pytest.mark.parametrize(
     ("path", "refs"),
     [

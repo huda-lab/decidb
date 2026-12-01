@@ -12,7 +12,7 @@ Everything comes from the tree, read with ``ast`` and importing nothing, by thes
   a folder ``context/docs/pipeline/NN_*/``.
 - A docstring cites in a paragraph whose first line starts ``Cites:``: refs separated by commas, wrapped at will, with
   an optional final period. The docstrings read are a module's, a class's named ``Test*`` and a function's named
-  ``test*`` (a method of such a class too); a module's first paragraph is its inventory line and cannot cite.
+  ``test*`` (a method of such a class too).
 - A call cites with a keyword ``cites=`` holding a tuple or a list of string literals. It is labelled by its string
   ``name=`` keyword, else its string ``id=``, else the name a simple assignment binds the call to.
 - A test module under ``suites/pipeline/sNN_*/`` cites ``stage NN`` without writing it.
@@ -21,9 +21,8 @@ Everything comes from the tree, read with ``ast`` and importing nothing, by thes
 - The report has a table per kind of ref, every ref in doc order with its citers sorted, then the gaps: the refs
   nothing cites, in the same order. Nothing but this tool reads a citation, so none changes what a test checks.
 
-A ref that names nothing, a ``Cites:`` first paragraph, and a ``cites=`` without a label or with a value that is not
-literal raise ``CitationError``, one ``path:line: ...`` line each. ``suites/tooling/test_tools_citations.py`` fails when
-the suite holds one.
+A ref that names nothing and a ``cites=`` without a label or with a value that is not literal raise ``CitationError``,
+one ``path:line: ...`` line each. ``suites/tooling/test_tools_citations.py`` fails when the suite holds one.
 """
 
 from __future__ import annotations
@@ -98,7 +97,7 @@ class Module:
         stage = implied_stage(rel)
         if stage:
             self.cites.append((self.rel, 1, stage))
-        self.docstring(tree, self.rel, module=True)
+        self.docstring(tree, self.rel)
         self.definitions(tree.body, self.rel)
         self.calls(tree)
 
@@ -108,19 +107,15 @@ class Module:
     def add(self, citer: str, line: int, refs: list[str]) -> None:
         self.cites += [(citer, line, ref.strip()) for ref in refs]
 
-    def docstring(self, node: ast.Module | ast.ClassDef | ast.FunctionDef, citer: str, module: bool = False) -> None:
+    def docstring(self, node: ast.Module | ast.ClassDef | ast.FunctionDef, citer: str) -> None:
         """The ``Cites:`` paragraphs of the node's docstring."""
         text = ast.get_docstring(node, clean=False)
         if text is None:
             return
-        for number, (index, paragraph) in enumerate(paragraphs(text)):
-            if not paragraph.startswith(PREFIX):
-                continue
-            line = node.body[0].lineno + index
-            if module and number == 0:
-                self.error(line, "the module's first paragraph is its inventory line, and cannot be a Cites: paragraph")
-                continue
-            self.add(citer, line, paragraph[len(PREFIX) :].strip().removesuffix(".").split(","))
+        for index, paragraph in paragraphs(text):
+            if paragraph.startswith(PREFIX):
+                line = node.body[0].lineno + index
+                self.add(citer, line, paragraph[len(PREFIX) :].strip().removesuffix(".").split(","))
 
     def definitions(self, body: list[ast.stmt], prefix: str) -> None:
         """The docstrings of the ``test*`` functions and ``Test*`` classes of ``body``, and of what those classes hold."""
