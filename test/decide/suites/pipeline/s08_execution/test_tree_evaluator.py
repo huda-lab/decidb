@@ -1,14 +1,35 @@
 """The solver consumes the bottom-up E/G/O values, including an altered child value."""
 
 import json
+import math
 import os
 import re
 import subprocess
 
 import pytest
 
-from suites.language.scope_cases import answer
+from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- fixture
+from testkit.judge.answer import judge_language, judge_rows
 from testkit.judge.errors import assert_error_text
+from testkit.oracle.language import GLOBAL, AnrModel, At, Col, Decision, Objective, Over, Range, Var, clause, le
+from testkit.oracle.language import lift, ne, next_, previous, reduce
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.oracle.tolerance import ORACLE_GAP
+
+X = Var("x")
+#: An INT decision on each row.
+X_INT = [Decision("x")]
+MAXIMIZE_X = Objective(ObjSense.MAXIMIZE, reduce("sum", X))
+
+
+def _judged(cli, solver, sql, rows, decisions, clauses, objective, warnings=()):
+    """DeciDB's answer to `sql`, read by `id`, judged by the language oracle over `rows`: every generated instance
+    holds and the objective reaches the oracle's optimum."""
+    model = AnrModel(rows, decisions)
+    found = sorted(answer(cli, sql, warnings), key=lambda row: row["id"])
+    expected = model.solve(solver, clauses, objective)
+    assert expected.status == SolverStatus.OPTIMAL
+    assert judge_language(model, found, clauses, objective) == pytest.approx(expected.objective, abs=ORACLE_GAP)
 
 
 SUM_QUERY = """SELECT id,x FROM (VALUES (1,2),(2,3)) t(id,d)
@@ -27,7 +48,7 @@ def debugged(cli, items, query=SUM_QUERY, *flags):
     )
 
 
-def test_changing_a_data_child_changes_the_answer(decidb_cli):
+def test_changing_a_data_child_changes_the_answer(decidb_cli, scope_solver):
     """L7: changing the computed SUM to 8 must flow through the parent and into the solver's bound (`inject`)."""
     original = debugged(decidb_cli, "tree", SUM_QUERY, "-json")
     assert original.returncode == 0, original.stderr
@@ -36,8 +57,16 @@ def test_changing_a_data_child_changes_the_answer(decidb_cli):
     assert node, original.stderr
     changed = debugged(decidb_cli, f"tree,inject={node[1]}:data:8", SUM_QUERY, "-json")
     assert changed.returncode == 0, changed.stderr
-    assert [row["x"] for row in json.loads(original.stdout)] == [5, 5]
-    assert [row["x"] for row in json.loads(changed.stdout)] == [8, 8]
+    # The original answer against `x <= sum(t.d)`, the changed one against the bound the injection gives the G: 8.
+    x = Var("x")
+    model = AnrModel([{"id": 1, "d": 2}, {"id": 2, "d": 3}], [Decision("x", GLOBAL, VarType.CONTINUOUS)])
+    maximize = Objective(ObjSense.MAXIMIZE, x)
+    for out, bound in ((original, reduce("sum", Col("d"))), (changed, 8)):
+        clauses = [clause(le(x, bound))]
+        expected = model.solve(scope_solver, clauses, maximize)
+        assert expected.status == SolverStatus.OPTIMAL
+        reached = judge_language(model, json.loads(out.stdout), clauses, maximize)
+        assert reached == pytest.approx(expected.objective, abs=ORACLE_GAP)
     # A node that computes no data value, the clause's root, takes no stand-in, so the change above reached the G.
     root = re.search(r"(?m)^\s*(\d+) E root .*", original.stderr)
     refused = debugged(decidb_cli, f"inject={root[1]}:data:8", SUM_QUERY, "-json")
@@ -141,16 +170,55 @@ DUMP_SHAPES = {
 }
 
 
+_DUMP_RECORDS = [
+    {"id": 1, "g": "a", "c": 3.0, "lnc": math.log(3.0), "w": 2.0, "p": True},
+    {"id": 2, "g": "a", "c": 5.0, "lnc": math.log(5.0), "w": 1.0, "p": False},
+    {"id": 3, "g": "b", "c": 1.0, "lnc": math.log(1.0), "w": 4.0, "p": True},
+]
+_REAL_X = [Decision("x", var_type=VarType.CONTINUOUS)]
+#: The shapes the language oracle states, as their decisions and clauses over `_DUMP_RECORDS`. The ABS shape and the
+#: Boolean product print a decision the answer leaves out, and the key under its parent nests a `per` the oracle's
+#: reducer does not take, so their answers are compared between the two runs only.
+DUMP_ORACLES = {
+    "a-frame": (_REAL_X, [clause(le(X, 9)), clause(le(X, At(previous(), Col("c"), Over("id"), Col("w"))))]),
+    "a-range-else": (
+        _REAL_X,
+        [clause(le(X, 9)), clause(le(X, Range("sum", previous(), next_(), X, Over("id"), fallback=Col("w"))))],
+    ),
+    "a-tightest-bound": (
+        _REAL_X,
+        [
+            clause(le(X, 9)),
+            clause(le(reduce("sum", X, by=("g",)), At(previous(), Col("c"), Over("id", within=("g",)), lift(10)))),
+        ],
+    ),
+    "a-composed-clause": (
+        _REAL_X,
+        [clause(le(X, 4)), clause(le(reduce("sum", X) + reduce("max", Col("lnc") * X), 100))],
+    ),
+    "a-program-column": (_REAL_X, [clause(le(X, 9)), clause(le(2.0 * reduce("sum", Col("c") * X, by=("g",)), 5))]),
+    "a-key-of-two-columns": (X_INT, [clause(le(X, 9)), clause(le(reduce("sum", X), 3), per=("g", "p"))]),
+}
+
+
 @pytest.mark.parametrize("shape", list(DUMP_SHAPES))
-def test_every_dump_on_leaves_the_answer_as_it_was(decidb_cli, shape):
+def test_every_dump_on_leaves_the_answer_as_it_was(decidb_cli, scope_solver, shape):
     """The dumps read the tree and its containers and change nothing: with every one on, the query answers what it
-    answers with `decide_debug` empty, and each dump is printed. No printed text is pinned."""
-    decide, clause = DUMP_SHAPES[shape]
-    query = f"SELECT id, x FROM {DUMP_ROWS} {decide} SUCH THAT {clause} MAXIMIZE sum(x) ORDER BY id"
+    answers with `decide_debug` empty, and each dump is printed. No printed text is pinned. The answer with the dumps
+    off is judged by the language oracle where it states the shape."""
+    decide, written = DUMP_SHAPES[shape]
+    query = f"SELECT id, x FROM {DUMP_ROWS} {decide} SUCH THAT {written} MAXIMIZE sum(x) ORDER BY id"
     plain = debugged(decidb_cli, "", query, "-json")
     dumped = debugged(decidb_cli, "tree,bodies,containers,values,steps", query, "-json")
     assert plain.returncode == 0 and dumped.returncode == 0, (plain.stderr, dumped.stderr)
     assert json.loads(dumped.stdout) == json.loads(plain.stdout)
+    if shape in DUMP_ORACLES:
+        decisions, clauses = DUMP_ORACLES[shape]
+        model = AnrModel(_DUMP_RECORDS, decisions)
+        expected = model.solve(scope_solver, clauses, MAXIMIZE_X)
+        assert expected.status == SolverStatus.OPTIMAL
+        reached = judge_language(model, json.loads(plain.stdout), clauses, MAXIMIZE_X)
+        assert reached == pytest.approx(expected.objective, abs=ORACLE_GAP)
     for dump in ("TREE", "BODIES", "CONTAINERS", "VALUES", "STEP"):
         assert f"DECIDB_{dump}_BEGIN" in dumped.stderr, dumped.stderr
 
@@ -165,101 +233,135 @@ def test_steps_print_the_containers_after_each_piece_the_descent_reads(decidb_cl
 
 
 #: Each query reaches one arm of the descent's nesting rule (decide_descent.cpp, Visit: an E's classes lie within the
-#: group it feeds, a G's or O's groups within none), with its answer worked by hand. The default suite runs flat.
+#: group it feeds, a G's or O's groups within none), with its rows, clauses and objective for the language oracle.
+#: The default suite runs flat.
 NESTING_CASES = {
     # The G arm. `max(t.v) by (t.r)` is p: 30, q: 6, so the row bounds are 30, 6, 30, 6, and S3's hidden min over
     # each class of t.g bounds a and b by 6. Grouped within that min's slot, a read only its own rows (10, 4) and
-    # got 4. The id weights leave one optimum: x2 = 6 and x4 = 6.
+    # got 4.
     "a-generated-bound-opens-no-level": (
         """SELECT id, x FROM (VALUES (1, 'a', 'p', 10), (2, 'a', 'q', 4), (3, 'b', 'p', 30), (4, 'b', 'q', 6))
         t(id, g, r, v) DECIDE x(INT) SUCH THAT x <= 100 AND per t.g: sum(x) by (t.g) <= max(t.v) by (t.r)
         MAXIMIZE SUM(t.id * x) ORDER BY id""",
-        [{"id": 1, "x": 0}, {"id": 2, "x": 6}, {"id": 3, "x": 0}, {"id": 4, "x": 6}],
+        [
+            {"id": 1, "g": "a", "r": "p", "v": 10},
+            {"id": 2, "g": "a", "r": "q", "v": 4},
+            {"id": 3, "g": "b", "r": "p", "v": 30},
+            {"id": 4, "g": "b", "r": "q", "v": 6},
+        ],
+        [
+            clause(le(X, 100)),
+            clause(le(reduce("sum", X, by=("g",)), reduce("max", Col("v"), by=("r",))), per=("g",)),
+        ],
+        Objective(ObjSense.MAXIMIZE, reduce("sum", Col("id") * X)),
     ),
     # The E arm. Group a counts its one class k1 once (5); b counts k1 and k2 (5 + 7 = 12). With b's k1 class in a's,
     # b would read 7.
     "a-class-lies-in-the-group-it-feeds": (
         """SELECT id, x FROM (VALUES (1, 'a', 'k1', 5), (2, 'a', 'k1', 5), (3, 'b', 'k1', 5), (4, 'b', 'k2', 7))
         t(id, g, k, v) DECIDE x(INT) SUCH THAT x <= sum(per t.k: t.v) by (t.g) MAXIMIZE SUM(x) ORDER BY id""",
-        [{"id": 1, "x": 5}, {"id": 2, "x": 5}, {"id": 3, "x": 12}, {"id": 4, "x": 12}],
+        [
+            {"id": 1, "g": "a", "k": "k1", "v": 5},
+            {"id": 2, "g": "a", "k": "k1", "v": 5},
+            {"id": 3, "g": "b", "k": "k1", "v": 5},
+            {"id": 4, "g": "b", "k": "k2", "v": 7},
+        ],
+        [clause(le(X, reduce("sum", Col("v"), per=("k",), by=("g",))))],
+        MAXIMIZE_X,
     ),
 }
 
 
 @pytest.mark.parametrize("case", list(NESTING_CASES))
-def test_the_tree_nesting_rule(decidb_cli, case):
-    sql, expected = NESTING_CASES[case]
-    cli = decidb_cli
-    assert answer(cli, "SET decide_direct_solve='off'; " + sql) == expected
+def test_the_tree_nesting_rule(decidb_cli, scope_solver, case):
+    sql, rows, clauses, objective = NESTING_CASES[case]
+    _judged(decidb_cli, scope_solver, "SET decide_direct_solve='off'; " + sql, rows, X_INT, clauses, objective)
 
 
+Y = Var("y")
 #: Each query reaches a rule of the tree builder's sigma (decide_tree.cpp, Lower's `carried`) that no other case
-#: reaches, with its answer worked by hand: the columns a generated NULL test reads are carried, never fields (D83).
+#: reaches, with its rows, decisions, clauses and objective for the language oracle: the columns a generated NULL test
+#: reads are carried, never fields (D83).
 SIGNATURE_CASES = {
-    # A member test reads a NOCASE key's raw spelling: y has the classes {a, A} and {b}, so y_a + y_b <= 12, and
-    # 9 y_a + 3 y_b peaks at y_a = 10, y_b = 2. Reading g as a field counted y_a once per spelling: 6, 6, 0.
+    # A member test reads a NOCASE key's raw spelling: y has the classes {a, A} and {b}, so y_a + y_b <= 12. The
+    # oracle's rows hold the key as NOCASE compares it. Reading g as a field counted y_a once per spelling.
     "a-member-test-is-no-field": (
         """SELECT id, y FROM (SELECT id, g COLLATE NOCASE AS g, p FROM (VALUES (1, 'a', 5.0), (2, 'A', 4.0),
         (3, 'b', 3.0)) v(id, g, p)) t DECIDE per t.g: y(INT) SUCH THAT y <= 10 AND sum(per t.g: y) <= 12
         MAXIMIZE sum(t.p * y) ORDER BY id""",
-        [{"id": 1, "y": 10}, {"id": 2, "y": 10}, {"id": 3, "y": 2}],
+        [{"id": 1, "g": "a", "p": 5.0}, {"id": 2, "g": "a", "p": 4.0}, {"id": 3, "g": "b", "p": 3.0}],
+        [Decision("y", ("g",))],
+        [clause(le(Y, 10)), clause(le(reduce("sum", Y, per=("g",)), 12))],
+        Objective(ObjSense.MAXIMIZE, reduce("sum", Col("p") * Y)),
     ),
 }
 
 
 @pytest.mark.parametrize("case", list(SIGNATURE_CASES))
-def test_the_tree_signature_carries_null_tests(decidb_cli, case):
-    sql, expected = SIGNATURE_CASES[case]
-    cli = decidb_cli
-    assert answer(cli, "SET decide_direct_solve='off'; " + sql) == expected
+def test_the_tree_signature_carries_null_tests(decidb_cli, scope_solver, case):
+    sql, rows, decisions, clauses, objective = SIGNATURE_CASES[case]
+    _judged(decidb_cli, scope_solver, "SET decide_direct_solve='off'; " + sql, rows, decisions, clauses, objective)
 
 
 def test_a_root_records_the_classes_of_a_helper_it_reads(decidb_cli):
     """The product b * SUM(x) by (t.g) is a helper keyed on its group, with no defining node: its classes come from
     the nodes that read it (decide_descent.cpp, Visit), not from a field of the reader's sigma, which here is the
-    binder's (t.cap). Class a holds b * (x1 + x2) <= 4 and <= 5. With b = 1 that leaves x1 + x2 <= 4 and x3 <= 2,
-    and SUM(id * x) takes x2 = 3, x1 = 1, x3 = 2: 13 + 9 = 22, above b = 0's 3 + 6 + 9 = 18."""
+    binder's (t.cap). Class a holds b * (x1 + x2) <= 4 and <= 5, class b b * x3 <= 2. Judged against every
+    assignment: the language oracle states no product of decisions."""
     sql = """SELECT id, x, b FROM (VALUES (1, 'a', 4), (2, 'a', 5), (3, 'b', 2)) t(id, g, cap)
         DECIDE x(INT), per (): b(BOOL) SUCH THAT x <= 3 AND per t.g: b * SUM(x) by (t.g) <= t.cap
         MAXIMIZE SUM(id * x) + 9 * b ORDER BY id"""
     cli = decidb_cli
-    assert answer(cli, "SET decide_direct_solve='off'; " + sql) == [
-        {"id": 1, "x": 1, "b": True},
-        {"id": 2, "x": 3, "b": True},
-        {"id": 3, "x": 2, "b": True},
-    ]
+    judge_rows(
+        answer(cli, "SET decide_direct_solve='off'; " + sql),
+        {"x0": range(4), "x1": range(4), "x2": range(4), "b": range(2)},
+        lambda a: a["b"] * (a["x0"] + a["x1"]) <= 4 and a["b"] * (a["x0"] + a["x1"]) <= 5 and a["b"] * a["x2"] <= 2,
+        lambda a: a["x0"] + 2 * a["x1"] + 3 * a["x2"] + 9 * a["b"],
+    )
 
 
 def test_a_root_per_row_keeps_the_window_of_the_helper_it_defines(decidb_cli):
     """The ABS of a range over decisions is a helper per window, defined by rows per row whose reads (the window)
     key its instances (decide_descent.cpp, DecisionClasses). The windows are x1 + x2, x1 + x2 + x3, x2 + x3 + x4 and
     x3 + x4, with x1 = 2, x2 in [2, 3], x3 in [0, 3] and x4 in [1, 2]. At x2 = 2 the sum of |w - 4| is
-    x3 + |x3 + x4 - 2| + |x3 + x4 - 4| >= 2, met only at x3 = 0 and x4 = 2; at x2 = 3 the first two terms are 2 + x3
-    and the last two at least 3. So x = 2, 2, 0, 2. With the definitions' sigma cleared, one auxiliary stood for every
-    window and was charged 4 * max |w - 4|, which takes x3 = 1."""
+    x3 + |x3 + x4 - 2| + |x3 + x4 - 4| >= 2, met only at x3 = 0 and x4 = 2. With the definitions' sigma cleared, one
+    auxiliary stood for every window and was charged 4 * max |w - 4|, which takes x3 = 1. Judged against every
+    assignment of the boxes."""
+    rows = ((1, 2, 2), (2, 2, 3), (3, 0, 3), (4, 1, 2))
     sql = """SELECT id, x FROM (VALUES (1, 2, 2), (2, 2, 3), (3, 0, 3), (4, 1, 2)) t(id, lo, hi)
         DECIDE x(INT) SUCH THAT x >= lo AND x <= hi
         MINIMIZE SUM(abs(sum(from previous to next: x) over (t.id) - 4)) ORDER BY id"""
     cli = decidb_cli
-    assert answer(cli, "SET decide_direct_solve='off'; " + sql) == [
-        {"id": 1, "x": 2},
-        {"id": 2, "x": 2},
-        {"id": 3, "x": 0},
-        {"id": 4, "x": 2},
-    ]
+
+    def windows_off_4(a):
+        xs = [a[f"x{i}"] for i in range(len(rows))]
+        return sum(abs(sum(xs[max(i - 1, 0) : i + 2]) - 4) for i in range(len(xs)))
+
+    judge_rows(
+        answer(cli, "SET decide_direct_solve='off'; " + sql),
+        {f"x{i}": range(lo, hi + 1) for i, (_, lo, hi) in enumerate(rows)},
+        lambda a: True,
+        windows_off_4,
+        maximize=False,
+    )
 
 
 def test_a_product_has_no_value_where_a_factor_has_none(decidb_cli):
     """D88 through a product (BilinearLinkSpec): group b keeps no row for `sum(when t.c: x)`, so the factor has no value
-    on row 2, nor has `b * sum(...)`, and row 2's comparison is skipped: x2 keeps its cap of 9 and b2 earns 1. Row 1
-    reads x1 + b1 * x1 <= 5, where b1 = 0, x1 = 5 earns 5 and b1 = 1, x1 = 2 earns 3. Reached: the factor check of
-    DecisionRead, which answered x2 = 5 without it, and the dependency of a product's reader on its factor's G in the
-    tree builder's Sources, without which that G is read before it is computed."""
+    on row 2, nor has `b * sum(...)`, and row 2's comparison is skipped. Row 1 reads x1 + b1 * x1 <= 5. Reached: the
+    factor check of DecisionRead, which answered x2 = 5 without it, and the dependency of a product's reader on its
+    factor's G in the tree builder's Sources, without which that G is read before it is computed. Judged against every
+    assignment: the language oracle states no product of decisions."""
     sql = """SET decide_direct_solve='off';
         SELECT id, x, b FROM (VALUES (1, 'a', true), (2, 'b', false)) t(id, g, c) DECIDE x(INT), b(BOOL)
         SUCH THAT x <= 9 AND x + b * sum(when t.c: x) by (t.g) <= 5 MAXIMIZE sum(x) + sum(b) ORDER BY id"""
     cli = decidb_cli
-    assert answer(cli, sql) == [{"id": 1, "x": 5, "b": False}, {"id": 2, "x": 9, "b": True}]
+    judge_rows(
+        answer(cli, sql),
+        {"x0": range(10), "x1": range(10), "b0": range(2), "b1": range(2)},
+        lambda a: a["x0"] + a["b0"] * a["x0"] <= 5,
+        lambda a: sum(a.values()),
+    )
 
 
 #: A clause in the grouped shape is one model row per group of its `by` key (language/guide.md §6.4), so a root no `per`
@@ -275,13 +377,17 @@ GROUP_CLASS_CASES = {
 
 
 @pytest.mark.parametrize("case", list(GROUP_CLASS_CASES))
-def test_a_grouped_root_is_one_instance_per_group(decidb_cli, case):
+def test_a_grouped_root_is_one_instance_per_group(decidb_cli, scope_solver, case):
     sql = f"""SET decide_direct_solve='off';
         SELECT id, x FROM (VALUES (1, 'a', 3), (2, 'a', 4), (3, 'a', 9), (4, 'b', 2), (5, 'b', 6)) t(id, g, c)
         DECIDE x(INT) SUCH THAT x <= 10 AND {GROUP_CLASS_CASES[case]} MAXIMIZE SUM(x) ORDER BY id"""
-    cli = decidb_cli
-    rows = answer(cli, sql, warnings=["each of its 2 instances has no value"])
-    assert rows == [{"id": i, "x": 10} for i in range(1, 6)]
+    rows = [
+        dict(zip(("id", "g", "c"), row)) for row in ((1, "a", 3), (2, "a", 4), (3, "a", 9), (4, "b", 2), (5, "b", 6))
+    ]
+    kind = "max" if case == "an-easy-extremum-by-a-key" else "sum"
+    clauses = [clause(le(X, 10)), clause(le(reduce(kind, X, when=lambda r: r["c"] > 100, by=("g",)), 5))]
+    warnings = ["each of its 2 instances has no value"]
+    _judged(decidb_cli, scope_solver, sql, rows, X_INT, clauses, MAXIMIZE_X, warnings)
 
 
 @pytest.mark.timing
@@ -303,30 +409,42 @@ def test_an_interrupt_stops_the_bottom_up_evaluation(decidb_cli):
 #: rows the reducer's `when` leaves empty. Each case reaches an arm no other case reaches. Counting entries said 4, and
 #: 5 with row 6.
 GROUPED_COUNT_ROWS = ((1, "a", 3, 1), (2, "a", 4, 2), (3, "a", 9, 3), (4, "b", 2, 1), (5, "b", 6, 1))
+_SUM_X_OVER_100 = reduce("sum", X, when=lambda r: r["c"] > 100, by=("g",))
 GROUPED_COUNT_CASES = {
     # A `per` class across groups: the root's slot is the class (1, 2, 3), its instance the group a child keyed by
     # `by` holds.
-    "a-class-across-groups": ("per t.k: sum(when t.c > 100: x) by (t.g) <= 5", GROUPED_COUNT_ROWS),
+    "a-class-across-groups": (
+        "per t.k: sum(when t.c > 100: x) by (t.g) <= 5",
+        clause(le(_SUM_X_OVER_100, 5), per=("k",)),
+        GROUPED_COUNT_ROWS,
+    ),
     # A bound that varies in a group: its value, a field of sigma, tells entries apart, not instances.
-    "a-bound-that-varies-in-a-group": ("sum(when t.c > 100: x) by (t.g) <> t.k", GROUPED_COUNT_ROWS),
+    "a-bound-that-varies-in-a-group": (
+        "sum(when t.c > 100: x) by (t.g) <> t.k",
+        clause(ne(_SUM_X_OVER_100, Col("k"))),
+        GROUPED_COUNT_ROWS,
+    ),
     # A row whose `by` key is NULL is in no group (D5), so row 6's entry in class 1 is no instance.
     "a-row-in-no-group": (
         "per t.k: sum(when t.c > 100: x) by (t.g) <= 5",
+        clause(le(_SUM_X_OVER_100, 5), per=("k",)),
         GROUPED_COUNT_ROWS + ((6, None, 7, 1),),
     ),
 }
 
 
 @pytest.mark.parametrize("case", list(GROUPED_COUNT_CASES))
-def test_a_grouped_clause_counts_its_groups(decidb_cli, case):
-    clause, rows = GROUPED_COUNT_CASES[case]
+def test_a_grouped_clause_counts_its_groups(decidb_cli, scope_solver, case):
+    written, grouped, rows = GROUPED_COUNT_CASES[case]
     values = ", ".join(f"({i}, {'NULL' if g is None else repr(g)}, {c}, {k})" for i, g, c, k in rows)
     sql = f"""SET decide_direct_solve='off';
         SELECT id, x FROM (VALUES {values}) t(id, g, c, k)
-        DECIDE x(INT) SUCH THAT x <= 10 AND {clause} MAXIMIZE SUM(x) ORDER BY id"""
-    cli = decidb_cli
-    found = answer(cli, sql, warnings=["each of its 2 instances has no value"])
-    assert found == [{"id": row[0], "x": 10} for row in rows]
+        DECIDE x(INT) SUCH THAT x <= 10 AND {written} MAXIMIZE SUM(x) ORDER BY id"""
+    records = [dict(zip(("id", "g", "c", "k"), row)) for row in rows]
+    clauses = [clause(le(X, 10)), grouped]
+    _judged(
+        decidb_cli, scope_solver, sql, records, X_INT, clauses, MAXIMIZE_X, ["each of its 2 instances has no value"]
+    )
 
 
 def _fallback_split(second):
@@ -368,31 +486,58 @@ def test_explain_counts_each_instance_once(decidb_cli, case):
     assert f"↳{skipped}instanceshavenovalueandareskipped" in text, text
 
 
-#: Each a `<>` reading a NULL bound, by the branch it reaches, the least sum its answer reaches, and whether a warning
-#: says the clause constrains nothing.
+_GROUP_SUM_NE_B = clause(ne(reduce("sum", X, by=("k",)), Col("b")))
+#: Each a `<>` reading a NULL bound, by the branch it reaches: its rows and their `b`, the clause as written and for the
+#: language oracle, and whether a warning says the clause constrains nothing.
 NULL_NOT_EQUAL_CASES = {
     # Row 2's bound is NULL: it excludes no value, and x2 stays in the group's sum, which must avoid row 1's 0.
-    "a-null-bound-excludes-nothing": ("(VALUES (1, 'w', 0), (2, 'w', NULL))", "sum(x) by (t.k) <> t.b", 1, False),
+    "a-null-bound-excludes-nothing": (
+        "(VALUES (1, 'w', 0), (2, 'w', NULL))",
+        (0, None),
+        "sum(x) by (t.k) <> t.b",
+        _GROUP_SUM_NE_B,
+        False,
+    ),
     # Row 1 excludes 1 alone: the NULL bound adds no value to exclude, so the sum may be 0.
-    "a-null-bound-adds-no-value": ("(VALUES (1, 'w', 1), (2, 'w', NULL))", "sum(x) by (t.k) <> t.b", 0, False),
+    "a-null-bound-adds-no-value": (
+        "(VALUES (1, 'w', 1), (2, 'w', NULL))",
+        (1, None),
+        "sum(x) by (t.k) <> t.b",
+        _GROUP_SUM_NE_B,
+        False,
+    ),
     # Every bound of the group is NULL: it excludes nothing, so its instance has no value and is skipped.
     "a-group-of-null-bounds-holds-nothing": (
         "(VALUES (1, 'w', NULL::INT), (2, 'w', NULL))",
+        (None, None),
         "sum(x) by (t.k) <> t.b",
-        0,
+        _GROUP_SUM_NE_B,
         True,
     ),
     # A row's own `<>` with a NULL bound has no value there, and that instance is skipped: x2 is free, x1 avoids 0.
-    "a-row-with-a-null-bound-is-skipped": ("(VALUES (1, 'w', 0), (2, 'w', NULL))", "x <> t.b", 1, False),
+    "a-row-with-a-null-bound-is-skipped": (
+        "(VALUES (1, 'w', 0), (2, 'w', NULL))",
+        (0, None),
+        "x <> t.b",
+        clause(ne(X, Col("b"))),
+        False,
+    ),
 }
 
 
 @pytest.mark.parametrize("case", list(NULL_NOT_EQUAL_CASES))
-def test_a_null_bound_of_a_not_equal(decidb_cli, case):
-    rows, clause, least, warned = NULL_NOT_EQUAL_CASES[case]
-    sql = f"""SELECT id, x FROM {rows} t(id, k, b) DECIDE x(INT)
-        SUCH THAT x <= 3 AND {clause} MINIMIZE sum(x) ORDER BY id"""
+def test_a_null_bound_of_a_not_equal(decidb_cli, scope_solver, case):
+    source, bounds, written, not_equal, warned = NULL_NOT_EQUAL_CASES[case]
+    sql = f"""SELECT id, x FROM {source} t(id, k, b) DECIDE x(INT)
+        SUCH THAT x <= 3 AND {written} MINIMIZE sum(x) ORDER BY id"""
     result = decidb_cli.execute_raw(sql)
     assert ("constrains nothing" in result.stderr) == warned, result.stderr
     values = [int(cell) for cell in re.findall(r"│\s+\d+\s+│\s+(\d+)\s+│", result.stdout)]
-    assert len(values) == 2 and sum(values) == least, result.stdout
+    assert len(values) == 2, result.stdout
+    model = AnrModel([{"id": i, "k": "w", "b": b} for i, b in enumerate(bounds, 1)], X_INT)
+    clauses = [clause(le(X, 3)), not_equal]
+    minimize = Objective(ObjSense.MINIMIZE, reduce("sum", X))
+    expected = model.solve(scope_solver, clauses, minimize)
+    assert expected.status == SolverStatus.OPTIMAL
+    found = [{"id": i, "x": x} for i, x in enumerate(values, 1)]
+    assert judge_language(model, found, clauses, minimize) == pytest.approx(expected.objective, abs=ORACLE_GAP)

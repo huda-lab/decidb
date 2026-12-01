@@ -30,8 +30,8 @@ import io
 import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
-from testkit.judge.alignment import by_data
-from testkit.judge.answer import judge_against_oracle
+from testkit.judge.alignment import by_data, by_template
+from testkit.judge.answer import judge_against_oracle, judge_rows
 
 
 def _solve_cast_lid_case(decidb_cli, duckdb_conn, value_sql, limit_sql):
@@ -135,11 +135,6 @@ def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {c: i for i, c in enumerate(decidb_cols)}
-    # The bound migrated across the relation, so check it holds as written.
-    filtered = sum(float(r[ci["x"]]) for r in decidb_rows if float(r[ci["l_quantity"]]) > 25.0)
-    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-    assert filtered + bound <= 60.0 + 1e-4, f"constraint violated: {filtered} + {bound} > 60"
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
@@ -301,28 +296,27 @@ def test_cast_aggregate_per_bounds(decidb_cli, duckdb_conn):
         MAXIMIZE SUM(x)
     """
     )
-    ci = {name: i for i, name in enumerate(cols)}
-    actual = {}
-    for row in rows:
-        actual.setdefault(row[ci["grp"]], 0)
-        actual[row[ci["grp"]]] += int(row[ci["x"]])
-
-    expected = {}
+    # The pairs of each group's two rows that DuckDB evaluates the written clause true for.
+    feasible = {}
     for grp, value, lim in [
         ("a", 1000000, 2000004.0),
         ("b", 1000001, 2000007.0),
     ]:
-        feasible = [
-            x1 + x2
+        feasible[grp] = {
+            (x1, x2)
             for x1 in range(4)
             for x2 in range(4)
             if duckdb_conn.execute(
                 "SELECT CAST(?::BIGINT + ?::BIGINT + ?::BIGINT + ?::BIGINT AS DOUBLE) <= ?",
                 [x1, value, x2, value, lim],
             ).fetchone()[0]
-        ]
-        expected[grp] = max(feasible)
-    assert actual == expected
+        }
+    judge_rows(
+        sorted((dict(zip(cols, row)) for row in rows), key=lambda row: row["id"]),
+        {f"x{i}": range(4) for i in range(4)},
+        lambda a: (a["x0"], a["x1"]) in feasible["a"] and (a["x2"], a["x3"]) in feasible["b"],
+        lambda a: sum(a.values()),
+    )
 
 
 def test_explicit_decision_cast_is_rejected_before_model_build(decidb_cli):
@@ -342,7 +336,7 @@ def test_explicit_decision_cast_is_rejected_before_model_build(decidb_cli):
     )
 
 
-def test_decision_free_lossy_cast_uses_duckdb_evaluation(decidb_cli, duckdb_conn):
+def test_decision_free_lossy_cast_uses_duckdb_evaluation(decidb_cli, duckdb_conn, oracle_solver):
     sql_bound = "CAST(1.6 AS INTEGER)"
     rows, cols = decidb_cli.execute(
         f"""
@@ -353,9 +347,14 @@ def test_decision_free_lossy_cast_uses_duckdb_evaluation(decidb_cli, duckdb_conn
         MAXIMIZE SUM(x)
     """
     )
-    actual = int(rows[0][cols.index("x")])
-    expected = int(duckdb_conn.execute(f"SELECT {sql_bound}").fetchone()[0])
-    assert actual == expected == 2
+    oracle_solver.create_model("lossy_cast_bound")
+    oracle_solver.add_variable(
+        "x", VarType.INTEGER, lb=0.0, ub=float(duckdb_conn.execute(f"SELECT {sql_bound}").fetchone()[0])
+    )
+    oracle_solver.set_objective({"x": 1.0}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_template({"x": "x"}))
 
 
 @pytest.mark.parametrize("mode_cli", ["decidb_cli_highs", "decidb_cli_gurobi"], indirect=["mode_cli"])
@@ -413,7 +412,7 @@ def test_mixed_numeric_highs_and_gurobi_match(decidb_cli_highs, decidb_cli_gurob
     assert decisions(gurobi_rows, gurobi_cols) == expected
 
 
-def test_magnitudes_beyond_double_domain_are_a_documented_limit(decidb_cli, duckdb_conn):
+def test_magnitudes_beyond_double_domain_are_a_documented_limit(decidb_cli, duckdb_conn, oracle_solver):
     """Past 2^53 a DECIDE model and row-wise SQL may disagree, by design.
 
     A solver model is built in DOUBLE -- `solver_input.hpp` hands the backend
@@ -446,8 +445,14 @@ def test_magnitudes_beyond_double_domain_are_a_documented_limit(decidb_cli, duck
     """
     ).fetchone()[0]
 
-    # Exact arithmetic on the folded bound: 9007199254740992 - 9007199254740990.
-    assert decidb == 2, f"folded-bound answer changed: {decidb}"
+    # The folded bound in exact arithmetic: 9007199254740992 - 9007199254740990.
+    oracle_solver.create_model("folded_bound")
+    oracle_solver.add_variable("x_0", VarType.INTEGER, lb=0.0, ub=6.0)
+    oracle_solver.add_constraint({"x_0": 1.0}, "<=", float(9007199254740992 - 9007199254740990))
+    oracle_solver.set_objective({"x_0": 1.0}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_data([(1,)], ["x"]))
     # Row-wise SQL admits more, because 9007199254740993 rounds down to the limit.
     assert int(row_wise_sql) == 3
     assert decidb != row_wise_sql, (
@@ -484,7 +489,7 @@ def test_all_explicit_decision_cast_syntax_is_rejected(decidb_cli, cast_expressi
     )
 
 
-def test_data_cast_in_objective_is_evaluated_before_double_ingress(decidb_cli):
+def test_data_cast_in_objective_is_evaluated_before_double_ingress(decidb_cli, duckdb_conn, oracle_solver):
     """Erasing the INTEGER cast would choose id=2; preserving it chooses id=1."""
     rows, cols = decidb_cli.execute(
         """
@@ -495,13 +500,21 @@ def test_data_cast_in_objective_is_evaluated_before_double_ingress(decidb_cli):
         MAXIMIZE SUM(x * CAST(w AS INTEGER) * penalty)
     """
     )
-    ci = {name: i for i, name in enumerate(cols)}
-    chosen = {int(r[ci["id"]]): int(r[ci["x"]]) for r in rows}
-    assert chosen == {1: 1, 2: 0}, chosen
+    weights = duckdb_conn.execute(
+        "SELECT id, CAST(w AS INTEGER) * penalty FROM (VALUES (1, 1.6, 10.0), (2, 2.4, 8.0)) t(id, w, penalty)"
+    ).fetchall()
+    oracle_solver.create_model("data_cast_in_objective")
+    for i, _ in weights:
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+    oracle_solver.add_constraint({f"x_{i}": 1.0 for i, _ in weights}, "<=", 1.0)
+    oracle_solver.set_objective({f"x_{i}": float(weight) for i, weight in weights}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}))
 
 
 @pytest.mark.smoke
-def test_data_cast_in_constraint_coefficient_is_preserved(decidb_cli):
+def test_data_cast_in_constraint_coefficient_is_preserved(decidb_cli, duckdb_conn, oracle_solver):
     """Erasing the INTEGER cast would admit both rows instead of only id=2."""
     rows, cols = decidb_cli.execute(
         """
@@ -512,12 +525,20 @@ def test_data_cast_in_constraint_coefficient_is_preserved(decidb_cli):
         MAXIMIZE SUM(x)
     """
     )
-    ci = {name: i for i, name in enumerate(cols)}
-    chosen = {int(r[ci["id"]]): int(r[ci["x"]]) for r in rows}
-    assert chosen == {1: 0, 2: 1}, chosen
+    coefficients = duckdb_conn.execute(
+        "SELECT id, CAST(w AS INTEGER) FROM (VALUES (1, 1.6), (2, 1.4)) t(id, w)"
+    ).fetchall()
+    oracle_solver.create_model("data_cast_in_coefficient")
+    for i, coefficient in coefficients:
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+        oracle_solver.add_constraint({f"x_{i}": float(coefficient)}, "<=", 1.8)
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i, _ in coefficients}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}))
 
 
-def test_select_projection_cast_over_solved_decision_is_allowed(decidb_cli):
+def test_select_projection_cast_over_solved_decision_is_allowed(decidb_cli, duckdb_conn, oracle_solver):
     """SELECT is post-solve SQL and is intentionally outside the algebra rule."""
     rows, cols = decidb_cli.execute(
         """
@@ -529,10 +550,17 @@ def test_select_projection_cast_over_solved_decision_is_allowed(decidb_cli):
     """
     )
     assert cols == ["id", "rounded_x"]
-    assert int(rows[0][1]) == 2
+    oracle_solver.create_model("projection_cast")
+    oracle_solver.add_variable("x", VarType.CONTINUOUS, lb=0.0, ub=1.5)
+    oracle_solver.set_objective({"x": 1.0}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    # The optimum is unique, so the projection is DuckDB's cast of it.
+    expected = duckdb_conn.execute("SELECT CAST(?::DOUBLE AS INTEGER)", [result.variable_values["x"]]).fetchone()[0]
+    assert int(rows[0][1]) == expected
 
 
-def test_try_cast_of_data_leaves_a_decision_free_gap_for_a_row_it_cannot_cast(decidb_cli, duckdb_conn):
+def test_try_cast_of_data_leaves_a_decision_free_gap_for_a_row_it_cannot_cast(decidb_cli, duckdb_conn, oracle_solver):
     """`TRY_CAST('x' AS INTEGER)` is NULL, and a coefficient that is NULL on a row leaves that row's decision out of the
     reducer: it is bounded by nothing but its box. The coefficients are what DuckDB evaluates them to."""
     data = [(1, "2"), (2, "x"), (3, "4")]
@@ -550,12 +578,14 @@ def test_try_cast_of_data_leaves_a_decision_free_gap_for_a_row_it_cannot_cast(de
         ORDER BY id
     """
     )
-    xs = {int(r[cols.index("id")]): int(r[cols.index("x")]) for r in rows}
-    assert xs[2] == 5, xs
-    assert sum(c * xs[i] for i, c in coefficients.items() if c is not None) <= 14, xs
-    # Over rows 1 and 3, 2 * x1 + 4 * x3 <= 14 is best at x1 = 5, x3 = 1.
-    best = max(x1 + x3 for x1 in range(6) for x3 in range(6) if coefficients[1] * x1 + coefficients[3] * x3 <= 14)
-    assert xs[1] + xs[3] == best, xs
+    oracle_solver.create_model("try_cast_gap")
+    for i in coefficients:
+        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=5.0)
+    oracle_solver.add_constraint({f"x_{i}": float(c) for i, c in coefficients.items() if c is not None}, "<=", 14.0)
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in coefficients}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}))
 
 
 def test_a_bound_that_cannot_be_evaluated_reports_the_conversion(decidb_cli):

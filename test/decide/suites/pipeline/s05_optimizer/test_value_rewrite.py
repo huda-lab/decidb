@@ -74,7 +74,6 @@ def _judged(cli, solver, sql, model, clauses, objective=MAXIMIZE_SHIP):
     assert model.judge(result, clauses, objective) == pytest.approx(
         model.solve(solver, clauses, objective), abs=ORACLE_GAP
     )
-    return [row["ship"] for row in result]
 
 
 def _judge_apart(rows, group, holds):
@@ -109,9 +108,7 @@ def test_a_decision_beside_a_reducer(decidb_cli, scope_solver, tmp_path):
 
     model = ScopedModel(joined(), SHIP)
     clauses = [SHIP_BOUND, Scoped((X,), "<=", (_ship_reduce(factor=0.20),))]
-    # A total of 50 lets each shipment take 10; any larger total asks for more than a
-    # fifth of itself from some shipment.
-    assert _judged(decidb_cli, scope_solver, written, model, clauses) == [10, 10, 10, 10, 10]
+    _judged(decidb_cli, scope_solver, written, model, clauses)
 
 
 def test_two_clauses_share_one_helper(decidb_cli, scope_solver, tmp_path):
@@ -145,7 +142,7 @@ def test_a_row_varying_factor_on_a_reducer(decidb_cli, scope_solver, tmp_path):
     clauses = [SHIP_BOUND, Scoped((X,), "<=", (_ship_reduce(by=("depotID",), factor=lambda r: r["maxShipmentShare"]),))]
     # D1 (share 0.5): both shipments equal, 10 each. D2 (0.6): 22 and 15. D3 (0.7): a
     # lone shipment cannot be 70% of itself.
-    assert _judged(decidb_cli, scope_solver, sql, model, clauses) == [10, 10, 22, 15, 0]
+    _judged(decidb_cli, scope_solver, sql, model, clauses)
 
 
 def test_an_expression_key(decidb_cli, scope_solver):
@@ -157,13 +154,13 @@ def test_an_expression_key(decidb_cli, scope_solver):
     model = ScopedModel(joined(), SHIP)
     clauses = [SHIP_BOUND, Scoped((X,), "<=", (_ship_reduce(by=arrival, factor=0.25),), per=("shipmentID",))]
     sql = _ship_query(f"per S.shipmentID: ship <= 0.25 * sum(ship) by ({key})")
-    assert _judged(decidb_cli, scope_solver, sql, model, clauses) == [0, 0, 0, 0, 0]
+    _judged(decidb_cli, scope_solver, sql, model, clauses)
 
     shipments = (SHIPMENTS[0], (2, "D1", 20, False, 1, 2, "active")) + SHIPMENTS[2:]
     model = ScopedModel(joined(shipments), SHIP)
     clauses = [SHIP_BOUND, Scoped((X,), "<=", (_ship_reduce(by=arrival, factor=0.6),), per=("shipmentID",))]
     sql = _ship_query(f"per S.shipmentID: ship <= 0.6 * sum(ship) by ({key})", shipments=shipments)
-    assert _judged(decidb_cli, scope_solver, sql, model, clauses) == [10, 15, 0, 0, 0]
+    _judged(decidb_cli, scope_solver, sql, model, clauses)
 
 
 def test_a_keyed_decision_beside_a_reducer(decidb_cli, scope_solver):
@@ -184,13 +181,9 @@ def test_a_keyed_decision_beside_a_reducer(decidb_cli, scope_solver):
         Scoped((Reduce("sum", lambda r: {"open": 1}, per=("depotID",)),), "<=", (const(2),), per=GLOBAL),
     ]
     result = aligned(answer(decidb_cli, sql), model)
-    # D1 (capacity 25) and D2 (40) open: 65. D2 and D3 would give 60.
-    assert (
-        model.judge(result, clauses, MAXIMIZE_SHIP)
-        == pytest.approx(model.solve(scope_solver, clauses, MAXIMIZE_SHIP))
-        == 65
+    assert model.judge(result, clauses, MAXIMIZE_SHIP) == pytest.approx(
+        model.solve(scope_solver, clauses, MAXIMIZE_SHIP)
     )
-    assert [row["open"] for row in result] == [True, True, True, True, False]
 
 
 # cli_fixture: both backends load the helper and the plain row; link: the six ways the term beside the reducer is,
@@ -314,7 +307,6 @@ MINMAX_CASES = [
         SHIP,
         [Scoped((X,), "<=", (_ship_reduce("max", by=("region",), factor=0.5), const(8)))],
         "MAXIMIZE",
-        [10, 16, 16, 15, 16],
         id="max-pushed-up-closing",
     ),
     pytest.param(
@@ -323,7 +315,6 @@ MINMAX_CASES = [
         SHIP,
         [Scoped((X,), "<=", (_ship_reduce("min", by=("region",)), const(5)))],
         "MAXIMIZE",
-        [10, 15, 15, 15, 25],
         id="min-pushed-up-envelope",
     ),
     pytest.param(
@@ -335,7 +326,6 @@ MINMAX_CASES = [
             Scoped((X,), ">=", (_ship_reduce("min", by=("region",), factor=2), const(-1))),
         ],
         "MINIMIZE",
-        [1, 1, 1, 1, 1],
         id="min-pushed-down-closing",
     ),
     pytest.param(
@@ -350,7 +340,6 @@ MINMAX_CASES = [
             )
         ],
         "MAXIMIZE",
-        [10, 15, 15, 15, 25],
         id="range-with-by",
     ),
     pytest.param(
@@ -363,7 +352,6 @@ MINMAX_CASES = [
             )
         ],
         "MAXIMIZE",
-        [10, 20, 10, 15, 15],
         id="composed-with-by",
     ),
     pytest.param(
@@ -372,7 +360,6 @@ MINMAX_CASES = [
         SHIP,
         [Scoped((_ship_reduce(), _ship_reduce("max", by=("region",))), "<=", (const(30),), when=PRIORITY)],
         "MAXIMIZE",
-        None,
         id="composed-with-two-keys",
     ),
     pytest.param(
@@ -381,7 +368,6 @@ MINMAX_CASES = [
         SHIP,
         [Scoped((X,), "=", (_ship_reduce("max", by=("region",)),))],
         "MAXIMIZE",
-        [10, 10, 10, 10, 25],
         id="equality-pins-both-sides",
     ),
     pytest.param(
@@ -390,7 +376,6 @@ MINMAX_CASES = [
         SHIP,
         [Scoped((X,), "<=", (_ship_reduce("max", by=("region",), when=PRIORITY),))],
         "MAXIMIZE",
-        [10, 20, 30, 15, 25],
         id="inner-when",
     ),
     pytest.param(
@@ -399,7 +384,6 @@ MINMAX_CASES = [
         SHIP,
         [Scoped((_ship_reduce("max", by=("region",), factor=2),), "<=", (const(40),))],
         "MAXIMIZE",
-        [10, 20, 20, 15, 20],
         id="unknown-sign-factor-with-by",
     ),
     pytest.param(
@@ -414,7 +398,6 @@ MINMAX_CASES = [
             )
         ],
         "MAXIMIZE",
-        [10, 20, 30, 15, 25],
         id="composed-bound-with-by",
     ),
     pytest.param(
@@ -429,7 +412,6 @@ MINMAX_CASES = [
             )
         ],
         "MAXIMIZE",
-        [10, 20, 30, 15, 25],
         id="composed-bound-with-inner-per",
     ),
     pytest.param(
@@ -438,7 +420,6 @@ MINMAX_CASES = [
         S_GLOBAL,
         [S_LE_3, Scoped((_ship_reduce("max", by=("region",)), lambda r: {"s": 1}), "<=", (const(12),), when=PRIORITY)],
         "MAXIMIZE",
-        [10, 20, 12, 15, 12],
         id="decision-beside-max-with-by",
     ),
     pytest.param(
@@ -447,29 +428,26 @@ MINMAX_CASES = [
         S_GLOBAL,
         [S_LE_3, Scoped((_ship_reduce("max"), lambda r: {"s": 1}), "<=", (const(12),), when=PRIORITY)],
         "MAXIMIZE",
-        [10, 20, 12, 15, 12],
         id="decision-beside-max",
     ),
 ]
 
 
-@pytest.mark.parametrize("decide, clause, decisions, clauses, sense, ships", MINMAX_CASES)
-def test_min_max_helpers(decidb_cli, scope_solver, decide, clause, decisions, clauses, sense, ships):
+@pytest.mark.parametrize("decide, clause, decisions, clauses, sense", MINMAX_CASES)
+def test_min_max_helpers(decidb_cli, scope_solver, decide, clause, decisions, clauses, sense):
     """A MIN/MAX helper is pinned on the side the clause would let it escape through
     (both for `=`, `<>` and a factor of unknown sign), and the answer is the oracle's."""
     columns = "shipmentID, " + ", ".join(decision.name for decision in decisions)
     sql = _ship_query(clause, sense, decide=decide, columns=columns)
     model = ScopedModel(joined(), decisions)
     objective = MAXIMIZE_SHIP if sense == "MAXIMIZE" else MINIMIZE_SHIP
-    result = _judged(decidb_cli, scope_solver, sql, model, [SHIP_BOUND] + clauses, objective)
-    if ships is not None:
-        assert result == ships
+    _judged(decidb_cli, scope_solver, sql, model, [SHIP_BOUND] + clauses, objective)
 
 
-def test_an_unbounded_member_under_a_closing_link(decidb_cli_highs, decidb_cli_gurobi):
+def test_an_unbounded_member_under_a_closing_link(decidb_cli_highs, decidb_cli_gurobi, scope_solver):
     """`ship <= 0.5 * max(ship) by (D.region) + 8` with no bound on `ship`: the closing side
     needs a Big-M, which the lowering refuses naming the column to bound; the native
-    arm states the extremum and answers (16 each, the clause's own fixed point)."""
+    arm states the extremum and answers the oracle's optimum."""
     sql = f"""
         SELECT shipmentID, ship {from_clause()}
         DECIDE ship(INT)
@@ -483,8 +461,8 @@ def test_an_unbounded_member_under_a_closing_link(decidb_cli_highs, decidb_cli_g
         word="'ship' has no finite bound, which MIN or MAX needs",
     )
     assert_no_internal_leak(decidb_cli_highs.execute_raw(sql), "a MIN/MAX helper over an unbounded member")
-    rows, _ = decidb_cli_gurobi.execute(sql)
-    assert [ship for _, ship in rows] == [16] * 5
+    clauses = [Scoped((X,), "<=", (_ship_reduce("max", by=("region",), factor=0.5), const(8)))]
+    _judged(decidb_cli_gurobi, scope_solver, sql, ScopedModel(joined(), SHIP), clauses)
 
 
 # ---------------------------------------------------------------------------
@@ -524,7 +502,7 @@ def test_a_max_helper_instance_is_boxed_and_closed_by_its_own_group(
         closing = re.findall(r"^row \d+: sense=< rhs=(\S+) nnz=3 ", dump, re.M)
         assert [float(m) for m in closing] == [30, 30, 20, 20]
         assert not re.findall(r"^row \d+: sense== rhs=0 nnz=2 ", dump, re.M), dump
-        assert _judged(cli, scope_solver, sql, model, clauses) == [10, 10, 10, 10, 2]
+        _judged(cli, scope_solver, sql, model, clauses)
 
 
 def test_a_not_equal_over_a_sum_helper_is_sized_by_each_groups_reach(
@@ -592,7 +570,7 @@ def test_strict_and_not_equal_over_whole_numbered_helpers(decidb_cli, scope_solv
     # 10-unit shipment gives up one unit; the other depots lose nothing.
     sql = _ship_query("ship <> sum(ship) by (D.depotID) - 10")
     clauses = [SHIP_BOUND, Scoped((X,), "<>", (_ship_reduce(by=("depotID",)), const(-10)))]
-    assert _judged(decidb_cli, scope_solver, sql, model, clauses) == [9, 20, 30, 15, 25]
+    _judged(decidb_cli, scope_solver, sql, model, clauses)
 
 
 def test_an_avg_helper(decidb_cli, scope_solver):
@@ -601,7 +579,7 @@ def test_an_avg_helper(decidb_cli, scope_solver):
     sql = _ship_query("ship <= 1.5 * avg(ship) by (D.region)")
     model = ScopedModel(joined(), SHIP)
     clauses = [SHIP_BOUND, Scoped((X,), "<=", (_ship_reduce("avg", by=("region",), factor=1.5),))]
-    assert _judged(decidb_cli, scope_solver, sql, model, clauses) == [10, 20, 27, 15, 25]
+    _judged(decidb_cli, scope_solver, sql, model, clauses)
 
 
 def test_a_when_in_front_keeps_rows_for_the_helper_too(decidb_cli, scope_solver):
@@ -610,7 +588,7 @@ def test_a_when_in_front_keeps_rows_for_the_helper_too(decidb_cli, scope_solver)
     sql = _ship_query("when S.priority: ship <= 0.5 * sum(ship) by (D.region)")
     model = ScopedModel(joined(), SHIP)
     clauses = [SHIP_BOUND, Scoped((X,), "<=", (_ship_reduce(by=("region",), factor=0.5),), when=PRIORITY)]
-    assert _judged(decidb_cli, scope_solver, sql, model, clauses) == [10, 20, 10, 15, 0]
+    _judged(decidb_cli, scope_solver, sql, model, clauses)
 
 
 def test_a_helper_over_a_reducer_with_its_own_per(decidb_cli, scope_solver):
@@ -631,12 +609,9 @@ def test_a_helper_over_a_reducer_with_its_own_per(decidb_cli, scope_solver):
         Scoped((Reduce("sum", lambda r: {"open": 1}, per=("depotID",)),), "<=", (const(1),), per=GLOBAL),
     ]
     result = aligned(answer(decidb_cli, sql), model)
-    assert (
-        model.judge(result, clauses, MAXIMIZE_SHIP)
-        == pytest.approx(model.solve(scope_solver, clauses, MAXIMIZE_SHIP))
-        == 85
+    assert model.judge(result, clauses, MAXIMIZE_SHIP) == pytest.approx(
+        model.solve(scope_solver, clauses, MAXIMIZE_SHIP)
     )
-    assert [row["open"] for row in result] == [False, False, True, True, False]
 
 
 def test_a_null_helper_key_is_no_group(decidb_cli, scope_solver):
@@ -656,7 +631,6 @@ def test_a_null_helper_key_is_no_group(decidb_cli, scope_solver):
     assert model.judge(result, clauses, MAXIMIZE_SHIP) == pytest.approx(
         model.solve(scope_solver, clauses, MAXIMIZE_SHIP)
     )
-    assert [row["ship"] for row in result] == [10, 15, 0, 15, 25]
 
 
 def test_a_query_wide_decision_beside_a_reducer_in_a_product_row(decidb_cli):
@@ -697,7 +671,7 @@ def test_a_row_varying_factor_on_a_decision_beside_a_reducer(decidb_cli, scope_s
         S_LE_3,
         Scoped((_ship_reduce(), lambda r: {"s": r["capacity"]}), "<=", (const(100),), when=PRIORITY),
     ]
-    assert _judged(decidb_cli, scope_solver, sql, model, clauses) == [10, 20, 30, 15, 25]
+    _judged(decidb_cli, scope_solver, sql, model, clauses)
 
 
 # ---------------------------------------------------------------------------
@@ -782,18 +756,21 @@ def _t_query(clause, decide="x(INT)", rows=T_ROWS, columns=T_COLUMNS):
         ORDER BY id"""
 
 
-def _brute_force_optimum(rows, holds):
-    """MAXIMIZE SUM(x) over 0 <= x <= cap, group of `g` by group, under `holds(xs)` over a
-    group's values; None when some group has no feasible point. The oracle for the ABS
-    shapes the constructors of `testkit/oracle/scoped.py` do not state."""
-    total = 0
+def _groups(rows):
+    """Each group of `g`: its row positions and every x from 0 to each row's cap, which is how
+    the ABS shapes the constructors of `testkit/oracle/scoped.py` do not state are judged."""
     for g in dict.fromkeys(row["g"] for row in rows):
-        caps = [row["cap"] for row in rows if row["g"] == g]
-        best = max((sum(xs) for xs in itertools.product(*(range(cap + 1) for cap in caps)) if holds(xs)), default=None)
-        if best is None:
-            return None
-        total += best
-    return total
+        picked = [i for i, row in enumerate(rows) if row["g"] == g]
+        yield picked, {f"x{k}": range(rows[i]["cap"] + 1) for k, i in enumerate(picked)}
+
+
+def _judge_by_group(answer_rows, rows, holds):
+    """MAXIMIZE SUM(x) over 0 <= x <= cap under `holds(xs)` over a group's values: the clause
+    binds each group alone and the objective adds them up, so each group is judged apart."""
+    for picked, domains in _groups(rows):
+        judge_rows(
+            [answer_rows[i] for i in picked], domains, lambda a: holds(list(a.values())), lambda a: sum(a.values())
+        )
 
 
 ABS_AROUND_A_HELPER = [
@@ -820,15 +797,17 @@ def test_abs_around_a_helper_in_the_hard_direction(decidb_cli_gurobi, decidb_cli
     helpers, each pinned on one side, let the pair drift apart -- an answer above the
     optimum, or an answer where there is none. Both arms: native ABS and MIN/MAX on
     Gurobi, the Big-M lowering on HiGHS."""
-    expected = _brute_force_optimum(table_rows(T_COLUMNS, T_ROWS), holds)
+    rows = table_rows(T_COLUMNS, T_ROWS)
+    # Infeasible when some group has no assignment that holds.
+    feasible = all(any(holds(list(xs)) for xs in itertools.product(*domains.values())) for _, domains in _groups(rows))
     for cli in (decidb_cli_gurobi, decidb_cli_highs):
         result = cli.execute_raw(_t_query(clause))
         assert_no_internal_leak(result, clause)
-        if expected is None:
+        if not feasible:
             assert re.search(INFEASIBLE, result.stderr), result.stderr
             continue
         assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-        assert sum(row["x"] for row in answer(cli, _t_query(clause))) == expected
+        _judge_by_group(answer(cli, _t_query(clause)), rows, holds)
 
 
 def test_a_helper_inside_a_hard_abs_is_boxed_with_it(decidb_cli_highs, decidb_cli_gurobi):
@@ -872,12 +851,12 @@ def test_abs_around_a_sum_helper_boxes_each_row_by_its_groups_reach(decidb_cli_h
     dump = decidb_cli_highs.dump_model(sql, tmp_path / "highs.dump")
     assert [hi for lo, hi in dump_bounds(dump) if hi > 100 and lo == 0.0] == [110.0] * len(rows)
     # Group a has three rows and group b two, which is how the weight reaches the check.
-    expected = _brute_force_optimum(
-        table_rows(columns, rows),
-        lambda xs: all(x <= abs((1 if len(xs) == 3 else 3) * sum(xs) - 70) + 1 for x in xs),
-    )
     for cli in (decidb_cli_gurobi, decidb_cli_highs):
-        assert sum(row["x"] for row in answer(cli, sql)) == expected
+        _judge_by_group(
+            answer(cli, sql),
+            table_rows(columns, rows),
+            lambda xs: all(x <= abs((1 if len(xs) == 3 else 3) * sum(xs) - 70) + 1 for x in xs),
+        )
 
 
 def test_the_helper_key_is_read_on_the_kept_rows_only(decidb_cli, scope_solver):
@@ -898,10 +877,7 @@ def test_the_helper_key_is_read_on_the_kept_rows_only(decidb_cli, scope_solver):
         Scoped((XV,), "<=", (Reduce("sum", XV, by=("k",), factor=lambda r: 0.5),), when=lambda r: r["i"] > 0),
     ]
     result = aligned(answer(decidb_cli, sql), model, "i")
-    assert (
-        model.judge(result, clauses, MAXIMIZE_X) == pytest.approx(model.solve(scope_solver, clauses, MAXIMIZE_X)) == 69
-    )
-    assert [row["x"] for row in result] == [9, 10, 20, 30]
+    assert model.judge(result, clauses, MAXIMIZE_X) == pytest.approx(model.solve(scope_solver, clauses, MAXIMIZE_X))
 
 
 def test_a_min_helper_counts_a_keyed_decision_once(decidb_cli, scope_solver):
@@ -913,10 +889,7 @@ def test_a_min_helper_counts_a_keyed_decision_once(decidb_cli, scope_solver):
     model = ScopedModel(table_rows(T_COLUMNS, rows), [Decision("x", ("g",))])
     clauses = [X_CAP, Scoped((XV,), "<=", (Reduce("min", XV, per=("g",), factor=lambda r: 2), const(-5)))]
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert (
-        model.judge(result, clauses, MAXIMIZE_X) == pytest.approx(model.solve(scope_solver, clauses, MAXIMIZE_X)) == 35
-    )
-    assert [row["x"] for row in result] == [10, 10, 15]
+    assert model.judge(result, clauses, MAXIMIZE_X) == pytest.approx(model.solve(scope_solver, clauses, MAXIMIZE_X))
 
 
 # ---------------------------------------------------------------------------
@@ -1055,7 +1028,7 @@ def test_a_sum_helper_is_defined_on_the_side_the_clauses_push_it(
 
 
 @pytest.mark.parametrize("op", [">", "<>"])
-def test_a_helper_that_can_be_fractional_takes_no_step(decidb_cli, op):
+def test_a_helper_that_can_be_fractional_takes_no_step(decidb_cli, scope_solver, op):
     """The helper holds the reducer's whole value, `sum(ship + 0.5)` included, so `<`, `>`
     and `<>` cannot step it; summed in place (the aggregate shape) the constant would move
     to the bound instead. `>=` answers."""
@@ -1065,7 +1038,10 @@ def test_a_helper_that_can_be_fractional_takes_no_step(decidb_cli, op):
         at=f"ship + sum(ship + 0.5) by (D.region) {op} 40",
         word=f"'{op}' compares 'sum(ship + 0.5) by (D.region)'",
     )
-    assert decidb_cli.execute(_ship_query("ship + sum(ship + 0.5) by (D.region) >= 40"))[0]
+    half = Reduce("sum", lambda r: {CONSTANT: 0.5}, by=("region",))
+    clauses = [SHIP_BOUND, Scoped((X, _ship_reduce(by=("region",)), half), ">=", (const(40),))]
+    sql = _ship_query("ship + sum(ship + 0.5) by (D.region) >= 40")
+    _judged(decidb_cli, scope_solver, sql, ScopedModel(joined(), SHIP), clauses)
 
 
 @pytest.mark.smoke
@@ -1076,8 +1052,7 @@ def test_the_rewritten_clause_keeps_its_variants(decidb_cli, scope_solver):
     sql = _ship_query("per D.region: ship <= 0.5 * sum(ship) by (D.depotID)")
     total = Reduce("sum", lambda r: {"ship": 1}, by=("depotID",), factor=lambda r: 0.5)
     clauses = [SHIP_BOUND, Scoped((X,), "<=", (total,), per=("region",))]
-    ships = _judged(decidb_cli, scope_solver, sql, ScopedModel(joined(), SHIP), clauses)
-    assert ships[0] == ships[1] and ships[2] == ships[3] and ships[4] == 0
+    _judged(decidb_cli, scope_solver, sql, ScopedModel(joined(), SHIP), clauses)
 
 
 def test_diagnose_names_the_clause_not_the_helper(decidb_cli):
@@ -1128,7 +1103,11 @@ def test_a_shared_helper_row_joins_no_removal_group(decidb_cli_gurobi):
     result = run_diagnose(decidb_cli_gurobi, sql)
     removal = 'infeasible,"x IN (4, 5, 6, 7)",remove this clause,NULL,NULL,NULL,remove_only,'
     assert removal in result.stdout, result.stdout
-    assert "infeasible,NULL,NULL,3.0,NULL,NULL,achievable_objective," in result.stdout, result.stdout
+    # The query without the IN, over every x from 0 to 10: SUM(x * x) of the one row is x * x.
+    best = max(
+        x for x in range(11) if x != x * x and all(x != x * x - k and x + 1 != x * x - (k - 1) for k in excluded)
+    )
+    assert f"infeasible,NULL,NULL,{float(best)},NULL,NULL,achievable_objective," in result.stdout, result.stdout
 
 
 _DROP_CLAUSES = [
@@ -1192,40 +1171,34 @@ def test_explain_echoes_the_clause_as_written(decidb_cli):
 
 
 @pytest.mark.parametrize(
-    "clause, clauses, ships",
+    "clause, clauses",
     [
         pytest.param(
             "per row: ship <= 0.20 * sum(ship)",
             [Scoped((X,), "<=", (_ship_reduce(factor=0.20),))],
-            [10, 10, 10, 10, 10],
             id="example-1",
         ),
         pytest.param(
             "ship <= D.maxShipmentShare * sum(ship) by (D.depotID)",
             [Scoped((X,), "<=", (_ship_reduce(by=("depotID",), factor=lambda r: r["maxShipmentShare"]),))],
-            [10, 10, 22, 15, 0],
             id="example-5",
         ),
         pytest.param(
             "sum(ship) by (D.depotID) + sum(ship) by (D.region) <= 50",
             [Scoped((_ship_reduce(by=("depotID",)), _ship_reduce(by=("region",))), "<=", (const(50),))],
-            None,
             id="two-keys",
         ),
         pytest.param(
             "ship <= 0.5 * max(ship) by (D.region) + 8",
             [Scoped((X,), "<=", (_ship_reduce("max", by=("region",), factor=0.5), const(8)))],
-            [10, 16, 16, 15, 16],
             id="max-closing",
         ),
     ],
 )
-def test_highs_builds_the_same_answers(decidb_cli_highs, scope_solver, clause, clauses, ships):
+def test_highs_builds_the_same_answers(decidb_cli_highs, scope_solver, clause, clauses):
     """The helper's rows and links are plain rows and extremum links: HiGHS answers too."""
     model = ScopedModel(joined(), SHIP)
-    result = _judged(decidb_cli_highs, scope_solver, _ship_query(clause), model, [SHIP_BOUND] + clauses)
-    if ships is not None:
-        assert result == ships
+    _judged(decidb_cli_highs, scope_solver, _ship_query(clause), model, [SHIP_BOUND] + clauses)
 
 
 # A reducer a function reads is a helper decision in the objective, and a Boolean beside it is a product with that

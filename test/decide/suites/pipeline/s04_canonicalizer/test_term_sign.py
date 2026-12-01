@@ -106,13 +106,7 @@ def test_abs_negated_term_needs_bigm(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {c: i for i, c in enumerate(decidb_cols)}
-    # The sign-blind formulation is feasible-but-wrong rather than an error, so
-    # assert the constraint actually holds row by row.
-    for r in decidb_rows:
-        av, bv, qv = float(r[ci["a"]]), float(r[ci["b"]]), float(r[ci["l_quantity"]])
-        # DeciDB against a literal: no oracle side, so not ORACLE_GAP
-        assert abs(av - 3.0) <= abs(bv - qv) + 1e-4, f"constraint violated: |{av}-3| > |{bv}-{qv}|"
+    # The sign-blind formulation is feasible-but-wrong rather than an error; the judge checks every row's constraint.
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["a", "b"]))
 
 
@@ -158,11 +152,6 @@ def test_composed_minmax_negated_reducer(decidb_cli, duckdb_conn, oracle_solver)
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {c: i for i, c in enumerate(decidb_cols)}
-    sum_x = sum(float(r[ci["x"]]) for r in decidb_rows)
-    max_y = max(float(r[ci["y"]]) for r in decidb_rows)
-    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-    assert sum_x <= max_y + 1e-4, f"constraint violated: SUM(x)={sum_x} > MAX(y)={max_y}"
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(keys, ["x", "y"]))
 
 
@@ -205,10 +194,6 @@ def test_leading_negative_reducer(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {c: i for i, c in enumerate(decidb_cols)}
-    max_x = max(float(r[ci["x"]]) for r in decidb_rows)
-    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-    assert max_x >= 3.0 - 1e-4, f"constraint violated: MAX(x)={max_x} < 3"
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(keys, ["x"]))
 
 

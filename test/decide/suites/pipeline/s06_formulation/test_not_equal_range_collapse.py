@@ -26,6 +26,7 @@ in `test_collapse_still_fires_natively`.
 
 import re
 from testkit.harness.config import Mode, Native
+from testkit.judge.answer import judge_rows
 
 
 def _lowering(cli):
@@ -151,9 +152,9 @@ def test_collapsed_and_disjunctive_forms_agree_on_the_optimum(decidb_cli):
     """The two encodings must describe the same feasible set.
 
     The pair above differ only in whether the floor was written out, which changes the
-    encoding but must not change the answer.
+    encoding but must not change the answer: each is judged against every assignment.
     """
-    collapsed, _ = decidb_cli.execute(
+    collapsed, columns = decidb_cli.execute(
         """
         SELECT id, x FROM (VALUES (1), (2), (3), (4)) t(id)
         DECIDE x(INT) SUCH THAT x <= 5 AND SUM(x) <> 0 MINIMIZE SUM(x)
@@ -165,8 +166,14 @@ def test_collapsed_and_disjunctive_forms_agree_on_the_optimum(decidb_cli):
         DECIDE x(INT) SUCH THAT x >= 0 AND x <= 5 AND SUM(x) <> 0 MINIMIZE SUM(x)
     """
     )
-    x_of = lambda rows: sorted(r[-1] for r in rows)
-    assert sum(x_of(collapsed)) == sum(x_of(disjunctive)) == 1
+    for rows in (collapsed, disjunctive):
+        judge_rows(
+            sorted((dict(zip(columns, row)) for row in rows), key=lambda row: row["id"]),
+            {f"x{i}": range(6) for i in range(4)},
+            lambda a: sum(a.values()) != 0,
+            lambda a: sum(a.values()),
+            maximize=False,
+        )
 
 
 def test_collapsed_ne_is_still_removable_in_diagnosis(decidb_cli):

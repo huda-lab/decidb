@@ -10,7 +10,10 @@ decides how to surface them. These tests pin the externally visible contract:
 
 import re
 import pytest
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.judge.errors import INFEASIBLE, UNBOUNDED
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 
 _OPTIMAL_SQL = """
@@ -82,16 +85,20 @@ def _assert_friendly_error(cli, sql: str, required: str) -> None:
 
 class TestStructuredSolverResult:
     @pytest.mark.parametrize("mode_cli", ["decidb_cli_highs", "decidb_cli_gurobi"], indirect=["mode_cli"])
-    def test_optimal_status_still_returns_solution(self, mode_cli):
+    def test_optimal_status_still_returns_solution(self, mode_cli, oracle_solver):
         """Backends still populate SolverResult.solution on OPTIMAL."""
         cli = mode_cli
         rows, cols = cli.execute(_OPTIMAL_SQL)
 
-        assert rows
-        id_idx = cols.index("id")
-        x_idx = cols.index("x")
-        selected_ids = [int(row[id_idx]) for row in rows if int(row[x_idx]) == 1]
-        assert selected_ids == [3]
+        values = {1: 10.0, 2: 20.0, 3: 30.0}
+        oracle_solver.create_model("optimal_status")
+        for i in values:
+            oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+        oracle_solver.add_constraint({f"x_{i}": 1.0 for i in values}, "=", 1.0)
+        oracle_solver.set_objective({f"x_{i}": value for i, value in values.items()}, ObjSense.MAXIMIZE)
+        result = oracle_solver.solve()
+        assert result.status == SolverStatus.OPTIMAL
+        judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}))
 
     @pytest.mark.parametrize(
         ("sql", "required"),

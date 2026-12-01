@@ -17,11 +17,15 @@ import pytest
 from suites.direct.oracle_common import run
 from suites.language.scope_cases import aligned, scope_solver  # noqa: F401
 from testkit.harness.config import Mode
-from testkit.oracle.language import CONSTANT, GLOBAL, Decision, RelationColumns
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle, judge_language
+from testkit.oracle.language import CONSTANT, GLOBAL, Abs, AnrModel, Decision, Objective, RelationColumns, Var, clause
+from testkit.oracle.language import le, reduce
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
-from testkit.oracle.model import ObjSense, VarType
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.judge.errors import assert_error_text
+from testkit.oracle.tolerance import ORACLE_GAP
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -282,26 +286,67 @@ KEYED_ROWS = (
     (4, 6, 8, 2, 2, True),
     (5, 6, 9, 2, 1, True),
 )
+_SUM_X_WHEN_T = Reduce("sum", _x, by=("g",), when=lambda r: r["t"])
 KEYED_CLAUSES = [
-    # Group 5 reads 1, 1, 2 and holds the least; group 6 reads 2. Rows 1 and 4, 5 are worth most.
-    pytest.param("sum(x) by (k.g) <= max(k.c) by (k.h)", [1, 0, 0, 1, 1], id="another-key"),
-    # A reducer's `when` leaves row 3 free: rows 1, 2 share 1, and rows 4, 5 share 2.
-    pytest.param("sum(when k.t: x) by (k.g) <= k.c", [1, 0, 1, 1, 1], id="deck-example-7"),
-    pytest.param("per k.g: sum(when k.t: x) by (k.g) <= k.c", [1, 0, 1, 1, 1], id="under-its-per"),
+    pytest.param(
+        "sum(x) by (k.g) <= max(k.c) by (k.h)",
+        [Scoped((_sum_x(("g",)),), "<=", (Reduce("max", _const(lambda r: r["c"]), by=("h",)),))],
+        id="another-key",
+    ),
+    # A reducer's `when` leaves row 3 out of the sum.
+    pytest.param(
+        "sum(when k.t: x) by (k.g) <= k.c",
+        [Scoped((_SUM_X_WHEN_T,), "<=", (_const(lambda r: r["c"]),))],
+        id="deck-example-7",
+    ),
+    pytest.param(
+        "per k.g: sum(when k.t: x) by (k.g) <= k.c",
+        [Scoped((_SUM_X_WHEN_T,), "<=", (_const(lambda r: r["c"]),), per=("g",))],
+        id="under-its-per",
+    ),
 ]
+MAXIMIZE_V = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda row: {"x": row["v"]}),))
 
 
 @pytest.mark.parametrize("key_type", ["INT", "VARCHAR", "HUGEINT"])
-@pytest.mark.parametrize("clause, expected", KEYED_CLAUSES)
-def test_a_side_tables_value_is_read_past_its_key(decidb_cli, key_type, clause, expected):
+@pytest.mark.parametrize("clause, clauses", KEYED_CLAUSES)
+def test_a_side_tables_value_is_read_past_its_key(decidb_cli, scope_solver, key_type, clause, clauses):
     """A stored source a rule reads directly joins each side table's value, not its key columns: the bound is the value,
     whatever the key's type, on the plan the default mode picks as on the solver path."""
     rows = ", ".join(str(row).replace("True", "true").replace("False", "false") for row in KEYED_ROWS)
     sql = f"""CREATE TEMP TABLE keyed AS SELECT id, CAST(g AS {key_type}) AS g, h, c, v, t
             FROM (VALUES {rows}) r({', '.join(KEYED_COLUMNS)});
         SELECT id, x FROM keyed k DECIDE x(BOOL) SUCH THAT {clause} MAXIMIZE SUM(x * k.v) ORDER BY id"""
+    model = ScopedModel([dict(zip(KEYED_COLUMNS, row)) for row in KEYED_ROWS], [X])
+    optimum = model.solve(scope_solver, clauses, MAXIMIZE_V)
     for mode in ("off", "auto"):
-        assert [row[1] for row in run(decidb_cli, sql, mode)[0]] == expected, mode
+        rows, columns = run(decidb_cli, sql, mode)
+        result = aligned([dict(zip(columns, row)) for row in rows], model, "id")
+        assert model.judge(result, clauses, MAXIMIZE_V) == pytest.approx(optimum), mode
+
+
+#: Each norm as its definition (language/guide.md, `norm(e, p)`) over a column `v`, for DuckDB to evaluate.
+NORM_DEFINITIONS = {
+    "1": "SUM(ABS(v))",
+    "2": "SUM(POWER(v, 2))",
+    "'inf'": "MAX(ABS(v))",
+    "0": "COUNT(*) FILTER (WHERE v <> 0)",
+}
+
+
+def _judged_box(cli, oracle_solver, sql, bounds, lb=0.0, cap=5000.0, modes=("off", "auto")):
+    """`sql` is `x >= lb AND x <= bound AND x <= cap MAXIMIZE sum(x)` over rows with ids 0, 1, ..., one bound each:
+    each mode's answer is judged against the oracle's model of it."""
+    oracle_solver.create_model("bound_box")
+    for i, bound in enumerate(bounds):
+        oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, lb=lb, ub=cap)
+        oracle_solver.add_constraint({f"x_{i}": 1.0}, "<=", float(bound))
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(bounds))}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    for mode in modes:
+        rows, columns = run(cli, sql, mode) if mode else cli.execute(sql)
+        judge_against_oracle(rows, columns, result, by_data([(i,) for i in range(len(bounds))], ["x"]))
 
 
 NORM_BODIES = {
@@ -313,66 +358,80 @@ NORM_BODIES = {
 
 @pytest.mark.parametrize("plus", ["", " + 1"], ids=["bare", "under-a-sum"])
 @pytest.mark.parametrize(
-    "body, norm, value",
+    "body, norm",
     [
         # Each norm's definition has another type than the SUM(e) it parses as: what reads it binds to the definition's.
-        pytest.param("INT", "2", 2700, id="square-of-whole-numbers-is-a-double"),
-        pytest.param("INT", "'inf'", 30, id="greatest-whole-number-is-no-hugeint"),
-        pytest.param("DECIMAL(9,2)", "2", 20.75, id="square-of-a-decimal-is-a-double"),
-        pytest.param("DECIMAL(9,2)", "'inf'", 3.5, id="greatest-decimal-keeps-its-width"),
-        pytest.param("DOUBLE", "0", 3, id="count-of-doubles-is-whole"),
+        pytest.param("INT", "2", id="square-of-whole-numbers-is-a-double"),
+        pytest.param("INT", "'inf'", id="greatest-whole-number-is-no-hugeint"),
+        pytest.param("DECIMAL(9,2)", "2", id="square-of-a-decimal-is-a-double"),
+        pytest.param("DECIMAL(9,2)", "'inf'", id="greatest-decimal-keeps-its-width"),
+        pytest.param("DOUBLE", "0", id="count-of-doubles-is-whole"),
     ],
 )
-def test_a_norm_reads_as_its_definition(decidb_cli, body, norm, value, plus):
+def test_a_norm_reads_as_its_definition(decidb_cli, duckdb_conn, oracle_solver, body, norm, plus):
     """`norm(e, p)` holds its definition's value in its definition's type, however it is read and on either path."""
     rows = ", ".join(f"({i}, {v})" for i, v in enumerate(NORM_BODIES[body]))
-    sql = f"""SELECT id, x FROM (SELECT id, CAST(v AS {body}) AS v FROM (VALUES {rows}) r(id, v)) t
+    source = f"(SELECT id, CAST(v AS {body}) AS v FROM (VALUES {rows}) r(id, v)) t"
+    sql = f"""SELECT id, x FROM {source}
         DECIDE x(REAL) SUCH THAT x <= norm(t.v, {norm}){plus} AND x <= 5000 MAXIMIZE sum(x) ORDER BY id"""
-    expected = value + (1 if plus else 0)
-    for mode in ("off", "auto"):
-        assert [row[1] for row in run(decidb_cli, sql, mode)[0]] == pytest.approx([expected] * 4), mode
+    (bound,) = duckdb_conn.execute(f"SELECT {NORM_DEFINITIONS[norm]}{plus} FROM {source}").fetchone()
+    _judged_box(decidb_cli, oracle_solver, sql, [bound] * len(NORM_BODIES[body]))
 
 
 NORM_ROWS = "(VALUES (0, 3), (1, -4), (2, 5), (3, 0)) t(id, v)"
 
 
 @pytest.mark.parametrize(
-    "norm, value",
+    "norm",
     [
-        # `e` is 2, -5, 4, -1.
-        pytest.param("1", 12, id="sum-of-sizes"),
-        pytest.param("2", 46, id="sum-of-squares"),
-        pytest.param("'inf'", 5, id="greatest-size"),
-        pytest.param("0", 4, id="count-of-nonzero-rows"),
+        pytest.param("1", id="sum-of-sizes"),
+        pytest.param("2", id="sum-of-squares"),
+        pytest.param("'inf'", id="greatest-size"),
+        pytest.param("0", id="count-of-nonzero-rows"),
     ],
 )
-def test_a_norm_body_holds_a_subquery(decidb_cli, norm, value):
+def test_a_norm_body_holds_a_subquery(decidb_cli, duckdb_conn, oracle_solver, norm):
     """Binding sizes the norm before planning, when a bound subquery cannot be copied: it needs only the body's type."""
     sql = f"""SELECT id, x FROM {NORM_ROWS} DECIDE x(REAL)
         SUCH THAT x <= norm(t.v - (SELECT 1), {norm}) AND x <= 5000 MAXIMIZE sum(x) ORDER BY id"""
-    for mode in ("off", "auto"):
-        assert [row[1] for row in run(decidb_cli, sql, mode)[0]] == pytest.approx([value] * 4), mode
+    (bound,) = duckdb_conn.execute(
+        f"SELECT {NORM_DEFINITIONS[norm]} FROM (SELECT t.v - 1 AS v FROM {NORM_ROWS})"
+    ).fetchone()
+    _judged_box(decidb_cli, oracle_solver, sql, [bound] * 4)
 
 
 CAST_ROWS = "(SELECT * FROM (VALUES (0, 'a', 3), (1, 'a', -4), (2, 'b', 5), (3, 'b', 0)) r(id, g, v)) t"
 
 
 @pytest.mark.parametrize(
-    "bound, expected",
+    "bound, window",
     [
-        pytest.param("CAST(norm(t.v, 2) AS DOUBLE) + 1", [51] * 4, id="a-cast-keeps-the-norm"),
-        pytest.param("TRY_CAST(norm(t.v, 2) AS DOUBLE)", [50] * 4, id="a-try-cast-keeps-the-norm"),
-        # Group a holds 3, -4 and group b 5, 0.
-        pytest.param("CAST(sum(t.v + 0.0) by (t.g) AS DOUBLE) + 2", [1, 1, 7, 7], id="a-cast-keeps-the-by"),
+        pytest.param(
+            "CAST(norm(t.v, 2) AS DOUBLE) + 1",
+            "CAST(SUM(POWER(v, 2)) OVER () AS DOUBLE) + 1",
+            id="a-cast-keeps-the-norm",
+        ),
+        pytest.param(
+            "TRY_CAST(norm(t.v, 2) AS DOUBLE)",
+            "TRY_CAST(SUM(POWER(v, 2)) OVER () AS DOUBLE)",
+            id="a-try-cast-keeps-the-norm",
+        ),
+        pytest.param(
+            "CAST(sum(t.v + 0.0) by (t.g) AS DOUBLE) + 2",
+            "CAST(SUM(v + 0.0) OVER (PARTITION BY g) AS DOUBLE) + 2",
+            id="a-cast-keeps-the-by",
+        ),
     ],
 )
-def test_a_cast_that_changes_nothing_keeps_what_its_operand_carries(decidb_cli, bound, expected):
+def test_a_cast_that_changes_nothing_keeps_what_its_operand_carries(
+    decidb_cli, duckdb_conn, oracle_solver, bound, window
+):
     """A cast to the operand's own type binds to the operand: its tags stay, or the norm reads as SUM(e) and the
-    reducer as the whole table's."""
+    reducer as the whole table's. Each row's bound is DuckDB's value of the bound written as a window."""
     sql = f"""SELECT id, x FROM {CAST_ROWS} DECIDE x(REAL)
         SUCH THAT x <= {bound} AND x <= 5000 MAXIMIZE sum(x) ORDER BY id"""
-    for mode in ("off", "auto"):
-        assert [row[1] for row in run(decidb_cli, sql, mode)[0]] == pytest.approx(expected), mode
+    bounds = [b for (b,) in duckdb_conn.execute(f"SELECT {window} FROM {CAST_ROWS} ORDER BY id").fetchall()]
+    _judged_box(decidb_cli, oracle_solver, sql, bounds)
 
 
 def test_nested_casts_that_change_nothing_print_as_the_outer(decidb_cli):
@@ -545,13 +604,14 @@ def test_an_equal_bound_of_one_value_in_each_class_is_the_oracles(decidb_cli, sc
 
 
 @pytest.mark.parametrize("macro", ["a", "max(a)"], ids=["a-scalar-macro", "an-aggregate-macro"])
-def test_a_macro_named_sum_does_not_capture_a_norm(decidb_cli, macro):
+def test_a_macro_named_sum_does_not_capture_a_norm(decidb_cli, duckdb_conn, oracle_solver, macro):
     """A norm is DECIDE syntax. Its marker parses as SUM(e), so a macro by that name took it: a scalar one raised
     INTERNAL, and an aggregate one read max(v)'s bits as a DOUBLE."""
     sql = f"""ATTACH ':memory:' AS scratch (READ_ONLY false); USE scratch; CREATE MACRO sum(a) AS {macro};
         SELECT id, x FROM {NORM_ROWS} DECIDE x(REAL) SUCH THAT x <= norm(t.v, 2) AND x <= 5000
         MAXIMIZE system.main.sum(x) ORDER BY id"""
-    assert [row[1] for row in decidb_cli.execute(sql)[0]] == pytest.approx([50] * 4)
+    (bound,) = duckdb_conn.execute(f"SELECT {NORM_DEFINITIONS['2']} FROM {NORM_ROWS}").fetchone()
+    _judged_box(decidb_cli, oracle_solver, sql, [bound] * 4, modes=(None,))
 
 
 RESCAN_SETUP = """SET threads=1; SET memory_limit='32MB';
@@ -586,20 +646,19 @@ def test_a_side_tables_value_is_read_on_the_rescan_route(decidb_cli, rule, query
 
 
 @pytest.mark.parametrize(
-    "bound, expected",
+    "bound, window",
     [
-        # Group a sums 3 and -4, group b 5 and 0: the inner `by` reads -1, -1, 5, 5.
-        pytest.param("sum(q := sum(t.v + 0.0) by (t.g))", 8, id="a-reducers-by"),
-        # `next` reads -4, 5, 0 and, at the last row, the `else`.
-        pytest.param("sum(q := at(next else 0: t.v) over (t.id))", 1, id="a-frame"),
+        pytest.param("sum(q := sum(t.v + 0.0) by (t.g))", "SUM(v + 0.0) OVER (PARTITION BY g)", id="a-reducers-by"),
+        pytest.param("sum(q := at(next else 0: t.v) over (t.id))", "LEAD(v, 1, 0) OVER (ORDER BY id)", id="a-frame"),
     ],
 )
-def test_an_argument_name_changes_nothing(decidb_cli, bound, expected):
-    """SQL accepts `sum(q := v)`, and the name means nothing to the aggregate, so the child keeps what it carries."""
+def test_an_argument_name_changes_nothing(decidb_cli, duckdb_conn, oracle_solver, bound, window):
+    """SQL accepts `sum(q := v)`, and the name means nothing to the aggregate, so the child keeps what it carries. The
+    bound is DuckDB's sum of the child written as a window."""
     sql = f"""SELECT id, x FROM {CAST_ROWS} DECIDE x(REAL)
         SUCH THAT x >= -50 AND x <= {bound} MAXIMIZE sum(x) ORDER BY id"""
-    for mode in ("off", "auto"):
-        assert [row[1] for row in run(decidb_cli, sql, mode)[0]] == pytest.approx([expected] * 4), mode
+    (total,) = duckdb_conn.execute(f"SELECT SUM(w) FROM (SELECT {window} AS w FROM {CAST_ROWS})").fetchone()
+    _judged_box(decidb_cli, oracle_solver, sql, [total] * 4, lb=-50.0, cap=float("inf"))
 
 
 def test_a_cast_under_a_reducer_prints_as_written(decidb_cli):
@@ -635,12 +694,20 @@ def test_outside_decide_an_alias_is_only_a_name(decidb_cli, sql, expected):
     assert decidb_cli.execute(sql)[0][0][0] == pytest.approx(expected)
 
 
-def test_a_norm_of_a_decision_holds_a_subquery(decidb_cli):
-    """The objective's least is x = 1 on every row."""
+def test_a_norm_of_a_decision_holds_a_subquery(decidb_cli, scope_solver):
+    """`norm(x - (SELECT 1), 1)` is `SUM(ABS(x - 1))`, which the language oracle states."""
     sql = f"""SELECT id, x FROM {NORM_ROWS} DECIDE x(REAL)
         SUCH THAT x <= 10 MINIMIZE norm(x - (SELECT 1), 1) ORDER BY id"""
+    x = Var("x")
+    model = AnrModel([{"id": i} for i in range(4)], [Decision("x", var_type=VarType.CONTINUOUS)])
+    clauses = [clause(le(x, 10))]
+    objective = Objective(ObjSense.MINIMIZE, reduce("sum", Abs(x - 1)))
+    expected = model.solve(scope_solver, clauses, objective)
+    assert expected.status == SolverStatus.OPTIMAL
     for mode in ("off", "auto"):
-        assert [row[1] for row in run(decidb_cli, sql, mode)[0]] == pytest.approx([1] * 4), mode
+        rows, columns = run(decidb_cli, sql, mode)
+        reached = judge_language(model, [dict(zip(columns, row)) for row in rows], clauses, objective)
+        assert reached == pytest.approx(expected.objective, abs=ORACLE_GAP), mode
 
 
 # Group a holds a NaN `c`, read as a DOUBLE column `d` or cast where the bound reads it.

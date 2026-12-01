@@ -66,26 +66,11 @@ def _oracle_fit(oracle_solver, name, rows, keyed, scale=1.0):
     return result
 
 
-def _decidb_fit(cli, sql, kept, scale=1.0):
-    """DeciDB's objective, ``scale * sum((y - a - b*c)^2)`` over the answer rows ``kept`` keeps, and its answer."""
+def _assert_same_objective(cli, sql, result, align):
+    """DeciDB's whole answer to ``sql``, lined up by ``align``, against the oracle's model, within a tolerance
+    relative to the oracle's optimum."""
     rows, cols = cli.execute(sql)
-    at = {name: cols.index(name) for name in ("id", "y", "c", "a", "b")}
-    total = 0.0
-    for row in rows:
-        if kept(row[at["id"]]):
-            y, c, a, b = (float(row[at[name]]) for name in ("y", "c", "a", "b"))
-            total += scale * (y - a - b * c) ** 2
-    return total, rows, cols
-
-
-def _assert_same_objective(decidb, result, align):
-    """DeciDB's objective against the oracle's optimum, then DeciDB's whole answer, lined up by ``align``, against the
-    oracle's model, both within the same relative tolerance."""
-    total, rows, cols = decidb
-    oracle = result.objective_value
-    tolerance = 1e-5 * max(1.0, abs(oracle))
-    assert abs(total - oracle) <= tolerance, f"DeciDB={total:.9f}, Oracle={oracle:.9f}"
-    judge_against_oracle(rows, cols, result, align, tolerance=tolerance)
+    judge_against_oracle(rows, cols, result, align, tolerance=1e-5 * max(1.0, abs(result.objective_value)))
 
 
 _QUERY_WIDE = by_template({"a": "a", "b": "b"})
@@ -112,33 +97,43 @@ _KEYED_ROWS = (
 
 def test_query_wide_fit_answers_on_highs(decidb_cli_highs, oracle_solver):
     """One line through the rows, `a` and `b` query-wide: lifted, solved, the oracle's optimum."""
-    decidb = _decidb_fit(decidb_cli_highs, _fit_sql(_QUERY_WIDE_ROWS, _SHARED, _FIT), lambda _: True)
     _assert_same_objective(
-        decidb, _oracle_fit(oracle_solver, "square_lift_query_wide", _QUERY_WIDE_ROWS, False), _QUERY_WIDE
+        decidb_cli_highs,
+        _fit_sql(_QUERY_WIDE_ROWS, _SHARED, _FIT),
+        _oracle_fit(oracle_solver, "square_lift_query_wide", _QUERY_WIDE_ROWS, False),
+        _QUERY_WIDE,
     )
 
 
 def test_keyed_fit_answers_on_highs(decidb_cli_highs, oracle_solver):
     """One line per group, `a` and `b` keyed by `g`: each group's residuals read its own pair."""
-    decidb = _decidb_fit(decidb_cli_highs, _fit_sql(_KEYED_ROWS, _KEYED, _FIT), lambda _: True)
-    _assert_same_objective(decidb, _oracle_fit(oracle_solver, "square_lift_keyed", _KEYED_ROWS, True), _PER_GROUP)
+    _assert_same_objective(
+        decidb_cli_highs,
+        _fit_sql(_KEYED_ROWS, _KEYED, _FIT),
+        _oracle_fit(oracle_solver, "square_lift_keyed", _KEYED_ROWS, True),
+        _PER_GROUP,
+    )
 
 
 def test_fit_the_data_do_not_fix_answers_on_highs(decidb_cli_highs, oracle_solver):
     """Every cost equal: only `a + 3b` is fixed, so the optimum is a line of (a, b). Any point of it is the
     oracle's objective."""
     rows = ((1, "A", 10, 3.0), (2, "A", 12, 3.0), (3, "A", 15, 3.0), (4, "A", 9, 3.0))
-    decidb = _decidb_fit(decidb_cli_highs, _fit_sql(rows, _SHARED, _FIT), lambda _: True)
-    _assert_same_objective(decidb, _oracle_fit(oracle_solver, "square_lift_flat", rows, False), _QUERY_WIDE)
+    _assert_same_objective(
+        decidb_cli_highs,
+        _fit_sql(rows, _SHARED, _FIT),
+        _oracle_fit(oracle_solver, "square_lift_flat", rows, False),
+        _QUERY_WIDE,
+    )
 
 
 def test_scaled_fit_answers_on_highs(decidb_cli_highs, oracle_solver):
     """`0.5 * sum(...)`: the reducer is a factor of a product, not a square, and the square inside it is lifted."""
-    decidb = _decidb_fit(
-        decidb_cli_highs, _fit_sql(_QUERY_WIDE_ROWS, _SHARED, f"0.5 * {_FIT}"), lambda _: True, scale=0.5
-    )
     _assert_same_objective(
-        decidb, _oracle_fit(oracle_solver, "square_lift_scaled", _QUERY_WIDE_ROWS, False, scale=0.5), _QUERY_WIDE
+        decidb_cli_highs,
+        _fit_sql(_QUERY_WIDE_ROWS, _SHARED, f"0.5 * {_FIT}"),
+        _oracle_fit(oracle_solver, "square_lift_scaled", _QUERY_WIDE_ROWS, False, scale=0.5),
+        _QUERY_WIDE,
     )
 
 
@@ -147,8 +142,9 @@ def test_fit_under_a_when_reads_only_the_rows_it_keeps(decidb_cli_highs, oracle_
     never read, as it is not without the lift."""
     rows = _QUERY_WIDE_ROWS[:4] + ((5, "A", 20, float("nan")),)
     sql = _fit_sql(rows, _SHARED, "sum(when id <= 4: power(y - a - b * c, 2))")
-    decidb = _decidb_fit(decidb_cli_highs, sql, lambda i: i <= 4)
-    _assert_same_objective(decidb, _oracle_fit(oracle_solver, "square_lift_when", rows[:4], False), _QUERY_WIDE)
+    _assert_same_objective(
+        decidb_cli_highs, sql, _oracle_fit(oracle_solver, "square_lift_when", rows[:4], False), _QUERY_WIDE
+    )
 
 
 def test_square_of_row_decisions_keeps_the_refusal(decidb_cli_highs):

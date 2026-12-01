@@ -49,7 +49,9 @@ import re
 import pytest
 
 from testkit.judge.alignment import by_data
-from testkit.judge.answer import judge_against_oracle
+from suites.language.scope_cases import scope_solver  # noqa: F401 -- fixture
+from testkit.judge.answer import judge_against_oracle, judge_language
+from testkit.oracle.language import AnrModel, Decision, Objective, Var, clause, ge, le, reduce
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.harness.config import DirectSolve, Mode
 from testkit.oracle.tolerance import FLOAT, SOLVER
@@ -97,7 +99,6 @@ def test_a_tiny_coefficient_is_not_dropped(decidb_cli_highs, oracle_solver):
     result = _weighted_sum_oracle(oracle_solver, "tiny_cap", 1e-9, 5.0, "<=", 1.0, ObjSense.MAXIMIZE)
 
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(r[1] for r in rows) == pytest.approx(result.objective_value, rel=FLOAT)
     _judge_relative(rows, cols, result, FLOAT)
 
 
@@ -118,7 +119,6 @@ def test_a_tiny_coefficient_on_a_floor_is_not_rounded_away(decidb_cli_highs, ora
     result = _weighted_sum_oracle(oracle_solver, "tiny_floor", 1e-9, 1e10, ">=", 1.0, ObjSense.MINIMIZE)
 
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(r[1] for r in rows) == pytest.approx(result.objective_value, rel=SOLVER)
     _judge_relative(rows, cols, result, SOLVER)
 
 
@@ -130,14 +130,12 @@ def test_a_large_data_coefficient_loads(decidb_cli_highs, oracle_solver):
     result = _weighted_sum_oracle(oracle_solver, "large_cap", 1e16, 5.0, "<=", 1e20, ObjSense.MAXIMIZE)
 
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(r[1] for r in rows) == pytest.approx(result.objective_value, rel=FLOAT)
     _judge_relative(rows, cols, result, FLOAT)
 
 
 # `MAX(x) >= 3` closes over a Big-M taken from `x`'s own span, so the bound below puts a
-# 4e15 entry in the matrix while nothing in the query is written above 4e15. Oracling it
-# would mean re-deriving the indicator formulation under test, so the assertion here is
-# that the two backends agree — which is the property the bug actually broke.
+# 4e15 entry in the matrix while nothing in the query is written above 4e15. The language
+# oracle states the MAX natively, with no Big-M.
 _BIG_M_SQL = """
     SELECT id, x FROM (VALUES (1),(2)) t(id)
     DECIDE x(REAL)
@@ -146,38 +144,44 @@ _BIG_M_SQL = """
 """
 
 
-def test_a_generated_big_m_above_the_ceiling_loads(decidb_cli_highs):
+def test_a_generated_big_m_above_the_ceiling_loads(decidb_cli_highs, scope_solver):
     """A Big-M over the ceiling is DeciDB's number, not the user's, and must load.
 
     A bound of 9e14 always worked and 1e15 did not, which is HiGHS's
     `large_matrix_value` showing through as a cliff in DECIDE's own syntax.
     """
-    below, _ = decidb_cli_highs.execute(_BIG_M_SQL.format(box="900000000000000"), expect_number_range=True)
-    above, _ = decidb_cli_highs.execute(_BIG_M_SQL.format(box="4000000000000000"), expect_number_range=True)
-
-    assert [r[1] for r in below] == pytest.approx([9e14, 9e14], rel=FLOAT)
-    assert [r[1] for r in above] == pytest.approx([4e15, 4e15], rel=FLOAT)
+    x = Var("x")
+    model = AnrModel([{"id": 1}, {"id": 2}], [Decision("x", var_type=VarType.CONTINUOUS)])
+    maximize = Objective(ObjSense.MAXIMIZE, reduce("sum", x))
+    for box in (9e14, 4e15):
+        clauses = [clause(le(x, box)), clause(ge(reduce("max", x), 3))]
+        expected = model.solve(scope_solver, clauses, maximize)
+        assert expected.status == SolverStatus.OPTIMAL
+        rows, cols = decidb_cli_highs.execute(_BIG_M_SQL.format(box=f"{box:.0f}"), expect_number_range=True)
+        reached = judge_language(model, [dict(zip(cols, row)) for row in rows], clauses, maximize)
+        assert reached == pytest.approx(expected.objective, rel=FLOAT)
 
 
 # The three weighted-sum queries (tiny cap, tiny floor, large cap) are the SQL of the three tests above, which hold
-# HiGHS to the Gurobi oracle on them; row scaling is in the HiGHS loader alone. Only the Big-M query has no oracle.
-@pytest.mark.parametrize(
-    "sql, large",
-    [
-        pytest.param(_BIG_M_SQL.format(box="4000000000000000"), True, id="big-m"),
-    ],
-)
-def test_the_backends_agree_across_the_window(decidb_cli_highs, decidb_cli_gurobi, sql, large):
+# HiGHS to the Gurobi oracle on them; row scaling is in the HiGHS loader alone.
+@pytest.mark.parametrize("box", [pytest.param(4e15, id="big-m")])
+def test_the_backends_agree_across_the_window(decidb_cli_highs, decidb_cli_gurobi, scope_solver, box):
     """Which solver is installed must not decide whether a query has an answer.
 
     Row scaling multiplies by a power of two, which is exact in binary floating point,
-    so the two backends solve bit-identical constraints and the totals match to the
-    solvers' own tolerances rather than approximately.
+    so the two backends solve bit-identical constraints, and each reaches the language
+    oracle's optimum to the solvers' own tolerances.
     """
-    highs_rows, _ = decidb_cli_highs.execute(sql, expect_number_range=large)
-    gurobi_rows, _ = decidb_cli_gurobi.execute(sql, expect_number_range=large)
-
-    assert sum(r[1] for r in highs_rows) == pytest.approx(sum(r[1] for r in gurobi_rows), rel=SOLVER)
+    x = Var("x")
+    model = AnrModel([{"id": 1}, {"id": 2}], [Decision("x", var_type=VarType.CONTINUOUS)])
+    clauses = [clause(le(x, box)), clause(ge(reduce("max", x), 3))]
+    maximize = Objective(ObjSense.MAXIMIZE, reduce("sum", x))
+    expected = model.solve(scope_solver, clauses, maximize)
+    assert expected.status == SolverStatus.OPTIMAL
+    for cli in (decidb_cli_highs, decidb_cli_gurobi):
+        rows, cols = cli.execute(_BIG_M_SQL.format(box=f"{box:.0f}"), expect_number_range=True)
+        reached = judge_language(model, [dict(zip(cols, row)) for row in rows], clauses, maximize)
+        assert reached == pytest.approx(expected.objective, rel=SOLVER)
 
 
 def test_a_heavy_row_diagnosis_names_a_repair(decidb_cli_highs):
@@ -233,7 +237,9 @@ def test_a_bound_past_the_solvers_infinity_is_answered(decidb_cli_highs, decidb_
 
 
 @pytest.mark.parametrize("clause", ["SUM(x) <= 1e25", "SUM(x) >= -1e25"])
-def test_a_bound_past_infinity_on_the_open_side_still_solves(decidb_cli_highs, decidb_cli_gurobi, clause):
+def test_a_bound_past_infinity_on_the_open_side_still_solves(
+    decidb_cli_highs, decidb_cli_gurobi, oracle_solver, clause
+):
     """The same magnitude pointing the other way is satisfiable, and still solves.
 
     These two never crashed — HiGHS reads the bound as ±infinity and drops the row rather
@@ -241,10 +247,12 @@ def test_a_bound_past_infinity_on_the_open_side_still_solves(decidb_cli_highs, d
     that answered into one that refuses, whichever direction the oversized limit points.
     """
     sql = _BOUND_SQL.format(clause=clause)
-    highs_rows, _ = decidb_cli_highs.execute(sql, expect_number_range=True)
-    gurobi_rows, _ = decidb_cli_gurobi.execute(sql, expect_number_range=True)
-
-    assert sum(r[1] for r in highs_rows) == pytest.approx(sum(r[1] for r in gurobi_rows), rel=FLOAT)
+    sense, rhs = clause.split()[1], float(clause.split()[2])
+    result = _weighted_sum_oracle(oracle_solver, "open_side_bound", 1.0, 5.0, sense, rhs, ObjSense.MAXIMIZE)
+    assert result.status == SolverStatus.OPTIMAL
+    for cli in (decidb_cli_highs, decidb_cli_gurobi):
+        rows, cols = cli.execute(sql, expect_number_range=True)
+        _judge_relative(rows, cols, result, FLOAT)
 
 
 @pytest.mark.parametrize("clause", ["SUM(x) >= 1e40", "SUM(x) <= -1e40", "SUM(x) >= 1e30"])

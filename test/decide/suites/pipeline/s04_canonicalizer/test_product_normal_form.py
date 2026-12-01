@@ -23,12 +23,6 @@ _TABLE = "(VALUES (1, 2.0, 3.0), (2, 1.0, 5.0), (3, 4.0, 1.0)) t(id, w, c)"
 _UB = 4.0
 
 
-def _values(rows, cols, name):
-    ci = {c: i for i, c in enumerate(cols)}
-    by_id = {int(r[ci["id"]]): float(r[ci[name]]) for r in rows}
-    return [by_id[i] for i, _, _ in _ROWS]
-
-
 def _judge(rows, cols, result, names, rel):
     """DeciDB's whole answer over ``_TABLE``, each decision of ``names`` on row i as the oracle's ``{name}_{i}``,
     against the oracle's model, with the optimum within ``rel`` of its scale."""
@@ -42,22 +36,14 @@ def _variables(oracle_solver, names, var_type=VarType.CONTINUOUS):
             oracle_solver.add_variable(f"{name}_{i}", var_type, lb=0.0, ub=_UB if var_type != VarType.BINARY else 1.0)
 
 
-# Each spelling as (SQL square term, the term's Q entries for row i as {(a, b): coeff}, the term evaluated in Python).
+# Each spelling as (SQL square term, the term's Q entries for row i as {(a, b): coeff}).
 _SQUARES = {
-    "coefficient first": ("2*x*x", lambda i, w: {("x", "x"): 2.0}, lambda w, x, y: 2 * x * x),
-    "power of a linear form": (
-        "POWER(x - w, 2)",
-        lambda i, w: {("x", "x"): 1.0},
-        lambda w, x, y: (x - w) ** 2,
-    ),
-    "equal sums merge": (
-        "(x+y)*(y+x)",
-        lambda i, w: {("x", "x"): 1.0, ("x", "y"): 2.0, ("y", "y"): 1.0},
-        lambda w, x, y: (x + y) ** 2,
-    ),
+    "coefficient first": ("2*x*x", lambda i, w: {("x", "x"): 2.0}),
+    "power of a linear form": ("POWER(x - w, 2)", lambda i, w: {("x", "x"): 1.0}),
+    "equal sums merge": ("(x+y)*(y+x)", lambda i, w: {("x", "x"): 1.0, ("x", "y"): 2.0, ("y", "y"): 1.0}),
     # A data weight on a square is the product group's weight (BUG-46): Gurobi solves it, as it does x*y.
-    "data weight times a power": ("w*POWER(x, 2)", lambda i, w: {("x", "x"): w}, lambda w, x, y: w * x * x),
-    "data weight times a product": ("w*x*x", lambda i, w: {("x", "x"): w}, lambda w, x, y: w * x * x),
+    "data weight times a power": ("w*POWER(x, 2)", lambda i, w: {("x", "x"): w}),
+    "data weight times a product": ("w*x*x", lambda i, w: {("x", "x"): w}),
 }
 
 
@@ -74,7 +60,7 @@ class TestEverySpellingIsOnePolynomial:
     # its own: the cases are one read of each kind.
     @pytest.mark.parametrize("spelling", list(_SQUARES))
     def test_square_under_minimize(self, decidb_cli_gurobi, oracle_solver, spelling):
-        term, q_of, value = _SQUARES[spelling]
+        term, q_of = _SQUARES[spelling]
         names = ["x", "y"] if _uses_y(term) else ["x"]
         decide = ", ".join(f"{n}(REAL)" for n in names)
         bounds = " AND ".join(f"{n} <= {_UB}" for n in names)
@@ -98,10 +84,6 @@ class TestEverySpellingIsOnePolynomial:
         oracle_solver.set_quadratic_objective(linear, quadratic, ObjSense.MINIMIZE, constant=constant)
         result = oracle_solver.solve()
         assert result.status == SolverStatus.OPTIMAL
-        xs = _values(rows, cols, "x")
-        ys = _values(rows, cols, "y") if "y" in names else [0.0] * len(_ROWS)
-        actual = sum(value(w, x, y) - c * x for (_, w, c), x, y in zip(_ROWS, xs, ys))
-        assert actual == pytest.approx(result.objective_value, rel=ORACLE_GAP, abs=ORACLE_GAP)
         _judge(rows, cols, result, names, ORACLE_GAP)
 
     # The limit is the other place a square is read: a constant coefficient, and a data weight (a row-varying Q). The
@@ -109,7 +91,7 @@ class TestEverySpellingIsOnePolynomial:
     # (decide_linear_form.cpp: `splitter.Split` then ReadProductGroup, for a constraint and for the objective).
     @pytest.mark.parametrize("spelling", ["coefficient first", "data weight times a power"])
     def test_square_under_a_limit(self, decidb_cli_gurobi, oracle_solver, spelling):
-        term, q_of, value = _SQUARES[spelling]
+        term, q_of = _SQUARES[spelling]
         rows, cols = decidb_cli_gurobi.execute(
             f"""
             SELECT id, x FROM {_TABLE} DECIDE x(REAL)
@@ -127,9 +109,6 @@ class TestEverySpellingIsOnePolynomial:
         oracle_solver.set_objective({f"x_{i}": c for i, (_, _, c) in enumerate(_ROWS)}, ObjSense.MAXIMIZE)
         result = oracle_solver.solve()
         assert result.status == SolverStatus.OPTIMAL
-        xs = _values(rows, cols, "x")
-        assert sum(c * x for (_, _, c), x in zip(_ROWS, xs)) == pytest.approx(result.objective_value, rel=ORACLE_GAP)
-        assert sum(value(w, x, 0.0) for (_, w, _), x in zip(_ROWS, xs)) <= 10 + SOLVER
         _judge(rows, cols, result, ["x"], ORACLE_GAP)
 
     # The two ways a Q weight reaches HiGHS: a constant coefficient on a product, and a POWER of a data-weighted
@@ -155,9 +134,6 @@ class TestEverySpellingIsOnePolynomial:
         )
         result = oracle_solver.solve()
         assert result.status == SolverStatus.OPTIMAL
-        xs = _values(rows, cols, "x")
-        actual = sum(weight(w) * x * x - c * x for (_, w, c), x in zip(_ROWS, xs))
-        assert actual == pytest.approx(result.objective_value, rel=ORACLE_GAP, abs=ORACLE_GAP)
         _judge(rows, cols, result, ["x"], ORACLE_GAP)
 
     def test_square_under_a_query_wide_factor(self, decidb_cli_gurobi, oracle_solver):
@@ -179,9 +155,6 @@ class TestEverySpellingIsOnePolynomial:
         )
         result = oracle_solver.solve()
         assert result.status == SolverStatus.OPTIMAL
-        xs = _values(rows, cols, "x")
-        actual = sum(0.5 * x * x - c * x for (_, _, c), x in zip(_ROWS, xs))
-        assert actual == pytest.approx(result.objective_value, rel=ORACLE_GAP, abs=ORACLE_GAP)
         _judge(rows, cols, result, ["x"], ORACLE_GAP)
 
     def test_power_one_is_the_decision(self, decidb_cli, oracle_solver):
@@ -199,8 +172,6 @@ class TestEverySpellingIsOnePolynomial:
         oracle_solver.set_objective({f"x_{i}": c for i, (_, _, c) in enumerate(_ROWS)}, ObjSense.MAXIMIZE)
         result = oracle_solver.solve()
         assert result.status == SolverStatus.OPTIMAL
-        xs = _values(rows, cols, "x")
-        assert sum(c * x for (_, _, c), x in zip(_ROWS, xs)) == pytest.approx(result.objective_value, rel=SOLVER)
         _judge(rows, cols, result, ["x"], SOLVER)
 
     # POWER(x, 0) is a per-row constant in a clause and in the objective: two places the 1 is read.
@@ -228,8 +199,6 @@ class TestEverySpellingIsOnePolynomial:
         oracle_solver.set_objective({f"x_{i}": c for i, (_, _, c) in enumerate(_ROWS)}, ObjSense.MAXIMIZE)
         result = oracle_solver.solve()
         assert result.status == SolverStatus.OPTIMAL
-        xs = _values(rows, cols, "x")
-        assert sum(c * x for (_, _, c), x in zip(_ROWS, xs)) == pytest.approx(result.objective_value, rel=SOLVER)
         _judge(rows, cols, result, ["x"], SOLVER)
 
     # The count is held below the limit, at it, and above it (the row is infeasible).
@@ -256,8 +225,6 @@ class TestEverySpellingIsOnePolynomial:
             return
         assert result.status == SolverStatus.OPTIMAL
         out, cols = decidb_cli.execute(sql)
-        xi = cols.index("x")
-        assert sum(float(r[xi]) for r in out) == pytest.approx(result.objective_value, rel=SOLVER)
         ids = [(i + 1,) for i in range(rows)]  # the id of x_i's row
         judge_against_oracle(
             out, cols, result, by_data(ids, ["x"]), tolerance=SOLVER * max(1.0, result.objective_value)
@@ -324,10 +291,6 @@ class TestBooleanProducts:
         oracle_solver.set_quadratic_objective(linear, quadratic, ObjSense.MAXIMIZE)
         result = oracle_solver.solve()
         assert result.status == SolverStatus.OPTIMAL
-        bs, ds = _values(rows, cols, "b"), _values(rows, cols, "d")
-        square = (lambda b, d: b * b) if term == "b*b" else (lambda b, d: (b + d) ** 2)
-        actual = sum(c * b + w * d - square(b, d) for (_, w, c), b, d in zip(_ROWS, bs, ds))
-        assert actual == pytest.approx(result.objective_value, abs=SOLVER)
         judge_against_oracle(rows, cols, result, by_data(_ROWS, ["b", "d"]), tolerance=SOLVER)
 
 

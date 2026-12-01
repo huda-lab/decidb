@@ -75,17 +75,12 @@ def _square(var, target=0.0):
     return ({var: -2.0 * target}, {(var, var): 1.0}, target * target)
 
 
-def _x_values(rows, cols):
-    xi = cols.index("x")
-    return [float(r[xi]) for r in rows]
-
-
 # ---------------------------------------------------------------------------
 # Constraints
 # ---------------------------------------------------------------------------
 #
-# Two INT rows, `0 <= x <= 7`. Each case states its clause for DeciDB, the same clause
-# over the oracle's columns, and the clause evaluated on DeciDB's answer.
+# Two INT rows, `0 <= x <= 7`. Each case states its clause for DeciDB and the same clause
+# over the oracle's columns.
 
 
 def _oracle_max_sq(o, xs):
@@ -103,7 +98,6 @@ _CONSTRAINT_CASES = [
         "max(power(x, 2)) >= 49",
         ObjSense.MINIMIZE,
         lambda o, xs: o.add_constraint({_oracle_max_sq(o, xs): 1.0}, ">=", 49.0),
-        lambda v: max(x * x for x in v) >= 49,
     ),
     # A composed term pushed down: `t >= q`. Before the definition: an internal error.
     (
@@ -111,7 +105,6 @@ _CONSTRAINT_CASES = [
         "sum(x) + max(power(x, 2)) <= 20",
         ObjSense.MAXIMIZE,
         lambda o, xs: o.add_constraint({**{x: 1.0 for x in xs}, _oracle_max_sq(o, xs): 1.0}, "<=", 20.0),
-        lambda v: sum(v) + max(x * x for x in v) <= 20,
     ),
     # `=` pushes neither way: `t = q`.
     (
@@ -119,7 +112,6 @@ _CONSTRAINT_CASES = [
         "sum(x) + max(power(x, 2)) = 30",
         ObjSense.MAXIMIZE,
         lambda o, xs: o.add_constraint({**{x: 1.0 for x in xs}, _oracle_max_sq(o, xs): 1.0}, "=", 30.0),
-        lambda v: sum(v) + max(x * x for x in v) == 30,
     ),
     # A factor whose sign the rows decide pushes neither way: `t = q`.
     (
@@ -127,7 +119,6 @@ _CONSTRAINT_CASES = [
         "(SELECT -1) * max(power(x, 2)) <= -25",
         ObjSense.MINIMIZE,
         lambda o, xs: o.add_constraint({_oracle_max_sq(o, xs): -1.0}, "<=", -25.0),
-        lambda v: -max(x * x for x in v) <= -25,
     ),
     # An INT body gets an INT helper, so the strict bound steps to 49.
     (
@@ -135,7 +126,6 @@ _CONSTRAINT_CASES = [
         "max(power(x, 2)) > 48",
         ObjSense.MINIMIZE,
         lambda o, xs: o.add_constraint({_oracle_max_sq(o, xs): 1.0}, ">=", 49.0),
-        lambda v: max(x * x for x in v) > 48,
     ),
     # The hard MIN. Before the definition: (7, 7), which breaks the clause.
     (
@@ -143,7 +133,6 @@ _CONSTRAINT_CASES = [
         "min(power(x, 2)) <= 4",
         ObjSense.MAXIMIZE,
         lambda o, xs: o.add_constraint({_oracle_min_sq(o, xs): 1.0}, "<=", 4.0),
-        lambda v: min(x * x for x in v) <= 4,
     ),
     # A SUM term beside a MIN or MAX is defined too. Before the definition: an internal error.
     (
@@ -156,7 +145,6 @@ _CONSTRAINT_CASES = [
             "<=",
             30.0,
         ),
-        lambda v: sum(x * x for x in v) + max(v) <= 30,
     ),
     # A body that goes negative: the helper has no floor of 0.
     (
@@ -168,7 +156,6 @@ _CONSTRAINT_CASES = [
             "<=",
             -24.0,
         ),
-        lambda v: min(x * x - 10 * x for x in v) <= -24,
     ),
     # RewriteAbs copies the MAX into two rows, pushed opposite ways; they share one helper `t = q`. With a
     # one-sided helper per copy: (2, 2), where the MAX is 4.
@@ -177,7 +164,6 @@ _CONSTRAINT_CASES = [
         "x <= 2 AND abs(max(power(x, 2)) - 4) >= 1",
         ObjSense.MAXIMIZE,
         lambda o, xs: _oracle_abs_at_least(o, xs, _oracle_max_sq(o, xs), 4.0, 1.0),
-        lambda v: max(v) <= 2 and abs(max(x * x for x in v) - 4) >= 1,
     ),
     # Two clauses read one helper, pushed both ways.
     (
@@ -185,7 +171,6 @@ _CONSTRAINT_CASES = [
         "max(power(x, 2)) >= 49 AND sum(x) + max(power(x, 2)) <= 60",
         ObjSense.MAXIMIZE,
         lambda o, xs: _two_readers(o, xs, _oracle_max_sq(o, xs)),
-        lambda v: max(x * x for x in v) >= 49 and sum(v) + max(x * x for x in v) <= 60,
     ),
     # The clause's `when` keeps row 2 only.
     (
@@ -193,7 +178,6 @@ _CONSTRAINT_CASES = [
         "when id = 2: sum(x) + max(power(x, 2)) <= 20",
         ObjSense.MAXIMIZE,
         lambda o, xs: o.add_constraint({xs[1]: 1.0, _oracle_max_sq(o, xs[1:]): 1.0}, "<=", 20.0),
-        lambda v: v[1] + v[1] * v[1] <= 20,
     ),
     # The reducer's own filter keeps row 2 for the MAX only.
     (
@@ -201,7 +185,6 @@ _CONSTRAINT_CASES = [
         "sum(x) + max(when id = 2: power(x, 2)) <= 20",
         ObjSense.MAXIMIZE,
         lambda o, xs: o.add_constraint({**{x: 1.0 for x in xs}, _oracle_max_sq(o, xs[1:]): 1.0}, "<=", 20.0),
-        lambda v: sum(v) + v[1] * v[1] <= 20,
     ),
 ]
 
@@ -222,16 +205,13 @@ def _oracle_abs_at_least(o, xs, z, center, gap):
     o.add_constraint({z: 1.0, b: big}, "<=", center - gap + big)
 
 
-@pytest.mark.parametrize(
-    "name,clause,sense,oracle_clause,holds", _CONSTRAINT_CASES, ids=[c[0] for c in _CONSTRAINT_CASES]
-)
-def test_defined_constraint_matches_oracle(decidb_cli_gurobi, oracle_solver, name, clause, sense, oracle_clause, holds):
+@pytest.mark.parametrize("name,clause,sense,oracle_clause", _CONSTRAINT_CASES, ids=[c[0] for c in _CONSTRAINT_CASES])
+def test_defined_constraint_matches_oracle(decidb_cli_gurobi, oracle_solver, name, clause, sense, oracle_clause):
     sql = (
         f"SELECT id, x FROM {_TWO_ROWS} DECIDE x(INT) SUCH THAT x <= 7 AND {clause} "
         f"{'MAXIMIZE' if sense == ObjSense.MAXIMIZE else 'MINIMIZE'} sum(x)"
     )
     rows, cols = decidb_cli_gurobi.execute(sql)
-    assert holds(_x_values(rows, cols)), f"{name}: the answer breaks the clause: {rows}"
 
     oracle_solver.create_model(f"defined_{name}")
     xs = [f"x_{i}" for i in range(len(_TWO_ROWS_DATA))]

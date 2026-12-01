@@ -6,6 +6,7 @@ import pytest
 
 from suites.language.cases import F3_AVG_LIMIT
 from suites.language.scope_cases import answer
+from testkit.judge.answer import judge_rows
 from testkit.harness.config import Mode
 
 
@@ -25,10 +26,13 @@ def test_data_reducers_have_no_aggregate_or_check_source_plan(decidb_cli):
     assert "AGGREGATE" not in plan.stdout, plan.stdout
     assert "CROSS_PRODUCT" not in plan.stdout, plan.stdout
     assert plan.stdout.count("COLUMN_DATA_SCAN") == 1, plan.stdout
-    assert answer(cli, "SET decide_direct_solve='off'; " + query) == [
-        {"x": 1},
-        {"x": 1},
-    ]
+    # Both rows against every assignment: the bound is sum(cap) / 3 over the caps 3 and 6.
+    judge_rows(
+        answer(cli, "SET decide_direct_solve='off'; " + query),
+        {"x0": range(2), "x1": range(2)},
+        lambda a: sum(a.values()) <= (3 + 6) / 3,
+        lambda a: sum(a.values()),
+    )
 
 
 def test_an_outer_reducers_spelling_names_its_inner_reducers(decidb_cli):

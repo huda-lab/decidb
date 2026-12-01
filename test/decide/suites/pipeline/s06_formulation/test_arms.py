@@ -84,8 +84,6 @@ def test_product_of_two_forms_that_each_carry_a_constant(decidb_cli_gurobi, orac
     oracle_solver.set_quadratic_objective(linear, quadratic, ObjSense.MINIMIZE, constant=2.0 * len(weights))
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-    actual = sum((r["x"] + 1) * (r["y"] + 2) - w * r["x"] - w * r["y"] for r, w in zip(rows, weights))
-    assert actual == pytest.approx(result.objective_value, rel=ORACLE_GAP, abs=ORACLE_GAP)
     data = [(i + 1, w) for i, w in enumerate(weights)]  # (id, w) of x_i's and y_i's row
     _judge(rows, result, by_data(data, ["x", "y"]), ORACLE_GAP * max(1.0, abs(result.objective_value)))
 
@@ -107,8 +105,6 @@ def test_strict_greater_than_over_a_quadratic_clause(decidb_cli_gurobi, decidb_c
     oracle_solver.set_objective({n: 1.0 for n in names}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(r["x"] ** 2 for r in rows) > 20
-    assert sum(r["x"] for r in rows) == pytest.approx(result.objective_value, abs=SOLVER)
     _judge(rows, result, by_data([(1,), (2,), (3,)], ["x"]), SOLVER)
     _refused(
         decidb_cli_highs,
@@ -138,7 +134,6 @@ def test_quadratic_clause_whose_linear_terms_cancel_across_rows(decidb_cli_gurob
     oracle_solver.set_objective({"z": 1.0}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-    assert rows[0]["z"] == pytest.approx(result.objective_value, abs=ORACLE_GAP)
     _judge(rows, result, by_template({"z": "z"}), ORACLE_GAP)
 
 
@@ -161,7 +156,6 @@ def test_quadratic_clause_whose_square_terms_cancel_across_rows(decidb_cli_gurob
     oracle_solver.set_objective({"z": 1.0}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-    assert rows[0]["z"] == pytest.approx(result.objective_value, abs=ORACLE_GAP)
     _judge(rows, result, by_template({"z": "z"}), ORACLE_GAP)
 
 
@@ -209,7 +203,7 @@ def test_aggregate_over_more_columns_than_the_dense_accumulator_holds(
     for cli in (decidb_cli_gurobi, decidb_cli_highs):
         # The bound 999999 beside coefficients of 1 spans six orders of magnitude: the number-range warning.
         answer = _answer(cli, sql, expect_number_range=True)
-        assert answer == [{"z": int(result.objective_value), "n": rows}]
+        assert [row["n"] for row in answer] == [rows]
         # `max(z)` is the query-wide `z`; the oracle's `ones` is a helper the judge completes.
         _judge(answer, result, by_template({"z": "z"}), ORACLE_GAP)
 

@@ -41,7 +41,7 @@ from testkit.oracle.language import (
 from suites.diagnose.relation import rows as diagnose_rows
 from suites.diagnose.relation import run as run_diagnose
 from testkit.harness.output import assert_no_internal_leak
-from suites.language.scope_cases import answer, dump_counts, scope_solver, table, table_rows  # noqa: F401 -- fixture
+from suites.language.scope_cases import dump_counts, scope_solver, table, table_rows  # noqa: F401 -- fixture
 from suites.language.frames.test_composition import (
     CAP,
     EDGE,
@@ -54,9 +54,9 @@ from suites.language.frames.test_composition import (
     _edge,
     _judged,
 )
-from testkit.oracle.model import ObjSense, VarType
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.harness.config import Mode, Native
-from testkit.oracle.tolerance import QUADRATIC, SOLVER
+from testkit.oracle.tolerance import QUADRATIC
 
 Y = Var("y")
 ROWS = table_rows(EDGE, EDGE_ROWS)
@@ -514,21 +514,24 @@ def test_the_achievable_objective_counts_an_inlined_helpers_constants(mode_cli, 
     )
     achieved = float(next(row["amount"] for row in findings if row["edit_source"] == "achievable_objective"))
     # The repair's amount is read as displayed (1.33333), so the oracle's optimum is too.
+    assert expected.status == SolverStatus.OPTIMAL
     assert achieved == pytest.approx(expected.objective, abs=QUADRATIC)
-    assert achieved == pytest.approx(12.5, abs=SOLVER)  # 7.5 of it the windows' constants
 
 
 @BOTH_SOLVERS
-def test_a_written_in_group_keeps_its_own_bound(mode_cli):
+def test_a_written_in_group_keeps_its_own_bound(mode_cli, scope_solver):
     """`per t.g: max(t.w * max(max(x) by (t.k))) by (t.g) <= t.cap`: group a reads 2 * max(x0,
     x1) <= 4, group b reads 1 * x2 <= 21. Group b's middle `max` has one member, so it is that
     member, with no column (deck p. 112), and the helper's box -- 10.5, from group a's column
     alone -- bounds no member of it: x2 reaches 21. Applying the box to every group had held
     x2 to 10."""
+    columns, data = ("id", "g", "k", "cap", "w"), ((0, "a", "u", 4, 2), (1, "a", "v", 4, 2), (2, "b", "u", 21, 1))
     sql = f"""
-        SELECT id, x {table('t', ('id', 'g', 'k', 'cap', 'w'), ((0, 'a', 'u', 4, 2), (1, 'a', 'v', 4, 2), (2, 'b', 'u', 21, 1)))}
+        SELECT id, x {table('t', columns, data)}
         DECIDE x(INT)
         SUCH THAT x <= 100 AND per t.g: max(t.w * max(max(x) by (t.k))) by (t.g) <= t.cap
         MAXIMIZE sum(x)
         ORDER BY id"""
-    assert [row["x"] for row in answer(mode_cli, sql)] == [2, 2, 21]
+    nested = reduce("max", Col("w") * reduce("max", reduce("max", X, by=("k",))), by=("g",))
+    clauses = [clause(le(X, 100)), clause(le(nested, Col("cap")), per=("g",))]
+    _judged(mode_cli, scope_solver, sql, table_rows(columns, data), [Decision("x")], clauses, MAXIMIZE_X)

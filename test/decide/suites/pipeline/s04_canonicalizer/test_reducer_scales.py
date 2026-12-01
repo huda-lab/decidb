@@ -56,15 +56,13 @@ from testkit.judge.answer import judge_against_oracle
 
 def _agrees_with_oracle(cli, solver, sql, rows, clauses, objective=None):
     """Judge `sql` against the scope oracle over `rows`, in the order the query sorts by: DeciDB's answer must satisfy
-    every clause, and its objective must equal the oracle's optimum. The objective defaults to MAXIMIZE SUM(x).
-    Returns the answer rows."""
+    every clause, and its objective must equal the oracle's optimum. The objective defaults to MAXIMIZE SUM(x)."""
     model = ScopedModel(rows, [Decision("x")])
     objective = objective or ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 1}),))
     result = answer(cli, sql)
     assert model.judge(result, clauses, objective) == pytest.approx(
         model.solve(solver, clauses, objective), abs=ORACLE_GAP
     )
-    return result
 
 
 def _x_at_most(bound):
@@ -171,10 +169,6 @@ def test_scaled_max_constraint(decidb_cli, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {c: i for i, c in enumerate(cols)}
-    # And the constraint the user wrote actually holds.
-    for r in rows:
-        assert 2.0 * int(r[ci["x"]]) * float(r[ci["v"]]) <= 10.0 + SOLVER
     judge_against_oracle(rows, cols, result, by_data(data, ["x"]), tolerance=SOLVER)
 
 
@@ -211,11 +205,6 @@ def test_scaled_max_in_composed_constraint(decidb_cli, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {c: i for i, c in enumerate(cols)}
-    xs = {int(r[ci["id"]]): int(r[ci["x"]]) for r in rows}
-    vs = dict(data)
-    lhs = sum(xs.values()) + 2.0 * max(xs[i] * vs[i] for i in xs)
-    assert lhs <= 12.0 + SOLVER, f"constraint violated: {lhs} > 12"
     judge_against_oracle(rows, cols, result, by_data(data, ["x"]), tolerance=SOLVER)
 
 
@@ -868,7 +857,7 @@ def test_unknown_sign_factor_on_max_constraint(decidb_cli, scope_solver):
     "some row attains the max" would leave the other rows free at x = 9, which the
     oracle's clause check (every row) and optimum both reject.
     """
-    rows = _agrees_with_oracle(
+    _agrees_with_oracle(
         decidb_cli,
         scope_solver,
         """
@@ -881,13 +870,11 @@ def test_unknown_sign_factor_on_max_constraint(decidb_cli, scope_solver):
         IDS,
         [_x_at_most(9), _reduced("max", "<=", 12, factor=3.0)],
     )
-    xs = [int(r["x"]) for r in rows]
-    assert max(xs) <= 4, f"constraint violated: 3 * MAX({xs}) > 12"
 
 
 def test_unknown_sign_factor_on_min_constraint(decidb_cli, scope_solver):
     """``(SELECT max(k)) * MIN(x) >= 3`` with k = 3, so ``MIN(x) >= 1``."""
-    rows = _agrees_with_oracle(
+    _agrees_with_oracle(
         decidb_cli,
         scope_solver,
         """
@@ -900,8 +887,6 @@ def test_unknown_sign_factor_on_min_constraint(decidb_cli, scope_solver):
         IDS,
         [_x_at_most(9), _reduced("min", ">=", 3, factor=3.0)],
     )
-    xs = [int(r["x"]) for r in rows]
-    assert min(xs) >= 1, f"constraint violated: 3 * MIN({xs}) < 3"
 
 
 def test_unknown_sign_factor_in_composed_constraint(decidb_cli, scope_solver):
@@ -910,7 +895,7 @@ def test_unknown_sign_factor_in_composed_constraint(decidb_cli, scope_solver):
     Feasible set: SUM(x) + 3*MAX(x) <= 12. The oracle's optimum of SUM(x) is the
     bar: a total above it pushes MAX up faster than the budget allows.
     """
-    rows = _agrees_with_oracle(
+    _agrees_with_oracle(
         decidb_cli,
         scope_solver,
         """
@@ -930,8 +915,6 @@ def test_unknown_sign_factor_in_composed_constraint(decidb_cli, scope_solver):
             ),
         ],
     )
-    xs = [int(r["x"]) for r in rows]
-    assert sum(xs) + 3 * max(xs) <= 12 + SOLVER, f"constraint violated: {xs}"
 
 
 def test_unknown_sign_factor_on_minmax_objective(decidb_cli, scope_solver):
@@ -973,7 +956,7 @@ def test_scaled_composed_minmax_over_a_join(decidb_cli, scope_solver):
     The oracle's optimum of SUM(x) is the bar; a column read at the wrong position
     changes the coefficients and so the objective.
     """
-    rows = _agrees_with_oracle(
+    _agrees_with_oracle(
         decidb_cli,
         scope_solver,
         """
@@ -997,9 +980,6 @@ def test_scaled_composed_minmax_over_a_join(decidb_cli, scope_solver):
             ),
         ],
     )
-    pairs = [(float(r["v"]), int(r["x"])) for r in rows]
-    lhs = sum(x for _, x in pairs) + 2 * max(v * x for v, x in pairs)
-    assert lhs <= 12 + SOLVER, f"constraint violated: {pairs} gives {lhs}"
 
 
 def test_decision_factor_in_objective_rejected(decidb_cli):
@@ -1033,7 +1013,7 @@ def test_composed_minmax_term_divided_by_constant(decidb_cli, scope_solver):
     multiplication, with `scale_divides` set; the physical layer inverts it once.
     w = (2,3), x <= 9; the objective is compared with the oracle's optimum.
     """
-    rows = _agrees_with_oracle(
+    _agrees_with_oracle(
         decidb_cli,
         scope_solver,
         """
@@ -1056,9 +1036,6 @@ def test_composed_minmax_term_divided_by_constant(decidb_cli, scope_solver):
             ),
         ],
     )
-    pairs = [(float(r["w"]), int(r["x"])) for r in rows]
-    lhs = sum(x for _, x in pairs) + max(w * x for w, x in pairs) / 2.0
-    assert lhs <= 12 + SOLVER, f"constraint violated: {pairs} gives {lhs}"
 
 
 # ---------------------------------------------------------------------------

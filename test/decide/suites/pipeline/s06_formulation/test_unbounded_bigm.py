@@ -42,13 +42,19 @@ import tempfile
 
 import pytest
 
+from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- fixture
 from testkit.harness.output import DeciDBCliError
 from testkit.harness.config import Mode, Native
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle, judge_language, judge_rows
+from testkit.oracle.language import Abs, AnrModel, Decision, Objective, Var, clause, ge, le, reduce
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.oracle.tolerance import QUADRATIC
 from testkit.judge.errors import UNBOUNDED
 
 # Three rows is enough for every shape here; the point is the model, not the data.
 _ROWS = "(VALUES (1),(2),(3)) t(id)"
+_IDS = [(1,), (2,), (3,)]
 
 
 def test_hard_minmax_over_unbounded_variable_is_refused(decidb_cli):
@@ -138,40 +144,32 @@ def test_refusal_is_identical_on_both_backends(decidb_cli_highs, decidb_cli_guro
         )
 
 
-def test_derived_bound_still_answers(decidb_cli):
+def test_derived_bound_still_answers(decidb_cli, scope_solver):
     """A bound DeciDB can derive is a bound. The refusal must not over-fire.
 
     Two derivations are exercised. ``SUM(x) <= 10`` with the default ``x >= 0``
     floor gives implied-bound propagation ``x <= 10``. And ``MAX(ABS(x - 5)) >= 3``
     reaches the outer indicator through an ABS auxiliary, whose own column box is
     derived from x's — without that, the outer Big-M would see an unbounded column
-    and refuse a query whose bound was there to be computed.
+    and refuse a query whose bound was there to be computed. Each answer is judged by the
+    language oracle.
     """
     lowering = decidb_cli.under(Mode(native=Native.OFF))
-    rows, cols = lowering.execute(
-        f"""
-        SELECT id, x FROM {_ROWS}
-        DECIDE x(REAL)
-        SUCH THAT SUM(x) <= 10 AND MAX(x) >= 5
-        MINIMIZE SUM(x)
-    """
-    )
-    ci = {c: i for i, c in enumerate(cols)}
-    xs = [float(r[ci["x"]]) for r in rows]
-    # DeciDB against a literal: no oracle side, so not ORACLE_GAP
-    assert abs(max(xs) - 5.0) <= 1e-4, f"expected max(x)=5, got {xs}"
-
-    rows, cols = lowering.execute(
-        f"""
-        SELECT id, x FROM {_ROWS}
-        DECIDE x(REAL)
-        SUCH THAT x >= 4 AND x <= 20 AND MAX(ABS(x - 5)) >= 3
-        MINIMIZE SUM(x)
-    """
-    )
-    ci = {c: i for i, c in enumerate(cols)}
-    xs = [float(r[ci["x"]]) for r in rows]
-    assert abs(sum(xs) - 16.0) <= QUADRATIC, f"expected SUM=16, got {xs}"
+    x = Var("x")
+    model = AnrModel([{"id": i} for (i,) in _IDS], [Decision("x", var_type=VarType.CONTINUOUS)])
+    minimize = Objective(ObjSense.MINIMIZE, reduce("sum", x))
+    for written, clauses in (
+        ("SUM(x) <= 10 AND MAX(x) >= 5", [clause(le(reduce("sum", x), 10)), clause(ge(reduce("max", x), 5))]),
+        (
+            "x >= 4 AND x <= 20 AND MAX(ABS(x - 5)) >= 3",
+            [clause(ge(x, 4)), clause(le(x, 20)), clause(ge(reduce("max", Abs(x - 5)), 3))],
+        ),
+    ):
+        rows = answer(lowering, f"SELECT id, x FROM {_ROWS} DECIDE x(REAL) SUCH THAT {written} MINIMIZE SUM(x)")
+        expected = model.solve(scope_solver, clauses, minimize)
+        assert expected.status == SolverStatus.OPTIMAL
+        reached = judge_language(model, sorted(rows, key=lambda row: row["id"]), clauses, minimize)
+        assert reached == pytest.approx(expected.objective, abs=QUADRATIC)
 
 
 def test_abs_auxiliary_box_is_derived(decidb_cli):
@@ -255,11 +253,17 @@ def test_native_path_still_answers_a_bounded_query(decidb_cli_gurobi):
         MINIMIZE SUM(x)
     """
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    assert [int(r[ci["x"]]) for r in rows] == [0, 0, 0], rows
+    # Every x from 0 to 2 on each row: no larger value can lower the sum.
+    judge_rows(
+        sorted((dict(zip(cols, row)) for row in rows), key=lambda row: row["id"]),
+        {f"x{i}": range(3) for i in range(3)},
+        lambda a: sum(a.values()) != 500,
+        lambda a: sum(a.values()),
+        maximize=False,
+    )
 
 
-def test_a_large_user_written_bound_is_not_mistaken_for_the_ceiling(decidb_cli):
+def test_a_large_user_written_bound_is_not_mistaken_for_the_ceiling(decidb_cli, oracle_solver):
     """A bound the user wrote is answered against, however large.
 
     The ceiling check only fires on a column the query left open. One bounded at
@@ -273,5 +277,10 @@ def test_a_large_user_written_bound_is_not_mistaken_for_the_ceiling(decidb_cli):
         MAXIMIZE SUM(x)
     """
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    assert [int(r[ci["x"]]) for r in rows] == [2000000000] * 3, rows
+    oracle_solver.create_model("large_user_written_bound")
+    for i in range(len(_IDS)):
+        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=2e9)
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(_IDS))}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_data(_IDS, ["x"]))

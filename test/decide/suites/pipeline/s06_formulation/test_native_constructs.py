@@ -25,6 +25,9 @@ That is why its A/B runs ``force`` against ``off`` rather than the default again
 would compare the lowering with itself. A construct is lowered only where the lowering is
 measured faster; for ABS it is not (Q10, a tie), so a declared ABS is native by default.
 
+Each arm's answer is judged by the language oracle (``testkit/oracle/language.py``), so the two agree by reaching
+its optimum.
+
 Covers:
   - test_native_and_lowered_agree: the A/B, over the ABS-maximize shapes
   - test_minmax_native_and_lowered_agree: the A/B, over the MIN/MAX shapes
@@ -52,42 +55,84 @@ import re
 import tempfile
 
 import pytest
+from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- fixture
 from testkit.harness.config import Mode, Native
+from testkit.judge.answer import judge_language
+from testkit.oracle.language import Abs, AnrModel, Col, Decision, Objective, Var, clause, eq, ge, le, ne, reduce
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.oracle.tolerance import SOLVER
 
 _FIXTURE = "(VALUES (1, 3.0), (2, 7.0), (3, 5.0)) v(id, target)"
+_FIXTURE_ROWS = [{"id": 1, "target": 3.0}, {"id": 2, "target": 7.0}, {"id": 3, "target": 5.0}]
+X = Var("x")
+MAXIMIZE, MINIMIZE = ObjSense.MAXIMIZE, ObjSense.MINIMIZE
+#: `|x - target|` on a row of `_FIXTURE`.
+_GAP = Abs(X - Col("target"))
+#: `x <= 10` beside the default floor 0.
+_BOX = clause(le(X, 10))
+
+
+def _judged(cli, solver, sql, rows, var_type, clauses, objective):
+    """DeciDB's answer to ``sql``, read by ``id``, judged by the language oracle over ``rows``: every generated
+    instance holds and the objective reaches the oracle's optimum."""
+    model = AnrModel(rows, [Decision("x", var_type=var_type)])
+    found = sorted(answer(cli, sql, model.warnings(clauses, objective)), key=lambda row: row["id"])
+    expected = model.solve(solver, clauses, objective)
+    assert expected.status == SolverStatus.OPTIMAL
+    assert judge_language(model, found, clauses, objective) == pytest.approx(expected.objective, abs=SOLVER)
+
 
 # The ABS-maximize subset, deliberately narrow. Constraint-side ABS in the easy
 # direction lowers exactly (`aux >= e`, `aux >= -e`), never needs a Big-M, and never
 # routes through the gate — A/B-ing it would exercise no new code. These are the
 # shapes that DO: a MAXIMIZE objective over ABS, and the hard-direction constraint
 # forms, which are the ones that get the sign indicator.
+#
+# Each entry: (name, the clauses and objective as written, the oracle's clauses, the oracle's objective).
+_SUM_X = reduce("sum", X)
 _ABS_MAXIMIZE_SHAPES = [
-    ("maximize objective", "SUCH THAT x >= 0 AND x <= 10 MAXIMIZE SUM(ABS(x - target))"),
-    ("hard constraint >=", "SUCH THAT x >= 0 AND x <= 10 AND ABS(x - target) >= 2 MINIMIZE SUM(x)"),
-    ("hard constraint =", "SUCH THAT x >= 0 AND x <= 10 AND ABS(x - target) = 2 MINIMIZE SUM(x)"),
-    ("hard constraint BETWEEN", "SUCH THAT x >= 0 AND x <= 10 AND ABS(x - target) BETWEEN 1 AND 4 MAXIMIZE SUM(x)"),
-    ("aggregate over ABS", "SUCH THAT x >= 0 AND x <= 10 AND MAX(ABS(x - target)) >= 3 MINIMIZE SUM(x)"),
+    (
+        "maximize objective",
+        "SUCH THAT x >= 0 AND x <= 10 MAXIMIZE SUM(ABS(x - target))",
+        [_BOX],
+        Objective(MAXIMIZE, reduce("sum", _GAP)),
+    ),
+    (
+        "hard constraint >=",
+        "SUCH THAT x >= 0 AND x <= 10 AND ABS(x - target) >= 2 MINIMIZE SUM(x)",
+        [_BOX, clause(ge(_GAP, 2))],
+        Objective(MINIMIZE, _SUM_X),
+    ),
+    (
+        "hard constraint =",
+        "SUCH THAT x >= 0 AND x <= 10 AND ABS(x - target) = 2 MINIMIZE SUM(x)",
+        [_BOX, clause(eq(_GAP, 2))],
+        Objective(MINIMIZE, _SUM_X),
+    ),
+    (
+        "hard constraint BETWEEN",
+        "SUCH THAT x >= 0 AND x <= 10 AND ABS(x - target) BETWEEN 1 AND 4 MAXIMIZE SUM(x)",
+        [_BOX, clause(ge(_GAP, 1)), clause(le(_GAP, 4))],
+        Objective(MAXIMIZE, _SUM_X),
+    ),
+    (
+        "aggregate over ABS",
+        "SUCH THAT x >= 0 AND x <= 10 AND MAX(ABS(x - target)) >= 3 MINIMIZE SUM(x)",
+        [_BOX, clause(ge(reduce("max", _GAP), 3))],
+        Objective(MINIMIZE, _SUM_X),
+    ),
 ]
 
 
-def _solve(cli, clause, extra_env=None):
-    sql = f"SELECT id, x FROM {_FIXTURE} DECIDE x(REAL) {clause}"
-    if extra_env:
-        cli = cli.with_env(extra_env)
-    rows, cols = cli.execute(sql)
-    ci = {c: i for i, c in enumerate(cols)}
-    # Compare by objective-relevant aggregate rather than row order, which the two
-    # formulations have no reason to agree on.
-    return sorted(round(float(r[ci["x"]]), 6) for r in rows)
-
-
-@pytest.mark.parametrize("name,clause", _ABS_MAXIMIZE_SHAPES, ids=[s[0] for s in _ABS_MAXIMIZE_SHAPES])
-def test_native_and_lowered_agree(decidb_cli_gurobi, name, clause):
-    """The gate's two arms must reach the same optimum. This is the A/B."""
-    native = _solve(decidb_cli_gurobi, clause, {"DECIDB_NATIVE_CONSTRUCTS": "force"})
-    lowered = _solve(decidb_cli_gurobi, clause, {"DECIDB_NATIVE_CONSTRUCTS": "off"})
-    assert native == lowered, f"{name}: native {native} != lowered {lowered}"
+@pytest.mark.parametrize("arm", ["force", "off"])
+@pytest.mark.parametrize(
+    "name,written,clauses,objective", _ABS_MAXIMIZE_SHAPES, ids=[s[0] for s in _ABS_MAXIMIZE_SHAPES]
+)
+def test_native_and_lowered_agree(decidb_cli_gurobi, scope_solver, name, written, clauses, objective, arm):
+    """The gate's two arms must reach the same optimum, the oracle's. This is the A/B."""
+    cli = decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": arm})
+    sql = f"SELECT id, x FROM {_FIXTURE} DECIDE x(REAL) {written}"
+    _judged(cli, scope_solver, sql, _FIXTURE_ROWS, VarType.CONTINUOUS, clauses, objective)
 
 
 def test_native_replaces_rows_with_a_general_constraint(decidb_cli_gurobi):
@@ -163,18 +208,21 @@ def test_abs_is_native_by_default_when_a_big_m_exists(decidb_cli_gurobi):
     assert default != lowered
 
 
-def test_native_abs_needs_no_bound(decidb_cli_gurobi):
+def test_native_abs_needs_no_bound(decidb_cli_gurobi, scope_solver):
     """The payoff: a query the Big-M path cannot formulate at all.
 
     ``x`` has no upper bound, so no finite M dominates ``|x - target|`` and the
     lowering path refuses. ``aux = |t|`` needs no M, so the native path answers —
-    x = 0 satisfies every ``|x - target| >= 2`` and minimizes the sum.
+    the oracle's optimum.
     """
-    clause = "SUCH THAT ABS(x - target) >= 2 MINIMIZE SUM(x)"
-    assert _solve(decidb_cli_gurobi, clause) == [0.0, 0.0, 0.0]
+    sql = f"SELECT id, x FROM {_FIXTURE} DECIDE x(REAL) SUCH THAT ABS(x - target) >= 2 MINIMIZE SUM(x)"
+    clauses = [clause(ge(_GAP, 2))]
+    _judged(
+        decidb_cli_gurobi, scope_solver, sql, _FIXTURE_ROWS, VarType.CONTINUOUS, clauses, Objective(MINIMIZE, _SUM_X)
+    )
 
     decidb_cli_gurobi.under(Mode(native=Native.OFF)).assert_error_at(
-        f"SELECT id, x FROM {_FIXTURE} DECIDE x(REAL) {clause}", kind="Invalid Input Error", at="ABS(x - target) >= 2"
+        sql, kind="Invalid Input Error", at="ABS(x - target) >= 2"
     )
 
 
@@ -199,79 +247,97 @@ def test_highs_never_takes_the_native_path(decidb_cli_highs):
 # would exercise no new code. These are the hard ones: constraint, objective,
 # two-level (per-keyed), and composed.
 #
-# Each entry carries the objective as a function of the returned rows, because that is
-# what "the same optimum" means. Comparing the ASSIGNMENT would be wrong: an optimum can
-# be attained by more than one assignment, and two formulations have no obligation to
-# break a tie the same way — as `composed objective` here actually does.
+# Each arm is judged by the objective it reaches, against the oracle's optimum, because that is what "the same
+# optimum" means. Comparing the ASSIGNMENT would be wrong: an optimum can be attained by more than one assignment,
+# and two formulations have no obligation to break a tie the same way — as `composed objective` here actually does.
 _GROUPED = "(VALUES (1,'a',3),(2,'a',5),(3,'b',2),(4,'b',7)) t(id, g, c)"
-
-
-def _sum_x(rows):
-    return sum(x for _g, _c, x in rows)
-
-
-def _sum_xc(rows):
-    return sum(c * x for _g, c, x in rows)
-
-
-def _max_xc(rows):
-    return max(c * x for _g, c, x in rows)
-
-
-def _min_xc(rows):
-    return min(c * x for _g, c, x in rows)
-
-
-def _max_group_sum_xc(rows):
-    per_group = {}
-    for g, c, x in rows:
-        per_group[g] = per_group.get(g, 0.0) + c * x
-    return max(per_group.values())
-
+_GROUPED_ROWS = [{"id": i, "g": g, "c": c} for i, g, c in ((1, "a", 3), (2, "a", 5), (3, "b", 2), (4, "b", 7))]
+_XC = X * Col("c")
+_SUM_XC = reduce("sum", _XC)
+_UNDER = lambda k: clause(le(X, k))  # noqa: E731
+_TOTAL_UNDER_6 = clause(le(_SUM_X, 6))
 
 _MINMAX_SHAPES = [
-    ("hard constraint MAX >=", "SUCH THAT x <= 9 AND MAX(x * c) >= 20 MINIMIZE SUM(x)", _sum_x),
-    ("hard constraint MIN <=", "SUCH THAT x <= 9 AND MIN(x * c) <= 3 MAXIMIZE SUM(x)", _sum_x),
-    ("hard constraint equality", "SUCH THAT x <= 9 AND MAX(x) = 5 MINIMIZE SUM(x * c)", _sum_xc),
-    ("hard constraint per", "SUCH THAT x <= 9 AND per g: max(x) by (g) >= 5 MINIMIZE SUM(x * c)", _sum_xc),
-    ("hard objective MAXIMIZE MAX", "SUCH THAT x <= 4 AND SUM(x) <= 6 MAXIMIZE MAX(x * c)", _max_xc),
-    ("hard objective MINIMIZE MIN", "SUCH THAT x >= 1 AND x <= 4 AND SUM(x) >= 3 MINIMIZE MIN(x * c)", _min_xc),
-    ("hard two-level objective", "SUCH THAT x <= 4 AND SUM(x) <= 6 MAXIMIZE max(per g: max(x * c) by (g))", _max_xc),
+    (
+        "hard constraint MAX >=",
+        "SUCH THAT x <= 9 AND MAX(x * c) >= 20 MINIMIZE SUM(x)",
+        [_UNDER(9), clause(ge(reduce("max", _XC), 20))],
+        Objective(MINIMIZE, _SUM_X),
+    ),
+    (
+        "hard constraint MIN <=",
+        "SUCH THAT x <= 9 AND MIN(x * c) <= 3 MAXIMIZE SUM(x)",
+        [_UNDER(9), clause(le(reduce("min", _XC), 3))],
+        Objective(MAXIMIZE, _SUM_X),
+    ),
+    (
+        "hard constraint equality",
+        "SUCH THAT x <= 9 AND MAX(x) = 5 MINIMIZE SUM(x * c)",
+        [_UNDER(9), clause(eq(reduce("max", X), 5))],
+        Objective(MINIMIZE, _SUM_XC),
+    ),
+    (
+        "hard constraint per",
+        "SUCH THAT x <= 9 AND per g: max(x) by (g) >= 5 MINIMIZE SUM(x * c)",
+        [_UNDER(9), clause(ge(reduce("max", X, by=("g",)), 5), per=("g",))],
+        Objective(MINIMIZE, _SUM_XC),
+    ),
+    (
+        "hard objective MAXIMIZE MAX",
+        "SUCH THAT x <= 4 AND SUM(x) <= 6 MAXIMIZE MAX(x * c)",
+        [_UNDER(4), _TOTAL_UNDER_6],
+        Objective(MAXIMIZE, reduce("max", _XC)),
+    ),
+    (
+        "hard objective MINIMIZE MIN",
+        "SUCH THAT x >= 1 AND x <= 4 AND SUM(x) >= 3 MINIMIZE MIN(x * c)",
+        [clause(ge(X, 1)), _UNDER(4), clause(ge(_SUM_X, 3))],
+        Objective(MINIMIZE, reduce("min", _XC)),
+    ),
+    (
+        "hard two-level objective",
+        "SUCH THAT x <= 4 AND SUM(x) <= 6 MAXIMIZE max(per g: max(x * c) by (g))",
+        [_UNDER(4), _TOTAL_UNDER_6],
+        Objective(MAXIMIZE, reduce("max", reduce("max", _XC, by=("g",)), per=("g",))),
+    ),
     (
         "hard two-level outer over group sums",
         "SUCH THAT x <= 4 AND SUM(x) <= 6 MAXIMIZE max(per g: sum(x * c) by (g))",
-        _max_group_sum_xc,
+        [_UNDER(4), _TOTAL_UNDER_6],
+        Objective(MAXIMIZE, reduce("max", reduce("sum", _XC, by=("g",)), per=("g",))),
     ),
-    ("composed constraint", "SUCH THAT x <= 9 AND SUM(x) + MAX(x * c) >= 20 MINIMIZE SUM(x)", _sum_x),
+    (
+        "composed constraint",
+        "SUCH THAT x <= 9 AND SUM(x) + MAX(x * c) >= 20 MINIMIZE SUM(x)",
+        [_UNDER(9), clause(ge(_SUM_X + reduce("max", _XC), 20))],
+        Objective(MINIMIZE, _SUM_X),
+    ),
     (
         "composed objective",
         "SUCH THAT x <= 4 AND SUM(x) <= 6 MAXIMIZE SUM(x) + MAX(x * c)",
-        lambda rows: _sum_x(rows) + _max_xc(rows),
+        [_UNDER(4), _TOTAL_UNDER_6],
+        Objective(MAXIMIZE, _SUM_X + reduce("max", _XC)),
     ),
 ]
 
 
-def _solve_grouped(cli, clause, extra_env=None):
-    """`(g, c, x)` per row, which is everything the objective functions above need."""
-    sql = f"SELECT id, g, c, x FROM {_GROUPED} DECIDE x(INT) {clause}"
-    if extra_env:
-        cli = cli.with_env(extra_env)
-    rows, cols = cli.execute(sql)
-    ci = {c: i for i, c in enumerate(cols)}
-    return [(r[ci["g"]], float(r[ci["c"]]), float(r[ci["x"]])) for r in rows]
+def _judged_grouped(cli, solver, written, clauses, objective):
+    """The query over `_GROUPED` with `written` after `DECIDE x(INT)`, judged by the language oracle."""
+    sql = f"SELECT id, g, c, x FROM {_GROUPED} DECIDE x(INT) {written}"
+    _judged(cli, solver, sql, _GROUPED_ROWS, VarType.INTEGER, clauses, objective)
 
 
-@pytest.mark.parametrize("name,clause,objective", _MINMAX_SHAPES, ids=[s[0] for s in _MINMAX_SHAPES])
-def test_minmax_native_and_lowered_agree(decidb_cli_gurobi, name, clause, objective):
-    """`z = MAX(t..)` and the indicator family must reach the same optimum.
+@pytest.mark.parametrize("arm", ["force", "off"])
+@pytest.mark.parametrize("name,written,clauses,objective", _MINMAX_SHAPES, ids=[s[0] for s in _MINMAX_SHAPES])
+def test_minmax_native_and_lowered_agree(decidb_cli_gurobi, scope_solver, name, written, clauses, objective, arm):
+    """`z = MAX(t..)` and the indicator family must reach the same optimum, the oracle's.
 
     MIN/MAX is the messiest construct — a constraint form, an objective form, a
     `per`-nested form and a composed form, each with its own hard branch — so the A/B
     runs over all of them rather than a representative.
     """
-    native = objective(_solve_grouped(decidb_cli_gurobi, clause, {"DECIDB_NATIVE_CONSTRUCTS": "force"}))
-    lowered = objective(_solve_grouped(decidb_cli_gurobi, clause, {"DECIDB_NATIVE_CONSTRUCTS": "off"}))
-    assert abs(native - lowered) <= SOLVER, f"{name}: native {native} != lowered {lowered}"
+    cli = decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": arm})
+    _judged_grouped(cli, scope_solver, written, clauses, objective)
 
 
 def test_minmax_prefers_the_lowering_when_a_big_m_exists(decidb_cli_gurobi):
@@ -323,48 +389,60 @@ def test_minmax_prefers_the_lowering_when_a_big_m_exists(decidb_cli_gurobi):
     assert binary_columns(forced) == 0, forced
 
 
-def test_native_minmax_needs_no_bound(decidb_cli_gurobi):
+def test_native_minmax_needs_no_bound(decidb_cli_gurobi, scope_solver):
     """The MIN/MAX payoff, matching the ABS one: no Big-M means no bound needed."""
-    clause = "SUCH THAT MAX(x) >= 5 MINIMIZE SUM(x * c)"
-    rows = _solve_grouped(decidb_cli_gurobi, clause)
-    # The cheapest way to reach MAX(x) = 5 is to put it on the smallest coefficient.
-    assert _sum_xc(rows) == 10.0, rows
+    written = "SUCH THAT MAX(x) >= 5 MINIMIZE SUM(x * c)"
+    clauses = [clause(ge(reduce("max", X), 5))]
+    _judged_grouped(decidb_cli_gurobi, scope_solver, written, clauses, Objective(MINIMIZE, _SUM_XC))
 
     decidb_cli_gurobi.under(Mode(native=Native.OFF)).assert_error_at(
-        f"SELECT id, g, c, x FROM {_GROUPED} DECIDE x(INT) {clause}", kind="Invalid Input Error", at="MAX(x) >= 5"
+        f"SELECT id, g, c, x FROM {_GROUPED} DECIDE x(INT) {written}", kind="Invalid Input Error", at="MAX(x) >= 5"
     )
 
 
 # `<>` shapes that reach the gate. A clause whose range collapses to a plain inequality never had a disjunction to
 # state, so it takes neither arm — `suites/pipeline/s06_formulation/test_not_equal_range_collapse.py` covers that
 # boundary.
+_MAXIMIZE_XC = Objective(MAXIMIZE, _SUM_XC)
 _NOT_EQUAL_SHAPES = [
-    ("per-row", "SUCH THAT x <= 9 AND x <> 5 MAXIMIZE SUM(x * c)", _sum_xc),
-    ("per-row under when", "SUCH THAT x <= 9 AND when g = 'a': x <> 5 MAXIMIZE SUM(x * c)", _sum_xc),
-    ("aggregate", "SUCH THAT x <= 9 AND SUM(x) <> 36 MAXIMIZE SUM(x * c)", _sum_xc),
-    ("aggregate per", "SUCH THAT x <= 9 AND per g: sum(x) by (g) <> 18 MAXIMIZE SUM(x * c)", _sum_xc),
-    ("both spellings at once", "SUCH THAT x <= 9 AND x <> 5 AND SUM(x) <> 36 MAXIMIZE SUM(x * c)", _sum_xc),
+    ("per-row", "SUCH THAT x <= 9 AND x <> 5 MAXIMIZE SUM(x * c)", [_UNDER(9), clause(ne(X, 5))]),
+    (
+        "per-row under when",
+        "SUCH THAT x <= 9 AND when g = 'a': x <> 5 MAXIMIZE SUM(x * c)",
+        [_UNDER(9), clause(ne(X, 5), when=lambda r: r["g"] == "a")],
+    ),
+    ("aggregate", "SUCH THAT x <= 9 AND SUM(x) <> 36 MAXIMIZE SUM(x * c)", [_UNDER(9), clause(ne(_SUM_X, 36))]),
+    (
+        "aggregate per",
+        "SUCH THAT x <= 9 AND per g: sum(x) by (g) <> 18 MAXIMIZE SUM(x * c)",
+        [_UNDER(9), clause(ne(reduce("sum", X, by=("g",)), 18), per=("g",))],
+    ),
+    (
+        "both spellings at once",
+        "SUCH THAT x <= 9 AND x <> 5 AND SUM(x) <> 36 MAXIMIZE SUM(x * c)",
+        [_UNDER(9), clause(ne(X, 5)), clause(ne(_SUM_X, 36))],
+    ),
 ]
 
 
-@pytest.mark.parametrize("name,clause,objective", _NOT_EQUAL_SHAPES, ids=[s[0] for s in _NOT_EQUAL_SHAPES])
-def test_not_equal_native_and_lowered_agree(decidb_cli_gurobi, name, clause, objective):
-    """`z==0 => LHS <= K-1` / `z==1 => LHS >= K+1` must mean the Big-M pair."""
-    native = objective(_solve_grouped(decidb_cli_gurobi, clause))
-    lowered = objective(_solve_grouped(decidb_cli_gurobi, clause, {"DECIDB_NATIVE_CONSTRUCTS": "off"}))
-    assert abs(native - lowered) <= SOLVER, f"{name}: native {native} != lowered {lowered}"
+@pytest.mark.parametrize("arm", ["on", "off"])
+@pytest.mark.parametrize("name,written,clauses", _NOT_EQUAL_SHAPES, ids=[s[0] for s in _NOT_EQUAL_SHAPES])
+def test_not_equal_native_and_lowered_agree(decidb_cli_gurobi, scope_solver, name, written, clauses, arm):
+    """`z==0 => LHS <= K-1` / `z==1 => LHS >= K+1` must mean the Big-M pair: both reach the oracle's optimum."""
+    cli = decidb_cli_gurobi.with_env({"DECIDB_NATIVE_CONSTRUCTS": arm})
+    _judged_grouped(cli, scope_solver, written, clauses, _MAXIMIZE_XC)
 
 
-def test_native_not_equal_needs_no_bound(decidb_cli_gurobi):
+def test_native_not_equal_needs_no_bound(decidb_cli_gurobi, scope_solver):
     """The `<>` payoff. An implication needs no constant, so it needs no bound.
 
     `x` has no upper bound, so the Big-M pair has no M and the lowering path refuses.
     """
-    clause = "SUCH THAT x <> 5 MINIMIZE SUM(x * c)"
-    assert _sum_xc(_solve_grouped(decidb_cli_gurobi, clause)) == 0.0
+    written = "SUCH THAT x <> 5 MINIMIZE SUM(x * c)"
+    _judged_grouped(decidb_cli_gurobi, scope_solver, written, [clause(ne(X, 5))], Objective(MINIMIZE, _SUM_XC))
 
     decidb_cli_gurobi.under(Mode(native=Native.OFF)).assert_error_at(
-        f"SELECT id, g, c, x FROM {_GROUPED} DECIDE x(INT) {clause}", kind="Invalid Input Error", at="x <> 5"
+        f"SELECT id, g, c, x FROM {_GROUPED} DECIDE x(INT) {written}", kind="Invalid Input Error", at="x <> 5"
     )
 
 

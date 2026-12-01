@@ -43,7 +43,7 @@ Covers:
 
 import pytest
 
-from testkit.judge.alignment import by_template
+from testkit.judge.alignment import by_data, by_template
 from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.oracle.encodings import emit_hard_inner_max
@@ -51,7 +51,7 @@ from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- sc
 from testkit.oracle.language import CONSTANT, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
-from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
+from testkit.oracle.tolerance import ORACLE_GAP
 
 
 #: The oracle's name of decision ``d`` on a lineitem row: its key, as the answer prints it.
@@ -106,21 +106,16 @@ def test_aggregate_vs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    xi, yi, qi = cols.index("x"), cols.index("y"), cols.index("l_quantity")
-    lhs = sum(int(r[xi]) * float(r[qi]) for r in rows)
-    rhs = sum(int(r[yi]) * float(r[qi]) for r in rows)
-    assert lhs <= rhs + SOLVER, f"constraint violated: {lhs} > {rhs}"
     judge_against_oracle(rows, cols, result, by_template({"x": _LINE.format(d="x"), "y": _LINE.format(d="y")}))
 
 
-def test_scalar_decision_as_reversed_bound(decidb_cli):
+def test_scalar_decision_as_reversed_bound(decidb_cli, duckdb_conn, oracle_solver):
     """``cap >= SUM(x)`` and ``SUM(x) <= cap`` are the same constraint.
 
     This is the pair the deleted flip existed to collapse, now collapsed one stage
-    later and on the bound tree. Comparing the two *queries* rather than either
-    one against a constant is the point: a canonicalizer that flipped the relation
-    without flipping the sign would still solve, and would still look plausible on
-    its own.
+    later and on the bound tree. Both queries are judged against one independent
+    model: a canonicalizer that flipped the relation without flipping the sign
+    would still solve, and would still look plausible on its own.
     """
     common = """
         SELECT c_custkey, x, cap
@@ -129,18 +124,19 @@ def test_scalar_decision_as_reversed_bound(decidb_cli):
         SUCH THAT {constraint} AND cap <= 12 AND x <= 12
         MAXIMIZE 3 * SUM(x) - 2 * cap
     """
-    forward, f_cols = decidb_cli.execute(common.format(constraint="SUM(x) <= cap"))
-    reversed_, r_cols = decidb_cli.execute(common.format(constraint="cap >= SUM(x)"))
-
-    assert f_cols == r_cols
-    fx, fc = f_cols.index("x"), f_cols.index("cap")
-    f_obj = 3 * sum(int(r[fx]) for r in forward) - 2 * int(forward[0][fc])
-    r_obj = 3 * sum(int(r[fx]) for r in reversed_) - 2 * int(reversed_[0][fc])
-    assert f_obj == r_obj, f"reversed form disagrees: {f_obj} vs {r_obj}"
-    # ... and it is the right answer, not merely a consistent one. A unit of cap
-    # unlocks a unit of SUM(x) worth 3 and costs 2, so cap is pushed to its own
-    # ceiling: cap = 12, SUM(x) = 12, objective 36 - 24.
-    assert f_obj == 12, f"expected the interior optimum 12, got {f_obj}"
+    keys = [key for (key,) in duckdb_conn.execute("SELECT c_custkey FROM customer WHERE c_custkey <= 20").fetchall()]
+    oracle_solver.create_model("scalar_decision_as_bound")
+    oracle_solver.add_variable("cap", VarType.INTEGER, lb=0.0, ub=12.0)
+    for key in keys:
+        oracle_solver.add_variable(f"x_{key}", VarType.INTEGER, lb=0.0, ub=12.0)
+    oracle_solver.add_constraint({**{f"x_{key}": 1.0 for key in keys}, "cap": -1.0}, "<=", 0.0)
+    oracle_solver.set_objective({**{f"x_{key}": 3.0 for key in keys}, "cap": -2.0}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    # Both spellings are judged against the one model: the right answer, not merely a consistent one.
+    for constraint in ("SUM(x) <= cap", "cap >= SUM(x)"):
+        rows, cols = decidb_cli.execute(common.format(constraint=constraint))
+        judge_against_oracle(rows, cols, result, by_template({"x": "x_{c_custkey}", "cap": "cap"}))
 
 
 def test_data_term_left_of_reducer(decidb_cli, duckdb_conn, oracle_solver):
@@ -189,12 +185,6 @@ def test_data_term_left_of_reducer(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    ci, xi = cols.index("cap"), cols.index("x")
-    cap_value = float(rows[0][ci])
-    assert all(abs(float(r[ci]) - cap_value) < SOLVER for r in rows), "cap is not query-wide"
-    total_x = sum(int(r[xi]) for r in rows)
-    for i in range(n):
-        assert data[i][2] - total_x <= cap_value + SOLVER, f"tuple {i} violated: {data[i][2]} - {total_x} > {cap_value}"
     judge_against_oracle(rows, cols, result, by_template({"x": _LINE.format(d="x"), "cap": "cap"}))
 
 
@@ -245,14 +235,10 @@ def test_composed_reducer_as_bound(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    xi, qi = cols.index("x"), cols.index("l_quantity")
-    picked = [float(r[qi]) for r in rows if int(r[xi]) == 1]
-    total = sum(picked)
-    assert total <= (max(picked) if picked else 0.0) + 30.0 + SOLVER, f"constraint violated: SUM={total}"
     judge_against_oracle(rows, cols, result, by_template({"x": _LINE.format(d="x")}))
 
 
-def test_reversed_per_row_bound(decidb_cli):
+def test_reversed_per_row_bound(decidb_cli, duckdb_conn, oracle_solver):
     """``5 >= x`` still binds, and now does so without a parsed-level rewrite.
 
     Kept as a regression pin rather than for its answer: this is the shape the
@@ -266,12 +252,18 @@ def test_reversed_per_row_bound(decidb_cli):
         DECIDE x(INT) SUCH THAT 5 >= x MAXIMIZE SUM(x)
     """
     )
-    assert len(rows) > 1
-    xi = cols.index("x")
-    assert all(int(r[xi]) == 5 for r in rows), rows
+    keys = [key for (key,) in duckdb_conn.execute("SELECT c_custkey FROM customer WHERE c_custkey <= 10").fetchall()]
+    assert len(keys) > 1
+    oracle_solver.create_model("reversed_per_row_bound")
+    for key in keys:
+        oracle_solver.add_variable(f"x_{key}", VarType.INTEGER, lb=0.0, ub=5.0)
+    oracle_solver.set_objective({f"x_{key}": 1.0 for key in keys}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{c_custkey}"}))
 
 
-def test_correlated_subquery_bound_on_either_side(decidb_cli):
+def test_correlated_subquery_bound_on_either_side(decidb_cli, oracle_solver):
     """A correlated scalar subquery remains row-varying in both orientations.
 
     The forward and reversed spellings must build the same per-row caps.  Using
@@ -284,14 +276,16 @@ def test_correlated_subquery_bound_on_either_side(decidb_cli):
         SUCH THAT {constraint}
         MAXIMIZE SUM(x)
     """
-    forward, f_cols = decidb_cli.execute(common.format(constraint="x <= (SELECT hi)"))
-    reversed_, r_cols = decidb_cli.execute(common.format(constraint="(SELECT hi) >= x"))
-
-    assert f_cols == r_cols
-    ii, hi, xi = (f_cols.index(name) for name in ("id", "hi", "x"))
-    f_values = [(int(r[ii]), int(r[hi]), int(r[xi])) for r in forward]
-    r_values = [(int(r[ii]), int(r[hi]), int(r[xi])) for r in reversed_]
-    assert f_values == r_values == [(1, 2, 2), (2, 4, 4)]
+    data = [(1, 2), (2, 4)]  # (id, hi)
+    oracle_solver.create_model("correlated_row_caps")
+    for i, (_, hi) in enumerate(data):
+        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=float(hi))
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    for constraint in ("x <= (SELECT hi)", "(SELECT hi) >= x"):
+        rows, cols = decidb_cli.execute(common.format(constraint=constraint))
+        judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_row_varying_bound_collapses_to_tightest_on_either_side(decidb_cli, oracle_solver):
@@ -319,8 +313,6 @@ def test_row_varying_bound_collapses_to_tightest_on_either_side(decidb_cli, orac
             MAXIMIZE SUM(x)
         """
         )
-        xi = cols.index("x")
-        actual_sum = sum(int(r[xi]) for r in rows)
 
         oracle_solver.create_model(f"row_varying_bound_{label}")
         for i in caps:
@@ -330,7 +322,6 @@ def test_row_varying_bound_collapses_to_tightest_on_either_side(decidb_cli, orac
         oracle_solver.set_objective({f"x_{i}": 1.0 for i in caps}, ObjSense.MAXIMIZE)
         result = oracle_solver.solve()
         assert result.status == SolverStatus.OPTIMAL
-        assert actual_sum == pytest.approx(result.objective_value)
         judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}))
 
 

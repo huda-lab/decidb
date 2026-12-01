@@ -12,16 +12,17 @@ rows collapse to one. The limit is evaluated in Python, in exact arithmetic. Row
 `cap`, so a window that read them would change the limit.
 """
 
-import math
 from fractions import Fraction
 
 import pytest
 
 from testkit.cases.sqltext import inline
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import agree_with_oracle, outcome, run
-from testkit.oracle.tolerance import FLOAT, SOLVER
+from testkit.oracle.tolerance import SOLVER
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -122,26 +123,18 @@ def _agree(cli, oracle_solver, rows, constraint, limits, warnings=()):
     for name in names.values():
         oracle_solver.add_variable(name, VarType.BINARY)
     weight = {row[0]: row[3] for row in rows}
-    constraints = []
     for members, limit in limits:
         # A NULL bound skips its instance.
         if limit is None:
             continue
         coefficients = {names[i]: float(weight[i]) for i in members}
-        constraints.append((members, limit))
         oracle_solver.add_constraint(coefficients, "<=", float(limit))
     oracle_solver.set_objective({names[row[0]]: row[5] for row in rows}, ObjSense.MAXIMIZE)
     oracle = oracle_solver.solve()
 
     def check_assignment(result, columns, mode):
         assert columns == ["id", "x"], mode
-        chosen = {row[0]: row[1] for row in result}
-        assert set(chosen) == set(names), mode
-        for members, limit in constraints:
-            used = sum(weight[i] * chosen[i] for i in members)
-            assert used <= limit + FLOAT, (mode, members, used, limit)
-        value = sum(row[5] * chosen[row[0]] for row in rows)
-        assert math.isclose(value, oracle.objective_value, abs_tol=SOLVER), (mode, value, oracle.objective_value)
+        judge_against_oracle(result, columns, oracle, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
     # A limit of 1e6 or more is a right-hand side of the model the solver is handed.
     large = any(limit is not None and abs(limit) >= 1e6 for _, limit in limits)
@@ -285,8 +278,7 @@ def test_rhs_subquery_that_is_null_skips_the_bound_on_both_paths(decidb_cli, ora
 
     def check_assignment(result, columns, mode):
         assert columns == ["id", "x"], mode
-        value = sum(profits[row[0]] * row[1] for row in result)
-        assert math.isclose(value, oracle.objective_value, abs_tol=SOLVER), (mode, value, oracle.objective_value)
+        judge_against_oracle(result, columns, oracle, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
     # The solver path alone says the clause constrains nothing.
     warnings = [f"'SUM(x) {op} (SELECT NULL::INTEGER)' constrains nothing"]
