@@ -37,7 +37,7 @@ from testkit.oracle.number_range import writes_number_out_of_range
 from suites.direct.oracle_common import agree_with_oracle
 from suites.direct.oracle_common import outcome as _run_all, run as _run, sql_literal, values_clause
 from testkit.oracle.tolerance import FLOAT, ORACLE_GAP, SOLVER
-from testkit.judge.errors import INFEASIBLE
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED, assert_error_text
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -1827,13 +1827,15 @@ R1_ERROR_CASES.update(
     "objective", ["MAXIMIZE when f: SUM(v*amount)", "MAXIMIZE SUM(when f: v*amount)"], ids=["front", "inside"]
 )
 @pytest.mark.parametrize(
-    "rows",
+    "rows, verdict",
     [
-        pytest.param((_srow(1, "a", 4.0, 1.0, math.nan), _srow(2, "a", 4.0, 1.0, 3.0, f=False)), id="nan_value"),
-        pytest.param((_srow(1, "a", 1e30, -1.0, 5.0), _srow(2, "a", 4.0, 1.0, 3.0, f=False)), id="unbounded"),
+        pytest.param((_srow(1, "a", 4.0, 1.0, math.nan), _srow(2, "a", 4.0, 1.0, 3.0, f=False)), None, id="nan_value"),
+        pytest.param(
+            (_srow(1, "a", 1e30, -1.0, 5.0), _srow(2, "a", 4.0, 1.0, 3.0, f=False)), UNBOUNDED, id="unbounded"
+        ),
     ],
 )
-def test_r1_objective_when_raises_the_solver_error_on_a_row_it_keeps(decidb_cli, rows, objective):
+def test_r1_objective_when_raises_the_solver_error_on_a_row_it_keeps(decidb_cli, rows, verdict, objective):
     sql = _scoped_sql(rows, "SUM(w*amount) <= 2", objective)
     with pytest.raises(DeciDBCliError) as solver_error:
         _run(decidb_cli, sql, "off")
@@ -1841,6 +1843,15 @@ def test_r1_objective_when_raises_the_solver_error_on_a_row_it_keeps(decidb_cli,
         _run(decidb_cli, sql, "require")
     assert "decide_direct_solve is 'require'" not in str(direct_error.value), "no rule applied to the query"
     assert str(direct_error.value) == str(solver_error.value)
+    if verdict is not None:
+        assert re.search(verdict, str(solver_error.value)), str(solver_error.value)
+        return
+    assert_error_text(
+        solver_error.value.message,
+        kind="Invalid Input Error",
+        at=objective.removeprefix("MAXIMIZE "),
+        word="'v' is NaN or infinite on some rows",
+    )
 
 
 @pytest.mark.parametrize("name", sorted(R1_ERROR_CASES))
@@ -2094,6 +2105,7 @@ def test_r1_a_nan_limit_of_reducers_raises_the_solver_error(decidb_cli, budget, 
         _run(decidb_cli, sql, "require")
     assert "decide_direct_solve is 'require'" not in str(direct_error.value), str(direct_error.value)
     assert str(direct_error.value) == str(solver_error.value)
+    assert_error_text(solver_error.value.message, kind="Invalid Input Error", at=budget, word="is NaN on some rows")
 
 
 # A budget limit read from the data is a column of side tables (`direct_bound`): each reducer's aggregate, and the
@@ -3013,7 +3025,7 @@ _PER_CLASS_ROWS = (
         pytest.param("per g: SUM(w*amount) <= 5", id="constant-limit"),
         pytest.param("per g: SUM(w*amount) by (g) <= cap", id="limit-per-class-group"),
         pytest.param("per g: SUM(w*amount) <= cap AND per g: SUM(w*amount) >= 1", id="range-of-two-class-clauses"),
-        pytest.param("when v > 1: per g: SUM(w*amount) <= cap", id="under-a-when"),
+        pytest.param("when v > 1 per g: SUM(w*amount) <= cap", id="under-a-when"),
     ],
 )
 def test_r1_a_budget_per_class_answers_as_the_solver_does(decidb_cli, budget):
@@ -3022,7 +3034,7 @@ def test_r1_a_budget_per_class_answers_as_the_solver_does(decidb_cli, budget):
         f"DECIDE amount(REAL) SUCH THAT amount BETWEEN 0 AND 2 AND {budget} MAXIMIZE SUM(v*amount)) q ORDER BY id"
     )
     direct = _run_all(decidb_cli, sql, "require")
-    assert direct != ("error", "direct_not_applied"), f"direct solve declined:\n{sql}"
+    assert direct[0] == "ok", direct
     assert direct == _run_all(decidb_cli, sql, "off")
 
 
@@ -3043,11 +3055,11 @@ def test_r1_a_budget_per_class_answers_as_the_solver_does(decidb_cli, budget):
 def test_r1_a_budget_per_class_has_no_instance_without_a_class(decidb_cli, rows):
     sql = (
         f"SELECT id, amount FROM (FROM (VALUES {rows}) t(id, g, w, v, cap) "
-        "DECIDE amount(REAL) SUCH THAT amount BETWEEN 0 AND 2 AND when v > 1: per g: SUM(w*amount) <= cap "
+        "DECIDE amount(REAL) SUCH THAT amount BETWEEN 0 AND 2 AND when v > 1 per g: SUM(w*amount) <= cap "
         "MAXIMIZE SUM(v*amount)) q ORDER BY id"
     )
     direct = _run_all(decidb_cli, sql, "require")
-    assert direct != ("error", "direct_not_applied"), f"direct solve declined:\n{sql}"
+    assert direct[0] == "ok", direct
     assert direct == _run_all(decidb_cli, sql, "off")
 
 

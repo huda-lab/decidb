@@ -29,6 +29,7 @@ from dataclasses import dataclass
 import pytest
 
 from testkit.harness.output import DeciDBCliError
+from testkit.judge.errors import assert_error_text
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.differential import error_class
@@ -907,6 +908,7 @@ def test_s3_a_fixed_value_that_raises_on_a_kept_row_raises_the_solvers_error(dec
         _run(decidb_cli, sql, "require")
     assert "decide_direct_solve is 'require'" not in str(direct_error.value), str(direct_error.value)
     assert str(direct_error.value) == str(solver_error.value)
+    assert_error_text(solver_error.value.message, kind="Conversion Error", at=fixes, word="value 300.0 can't be cast")
 
 
 def test_s3_constant_weights_that_add_up_past_a_double_raise_the_solvers_error(decidb_cli):
@@ -917,7 +919,7 @@ def test_s3_constant_weights_that_add_up_past_a_double_raise_the_solvers_error(d
     with pytest.raises(DeciDBCliError) as direct_error:
         _run(decidb_cli, sql, "require")
     assert "decide_direct_solve is 'require'" not in str(direct_error.value), "no rule applied to the query"
-    assert "Invalid Input Error:" in str(direct_error.value), str(direct_error.value)
+    assert_error_text(direct_error.value.message, kind="Invalid Input Error", at="1e308", word="is NaN or infinite")
 
 
 def test_s3_a_running_total_past_a_double_raises_where_the_solver_answers(decidb_cli):

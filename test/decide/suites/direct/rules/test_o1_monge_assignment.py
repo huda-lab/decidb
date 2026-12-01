@@ -326,8 +326,12 @@ def test_o1_monge_a_bad_position_on_the_last_row_raises_whatever_the_parent_read
     right = [(i, float(i)) for i in range(71)]
     sql = _sql(_case(f"MINIMIZE SUM({SQUARED} * x)", _squared, left=left, right=right), wrap)
     for mode in ("off", "require"):
-        with pytest.raises(DeciDBCliError, match="is NaN or infinite on some rows"):
-            run(decidb_cli, sql, mode)
+        decidb_cli.assert_error_at(
+            f"SET decide_direct_solve='{mode}'; {sql}",
+            kind="Invalid Input Error",
+            at=f"SUM({SQUARED} * x)",
+            word="is NaN or infinite on some rows",
+        )
 
 
 # A side the plan cannot scan twice is copied once and read from the copy. A filter that calls `random()` is volatile, so
@@ -490,8 +494,11 @@ def test_o1_monge_a_decimal_product_that_overflows_raises_on_both_paths_though_n
         f"MAXIMIZE SUM({PRODUCT} * x)) q"
     )
     for mode in ("off", "require"):
-        with pytest.raises(DeciDBCliError, match="Overflow in multiplication of DECIMAL"):
-            run(decidb_cli, sql, mode)
+        decidb_cli.assert_error_at(
+            f"SET decide_direct_solve='{mode}'; {sql}",
+            kind="Out of Range Error",
+            word="Overflow in multiplication of DECIMAL",
+        )
 
 
 # Maximizing a negated distance is minimizing the distance: the rule reads the objective as the minimization it is,

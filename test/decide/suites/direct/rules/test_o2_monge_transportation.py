@@ -290,10 +290,18 @@ def test_o2_monge_a_total_past_a_double_raises_on_both_paths(decidb_cli):
     # too large; the solver fails on the model. Which error each raises need not match.
     big = [(1, 1.0, 1e308), (2, 5.0, 1e308)]
     sql = _sql(_case(f"MINIMIZE SUM({ABS} * flow)", _abs, sources=big, destinations=[(1, 2.0, 1e308), (2, 4.0, 1e308)]))
-    with pytest.raises(DeciDBCliError, match="too large for a DOUBLE"):
-        run(decidb_cli, sql, "require")
-    with pytest.raises(DeciDBCliError, match="Invalid Input Error: the DECIDE query "):
-        run(decidb_cli, sql, "off", expect_number_range=True)
+    decidb_cli.assert_error_at(
+        f"SET decide_direct_solve='require'; {sql}",
+        kind="Invalid Input Error",
+        at="per s: SUM(flow) by (s) = s.supply",
+        word="the constraint computes a number too large for a DOUBLE",
+    )
+    decidb_cli.assert_error_at(
+        f"SET decide_direct_solve='off'; {sql}",
+        kind="Invalid Input Error",
+        word="the DECIDE query could not be solved",
+        expect_number_range=True,
+    )
 
 
 @pytest.mark.parametrize("wrap", ["limit_one", "count"])
@@ -304,8 +312,9 @@ def test_o2_monge_a_nan_mass_on_the_last_row_raises_whatever_the_parent_reads(de
     destinations = [(i, float(i), 1.0) for i in range(71)]
     sql = _sql(_case(f"MINIMIZE SUM({ABS} * flow)", _abs, sources=sources, destinations=destinations), wrap)
     for mode in ("off", "require"):
-        with pytest.raises(DeciDBCliError, match="is NaN on some rows"):
-            run(decidb_cli, sql, mode)
+        decidb_cli.assert_error_at(
+            f"SET decide_direct_solve='{mode}'; {sql}", kind="Invalid Input Error", at="s.supply", word="is NaN"
+        )
 
 
 def test_o2_monge_double_masses_are_checked_on_the_pairs_not_on_a_copy_of_them(decidb_cli):

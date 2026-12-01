@@ -1290,19 +1290,21 @@ def test_a1_a_late_bad_row_raises_with_a_row_check_in_front_of_the_verdict(decid
         lo_sql="CASE WHEN i = 4999 THEN 10.0 ELSE 0.0 END",
         tail="LIMIT 1",
     )
-    with pytest.raises(DeciDBCliError, match="NaN"):
-        _run(decidb_cli, both, "require")
+    decidb_cli.assert_error_at(
+        f"SET decide_direct_solve='require'; {both}", kind="Invalid Input Error", at="sum(q)", word="NaN"
+    )
 
 
 @pytest.mark.parametrize(
-    "problem,message",
+    "problem,verdict",
     [
-        ("x >= 5 AND x <= 3 MINIMIZE SUM(x)", "infeasible"),
-        ("x >= 0 MAXIMIZE SUM(x)", "unbounded"),
-        ("x <= 1e17 AND x >= 0 MAXIMIZE SUM(x)", "past 2\\^53"),
+        pytest.param("x >= 5 AND x <= 3 MINIMIZE SUM(x)", INFEASIBLE, id="infeasible"),
+        pytest.param("x >= 0 MAXIMIZE SUM(x)", UNBOUNDED, id="unbounded"),
+        # No verdict: the answer is past 2^53, raised at the declaration.
+        pytest.param("x <= 1e17 AND x >= 0 MAXIMIZE SUM(x)", None, id="past-2^53"),
     ],
 )
-def test_a1_a_constant_problem_raises_however_little_of_the_result_is_read(decidb_cli, problem, message):
+def test_a1_a_constant_problem_raises_however_little_of_the_result_is_read(decidb_cli, problem, verdict):
     decision = "x(INT)" if "1e17" in problem else "x(REAL)"
     for parent in (
         "SELECT id FROM ({}) q LIMIT 1",
@@ -1310,8 +1312,14 @@ def test_a1_a_constant_problem_raises_however_little_of_the_result_is_read(decid
         "SELECT id FROM ({}) q WHERE id = 2",
         "SELECT id, x FROM ({}) q ORDER BY id",
     ):
-        with pytest.raises(DeciDBCliError, match=message):
-            _run(decidb_cli, _constant_query(decision, problem, parent), "require")
+        sql = _constant_query(decision, problem, parent)
+        if verdict is None:
+            decidb_cli.assert_error_at(
+                f"SET decide_direct_solve='require'; {sql}", kind="Invalid Input Error", at="x(INT)", word="past 2^53"
+            )
+            continue
+        with pytest.raises(DeciDBCliError, match=verdict):
+            _run(decidb_cli, sql, "require")
     assert _run(decidb_cli, _constant_query(decision, problem, "SELECT id FROM ({}) q LIMIT 0"), "require")[0] == []
     empty = "SELECT id, x FROM (SELECT 1 AS id WHERE false) DECIDE " + decision + " SUCH THAT " + problem
     assert _run(decidb_cli, empty, "require")[0] == []

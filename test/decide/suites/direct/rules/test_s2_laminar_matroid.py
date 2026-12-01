@@ -35,7 +35,7 @@ import pytest
 
 from testkit.judge.answer import compare_solutions
 from testkit.harness.output import DeciDBCliError
-from testkit.judge.errors import INFEASIBLE, _assert_error_location
+from testkit.judge.errors import INFEASIBLE, _assert_error_location, assert_error_text
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.differential import error_class
@@ -723,7 +723,9 @@ def test_s2_leaves_what_it_cannot_prove_to_the_solver(decidb_cli, name):
     sql = f"SELECT id, x FROM (FROM {source} DECIDE x(BOOL) SUCH THAT {DECLINED[name]} MAXIMIZE SUM(score*x)) q ORDER BY id"
     with pytest.raises(DeciDBCliError) as declined:
         _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" in str(declined.value), declined.value
+    assert_error_text(
+        declined.value.message, kind="Invalid Input Error", at="require", word="no direct rule applies to this query"
+    )
     assert _outcome(decidb_cli, sql, "auto") == _outcome(decidb_cli, sql, "off")
     assert _outcome(decidb_cli, sql, "off")[0] == "ok"
 

@@ -785,7 +785,7 @@ def _with(index, **changes):
     return rows
 
 
-# name -> (sql, error class or message the direct path must raise).
+# name -> (sql, error class the direct path must raise).
 A2_ERROR_CASES = {
     "infinite_value": (_problem(_with(1, v=INF)), "invalid_value"),
     "infinite_value_under_a_scale": (
@@ -822,7 +822,7 @@ def test_a2_error_cases_fail_on_both_paths(decidb_cli, name):
         _run(decidb_cli, sql, "require")
     assert "decide_direct_solve is 'require'" not in str(direct_error.value), "no rule applied to the query"
     assert error_class(str(direct_error.value)) == error_class(str(solver_error.value))
-    assert expected in str(direct_error.value) or error_class(str(direct_error.value)) == expected
+    assert error_class(str(direct_error.value)) == expected, str(direct_error.value)
 
 
 def test_a2_a_bad_value_on_the_last_row_raises_under_count_and_where(decidb_cli):
@@ -1166,8 +1166,12 @@ def test_a2_weighted_agrees_inside_a_parent_context(decidb_cli, oracle_solver, b
 def test_a2_highs_refuses_a_square_whose_weight_is_read_from_the_data(decidb_cli_highs):
     # Recorded, not required of A2: on HiGHS the solver path cannot answer these queries (Gurobi does), so the
     # weighted forms are compared with Gurobi above. The refusal names the cause.
-    with pytest.raises(DeciDBCliError, match="sign is known only when the query runs"):
-        _run(decidb_cli_highs, _sql(W_CASES["positive_in_interior"]), "off")
+    decidb_cli_highs.assert_error_at(
+        f"SET decide_direct_solve='off'; {_sql(W_CASES['positive_in_interior'])}",
+        kind="Not implemented Error",
+        at="SUM(w * POWER(c - v, 2))",
+        word="sign is known only when the query runs",
+    )
 
 
 # name -> (sql, error class the two paths must share). The two paths must raise, whichever error each chooses.

@@ -58,13 +58,20 @@ def _points_at(cli, sql, at, mode="require"):
     cli.assert_error_at(f"SET decide_direct_solve='{mode}'; {sql}", kind="Invalid Input Error", at=str(at), word=word)
 
 
+_VERDICTS = {"infeasible": INFEASIBLE, "unbounded": UNBOUNDED}
+
+
 def _expect(cli, sql, expected, mode="require"):
-    """The error of `sql` under `mode` is `expected`: a text it holds, or the place a NaN or infinite value stands."""
+    """The error of `sql` under `mode` is `expected`: a verdict (`infeasible`, `unbounded`), the place a NaN or infinite
+    value stands, or DuckDB's own error as `(kind, word)`."""
     if isinstance(expected, At):
         _points_at(cli, sql, expected, mode)
+    elif isinstance(expected, tuple):
+        kind, word = expected
+        cli.assert_error_at(f"SET decide_direct_solve='{mode}'; {sql}", kind=kind, word=word)
     else:
         stderr = _raw(cli, sql, mode=mode).stderr
-        assert expected in stderr, stderr
+        assert re.search(_VERDICTS[expected], stderr), stderr
 
 
 def _has_decide_operator(plan):
@@ -134,7 +141,9 @@ def test_invalid_score_error_matches_solver_wording(decidb_cli, score):
     """
     solver = _raw(decidb_cli, sql, mode="off").stderr
     direct = _raw(decidb_cli, sql, mode="require").stderr
-    assert "Error" in direct, direct
+    assert_error_text(
+        direct, kind="Invalid Input Error", at="score * x", word="'score' is NaN or infinite on some rows"
+    )
     assert solver == direct
 
 
@@ -673,13 +682,19 @@ _O2_SQL = """
 """
 
 
-@pytest.mark.parametrize("supply, word", [("4.0", "infeasible"), ("'NaN'::DOUBLE", "NaN")])
-def test_o2_monge_errors_are_the_solvers_error_word_for_word(decidb_cli, supply, word):
+@pytest.mark.parametrize(
+    "supply, expected",
+    [
+        pytest.param("4.0", "infeasible", id="4.0-infeasible"),
+        pytest.param("'NaN'::DOUBLE", At("s.supply"), id="'NaN'::DOUBLE-NaN"),
+    ],
+)
+def test_o2_monge_errors_are_the_solvers_error_word_for_word(decidb_cli, supply, expected):
     # Totals of 6 against 5 are infeasible, with no row position, so one function builds the text for both paths. A NaN
     # supply raises the bound-side rewrite's own check, made on the pairs, with its caret under the bound.
     sql = _O2_SQL.format(supply=supply)
     direct = _raw(decidb_cli, sql, mode="require").stderr
-    assert word in direct, direct
+    _expect(decidb_cli, sql, expected)
     assert direct == _raw(decidb_cli, sql, mode="off").stderr
 
 
@@ -693,7 +708,7 @@ def test_s3_infeasible_error_is_the_solvers_error_word_for_word(decidb_cli):
         ) q
     """
     direct = _raw(decidb_cli, sql, mode="require").stderr
-    assert "infeasible" in direct and "decide_direct_solve is 'require'" not in direct, direct
+    assert re.search(INFEASIBLE, direct) and "decide_direct_solve is 'require'" not in direct, direct
     assert direct == _raw(decidb_cli, sql, mode="off").stderr
 
 
@@ -730,7 +745,11 @@ _N1_WEIGHT_ROWS = "(1, 3.0::DOUBLE, 1.0::DOUBLE), (2, 4.0::DOUBLE, {w}::DOUBLE)"
     [
         # A weight inside the square is read on every row the clause keeps. A negative one under SQRT is DuckDB's own error,
         # a NaN or infinite one names the slope as written, and one whose square is past a DOUBLE names the clause.
-        ("-4.0", "SUM(POWER(SQRT(w) * x, 2)) <= 25", "cannot take square root of a negative number"),
+        (
+            "-4.0",
+            "SUM(POWER(SQRT(w) * x, 2)) <= 25",
+            ("Out of Range Error", "cannot take square root of a negative number"),
+        ),
         ("'NaN'", "SUM(POWER(SQRT(w) * x, 2)) <= 25", At("SQRT(w)")),
         ("'Infinity'", "SUM(POWER(w * x, 2)) <= 25", At("w * x")),
         (
@@ -870,7 +889,7 @@ def test_a2_a_nan_data_bound_is_the_solvers_word_for_word(decidb_cli, declaratio
             "per ()",
             "SUM(w * POWER(c - v, 2))",
             "(1, 'a', 2.0, -1.0), (2, 'a', 3.0, -2.0)",
-            "is unbounded",
+            "unbounded",
         ),
     ],
 )
@@ -899,7 +918,7 @@ def test_a2_a_data_weight_is_the_solvers_word_for_word(decidb_cli, declaration, 
         ("'NaN'", "1.0", "0.0", "MAXIMIZE SUM(w*x*y - x)", At("w*x*y")),
         ("2.0", "1.0", "'Infinity'", "MINIMIZE SUM((x - t)*y)", At("t)*y")),
         ("2.0", "'NaN'", "0.0", "MAXIMIZE SUM(w*x*y - x)", At("<= cap")),
-        ("2.0", "-1.0", "0.0", "MAXIMIZE SUM(w*x*y - x)", "is infeasible"),
+        ("2.0", "-1.0", "0.0", "MAXIMIZE SUM(w*x*y - x)", "infeasible"),
     ],
 )
 def test_a3_errors_are_the_solvers_word_for_word(decidb_cli, w, cap, t, objective, message):
@@ -1043,7 +1062,7 @@ def test_unused_wide_output_is_pruned_without_losing_rank_or_bindings(decidb_cli
         ) q
     """
     for mode in ("require", "off"):
-        assert "payload boom" in _raw(decidb_cli, throwing, mode=mode).stderr
+        assert_error_text(_raw(decidb_cli, throwing, mode=mode).stderr, kind="Invalid Input Error", word="payload boom")
 
 
 def test_a1_unused_wide_columns_stay_out_of_the_barrier_and_computed_errors_stay_in(decidb_cli):
@@ -1082,7 +1101,7 @@ def test_a1_unused_wide_columns_stay_out_of_the_barrier_and_computed_errors_stay
         ) q
     """
     for mode in ("require", "off"):
-        assert "payload boom" in _raw(decidb_cli, throwing, mode=mode).stderr
+        assert_error_text(_raw(decidb_cli, throwing, mode=mode).stderr, kind="Invalid Input Error", word="payload boom")
 
 
 def test_inner_join_passthrough_prunes_stored_payload_but_keeps_computed_errors(decidb_cli):
@@ -1124,7 +1143,9 @@ def test_inner_join_passthrough_prunes_stored_payload_but_keeps_computed_errors(
         ) q
     """
     for mode in ("require", "off"):
-        assert "joined payload boom" in _raw(decidb_cli, setup + throwing, mode=mode).stderr
+        assert_error_text(
+            _raw(decidb_cli, setup + throwing, mode=mode).stderr, kind="Invalid Input Error", word="joined payload boom"
+        )
 
 
 def test_left_join_source_keeps_the_payload_in_the_plan_and_answers_like_the_solver(decidb_cli):
@@ -1171,7 +1192,9 @@ def test_a_filter_over_a_computed_column_keeps_the_computed_error(decidb_cli):
         ) q
     """
     for mode in ("require", "off"):
-        assert "filtered payload boom" in _raw(decidb_cli, throwing, mode=mode).stderr
+        assert_error_text(
+            _raw(decidb_cli, throwing, mode=mode).stderr, kind="Invalid Input Error", word="filtered payload boom"
+        )
 
 
 def test_invalid_forced_solver_and_disabled_optimizer_policy(decidb_cli):
@@ -1219,7 +1242,9 @@ def test_a_forced_solver_the_installation_lacks_is_refused(decidb_exe_path, tmp_
 @pytest.mark.smoke
 def test_an_unknown_direct_solve_mode_is_rejected(decidb_cli):
     result = decidb_cli.execute_raw("SET decide_direct_solve='sometimes'")
-    assert "decide_direct_solve must be off, auto, or require" in result.stderr, result.stderr
+    assert_error_text(
+        result.stderr, kind="Invalid Input Error", word="decide_direct_solve must be off, auto, or require"
+    )
 
 
 def test_an_empty_forced_solver_name_forces_nothing(decidb_cli):
@@ -1246,7 +1271,12 @@ def test_require_reports_the_conflict_before_it_looks_at_the_forced_backend(deci
     sql = _source_query((2.0, 9.0), 1)
     invalid = decidb_cli.with_env({"DECIDB_FORCE_SOLVER": "unknown_backend"})
     error = _raw(invalid, sql, mode="require").stderr
-    assert "decide_direct_solve is 'require' and DECIDB_FORCE_SOLVER is set" in error, error
+    assert_error_text(
+        error,
+        kind="Invalid Input Error",
+        at="require",
+        word="decide_direct_solve is 'require' and DECIDB_FORCE_SOLVER is set",
+    )
     assert "names no solver" not in error, error
 
 

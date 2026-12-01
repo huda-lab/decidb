@@ -13,6 +13,7 @@ import re
 import pytest
 
 from testkit.harness.output import DeciDBCliError
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED, assert_error_text
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.judge.alignment import by_template
 from testkit.judge.answer import judge_against_oracle
@@ -105,6 +106,9 @@ def test_unused_outputs_keep_the_row_count(decidb_cli, fixture):
     assert _run(decidb_cli, count)[0] == _run(decidb_cli, count, mode="off")[0]
 
 
+_VERDICTS = {"infeasible": INFEASIBLE, "unbounded": UNBOUNDED}
+
+
 @pytest.mark.parametrize("fixture,case", _LATE_ERRORS, ids=_case_ids(_LATE_ERRORS))
 def test_every_input_row_is_read_before_any_row_is_released(decidb_cli, fixture, case):
     # The solver reads every row before it returns, so a bad value on the last row raises however little of the
@@ -119,6 +123,9 @@ def test_every_input_row_is_read_before_any_row_is_released(decidb_cli, fixture,
             decidb_cli.assert_error_at(
                 f"SET decide_direct_solve='require'; {outer}", kind="Invalid Input Error", at=str(message)
             )
+        elif message in _VERDICTS:
+            stderr = _raw(decidb_cli, outer).stderr
+            assert re.search(_VERDICTS[message], stderr), (outer, stderr)
         else:
             assert message in _raw(decidb_cli, outer).stderr, outer
     rows, _ = _run(decidb_cli, f"SELECT {fixture.late_column} FROM ({decide}) q LIMIT 0")
@@ -191,7 +198,7 @@ _REFUSED_AT_PLANNING = [
 def test_near_misses_name_their_reason_and_keep_the_solver_plan(decidb_cli, fixture, case):
     sql = _near_miss_sql(fixture, case)
     required = _raw(decidb_cli, sql).stderr
-    assert "decide_direct_solve is 'require'" in required, (sql, required)
+    assert_error_text(required, kind="Invalid Input Error", at="require", word="no direct rule applies to this query")
     if fixture.rule == "S1_UNIFORM_MATROID" and case in _REFUSED_AT_PLANNING:
         # The rule declines (its reason above) and the solver plan refuses the bound at physical planning
         # (PhysicalDecide::CheckDecisionDomains), so EXPLAIN and the run raise one error, whichever way they are
@@ -199,11 +206,13 @@ def test_near_misses_name_their_reason_and_keep_the_solver_plan(decidb_cli, fixt
         messages = set()
         for mode in ("auto", "off"):
             for statement in (f"EXPLAIN {sql}", sql):
-                with pytest.raises(DeciDBCliError, match="is a BOOL decision") as refused:
+                with pytest.raises(DeciDBCliError) as refused:
                     decidb_cli.execute(f"SET decide_direct_solve='{mode}'; {statement}")
                 # The error's first line: DuckDB's verifier (DECIDB_VERIFY_SERIALIZER) parses an EXPLAIN again from
                 # its printed text, so its caret is not the run's.
-                messages.add(str(refused.value).splitlines()[0])
+                first = refused.value.message.splitlines()[0]
+                assert_error_text(first, kind="Invalid Input Error", at="x", word="is a BOOL decision")
+                messages.add(first)
         assert len(messages) == 1, messages
         return
     plan = _raw(decidb_cli, f"EXPLAIN {sql}", mode="auto")
@@ -253,7 +262,12 @@ def test_off_and_a_forced_backend_keep_the_solver_path(decidb_cli, fixture, mode
     assert _has_decide_operator(forced.stdout) and "Direct solve" not in forced.stdout
     rows, _ = _run(forced_cli, fixture.applies, mode="auto")
     assert rows == _run(decidb_cli, fixture.applies, mode="off")[0]
-    assert "DECIDB_FORCE_SOLVER is set" in _raw(forced_cli, fixture.applies).stderr
+    assert_error_text(
+        _raw(forced_cli, fixture.applies).stderr,
+        kind="Invalid Input Error",
+        at="require",
+        word="decide_direct_solve is 'require' and DECIDB_FORCE_SOLVER is set",
+    )
 
 
 @_ONE_RULE

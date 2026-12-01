@@ -37,6 +37,7 @@ import pytest
 
 from testkit.judge.answer import compare_solutions
 from testkit.harness.output import DeciDBCliError
+from testkit.judge.errors import assert_error_text
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.differential import error_class
@@ -898,7 +899,9 @@ def test_s1_leaves_a_constant_count_limit_beyond_1e20_to_the_solver(decidb_cli, 
     sql = _wrapped_sql(case, "plain")
     with pytest.raises(DeciDBCliError) as declined:
         _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" in str(declined.value), declined.value
+    assert_error_text(
+        declined.value.message, kind="Invalid Input Error", at="require", word="no direct rule applies to this query"
+    )
     # The solver warns about the 1e30 on both of its runs: `auto` runs it because the rule declined.
     _agree(decidb_cli, oracle_solver, case, modes=("off",))
     assert _outcome(decidb_cli, sql, "auto", expect_number_range=True) == _outcome(
@@ -1114,6 +1117,12 @@ def test_s1_column_coefficient_raises_the_solver_error(decidb_cli, rows):
         _run(decidb_cli, sql, "require")
     assert "decide_direct_solve is 'require'" not in str(direct_error.value), str(direct_error.value)
     assert str(direct_error.value) == str(solver_error.value)
+    assert_error_text(
+        solver_error.value.message,
+        kind="Invalid Input Error",
+        at="w*x <= 1",
+        word="'w' is NaN or infinite on some rows",
+    )
 
 
 # A bound or a coefficient of a fixed row that raises (300 does not fit a TINYINT) on a row its clause keeps raises on both
@@ -1136,6 +1145,7 @@ def test_s1_a_fixed_value_that_raises_on_a_kept_row_raises_the_solvers_error(dec
         _run(decidb_cli, sql, "require")
     assert "decide_direct_solve is 'require'" not in str(direct_error.value), str(direct_error.value)
     assert str(direct_error.value) == str(solver_error.value)
+    assert_error_text(solver_error.value.message, kind="Conversion Error", at=fixes, word="value 300 can't be cast")
 
 
 @pytest.mark.parametrize("objective", ["when flag: SUM(score*x)", "SUM(when flag: score*x)"], ids=["front", "inside"])
@@ -1147,6 +1157,12 @@ def test_s1_objective_when_raises_the_solver_error_on_a_row_it_keeps(decidb_cli,
         _run(decidb_cli, sql, "require")
     assert "decide_direct_solve is 'require'" not in str(direct_error.value), str(direct_error.value)
     assert str(direct_error.value) == str(solver_error.value)
+    assert_error_text(
+        solver_error.value.message,
+        kind="Invalid Input Error",
+        at=objective,
+        word="'score' is NaN or infinite on some rows",
+    )
 
 
 @pytest.mark.parametrize("name", sorted(S1_ERROR_CASES))
@@ -1527,6 +1543,7 @@ def test_s1_reducer_bound_errors_fail_on_both_paths(decidb_cli, name):
     message = str(direct_error.value)
     assert "decide_direct_solve is 'require'" not in message, f"direct solve declined:\n{message}"
     assert error_class(message) == error_class(str(solver_error.value)), (message, str(solver_error.value))
+    assert_error_text(solver_error.value.message, kind="Invalid Input Error", at=constraint, word="is NaN on some rows")
 
 
 # A NaN on a row the clause's `when` drops is never read (nothing is computed on a dropped row), so the query solves,
@@ -1608,7 +1625,9 @@ def test_s1_reducer_bound_declines_what_it_cannot_read_exactly(decidb_cli, name)
     )
     with pytest.raises(DeciDBCliError) as declined:
         _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" in str(declined.value), declined.value
+    assert_error_text(
+        declined.value.message, kind="Invalid Input Error", at="require", word="no direct rule applies to this query"
+    )
     assert _outcome(decidb_cli, sql, "auto") == _outcome(decidb_cli, sql, "off")
 
 
@@ -1871,6 +1890,7 @@ def test_s1_a_nan_bound_of_reducers_raises_the_solver_error(decidb_cli, constrai
         _run(decidb_cli, sql, "require")
     assert "decide_direct_solve is 'require'" not in str(direct_error.value), str(direct_error.value)
     assert str(direct_error.value) == str(solver_error.value)
+    assert_error_text(solver_error.value.message, kind="Invalid Input Error", at=constraint, word="is NaN on some rows")
 
 
 # `per g: C` is one constraint per class of g (D6): a count bounds the whole total in each class, with a bound the class
@@ -1886,7 +1906,7 @@ _PER_CLASS_ROWS = "(1, 'a', 9.0, 4), (2, 'a', 8.0, 4), (3, 'b', 7.0, 2), (4, 'b'
         pytest.param("per g: SUM(x) by (g) <= cap", id="bound-per-class-group"),
         pytest.param("per g: SUM(x) >= 1 AND per g: SUM(x) <= cap", id="range-of-two-class-clauses"),
         pytest.param("per g: SUM(x) <= cap AND per g: SUM(x) >= 2", id="two-class-clauses"),
-        pytest.param("when score > 5: per g: SUM(x) <= cap", id="under-a-when"),
+        pytest.param("when score > 5 per g: SUM(x) <= cap", id="under-a-when"),
     ],
 )
 def test_s1_a_count_per_class_answers_as_the_solver_does(decidb_cli, constraint):
@@ -1895,7 +1915,7 @@ def test_s1_a_count_per_class_answers_as_the_solver_does(decidb_cli, constraint)
         f"DECIDE x(BOOL) SUCH THAT {constraint} MAXIMIZE SUM(score*x)) q ORDER BY id"
     )
     direct = _outcome(decidb_cli, sql, "require")
-    assert direct != ("error", "direct_not_applied"), f"direct solve declined:\n{sql}"
+    assert direct[0] == "ok", direct
     assert direct == _outcome(decidb_cli, sql, "off")
 
 
@@ -1916,10 +1936,10 @@ def test_s1_a_count_per_class_answers_as_the_solver_does(decidb_cli, constraint)
 def test_s1_a_clause_per_class_has_no_instance_without_a_class(decidb_cli, rows):
     sql = (
         f"SELECT id, x FROM (FROM (VALUES {rows}) t(id, g, score, cap) "
-        "DECIDE x(BOOL) SUCH THAT when score > 5: per g: SUM(x) <= cap MAXIMIZE SUM(score*x)) q ORDER BY id"
+        "DECIDE x(BOOL) SUCH THAT when score > 5 per g: SUM(x) <= cap MAXIMIZE SUM(score*x)) q ORDER BY id"
     )
     direct = _outcome(decidb_cli, sql, "require")
-    assert direct != ("error", "direct_not_applied"), f"direct solve declined:\n{sql}"
+    assert direct[0] == "ok", direct
     assert direct == _outcome(decidb_cli, sql, "off")
 
 
