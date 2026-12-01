@@ -12,6 +12,7 @@ Open work on the test suites. How the suite is built is [design.md](design.md); 
   re-solve of the edited query.
 - **Decision needed.** Whether each test builds the elastic program of `../diagnostics/infeasible/done.md` § Elastic
   engine in gurobipy (min dropped groups, then Σ data slack, then Σ α·edit slack) as the oracle of the repair.
-- **Recommendation.** Yes: the expected amount is the oracle's slack and the expected text the clause loosened by it.
+- **Ruling (owner, 2026-12-01).** Yes: each test builds the elastic program in gurobipy from the documented
+  definition, and DeciDB's repair is judged against that oracle's optimum.
 - **Done when.** No repair amount, text or success in `suites/diagnose/` comes from a hand-worked number or a DeciDB
   re-solve; `./test/decide/run_tests.sh -k diagnose` passes.
