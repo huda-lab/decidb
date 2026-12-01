@@ -7,7 +7,7 @@ them; none comes from DeciDB.
 
 import pytest
 
-from suites.diagnose.elastic import Elastic, Rows, Undefined, data, drop, edit, render
+from suites.diagnose.elastic import DATA, Elastic, Rows, Undefined, _reads_as, data, drop, edit, render
 from testkit.oracle.language import GLOBAL, PER_ROW, AnrModel, Col, Decision, Var, clause, eq, ge, le, lt, ne, reduce
 from testkit.oracle.model import VarType
 from testkit.oracle.tolerance import QUADRATIC
@@ -46,6 +46,7 @@ def _cap_and_floor():
     "text, amounts, expected",
     [
         pytest.param("x <= 5", [10.0], "x <= 15", id="literal-raised"),
+        pytest.param("x <= 1e+18", [1.4e19], "x <= 15000000000000000000", id="literal-in-exponent-form"),
         pytest.param("when g = 'a': x >= 18", [8.0], "when g = 'a': x >= 10", id="literal-lowered"),
         pytest.param("x >= hi", [4.0], "x >= hi - 4", id="offset-lowered"),
         pytest.param("x <= cap * o", [2.5], "x <= cap * o + 2.5", id="offset-raised"),
@@ -58,6 +59,19 @@ def test_render(text, amounts, expected):
     """Each rendering rule: a literal moves outward, any other bound takes an offset, an `=` its sign, a two-ended
     clause its moved end; an end that did not move keeps its text."""
     assert render(text, amounts) == expected
+
+
+@pytest.mark.parametrize(
+    "suggested, reads",
+    [
+        pytest.param("x <= 1.5e+19", True, id="same-number-other-form"),
+        pytest.param("x <= 1.6e+19", False, id="other-number"),
+        pytest.param("y <= 1.5e+19", False, id="other-text"),
+    ],
+)
+def test_a_suggested_change_reads_its_numbers_by_value(suggested, reads):
+    """The docs say which number a suggested change holds, not how it prints."""
+    assert _reads_as(suggested, "x <= 15000000000000000000") is reads
 
 
 # ---------------------------------------------------------------------------
@@ -235,6 +249,20 @@ def test_the_data_tier_is_spent_before_the_editable_one(oracle_solver):
     assert (optimum.data, optimum.edit) == (pytest.approx(0.0), pytest.approx(10000.0))
     # The least repair reads as the relation's edits: the moved cap, by its amount.
     assert optimum.edits == [{"subject": "10000*x <= 0", "edit_kind": "loosen", "amount": pytest.approx(10000.0)}]
+
+
+def test_an_end_that_reads_data_is_of_the_data_tier(oracle_solver):
+    """`x BETWEEN 10 AND hi` with `hi` 5: its data end takes no offset while its literal end can move, so moving the
+    data end is not least."""
+    model = AnrModel([{"id": 1, "hi": 5}], [Decision("x", var_type=VarType.CONTINUOUS, lb=float("-inf"))])
+    program = Elastic(
+        model,
+        [edit("x BETWEEN 10 AND hi", lambda s: clause(ge(X, 10 - s)), (DATA, lambda s: clause(le(X, Col("hi") + s))))],
+    )
+    sql = "SELECT x FROM (VALUES (1, 5)) t(id, hi) DECIDE x(REAL) SUCH THAT x BETWEEN 10 AND hi"
+    program.judge(oracle_solver, sql, [_finding("x BETWEEN 10 AND hi", "x BETWEEN 5 AND hi", 5.0)])
+    with pytest.raises(AssertionError, match="data offsets"):
+        program.judge(oracle_solver, sql, [_finding("x BETWEEN 10 AND hi", "x BETWEEN 10 AND hi + 5", 5.0)])
 
 
 def test_a_drop_layer_is_entered_only_when_loosening_cannot_repair(oracle_solver):

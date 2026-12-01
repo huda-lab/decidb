@@ -7,7 +7,7 @@ loosens it (``x <= 5 + s``, ``x >= lo - s``, an ``=`` signed, ``x = 5 + s``). Th
 user can retype; ``data``, a bound whose written right side reads data (a virtual offset); and ``drop``, a source
 group that is removed or kept whole (``<>``, ``IN``, ``norm(e, 0)``), whose statement takes no slack. A two-ended
 clause (a ``BETWEEN``, or an ``=`` on MIN or MAX, which is a range) has one part per end, lower end first, each with
-its own slack. A part the language oracle does not state (a product of decisions, ``IN``, ``norm(e, 0)``) is a
+its own slack; an end whose bound reads data is a part of its own tier, ``(DATA, statement)``. A part the language oracle does not state (a product of decisions, ``IN``, ``norm(e, 0)``) is a
 ``Rows`` part: the recorder statements it adds.
 
 The program, in the slack scope the query runs in:
@@ -134,6 +134,7 @@ class _Part:
     slack: str | None  # the slack decision; None for a drop-only part
     minus: str | None  # the second slack of an `=`
     sense: str | None  # the comparison of a language part
+    tier: str  # the knob's, or a two-ended clause's end of its own (``(DATA, statement)``)
 
 
 # ---------------------------------------------------------------------------
@@ -141,7 +142,9 @@ class _Part:
 # ---------------------------------------------------------------------------
 
 _OPERATOR = re.compile(r" (<=|>=|<>|<|>|=) ")
-_LITERAL = re.compile(r"-?\d+(\.\d+)?")
+_LITERAL = re.compile(r"-?\d+(\.\d+)?(e[+-]?\d+)?")
+#: A number in a rendered clause.
+_NUMBER = re.compile(r"\d+(?:\.\d+)?(?:e[+-]?\d+)?")
 
 
 def _number(value: float) -> str:
@@ -179,6 +182,15 @@ def render(text: str, amounts: Sequence[float]) -> str:
     return f"{lhs} {operator} {_moved(bound, delta)}"
 
 
+def _reads_as(suggested: str, rendering: str) -> bool:
+    """Whether ``suggested`` is ``rendering``: the same text, its numbers equal by value within ``FLOAT``. The docs do
+    not say how a number prints (``1.5e+19`` or ``15000000000000000000``), only which number it is."""
+    if _NUMBER.split(suggested) != _NUMBER.split(rendering):
+        return False
+    pairs = zip(_NUMBER.findall(suggested), _NUMBER.findall(rendering))
+    return all(math.isclose(float(a), float(b), rel_tol=FLOAT, abs_tol=FLOAT) for a, b in pairs)
+
+
 def _split(text: str) -> tuple[str, str, str]:
     """``text`` at its comparison: the last spaced operator, after any ``when``/``per`` in front."""
     matches = list(_OPERATOR.finditer(text))
@@ -205,9 +217,10 @@ class Elastic:
         slacks = []
         for k, knob in enumerate(knobs):
             for j, statement in enumerate(knob.parts):
+                tier, statement = statement if isinstance(statement, tuple) else (knob.tier, statement)
                 sense = None if isinstance(statement, Rows) else statement(lift(0.0)).body.sense
-                if knob.tier == DROP:
-                    self.parts.append(_Part(knob, statement, None, None, sense))
+                if tier == DROP:
+                    self.parts.append(_Part(knob, statement, None, None, sense, tier))
                     continue
                 key = knob.key if scope == "expanded" else GLOBAL
                 # A strict comparison steps onto the whole numbers (D60), so its slack is whole too: the side it
@@ -216,7 +229,7 @@ class Elastic:
                 name = f"__slack{k}_{j}"
                 minus = f"{name}_minus" if sense == "=" else None
                 slacks += [Decision(n, key=key, var_type=whole, lb=0.0) for n in (name, minus) if n]
-                self.parts.append(_Part(knob, statement, name, minus, sense))
+                self.parts.append(_Part(knob, statement, name, minus, sense, tier))
         self.model = AnrModel(model.rows, [*model.decisions.values(), *slacks])
         self._index = {id(row): i for i, row in enumerate(self.model.rows)}
         self._vertices: list | None = None
@@ -291,7 +304,7 @@ class Elastic:
             return self._vertices
         ranges: dict[str, tuple] = {}
         for part in self.parts:
-            if part.knob.tier == EDIT:
+            if part.tier == EDIT:
                 for column, readings in self._rows_of(part):
                     lo, hi = ranges.get(column, (min(readings), max(readings)))
                     ranges[column] = (min(lo, *readings), max(hi, *readings))
@@ -327,7 +340,7 @@ class Elastic:
         index = self._index
         total = lift(0.0)
         for part in self.parts:
-            if part.knob.tier != tier:
+            if part.tier != tier:
                 continue
             factor = Col(lambda row, p=part: weight(self._column(p.slack, index[id(row)])))
             body = Var(part.slack) + Var(part.minus) if part.minus else Var(part.slack)
@@ -336,7 +349,7 @@ class Elastic:
         return total
 
     def _has(self, tier: str) -> bool:
-        return any(part.knob.tier == tier for part in self.parts)
+        return any(part.tier == tier for part in self.parts)
 
     def _solve(self, solver, dropped, *, tier=None, weight=None, budget=None, pins=None):
         """The program with ``dropped`` omitted: minimizing ``tier``'s slack (weighted by ``weight``), under
@@ -447,7 +460,7 @@ class Elastic:
         ), f"the repair drops {dropped}; the least repair drops {len(optimum.dropped)}, e.g. {optimum.dropped}"
         feasible = self._solve(solver, tuple(dropped), pins=pins)
         assert feasible.status == SolverStatus.OPTIMAL, f"the repair leaves the query infeasible: {pins}"
-        tiers = {p.slack: p.knob.tier for p in self.parts if p.slack}
+        tiers = {p.slack: p.tier for p in self.parts if p.slack}
         offsets = sum(abs(a) for c, a in pins.items() if tiers[c.split("#")[0]] == DATA)
         assert TWO_GAPS.holds(offsets, optimum.data), f"data offsets {offsets}, least {optimum.data}"
         loosened = {c: a for c, a in pins.items() if tiers[c.split("#")[0]] == EDIT and a != 0.0}
@@ -494,7 +507,7 @@ class Elastic:
             amounts = [0.0] * len(parts)
             amounts[j] = amount
             renderings.append(render(text, amounts))
-            if suggested == renderings[-1]:
+            if _reads_as(suggested, renderings[-1]):
                 return part
         raise AssertionError(f"{text!r} loosened by {amount} reads {renderings}, not {suggested!r}")
 
