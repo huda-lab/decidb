@@ -36,8 +36,8 @@ class Weight(float):
 #: subclass of ``int`` or ``float`` is written as its built-in type's ``repr`` writes it, not as its own ``repr``.
 ROWS = {
     "none": (None, "NULL", "INTEGER", "CAST(NULL AS INTEGER)"),
-    "true": (True, "TRUE", "BOOLEAN", "true"),
-    "false": (False, "FALSE", "BOOLEAN", "false"),
+    "true": (True, "TRUE", "BOOLEAN", "TRUE"),
+    "false": (False, "FALSE", "BOOLEAN", "FALSE"),
     "int": (5, "5", "INTEGER", "CAST(5 AS INTEGER)"),
     "negative-int": (-3, "-3", "BIGINT", "CAST(-3 AS BIGINT)"),
     "int-subclass": (Count(3), "3", "INTEGER", "CAST(3 AS INTEGER)"),

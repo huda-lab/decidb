@@ -5,8 +5,7 @@ as a constant of a given SQL type: every value but a Boolean is cast, so a colum
 comes first. Both write the infinities and NaN as cast strings, which ``repr`` cannot write.
 
 The values are a closed set, ``SqlValue``. Any other type raises ``TypeError``: the renderers this one replaced
-disagreed on it (``str`` against ``repr``), so no one text is right. A Boolean keeps the two spellings they gave it,
-``TRUE`` without a type and ``true`` with one.
+disagreed on it (``str`` against ``repr``), so no one text is right.
 
 ``stored`` and ``inline`` write rows, each a mapping from column name to value, with ``literal``: as a ``CREATE TABLE``
 and an ``INSERT`` statement, or as a ``VALUES`` source whose every value is cast to its column's type. ``columns`` gives
@@ -36,7 +35,7 @@ def typed_literal(value: SqlValue, sql_type: str) -> str:
     on which row comes first."""
     match value:
         case bool():
-            return "true" if value else "false"
+            return _value_text(value)
         case float() if math.isinf(value):
             return f"CAST('{'' if value > 0 else '-'}Infinity' AS {sql_type})"
         case float() if math.isnan(value):
