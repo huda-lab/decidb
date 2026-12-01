@@ -254,7 +254,8 @@ class DeciDBCli:
                 if not line.startswith("Warning:") and not line.startswith(STATUS_MARKER_PREFIX)
             ]
             if error_lines:
-                raise DeciDBCliError("\n".join(error_lines), status=status)
+                rows, columns = read_rows(proc.stdout)
+                raise DeciDBCliError("\n".join(error_lines), status=status, rows=rows, columns=columns)
 
         return read_rows(proc.stdout)
 

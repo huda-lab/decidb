@@ -40,7 +40,7 @@ from testkit.harness.config import (
     scaled,
 )
 from testkit.harness.ledger import NUMBER_RANGE_WARNING, NumberRangeWarningMismatch, settle_number_range_warning
-from testkit.harness.output import read_rows
+from testkit.harness.output import DeciDBCliError, read_rows
 from testkit.harness.suite_log import SuiteLog
 from testkit.judge.errors import assert_error_output
 from testkit.plugins import run_config
@@ -369,6 +369,24 @@ def test_a_number_range_warning_printed_other_than_once_per_run_is_a_mismatch(st
 )
 def test_read_rows_reads_the_table_after_any_preamble(stdout, rows, columns):
     assert read_rows(stdout) == (rows, columns)
+
+
+def test_a_suboptimal_answer_raises_with_its_status_and_its_rows(monkeypatch):
+    """A SUBOPTIMAL answer prints its rows and its caveat together: the error carries the marker's status and the
+    rows, which a test judges."""
+    from testkit.harness import cli as cli_module
+
+    stderr = "a caveat\nDECIDB_STATUS: SUBOPTIMAL\n"
+    monkeypatch.setattr(cli_module, "run_in_session", lambda *args, **kwargs: completed("'id','x'\n1,2.5\n", stderr))
+    with pytest.raises(DeciDBCliError) as raised:
+        DeciDBCli(EXE, DB).execute("SELECT 1")
+    error = raised.value
+    assert (error.message, error.status, error.rows, error.columns) == (
+        "a caveat",
+        "SUBOPTIMAL",
+        [(1, 2.5)],
+        ["id", "x"],
+    )
 
 
 # ---------------------------------------------------------------------------

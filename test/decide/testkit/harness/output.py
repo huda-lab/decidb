@@ -143,11 +143,18 @@ class DeciDBCliError(Exception):
     line when the CLI emitted one (currently only ``"SUBOPTIMAL"``), else ``None``.
     Tests branch on it instead of grepping the user-facing message, whose wording is
     deliberately owned by the user-facing-output principle and changes over time.
+
+    ``rows`` and ``columns`` are what stdout held beside it, as ``read_rows`` reads them: a SUBOPTIMAL answer prints its
+    rows and its caveat together.
     """
 
-    def __init__(self, message: str, status: str | None = None) -> None:
+    def __init__(
+        self, message: str, status: str | None = None, rows: list[tuple] = (), columns: list[str] = ()
+    ) -> None:
         self.message = message
         self.status = status
+        self.rows = list(rows)
+        self.columns = list(columns)
         super().__init__(f"DeciDB CLI error: {message}")
 
 

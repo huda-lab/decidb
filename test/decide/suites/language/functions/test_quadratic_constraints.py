@@ -3,7 +3,7 @@
 Covers QCQP: quadratic constraints with linear or quadratic objectives.
 Each correctness test formulates the same QCQP in gurobipy using the
 ``set_quadratic_objective`` / ``add_quadratic_constraint`` oracle API and
-compares optimality.
+judges DeciDB's rows against the whole oracle model (``_assert_oracle_obj``).
 
 Expansion rules used throughout:
   POWER(x - t, 2)             = x^2 - 2·t·x + t^2
@@ -18,60 +18,69 @@ Cites: guide §3, guide §3.1.
 """
 
 import functools
+from dataclasses import dataclass
 
 import pytest
 
-from testkit.harness.output import DeciDBCliError
-from testkit.judge.alignment import by_data, by_template
+from testkit.harness.output import ERROR_HEADER, DeciDBCliError
+from testkit.judge.alignment import Alignment, by_data, by_template, unaligned
 from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.oracle.tolerance import QUADRATIC, SQUARE
 from testkit.judge.errors import INFEASIBLE, assert_installation_gap
 
 
-def _expect_gurobi(func, _retries=3):
-    """Decorator: run test, accept a HiGHS quadratic rejection as passing, and
-    tolerate Gurobi's nondeterministic SUBOPTIMAL termination.
+@dataclass(frozen=True, eq=False)
+class _Answer:
+    """DeciDB's rows and columns, and whether the solver proved them optimal."""
 
-    The tight ``POWER(expr, 2) <= 0`` (equality-via-quadratic) constraints used
-    here are non-convex knife-edge surfaces. Gurobi intermittently returns
-    status 13 (SUBOPTIMAL) — a feasible incumbent it could not *prove* optimal.
-    DeciDB returns those rows with a caveat on stderr rather than relabelling the
-    termination as OPTIMAL, and ``DeciDBCli.execute`` surfaces any stderr as an
-    error, so the caveat reaches us as a ``DeciDBCliError``. That is a legitimate
-    transient outcome, not a correctness bug: we retry for a proven-OPTIMAL solve
-    (so the oracle assertion still runs in the common case) and only ``skip`` if
-    every attempt hits SUBOPTIMAL.
+    rows: list[tuple]
+    cols: list[str]
+    proven: bool
 
-    The SUBOPTIMAL case is recognised by ``DeciDBCliError.status``, set from the
-    ``DECIDB_STATUS:`` marker line. Do **not** match the caveat's prose here: that
-    text is owned by the user-facing-output principle and is reworded freely. It was
-    reworded once already, which silently disabled this retry and turned the file
-    into an intermittent failure.
-    """
+
+#: The SUBOPTIMAL answers the running test has not judged yet: ``_expect_gurobi`` fails a test that leaves one.
+_UNJUDGED: list[_Answer] = []
+
+
+def _run(cli, sql) -> _Answer:
+    """``sql``'s answer. Gurobi may end a non-convex QCQP SUBOPTIMAL: a feasible incumbent it could not prove optimal,
+    which DeciDB returns with a caveat on stderr. That answer is judged as any other, its optimality aside
+    (``_assert_oracle_obj``), and its caveat must be printed: stderr holds a line besides the ``DECIDB_STATUS:``
+    marker, and no error. The marker, not the caveat's wording, says the answer is SUBOPTIMAL."""
+    try:
+        rows, cols = cli.execute(sql)
+        return _Answer(rows, cols, proven=True)
+    except DeciDBCliError as error:
+        if error.status != "SUBOPTIMAL":
+            raise
+        assert error.message.strip() and not ERROR_HEADER.search(error.message), error.message
+        answer = _Answer(error.rows, error.columns, proven=False)
+        _UNJUDGED.append(answer)
+        return answer
+
+
+def _expect_gurobi(func):
+    """Decorator: run the test, and accept a HiGHS quadratic rejection as passing. Every SUBOPTIMAL answer the test
+    reads must be judged (``_run``)."""
 
     @functools.wraps(func)
     def wrapper(*args, **kwargs):
-        last_suboptimal = None
-        for _ in range(_retries):
-            try:
-                return func(*args, **kwargs)
-            except DeciDBCliError as e:
-                if e.status == "SUBOPTIMAL":
-                    last_suboptimal = str(e)
-                    continue  # Gurobi nondeterminism — retry for a proven optimum
-                assert_installation_gap(kwargs["decidb_cli"].backend(), str(e))
-                return
-        pytest.skip(
-            "Gurobi returned SUBOPTIMAL on this non-convex QCQP on every attempt "
-            f"— nondeterministic, not a correctness failure: {last_suboptimal}"
-        )
+        _UNJUDGED.clear()
+        try:
+            func(*args, **kwargs)
+        except DeciDBCliError as e:
+            assert_installation_gap(kwargs["decidb_cli"].backend(), str(e))
+            return
+        assert not _UNJUDGED, f"a SUBOPTIMAL answer the test never judged: {_UNJUDGED}"
 
     return wrapper
 
 
-def _assert_oracle_obj(oracle_solver, decidb_obj, tol=SQUARE):
-    """Solve the oracle, assert its objective matches ``decidb_obj``, and return its result.
+def _assert_oracle_obj(oracle_solver, answer: _Answer, align: Alignment, decidb_obj, tol=SQUARE) -> bool:
+    """Solve the oracle and judge ``answer``'s rows, lined up by ``align``, against its whole model: bounds, whole
+    values, every constraint and, for an answer the solver proved optimal, ``decidb_obj`` against the optimum. Return
+    whether the answer is proven optimal, so a test checks a property of the optimum only then.
 
     The tolerance is looser than the linear suite's 1e-4 because QCQP
     constraints of the form ``POWER(expr, 2) <= 0`` are only satisfied to
@@ -83,11 +92,14 @@ def _assert_oracle_obj(oracle_solver, decidb_obj, tol=SQUARE):
     """
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL, f"Oracle failed to solve: status={result.status}"
-    diff = abs(decidb_obj - result.objective_value)
-    assert diff <= tol, (
-        f"Objective mismatch: DeciDB={decidb_obj:.6f}, " f"Oracle={result.objective_value:.6f}, diff={diff:.6f}"
+    assert answer.proven or align.reason is None, "a SUBOPTIMAL answer that prints no decision cannot be judged"
+    restated = decidb_obj if answer.proven else None
+    judge_against_oracle(
+        answer.rows, answer.cols, result, align, restated_objective=restated, tolerance=tol, objective=answer.proven
     )
-    return result
+    if answer in _UNJUDGED:
+        _UNJUDGED.remove(answer)
+    return answer.proven
 
 
 def _aggregate_sq_dev(data, target_idx, rhs, weight_idx=None):
@@ -108,9 +120,10 @@ def _aggregate_sq_dev(data, target_idx, rhs, weight_idx=None):
 
 
 @_expect_gurobi
-def test_aggregate_quadratic_constraint_data_only_offset(decidb_cli):
+def test_aggregate_quadratic_constraint_data_only_offset(decidb_cli, oracle_solver):
     """Quadratic aggregate constraints subtract fixed LHS offsets from RHS."""
-    rows, cols = decidb_cli.execute(
+    answer = _run(
+        decidb_cli,
         """
         SELECT id, ROUND(x, 4) AS x, target, cost
         FROM (
@@ -120,13 +133,18 @@ def test_aggregate_quadratic_constraint_data_only_offset(decidb_cli):
         SUCH THAT x >= 0 AND x <= 10
             AND SUM(POWER(x - target, 2) + cost) <= 3
         MAXIMIZE SUM(x)
-    """
+    """,
     )
-    id_idx = cols.index("id")
-    x_idx = cols.index("x")
-    expected = {1: 1.0, 2: 2.0}
-    for row in rows:
-        assert float(row[x_idx]) == pytest.approx(expected[int(row[id_idx])], abs=QUADRATIC)
+    data = [(1, 1.0, 1.0), (2, 2.0, 2.0)]
+    oracle_solver.create_model("qcp_data_only_offset")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, lb=0.0, ub=10.0)
+    # Σ((x_i - t_i)^2 + cost_i) <= 3: the costs move to the right-hand side.
+    linear, quadratic, adj_rhs = _aggregate_sq_dev(data, 1, 3.0 - sum(cost for _, _, cost in data))
+    oracle_solver.add_quadratic_constraint(linear=linear, quadratic=quadratic, sense="<=", rhs=adj_rhs, name="budget")
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
+    x_col = answer.cols.index("x")
+    _assert_oracle_obj(oracle_solver, answer, by_data(data, ["x"]), sum(float(r[x_col]) for r in answer.rows))
 
 
 # ===================================================================
@@ -153,7 +171,8 @@ class TestQuadraticConstraintCorrectness:
                 AND POWER(x - target, 2) <= 0
             MAXIMIZE SUM(x)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
         data = duckdb_conn.execute(f"SELECT CAST(id AS BIGINT), CAST(target AS DOUBLE) FROM ({data_sql})").fetchall()
 
         oracle_solver.create_model("qcp_zero_budget")
@@ -176,8 +195,7 @@ class TestQuadraticConstraintCorrectness:
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        judge_against_oracle(rows, cols, oracle_result, by_data(data, ["x"]), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_data(data, ["x"]), decidb_obj)
 
     @_expect_gurobi
     def test_aggregate_budget_with_linear_objective(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -202,7 +220,8 @@ class TestQuadraticConstraintCorrectness:
         n = len(data)
 
         for budget in (3.0, 75.0):
-            rows, cols = decidb_cli.execute(base_sql.format(budget=budget))
+            answer = _run(decidb_cli, base_sql.format(budget=budget))
+            rows, cols = answer.rows, answer.cols
 
             oracle_solver.create_model(f"qcp_agg_budget_{int(budget)}")
             for i in range(n):
@@ -227,8 +246,7 @@ class TestQuadraticConstraintCorrectness:
 
             x_col = cols.index("x")
             decidb_obj = sum(float(r[x_col]) for r in rows)
-            oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-            judge_against_oracle(rows, cols, oracle_result, by_data(data, ["x"]), tolerance=SQUARE)
+            _assert_oracle_obj(oracle_solver, answer, by_data(data, ["x"]), decidb_obj)
 
     @_expect_gurobi
     def test_multi_variable_inner_expression(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -246,7 +264,8 @@ class TestQuadraticConstraintCorrectness:
                 AND POWER(2*x + y - c, 2) <= 0
             MAXIMIZE SUM(x + y)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
 
         oracle_solver.create_model("qcp_cross_terms")
         oracle_solver.add_variable("x", VarType.CONTINUOUS, lb=0.0, ub=10.0)
@@ -264,8 +283,7 @@ class TestQuadraticConstraintCorrectness:
         xv = float(rows[0][cols.index("x")])
         yv = float(rows[0][cols.index("y")])
         decidb_obj = xv + yv
-        oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        judge_against_oracle(rows, cols, oracle_result, by_template({"x": "x", "y": "y"}), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_template({"x": "x", "y": "y"}), decidb_obj)
 
     @_expect_gurobi
     def test_negated_power(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -285,7 +303,8 @@ class TestQuadraticConstraintCorrectness:
                 AND SUM(-POWER(x - target, 2)) >= -50
             MAXIMIZE SUM(x)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
         data = [(1, 10.0), (2, 20.0), (3, 30.0)]
         n = len(data)
 
@@ -313,8 +332,7 @@ class TestQuadraticConstraintCorrectness:
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        judge_against_oracle(rows, cols, oracle_result, by_data(data, ["x"]), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_data(data, ["x"]), decidb_obj)
 
     @_expect_gurobi
     def test_scaled_power(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -331,7 +349,8 @@ class TestQuadraticConstraintCorrectness:
                 AND SUM(2 * POWER(x - target, 2)) <= 100
             MAXIMIZE SUM(x)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
         data = [(1, 10.0), (2, 20.0), (3, 30.0)]
         n = len(data)
 
@@ -362,8 +381,7 @@ class TestQuadraticConstraintCorrectness:
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        judge_against_oracle(rows, cols, oracle_result, by_data(data, ["x"]), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_data(data, ["x"]), decidb_obj)
 
     @_expect_gurobi
     def test_query_wide_subquery_scales_squared_reducer(self, decidb_cli, oracle_solver):
@@ -381,7 +399,8 @@ class TestQuadraticConstraintCorrectness:
                     * SUM(POWER(x, 2)) <= 75
             MAXIMIZE SUM(x)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
 
         oracle_solver.create_model("qcp_query_wide_scale")
         for i in range(2):
@@ -404,8 +423,7 @@ class TestQuadraticConstraintCorrectness:
         )
 
         x_col = cols.index("x")
-        oracle_result = _assert_oracle_obj(oracle_solver, sum(float(r[x_col]) for r in rows))
-        judge_against_oracle(rows, cols, oracle_result, by_data([(1,), (2,)], ["x"]), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_data([(1,), (2,)], ["x"]), sum(float(r[x_col]) for r in rows))
 
     @_expect_gurobi
     def test_data_dependent_coefficients(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -422,7 +440,8 @@ class TestQuadraticConstraintCorrectness:
                 AND SUM(POWER(weight * x - target, 2)) <= 0
             MAXIMIZE SUM(x)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
         data = duckdb_conn.execute(
             """
             SELECT CAST(id AS BIGINT), CAST(weight AS DOUBLE), CAST(target AS DOUBLE) FROM (
@@ -462,8 +481,7 @@ class TestQuadraticConstraintCorrectness:
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        judge_against_oracle(rows, cols, oracle_result, by_data(data, ["x"]), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_data(data, ["x"]), decidb_obj)
 
 
 # ===================================================================
@@ -496,7 +514,8 @@ def _run_syntax_variant(
             AND SUM({constraint_expr}) <= 50
         MAXIMIZE SUM(x)
     """
-    rows, cols = decidb_cli.execute(sql)
+    answer = _run(decidb_cli, sql)
+    rows, cols = answer.rows, answer.cols
 
     oracle_solver.create_model(test_id)
     n = len(_SYNTAX_TARGETS)
@@ -522,8 +541,7 @@ def _run_syntax_variant(
 
     x_col = cols.index("x")
     decidb_obj = sum(float(r[x_col]) for r in rows)
-    oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-    judge_against_oracle(rows, cols, oracle_result, by_data(_SYNTAX_TARGETS, ["x"]), tolerance=SQUARE)
+    _assert_oracle_obj(oracle_solver, answer, by_data(_SYNTAX_TARGETS, ["x"]), decidb_obj)
 
 
 class TestQuadraticConstraintSyntax:
@@ -555,7 +573,8 @@ class TestQuadraticConstraintSyntax:
                 AND SUM(x * x) <= 75
             MAXIMIZE SUM(x)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
 
         oracle_solver.create_model("qcp_bare_self_product")
         for i in range(3):
@@ -579,8 +598,7 @@ class TestQuadraticConstraintSyntax:
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        judge_against_oracle(rows, cols, oracle_result, by_data([(1,), (2,), (3,)], ["x"]), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_data([(1,), (2,), (3,)], ["x"]), decidb_obj)
 
     @_expect_gurobi
     def test_mixed_self_product_and_bilinear(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -594,7 +612,8 @@ class TestQuadraticConstraintSyntax:
                 AND SUM(x * x + x * y + y * y) <= 12
             MAXIMIZE SUM(x + y)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
 
         oracle_solver.create_model("qcp_mixed_self_bilinear")
         oracle_solver.add_variable("x", VarType.CONTINUOUS, lb=0.0, ub=10.0)
@@ -610,8 +629,7 @@ class TestQuadraticConstraintSyntax:
 
         xv = float(rows[0][cols.index("x")])
         yv = float(rows[0][cols.index("y")])
-        oracle_result = _assert_oracle_obj(oracle_solver, xv + yv)
-        judge_against_oracle(rows, cols, oracle_result, by_template({"x": "x", "y": "y"}), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_template({"x": "x", "y": "y"}), xv + yv)
 
     @_expect_gurobi
     def test_constant_scaled_power(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -626,7 +644,8 @@ class TestQuadraticConstraintSyntax:
                 AND SUM(3 * POWER(x, 2)) <= 75
             MAXIMIZE SUM(x)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
 
         oracle_solver.create_model("qcp_const_scaled")
         for i in range(2):
@@ -650,8 +669,7 @@ class TestQuadraticConstraintSyntax:
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        judge_against_oracle(rows, cols, oracle_result, by_data([(1,), (2,)], ["x"]), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_data([(1,), (2,)], ["x"]), decidb_obj)
 
 
 # ===================================================================
@@ -677,7 +695,8 @@ class TestQuadraticConstraintInteractions:
                 AND when active = 1: sum(power(x - target, 2)) <= 2
             MAXIMIZE SUM(x)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
         data = duckdb_conn.execute(
             """
             SELECT CAST(id AS BIGINT), CAST(target AS DOUBLE), CAST(active AS BIGINT) FROM (
@@ -720,8 +739,7 @@ class TestQuadraticConstraintInteractions:
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        judge_against_oracle(rows, cols, oracle_result, by_data(data, ["x"]), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_data(data, ["x"]), decidb_obj)
 
     @_expect_gurobi
     def test_per_group_quadratic_constraint(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -739,7 +757,8 @@ class TestQuadraticConstraintInteractions:
                 AND per grp: sum(power(x - target, 2)) by (grp) <= 10
             MAXIMIZE SUM(x)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
         data = duckdb_conn.execute(
             """
             SELECT CAST(id AS BIGINT), CAST(grp AS VARCHAR), CAST(target AS DOUBLE) FROM (
@@ -783,8 +802,7 @@ class TestQuadraticConstraintInteractions:
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        judge_against_oracle(rows, cols, oracle_result, by_data(data, ["x"]), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_data(data, ["x"]), decidb_obj)
 
     def test_many_group_limits_on_squares_solve(self, decidb_cli_gurobi, oracle_solver):
         """One limit on squares per group, 100 groups: an ordinary solve on Gurobi.
@@ -793,7 +811,7 @@ class TestQuadraticConstraintInteractions:
         this model. Not ``@_expect_gurobi``, which would accept that error as a pass.
         """
         rows, groups = 2000, 100
-        result_rows, _ = decidb_cli_gurobi.execute(
+        result_rows, result_cols = decidb_cli_gurobi.execute(
             f"""
             SELECT SUM(c * x) FROM (
                 SELECT c, x FROM (
@@ -819,7 +837,8 @@ class TestQuadraticConstraintInteractions:
             {f"x_{i}": ((i * 7919) % 1000) / 10.0 - 20 for i in range(rows)},
             ObjSense.MAXIMIZE,
         )
-        _assert_oracle_obj(oracle_solver, float(result_rows[0][0]))
+        total = _Answer(result_rows, result_cols, proven=True)
+        _assert_oracle_obj(oracle_solver, total, unaligned("the query prints a total"), float(result_rows[0][0]))
 
     @_expect_gurobi
     def test_when_per_quadratic_constraint(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -847,7 +866,8 @@ class TestQuadraticConstraintInteractions:
                 AND when active = 1 per grp: sum(power(x - target, 2)) by (grp) <= 5
             MAXIMIZE SUM(x)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
         data = duckdb_conn.execute(
             f"""
             SELECT CAST(id AS BIGINT), CAST(grp AS VARCHAR),
@@ -890,8 +910,8 @@ class TestQuadraticConstraintInteractions:
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        judge_against_oracle(rows, cols, oracle_result, by_data(data, ["x"]), tolerance=SQUARE)
+        if not _assert_oracle_obj(oracle_solver, answer, by_data(data, ["x"]), decidb_obj):
+            return  # a SUBOPTIMAL answer, judged; what follows is a property of the optimum
 
         # Sanity: inactive rows should hit the upper bound (free of QP cap).
         active_col = cols.index("active")
@@ -918,7 +938,8 @@ class TestQuadraticConstraintInteractions:
                 AND SUM(POWER(x - t2, 2)) <= 50
             MAXIMIZE SUM(x)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
         targets1 = [(1, 10.0), (2, 20.0), (3, 30.0)]
         targets2 = [(1, 15.0), (2, 25.0), (3, 35.0)]
         n = 3
@@ -947,8 +968,7 @@ class TestQuadraticConstraintInteractions:
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        judge_against_oracle(rows, cols, oracle_result, by_data(targets1, ["x"]), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_data(targets1, ["x"]), decidb_obj)
 
     @_expect_gurobi
     def test_qcqp_quadratic_objective_and_constraint(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -969,7 +989,8 @@ class TestQuadraticConstraintInteractions:
                 AND SUM(POWER(x - required, 2)) <= 50
             MINIMIZE SUM(POWER(x - preferred, 2))
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
         data = duckdb_conn.execute(
             """
             SELECT CAST(id AS BIGINT), CAST(preferred AS DOUBLE), CAST(required AS DOUBLE) FROM (
@@ -1011,8 +1032,7 @@ class TestQuadraticConstraintInteractions:
         x_col = cols.index("x")
         pref_col = cols.index("preferred")
         decidb_obj = sum((float(r[x_col]) - float(r[pref_col])) ** 2 - float(r[pref_col]) ** 2 for r in rows)
-        oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        judge_against_oracle(rows, cols, oracle_result, by_data(data, ["x"]), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_data(data, ["x"]), decidb_obj)
 
     @_expect_gurobi
     def test_mixed_linear_and_quadratic_constraints(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -1030,7 +1050,8 @@ class TestQuadraticConstraintInteractions:
                 AND SUM(POWER(x - target, 2)) <= 25
             MINIMIZE SUM(POWER(x - target, 2))
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
         data = [(1, 10.0), (2, 15.0), (3, 20.0)]
         n = len(data)
 
@@ -1067,8 +1088,7 @@ class TestQuadraticConstraintInteractions:
         x_col = cols.index("x")
         target_col = cols.index("target")
         decidb_obj = sum((float(r[x_col]) - float(r[target_col])) ** 2 - float(r[target_col]) ** 2 for r in rows)
-        oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        judge_against_oracle(rows, cols, oracle_result, by_data(data, ["x"]), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_data(data, ["x"]), decidb_obj)
 
 
 # ===================================================================
@@ -1093,7 +1113,8 @@ class TestQuadraticConstraintVarTypes:
                 AND SUM(POWER(x - target, 2)) <= 6
             MAXIMIZE SUM(x)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
         data = [(1, 10.0), (2, 20.0), (3, 30.0)]
         n = len(data)
 
@@ -1120,8 +1141,7 @@ class TestQuadraticConstraintVarTypes:
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        judge_against_oracle(rows, cols, oracle_result, by_data(data, ["x"]), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_data(data, ["x"]), decidb_obj)
 
     @_expect_gurobi
     def test_table_scoped_variables(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -1144,7 +1164,8 @@ class TestQuadraticConstraintVarTypes:
                 AND SUM(POWER(x - target, 2)) <= 20
             MAXIMIZE SUM(x)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
         data = duckdb_conn.execute(
             """
             SELECT CAST(item AS VARCHAR), CAST(target AS DOUBLE) FROM (
@@ -1194,8 +1215,7 @@ class TestQuadraticConstraintVarTypes:
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        judge_against_oracle(rows, cols, oracle_result, by_template({"x": "x_{item}"}), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_template({"x": "x_{item}"}), decidb_obj)
 
 
 # ===================================================================
@@ -1245,7 +1265,8 @@ class TestQuadraticConstraintEdgeCases:
                 AND POWER(x - target, 2) <= 4
             MAXIMIZE SUM(x)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
 
         oracle_solver.create_model("qcp_single_row")
         oracle_solver.add_variable("x", VarType.CONTINUOUS, lb=0.0, ub=100.0)
@@ -1259,8 +1280,7 @@ class TestQuadraticConstraintEdgeCases:
         oracle_solver.set_objective({"x": 1.0}, ObjSense.MAXIMIZE)
 
         xv = float(rows[0][cols.index("x")])
-        oracle_result = _assert_oracle_obj(oracle_solver, xv)
-        judge_against_oracle(rows, cols, oracle_result, by_template({"x": "x"}), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_template({"x": "x"}), xv)
 
     @_expect_gurobi
     def test_per_row_constraint(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -1277,7 +1297,8 @@ class TestQuadraticConstraintEdgeCases:
                 AND POWER(x - target, 2) <= 9
             MAXIMIZE SUM(x)
         """
-        rows, cols = decidb_cli.execute(sql)
+        answer = _run(decidb_cli, sql)
+        rows, cols = answer.rows, answer.cols
         data = [(1, 10.0), (2, 20.0), (3, 30.0)]
         n = len(data)
 
@@ -1304,8 +1325,7 @@ class TestQuadraticConstraintEdgeCases:
 
         x_col = cols.index("x")
         decidb_obj = sum(float(r[x_col]) for r in rows)
-        oracle_result = _assert_oracle_obj(oracle_solver, decidb_obj)
-        judge_against_oracle(rows, cols, oracle_result, by_data(data, ["x"]), tolerance=SQUARE)
+        _assert_oracle_obj(oracle_solver, answer, by_data(data, ["x"]), decidb_obj)
 
 
 # ===================================================================
@@ -1371,7 +1391,8 @@ class TestReducerInsideAProductFactor:
 
     def test_square_of_a_sum_minus_a_constant(self, decidb_cli_gurobi, oracle_solver):
         """`power(sum(x) - 3, 2) <= 4`: the total lies in [1, 5], so the answer is 5."""
-        rows, cols = decidb_cli_gurobi.execute(_reducer_factor_sql("power(sum(x) - 3, 2) <= 4"))
+        answer = _run(decidb_cli_gurobi, _reducer_factor_sql("power(sum(x) - 3, 2) <= 4"))
+        rows, cols = answer.rows, answer.cols
         _reducer_factor_model(oracle_solver, "square_of_a_sum")
         oracle_solver.add_variable("s", VarType.CONTINUOUS, lb=0.0)
         oracle_solver.add_constraint(
@@ -1379,21 +1400,21 @@ class TestReducerInsideAProductFactor:
         )
         # (s - 3)^2 <= 4  <=>  s^2 - 6 s <= -5
         oracle_solver.add_quadratic_constraint({"s": -6.0}, {("s", "s"): 1.0}, "<=", -5.0, name="square")
-        oracle_result = _assert_oracle_obj(oracle_solver, self._total(rows, cols), tol=QUADRATIC)
-        judge_against_oracle(rows, cols, oracle_result, by_template({"x": "x_{id}"}), tolerance=QUADRATIC)
+        _assert_oracle_obj(oracle_solver, answer, by_template({"x": "x_{id}"}), self._total(rows, cols), tol=QUADRATIC)
 
     def test_square_of_a_group_sum_minus_a_constant(self, decidb_cli_gurobi, oracle_solver):
         """`power(sum(x) by (g) - 3, 2) <= 4`: each group's total lies in [1, 5], so the answer is 3 + 5."""
-        rows, cols = decidb_cli_gurobi.execute(_reducer_factor_sql("power(sum(x) by (g) - 3, 2) <= 4"))
+        answer = _run(decidb_cli_gurobi, _reducer_factor_sql("power(sum(x) by (g) - 3, 2) <= 4"))
+        rows, cols = answer.rows, answer.cols
         _reducer_factor_model(oracle_solver, "square_of_a_group_sum")
         for g in _group_sums(oracle_solver):
             oracle_solver.add_quadratic_constraint({f"s_{g}": -6.0}, {(f"s_{g}", f"s_{g}"): 1.0}, "<=", -5.0)
-        oracle_result = _assert_oracle_obj(oracle_solver, self._total(rows, cols), tol=QUADRATIC)
-        judge_against_oracle(rows, cols, oracle_result, by_template({"x": "x_{id}"}), tolerance=QUADRATIC)
+        _assert_oracle_obj(oracle_solver, answer, by_template({"x": "x_{id}"}), self._total(rows, cols), tol=QUADRATIC)
 
     def test_sum_of_squares_over_a_group_maximum(self, decidb_cli_gurobi, oracle_solver):
         """`sum(power(max(x) by (g) - 1, 2)) <= 2`: every row of a group reads that group's maximum."""
-        rows, cols = decidb_cli_gurobi.execute(_reducer_factor_sql("sum(power(max(x) by (g) - 1, 2)) <= 2"))
+        answer = _run(decidb_cli_gurobi, _reducer_factor_sql("sum(power(max(x) by (g) - 1, 2)) <= 2"))
+        rows, cols = answer.rows, answer.cols
         _reducer_factor_model(oracle_solver, "sum_of_squares_over_a_maximum")
         _group_maxima(oracle_solver)
         linear, quadratic, rhs = {}, {}, 2.0
@@ -1403,16 +1424,15 @@ class TestReducerInsideAProductFactor:
             quadratic[(f"m_{g}", f"m_{g}")] = quadratic.get((f"m_{g}", f"m_{g}"), 0.0) + 1.0
             rhs -= 1.0
         oracle_solver.add_quadratic_constraint(linear, quadratic, "<=", rhs, name="squares")
-        oracle_result = _assert_oracle_obj(oracle_solver, self._total(rows, cols), tol=QUADRATIC)
-        judge_against_oracle(rows, cols, oracle_result, by_template({"x": "x_{id}"}), tolerance=QUADRATIC)
+        _assert_oracle_obj(oracle_solver, answer, by_template({"x": "x_{id}"}), self._total(rows, cols), tol=QUADRATIC)
 
     def test_sum_of_a_group_maximum_plus_one_times_a_decision(self, decidb_cli_gurobi, oracle_solver):
         """`sum((max(x) by (g) + 1) * x) <= 10`: a helper plus a constant, times a decision."""
-        rows, cols = decidb_cli_gurobi.execute(_reducer_factor_sql("sum((max(x) by (g) + 1) * x) <= 10"))
+        answer = _run(decidb_cli_gurobi, _reducer_factor_sql("sum((max(x) by (g) + 1) * x) <= 10"))
+        rows, cols = answer.rows, answer.cols
         _reducer_factor_model(oracle_solver, "sum_of_a_maximum_times_a_decision")
         _group_maxima(oracle_solver)
         linear = {f"x_{i}": 1.0 for i, _, _ in _REDUCER_FACTOR_ROWS}
         quadratic = {(f"m_{g}", f"x_{i}"): 1.0 for i, g, _ in _REDUCER_FACTOR_ROWS}
         oracle_solver.add_quadratic_constraint(linear, quadratic, "<=", 10.0, name="products")
-        oracle_result = _assert_oracle_obj(oracle_solver, self._total(rows, cols), tol=QUADRATIC)
-        judge_against_oracle(rows, cols, oracle_result, by_template({"x": "x_{id}"}), tolerance=QUADRATIC)
+        _assert_oracle_obj(oracle_solver, answer, by_template({"x": "x_{id}"}), self._total(rows, cols), tol=QUADRATIC)

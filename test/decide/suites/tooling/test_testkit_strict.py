@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import contextvars
 from dataclasses import dataclass
+from functools import partial
 
 import pytest
 
 from testkit.judge import strict
-from testkit.judge.alignment import unaligned
-from testkit.judge.answer import Answer, Check, JudgeFailure, compare_solutions, judge
+from testkit.judge.alignment import by_data, unaligned
+from testkit.judge.answer import Answer, Check, JudgeFailure, compare_solutions, judge, judge_against_oracle
 from testkit.judge.reference import recorded, set_completion_backend
 from testkit.oracle.cache import ResultCache
 from testkit.oracle.model import ObjSense, RecordedModel, SolverResult, SolverStatus, SolveSettings, VarType
@@ -132,6 +133,30 @@ def test_a_result_no_observed_solve_returned_has_no_recorded_model():
         with pytest.raises(JudgeFailure, match="no recorded model") as failure:
             compared([("a", 4, 5, 1), ("b", 5, 5, 0)], stand_in)
     assert failure.value.verdict.failed(Check.ALIGN)
+
+
+@pytest.mark.parametrize(
+    ("x", "objective", "check"),
+    [
+        ((0, 0), False, None),
+        ((1, 1), False, Check.CONSTRAINT),
+        ((0, 0), True, Check.OPTIMUM),
+    ],
+    ids=["not-proven-feasible", "not-proven-over-the-capacity", "proven-short-of-the-optimum"],
+)
+def test_judge_against_oracle_judges_an_answer_not_proven_optimal_on_every_constraint_alone(x, objective, check):
+    """A SUBOPTIMAL answer is judged with ``objective=False``: x = (0, 0) reaches 0, short of the optimum 5, and
+    passes there, where an answer proven optimal fails; x = (1, 1) weighs 9 over the capacity 4 and fails."""
+    rows = [(item, w, v, value) for (item, w, v), value in zip(DATA, x)]
+    with strict.strictly():
+        _, result = knapsack()
+        judging = partial(judge_against_oracle, rows, ["item", "w", "v", "x"], result, by_data(DATA, ["x"]))
+        if check is None:
+            assert judging(objective=objective).reached == 0.0
+        else:
+            with pytest.raises(JudgeFailure, match=f"^{check}: ") as failure:
+                judging(objective=objective, restated_objective=0.0 if objective else None)
+            assert failure.value.enforced[0].check is check
 
 
 @pytest.mark.parametrize(

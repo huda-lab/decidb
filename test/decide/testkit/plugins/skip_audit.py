@@ -28,7 +28,6 @@ DECLARED_SKIPS: Final[tuple[tuple[str, str], ...]] = (
     (r"decidb\.db not found", "TPC-H database not built"),
     (r"decidb executable not found", "binary not built"),
     (r"No ILP solver available and no oracle cache", "host has no solver and no cached oracle"),
-    (r"Gurobi returned SUBOPTIMAL", "declared solver nondeterminism on non-convex QCQP"),
 )
 
 

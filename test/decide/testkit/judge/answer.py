@@ -104,7 +104,7 @@ def compare_solutions(
     2. Sorts both sides by non-decision columns and compares variable
        assignments element-wise (the status: "identical" or "optimal").
     3. Judges DeciDB's rows against the whole model the oracle solved
-       (``_judge_strictly``): bounds, whole values, every constraint and the
+       (``judge_against_oracle``): bounds, whole values, every constraint and the
        optimum; a finding raises ``JudgeFailure``.
 
     Args:
@@ -170,7 +170,12 @@ def compare_solutions(
     )
 
     status = "identical" if vectors_match else "optimal"
-    _judge_strictly(decidb_rows, decidb_cols, oracle_result, oracle_data, decide_var_names, decidb_obj, tolerance)
+    from testkit.judge.alignment import by_data
+
+    align = by_data(oracle_data, decide_var_names)
+    judge_against_oracle(
+        decidb_rows, decidb_cols, oracle_result, align, restated_objective=decidb_obj, tolerance=tolerance
+    )
 
     return ComparisonResult(
         status=status,
@@ -548,29 +553,6 @@ def _judge_restated(
     )
 
 
-def _judge_strictly(
-    decidb_rows: list[tuple],
-    decidb_cols: list[str],
-    oracle_result: SolverResult,
-    oracle_data: list[tuple],
-    decide_var_names: list[str],
-    decidb_obj: float,
-    tolerance: float,
-) -> None:
-    """DeciDB's rows, paired with the oracle's data by rank, against the whole model whose solve returned
-    ``oracle_result``, every check enforced (``judge_against_oracle``)."""
-    from testkit.judge.alignment import by_data
-
-    judge_against_oracle(
-        decidb_rows,
-        decidb_cols,
-        oracle_result,
-        by_data(oracle_data, decide_var_names),
-        tolerance=tolerance,
-        restated_objective=decidb_obj,
-    )
-
-
 def judge_against_oracle(
     decidb_rows: Sequence[Sequence[Cell]],
     decidb_cols: Sequence[str],
@@ -579,11 +561,13 @@ def judge_against_oracle(
     *,
     tolerance: float = ORACLE_GAP,
     restated_objective: float | None = None,
+    objective: bool = True,
 ) -> Verdict:
     """DeciDB's rows, lined up by ``align``, against the whole model whose solve returned ``oracle_result``, every
     check enforced: one value per variable, whole values, bounds, every constraint, and the optimum within
-    ``Abs(tolerance)``. The model comes from the ``strictly()`` context (``testkit/judge/strict.py``) every test runs
-    in (``conftest.py``); a column the query prints as ``ROUND(<column>, n)`` stands for its interval."""
+    ``Abs(tolerance)``; ``objective=False`` leaves out the optimum, for an answer the solver did not prove optimal.
+    The model comes from the ``strictly()`` context (``testkit/judge/strict.py``) every test runs in (``conftest.py``);
+    a column the query prints as ``ROUND(<column>, n)`` stands for its interval."""
     from testkit.judge import strict
     from testkit.judge.reference import recorded
 
@@ -603,6 +587,7 @@ def judge_against_oracle(
         origin="strict",
         objective_tolerance=Abs(tolerance),
         restated_objective=restated_objective,
+        objective=objective,
     )
 
 
