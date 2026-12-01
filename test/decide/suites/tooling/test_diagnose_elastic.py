@@ -127,50 +127,73 @@ def test_a_quadratic_row_beside_another_editable_slack_is_undefined():
         program.weights()
 
 
-def test_a_row_reading_a_helper_beside_another_editable_slack_is_undefined():
-    """`max(2 * x) >= 20` over two rows reads the extremum's helper, which the docs do not formulate."""
-    model = AnrModel([{"id": 1}, {"id": 2}], [Decision("x", var_type=VarType.CONTINUOUS)])
-    program = Elastic(
-        model,
-        [
-            edit("x <= 5", lambda s: clause(le(X, 5 + s))),
-            edit("max(2 * x) >= 20", lambda s: clause(ge(reduce("max", 2 * X), 20 - s), per=GLOBAL)),
-        ],
+#: `c * x <= -10` shares one slack over rows of rms 1 and 3; beside `x >= 0` over a signed x, either takes the 10.
+SHARED_SQL = "SELECT x FROM (VALUES (1, 1), (2, 3)) t(id, c) DECIDE x(REAL) SUCH THAT c * x <= -10 AND x >= 0"
+
+
+def _shared():
+    model = AnrModel(
+        [{"id": 1, "c": 1}, {"id": 2, "c": 3}], [Decision("x", var_type=VarType.CONTINUOUS, lb=float("-inf"))]
     )
+    knobs = [
+        edit("c * x <= -10", lambda s: clause(le(Col("c") * X, -10 + s))),
+        edit("x >= 0", lambda s: clause(ge(X, 0 - s))),
+    ]
+    return Elastic(model, knobs)
+
+
+def test_the_open_readings_are_bracketed():
+    """The shared slack's rms reads 1 or 3: two weightings."""
+    assert len(_shared().vertices()) == 2
+
+
+def test_a_repair_least_at_every_reading_passes(oracle_solver):
+    """Moving the shared clause costs 10 at rms 1 (a tie) and 10/3 at rms 3: least at both ends."""
+    _shared().judge(oracle_solver, SHARED_SQL, [_finding("c * x <= -10", "c * x <= 0", 10.0)])
+
+
+def test_a_repair_least_at_one_reading_only_is_undefined(oracle_solver):
+    """Moving the floor ties at rms 1 and loses at rms 3: the reading decides."""
+    with pytest.raises(Undefined, match="one reading"):
+        _shared().judge(oracle_solver, SHARED_SQL, [_finding("x >= 0", "x >= -10", 10.0)])
+
+
+def test_a_repair_least_at_no_reading_fails(oracle_solver):
+    """Moving the shared clause 11 is more than either reading needs."""
+    with pytest.raises(AssertionError, match="under the weights"):
+        _shared().judge(oracle_solver, SHARED_SQL, [_finding("c * x <= -10", "c * x <= 1", 11.0)])
+
+
+#: `max(2 * x) >= 20` reads its extremum's helper, which has no rms to bracket, beside `x <= hi` or `x <= 5`.
+HELPER_SQL = "SELECT x FROM (VALUES (1, 5), (2, 5)) t(id, hi) DECIDE x(REAL) SUCH THAT max(2 * x) >= 20 AND x <= hi AND x <= 5 AND x >= 0"
+
+
+def _helper(*beside):
+    model = AnrModel([{"id": 1, "hi": 5}, {"id": 2, "hi": 5}], [Decision("x", var_type=VarType.CONTINUOUS)])
+    extremum = edit("max(2 * x) >= 20", lambda s: clause(ge(reduce("max", 2 * X), 20 - s), per=GLOBAL))
+    return Elastic(model, [extremum, *beside])
+
+
+def test_a_row_reading_a_helper_beside_another_editable_slack_is_undefined():
+    """The docs do not formulate the extremum, so its row has no rms."""
     with pytest.raises(Undefined, match="helper"):
-        program.weights()
-
-
-#: `c * x <= -10` shares one slack over rows of rms 1 and 3, so its weight is undefined beside another editable slack.
-SHARED_SQL = (
-    "SELECT x FROM (VALUES (1, 1), (2, 3)) t(id, c) DECIDE x(REAL) SUCH THAT c * x <= -10 AND x <= 5 AND x >= 0"
-)
-
-
-def _shared(beside):
-    model = AnrModel([{"id": 1, "c": 1}, {"id": 2, "c": 3}], [Decision("x", var_type=VarType.CONTINUOUS, lb=float("-inf"))])
-    return Elastic(model, [edit("c * x <= -10", lambda s: clause(le(Col("c") * X, -10 + s))), beside])
+        _helper(edit("x <= 5", lambda s: clause(le(X, 5 + s)))).vertices()
 
 
 def test_a_forced_repair_is_judged_without_weights(oracle_solver):
-    """Beside `x <= 5`, which cannot help, the shared slack alone repairs `x >= 0`: 10 is its least whatever the
-    weights. The domain floor stands in for `x >= 0` here."""
-    model = AnrModel([{"id": 1, "c": 1}, {"id": 2, "c": 3}], [Decision("x", var_type=VarType.CONTINUOUS)])
-    program = Elastic(
-        model,
-        [
-            edit("c * x <= -10", lambda s: clause(le(Col("c") * X, -10 + s))),
-            edit("x <= 5", lambda s: clause(le(X, 5 + s))),
-        ],
+    """Beside the data cap and the floor `x >= 0`, which cannot help, only the extremum takes the 10, whatever the
+    weights."""
+    program = _helper(
+        data("x <= hi", lambda s: clause(le(X, Col("hi") + s))), edit("x >= 0", lambda s: clause(ge(X, 0 - s)))
     )
-    program.judge(oracle_solver, SHARED_SQL, [_finding("c * x <= -10", "c * x <= 0", 10.0)])
+    program.judge(oracle_solver, HELPER_SQL, [_finding("max(2 * x) >= 20", "max(2 * x) >= 10", 10.0)])
 
 
 def test_a_repair_the_weights_decide_is_undefined(oracle_solver):
-    """Beside an editable `x >= 0`, which can take the whole repair, the shared slack's 10 is not its least alone."""
-    program = _shared(edit("x >= 0", lambda s: clause(ge(X, 0 - s))))
+    """Beside an editable `x <= 5`, which can take the whole repair, the extremum's 10 is not its least alone."""
+    program = _helper(edit("x <= 5", lambda s: clause(le(X, 5 + s))))
     with pytest.raises(Undefined, match="the weights decide"):
-        program.judge(oracle_solver, SHARED_SQL, [_finding("c * x <= -10", "c * x <= 0", 10.0)])
+        program.judge(oracle_solver, HELPER_SQL, [_finding("max(2 * x) >= 20", "max(2 * x) >= 10", 10.0)])
 
 
 def test_a_rows_part_is_stated(oracle_solver):
