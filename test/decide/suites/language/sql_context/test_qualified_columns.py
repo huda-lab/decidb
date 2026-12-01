@@ -14,7 +14,7 @@ self-joining `nation`: `n1` and `n2` both expose `n_nationkey`.
 Cites: guide §3, guide §4.
 """
 
-from testkit.oracle.model import VarType, ObjSense
+from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.alignment import by_data
 from testkit.judge.answer import judge_against_oracle
 
@@ -73,7 +73,7 @@ def test_qualified_column_distinguishes_self_join_sides(decidb_cli, duckdb_conn,
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
-def test_qualified_column_in_objective_only(decidb_cli, duckdb_conn):
+def test_qualified_column_in_objective_only(decidb_cli, duckdb_conn, oracle_solver):
     """A qualified coefficient in the objective alone still binds.
 
     Guards qualified-name resolution in the objective independently of the
@@ -89,17 +89,19 @@ def test_qualified_column_in_objective_only(decidb_cli, duckdb_conn):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    # The two largest n1.n_nationkey values in the region are selected.
-    keys = [int(r[0]) for r in duckdb_conn.execute(_ROWS_SQL).fetchall()]
-    expected = set(sorted(keys)[-2:])
+    data = duckdb_conn.execute(_ROWS_SQL).fetchall()
+    oracle_solver.create_model("qualified_column_objective_only")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+    oracle_solver.add_constraint({f"x_{i}": 1.0 for i in range(len(data))}, "<=", 2.0, name="count_cap")
+    # MAXIMIZE SUM(x * n1.n_nationkey)
+    oracle_solver.set_objective({f"x_{i}": float(row[0]) for i, row in enumerate(data)}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
-    key_idx = decidb_cols.index("n_nationkey")
-    x_idx = decidb_cols.index("x")
-    chosen = {int(r[key_idx]) for r in decidb_result if int(r[x_idx]) == 1}
-    assert chosen == expected, f"expected {expected}, got {chosen}"
 
-
-def test_qualified_decide_variable_with_qualified_column(decidb_cli, duckdb_conn):
+def test_qualified_decide_variable_with_qualified_column(decidb_cli, duckdb_conn, oracle_solver):
     """A keyed (`per n1:`) DECIDE variable and a qualified coefficient in one query.
 
     DECIDE variables are canonicalized to their unqualified name (the form
@@ -117,10 +119,15 @@ def test_qualified_decide_variable_with_qualified_column(decidb_cli, duckdb_conn
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    keys = [int(r[0]) for r in duckdb_conn.execute(_ROWS_SQL).fetchall()]
-    expected = set(sorted(keys)[-2:])
-
-    key_idx = decidb_cols.index("n_nationkey")
-    keep_idx = decidb_cols.index("keep")
-    chosen = {int(r[key_idx]) for r in decidb_result if int(r[keep_idx]) == 1}
-    assert chosen == expected, f"expected {expected}, got {chosen}"
+    # `n2` is pinned to one row, so each `n1` is one join row and `keep` one decision per row.
+    data = duckdb_conn.execute(_ROWS_SQL).fetchall()
+    oracle_solver.create_model("qualified_keyed_decision")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"keep_{i}", VarType.BINARY)
+    # SUM(keep * n2.n_nationkey) <= 2
+    oracle_solver.add_constraint({f"keep_{i}": float(row[1]) for i, row in enumerate(data)}, "<=", 2.0, name="cap")
+    # MAXIMIZE SUM(keep * n1.n_nationkey)
+    oracle_solver.set_objective({f"keep_{i}": float(row[0]) for i, row in enumerate(data)}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["keep"]))

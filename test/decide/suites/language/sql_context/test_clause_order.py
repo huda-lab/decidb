@@ -22,9 +22,9 @@ Cites: guide §1.
 import re
 
 from testkit.judge.answer import judge_against_oracle
-from testkit.oracle.model import VarType, ObjSense
+from testkit.oracle.encodings import group_indices
+from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.alignment import by_data, by_template
-from testkit.judge.answer import judge_against_oracle
 
 
 # ---------------------------------------------------------------------------
@@ -40,6 +40,29 @@ def _normalize_plan(text: str) -> str:
     """
     body = text[text.find("Physical Plan") :] if "Physical Plan" in text else text
     return " ".join(re.findall(r"[A-Za-z_][A-Za-z_0-9.]*|[<>=+*/-]|\d+", body))
+
+
+def _judged_selection(oracle_solver, name, data, answers, value, cap, weight=lambda row: 1.0, group=lambda row: 0):
+    """Each of ``answers`` (DeciDB's rows and columns) against max SUM(value(row) * x) over a BOOL ``x_i`` per row of
+    ``data``, with SUM(weight(row) * x) <= ``cap`` in each class of ``group(row)`` (one class by default). Each data
+    row starts with the columns the answers print beside ``x``."""
+    oracle_solver.create_model(name)
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+    for key, idxs in group_indices(data, group).items():
+        oracle_solver.add_constraint({f"x_{i}": float(weight(data[i])) for i in idxs}, "<=", cap, name=f"cap_{key}")
+    oracle_solver.set_objective({f"x_{i}": float(value(row)) for i, row in enumerate(data)}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    for rows, cols in answers:
+        judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
+
+
+#: The customers of the split-order tests below, as their answers print them, with the balance the objective reads.
+_CUSTOMERS = """
+    SELECT CAST(c_custkey AS BIGINT), CAST(c_acctbal AS DOUBLE)
+    FROM customer WHERE c_custkey <= 60 ORDER BY c_custkey
+"""
 
 
 # ---------------------------------------------------------------------------
@@ -96,12 +119,13 @@ def test_split_order_oracle(decidb_cli, duckdb_conn, oracle_solver):
 # ---------------------------------------------------------------------------
 
 
-def test_orders_return_the_same_rows(decidb_cli):
+def test_orders_return_the_same_rows(decidb_cli, duckdb_conn, oracle_solver):
     """One problem written both ways produces one answer.
 
     The objective is strictly ordered by ``l_extendedprice`` under a quantity
     budget, so the optimum is unique and any difference in how the two orders
-    reassembled would show up as a different selection, not an alternate optimum.
+    reassembled would show up as a different selection, not an alternate optimum:
+    both are judged against one model.
     """
     split = """
         SELECT l_orderkey, l_linenumber, x
@@ -119,12 +143,15 @@ def test_orders_return_the_same_rows(decidb_cli):
         SUCH THAT SUM(x * l_quantity) <= 150
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    split_rows, split_cols = decidb_cli.execute(split)
-    single_rows, single_cols = decidb_cli.execute(single_block)
-
-    assert split_cols == single_cols
-    assert len(split_rows) > 0, "fixture produced no rows"
-    assert sorted(split_rows) == sorted(single_rows)
+    data = duckdb_conn.execute(
+        """
+        SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT),
+               CAST(l_quantity AS DOUBLE), CAST(l_extendedprice AS DOUBLE)
+        FROM lineitem WHERE l_orderkey < 200
+    """
+    ).fetchall()
+    answers = [decidb_cli.execute(split), decidb_cli.execute(single_block)]
+    _judged_selection(oracle_solver, "orders_same_rows", data, answers, lambda r: r[3], 150.0, weight=lambda r: r[2])
 
 
 # ---------------------------------------------------------------------------
@@ -177,9 +204,6 @@ def test_scalar_declaration_in_split_slot(decidb_cli, duckdb_conn, oracle_solver
         MAXIMIZE SUM(ship) - 2 * cap
     """
     )
-    assert len(rows) > 1
-    cap_idx = cols.index("cap")
-    assert len({row[cap_idx] for row in rows}) == 1, "scalar must be one value"
 
     # The query-wide cap as one copy per row, every copy equal to the first; the objective reads the first.
     data = duckdb_conn.execute("SELECT CAST(c_custkey AS BIGINT) FROM customer WHERE c_custkey <= 20").fetchall()
@@ -211,14 +235,6 @@ def test_keyed_declaration_in_split_slot(decidb_cli, duckdb_conn, oracle_solver)
         MAXIMIZE SUM(per n: n.n_nationkey * keep)
     """
     )
-    assert len(rows) > 0
-    key_idx, keep_idx = cols.index("n_nationkey"), cols.index("keep")
-    per_entity = {}
-    for row in rows:
-        per_entity.setdefault(row[key_idx], set()).add(row[keep_idx])
-    for nkey, values in per_entity.items():
-        assert len(values) == 1, f"nation {nkey} got inconsistent values {values}"
-    assert sum(next(iter(v)) for v in per_entity.values()) <= 2
 
     # The keyed `keep` as one copy per row, every copy equal to its nation's first; the nation's reducers read that one.
     data = duckdb_conn.execute(
@@ -249,7 +265,7 @@ def test_keyed_declaration_in_split_slot(decidb_cli, duckdb_conn, oracle_solver)
 # ---------------------------------------------------------------------------
 
 
-def test_case_when_in_join_on_between_slots(decidb_cli):
+def test_case_when_in_join_on_between_slots(decidb_cli, duckdb_conn, oracle_solver):
     """``CASE WHEN`` in a ``JOIN ... ON`` that sits between the two slots must
     lex as ordinary SQL, not as the DECIDE ``when``.
 
@@ -257,7 +273,7 @@ def test_case_when_in_join_on_between_slots(decidb_cli):
     DECIDE lexer context, and everything between it and ``SUCH THAT`` is
     plain SQL that must not see it.
     """
-    rows, _ = decidb_cli.execute(
+    answer = decidb_cli.execute(
         """
         SELECT c.c_custkey, x
         DECIDE x(BOOL)
@@ -269,13 +285,20 @@ def test_case_when_in_join_on_between_slots(decidb_cli):
         MAXIMIZE SUM(x * c.c_acctbal)
     """
     )
-    assert len(rows) > 0
-    assert sum(row[1] for row in rows) <= 3
+    data = duckdb_conn.execute(
+        """
+        SELECT CAST(c.c_custkey AS BIGINT), CAST(c.c_acctbal AS DOUBLE)
+        FROM customer c
+        JOIN nation n ON (CASE WHEN c.c_acctbal > 0 THEN c.c_nationkey ELSE -1 END) = n.n_nationkey
+        WHERE c.c_custkey <= 100
+    """
+    ).fetchall()
+    _judged_selection(oracle_solver, "case_when_in_join_on", data, [answer], lambda r: r[1], 3.0)
 
 
-def test_case_when_in_where_between_slots(decidb_cli):
+def test_case_when_in_where_between_slots(decidb_cli, duckdb_conn, oracle_solver):
     """Same hazard, in a ``WHERE`` between the two slots."""
-    rows, _ = decidb_cli.execute(
+    answer = decidb_cli.execute(
         """
         SELECT c_custkey, x
         DECIDE x(BOOL)
@@ -285,8 +308,13 @@ def test_case_when_in_where_between_slots(decidb_cli):
         MAXIMIZE SUM(x * c_acctbal)
     """
     )
-    assert len(rows) > 0
-    assert sum(row[1] for row in rows) <= 3
+    data = duckdb_conn.execute(
+        """
+        SELECT CAST(c_custkey AS BIGINT), CAST(c_acctbal AS DOUBLE)
+        FROM customer WHERE (CASE WHEN c_acctbal > 0 THEN 1 ELSE 0 END) = 1 AND c_custkey <= 100
+    """
+    ).fetchall()
+    _judged_selection(oracle_solver, "case_when_in_where", data, [answer], lambda r: r[1], 3.0)
 
 
 # ---------------------------------------------------------------------------
@@ -349,7 +377,7 @@ class TestClauseOrderErrors:
 # ---------------------------------------------------------------------------
 
 
-def test_split_order_over_subquery_source(decidb_cli):
+def test_split_order_over_subquery_source(decidb_cli, duckdb_conn, oracle_solver):
     """`FROM (SELECT ...) t` with the declaration in the pre-FROM slot.
 
     The declaration names a source that the parser has not read yet — it sits
@@ -357,7 +385,7 @@ def test_split_order_over_subquery_source(decidb_cli):
     regressed once before (`testing/coverage.md#keyed-decisions`), so the
     keyed (`per t:`) form is what is exercised here.
     """
-    rows, cols = decidb_cli.execute(
+    answer = decidb_cli.execute(
         """
         SELECT t.c_custkey, x
         DECIDE per t: x(BOOL)
@@ -366,14 +394,14 @@ def test_split_order_over_subquery_source(decidb_cli):
         MAXIMIZE SUM(t.c_acctbal * x)
     """
     )
-    assert len(rows) == 60
-    x_idx = cols.index("x")
-    assert sum(int(r[x_idx]) for r in rows) == 5, "budget should bind exactly"
+    # Each row of `t` is one customer, so the keyed x is one decision per row.
+    data = duckdb_conn.execute(_CUSTOMERS).fetchall()
+    _judged_selection(oracle_solver, "split_order_subquery", data, [answer], lambda r: r[1], 5.0)
 
 
-def test_split_order_over_cte_source(decidb_cli):
+def test_split_order_over_cte_source(decidb_cli, duckdb_conn, oracle_solver):
     """Same shape via a `WITH` CTE, where the declaration also precedes its source."""
-    rows, cols = decidb_cli.execute(
+    answer = decidb_cli.execute(
         """
         WITH cust AS (SELECT c_custkey, c_acctbal FROM customer WHERE c_custkey <= 60)
         SELECT cust.c_custkey, x
@@ -383,9 +411,8 @@ def test_split_order_over_cte_source(decidb_cli):
         MAXIMIZE SUM(cust.c_acctbal * x)
     """
     )
-    assert len(rows) == 60
-    x_idx = cols.index("x")
-    assert sum(int(r[x_idx]) for r in rows) == 5
+    data = duckdb_conn.execute(_CUSTOMERS).fetchall()
+    _judged_selection(oracle_solver, "split_order_cte", data, [answer], lambda r: r[1], 5.0)
 
 
 def test_split_order_three_table_fanout_join(decidb_cli, duckdb_conn, oracle_solver):
@@ -418,7 +445,6 @@ def test_split_order_three_table_fanout_join(decidb_cli, duckdb_conn, oracle_sol
         ORDER BY o.o_orderkey, l.l_linenumber
     """
     ).fetchall()
-    assert len(rows) == len(data), f"DeciDB saw {len(rows)} join rows, DuckDB {len(data)}"
 
     oracle_solver.create_model("split_three_table")
     obj, budget = {}, {}
@@ -439,10 +465,10 @@ def test_split_order_three_table_fanout_join(decidb_cli, duckdb_conn, oracle_sol
 # ---------------------------------------------------------------------------
 
 
-def test_split_order_with_when(decidb_cli):
+def test_split_order_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """`WHEN` lives in the constraints slot, which the split order shares with
-    the single-block order — so it should behave identically. Compared directly
-    against the single-block spelling rather than asserted in isolation."""
+    the single-block order — so it should behave identically: both spellings are
+    judged against one model."""
     split = """
         SELECT c_custkey, x
         DECIDE x(BOOL)
@@ -459,14 +485,14 @@ def test_split_order_with_when(decidb_cli):
         SUCH THAT when (c_acctbal > 0): sum(x) <= 5
         MAXIMIZE SUM(x * c_acctbal)
     """
-    split_rows, _ = decidb_cli.execute(split)
-    single_rows, _ = decidb_cli.execute(single_block)
-    assert len(split_rows) == 60
-    assert sorted(split_rows) == sorted(single_rows)
+    answers = [decidb_cli.execute(split), decidb_cli.execute(single_block)]
+    data = duckdb_conn.execute(_CUSTOMERS).fetchall()
+    positive = lambda r: 1.0 if r[1] > 0 else 0.0  # noqa: E731
+    _judged_selection(oracle_solver, "split_order_when", data, answers, lambda r: r[1], 5.0, weight=positive)
 
 
-def test_split_order_with_per(decidb_cli):
-    """`per` in the split order, compared against the single-block spelling."""
+def test_split_order_with_per(decidb_cli, duckdb_conn, oracle_solver):
+    """`per` in the split order and in the single-block spelling, both judged against one model."""
     split = """
         SELECT c_custkey, c_nationkey, x
         DECIDE x(BOOL)
@@ -482,42 +508,58 @@ def test_split_order_with_per(decidb_cli):
         DECIDE x(BOOL)
         SUCH THAT per c_nationkey: sum(x) by (c_nationkey) <= 2
         MAXIMIZE SUM(x * c_acctbal)
+    """
+    answers = [decidb_cli.execute(split), decidb_cli.execute(single_block)]
+    data = duckdb_conn.execute(
+        """
+        SELECT CAST(c_custkey AS BIGINT), CAST(c_nationkey AS BIGINT), CAST(c_acctbal AS DOUBLE)
+        FROM customer WHERE c_custkey <= 60
+    """
+    ).fetchall()
+    _judged_selection(oracle_solver, "split_order_per", data, answers, lambda r: r[2], 2.0, group=lambda r: r[1])
+
+
+def test_split_order_with_nested_per_objective(decidb_cli, duckdb_conn, oracle_solver):
+    """A two-level `per` objective in the split order, judged against a model whose helper `t` is at most every
+    nation's total; the single-block spelling must give the same rows."""
+    split = """
+        SELECT c_custkey, c_nationkey, x
+        DECIDE x(BOOL)
+        FROM customer
+        WHERE c_custkey <= 60
+        SUCH THAT SUM(x) <= 6
+        MAXIMIZE min(per c_nationkey: sum(x * c_acctbal) by (c_nationkey))
+    """
+    single_block = """
+        SELECT c_custkey, c_nationkey, x
+        FROM customer
+        WHERE c_custkey <= 60
+        DECIDE x(BOOL)
+        SUCH THAT SUM(x) <= 6
+        MAXIMIZE min(per c_nationkey: sum(x * c_acctbal) by (c_nationkey))
     """
     split_rows, split_cols = decidb_cli.execute(split)
     single_rows, _ = decidb_cli.execute(single_block)
     assert sorted(split_rows) == sorted(single_rows)
 
-    nk, x_i = split_cols.index("c_nationkey"), split_cols.index("x")
-    per_nation = {}
-    for r in split_rows:
-        per_nation[r[nk]] = per_nation.get(r[nk], 0) + int(r[x_i])
-    assert per_nation, "fixture produced no groups"
-    for nation, taken in per_nation.items():
-        assert taken <= 2, f"nation {nation} took {taken}, cap is 2"
-
-
-def test_split_order_with_nested_per_objective(decidb_cli):
-    """A two-level `per` objective in the split order."""
-    split = """
-        SELECT c_custkey, c_nationkey, x
-        DECIDE x(BOOL)
-        FROM customer
-        WHERE c_custkey <= 60
-        SUCH THAT SUM(x) <= 6
-        MAXIMIZE min(per c_nationkey: sum(x * c_acctbal) by (c_nationkey))
+    data = duckdb_conn.execute(
+        """
+        SELECT CAST(c_custkey AS BIGINT), CAST(c_nationkey AS BIGINT), CAST(c_acctbal AS DOUBLE)
+        FROM customer WHERE c_custkey <= 60
     """
-    single_block = """
-        SELECT c_custkey, c_nationkey, x
-        FROM customer
-        WHERE c_custkey <= 60
-        DECIDE x(BOOL)
-        SUCH THAT SUM(x) <= 6
-        MAXIMIZE min(per c_nationkey: sum(x * c_acctbal) by (c_nationkey))
-    """
-    split_rows, _ = decidb_cli.execute(split)
-    single_rows, _ = decidb_cli.execute(single_block)
-    assert len(split_rows) == 60
-    assert sorted(split_rows) == sorted(single_rows)
+    ).fetchall()
+    oracle_solver.create_model("split_order_nested_per_objective")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+    oracle_solver.add_variable("t", VarType.CONTINUOUS, lb=float("-inf"))
+    oracle_solver.add_constraint({f"x_{i}": 1.0 for i in range(len(data))}, "<=", 6.0, name="count")
+    for nation, idxs in group_indices(data, lambda r: r[1]).items():
+        total = {f"x_{i}": -data[i][2] for i in idxs}
+        oracle_solver.add_constraint({"t": 1.0, **total}, "<=", 0.0, name=f"min_{nation}")
+    oracle_solver.set_objective({"t": 1.0}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(split_rows, split_cols, result, by_data(data, ["x"]))
 
 
 # ---------------------------------------------------------------------------
