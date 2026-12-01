@@ -25,7 +25,8 @@ import pytest
 from testkit.oracle.tolerance import FLOAT, SOLVER
 from testkit.oracle.model import ObjSense, VarType
 
-from suites.direct.oracle_common import agree_with_oracle, outcome, run, sql_literal, values_clause
+from suites.direct.oracle_common import agree_with_oracle, run, same_error_on_both_paths, sql_literal, values_clause
+from testkit.judge.errors import INFEASIBLE
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -368,16 +369,12 @@ def test_a3_the_worked_example_takes_the_corner_one_one(decidb_cli):
 _PLAIN = "x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 2 AND x <= cap MAXIMIZE SUM(w*x*y - x)"
 
 
-class At(str):
-    """A NaN or infinite value an error points at: the text of the query the caret stands inside (`assert_error_at`)."""
-
-
-# (the class of the error, the text it has or where it points, and the bad row's w and cap). Row 0 is ordinary.
+# (the verdict or the (kind, place) of the error both paths raise, and the bad row's w and cap). Row 0 is ordinary.
 ERROR_CASES = {
-    "weight_nan": ("invalid_value", At("w*x*y"), "'NaN'", "1.0"),
-    "weight_infinite": ("invalid_value", At("w*x*y"), "'Infinity'", "1.0"),
-    "upper_end_nan": ("null_bound", At("<= cap"), "1.0", "'NaN'"),
-    "empty_box": ("infeasible", "infeasible", "1.0", "-1.0"),
+    "weight_nan": (("Invalid Input Error", "w*x*y"), "'NaN'", "1.0"),
+    "weight_infinite": (("Invalid Input Error", "w*x*y"), "'Infinity'", "1.0"),
+    "upper_end_nan": (("Invalid Input Error", "<= cap"), "1.0", "'NaN'"),
+    "empty_box": (INFEASIBLE, "1.0", "-1.0"),
 }
 
 
@@ -391,16 +388,5 @@ def _error_sql(weight, cap):
 
 @pytest.mark.parametrize("name", sorted(ERROR_CASES))
 def test_a3_both_paths_raise_the_same_error(decidb_cli, name):
-    error_class, text, *arguments = ERROR_CASES[name]
-    sql = _error_sql(*arguments)
-    direct = outcome(decidb_cli, sql, "require")
-    solver = outcome(decidb_cli, sql, "off")
-    assert direct[0] == "error", direct
-    assert direct == solver == ("error", error_class), (direct, solver)
-    for mode in ("require", "off"):
-        if isinstance(text, At):
-            decidb_cli.assert_error_at(
-                f"SET decide_direct_solve='{mode}'; {sql}", kind="Invalid Input Error", at=str(text)
-            )
-        else:
-            assert text in decidb_cli.execute_raw(f"SET decide_direct_solve='{mode}'; {sql}").stderr, mode
+    expected, *arguments = ERROR_CASES[name]
+    same_error_on_both_paths(decidb_cli, _error_sql(*arguments), expected)

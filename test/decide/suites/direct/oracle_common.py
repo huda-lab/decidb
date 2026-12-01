@@ -5,8 +5,8 @@ A rule's suite supplies its own case table, its own function that builds the ora
 DeciDB assignment, and keeps a forced backend out of the way by declaring the fixture `unforced_solver`
 (test/decide/conftest.py). This module supplies the rest: running a query under a `decide_direct_solve` mode, running
 one in a process with no Gurobi licence (`without_gurobi`), the outcome of a query as a value to compare, the `VALUES`
-list for a table of records, `sql_literal` (the one spelling of a constant), and the "oracle, `off`, `require`"
-comparison itself.
+list for a table of records, `sql_literal` (the one spelling of a constant), the check that both paths raise the same
+error (`same_error_on_both_paths`), and the "oracle, `off`, `require`" comparison itself.
 
 The oracle cache keys each result by the model the test builds (`testkit/oracle/cache.py`), so moving or renaming a test
 keeps its entries, and a change to its model solves it again.
@@ -14,6 +14,7 @@ keeps its entries, and a change to its model solves it again.
 
 import contextlib
 import os
+import re
 import subprocess
 
 import pytest
@@ -21,7 +22,7 @@ import pytest
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import SolverStatus
 from testkit.cases.sqltext import typed_literal as sql_literal  # noqa: F401 -- the direct suites import it from here
-from testkit.judge.errors import INFEASIBLE, UNBOUNDED
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED, assert_error_text
 
 from suites.direct.differential import error_class
 
@@ -47,6 +48,28 @@ def outcome(cli, sql, mode, expect_number_range=False, expect_warnings=()):
         return "ok", run(cli, sql, mode, expect_number_range, expect_warnings)[0]
     except DeciDBCliError as error:
         return "error", error_class(str(error))
+
+
+def same_error_on_both_paths(cli, sql, expected, word=None, number_range=False, warnings=()):
+    """Checks that `sql` raises `expected` under `off` and under `require` (`language/errors.md` rules 5 and 7).
+
+    `expected` is a verdict, `INFEASIBLE` or `UNBOUNDED`, whose whole line each path prints, or a `(kind, at)` pair: an
+    error of that class that points at `at` (`assert_error_text`), with `word` in it when one place has two errors of
+    one kind. `number_range` and `warnings` are what the solver path (`off`) prints first, as `agree_with_oracle`
+    takes them.
+    """
+    for mode in ("off", "require"):
+        with pytest.raises(DeciDBCliError) as raised:
+            run(cli, sql, mode, number_range and mode == "off", warnings if mode == "off" else ())
+        message = raised.value.message
+        try:
+            if expected in (INFEASIBLE, UNBOUNDED):
+                assert re.search(expected, message), message
+            else:
+                kind, at = expected
+                assert_error_text(message, kind=kind, at=at, word=word)
+        except AssertionError as error:
+            raise AssertionError(f"[{mode}] {error}") from None
 
 
 def without_gurobi(exe_path, tmp_path, extra_env=None):

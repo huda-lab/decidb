@@ -25,7 +25,8 @@ import pytest
 
 from testkit.oracle.model import ObjSense, VarType
 
-from suites.direct.oracle_common import agree_with_oracle, outcome, run, sql_literal, values_clause
+from suites.direct.oracle_common import agree_with_oracle, run, same_error_on_both_paths, sql_literal, values_clause
+from testkit.judge.errors import INFEASIBLE
 from testkit.oracle.tolerance import R4_OBJECTIVE, SOLVER
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
@@ -639,19 +640,15 @@ _WEIGHT = "amount <= cap AND SUM(w * amount) <= 9 MAXIMIZE MIN(amount / d)"
 _LIMIT = "amount <= cap AND SUM(w * amount) <= l MAXIMIZE MIN(amount / d)"
 
 
-class At(str):
-    """A NaN or infinite value an error points at: the text of the query the caret stands inside (`assert_error_at`)."""
-
-
-# (the class of the error, the text it has or where it points, the bad row's d, cap, r and w, the clauses, and its l).
+# (the verdict or the (kind, place) of the error both paths raise, the bad row's d, cap, r and w, the clauses, and its l).
 # Row 0 is ordinary.
 ERROR_CASES = {
-    "demand_zero": ("invalid_value", At("/ d"), "0.0", "4.0", "1.0", "1.0", _RATIO),
-    "rate_nan": ("invalid_value", At("r * amount"), "2.0", "4.0", "'NaN'", "1.0", _RATE),
-    "weight_nan": ("invalid_value", At("w * amount"), "2.0", "4.0", "1.0", "'NaN'", _WEIGHT),
-    "limit_nan": ("null_bound", At("<= l"), "2.0", "4.0", "1.0", "1.0", _LIMIT, "'NaN'"),
-    "capacity_nan": ("null_bound", At("<= cap"), "2.0", "'NaN'", "1.0", "1.0", _RATIO),
-    "capacity_minus_infinite": ("infeasible", "infeasible", "2.0", "'-Infinity'", "1.0", "1.0", _RATIO),
+    "demand_zero": (("Invalid Input Error", "/ d"), "0.0", "4.0", "1.0", "1.0", _RATIO),
+    "rate_nan": (("Invalid Input Error", "r * amount"), "2.0", "4.0", "'NaN'", "1.0", _RATE),
+    "weight_nan": (("Invalid Input Error", "w * amount"), "2.0", "4.0", "1.0", "'NaN'", _WEIGHT),
+    "limit_nan": (("Invalid Input Error", "<= l"), "2.0", "4.0", "1.0", "1.0", _LIMIT, "'NaN'"),
+    "capacity_nan": (("Invalid Input Error", "<= cap"), "2.0", "'NaN'", "1.0", "1.0", _RATIO),
+    "capacity_minus_infinite": (INFEASIBLE, "2.0", "'-Infinity'", "1.0", "1.0", _RATIO),
 }
 
 
@@ -671,16 +668,5 @@ def _error_sql(demand, capacity, rate, weight, decide, limit="9.0"):
 
 @pytest.mark.parametrize("name", sorted(ERROR_CASES))
 def test_r4_both_paths_raise_the_same_error(decidb_cli, name):
-    error_class, text, *arguments = ERROR_CASES[name]
-    sql = _error_sql(*arguments)
-    direct = outcome(decidb_cli, sql, "require")
-    solver = outcome(decidb_cli, sql, "off")
-    assert direct[0] == "error", direct
-    assert direct == solver == ("error", error_class), (direct, solver)
-    for mode in ("require", "off"):
-        if isinstance(text, At):
-            decidb_cli.assert_error_at(
-                f"SET decide_direct_solve='{mode}'; {sql}", kind="Invalid Input Error", at=str(text)
-            )
-        else:
-            assert text in decidb_cli.execute_raw(f"SET decide_direct_solve='{mode}'; {sql}").stderr, mode
+    expected, *arguments = ERROR_CASES[name]
+    same_error_on_both_paths(decidb_cli, _error_sql(*arguments), expected)

@@ -38,11 +38,12 @@ import pytest
 from testkit.judge.alignment import by_data
 from testkit.judge.answer import judge_against_oracle
 from testkit.harness.output import DeciDBCliError
-from testkit.judge.errors import assert_error_text
+from testkit.judge.errors import INFEASIBLE, assert_error_text
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.differential import error_class
 from suites.direct.oracle_common import agree_with_oracle, outcome as _outcome, run as _run, sql_literal
+from suites.direct.oracle_common import same_error_on_both_paths
 from testkit.oracle.number_range import writes_number_out_of_range
 from suites.direct.oracle_common import values_clause
 from testkit.oracle.tolerance import FLOAT
@@ -1045,8 +1046,7 @@ def _problem(values, columns, constraint, tail="", objective="SUM(score*x)"):
     )
 
 
-# name -> (sql, expected error class on the direct path).
-# Both paths must raise; the message and the choice among several errors need not match.
+# name -> (sql, the verdict or the (kind, place) of the error both paths raise).
 S1_ERROR_CASES = {
     # --- a bound no count can hold ---
     "impossible_upper_bound_per_is_infeasible": (
@@ -1055,13 +1055,13 @@ S1_ERROR_CASES = {
             "id, dept, flag, score",
             "when dept IS NOT NULL: SUM(x) by (dept) <= -1",
         ),
-        "infeasible",
+        INFEASIBLE,
     ),
     # The same over every row, beside a lower bound and a fixed value: the plan counts the fixed rows but keeps no free
     # count, since no count can hold.
     "impossible_upper_bound_beside_a_lower_bound_and_a_fixed_value": (
         _problem("(1, TRUE, 9.0), (2, FALSE, 5.0)", "id, flag, score", "SUM(x) >= 1 AND SUM(x) <= -1 AND x >= flag"),
-        "infeasible",
+        INFEASIBLE,
     ),
     # --- an equality bound has one value per group ---
     "equality_bound_varies_within_a_group": (
@@ -1070,17 +1070,17 @@ S1_ERROR_CASES = {
             "id, dept, eqcap, score",
             "SUM(x) by (dept) = eqcap",
         ),
-        "equality_varies",
+        ("Invalid Input Error", "= eqcap"),
     ),
     # The plan reduces a raw data bound itself (DecideReducedBound), and makes the checks the bound-side rewrite makes on
     # the solver path: an `=` bound that takes two values in the one group, and a NaN limit on a row it reads.
     "equality_bound_varies_without_a_scope": (
         _problem("(1, 1.0::DOUBLE, 9.0), (2, 2.0::DOUBLE, 8.0)", "id, eqcap, score", "SUM(x) = eqcap"),
-        "equality_varies",
+        ("Invalid Input Error", "= eqcap"),
     ),
     "count_bound_is_nan": (
         _problem("(1, 1.0::DOUBLE, 9.0), (2, 'NaN'::DOUBLE, 8.0)", "id, cap, score", "SUM(x) <= cap"),
-        "null_bound",
+        ("Invalid Input Error", "<= cap"),
     ),
     # A computed value raises direct solve's own NaN error.
     "fixed_computed_value_nan": (
@@ -1089,7 +1089,7 @@ S1_ERROR_CASES = {
             "id, score, fixed_raw",
             "SUM(x) <= 2 AND x <= TRY_CAST(fixed_raw AS DOUBLE)",
         ),
-        "null_bound",
+        ("Invalid Input Error", "TRY_CAST(fixed_raw AS DOUBLE)"),
     ),
 }
 
@@ -1102,20 +1102,11 @@ S1_ERROR_CASES = {
     ],
 )
 def test_s1_column_coefficient_raises_the_solver_error(decidb_cli, rows):
-    """A coefficient read from the row (`w*x <= 1`) is checked on every row the clause keeps, with the solver's own
-    message: S1 applies and raises it word for word."""
+    """A coefficient read from the row (`w*x <= 1`) is checked on every row the clause keeps: S1 applies and raises
+    the solver's error."""
     sql = _problem(rows, "id, score, w", "SUM(x) <= 2 AND w*x <= 1")
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off")
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" not in str(direct_error.value), str(direct_error.value)
-    assert str(direct_error.value) == str(solver_error.value)
-    assert_error_text(
-        solver_error.value.message,
-        kind="Invalid Input Error",
-        at="w*x <= 1",
-        word="'w' is NaN or infinite on some rows",
+    same_error_on_both_paths(
+        decidb_cli, sql, ("Invalid Input Error", "w*x <= 1"), word="'w' is NaN or infinite on some rows"
     )
 
 
@@ -1133,43 +1124,21 @@ def test_s1_column_coefficient_raises_the_solver_error(decidb_cli, rows):
 )
 def test_s1_a_fixed_value_that_raises_on_a_kept_row_raises_the_solvers_error(decidb_cli, fixes):
     sql = _problem("(1, 9.0, 1), (2, 5.0, 300)", "id, score, cap", f"SUM(x) <= 2 AND {fixes}")
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off")
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" not in str(direct_error.value), str(direct_error.value)
-    assert str(direct_error.value) == str(solver_error.value)
-    assert_error_text(solver_error.value.message, kind="Conversion Error", at=fixes, word="value 300 can't be cast")
+    same_error_on_both_paths(decidb_cli, sql, ("Conversion Error", fixes), word="value 300 can't be cast")
 
 
 @pytest.mark.parametrize("objective", ["when flag: SUM(score*x)", "SUM(when flag: score*x)"], ids=["front", "inside"])
 def test_s1_objective_when_raises_the_solver_error_on_a_row_it_keeps(decidb_cli, objective):
     sql = _problem("(1, 'NaN'::DOUBLE, TRUE), (2, 5.0, FALSE)", "id, score, flag", "SUM(x) <= 1", objective=objective)
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off")
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" not in str(direct_error.value), str(direct_error.value)
-    assert str(direct_error.value) == str(solver_error.value)
-    assert_error_text(
-        solver_error.value.message,
-        kind="Invalid Input Error",
-        at=objective,
-        word="'score' is NaN or infinite on some rows",
+    same_error_on_both_paths(
+        decidb_cli, sql, ("Invalid Input Error", objective), word="'score' is NaN or infinite on some rows"
     )
 
 
 @pytest.mark.parametrize("name", sorted(S1_ERROR_CASES))
 def test_s1_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = S1_ERROR_CASES[name]
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off")
-    assert error_class(str(solver_error.value)) == expected, str(solver_error.value)
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    message = str(direct_error.value)
-    assert "decide_direct_solve is 'require'" not in message, f"direct solve declined:\n{message}"
-    assert error_class(message) == expected, message
+    same_error_on_both_paths(decidb_cli, sql, expected)
 
 
 def test_s1_without_an_objective_reads_no_score_column(decidb_cli):
@@ -1530,14 +1499,7 @@ def test_s1_reducer_bound_errors_fail_on_both_paths(decidb_cli, name):
         f"SELECT id, x FROM (FROM (VALUES {rows}) t(id, g, flag, score, v) "
         f"DECIDE x(BOOL) SUCH THAT {constraint} MAXIMIZE SUM(score*x)) q ORDER BY id"
     )
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off")
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    message = str(direct_error.value)
-    assert "decide_direct_solve is 'require'" not in message, f"direct solve declined:\n{message}"
-    assert error_class(message) == error_class(str(solver_error.value)), (message, str(solver_error.value))
-    assert_error_text(solver_error.value.message, kind="Invalid Input Error", at=constraint, word="is NaN on some rows")
+    same_error_on_both_paths(decidb_cli, sql, ("Invalid Input Error", constraint), word="is NaN on some rows")
 
 
 # A NaN on a row the clause's `when` drops is never read (nothing is computed on a dropped row), so the query solves,
@@ -1878,13 +1840,7 @@ def test_s1_a_nan_bound_of_reducers_raises_the_solver_error(decidb_cli, constrai
         assert _outcome(decidb_cli, sql, "require")[0] == "ok"
         assert _outcome(decidb_cli, sql, "require") == _outcome(decidb_cli, sql, "off")
         return
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off")
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" not in str(direct_error.value), str(direct_error.value)
-    assert str(direct_error.value) == str(solver_error.value)
-    assert_error_text(solver_error.value.message, kind="Invalid Input Error", at=constraint, word="is NaN on some rows")
+    same_error_on_both_paths(decidb_cli, sql, ("Invalid Input Error", constraint), word="is NaN on some rows")
 
 
 # `per g: C` is one constraint per class of g (D6): a count bounds the whole total in each class, with a bound the class

@@ -25,7 +25,7 @@ import pytest
 
 from testkit.oracle.model import ObjSense, VarType
 
-from suites.direct.oracle_common import agree_with_oracle, outcome, run, sql_literal
+from suites.direct.oracle_common import agree_with_oracle, outcome, run, same_error_on_both_paths, sql_literal
 from testkit.oracle.tolerance import SOLVER
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
@@ -299,22 +299,25 @@ def test_o1_monge_a_position_not_declared_not_null_keeps_the_solver(decidb_cli, 
     assert outcome(decidb_cli, sql, "auto") == outcome(decidb_cli, sql, "off")
 
 
-# NaN is an error on both paths and the same error. (A NULL position is not, and has no row in this table: see
-# `NULLABLE_CASES`.)
+# NaN is an error on both paths and the same error, at the term that reads it: name -> (case, that term). (A NULL
+# position is not, and has no row in this table: see `NULLABLE_CASES`.)
 ERROR_CASES = {
-    "nan_left_abs": _case(f"MINIMIZE SUM({ABS} * x)", _abs, left=[(1, NAN), (2, 1.0), (3, 4.0)]),
-    "nan_right_squared": _case(f"MINIMIZE SUM({SQUARED} * x)", _squared, right=[(7, 6.0), (8, NAN), (9, 2.0)]),
-    "nan_left_product": _case(
-        f"MAXIMIZE SUM({PRODUCT} * x)", _product, "MAXIMIZE", left=[(1, 10.0), (2, NAN), (3, 4.0)]
+    "nan_left_abs": (_case(f"MINIMIZE SUM({ABS} * x)", _abs, left=[(1, NAN), (2, 1.0), (3, 4.0)]), ABS),
+    "nan_right_squared": (
+        _case(f"MINIMIZE SUM({SQUARED} * x)", _squared, right=[(7, 6.0), (8, NAN), (9, 2.0)]),
+        SQUARED,
+    ),
+    "nan_left_product": (
+        _case(f"MAXIMIZE SUM({PRODUCT} * x)", _product, "MAXIMIZE", left=[(1, 10.0), (2, NAN), (3, 4.0)]),
+        PRODUCT,
     ),
 }
 
 
 @pytest.mark.parametrize("name", sorted(ERROR_CASES))
 def test_o1_monge_error_cases_fail_on_both_paths(decidb_cli, name):
-    sql = _sql(ERROR_CASES[name])
-    assert outcome(decidb_cli, sql, "off") == ("error", "invalid_value")
-    assert outcome(decidb_cli, sql, "require") == ("error", "invalid_value")
+    case, at = ERROR_CASES[name]
+    same_error_on_both_paths(decidb_cli, _sql(case), ("Invalid Input Error", at))
 
 
 @pytest.mark.parametrize("wrap", ["limit_one", "count"])

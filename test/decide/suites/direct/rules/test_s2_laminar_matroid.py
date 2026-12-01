@@ -41,7 +41,14 @@ from testkit.judge.errors import INFEASIBLE, _assert_error_location, assert_erro
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.differential import error_class
-from suites.direct.oracle_common import agree_with_oracle, outcome as _outcome, run as _run, sql_literal, values_clause
+from suites.direct.oracle_common import (
+    agree_with_oracle,
+    outcome as _outcome,
+    run as _run,
+    same_error_on_both_paths,
+    sql_literal,
+    values_clause,
+)
 from testkit.oracle.number_range import writes_number_out_of_range
 from testkit.oracle.tolerance import FLOAT
 
@@ -697,15 +704,8 @@ S2_ERRORS = {
 
 @pytest.mark.parametrize("name", sorted(S2_ERROR_CASES))
 def test_s2_error_cases_fail_on_both_paths(decidb_cli, name):
-    sql = S2_ERROR_CASES[name]
-    classes = {}
-    for mode in ("off", "require"):
-        with pytest.raises(DeciDBCliError) as raised:
-            _run(decidb_cli, sql, mode)
-        classes[mode] = error_class(str(raised.value))
-        at, word = S2_ERRORS[name]
-        assert_error_text(raised.value.message, kind="Invalid Input Error", at=at, word=word)
-    assert classes["off"] == classes["require"], (name, classes)
+    at, word = S2_ERRORS[name]
+    same_error_on_both_paths(decidb_cli, S2_ERROR_CASES[name], ("Invalid Input Error", at), word=word)
 
 
 # ---------------------------------------------------------------------------

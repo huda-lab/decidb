@@ -35,9 +35,17 @@ import pytest
 
 from testkit.oracle.model import ObjSense, VarType
 
-from testkit.judge.errors import assert_error_text
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED, assert_error_text
 
-from suites.direct.oracle_common import agree_with_oracle, outcome, run, sql_literal, values_clause, without_gurobi
+from suites.direct.oracle_common import (
+    agree_with_oracle,
+    outcome,
+    run,
+    same_error_on_both_paths,
+    sql_literal,
+    values_clause,
+    without_gurobi,
+)
 from testkit.oracle.tolerance import N1_BALL, N1_DIRECT_BALL, N1_OBJECTIVE, QUADRATIC, ULP
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
@@ -634,7 +642,7 @@ _WEIGHTED = "SUM(POWER(SQRT(w) * x, 2)) <= 25 MAXIMIZE SUM(s * x)"
 ERROR_CASES = {
     # A sum of limits that is NaN is the group's own check.
     "limit_nan_sum": (
-        "null_bound",
+        ("Invalid Input Error", "<= SUM(l)"),
         "1.0",
         "2.0",
         "CASE WHEN i = 0 THEN '-Infinity' ELSE 'Infinity' END",
@@ -642,18 +650,18 @@ ERROR_CASES = {
         "SUM(POWER(x, 2)) <= SUM(l) MAXIMIZE SUM(s * x)",
     ),
     "limit_minus_infinite": (
-        "infeasible",
+        INFEASIBLE,
         "1.0",
         "2.0",
         "'-Infinity'",
         "'a'",
         "SUM(POWER(x, 2)) <= l MAXIMIZE SUM(s * x)",
     ),
-    "null_limit_improving": ("unbounded", "1.0", "2.0", "NULL", "'a'", "SUM(POWER(x, 2)) <= l MAXIMIZE SUM(s * x)"),
+    "null_limit_improving": (UNBOUNDED, "1.0", "2.0", "NULL", "'a'", "SUM(POWER(x, 2)) <= l MAXIMIZE SUM(s * x)"),
     # In a free domain a row outside every ball moves whichever sign its score has. The oracle's Gurobi stops on this
     # model with a numerical status rather than a verdict, so it is not an oracle case.
     "null_key_free_domain": (
-        "unbounded",
+        UNBOUNDED,
         "-1.0",
         "2.0",
         "25.0",
@@ -681,11 +689,7 @@ def test_n1_both_paths_raise_the_same_error(decidb_cli, name):
     # A ball whose limit `l` is NULL skips its one instance: it constrains nothing, which the solver path warns of.
     limit, decide = arguments[2], arguments[4]
     warnings = ["constrains nothing"] if limit == "NULL" and "<= l" in decide else ()
-    direct = outcome(decidb_cli, sql, "require")
-    solver = outcome(decidb_cli, sql, "off", False, warnings)
-    assert direct[0] == "error", direct
-    assert direct == solver, (direct, solver)
-    assert expected in direct[1], direct
+    same_error_on_both_paths(decidb_cli, sql, expected, warnings=warnings)
 
 
 def test_n1_a_factor_past_a_double_raises_the_solvers_error(decidb_cli):

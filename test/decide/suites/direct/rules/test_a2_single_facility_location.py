@@ -38,11 +38,17 @@ import pytest
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, VarType
 
-from suites.direct.differential import error_class
-from suites.direct.oracle_common import agree_with_oracle, outcome as _run_all, run as _run, sql_literal, values_clause
+from suites.direct.oracle_common import (
+    agree_with_oracle,
+    outcome as _run_all,
+    run as _run,
+    same_error_on_both_paths,
+    sql_literal,
+    values_clause,
+)
 from testkit.oracle.number_range import writes_number_out_of_range
 from testkit.oracle.tolerance import A2_SUBNORMAL, FLOAT, ORACLE_INTEGRALITY, ULP
-from testkit.judge.errors import INFEASIBLE
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -785,44 +791,44 @@ def _with(index, **changes):
     return rows
 
 
-# name -> (sql, error class the direct path must raise).
+# name -> (sql, the verdict or the (kind, place) of the error both paths raise).
 A2_ERROR_CASES = {
-    "infinite_value": (_problem(_with(1, v=INF)), "invalid_value"),
+    "infinite_value": (_problem(_with(1, v=INF)), ("Invalid Input Error", "c - v")),
     "infinite_value_under_a_scale": (
         _problem(_with(1, v=INF), obj="MINIMIZE 3*SUM(POWER(c - v, 2))"),
-        "invalid_value",
+        ("Invalid Input Error", "c - v"),
     ),
     "nan_value_beside_a_when_that_keeps_it": (
         _problem(_with(1, v=math.nan), obj="MINIMIZE when id > 0: SUM(POWER(c - v, 2))"),
-        "invalid_value",
+        ("Invalid Input Error", "c - v"),
     ),
     # A NaN bound raises on the rows its clause keeps, whether or not the row has a class; a NULL one is skipped.
-    "nan_data_upper_bound": (_problem(_with_bound(1, cap=math.nan), "c <= cap"), "null_bound"),
-    "nan_data_lower_bound": (_problem(_with_bound(1, lo=math.nan), "c >= lo"), "null_bound"),
-    "nan_data_bound_of_a_keyed_row": (_problem(_with_bound(1, cap=math.nan), "c <= cap", key="k"), "null_bound"),
+    "nan_data_upper_bound": (_problem(_with_bound(1, cap=math.nan), "c <= cap"), ("Invalid Input Error", "<= cap")),
+    "nan_data_lower_bound": (_problem(_with_bound(1, lo=math.nan), "c >= lo"), ("Invalid Input Error", ">= lo")),
+    "nan_data_bound_of_a_keyed_row": (
+        _problem(_with_bound(1, cap=math.nan), "c <= cap", key="k"),
+        ("Invalid Input Error", "<= cap"),
+    ),
     "nan_data_bound_of_a_row_with_no_class": (
         _problem(_with_bound(1, k=None, cap=math.nan), "c <= cap", key="k"),
-        "null_bound",
+        ("Invalid Input Error", "<= cap"),
     ),
     "nan_data_bound_under_a_when_that_keeps_it": (
         _problem(_with_bound(0, cap=math.nan), "when f: c <= cap"),
-        "null_bound",
+        ("Invalid Input Error", "<= cap"),
     ),
     # A bound's coefficient read from the data must be a number too.
-    "nan_data_coefficient_of_a_bound": (_problem(_with_bound(1, lo=math.nan), "lo * c <= cap"), "invalid_value"),
+    "nan_data_coefficient_of_a_bound": (
+        _problem(_with_bound(1, lo=math.nan), "lo * c <= cap"),
+        ("Invalid Input Error", "lo * c"),
+    ),
 }
 
 
 @pytest.mark.parametrize("name", sorted(A2_ERROR_CASES))
 def test_a2_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = A2_ERROR_CASES[name]
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off")
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" not in str(direct_error.value), "no rule applied to the query"
-    assert error_class(str(direct_error.value)) == error_class(str(solver_error.value))
-    assert error_class(str(direct_error.value)) == expected, str(direct_error.value)
+    same_error_on_both_paths(decidb_cli, sql, expected)
 
 
 def test_a2_a_bad_value_on_the_last_row_raises_under_count_and_where(decidb_cli):
@@ -1170,57 +1176,57 @@ def test_a2_highs_refuses_a_square_whose_weight_is_read_from_the_data(decidb_cli
     )
 
 
-# name -> (sql, error class the two paths must share). The two paths must raise, whichever error each chooses.
+# name -> (sql, the verdict or the (kind, place) of the error both paths raise).
 W_ERROR_CASES = {
     "nan_weight": (
         _problem(_query_wide_rows(W_SETS["positive"] + ((1.0, math.nan),)), obj=W_OBJECTIVE.sql),
-        "invalid_value",
+        ("Invalid Input Error", "w * POWER(c - v, 2)"),
     ),
     "infinite_weight": (
         _problem(_query_wide_rows(W_SETS["positive"] + ((1.0, INF),)), obj=W_OBJECTIVE.sql),
-        "invalid_value",
+        ("Invalid Input Error", "w * POWER(c - v, 2)"),
     ),
     "nan_weight_in_a_computed_weight": (
         _problem(
             _query_wide_rows(W_SETS["positive"] + ((1.0, math.nan),)),
             obj=WEIGHTED_OBJECTIVES["w_sq_computed_weight"].sql,
         ),
-        "invalid_value",
+        ("Invalid Input Error", "w + 1"),
     ),
     "nan_weight_of_a_keyed_row": (
         _problem(KEYED_W_ROWS[:-1] + (_wrow(99, "j", 1.0, math.nan),), obj=W_OBJECTIVE.sql, key="k"),
-        "invalid_value",
+        ("Invalid Input Error", "w * POWER(c - v, 2)"),
     ),
     # A concave class whose best end is infinite improves without limit; so does a linear one that improves toward an
     # open end, and a maximized convex one.
     "negative_weights_with_no_upper_end": (
         _problem(_query_wide_rows(W_SETS["negative_far_upper"]), "c >= 0", W_OBJECTIVE.sql),
-        "unbounded",
+        UNBOUNDED,
     ),
     "negative_weights_with_no_lower_end": (
         _problem(_query_wide_rows(W_SETS["negative_far_lower"]), "c >= -1e30 AND c <= 4", W_OBJECTIVE.sql),
-        "unbounded",
+        UNBOUNDED,
     ),
     "negative_weights_with_both_ends_open": (
         _problem(_query_wide_rows(W_SETS["negative_far_lower"]), "c >= -1e30 AND c <= 1e30", W_OBJECTIVE.sql),
-        "unbounded",
+        UNBOUNDED,
     ),
     "zero_total_improving_toward_an_open_end": (
         _problem(_query_wide_rows(W_SETS["zero_total_lower"]), "c >= -1e30 AND c <= 4", W_OBJECTIVE.sql),
-        "unbounded",
+        UNBOUNDED,
     ),
     "maximized_positive_weights_with_no_upper_end": (
         _problem(_query_wide_rows(W_SETS["positive"]), "c >= 0", WEIGHTED_OBJECTIVES["w_sq_maximized"].sql),
-        "unbounded",
+        UNBOUNDED,
     ),
     "one_unbounded_class": (
         _problem(_keyed_rows(a=W_SETS["positive"], b=W_SETS["negative_far_upper"]), "c >= 0", W_OBJECTIVE.sql, key="k"),
-        "unbounded",
+        UNBOUNDED,
     ),
     # An empty interval is infeasible whatever the weights are.
     "negative_weights_in_an_empty_interval": (
         _problem(_query_wide_rows(W_SETS["negative_far_upper"]), "c >= 5 AND c <= 3", W_OBJECTIVE.sql),
-        "infeasible",
+        INFEASIBLE,
     ),
 }
 
@@ -1228,12 +1234,7 @@ W_ERROR_CASES = {
 @pytest.mark.parametrize("name", sorted(W_ERROR_CASES))
 def test_a2_weighted_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = W_ERROR_CASES[name]
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off")
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" not in str(direct_error.value), "no rule applied to the query"
-    assert error_class(str(direct_error.value)) == error_class(str(solver_error.value)) == expected
+    same_error_on_both_paths(decidb_cli, sql, expected)
 
 
 # A total weight that cancels to 1.1e-16 beside a `b` of 4e300: the turning point -b / (2a) passes a DOUBLE. The problem
@@ -1609,64 +1610,50 @@ def test_a2_centers_near_the_double_limit_have_no_overflow(decidb_cli, objective
     assert answers == [pytest.approx(expected, rel=ULP)] * 3
 
 
-# name -> (sql, error class of direct solve, error class of the solver). Both raise, and a NaN or infinite value reads
-# as the value on both ("v is NaN or infinite on some rows"), checked where the `ABS` term is read.
+# name -> (sql, the verdict or the (kind, place) of the error both paths raise). A NaN or infinite value is checked
+# where the `ABS` term is read.
 ABS_ERROR_CASES = {
-    "nan_value": (_problem(_with(1, v=math.nan), obj="MINIMIZE SUM(ABS(c - v))"), "invalid_value", "invalid_value"),
-    "infinite_value": (_problem(_with(1, v=INF), obj="MINIMIZE SUM(ABS(c - v))"), "invalid_value", "invalid_value"),
+    "nan_value": (_problem(_with(1, v=math.nan), obj="MINIMIZE SUM(ABS(c - v))"), ("Invalid Input Error", "c - v")),
+    "infinite_value": (_problem(_with(1, v=INF), obj="MINIMIZE SUM(ABS(c - v))"), ("Invalid Input Error", "c - v")),
     "nan_value_in_a_computed_value": (
         _problem(_with(1, v=math.nan), obj="MINIMIZE SUM(ABS(c - 2*v))"),
-        "invalid_value",
-        "invalid_value",
+        ("Invalid Input Error", "2*v"),
     ),
     "nan_value_under_a_maximum": (
         _problem(_with(1, v=math.nan), obj="MINIMIZE MAX(ABS(c - v))"),
-        "invalid_value",
-        "invalid_value",
+        ("Invalid Input Error", "c - v"),
     ),
     "infinite_value_under_a_maximum": (
         _problem(_with(1, v=INF), obj="MINIMIZE MAX(ABS(c - v))"),
-        "invalid_value",
-        "invalid_value",
+        ("Invalid Input Error", "c - v"),
     ),
     "nan_value_of_a_keyed_row": (
         _problem(KEYED_ROWS[:1] + (_krow(9, "a", 1, math.nan, True),), obj="MINIMIZE SUM(ABS(c - v))", key="k"),
-        "invalid_value",
-        "invalid_value",
+        ("Invalid Input Error", "c - v"),
     ),
     "empty_interval": (
         _problem(ROWS, "c >= 5 AND c <= 3", "MINIMIZE SUM(ABS(c - v))"),
-        "infeasible",
-        "infeasible",
+        INFEASIBLE,
     ),
     "empty_interval_under_a_maximum": (
         _problem(ROWS, "c >= 5 AND c <= 3", "MINIMIZE MAX(ABS(c - v))"),
-        "infeasible",
-        "infeasible",
+        INFEASIBLE,
     ),
     "nan_data_bound": (
         _problem(_with_bound(1, cap=math.nan), "c <= cap", "MINIMIZE SUM(ABS(c - v))"),
-        "null_bound",
-        "null_bound",
+        ("Invalid Input Error", "<= cap"),
     ),
     "nan_data_bound_under_a_maximum": (
         _problem(_with_bound(1, cap=math.nan), "c <= cap", "MINIMIZE MAX(ABS(c - v))"),
-        "null_bound",
-        "null_bound",
+        ("Invalid Input Error", "<= cap"),
     ),
 }
 
 
 @pytest.mark.parametrize("name", sorted(ABS_ERROR_CASES))
 def test_a2_absolute_error_cases_fail_on_both_paths(decidb_cli, name):
-    sql, direct_class, solver_class = ABS_ERROR_CASES[name]
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off")
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" not in str(direct_error.value), "no rule applied to the query"
-    assert error_class(str(direct_error.value)) == direct_class
-    assert error_class(str(solver_error.value)) == solver_class
+    sql, expected = ABS_ERROR_CASES[name]
+    same_error_on_both_paths(decidb_cli, sql, expected)
 
 
 def test_a2_a_bad_value_on_the_last_row_raises_under_an_absolute_loss(decidb_cli):

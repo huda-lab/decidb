@@ -39,8 +39,14 @@ import pytest
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, VarType
 
-from suites.direct.differential import error_class
-from suites.direct.oracle_common import agree_with_oracle, outcome as _run_all, run as _run, sql_literal, values_clause
+from suites.direct.oracle_common import (
+    agree_with_oracle,
+    outcome as _run_all,
+    run as _run,
+    same_error_on_both_paths,
+    sql_literal,
+    values_clause,
+)
 from testkit.oracle.number_range import writes_number_out_of_range
 from testkit.oracle.tolerance import FLOAT, ORACLE_GAP
 from testkit.judge.errors import INFEASIBLE, UNBOUNDED
@@ -942,15 +948,15 @@ def _late(decide_text, t_sql="1.0"):
     return f"SELECT i, x FROM (SELECT i, {t_sql} AS t, 10.0 AS cap FROM range(5000) r(i)) DECIDE {decide_text}"
 
 
-# name -> (sql, error class the direct path must raise).
+# name -> (sql, the verdict or the (kind, place) of the error both paths raise).
 A1_ERROR_CASES = {
-    "unbounded_linear_max": (_problem(ROWS, bounds="x >= 0", obj="MAXIMIZE SUM(x)"), "unbounded"),
-    "unbounded_cap_is_1e20": (_problem(ROWS, bounds="x <= 1e20", obj="MAXIMIZE SUM(x)"), "unbounded"),
-    "unbounded_row_cap_is_1e20": (_problem(_with(1, cap=1e20), bounds="x <= cap", obj="MAXIMIZE SUM(x)"), "unbounded"),
-    "unbounded_row_cap_infinite": (_problem(_with(1, cap=INF), bounds="x <= cap", obj="MAXIMIZE SUM(x)"), "unbounded"),
+    "unbounded_linear_max": (_problem(ROWS, bounds="x >= 0", obj="MAXIMIZE SUM(x)"), UNBOUNDED),
+    "unbounded_cap_is_1e20": (_problem(ROWS, bounds="x <= 1e20", obj="MAXIMIZE SUM(x)"), UNBOUNDED),
+    "unbounded_row_cap_is_1e20": (_problem(_with(1, cap=1e20), bounds="x <= cap", obj="MAXIMIZE SUM(x)"), UNBOUNDED),
+    "unbounded_row_cap_infinite": (_problem(_with(1, cap=INF), bounds="x <= cap", obj="MAXIMIZE SUM(x)"), UNBOUNDED),
     "int_just_beyond_2_53": (
         _problem(ROWS, decl="x(INT)", bounds="x <= 9007199254740994 AND x >= 0", obj="MAXIMIZE SUM(x)"),
-        "int_range",
+        ("Invalid Input Error", "x(INT)"),
     ),
 }
 
@@ -959,12 +965,7 @@ A1_ERROR_CASES = {
 def test_a1_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = A1_ERROR_CASES[name]
     # An answer beyond the whole-number range is raised after the solve, so the solver's model held the bound.
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off", expected == "int_range")
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" not in str(direct_error.value), "no rule applied to the query"
-    assert error_class(str(direct_error.value)) == expected, str(direct_error.value)
+    same_error_on_both_paths(decidb_cli, sql, expected, number_range=name == "int_just_beyond_2_53")
 
 
 def test_a1_late_bad_row_raises_under_count_and_where(decidb_cli):

@@ -28,7 +28,8 @@ import pytest
 from testkit.oracle.tolerance import SOLVER
 from testkit.oracle.model import ObjSense, VarType
 
-from suites.direct.oracle_common import agree_with_oracle, outcome, run, sql_literal, values_clause
+from suites.direct.oracle_common import agree_with_oracle, run, same_error_on_both_paths, sql_literal, values_clause
+from testkit.judge.errors import INFEASIBLE
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -484,19 +485,15 @@ _LIMIT = "x BETWEEN lo AND hi AND SUM(w * x) <= l MINIMIZE SUM(POWER(x - t, 2))"
 _LINEAR = "x BETWEEN lo AND hi AND SUM(w * x) <= 10 MINIMIZE SUM(POWER(x - t, 2)) + SUM(s * x)"
 
 
-class At(str):
-    """A NaN or infinite value an error points at: the text of the query the caret stands inside (`assert_error_at`)."""
-
-
-# (the class of the error, the text it has or where it points, the clauses, and the bad row's t, w, lo, hi, s, l).
+# (the verdict or the (kind, place) of the error both paths raise, the clauses, and the bad row's t, w, lo, hi, s, l).
 # Row 0 is ordinary.
 ERROR_CASES = {
-    "target_nan": ("invalid_value", At("x - t"), _PLAIN, "'NaN'", "1.0", "0.0", "10.0", "0.0", "10.0"),
-    "weight_nan": ("invalid_value", At("w * x"), _PLAIN, "4.0", "'NaN'", "0.0", "10.0", "0.0", "10.0"),
-    "linear_infinite": ("invalid_value", At("s * x"), _LINEAR, "4.0", "1.0", "0.0", "10.0", "'Infinity'", "10.0"),
-    "upper_end_nan": ("null_bound", At("lo AND hi"), _PLAIN, "4.0", "1.0", "0.0", "'NaN'", "0.0", "10.0"),
-    "limit_nan": ("null_bound", At("<= l"), _LIMIT, "4.0", "1.0", "0.0", "10.0", "0.0", "'NaN'"),
-    "empty_box": ("infeasible", "infeasible", _PLAIN, "4.0", "1.0", "3.0", "2.0", "0.0", "10.0"),
+    "target_nan": (("Invalid Input Error", "x - t"), _PLAIN, "'NaN'", "1.0", "0.0", "10.0", "0.0", "10.0"),
+    "weight_nan": (("Invalid Input Error", "w * x"), _PLAIN, "4.0", "'NaN'", "0.0", "10.0", "0.0", "10.0"),
+    "linear_infinite": (("Invalid Input Error", "s * x"), _LINEAR, "4.0", "1.0", "0.0", "10.0", "'Infinity'", "10.0"),
+    "upper_end_nan": (("Invalid Input Error", "lo AND hi"), _PLAIN, "4.0", "1.0", "0.0", "'NaN'", "0.0", "10.0"),
+    "limit_nan": (("Invalid Input Error", "<= l"), _LIMIT, "4.0", "1.0", "0.0", "10.0", "0.0", "'NaN'"),
+    "empty_box": (INFEASIBLE, _PLAIN, "4.0", "1.0", "3.0", "2.0", "0.0", "10.0"),
 }
 
 
@@ -527,19 +524,8 @@ def _error_sql(decide, target, weight, lower, upper, linear, limit):
 
 @pytest.mark.parametrize("name", sorted(ERROR_CASES))
 def test_r3_both_paths_raise_the_same_error(decidb_cli, name):
-    error_class, text, *arguments = ERROR_CASES[name]
-    sql = _error_sql(*arguments)
-    direct = outcome(decidb_cli, sql, "require")
-    solver = outcome(decidb_cli, sql, "off")
-    assert direct[0] == "error", direct
-    assert direct == solver == ("error", error_class), (direct, solver)
-    for mode in ("require", "off"):
-        if isinstance(text, At):
-            decidb_cli.assert_error_at(
-                f"SET decide_direct_solve='{mode}'; {sql}", kind="Invalid Input Error", at=str(text)
-            )
-        else:
-            assert text in decidb_cli.execute_raw(f"SET decide_direct_solve='{mode}'; {sql}").stderr, mode
+    expected, *arguments = ERROR_CASES[name]
+    same_error_on_both_paths(decidb_cli, _error_sql(*arguments), expected)
 
 
 # ---------------------------------------------------------------------------

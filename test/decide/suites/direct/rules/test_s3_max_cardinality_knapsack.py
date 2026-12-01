@@ -29,12 +29,17 @@ from dataclasses import dataclass
 import pytest
 
 from testkit.harness.output import DeciDBCliError
-from testkit.judge.errors import assert_error_text
+from testkit.judge.errors import INFEASIBLE
 from testkit.oracle.model import ObjSense, VarType
 
-from suites.direct.differential import error_class
 from suites.direct.oracle_common import agree_with_oracle
-from suites.direct.oracle_common import outcome as _outcome, run as _run, sql_literal, values_clause
+from suites.direct.oracle_common import (
+    outcome as _outcome,
+    run as _run,
+    same_error_on_both_paths,
+    sql_literal,
+    values_clause,
+)
 from testkit.oracle.number_range import writes_number_out_of_range
 from testkit.oracle.tolerance import SOLVER
 
@@ -809,14 +814,14 @@ def _problem(rows, budget="SUM(w*x) <= 9", columns=("id", "g", "w", "cap"), obje
 
 _SOURCE = "(1, 'a', 2.0::DOUBLE, 9.0::DOUBLE), (2, 'a', {w}::DOUBLE, {cap}::DOUBLE), (3, 'b', 4.0::DOUBLE, 9.0::DOUBLE)"
 
-# name -> (query, the class of error both paths raise). The classes are `suites.direct.differential.ERROR_CLASSES`.
+# name -> (query, the verdict or the (kind, place) of the error both paths raise).
 S3_ERROR_CASES = {
-    "nan_weight": (_problem(_SOURCE.format(w="'NaN'", cap="9.0")), "invalid_value"),
-    "nan_limit": (_problem(_SOURCE.format(w="3.0", cap="'NaN'"), "SUM(w*x) <= cap"), "null_bound"),
+    "nan_weight": (_problem(_SOURCE.format(w="'NaN'", cap="9.0")), ("Invalid Input Error", "w*x")),
+    "nan_limit": (_problem(_SOURCE.format(w="3.0", cap="'NaN'"), "SUM(w*x) <= cap"), ("Invalid Input Error", "<= cap")),
     # One group's budget is out of reach, and that makes the whole problem infeasible.
     "negative_limit_in_one_group": (
         _problem(_SOURCE.format(w="3.0", cap="9.0"), "SUM(w*x) by (g) <= CASE WHEN g = 'b' THEN -1 ELSE 9 END"),
-        "infeasible",
+        INFEASIBLE,
     ),
 }
 
@@ -838,7 +843,7 @@ S3_ERROR_CASES.update(
         # No prefix of the heaviest first reaches the minimum: 3 + 4 + 2 = 9 is under 10.
         "no_prefix_reaches_the_minimum": (
             _problem(_SOURCE.format(w="3.0", cap="9.0"), "SUM(w*x) >= 10", objective="MINIMIZE SUM(x)"),
-            "infeasible",
+            INFEASIBLE,
         ),
         # Only negative weights: no prefix, the empty one included, reaches a positive minimum.
         "negative_weights_cannot_reach_a_positive_minimum": (
@@ -847,7 +852,7 @@ S3_ERROR_CASES.update(
                 "SUM(w*x) >= 1",
                 objective="MINIMIZE SUM(x)",
             ),
-            "infeasible",
+            INFEASIBLE,
         ),
         # One group's minimum is out of reach (group b has one row of 4 under a minimum of 9).
         "minimum_out_of_reach_in_one_group": (
@@ -856,25 +861,25 @@ S3_ERROR_CASES.update(
                 "SUM(w*x) by (g) >= CASE WHEN g = 'b' THEN 9 ELSE 3 END",
                 objective="MINIMIZE SUM(x)",
             ),
-            "infeasible",
+            INFEASIBLE,
         ),
         "nan_weight_under_a_minimum": (
             _problem(_SOURCE.format(w="'NaN'", cap="9.0"), "SUM(w*x) >= 3", objective="MINIMIZE SUM(x)"),
-            "invalid_value",
+            ("Invalid Input Error", "w*x"),
         ),
         "nan_limit_of_a_minimum": (
             _problem(_SOURCE.format(w="3.0", cap="'NaN'"), "SUM(w*x) >= cap", objective="MINIMIZE SUM(x)"),
-            "null_bound",
+            ("Invalid Input Error", ">= cap"),
         ),
         # The rows fixed to 1 weigh 2 and 4, over the budget of 5, and no free weight is negative.
-        "fixed_rows_over_the_budget": (_fixed_problem(0.0), "infeasible"),
+        "fixed_rows_over_the_budget": (_fixed_problem(0.0), INFEASIBLE),
         # Row 1 allows neither value: fixed to both.
-        "row_allows_neither_value": (_fixed_problem(2.0, "SUM(w*x) <= 9", "x >= lo"), "infeasible"),
-        "nan_fixed_bound": (_fixed_problem("'NaN'", "SUM(w*x) <= 9", "x >= lo"), "null_bound"),
+        "row_allows_neither_value": (_fixed_problem(2.0, "SUM(w*x) <= 9", "x >= lo"), INFEASIBLE),
+        "nan_fixed_bound": (_fixed_problem("'NaN'", "SUM(w*x) <= 9", "x >= lo"), ("Invalid Input Error", ">= lo")),
         # One group's fixed rows are over its budget; the other group is fine.
         "fixed_rows_over_one_groups_budget": (
             _problem(_SOURCE.format(w="3.0", cap="9.0"), "SUM(w*x) by (g) <= 4 AND when g = 'a': x = 1"),
-            "infeasible",
+            INFEASIBLE,
         ),
     }
 )
@@ -883,16 +888,7 @@ S3_ERROR_CASES.update(
 @pytest.mark.parametrize("name", sorted(S3_ERROR_CASES))
 def test_s3_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = S3_ERROR_CASES[name]
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off")
-    assert error_class(str(solver_error.value)) == expected, str(solver_error.value)
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" not in str(direct_error.value), "no rule applied to the query"
-    assert error_class(str(direct_error.value)) == expected, str(direct_error.value)
-    if expected in ("invalid_value", "null_bound"):
-        # A NaN or infinite value is worded by one function for both paths.
-        assert str(direct_error.value) == str(solver_error.value)
+    same_error_on_both_paths(decidb_cli, sql, expected)
 
 
 # A bound or a coefficient of a fixed row that raises (300 does not fit a TINYINT) on a row its clause keeps raises on
@@ -902,24 +898,14 @@ def test_s3_error_cases_fail_on_both_paths(decidb_cli, name):
 )
 def test_s3_a_fixed_value_that_raises_on_a_kept_row_raises_the_solvers_error(decidb_cli, fixes):
     sql = _problem(_SOURCE.format(w="300.0", cap="9.0"), f"SUM(w*x) <= 9 AND {fixes}")
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off")
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" not in str(direct_error.value), str(direct_error.value)
-    assert str(direct_error.value) == str(solver_error.value)
-    assert_error_text(solver_error.value.message, kind="Conversion Error", at=fixes, word="value 300.0 can't be cast")
+    same_error_on_both_paths(decidb_cli, sql, ("Conversion Error", fixes), word="value 300.0 can't be cast")
 
 
 def test_s3_constant_weights_that_add_up_past_a_double_raise_the_solvers_error(decidb_cli):
     # Each weight is finite and the like terms make one that is not. DeciDB made the sum, which has no place of its own:
     # the solver path quotes it, and both paths raise an Invalid Input Error.
     sql = _problem(_SOURCE.format(w="3.0", cap="9.0"), "SUM(w*x + 1e308*x + 1e308*x) <= 9")
-    decidb_cli.assert_error_at(f"SET decide_direct_solve='off'; {sql}", kind="Invalid Input Error", at="1e308")
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" not in str(direct_error.value), "no rule applied to the query"
-    assert_error_text(direct_error.value.message, kind="Invalid Input Error", at="1e308", word="is NaN or infinite")
+    same_error_on_both_paths(decidb_cli, sql, ("Invalid Input Error", "1e308"), word="is NaN or infinite")
 
 
 def test_s3_a_running_total_past_a_double_raises_where_the_solver_answers(decidb_cli):

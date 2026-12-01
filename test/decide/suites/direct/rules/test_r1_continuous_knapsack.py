@@ -32,12 +32,17 @@ import pytest
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, VarType
 
-from suites.direct.differential import error_class
 from testkit.oracle.number_range import writes_number_out_of_range
 from suites.direct.oracle_common import agree_with_oracle
-from suites.direct.oracle_common import outcome as _run_all, run as _run, sql_literal, values_clause
+from suites.direct.oracle_common import (
+    outcome as _run_all,
+    run as _run,
+    same_error_on_both_paths,
+    sql_literal,
+    values_clause,
+)
 from testkit.oracle.tolerance import FLOAT, ORACLE_GAP, SOLVER
-from testkit.judge.errors import INFEASIBLE, UNBOUNDED, assert_error_text
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -1616,30 +1621,36 @@ def _last_row(late, ordinary):
     return LAST.format(late, ordinary)
 
 
-# name -> (sql, error class the direct path must raise).
+# name -> (sql, the verdict or the (kind, place) of the error both paths raise).
 R1_ERROR_CASES = {
-    "weight_nan": (_late(LATE_DECIDE, w_sql=_last_row("'NaN'::DOUBLE", "1.0")), "invalid_value"),
-    "weight_infinite": (_late(LATE_DECIDE, w_sql=_last_row("'Infinity'::DOUBLE", "1.0")), "invalid_value"),
-    "value_nan": (_late(LATE_DECIDE, v_sql=_last_row("'NaN'::DOUBLE", "1.0")), "invalid_value"),
-    "value_infinite": (_late(LATE_DECIDE, v_sql=_last_row("'-Infinity'::DOUBLE", "1.0")), "invalid_value"),
-    "cap_nan": (_late(LATE_DECIDE, cap_sql=_last_row("'NaN'::DOUBLE", "10.0")), "null_bound"),
-    "infeasible_empty_box": (_late(LATE_DECIDE, cap_sql=_last_row("-1.0", "10.0")), "infeasible"),
-    "infeasible_budget": (_late(LATE_DECIDE, limit="-1"), "infeasible"),
+    "weight_nan": (_late(LATE_DECIDE, w_sql=_last_row("'NaN'::DOUBLE", "1.0")), ("Invalid Input Error", "w*amount")),
+    "weight_infinite": (
+        _late(LATE_DECIDE, w_sql=_last_row("'Infinity'::DOUBLE", "1.0")),
+        ("Invalid Input Error", "w*amount"),
+    ),
+    "value_nan": (_late(LATE_DECIDE, v_sql=_last_row("'NaN'::DOUBLE", "1.0")), ("Invalid Input Error", "v*amount")),
+    "value_infinite": (
+        _late(LATE_DECIDE, v_sql=_last_row("'-Infinity'::DOUBLE", "1.0")),
+        ("Invalid Input Error", "v*amount"),
+    ),
+    "cap_nan": (_late(LATE_DECIDE, cap_sql=_last_row("'NaN'::DOUBLE", "10.0")), ("Invalid Input Error", "<= cap")),
+    "infeasible_empty_box": (_late(LATE_DECIDE, cap_sql=_last_row("-1.0", "10.0")), INFEASIBLE),
+    "infeasible_budget": (_late(LATE_DECIDE, limit="-1"), INFEASIBLE),
     "unbounded_zero_weight": (
         _late(LATE_DECIDE, w_sql=_last_row("0.0", "1.0"), cap_sql=_last_row("1e30", "10.0")),
-        "unbounded",
+        UNBOUNDED,
     ),
     "unbounded_negative_weight": (
         _late(LATE_DECIDE, w_sql=_last_row("-1.0", "1.0"), cap_sql=_last_row("1e30", "10.0")),
-        "unbounded",
+        UNBOUNDED,
     ),
     "unbounded_cap_is_1e20": (
         _late(LATE_DECIDE, w_sql=_last_row("-1.0", "1.0"), cap_sql=_last_row("1e20", "10.0")),
-        "unbounded",
+        UNBOUNDED,
     ),
     "unbounded_cap_infinite": (
         _late(LATE_DECIDE, w_sql=_last_row("-1.0", "1.0"), cap_sql=_last_row("'Infinity'::DOUBLE", "10.0")),
-        "unbounded",
+        UNBOUNDED,
     ),
     # The factor on the objective overflows the value, though every value is finite: both paths refuse the scaled
     # objective as a value that is not finite.
@@ -1647,7 +1658,7 @@ R1_ERROR_CASES = {
         _late(
             "amount >= 0 AND amount <= cap AND SUM(w*amount) <= {limit} MAXIMIZE 1e308 * SUM(v*amount)", v_sql="10.0"
         ),
-        "invalid_value",
+        ("Invalid Input Error", "1e308"),
     ),
     "infeasible_before_unbounded": (
         _late(
@@ -1655,13 +1666,13 @@ R1_ERROR_CASES = {
             w_sql=_last_row("-1.0", "1.0"),
             cap_sql="CASE WHEN i = 4999 THEN 1e30 WHEN i = 0 THEN -1.0 ELSE 10.0 END",
         ),
-        "infeasible",
+        INFEASIBLE,
     ),
     # A NaN value raises before any verdict, whichever row holds it: the budget is unreachable on every row, yet the bad
     # value on the last row is what the query reports.
     "nan_weight_before_infeasible_budget": (
         _late(LATE_DECIDE, w_sql=_last_row("'NaN'::DOUBLE", "1.0"), limit="-1"),
-        "invalid_value",
+        ("Invalid Input Error", "w*amount"),
     ),
     # A NULL value drops its row from the objective and hides nothing: row 0 still improves without end.
     "null_value_beside_unbounded": (
@@ -1671,7 +1682,7 @@ R1_ERROR_CASES = {
             v_sql=_last_row("NULL::DOUBLE", "1.0"),
             cap_sql="CASE WHEN i = 0 THEN 1e30 ELSE 10.0 END",
         ),
-        "unbounded",
+        UNBOUNDED,
     ),
 }
 
@@ -1684,33 +1695,33 @@ R1_ERROR_CASES.update(
         # A required spend beyond what the boxes reach: above the highest (cup is zero), below the lowest (cdn is zero).
         "infeasible_minimum_above_highest_spend": (
             _late(LATE_BUDGET.format(budget="SUM(w*amount) >= 60000")),
-            "infeasible",
+            INFEASIBLE,
         ),
         "infeasible_exact_fill_above_highest_spend": (
             _late(LATE_BUDGET.format(budget="SUM(w*amount) = 60000")),
-            "infeasible",
+            INFEASIBLE,
         ),
         "infeasible_exact_fill_below_lowest_spend": (
             _late(LATE_BUDGET.format(budget="SUM(w*amount) = -1")),
-            "infeasible",
+            INFEASIBLE,
         ),
         "infeasible_between_above_highest_spend": (
             _late(LATE_BUDGET.format(budget="SUM(w*amount) BETWEEN 55000 AND 60000")),
-            "infeasible",
+            INFEASIBLE,
         ),
         # The limits cross, though the boxes reach both.
         "infeasible_between_limits_cross": (
             _late(LATE_BUDGET.format(budget="SUM(w*amount) BETWEEN 9 AND 3")),
-            "infeasible",
+            INFEASIBLE,
         ),
         "infeasible_limits_cross_written_apart": (
             _late(LATE_BUDGET.format(budget="SUM(w*amount) >= 9 AND SUM(w*amount) <= 3")),
-            "infeasible",
+            INFEASIBLE,
         ),
         # The last row has no cap: moving up for ever is allowed above a minimum.
         "unbounded_minimum_open_last_row": (
             _late(LATE_BUDGET.format(budget="SUM(w*amount) >= 3000"), cap_sql=_last_row("1e30", "10.0")),
-            "unbounded",
+            UNBOUNDED,
         ),
         # A pair of open rows with prices that make moving between them gain, under an exact fill.
         "unbounded_exact_fill_open_pair": (
@@ -1720,12 +1731,12 @@ R1_ERROR_CASES.update(
                 v_sql="CASE WHEN i = 0 THEN 5.0 WHEN i = 4999 THEN 2.0 ELSE 1.0 END",
                 cap_sql=_last_row("1e30", "CASE WHEN i = 0 THEN 4.0 ELSE 0.0 END"),
             ),
-            "unbounded",
+            UNBOUNDED,
         ),
         # A bad value is an error whichever way the budget is written.
         "weight_nan_exact_fill": (
             _late(LATE_BUDGET.format(budget="SUM(w*amount) = 3000"), w_sql=_last_row("'NaN'::DOUBLE", "1.0")),
-            "invalid_value",
+            ("Invalid Input Error", "w*amount"),
         ),
     }
 )
@@ -1737,19 +1748,19 @@ R1_ERROR_CASES.update(
         # One group's minimum is beyond what its rows reach, though every other group's is met.
         "scoped_one_group_minimum_unreachable": (
             _scoped_sql(THREE_GROUPS[:3] + (_srow(4, "b", 1.0, 1.0, 2.0),), "SUM(w*amount) by (g) >= 7"),
-            "infeasible",
+            INFEASIBLE,
         ),
         # One group has a row that gains without end, though the other group is bounded.
         "scoped_one_group_unbounded": (
             _scoped_sql(THREE_GROUPS[:3] + (_srow(4, "b", 1e30, -1.0, 1.0),), "SUM(w*amount) by (g) <= 6"),
-            "unbounded",
+            UNBOUNDED,
         ),
         # A row outside every budget still needs a box some value satisfies, and a weight that is a number.
         "scoped_empty_box_outside_the_budget": (
             _scoped_sql(
                 (_srow(1, "a", 4.0, 2.0, 10.0), _srow(2, "a", -1.0, 1.0, 9.0, f=False)), "when f: SUM(w*amount) <= 6"
             ),
-            "infeasible",
+            INFEASIBLE,
         ),
     }
 )
@@ -1776,17 +1787,17 @@ R1_ERROR_CASES.update(
         # An equality limit that is not the same on every row of a group: two different required spends.
         "data_budget_equality_differs_within_a_group": (
             _data_error(DATA_ROWS, "SUM(w*amount) by (g) = b"),
-            "equality_varies",
+            ("Invalid Input Error", "= b"),
         ),
         # The same without a scope: the one budget reads one value.
         "data_budget_equality_differs_without_a_scope": (
             _data_error(DATA_ROWS, "SUM(w*amount) = b"),
-            "equality_varies",
+            ("Invalid Input Error", "= b"),
         ),
         # A sum with a `when` of its own reads its limit over every row of the group, the rows it leaves out included.
         "data_budget_equality_differs_over_the_rows_outside_the_sum_when": (
             _data_error(OUTSIDE_ROWS, "SUM(when f: w*amount) by (g) = b"),
-            "equality_varies",
+            ("Invalid Input Error", "= b"),
         ),
         # A lower limit of a sum with a `when` of its own is the largest over the whole group: row 6 is left out of the
         # budget, yet its limit of 20 is beyond what the covered rows of group b reach.
@@ -1796,28 +1807,28 @@ R1_ERROR_CASES.update(
                 "SUM(when f: w*amount) by (g) >= b",
                 "min",
             ),
-            "infeasible",
+            INFEASIBLE,
         ),
         # A NaN limit, on the last row, in a column and in an expression.
         "data_budget_column_nan": (
             _data_error(_with_limit(DATA_ROWS, 5, float("nan")), "SUM(w*amount) <= b"),
-            "null_bound",
+            ("Invalid Input Error", "<= b"),
         ),
         "data_budget_expression_nan": (
             _data_error(_with_limit(DATA_ROWS, 5, float("nan")), "SUM(w*amount) by (g) <= 2*b"),
-            "null_bound",
+            ("Invalid Input Error", "2*b"),
         ),
         # One group's lower limit is beyond what its rows reach (b reaches 15), though a's is met.
         "data_budget_lower_unreachable_in_one_group": (
             _data_error(
                 [dict(row, b=20.0) if row["g"] == "b" else row for row in DATA_ROWS], "SUM(w*amount) by (g) >= b", "min"
             ),
-            "infeasible",
+            INFEASIBLE,
         ),
         # The limits cross in a group (at least 14 and at most 2 in a), though the boxes reach both.
         "data_budget_limits_cross_in_one_group": (
             _data_error(DATA_ROWS, "SUM(w*amount) by (g) >= b AND SUM(w*amount) by (g) <= cost"),
-            "infeasible",
+            INFEASIBLE,
         ),
     }
 )
@@ -1837,33 +1848,14 @@ R1_ERROR_CASES.update(
 )
 def test_r1_objective_when_raises_the_solver_error_on_a_row_it_keeps(decidb_cli, rows, verdict, objective):
     sql = _scoped_sql(rows, "SUM(w*amount) <= 2", objective)
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off")
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" not in str(direct_error.value), "no rule applied to the query"
-    assert str(direct_error.value) == str(solver_error.value)
-    if verdict is not None:
-        assert re.search(verdict, str(solver_error.value)), str(solver_error.value)
-        return
-    assert_error_text(
-        solver_error.value.message,
-        kind="Invalid Input Error",
-        at=objective.removeprefix("MAXIMIZE "),
-        word="'v' is NaN or infinite on some rows",
-    )
+    expected = verdict or ("Invalid Input Error", objective.removeprefix("MAXIMIZE "))
+    same_error_on_both_paths(decidb_cli, sql, expected, word="'v' is NaN or infinite on some rows")
 
 
 @pytest.mark.parametrize("name", sorted(R1_ERROR_CASES))
 def test_r1_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = R1_ERROR_CASES[name]
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off")
-    assert error_class(str(solver_error.value)) == expected, str(solver_error.value)
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" not in str(direct_error.value), "no rule applied to the query"
-    assert error_class(str(direct_error.value)) == expected, str(direct_error.value)
+    same_error_on_both_paths(decidb_cli, sql, expected)
 
 
 def test_r1_an_equality_limit_that_differs_only_among_rows_outside_the_when_is_not_an_error(decidb_cli):
@@ -2099,13 +2091,7 @@ def test_r1_a_nan_limit_of_reducers_raises_the_solver_error(decidb_cli, budget, 
         assert _run_all(decidb_cli, sql, "require")[0] == "ok"
         assert _run_all(decidb_cli, sql, "require") == _run_all(decidb_cli, sql, "off")
         return
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off")
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" not in str(direct_error.value), str(direct_error.value)
-    assert str(direct_error.value) == str(solver_error.value)
-    assert_error_text(solver_error.value.message, kind="Invalid Input Error", at=budget, word="is NaN on some rows")
+    same_error_on_both_paths(decidb_cli, sql, ("Invalid Input Error", budget), word="is NaN on some rows")
 
 
 # A budget limit read from the data is a column of side tables (`direct_bound`): each reducer's aggregate, and the
@@ -2859,22 +2845,22 @@ def _late_pair(budget_on="w*a + w*b", w_sql="1.0", v_sql="1.0", cap_b="10.0", li
     )
 
 
-# name -> (sql, error class both paths must raise). The bad value is on the second decision, or the problem is made
+# name -> (sql, the verdict or the (kind, place) of the error both paths raise). The bad value is on the second decision, or the problem is made
 # bad by the second decision alone, on the last of 5,000 rows.
 PIECE_ERROR_CASES = {
     # The empty box is the second decision's (the first decision's box is fine on every row).
-    "empty_box_on_the_second_decision": (_late_pair(cap_b=_last_row("-1.0", "10.0")), "infeasible"),
+    "empty_box_on_the_second_decision": (_late_pair(cap_b=_last_row("-1.0", "10.0")), INFEASIBLE),
     # The second decision is not in the budget, so nothing bounds it: its item is outside the ranking and improves forever.
     "uncapped_second_decision_outside_the_budget": (
         _late_pair(budget_on="w*a", cap_b=_last_row("1e30", "10.0")),
-        "unbounded",
+        UNBOUNDED,
     ),
     # The weight of the second decision is NaN on the last row: its raw value is checked on every row.
-    "second_decision_weight_nan": (_late_pair(w_sql=_last_row("'NaN'::DOUBLE", "1.0")), "invalid_value"),
+    "second_decision_weight_nan": (_late_pair(w_sql=_last_row("'NaN'::DOUBLE", "1.0")), ("Invalid Input Error", "w*a")),
     # The budget cannot be met: no group of items reaches the limit.
     "infeasible_minimum_over_two_decisions": (
         _late_pair().replace("<= 3000", ">= 999999"),
-        "infeasible",
+        INFEASIBLE,
     ),
 }
 
@@ -2882,13 +2868,7 @@ PIECE_ERROR_CASES = {
 @pytest.mark.parametrize("name", sorted(PIECE_ERROR_CASES))
 def test_r1_several_decisions_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = PIECE_ERROR_CASES[name]
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off")
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" not in str(direct_error.value), "no rule applied to the query"
-    assert error_class(str(solver_error.value)) == expected, str(solver_error.value)
-    assert error_class(str(direct_error.value)) == expected, str(direct_error.value)
+    same_error_on_both_paths(decidb_cli, sql, expected)
 
 
 def test_r1_several_decisions_unread_decisions_still_raise(decidb_cli):

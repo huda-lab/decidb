@@ -20,7 +20,8 @@ import pytest
 from testkit.oracle.tolerance import FLOAT, SOLVER
 from testkit.oracle.model import ObjSense, VarType
 
-from suites.direct.oracle_common import agree_with_oracle, outcome, run, sql_literal
+from suites.direct.oracle_common import agree_with_oracle, outcome, run, same_error_on_both_paths, sql_literal
+from testkit.judge.errors import INFEASIBLE
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -258,30 +259,31 @@ def test_o2_monge_a_nan_mass_against_an_empty_side_raises_nothing(decidb_cli, si
         assert run(decidb_cli, sql, mode)[0] == [], mode
 
 
-# Inputs with no oracle model: both paths raise, and the same kind of error.
+# Inputs with no oracle model: both paths raise the same error, a verdict or a (kind, place).
 ERROR_CASES = {
-    "nan_supply": (_case(f"MINIMIZE SUM({ABS} * flow)", _abs, sources=[(1, 1.0, NAN), (2, 5.0, 2.0)]), "null_bound"),
+    "nan_supply": (
+        _case(f"MINIMIZE SUM({ABS} * flow)", _abs, sources=[(1, 1.0, NAN), (2, 5.0, 2.0)]),
+        ("Invalid Input Error", "= s.supply"),
+    ),
     "nan_demand": (
         _case(f"MINIMIZE SUM({ABS} * flow)", _abs, destinations=[(1, 2.0, 1.0), (2, 4.0, NAN)]),
-        "null_bound",
+        ("Invalid Input Error", "= d.demand"),
     ),
     "infinite_supply": (
         _case(f"MINIMIZE SUM({ABS} * flow)", _abs, sources=[(1, 1.0, INF), (2, 5.0, 2.0)]),
-        "infeasible",
+        INFEASIBLE,
     ),
     "nan_position": (
         _case(f"MINIMIZE SUM({ABS} * flow)", _abs, sources=[(1, NAN, 3.0), (2, 5.0, 2.0)]),
-        "invalid_value",
+        ("Invalid Input Error", ABS),
     ),
 }
 
 
 @pytest.mark.parametrize("name", sorted(ERROR_CASES))
 def test_o2_monge_error_cases_fail_on_both_paths(decidb_cli, name):
-    case, kind = ERROR_CASES[name]
-    sql = _sql(case)
-    assert outcome(decidb_cli, sql, "off") == ("error", kind)
-    assert outcome(decidb_cli, sql, "require") == ("error", kind)
+    case, expected = ERROR_CASES[name]
+    same_error_on_both_paths(decidb_cli, _sql(case), expected)
 
 
 def test_o2_monge_a_total_past_a_double_raises_on_both_paths(decidb_cli):

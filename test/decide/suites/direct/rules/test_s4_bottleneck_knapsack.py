@@ -27,13 +27,17 @@ from dataclasses import dataclass
 
 import pytest
 
-from testkit.harness.output import DeciDBCliError
 from testkit.oracle.tolerance import SOLVER
 from testkit.oracle.model import ObjSense, VarType
 
-from suites.direct.differential import error_class
 from suites.direct.oracle_common import agree_with_oracle
-from suites.direct.oracle_common import outcome as _outcome, run as _run, sql_literal, values_clause
+from suites.direct.oracle_common import (
+    outcome as _outcome,
+    run as _run,
+    same_error_on_both_paths,
+    sql_literal,
+    values_clause,
+)
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -333,13 +337,13 @@ _SOURCE = (
     "(3, 'b', 4.0::DOUBLE, 4.0::DOUBLE, 9.0::DOUBLE)"
 )
 
-# name -> (query, the class of error both paths raise). The classes are `suites.direct.differential.ERROR_CLASSES`.
+# name -> (query, the verdict or the (kind, place) of the error both paths raise).
 S4_ERROR_CASES = {
-    "nan_weight": (_problem(_SOURCE.format(r="3.0", w="'NaN'", cap="9.0")), "invalid_value"),
-    "nan_reward": (_problem(_SOURCE.format(r="'NaN'", w="3.0", cap="9.0")), "invalid_value"),
+    "nan_weight": (_problem(_SOURCE.format(r="3.0", w="'NaN'", cap="9.0")), ("Invalid Input Error", "w*x")),
+    "nan_reward": (_problem(_SOURCE.format(r="'NaN'", w="3.0", cap="9.0")), ("Invalid Input Error", "r*x")),
     "nan_limit": (
         _problem(_SOURCE.format(r="3.0", w="3.0", cap="'NaN'"), "SUM(x) = 2 AND SUM(w*x) <= cap"),
-        "null_bound",
+        ("Invalid Input Error", "<= cap"),
     ),
 }
 
@@ -347,15 +351,7 @@ S4_ERROR_CASES = {
 @pytest.mark.parametrize("name", sorted(S4_ERROR_CASES))
 def test_s4_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = S4_ERROR_CASES[name]
-    with pytest.raises(DeciDBCliError) as solver_error:
-        _run(decidb_cli, sql, "off")
-    assert error_class(str(solver_error.value)) == expected, str(solver_error.value)
-    with pytest.raises(DeciDBCliError) as direct_error:
-        _run(decidb_cli, sql, "require")
-    assert "decide_direct_solve is 'require'" not in str(direct_error.value), "no rule applied to the query"
-    assert error_class(str(direct_error.value)) == expected, str(direct_error.value)
-    # A NaN value is worded by one function for both paths.
-    assert str(direct_error.value) == str(solver_error.value)
+    same_error_on_both_paths(decidb_cli, sql, expected)
 
 
 # A NaN reward on a row the MAX does not read (its `when` drops it) raises on neither path.
