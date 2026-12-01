@@ -125,21 +125,21 @@ DiagnosticFinding Find(const DecideDiagnostic &diag, const string &clause) {
 	return DiagnosticFinding();
 }
 
-//! `amount` rendered the way the relation would, or "" for a NULL amount. Lets the
-//! assertions below stay written in the user's units instead of in doubles.
-string AmountOf(const DecideDiagnostic &diag, const string &clause) {
-	auto f = Find(diag, clause);
-	if (!f.has_amount) {
-		return string();
+//! The final row of an infeasible diagnosis, the one holding the objective, or a default-constructed one.
+DiagnosticFinding FinalRow(const DecideDiagnostic &diag) {
+	for (const auto &f : diag.findings) {
+		if (f.has_objective) {
+			return f;
+		}
 	}
-	return StringUtil::Format("%g", f.amount);
+	return DiagnosticFinding();
 }
 
-//! How many findings carry a suggested change (one per editable clause).
+//! How many findings carry a repair (one per editable clause).
 idx_t CountSuggestions(const DecideDiagnostic &diag) {
 	idx_t n = 0;
 	for (const auto &f : diag.findings) {
-		if (!f.suggested_change.empty()) {
+		if (!f.repair.empty()) {
 			n++;
 		}
 	}
@@ -191,7 +191,10 @@ SolverModel MakeNotEqualModel() {
 } // namespace
 
 TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
-	SECTION("unbounded engine names variable and uses injected grouping") {
+	duckdb::vector<string> declarations {"x(REAL)"};
+	duckdb::vector<string> bound_lhs {"x"};
+
+	SECTION("unbounded engine names the escaping decision and the instances it escapes on") {
 		SolverInput input = MakeRowScopedInput(3);
 		VarIndexer indexer = VarIndexer::Build(input);
 
@@ -201,37 +204,24 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 
 		duckdb::vector<string> labels {"x"};
 		duckdb::vector<bool> is_aux {false};
-		DecideDiagParams params;
-		params.escape_rate = 0.8;
-
-		auto get_candidates = [](idx_t decide_var_idx) {
-			ColumnGrouping grouping;
-			grouping.column = "channel";
-			grouping.instance_to_group = {0, 0, 1};
-			grouping.group_value = {"export", "domestic"};
-			return duckdb::vector<ColumnGrouping> {std::move(grouping)};
-		};
-
-		UnboundedDiagnosisInput diag_input {
-		    result, indexer, labels, is_aux, params, get_candidates,
-		};
+		UnboundedDiagnosisInput diag_input {result, indexer, labels, is_aux, declarations, bound_lhs};
 		DecideDiagnostic diag = DiagnoseUnbounded(diag_input);
 
 		REQUIRE(diag.valid);
-		CHECK(diag.state == "unbounded");
-		// One finding per characterized slice: x runs to +inf on the 2 export rows.
+		CHECK(diag.outcome == "unbounded");
+		// One finding per escaping decision: x runs to +inf on rows 1 and 2, not on row 3.
 		REQUIRE(diag.findings.size() == 1);
-		CHECK(diag.findings[0].clause == "x");
-		CHECK(diag.findings[0].edit_source == "runaway_+inf");
-		// The one rule accounts for every escaping instance and its whole group escapes,
-		// so the cap is scoped to those rows rather than capping the domestic row too.
-		CHECK(diag.findings[0].suggested_change == "when channel = 'export': x <= <cap>");
-		CHECK(diag.findings[0].group == "channel = 'export'");
-		REQUIRE(diag.findings[0].has_amount);
-		CHECK(diag.findings[0].amount == 2.0);
-		REQUIRE(diag.findings[0].has_total);
-		CHECK(diag.findings[0].total == 2);
-		CHECK(diag.findings[0].scope == "row");
+		CHECK(diag.findings[0].clause == "x(REAL)");
+		CHECK(diag.findings[0].repair == "x <= <cap>");
+		CHECK(diag.findings[0].kind == "add bound");
+		CHECK(diag.findings[0].applies_to == "1, 2");
+		CHECK(!diag.findings[0].has_objective);
+
+		// Every instance escaping applies to all of them.
+		result.ray = {1.0, 1.0, 1.0};
+		diag = DiagnoseUnbounded(diag_input);
+		REQUIRE(diag.findings.size() == 1);
+		CHECK(diag.findings[0].applies_to == "all");
 	}
 
 	SECTION("unbounded engine preserves negative ray direction") {
@@ -244,15 +234,12 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 
 		duckdb::vector<string> labels {"x"};
 		duckdb::vector<bool> is_aux {false};
-		DecideDiagParams params;
-		UnboundedDiagnosisInput diag_input {
-		    result, indexer, labels, is_aux, params, [](idx_t) { return duckdb::vector<ColumnGrouping>(); },
-		};
+		UnboundedDiagnosisInput diag_input {result, indexer, labels, is_aux, declarations, bound_lhs};
 		DecideDiagnostic diag = DiagnoseUnbounded(diag_input);
 
 		REQUIRE(diag.valid);
 		REQUIRE(diag.findings.size() == 1);
-		CHECK(diag.findings[0].edit_source == "runaway_-inf");
+		CHECK(diag.findings[0].repair == "x >= <floor>");
 	}
 
 	SECTION("unbounded engine returns invalid diagnosis when ray names no variable") {
@@ -270,11 +257,8 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		result.ray = {0.0, 1.0};
 		duckdb::vector<string> labels {"x"};
 		duckdb::vector<bool> is_aux {false};
-		DecideDiagParams params;
 
-		UnboundedDiagnosisInput diag_input {
-		    result, indexer, labels, is_aux, params, [](idx_t) { return duckdb::vector<ColumnGrouping>(); },
-		};
+		UnboundedDiagnosisInput diag_input {result, indexer, labels, is_aux, declarations, bound_lhs};
 		CHECK(!DiagnoseUnbounded(diag_input).valid);
 	}
 
@@ -300,12 +284,10 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
-		CHECK(diag.state == "infeasible");
-		CHECK(Find(diag, "x <= 5").suggested_change == "x <= 10");
-		CHECK(AmountOf(diag, "x <= 5") == "5");
-		// The summary points to the problem clause; the structured rows above carry
-		// the concrete edit. edit_kind is uniform.
-		CHECK(Find(diag, "x <= 5").edit_source == "source_literal");
+		CHECK(diag.outcome == "infeasible");
+		CHECK(Find(diag, "x <= 5").repair == "x <= 10");
+		// A constant in the query is a literal to change.
+		CHECK(Find(diag, "x <= 5").kind == "change literal");
 	}
 
 	SECTION("equality row loosens via its two-sided slack") {
@@ -319,8 +301,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
-		CHECK(Find(diag, "x = 5").suggested_change == "x = 8");
-		CHECK(AmountOf(diag, "x = 5") == "3");
+		CHECK(Find(diag, "x = 5").repair == "x = 8");
 	}
 
 	SECTION("a printed amount is the nearest one the query accepts, certified by one solve") {
@@ -346,24 +327,22 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		};
 		// An exact amount reads the same both ways: no certificate.
 		auto exact = diagnose(10.0, 0.0);
-		CHECK(Find(exact, "x <= 5").suggested_change == "x <= 10");
+		CHECK(Find(exact, "x <= 5").repair == "x <= 10");
 		CHECK(solves == 1);
 		// An overshoot of 2.8e-7 reads 5 to nearest and 5.00001 outward; the query with 5 is feasible, so 5 prints.
 		auto overshoot = diagnose(10.0, 2.8e-7);
-		CHECK(Find(overshoot, "x <= 5").suggested_change == "x <= 10");
-		CHECK(AmountOf(overshoot, "x <= 5") == "5");
+		CHECK(Find(overshoot, "x <= 5").repair == "x <= 10");
 		CHECK(solves == 2);
 		// A need of 5.000003 reads 5 to nearest, which leaves x 3e-6 short of its floor: the outward amount prints.
 		auto shortfall = diagnose(10.000003, 0.0);
-		CHECK(Find(shortfall, "x <= 5").suggested_change == "x <= 10.00001");
-		CHECK(AmountOf(shortfall, "x <= 5") == "5.00001");
+		CHECK(Find(shortfall, "x <= 5").repair == "x <= 10.00001");
 		CHECK(solves == 2);
 	}
 
 	SECTION("elastic-infeasible when loosening cannot fix a rigid conflict") {
 		// The conflict is between two rigid rows (x <= 5, x >= 10); the lone
 		// relaxable row (x <= 100) cannot help, so the elastic program is itself
-		// infeasible — a distinct, honest outcome.
+		// infeasible: no edit names the cause, and the caller reports the outcome alone.
 		SolverModel model = MakeSingleVarModel({
 		    {1.0, '<', 100.0, ConstraintKind::USER_PARAMETER},
 		    {1.0, '<', 5.0, ConstraintKind::STRUCTURAL},
@@ -372,10 +351,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		InfeasibleDiagnosisInput diag_input {model, indexer, labels, is_aux, kNoGlobalLabels, params, solve_highs};
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
-		REQUIRE(diag.valid);
-		REQUIRE(diag.findings.size() == 1);
-		CHECK(diag.findings[0].edit_source == "rigid_conflict");
-		CHECK(diag.findings[0].clause.empty());
+		CHECK(!diag.valid);
 	}
 
 	SECTION("no relaxable rows falls through to the static error") {
@@ -511,11 +487,10 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
-		CHECK(diag.state == "infeasible");
-		// Exactly one edit (one clause), amount = max overshoot = 7.
+		CHECK(diag.outcome == "infeasible");
+		// Exactly one edit (one clause), by the max overshoot 7.
 		CHECK(CountSuggestions(diag) == 1);
-		CHECK(AmountOf(diag, "x <= 5") == "7");
-		CHECK(Find(diag, "x <= 5").suggested_change == "x <= 12");
+		CHECK(Find(diag, "x <= 5").repair == "x <= 12");
 	}
 
 	SECTION("PER SHARED_SCALAR folds by mode: one edit in query, per-group in expanded") {
@@ -597,8 +572,8 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 
 		REQUIRE(diag.valid);
 		// The cap loosens to 10 (amount 5); the data floor is not touched.
-		CHECK(Find(diag, "x <= 5").suggested_change == "x <= 10");
-		CHECK(Find(diag, "x >= 3").suggested_change.empty());
+		CHECK(Find(diag, "x <= 5").repair == "x <= 10");
+		CHECK(Find(diag, "x >= 3").repair.empty());
 	}
 
 	SECTION("query mode folds a data-RHS clause into one virtual offset") {
@@ -623,28 +598,30 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 
 		REQUIRE(diag.valid);
 		// One folded edit: max overshoot is 7 (row 1 needs x >= 12 vs cap 5).
-		CHECK(Find(diag, "x <= cap").suggested_change == "x <= cap + 7");
-		CHECK(AmountOf(diag, "x <= cap") == "7");
-		CHECK(Find(diag, "x <= cap").edit_source == "virtual_offset");
-		// Clause-level: query scope names no group and no row.
-		CHECK(Find(diag, "x <= cap").group.empty());
-		CHECK(!Find(diag, "x <= cap").has_row);
+		CHECK(Find(diag, "x <= cap").repair == "x <= cap + 7");
+		CHECK(Find(diag, "x <= cap").kind == "add offset");
+		// Clause-level: the query scope applies the edit to every instance.
+		CHECK(Find(diag, "x <= cap").applies_to == "all");
 	}
 
 	SECTION("expanded mode exposes each data-RHS row as its own profile entry") {
 		// T3 expanded mode: the data rows stay per-row, so each conflicting row is a
-		// separate `expanded_row` edit carrying its exact overshoot (3 and 7).
+		// separate edit applying to its row and carrying its exact overshoot (3 and 7).
 		SolverInput row_input = MakeRowScopedInput(2);
 		VarIndexer row_indexer = VarIndexer::Build(row_input);
 		duckdb::vector<string> row_labels {"x"};
 		duckdb::vector<bool> row_aux {false};
-		SolverModel model =
-		    MakeModel(2, {
-		                     {0, 1.0, '<', 5.0, ConstraintKind::USER_PARAMETER, 0, ElasticShape::PER_ROW_DATA},
-		                     {1, 1.0, '<', 5.0, ConstraintKind::USER_PARAMETER, 0, ElasticShape::PER_ROW_DATA},
-		                     {0, 1.0, '>', 8.0, ConstraintKind::STRUCTURAL},
-		                     {1, 1.0, '>', 12.0, ConstraintKind::STRUCTURAL},
-		                 });
+		SolverModel model = MakeModel(2, {
+		                                     {0, 1.0, '<', 5.0, ConstraintKind::USER_PARAMETER, 0,
+		                                      ElasticShape::PER_ROW_DATA, DConstants::INVALID_INDEX, "cap"},
+		                                     {1, 1.0, '<', 5.0, ConstraintKind::USER_PARAMETER, 0,
+		                                      ElasticShape::PER_ROW_DATA, DConstants::INVALID_INDEX, "cap"},
+		                                     {0, 1.0, '>', 8.0, ConstraintKind::STRUCTURAL},
+		                                     {1, 1.0, '>', 12.0, ConstraintKind::STRUCTURAL},
+		                                 });
+		// Each data row's model row is emitted at that row.
+		model.constraints[0].provenance.data_row = 0;
+		model.constraints[1].provenance.data_row = 1;
 		DecideDiagParams expanded_params = params;
 		expanded_params.slack_scope = "expanded";
 		InfeasibleDiagnosisInput diag_input {model,           row_indexer,     row_labels, row_aux,
@@ -652,17 +629,12 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
-		// Two independent per-row edits (subjects differ by their numeric rhs — same 5 here,
-		// so both render `x <= 5`), each tagged expanded_row/row. Assert the tags exist.
-		CHECK(Find(diag, "x <= 5").edit_source == "expanded_row");
-		// Both rows conflict: the max overshoot 7 appears as an amount somewhere.
-		bool saw_amount_7 = false;
-		for (const auto &f : diag.findings) {
-			if (f.has_amount && f.amount == 7.0) {
-				saw_amount_7 = true;
-			}
-		}
-		CHECK(saw_amount_7);
+		// Two independent per-row edits of the clause as written, each applying to its row.
+		REQUIRE(CountSuggestions(diag) == 2);
+		CHECK(diag.findings[0].applies_to == "1");
+		CHECK(diag.findings[0].repair == "x <= cap + 3");
+		CHECK(diag.findings[1].applies_to == "2");
+		CHECK(diag.findings[1].repair == "x <= cap + 7");
 	}
 
 	SECTION("strict < re-quotes the suggestion against the user's typed literal") {
@@ -678,8 +650,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
-		CHECK(Find(diag, "x < 5").suggested_change == "x < 11");
-		CHECK(AmountOf(diag, "x < 5") == "6");
+		CHECK(Find(diag, "x < 5").repair == "x < 11");
 	}
 
 	SECTION("source registry supplies canonical names, casts, RHS, and qualifiers") {
@@ -700,7 +671,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 
 		REQUIRE(diag.valid);
 		string clause = "when enabled per region: CAST(real_x AS DOUBLE) <= capacity";
-		CHECK(Find(diag, clause).suggested_change == "when enabled per region: CAST(real_x AS DOUBLE) <= capacity + 3");
+		CHECK(Find(diag, clause).repair == "when enabled per region: CAST(real_x AS DOUBLE) <= capacity + 3");
 	}
 
 	SECTION("BuildElasticModel slacks a quadratic constraint's linear RHS only, never Q") {
@@ -822,14 +793,13 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
-		CHECK(diag.state == "infeasible");
-		// The fix loosens x's cap to 10 (amount 10), not y's.
-		CHECK(Find(diag, "x <= 0").suggested_change == "x <= 10");
-		CHECK(AmountOf(diag, "x <= 0") == "10");
-		CHECK(Find(diag, "y <= 0").suggested_change.empty());
-		// The achievable objective is reported as a model-level fact, not in the summary.
-		CHECK(Find(diag, "").edit_source == "achievable_objective");
-		CHECK(AmountOf(diag, "") == "10");
+		CHECK(diag.outcome == "infeasible");
+		// The fix loosens x's cap to 10, not y's.
+		CHECK(Find(diag, "x <= 0").repair == "x <= 10");
+		CHECK(Find(diag, "y <= 0").repair.empty());
+		// The achievable objective is the final row's, as written (MAXIMIZE x).
+		REQUIRE(FinalRow(diag).has_objective);
+		CHECK(FinalRow(diag).objective == 10.0);
 	}
 
 	SECTION("stage 2 reports an unbounded objective after the fix") {
@@ -842,21 +812,17 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		                     {0, 1.0, '>', 5.0, ConstraintKind::STRUCTURAL},
 		                 });
 		model.obj_coeffs = {0.0, -1.0}; // MAXIMIZE y (unbounded), minimized as -y
+		const bool written_maximize = true;
 
-		InfeasibleDiagnosisInput diag_input {model, indexer2, labels2, is_aux2, kNoGlobalLabels, params, solve_highs};
+		InfeasibleDiagnosisInput diag_input {model,           indexer2, labels2,     is_aux2,
+		                                     kNoGlobalLabels, params,   solve_highs, written_maximize};
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
-		CHECK(Find(diag, "x <= 0").suggested_change == "x <= 5");
-		CHECK(AmountOf(diag, "x <= 0") == "5");
-		CHECK(Find(diag, "").edit_source == "unbounded_after_fix");
-		CHECK(!Find(diag, "").has_amount);
-		// The remedy has to say what to bound. "Bound the objective" is not actionable —
-		// an objective is an expression, not a knob — so it points at the terms in it.
-		// Deliberately no solver vocabulary ("no finite optimum", "unbounded ray").
-		string after_fix = Find(diag, "").suggested_change;
-		CHECK(after_fix.find("terms") != string::npos);
-		CHECK(after_fix.find("optimum") == string::npos);
+		CHECK(Find(diag, "x <= 0").repair == "x <= 5");
+		// The final row's objective is +inf: MAXIMIZE y grows without limit once the edit applies.
+		REQUIRE(FinalRow(diag).has_objective);
+		CHECK(FinalRow(diag).objective == std::numeric_limits<double>::infinity());
 	}
 
 	SECTION("the stash crosses one statement and is consumed once") {
@@ -865,22 +831,21 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 
 		DecideDiagnostic diag;
 		diag.valid = true;
-		diag.state = "infeasible";
+		diag.outcome = "infeasible";
 		DiagnosticFinding f;
 		f.clause = "x <= 5";
-		f.suggested_change = "x <= 12";
-		f.has_amount = true;
-		f.amount = 7.0;
-		f.edit_source = "source_literal";
+		f.repair = "x <= 12";
+		f.kind = "change literal";
+		f.applies_to = "all";
 		diag.findings.push_back(std::move(f));
 		StashDecideDiagnostic(*con.context, std::move(diag));
 
 		DecideDiagnostic taken = TakeDecideDiagnostic(*con.context);
 		REQUIRE(taken.valid);
-		CHECK(taken.state == "infeasible");
+		CHECK(taken.outcome == "infeasible");
 		REQUIRE(taken.findings.size() == 1);
 		CHECK(taken.findings[0].clause == "x <= 5");
-		CHECK(taken.findings[0].amount == 7.0);
+		CHECK(taken.findings[0].repair == "x <= 12");
 		// Consumed: the stash exists only to cross from DECIDE to the DIAGNOSE operator
 		// above it within one statement, so a second read finds nothing.
 		CHECK(!TakeDecideDiagnostic(*con.context).valid);
@@ -890,68 +855,46 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		duckdb::vector<string> names;
 		duckdb::vector<LogicalType> types;
 		GetDecideDiagnoseSchema(names, types);
-		REQUIRE(names.size() == 9);
-		CHECK(names[0] == "state");
-		CHECK(names[3] == "amount");
-		CHECK(types[3] == LogicalType::DOUBLE);
-		CHECK(names[4] == "total");
-		CHECK(types[4] == LogicalType::BIGINT);
-		CHECK(names[5] == "scope");
-		CHECK(types[5] == LogicalType::VARCHAR);
-		CHECK(names[8] == "row");
-		CHECK(types[8] == LogicalType::BIGINT);
+		REQUIRE(names == duckdb::vector<string> {"outcome", "clause", "repair", "kind", "applies_to", "objective"});
+		for (idx_t c = 0; c < 5; c++) {
+			CHECK(types[c] == LogicalType::VARCHAR);
+		}
+		CHECK(types[5] == LogicalType::DOUBLE);
 
-		DecideDiagnostic diag;
-		diag.valid = true;
-		diag.state = "infeasible";
-		DiagnosticFinding f;
-		f.clause = "x <= 5";
-		f.suggested_change = "x <= 12";
-		f.has_amount = true;
-		f.amount = 7.0;
-		f.edit_source = "source_literal";
-		diag.findings.push_back(std::move(f));
+		ClauseEdit edit;
+		edit.label = "x <= 5";
+		edit.suggestion = "x <= 12";
+		DecideDiagnostic diag = BuildInfeasibleDiagnostic({edit}, true, 24425.0);
 
 		DataChunk chunk;
 		chunk.Initialize(Allocator::DefaultAllocator(), types);
 		idx_t offset = 0;
 		RenderDecideDiagnostic(diag, offset, chunk);
-		REQUIRE(chunk.size() == 1);
+		REQUIRE(chunk.size() == 2);
 		CHECK(chunk.GetValue(0, 0).ToString() == "infeasible");
 		CHECK(chunk.GetValue(1, 0).ToString() == "x <= 5");
 		CHECK(chunk.GetValue(2, 0).ToString() == "x <= 12");
-		CHECK(chunk.GetValue(3, 0).GetValue<double>() == 7.0);
-		CHECK(chunk.GetValue(4, 0).IsNull());
+		CHECK(chunk.GetValue(3, 0).ToString() == "change literal");
+		CHECK(chunk.GetValue(4, 0).ToString() == "all");
 		CHECK(chunk.GetValue(5, 0).IsNull());
-		CHECK(chunk.GetValue(6, 0).ToString() == "source_literal");
-		// total, scope, group and row are NULL for a non-counted finding outside
-		// the expanded slack scope.
-		CHECK(chunk.GetValue(7, 0).IsNull());
-		CHECK(chunk.GetValue(8, 0).IsNull());
+		// The final row holds only the outcome and the objective once every edit applies.
+		CHECK(chunk.GetValue(0, 1).ToString() == "infeasible");
+		for (idx_t c = 1; c < 5; c++) {
+			CHECK(chunk.GetValue(c, 1).IsNull());
+		}
+		CHECK(chunk.GetValue(5, 1).GetValue<double>() == 24425.0);
 	}
 
 	SECTION("a feasible query still reports one finding") {
-		DecideDiagnostic diag = BuildFeasibleDiagnostic();
+		DecideDiagnostic diag = BuildOutcomeDiagnostic("feasible");
 		REQUIRE(diag.valid);
-		CHECK(diag.state == "feasible");
+		CHECK(diag.outcome == "feasible");
 		REQUIRE(diag.findings.size() == 1);
 		CHECK(diag.findings[0].clause.empty());
-		CHECK(diag.findings[0].suggested_change.empty());
-		CHECK(!diag.findings[0].has_amount);
-	}
-
-	SECTION("unbounded unavailable reason distinguishes empty linear rays") {
-		CHECK(BuildUnboundedDiagnosisUnavailableReason(true, true, true) ==
-		      "diagnosis ran out of time before it could identify the runaway variable.");
-		CHECK(BuildUnboundedDiagnosisUnavailableReason(false, true, true) ==
-		      "a non-linear term prevents naming the variable.");
-
-		string linear_reason = BuildUnboundedDiagnosisUnavailableReason(false, true, false);
-		CHECK(linear_reason == "the runaway variable could not be identified.");
-		CHECK(linear_reason.find("non-linear") == string::npos);
-
-		CHECK(BuildUnboundedDiagnosisUnavailableReason(false, false, false) ==
-		      "the runaway is an internal helper variable.");
+		CHECK(diag.findings[0].repair.empty());
+		CHECK(diag.findings[0].kind.empty());
+		CHECK(diag.findings[0].applies_to.empty());
+		CHECK(!diag.findings[0].has_objective);
 	}
 
 	// Atomic solver-neutral DROP: removable rows never receive elastic slacks and the
@@ -1088,10 +1031,9 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
-		CHECK(diag.state == "infeasible");
-		CHECK(Find(diag, "x <> 3").edit_source == "remove_only");
-		CHECK(Find(diag, "x <> 3").suggested_change == "remove this clause");
-		CHECK(!Find(diag, "x <> 3").has_amount);
+		CHECK(diag.outcome == "infeasible");
+		CHECK(Find(diag, "x <> 3").kind == "remove rule");
+		CHECK(Find(diag, "x <> 3").repair.empty());
 	}
 
 	SECTION("prefer-loosen: a loosenable knob is chosen over dropping a `<>`") {
@@ -1120,8 +1062,8 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
-		CHECK(Find(diag, "x <= 3").suggested_change == "x <= 4");
-		CHECK(Find(diag, "x <> 3").edit_source.empty()); // not dropped
+		CHECK(Find(diag, "x <= 3").repair == "x <= 4");
+		CHECK(Find(diag, "x <> 3").kind.empty()); // not dropped
 	}
 
 	// I4 follow-up — aggregate `<>` (`SUM(x) <> K`). The disjunction binary is a
@@ -1160,9 +1102,9 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
-		CHECK(diag.state == "infeasible");
+		CHECK(diag.outcome == "infeasible");
 		// Without the label channel this subject would be empty (nameless drop).
-		CHECK(Find(diag, "SUM(x) <> 3").edit_source == "remove_only");
+		CHECK(Find(diag, "SUM(x) <> 3").kind == "remove rule");
 	}
 }
 
@@ -1198,7 +1140,7 @@ SolverModel MakeBetweenModel() {
 ClauseEdit MakeEndEdit(const SolverModel &model, idx_t source_id, char sense, double bound, double amount) {
 	ConstraintProvenance prov;
 	prov.origin.source_clause_id = source_id;
-	return decide_render::MakeLoosenEdit(model, prov, &model.constraint_sources[source_id],
+	return decide_render::MakeLoosenEdit(prov, &model.constraint_sources[source_id],
 	                                     model.constraint_sources[source_id].canonical_lhs, bound, sense, amount);
 }
 
@@ -1211,36 +1153,30 @@ TEST_CASE("DeciDB range-clause edits", "[decidb][query_diagnostics][range]") {
 		REQUIRE(edits.size() == 1);
 		CHECK(edits[0].label == "x BETWEEN 18 AND 25");
 		CHECK(edits[0].suggestion == "x BETWEEN 10 AND 25");
-		CHECK(edits[0].amount == 8);
 		edits = decide_render::SpellRangeEdits({MakeEndEdit(model, 1, '<', 25, 10)}, model);
 		REQUIRE(edits.size() == 1);
 		CHECK(edits[0].suggestion == "x BETWEEN 18 AND 35");
 	}
 
-	SECTION("both ends moved make one edit with the summed amount") {
+	SECTION("both ends moved make one edit") {
 		SolverModel model = MakeBetweenModel();
 		auto edits = decide_render::SpellRangeEdits(
 		    {MakeEndEdit(model, 0, '>', 18, 8), MakeEndEdit(model, 1, '<', 25, 10)}, model);
 		REQUIRE(edits.size() == 1);
 		CHECK(edits[0].label == "x BETWEEN 18 AND 25");
 		CHECK(edits[0].suggestion == "x BETWEEN 10 AND 35");
-		CHECK(edits[0].amount == 18);
 	}
 
-	SECTION("ends in different rows or groups are different edits") {
+	SECTION("ends applying to different instances are different edits") {
 		SolverModel model = MakeBetweenModel();
 		auto lower = MakeEndEdit(model, 0, '>', 18, 8);
 		auto upper = MakeEndEdit(model, 1, '<', 25, 10);
-		lower.row = 0;
-		upper.row = 1;
+		lower.applies_to = "1";
+		upper.applies_to = "2";
 		auto edits = decide_render::SpellRangeEdits({lower, upper}, model);
 		REQUIRE(edits.size() == 2);
 		CHECK(edits[0].suggestion == "x BETWEEN 10 AND 25");
 		CHECK(edits[1].suggestion == "x BETWEEN 18 AND 35");
-		upper.row = 0;
-		upper.group = "a";
-		edits = decide_render::SpellRangeEdits({lower, upper}, model);
-		CHECK(edits.size() == 2);
 	}
 
 	SECTION("the two arms of an equality are the ends of its range") {
@@ -1254,7 +1190,6 @@ TEST_CASE("DeciDB range-clause edits", "[decidb][query_diagnostics][range]") {
 		                                       model);
 		REQUIRE(edits.size() == 1);
 		CHECK(edits[0].suggestion == "max(2 * x) BETWEEN 6 AND 60");
-		CHECK(edits[0].amount == 54);
 	}
 
 	SECTION("only a range end is spelled as a range") {

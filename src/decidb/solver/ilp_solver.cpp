@@ -53,7 +53,6 @@ void AttachUnboundedRayIfRequested(const SolverModel &model, SolverBackend backe
 	SolverModel ray_model = BuildUnboundedRayFallbackModel(model);
 	SolverResult ray_result = SolvePreparedModel(ray_model, backend, diagnostic_options);
 	if (DidDiagnosticSolveStopEarly(ray_result)) {
-		result.diagnostic_timed_out = true;
 		return;
 	}
 	if (ray_result.status != SolverStatus::OPTIMAL || ray_result.solution.size() != model.num_vars) {
@@ -351,7 +350,6 @@ static SolverResult DisambiguateInfOrUnbd(const SolverModel &model, SolverBacken
 
 	SolverResult disambiguated = original;
 	if (DidDiagnosticSolveStopEarly(probe_result)) {
-		disambiguated.diagnostic_timed_out = true;
 		return disambiguated;
 	}
 	switch (probe_result.status) {

@@ -12,178 +12,15 @@
 
 #include "duckdb/decidb/diagnostics/decide_diagnostic_terminals.hpp"
 #include "duckdb/common/decide_numeric_policy.hpp"
-#include "duckdb/common/types/column/column_data_collection.hpp"
 #include "duckdb/decidb/diagnostics/decide_diagnostic_engines.hpp"
 #include "duckdb/decidb/formulation/formulate_model.hpp"
 #include "duckdb/decidb/formulation/ilp_linearization.hpp"
-#include "duckdb/execution/operator/decide/decide_key_map.hpp"
 #include "duckdb/main/decide_number_warning.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <map>
 
 namespace duckdb {
-
-//! Input column `column`'s rows grouped by value as GROUP BY groups them, NULL as a value (DecideKeyMap), in a scan of
-//! their own: each row's group, and each group's value, numbered in the order the rows first read them. The diagnosis
-//! orders what it reports itself (by escape rate, column and value), so no group's number reaches a message.
-static void GroupColumn(ClientContext &context, const ColumnDataCollection &data, idx_t column,
-                        vector<idx_t> &row_to_group, vector<Value> &values) {
-	DecideKeyMap map(context, {data.Types()[column]});
-	ColumnDataScanState scan;
-	data.InitializeScan(scan, {column});
-	DataChunk chunk;
-	data.InitializeScanChunk(scan, chunk);
-	row_to_group.assign(data.Count(), DConstants::INVALID_INDEX);
-	values.clear();
-	unsafe_vector<idx_t> slots;
-	idx_t next = 0;
-	for (idx_t row = 0; data.Scan(scan, chunk); row += chunk.size()) {
-		slots.resize(chunk.size());
-		map.FindOrCreate(chunk, slots.data(), next);
-		for (idx_t i = 0; i < chunk.size(); i++) {
-			if (slots[i] == values.size()) {
-				values.push_back(chunk.GetValue(0, i));
-			}
-			row_to_group[row + i] = slots[i];
-		}
-	}
-}
-
-//! Builds the categorical-candidate groupings the unbounded engine consumes to
-//! characterize *which* instances of an escaping variable run away. Operator-bound
-//! (it reads the input's named columns, keyed scopes, and GroupColumn), so it lives
-//! here rather than in the pure router/engine units; the terminal just invokes it.
-//!
-//! A stateful functor (not a set of lambdas) so its lazily-built caches — the
-//! row-scoped candidates and the per-scope keyed candidates — survive across the
-//! many calls the engine makes, one per escaping decision variable. The stored
-//! references point at the terminal's arguments, which outlive the engine call.
-namespace {
-struct UnboundedCandidateProvider {
-	ClientContext &context;
-	const ColumnDataCollection &data;
-	vector<LogicalType> types;
-	const DecideDiagParams &params;
-	const vector<string> &input_column_names;
-	const vector<bool> &input_column_in_clause;
-	const VarIndexer &var_indexer;
-	const vector<KeyedMapping> &keyed_mappings;
-	idx_t num_rows;
-
-	//! Row-scoped candidate columns are variable-independent — built once.
-	vector<ColumnGrouping> row_candidates;
-	bool row_candidates_built = false;
-	//! Keyed candidates cached per scope.
-	std::map<idx_t, vector<ColumnGrouping>> keyed_candidates;
-
-	//! The names and flags are sized to the child's columns (plan_decide.cpp), as `types` is.
-	bool ColumnHasHarvestedName(idx_t ci) const {
-		return !input_column_names[ci].empty();
-	}
-
-	//! Build a single-column row grouping, keeping it only if it is categorical
-	//! (2 ≤ distinct ≤ max(min_categories, ratio × denom)).
-	bool BuildRowGrouping(idx_t ci, idx_t denom, ColumnGrouping &out) {
-		// Suppress rules over columns whose source name we never resolved (e.g.
-		// referenced only in the outer SELECT): naming them with a positional
-		// `colN` the user never wrote is worse than staying silent.
-		if (!ColumnHasHarvestedName(ci)) {
-			return false;
-		}
-		// The named columns are read in a scan of their own when the diagnosis first asks for one: it explains the
-		// solved model after the evaluation, whose pass did not read them.
-		vector<idx_t> row_to_group;
-		vector<Value> values;
-		GroupColumn(context, data, ci, row_to_group, values);
-		const idx_t num_groups = values.size();
-		idx_t cap = std::max(params.min_categories, (idx_t)(params.categorical_ratio * (double)denom));
-		if (num_groups < 2 || num_groups > cap) {
-			return false;
-		}
-		out.column = input_column_names[ci];
-		out.clause_referenced = input_column_in_clause[ci];
-		out.instance_to_group = std::move(row_to_group); // row-indexed
-		out.group_value = std::move(values);
-		return true;
-	}
-
-	vector<ColumnGrouping> &GetRowCandidates() {
-		if (!row_candidates_built) {
-			for (idx_t ci = 0; ci < types.size(); ci++) {
-				ColumnGrouping cg;
-				if (BuildRowGrouping(ci, num_rows, cg)) {
-					row_candidates.push_back(std::move(cg));
-				}
-			}
-			row_candidates_built = true;
-		}
-		return row_candidates;
-	}
-
-	//! Lift a row-indexed grouping to class granularity. The lift is accepted only
-	//! when every joined row for a class maps to the same categorical group; this
-	//! lets dimension-table labels characterize keyed escapes without inventing a
-	//! single value for genuinely one-to-many columns.
-	bool LiftRowGroupingToClasses(const ColumnGrouping &rowcg, const KeyedMapping &mapping, idx_t num_classes,
-	                              ColumnGrouping &out) {
-		out.column = rowcg.column;
-		out.clause_referenced = rowcg.clause_referenced;
-		out.group_value = rowcg.group_value;
-		out.instance_to_group.assign(num_classes, DConstants::INVALID_INDEX);
-		vector<bool> seen(num_classes, false);
-		// Both maps have an entry per data row, and a row in no class has the spare class
-		// (KeyedMapping::absent_class), so every class is below `num_classes`.
-		for (idx_t r = 0; r < num_rows; r++) {
-			idx_t e = mapping.row_to_class[r];
-			idx_t g = rowcg.instance_to_group[r];
-			if (!seen[e]) {
-				out.instance_to_group[e] = g;
-				seen[e] = true;
-			} else if (out.instance_to_group[e] != g) {
-				return false;
-			}
-		}
-		return true;
-	}
-
-	//! Keyed candidate columns are any named DECIDE-clause input columns
-	//! whose value is constant within each class; grouping is lifted to class
-	//! granularity after the constancy check.
-	vector<ColumnGrouping> &GetKeyedCandidates(idx_t scope_idx) {
-		auto found = keyed_candidates.find(scope_idx);
-		if (found != keyed_candidates.end()) {
-			return found->second;
-		}
-		vector<ColumnGrouping> cands;
-		auto &mapping = keyed_mappings[scope_idx];
-		idx_t num_classes = mapping.num_classes;
-		for (idx_t ci = 0; ci < types.size(); ci++) {
-			ColumnGrouping rowcg;
-			if (!BuildRowGrouping(ci, num_classes, rowcg)) {
-				continue;
-			}
-			ColumnGrouping ecg;
-			if (!LiftRowGroupingToClasses(rowcg, mapping, num_classes, ecg)) {
-				continue;
-			}
-			cands.push_back(std::move(ecg));
-		}
-		return keyed_candidates.emplace(scope_idx, std::move(cands)).first->second;
-	}
-
-	//! The indexer has a scope for every decision, and a keyed one has its mapping (BuildVarIndexer). The engine asks
-	//! only for a decision some of whose instances escape and which has more than one (DiagnoseUnbounded), so never for
-	//! a query-wide one.
-	vector<ColumnGrouping> operator()(idx_t decide_var_idx) {
-		if (var_indexer.var_scope[decide_var_idx] == DecideVarScope::ROW) {
-			return GetRowCandidates();
-		}
-		return GetKeyedCandidates(var_indexer.var_keyed_mapping_idx[decide_var_idx]);
-	}
-};
-} // namespace
 
 //! Widen every column direction a diagnosis is allowed to loosen, so each is enforced
 //! only by the loosenable row emitted beside it rather than by a bound that cannot move.
@@ -316,50 +153,27 @@ static SolverModel FormulateElasticModel(const ElasticFormulation &elastic, VarI
 // The terminals
 //===--------------------------------------------------------------------===//
 
-DecideDiagnostic UnboundedTerminal(ClientContext &context, const SolverResult &solve_result,
-                                   const SolverModel &retained_model, const VarIndexer &var_indexer,
+DecideDiagnostic UnboundedTerminal(const SolverResult &solve_result, const VarIndexer &var_indexer,
                                    const vector<string> &var_labels, const vector<bool> &var_is_aux,
-                                   const ColumnDataCollection &data, const vector<string> &input_column_names,
-                                   const vector<bool> &input_column_in_clause) {
-	auto diag_params = GetDecideDiagnosticParams(context);
-	// The keyed mappings were moved into the solver input, so the provider reads the live ones
-	// off var_indexer.
-	UnboundedDiagnosisInput diag_input {
-	    solve_result,
-	    var_indexer,
-	    var_labels,
-	    var_is_aux,
-	    diag_params,
-	    UnboundedCandidateProvider {context, data, data.Types(), diag_params, input_column_names,
-	                                input_column_in_clause, var_indexer, var_indexer.keyed_mappings, data.Count()},
-	};
+                                   const vector<string> &var_declarations, const vector<string> &var_bound_lhs) {
+	UnboundedDiagnosisInput diag_input {solve_result, var_indexer,      var_labels,
+	                                    var_is_aux,   var_declarations, var_bound_lhs};
 	DecideDiagnostic diag = DiagnoseUnbounded(diag_input);
-	// A valid diagnosis holds a finding (the builders in decide_diagnostic.cpp).
+	// A valid diagnosis holds a finding (the builders in decide_diagnostic.cpp). Otherwise the engine named no
+	// decision -- no ray, or one through a non-linear part or an auxiliary only -- and the outcome stands alone.
 	if (diag.valid) {
 		return diag;
 	}
-	// The engine ran but named no variable. Say why rather than reporting nothing:
-	// an empty ray is a non-linear limitation only when the retained model is
-	// actually non-linear; otherwise it is a neutral "could not identify". A present
-	// ray that named nothing means only internal auxiliaries escaped.
-	bool has_nonlinear_terms = retained_model.has_quadratic_obj || !retained_model.quadratic_constraints.empty() ||
-	                           !retained_model.general_constraints.empty() ||
-	                           !retained_model.indicator_constraints.empty();
-	string reason = BuildUnboundedDiagnosisUnavailableReason(solve_result.diagnostic_timed_out,
-	                                                         solve_result.ray.empty(), has_nonlinear_terms);
-	return BuildUndiagnosedDiagnostic(
-	    solve_result.status == SolverStatus::INF_OR_UNBD ? "infeasible or unbounded" : "unbounded", reason);
+	return BuildOutcomeDiagnostic(solve_result.status == SolverStatus::INF_OR_UNBD ? "infeasible or unbounded"
+	                                                                               : "unbounded");
 }
 
-DecideDiagnostic InfeasibleTerminal(ClientContext &context, const SolverResult &solve_result,
-                                    const ElasticFormulation &elastic, const vector<string> &var_labels,
-                                    const vector<bool> &var_is_aux, SolverBackend backend,
-                                    const SolveModelOptions &diagnostic_solve_options, bool negate_objective) {
+DecideDiagnostic InfeasibleTerminal(ClientContext &context, const ElasticFormulation &elastic,
+                                    const vector<string> &var_labels, const vector<bool> &var_is_aux,
+                                    SolverBackend backend, const SolveModelOptions &diagnostic_solve_options,
+                                    bool negate_objective) {
 	auto diag_params = GetDecideDiagnosticParams(context);
-	bool diagnostic_solve_timed_out = solve_result.diagnostic_timed_out;
-	bool diagnostic_solver_failed = false;
-	auto solve_diagnostic_model = [backend, diagnostic_solve_options, &diagnostic_solve_timed_out,
-	                               &diagnostic_solver_failed](const SolverModel &m) {
+	auto solve_diagnostic_model = [backend, diagnostic_solve_options](const SolverModel &m) {
 		SolverResult result;
 		try {
 			result = SolvePreparedModel(m, backend, diagnostic_solve_options);
@@ -368,15 +182,9 @@ DecideDiagnostic InfeasibleTerminal(ClientContext &context, const SolverResult &
 			// backend load/solve failure as an unavailable diagnosis, but keep this
 			// guard at the callback boundary: exceptions raised by our diagnosis
 			// logic must still surface as bugs instead of being mislabeled as a
-			// solver limitation.
+			// solver limitation. OTHER is a solve the backend could not finish: no
+			// answer about the repair model, so the engine does not read it as "no repair".
 			result.status = SolverStatus::OTHER;
-		}
-		// OTHER is a solve the backend could not finish, thrown or returned (a model HiGHS refuses
-		// to load returns it): no answer about the repair model, so it must not read as "no repair".
-		if (result.status == SolverStatus::OTHER) {
-			diagnostic_solver_failed = true;
-		} else if (result.status == SolverStatus::TIME_LIMIT) {
-			diagnostic_solve_timed_out = true;
 		}
 		return result;
 	};
@@ -396,8 +204,7 @@ DecideDiagnostic InfeasibleTerminal(ClientContext &context, const SolverResult &
 		// error — or, worse, falling back to constants derived against the narrow box.
 		// Deliberately NOT a catch-all: an InternalException is a bug in this pass and
 		// has to surface as one.
-		return BuildUndiagnosedDiagnostic("infeasible",
-		                                  StringUtil::Format("the repair model could not be built: %s", ex.what()));
+		return BuildOutcomeDiagnostic("infeasible");
 	}
 	// The repair model is a solver-neutral model of this query too. The warning is said once, so this only speaks
 	// for a number the solved model did not hold (a one-decision row it folded into a bound).
@@ -411,23 +218,13 @@ DecideDiagnostic InfeasibleTerminal(ClientContext &context, const SolverResult &
 	diag = DiagnoseInfeasible(diag_input);
 	// The engine reads every status it gets: a solve it can do without (the tie-break, the
 	// certificate of a printed amount) keeps the repair it already has. So a repair it
-	// reports stands, whatever a solve on the way to it returned.
+	// reports stands, whatever a solve on the way to it returned. Without one -- no loosening
+	// restores feasibility, or a repair solve the backend could not finish or time out --
+	// the outcome stands alone.
 	if (diag.valid) {
 		return diag;
 	}
-	if (diagnostic_solver_failed) {
-		// A backend that cannot load or solve the repair model. That is a limit on
-		// what can be explained, not a failure of the query itself.
-		return BuildUndiagnosedDiagnostic("infeasible",
-		                                  "the solver could not analyse the repair model for this query, so no "
-		                                  "least-change repair could be computed.");
-	}
-	// The elastic engine can decline to report when no actionable relaxation exists.
-	// Say which of the two it was rather than returning an empty relation.
-	return BuildUndiagnosedDiagnostic("infeasible",
-	                                  diagnostic_solve_timed_out
-	                                      ? "diagnosis ran out of time before it could find a least-change repair."
-	                                      : "no loosening of the clauses you wrote restores feasibility.");
+	return BuildOutcomeDiagnostic("infeasible");
 }
 
 } // namespace duckdb

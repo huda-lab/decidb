@@ -312,6 +312,21 @@ void DecideModelEmitter::KeyedMappings() {
 			scope_rows.emplace_back(mappings[scope]);
 		}
 	}
+	// Under DIAGNOSE, each class of a declared key by its values (D69), which an unbounded diagnosis names a
+	// decision's escaping instances by.
+	auto &groups = descent.DecisionGroups();
+	auto &key_values = descent.DecisionKeyValues();
+	for (idx_t scope = 0; tree.diagnose && scope < groups.size(); scope++) {
+		if (tree.keyed_scopes[scope].signature != DConstants::INVALID_INDEX ||
+		    key_values[scope].size() != groups[scope].size()) {
+			continue;
+		}
+		auto &values = mappings[scope].class_values;
+		values.resize(groups[scope].size());
+		for (idx_t slot = 0; slot < groups[scope].size(); slot++) {
+			values[groups[scope].ranks[slot]] = descent.Label(tree.keyed_scopes[scope].key, key_values[scope][slot]);
+		}
+	}
 	ReadAbsence(mappings);
 }
 

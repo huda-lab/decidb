@@ -301,9 +301,10 @@ DecideDescent::DecideDescent(const DecideTree &tree_p, ClientContext &context_p)
       empty_key_slots(tree.nodes.size()), entry_maps(tree.nodes.size()), instance_maps(tree.nodes.size()),
       signature_types(tree.nodes.size()), shared(tree.nodes.size(), false), enclosed(tree.nodes.size(), false),
       seen(tree.nodes.size()), landed(tree.nodes.size()), decision_groups(tree.keyed_scopes.size()),
-      decision_sort_keys(tree.keyed_scopes.size()), decision_rows(tree.keyed_scopes.size()),
-      decision_recorded(tree.keyed_scopes.size()), decision_layouts(tree.keyed_scopes.size()),
-      enclosing(tree.nodes.size(), DConstants::INVALID_INDEX), spellings(tree.keys.size()) {
+      decision_sort_keys(tree.keyed_scopes.size()), decision_key_values(tree.keyed_scopes.size()),
+      decision_rows(tree.keyed_scopes.size()), decision_recorded(tree.keyed_scopes.size()),
+      decision_layouts(tree.keyed_scopes.size()), enclosing(tree.nodes.size(), DConstants::INVALID_INDEX),
+      spellings(tree.keys.size()) {
 	// The paths that reach each node, roots first: a node reached by one reads each of a window's rows once.
 	vector<idx_t> paths(tree.nodes.size(), 0);
 	std::function<void(idx_t)> reach = [&](idx_t node) {
@@ -998,6 +999,9 @@ void DecideDescent::FindDecisionGroups(idx_t scope, DataChunk &keys, const unsaf
 				layout->empty_slot = groups.size();
 				create(i);
 				sort_keys.push_back(string_t());
+				if (tree.diagnose) {
+					decision_key_values[scope].emplace_back();
+				}
 			}
 			auto &first = groups.first_rows[layout->empty_slot];
 			first = MinValue(first, rows[i]);
@@ -1035,6 +1039,13 @@ void DecideDescent::FindDecisionGroups(idx_t scope, DataChunk &keys, const unsaf
 		made.InitializeEmpty(types);
 		made.Slice(probe, created, created_count);
 		DescentSortKeys(made, decision_heap, sort_keys);
+		for (idx_t k = 0; tree.diagnose && k < created_count; k++) {
+			vector<Value> made_values;
+			for (idx_t c = 0; c < made.ColumnCount(); c++) {
+				made_values.push_back(made.GetValue(c, k));
+			}
+			decision_key_values[scope].push_back(std::move(made_values));
+		}
 	}
 }
 

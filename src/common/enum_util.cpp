@@ -781,24 +781,6 @@ ChunkInfoType EnumUtil::FromString<ChunkInfoType>(const char *value) {
 	return static_cast<ChunkInfoType>(StringUtil::StringToEnum(GetChunkInfoTypeValues(), 3, "ChunkInfoType", value));
 }
 
-const StringUtil::EnumStringLiteral *GetClauseEditKindValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ClauseEditKind::LOOSEN), "LOOSEN" },
-		{ static_cast<uint32_t>(ClauseEditKind::DROP), "DROP" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<ClauseEditKind>(ClauseEditKind value) {
-	return StringUtil::EnumToString(GetClauseEditKindValues(), 2, "ClauseEditKind", static_cast<uint32_t>(value));
-}
-
-template<>
-ClauseEditKind EnumUtil::FromString<ClauseEditKind>(const char *value) {
-	return static_cast<ClauseEditKind>(StringUtil::StringToEnum(GetClauseEditKindValues(), 2, "ClauseEditKind", value));
-}
-
 const StringUtil::EnumStringLiteral *GetColumnDataAllocatorTypeValues() {
 	static constexpr StringUtil::EnumStringLiteral values[] {
 		{ static_cast<uint32_t>(ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR), "BUFFER_MANAGER_ALLOCATOR" },

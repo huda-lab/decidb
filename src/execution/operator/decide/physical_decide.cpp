@@ -36,6 +36,7 @@
 #include "duckdb/decidb/diagnostics/decide_router.hpp"
 #include "duckdb/common/enums/decide.hpp"
 #include "duckdb/common/enum_util.hpp"
+#include "duckdb/parser/keyword_helper.hpp"
 #include "duckdb/planner/expression/bound_conjunction_expression.hpp"
 #include "duckdb/planner/expression/bound_comparison_expression.hpp"
 #include "duckdb/planner/expression/bound_aggregate_expression.hpp"
@@ -635,8 +636,10 @@ SinkFinalizeType PhysicalDecide::FinalizeSolveResult(ClientContext &context, Dec
 		vector<string> var_labels;
 		vector<bool> var_is_aux;
 		BuildVarLabels(solver_input, var_labels, var_is_aux);
-		report(UnboundedTerminal(context, solve_result, solved.model, var_indexer, var_labels, var_is_aux, gstate.data,
-		                         display.input_column_names, display.input_column_in_clause));
+		vector<string> var_declarations;
+		vector<string> var_bound_lhs;
+		BuildVarDeclarations(var_declarations, var_bound_lhs);
+		report(UnboundedTerminal(solve_result, var_indexer, var_labels, var_is_aux, var_declarations, var_bound_lhs));
 		break;
 	}
 	case DiagnosisTerminal::INFEASIBLE: {
@@ -645,8 +648,8 @@ SinkFinalizeType PhysicalDecide::FinalizeSolveResult(ClientContext &context, Dec
 		BuildVarLabels(solver_input, var_labels, var_is_aux);
 		// `Finalize` retains `elastic` whenever `diagnose` is set, and this terminal is prefix-only.
 		D_ASSERT(elastic);
-		report(InfeasibleTerminal(context, solve_result, *elastic, var_labels, var_is_aux, backend,
-		                          solved.diagnostic_options, tree->written_sense == DecideSense::MAXIMIZE));
+		report(InfeasibleTerminal(context, *elastic, var_labels, var_is_aux, backend, solved.diagnostic_options,
+		                          tree->written_sense == DecideSense::MAXIMIZE));
 		break;
 	}
 	case DiagnosisTerminal::UNDIAGNOSED:
@@ -703,6 +706,27 @@ void PhysicalDecide::BuildVarLabels(const SolverInput &solver_input, vector<stri
 		if (!var_is_aux[i]) {
 			var_labels[i] = tree->decide_variables[i]->GetName();
 		}
+	}
+}
+
+//! Each user decision's declaration as the unbounded diagnosis quotes it, in the echo style of a clause (language/
+//! guide.md §9): `per routeID: ship(INT)`, its key as written after `per`, `per (): x(REAL)` for one decision for the
+//! query and `x(BOOL)` for one per row. Beside it, the left side of a bound on it under the same `per`
+//! (`per routeID: ship`). Empty for an auxiliary, which has no declaration.
+void PhysicalDecide::BuildVarDeclarations(vector<string> &declarations, vector<string> &bound_lhs) const {
+	idx_t nvars = tree->decide_variables.size();
+	declarations.assign(nvars, string());
+	bound_lhs.assign(nvars, string());
+	for (idx_t i = 0; i + tree->num_auxiliary_vars < nvars; i++) {
+		auto &scope = tree->variable_scopes[i];
+		string per = scope.IsKeyed()                         ? "per " + scope.declared_key + ": "
+		             : scope.scope == DecideVarScope::GLOBAL ? string("per (): ")
+		                                                     : string();
+		auto name = KeywordHelper::WriteOptionallyQuoted(tree->decide_variables[i]->GetName());
+		auto &type = tree->decide_variables[i]->return_type;
+		string written_type = tree->is_boolean_var[i] ? "BOOL" : type == LogicalType::DOUBLE ? "REAL" : "INT";
+		declarations[i] = per + name + "(" + written_type + ")";
+		bound_lhs[i] = per + name;
 	}
 }
 

@@ -17,7 +17,7 @@ namespace duckdb {
 //! This operator runs that child, discards its rows, and returns the diagnosis the
 //! DECIDE operator produced as a flat relation:
 //!
-//!     state | clause | suggested_change | amount | total | scope | edit_source | group | row
+//!     outcome | clause | repair | kind | applies_to | objective
 //!
 //! It is the ONLY reader of that relation, and DIAGNOSE is the only thing that puts
 //! one there — an unprefixed query never builds a diagnosis at all.

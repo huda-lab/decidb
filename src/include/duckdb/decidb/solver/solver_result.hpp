@@ -61,11 +61,6 @@ struct SolverResult {
 	double objective_value = 0.0;
 	//! Unbounded ray (filled by U2; empty for F1).
 	vector<double> ray;
-	//! True when an internal diagnostic helper solve (INF_OR_UNBD probe or portable
-	//! ray fallback) hit its diagnostic budget before producing a definitive result.
-	//! The primary status is still reported normally; this bit lets the operator say
-	//! diagnosis ran out of time instead of falling back to a misleading static error.
-	bool diagnostic_timed_out = false;
 	//! The backend's own words for why it stopped (HiGHS's model-status text, Gurobi's error message when its
 	//! optimize call fails), quoted by the OTHER catch-all message. Empty when the backend has none: Gurobi names a
 	//! status only by its number, and a model HiGHS refuses to load never reaches a status.

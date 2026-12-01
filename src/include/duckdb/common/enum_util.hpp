@@ -92,8 +92,6 @@ enum class CheckpointAbort : uint8_t;
 
 enum class ChunkInfoType : uint8_t;
 
-enum class ClauseEditKind : uint8_t;
-
 enum class ColumnDataAllocatorType : uint8_t;
 
 enum class ColumnDataScanProperties : uint8_t;
@@ -518,9 +516,6 @@ const char* EnumUtil::ToChars<CheckpointAbort>(CheckpointAbort value);
 
 template<>
 const char* EnumUtil::ToChars<ChunkInfoType>(ChunkInfoType value);
-
-template<>
-const char* EnumUtil::ToChars<ClauseEditKind>(ClauseEditKind value);
 
 template<>
 const char* EnumUtil::ToChars<ColumnDataAllocatorType>(ColumnDataAllocatorType value);
@@ -1113,9 +1108,6 @@ CheckpointAbort EnumUtil::FromString<CheckpointAbort>(const char *value);
 
 template<>
 ChunkInfoType EnumUtil::FromString<ChunkInfoType>(const char *value);
-
-template<>
-ClauseEditKind EnumUtil::FromString<ClauseEditKind>(const char *value);
 
 template<>
 ColumnDataAllocatorType EnumUtil::FromString<ColumnDataAllocatorType>(const char *value);

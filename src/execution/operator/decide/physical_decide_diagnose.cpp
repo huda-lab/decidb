@@ -25,7 +25,7 @@ SinkFinalizeType PhysicalDecideDiagnose::Finalize(Pipeline &pipeline, Event &eve
 	if (!gstate.diag.valid) {
 		// The child solved and handed off nothing, so there is nothing wrong to report.
 		// A feasible query is not a separate output path — it is one finding that says so.
-		gstate.diag = BuildFeasibleDiagnostic();
+		gstate.diag = BuildOutcomeDiagnostic("feasible");
 	}
 	return SinkFinalizeType::READY;
 }

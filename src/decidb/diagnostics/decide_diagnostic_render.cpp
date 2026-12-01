@@ -263,7 +263,7 @@ vector<ClauseEdit> SpellRangeEdits(vector<ClauseEdit> edits, const SolverModel &
 	vector<Range> ranges;
 	for (auto &edit : edits) {
 		auto id = edit.moved.source_clause_id;
-		if (edit.kind != ClauseEditKind::LOOSEN || id == DConstants::INVALID_INDEX ||
+		if (edit.kind == REPAIR_REMOVE_RULE || id == DConstants::INVALID_INDEX ||
 		    !IsRangeEnd(model, id, edit.moved.sense)) {
 			out.push_back(std::move(edit));
 			continue;
@@ -274,7 +274,7 @@ vector<ClauseEdit> SpellRangeEdits(vector<ClauseEdit> edits, const SolverModel &
 		idx_t root = source.between_upper ? source.between_partner : id;
 		idx_t found = DConstants::INVALID_INDEX;
 		for (idx_t r = 0; r < ranges.size(); r++) {
-			if (ranges[r].root == root && out[ranges[r].at].group == edit.group && out[ranges[r].at].row == edit.row) {
+			if (ranges[r].root == root && out[ranges[r].at].applies_to == edit.applies_to) {
 				found = r;
 			}
 		}
@@ -287,8 +287,6 @@ vector<ClauseEdit> SpellRangeEdits(vector<ClauseEdit> edits, const SolverModel &
 			found = ranges.size() - 1;
 			edit.label = QuoteWrittenClause(model.constraint_sources, id, model.source_text);
 			out.push_back(std::move(edit));
-		} else {
-			out[ranges[found].at].amount += edit.amount;
 		}
 		(moved.sense == '<' ? ranges[found].upper : ranges[found].lower) = moved.bound;
 	}
@@ -300,37 +298,42 @@ vector<ClauseEdit> SpellRangeEdits(vector<ClauseEdit> edits, const SolverModel &
 	return out;
 }
 
-//! Printable key of the group `name` names, empty for none: each key column as the query writes it with the group's
-//! value of it (`t.g = 'c'`; composite key `D.region = 'EU', D.year = 2024`; DescribeKeyValues).
-static string FormatPerGroupKey(const SolverModel &model, const GroupName &name) {
-	if (name.key_values == DConstants::INVALID_INDEX) {
-		return string();
+string KeyValuesText(const vector<Value> &values) {
+	vector<string> texts;
+	for (auto &value : values) {
+		texts.push_back(value.IsNull() ? string("NULL") : value.ToString());
 	}
-	auto &key = model.key_values[name.key_values];
-	return DescribeKeyValues(key.names, key.values_of(name.group));
+	auto text = StringUtil::Join(texts, ", ");
+	return values.size() == 1 ? text : "(" + text + ")";
 }
 
-//! Build a LOOSEN edit from a constraint's rendered LHS + sense + RHS and the
-//! solved slack `amount` (signed; for `=` it is the net s⁺−s⁻). For a strict `<` /
-//! `>` the δ offset was baked into `rhs` at build time, so re-quote the suggestion
-//! against the user's typed literal (`typed_k`) and render `<` / `>` (I2.d).
-ClauseEdit MakeLoosenEdit(const SolverModel &model, const ConstraintProvenance &prov,
-                          const ConstraintSourceInfo *source, const string &lhs, double rhs, char sense,
-                          double amount) {
+//! The group `name` names as `applies_to` lists it (KeyValuesText), and `all` for a group of no key.
+static string GroupText(const SolverModel &model, const GroupName &name) {
+	if (name.key_values == DConstants::INVALID_INDEX) {
+		return "all";
+	}
+	return KeyValuesText(model.key_values[name.key_values].values_of(name.group));
+}
+
+//! The kept row a row-wise finding stands for, a 0-based position counted from 1, as `row_number()` does.
+static string RowText(idx_t row) {
+	return std::to_string(row + 1);
+}
+
+//! The edit of a clause whose bound is a constant in the query: the clause re-quoted with its bound moved by
+//! `amount` (signed; for `=` it is the net s⁺−s⁻). For a strict `<` / `>` the δ offset was baked into `rhs` at build
+//! time, so the suggestion is re-quoted against the user's typed literal (`typed_k`) and renders `<` / `>` (I2.d).
+ClauseEdit MakeLoosenEdit(const ConstraintProvenance &prov, const ConstraintSourceInfo *source, const string &lhs,
+                          double rhs, char sense, double amount) {
 	string sense_str = SenseText(prov, sense);
 	double base_rhs = DisplayRhs(prov, rhs, sense);
 	// `≥` loosens downward (b − s), `≤` / `=` upward (b + s).
 	double new_rhs = (sense == '>') ? base_rhs - amount : base_rhs + amount;
-	// Facet C: attach the `when c per K:` qualifier so the clause is recognizable;
-	// Facet A: carry the group's printable key as its own field (a separate `group` EAV
-	// row) so two folded `SUM(x)` groups stay distinguishable in the relation.
+	// Facet C: attach the `when c per K:` qualifier so the clause is recognizable.
 	ClauseEdit e;
-	e.kind = ClauseEditKind::LOOSEN;
+	e.kind = REPAIR_CHANGE_LITERAL;
 	e.label = MakeClauseLabel(prov, source, lhs, rhs, sense);
 	e.suggestion = QuoteEditedClause(source, lhs, sense_str, FormatNum(new_rhs));
-	e.has_amount = true;
-	e.amount = std::fabs(amount);
-	e.group = FormatPerGroupKey(model, prov.group_name);
 	e.moved = {prov.origin.source_clause_id, sense, lhs, FormatNum(new_rhs)};
 	return e;
 }
@@ -339,12 +342,13 @@ vector<ClauseEdit> FanOutByClass(ClauseEdit edit, const ConstraintProvenance &pr
                                  bool expanded) {
 	using Kind = SolverInput::ClassSet::Kind;
 	vector<ClauseEdit> out;
+	if (!expanded) {
+		edit.applies_to = "all";
+		out.push_back(std::move(edit));
+		return out;
+	}
 	if (prov.class_set >= model.class_sets.size()) {
-		if (expanded && prov.per_kept_row) {
-			edit.group.clear();
-			edit.row = prov.data_row;
-			edit.edit_source = "expanded_row";
-		}
+		edit.applies_to = prov.per_kept_row ? RowText(prov.data_row) : GroupText(model, prov.group_name);
 		out.push_back(std::move(edit));
 		return out;
 	}
@@ -352,26 +356,13 @@ vector<ClauseEdit> FanOutByClass(ClauseEdit edit, const ConstraintProvenance &pr
 	if (set.kind == Kind::KEY_VALUES) {
 		for (auto &name : set.classes) {
 			ClauseEdit per_class = edit;
-			per_class.group = FormatPerGroupKey(model, name);
-			per_class.row = DConstants::INVALID_INDEX;
-			if (expanded) {
-				per_class.edit_source = "expanded_group";
-			}
+			per_class.applies_to = GroupText(model, name);
 			out.push_back(std::move(per_class));
 		}
 		return out;
 	}
-	// A clause with no `per` key states one constraint in each group: the expanded scope reports it once, named by its
-	// group (D28).
-	if (set.kind == Kind::WHOLE_GROUP && expanded) {
-		edit.row = DConstants::INVALID_INDEX;
-		if (!edit.group.empty()) {
-			edit.edit_source = "expanded_group";
-		}
-		out.push_back(std::move(edit));
-		return out;
-	}
-	edit.group.clear();
+	// A clause with no `per` key states one constraint in each group, named by its group (D28); `per ()` states one.
+	edit.applies_to = set.kind == Kind::WHOLE_GROUP ? GroupText(model, prov.group_name) : string("all");
 	out.push_back(std::move(edit));
 	return out;
 }
@@ -388,24 +379,21 @@ vector<ClauseEdit> FanOutByClass(ClauseEdit edit, const ConstraintProvenance &pr
 //! A USER_MECHANISM row is a `<>` clause's, whose bound is the user's own `K` stepped by one and finite
 //! (LinearizeNotEqual drops a clause whose bound is not whole), so no such row passes IsUnreachableBound. The gate
 //! admits the kind anyway: what it excludes is STRUCTURAL, and a bound read here that is infinite is the user's.
-vector<UnreachableClause> CollectUnreachableClauses(const SolverModel &model, const vector<ColumnProvenance> &columns,
-                                                    bool expanded) {
-	vector<UnreachableClause> found;
-	std::set<std::tuple<string, string, idx_t>> seen;
+vector<ClauseEdit> CollectUnreachableClauses(const SolverModel &model, const vector<ColumnProvenance> &columns,
+                                             bool expanded) {
+	vector<ClauseEdit> found;
+	std::set<std::tuple<string, string, char>> seen;
 	auto record = [&](const ConstraintProvenance &prov, const string &lhs, double rhs, char sense) {
+		// The clause with the bound no assignment reaches left for the user to choose, as an unbounded decision's
+		// cap is: `sum(x) >= <bound>`.
+		auto source = FindConstraintSource(model, prov);
 		ClauseEdit base;
-		base.label = IsRangeEnd(model, prov.origin.source_clause_id, sense)
-		                 ? QuoteWrittenClause(model.constraint_sources, prov.origin.source_clause_id, model.source_text)
-		                 : MakeClauseLabel(prov, FindConstraintSource(model, prov), lhs, rhs, sense);
-		base.group = FormatPerGroupKey(model, prov.group_name);
+		base.label = MakeClauseLabel(prov, source, lhs, rhs, sense);
+		base.suggestion = QuoteEditedClause(source, lhs, SenseText(prov, sense), "<bound>");
+		base.moved = {prov.origin.source_clause_id, sense, lhs, "<bound>"};
 		for (auto &finding : FanOutByClass(std::move(base), prov, model, expanded)) {
-			UnreachableClause c;
-			c.label = finding.label;
-			c.group = finding.group;
-			c.row = finding.row;
-			c.too_low = rhs < 0.0;
-			if (seen.insert(std::make_tuple(c.label, c.group, c.row)).second) {
-				found.push_back(std::move(c));
+			if (seen.insert(std::make_tuple(finding.label, finding.applies_to, sense)).second) {
+				found.push_back(std::move(finding));
 			}
 		}
 	};
@@ -425,30 +413,24 @@ vector<UnreachableClause> CollectUnreachableClauses(const SolverModel &model, co
 		}
 		record(row.provenance, SourceAwareQuadraticLhs(model, row, columns), row.rhs, row.sense);
 	}
-	return found;
+	return SpellRangeEdits(std::move(found), model);
 }
 
-//! Build a query-mode virtual-offset LOOSEN edit for a data-backed RHS clause
-//! (`x <= col`): the clause's folded shared slack `delta` becomes one synthetic
-//! query-level offset `x <= col + delta` (`>=` loosens downward → `col - delta`; `=`
-//! moves by its signed net slack). A strict `<` / `>` keeps its operator: its row was
-//! stepped onto the lattice, and the written bound moves by the same amount.
-//! `rhs_text` is the RHS column name (`prov.rhs_label`) or a numeric fallback when no
-//! name is available. `edit_source` is stamped by the caller.
-ClauseEdit MakeVirtualOffsetEdit(const SolverModel &model, const ConstraintProvenance &prov,
-                                 const ConstraintSourceInfo *source, const string &lhs, const string &rhs_text,
-                                 char sense, double delta) {
+//! The edit of a clause whose bound is computed from data (`x <= col`), or that canonicalization moved a term across:
+//! its slack `delta` becomes one offset over the bound as written, `x <= col + delta` (`>=` loosens downward →
+//! `col - delta`; `=` moves by its signed net slack). A strict `<` / `>` keeps its operator: its row was stepped onto
+//! the lattice, and the written bound moves by the same amount. `rhs_text` is the bound as written (the RHS column
+//! name, `prov.rhs_label`, or a numeric fallback when no name is available).
+ClauseEdit MakeVirtualOffsetEdit(const ConstraintProvenance &prov, const ConstraintSourceInfo *source,
+                                 const string &lhs, const string &rhs_text, char sense, double delta) {
 	string sense_str = SenseText(prov, sense);
 	bool down = sense == '=' ? delta < 0.0 : sense == '>';
 	string op = down ? " - " : " + ";
 	string mag = FormatNum(std::fabs(delta));
 	ClauseEdit e;
-	e.kind = ClauseEditKind::LOOSEN;
+	e.kind = REPAIR_ADD_OFFSET;
 	e.label = QuoteEditedClause(source, lhs, sense_str, rhs_text);
 	e.suggestion = QuoteEditedClause(source, lhs, sense_str, rhs_text + op + mag);
-	e.has_amount = true;
-	e.amount = std::fabs(delta);
-	e.group = FormatPerGroupKey(model, prov.group_name);
 	e.moved = {prov.origin.source_clause_id, sense, lhs, rhs_text + op + mag};
 	return e;
 }

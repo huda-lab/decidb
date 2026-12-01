@@ -45,19 +45,10 @@ struct DecideDisplay {
 	//! The DECIDE tail as the user wrote it.
 	DecideSourceText source_text;
 	//! Auxiliary variable index -> the user's original source expression string (ABS(...) / MIN/MAX(...) / product /
-	//! <>), for naming an escaping aux column in the unbounded diagnosis. Sparse; only auxiliary variables appear.
+	//! <>), for naming an auxiliary column. Sparse; only auxiliary variables appear.
 	vector<pair<idx_t, string>> aux_var_expressions;
 	//! What each rewrite made of a clause, for EXPLAIN (LogicalDecide::rewrite_accounts).
 	vector<LogicalDecide::RewriteAccount> rewrite_accounts;
-	//! Source column name per physical child-output column (positionally aligned with gstate.data columns), resolved
-	//! post-pruning in plan_decide.cpp. Each name is SQL, quoted where it needs it, so a remedy that prints one can be
-	//! pasted back. Used by the unbounded diagnosis to label escaping categorical groups (affected_rows).
-	vector<string> input_column_names;
-	//! Positionally aligned with `input_column_names`: true when the DECIDE clause itself references the column (a
-	//! `when`, a key, a constraint, the objective), false when it only rides along in the outer SELECT. The unbounded
-	//! characterization uses it to pick a representative when several columns describe the same escaping rows: a column
-	//! the user put in the clause explains the escape, one that merely correlates with it is a coincidence.
-	vector<bool> input_column_in_clause;
 };
 
 //===--------------------------------------------------------------------===//
@@ -199,6 +190,7 @@ private:
 
 	//! The label of each decision, and whether it is an auxiliary, for the failure terminals' column provenance.
 	void BuildVarLabels(const SolverInput &solver_input, vector<string> &var_labels, vector<bool> &var_is_aux) const;
+	void BuildVarDeclarations(vector<string> &declarations, vector<string> &bound_lhs) const;
 };
 
 } // namespace duckdb

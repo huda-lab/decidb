@@ -165,10 +165,10 @@ SELECT shipmentID, ship FROM Shipment DECIDE ship(INT) SUCH THAT ship <= 5 MINIM
 3	0
 
 # DIAGNOSE in front
-query TTTRITTTI
+query TTTTTR
 DIAGNOSE SELECT shipmentID, ship FROM Shipment DECIDE ship(INT) SUCH THAT per depotID: sum(ship) by (depotID) <= 100 MAXIMIZE SUM(ship);
 ----
-feasible	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+feasible	NULL	NULL	NULL	NULL	NULL
 
 # a scope inside a nested DECIDE subquery
 statement ok

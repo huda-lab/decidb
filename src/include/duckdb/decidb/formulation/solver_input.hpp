@@ -375,6 +375,9 @@ struct KeyedMapping {
 	//! helper by the instance each term names.
 	vector<idx_t> row_to_class;
 	idx_t absent_class = DConstants::INVALID_INDEX;
+	//! Under DIAGNOSE, a declared decision's key values of each class (its absent class aside), which the unbounded
+	//! diagnosis lists an escaping decision's instances by. Empty otherwise.
+	vector<vector<Value>> class_values;
 
 	bool IsAbsent(idx_t row) const {
 		return absent_class != DConstants::INVALID_INDEX && row_to_class[row] == absent_class;

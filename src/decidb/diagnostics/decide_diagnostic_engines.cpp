@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <map>
 #include <set>
 
@@ -20,13 +21,32 @@ using namespace decide_render; // NOLINT: internal diagnostics helpers
 
 namespace {
 
+//! One user decision the ray moves: the direction of its first moved column, and the instances it moves.
 struct VarAgg {
-	string name;
-	bool is_aux = false;
 	EscapeDirection direction = EscapeDirection::POSITIVE;
-	idx_t vidx = DConstants::INVALID_INDEX;
 	std::set<idx_t> instances;
 };
+
+//! The instances of decision `var` an escape moves, as `applies_to` lists them: `all` when it moves every instance
+//! with a column, else each one in instance order, a keyed decision's by its key values and a decision per row by
+//! its row counted from 1.
+string EscapingInstances(const VarIndexer &indexer, idx_t var, const std::set<idx_t> &instances) {
+	idx_t with_column = 0;
+	for (idx_t inst = 0; inst < indexer.NumInstances(var); inst++) {
+		with_column += indexer.HasColumn(var, inst) ? 1 : 0;
+	}
+	if (instances.size() >= with_column) {
+		return "all";
+	}
+	bool keyed = indexer.var_scope[var] == DecideVarScope::KEYED;
+	vector<string> texts;
+	for (auto inst : instances) {
+		texts.push_back(
+		    keyed ? KeyValuesText(indexer.keyed_mappings[indexer.var_keyed_mapping_idx[var]].class_values[inst])
+		          : std::to_string(inst + 1));
+	}
+	return StringUtil::Join(texts, ", ");
+}
 
 } // namespace
 
@@ -37,6 +57,7 @@ DecideDiagnostic DiagnoseUnbounded(const UnboundedDiagnosisInput &input) {
 
 	vector<ColumnProvenance> columns = BuildColumnProvenance(input.indexer, input.var_labels, input.var_is_aux);
 
+	// Only a decision the user declared has a declaration to quote; an auxiliary is bounded by what it computes.
 	std::map<idx_t, VarAgg> by_var;
 	for (idx_t col = 0; col < input.result.ray.size() && col < columns.size(); col++) {
 		double rv = input.result.ray[col];
@@ -44,39 +65,28 @@ DecideDiagnostic DiagnoseUnbounded(const UnboundedDiagnosisInput &input) {
 			continue;
 		}
 		const ColumnProvenance &prov = columns[col];
-		if (prov.kind == ColumnKind::GLOBAL_AUX || prov.label.empty() ||
-		    prov.decide_var_idx == DConstants::INVALID_INDEX) {
+		if (prov.kind != ColumnKind::USER || prov.decide_var_idx == DConstants::INVALID_INDEX) {
 			continue;
 		}
-		auto &agg = by_var[prov.decide_var_idx];
-		if (agg.name.empty()) {
-			agg.name = prov.label;
-			agg.is_aux = prov.kind == ColumnKind::AUX;
-			agg.direction = rv > 0 ? EscapeDirection::POSITIVE : EscapeDirection::NEGATIVE;
-			agg.vidx = prov.decide_var_idx;
+		auto found = by_var.find(prov.decide_var_idx);
+		if (found == by_var.end()) {
+			found = by_var.emplace(prov.decide_var_idx, VarAgg()).first;
+			found->second.direction = rv > 0 ? EscapeDirection::POSITIVE : EscapeDirection::NEGATIVE;
 		}
-		agg.instances.insert(prov.instance);
+		found->second.instances.insert(prov.instance);
+	}
+	if (by_var.empty()) {
+		return DecideDiagnostic();
 	}
 
 	vector<VarEscape> escapes;
 	for (auto &kv : by_var) {
-		VarAgg &agg = kv.second;
 		VarEscape ve;
-		ve.name = agg.name;
-		ve.direction = agg.direction;
-		ve.is_aux = agg.is_aux;
-		ve.is_keyed = input.indexer.var_scope[agg.vidx] == DecideVarScope::KEYED;
-		ve.total = input.indexer.NumInstances(agg.vidx);
-		ve.escaping = agg.instances.size();
-		ve.all_escape = ve.escaping >= ve.total;
-		if (!agg.is_aux && ve.escaping < ve.total && ve.total > 1 && input.get_candidates) {
-			ve.rules = CharacterizeEscape(agg.instances, input.get_candidates(agg.vidx), input.params.escape_rate);
-		}
+		ve.declaration = input.var_declarations[kv.first];
+		ve.bound_lhs = input.var_bound_lhs[kv.first];
+		ve.direction = kv.second.direction;
+		ve.applies_to = EscapingInstances(input.indexer, kv.first, kv.second.instances);
 		escapes.push_back(std::move(ve));
-	}
-
-	if (escapes.empty()) {
-		return DecideDiagnostic();
 	}
 	return BuildUnboundedDiagnostic(escapes);
 }
@@ -417,24 +427,16 @@ static SolverModel ApplyEdits(const SolverModel &elastic_model, const vector<Blo
 }
 
 //! Read the slack support of a solved elastic model into the user-facing edit list.
-//! Every block with a nonzero printed amount (PrintedAmounts) is an edit. A data-RHS clause (`x <= col`) has no
-//! single literal to loosen, so it reads back per the `slack_scope` policy (T3): "query"
-//! folds it into one virtual offset `x <= col + delta`; "expanded" exposes each per-row
-//! slack. Clauses are labelled from the ORIGINAL row (`orig`, before slacks were
-//! appended).
+//! Every block with a nonzero printed amount (PrintedAmounts) is an edit of the clause as written: a bound the query
+//! holds as a constant re-quoted at its new value (`change literal`), a bound computed from data, or one
+//! canonicalization moved a term across, offset as written (`add offset`, `x <= col + delta`). The `slack_scope`
+//! policy (T3) decides only which instances each edit applies to: "query" folds a clause into one edit applying to
+//! `all`; "expanded" reports a row-wise clause per kept row and a grouped one per class (FanOutByClass). Clauses are
+//! labelled from the ORIGINAL row (`orig`, before slacks were appended).
 static vector<ClauseEdit> ReadElasticEdits(const vector<BlockSlackRef> &slacks, const vector<double> &amounts,
                                            const SolverModel &orig_model, const vector<ColumnProvenance> &columns,
                                            const string &slack_scope) {
-	// T3 slack-scope policy.
-	//   query (default): each block is ONE SQL literal knob the user edits, folded across
-	//     groups (BuildElasticModel). Editable literals report `source_literal`, a
-	//     data RHS reports a `virtual_offset` (`x <= col + delta`); both are clause-level,
-	//     so any per-group identity is dropped.
-	//   expanded: aggregate groups get one slack each (`expanded_group`, keeping the
-	//     group key); a data RHS stays per-row (`expanded_row`, keeping the row id); a
-	//     non-grouped literal has nothing to break out and reports `source_literal`.
 	bool expanded = slack_scope == "expanded";
-
 	vector<ClauseEdit> edits;
 	for (idx_t i = 0; i < slacks.size(); i++) {
 		const auto &sl = slacks[i];
@@ -446,20 +448,12 @@ static vector<ClauseEdit> ReadElasticEdits(const vector<BlockSlackRef> &slacks, 
 		// before slacks were appended). For a shared-slack block all rows render the
 		// same LHS/RHS, so the first row is canonical.
 		if (sl.quadratic) {
+			// A quadratic clause's bound is always a literal it edits.
 			const auto &orig = orig_model.quadratic_constraints[sl.rows.front()];
 			ClauseEdit e =
-			    MakeLoosenEdit(orig_model, orig.provenance, FindConstraintSource(orig_model, orig.provenance),
+			    MakeLoosenEdit(orig.provenance, FindConstraintSource(orig_model, orig.provenance),
 			                   SourceAwareQuadraticLhs(orig_model, orig, columns), orig.rhs, sl.sense, amount);
-			e.edit_source = "source_literal";
-			// A quadratic edit is a literal knob: in the query scope its block folds every
-			// group of the clause, so it is clause-level, as a linear one is; in the expanded
-			// scope a row reports the classes it stands for (D28).
-			if (!expanded) {
-				e.group.clear();
-				edits.push_back(std::move(e));
-				continue;
-			}
-			for (auto &finding : FanOutByClass(std::move(e), orig.provenance, orig_model, /*expanded=*/true)) {
+			for (auto &finding : FanOutByClass(std::move(e), orig.provenance, orig_model, expanded)) {
 				edits.push_back(std::move(finding));
 			}
 			continue;
@@ -473,83 +467,34 @@ static vector<ClauseEdit> ReadElasticEdits(const vector<BlockSlackRef> &slacks, 
 		string written_rhs = SourceWrittenRhs(orig_model, prov);
 		bool data_rhs =
 		    prov.shape == ElasticShape::PER_ROW_DATA && prov.origin.repair_group_id != DConstants::INVALID_INDEX;
-		if (expanded) {
-			// Only a row that stands for its own data row expands row by row: an unreduced
-			// clause's data-derived bound, or any row of a scoped clause with no `per` key.
-			// A reduced constraint emits one elastic row per *group*, and a row that
-			// stands for classes (a `per K:` clause's, an easy MIN/MAX member) carries
-			// them, so a bound on one of those is a per-group knob, not a per-row profile
-			// entry -- routing it here would relabel it as a data row.
-			if (((data_rhs && !prov.is_aggregate) || prov.per_kept_row) &&
-			    prov.class_set == DConstants::INVALID_INDEX) {
-				// The independent per-row slack is that row's exact overshoot, one profile
-				// entry, quoted against that row's bound -- or offsetting the written bound
-				// when canonicalization moved a term across it, as below.
-				ClauseEdit e =
-				    written_rhs.empty()
-				        ? MakeLoosenEdit(orig_model, prov, source, display_lhs, orig.rhs, sl.sense, amount)
-				        : MakeVirtualOffsetEdit(orig_model, prov, source, display_lhs, written_rhs, sl.sense, amount);
-				e.edit_source = "expanded_row";
-				e.group.clear();
-				e.row = prov.data_row;
-				edits.push_back(std::move(e));
-				continue;
-			}
-			// A knob to report on its own. A user literal re-quotes as a number; a
-			// data-derived bound has no number in the query to edit, so it renders as
-			// a symbolic offset over the column, exactly as query mode does.
-			ClauseEdit e;
-			if (!written_rhs.empty()) {
-				// Canonicalization moved a term across this comparison, so the bound the
-				// model carries is a literal the query does not contain. Offset the bound
-				// the user actually wrote instead — the same relaxation, named where they
-				// can apply it.
-				e = MakeVirtualOffsetEdit(orig_model, prov, source, display_lhs, written_rhs, sl.sense, amount);
-			} else if (data_rhs) {
-				string rhs_text = SourceAwareRhs(orig_model, prov, orig.rhs);
-				e = MakeVirtualOffsetEdit(orig_model, prov, source, display_lhs, rhs_text, sl.sense, amount);
-			} else {
-				e = MakeLoosenEdit(orig_model, prov, source, display_lhs, orig.rhs, sl.sense, amount);
-			}
-			// An offset over the written bound is a virtual offset whichever bound it moves.
-			const char *clause_source = (data_rhs || !written_rhs.empty()) ? "virtual_offset" : "source_literal";
-			// A clause written over `by` groups reports once per class its group's row
-			// stands for (language/guide.md §8.1, D28), `per ()` as the clause.
-			if (prov.class_set != DConstants::INVALID_INDEX) {
-				e.edit_source = clause_source;
-				for (auto &finding : FanOutByClass(std::move(e), prov, orig_model, /*expanded=*/true)) {
-					edits.push_back(std::move(finding));
-				}
-				continue;
-			}
-			// When grouped this block is one group → break it out with its group
-			// key; otherwise there is nothing per-group to expose.
-			e.edit_source = prov.group_name.group == DConstants::INVALID_INDEX ? clause_source : "expanded_group";
+		ClauseEdit e;
+		if (!written_rhs.empty()) {
+			// Canonicalization moved a term across this comparison, so the bound the model carries is a literal the
+			// query does not contain. Offset the bound the user actually wrote instead — the same relaxation, named
+			// where they can apply it.
+			e = MakeVirtualOffsetEdit(prov, source, display_lhs, written_rhs, sl.sense, amount);
+		} else if (data_rhs) {
+			// A data-derived bound has no number in the query to edit: one offset over the data column
+			// (`x <= col + delta`). rhs_label names the column; fall back to the numeric representative RHS when it
+			// is unavailable.
+			e = MakeVirtualOffsetEdit(prov, source, display_lhs, SourceAwareRhs(orig_model, prov, orig.rhs), sl.sense,
+			                          amount);
+		} else {
+			e = MakeLoosenEdit(prov, source, display_lhs, orig.rhs, sl.sense, amount);
+		}
+		// In the expanded scope a row that stands for its own data row applies to that row: an unreduced clause's
+		// data-derived bound, or any row of a scoped clause with no `per` key. A reduced constraint emits one elastic
+		// row per *group*, and a row that stands for classes (a `per K:` clause's, an easy MIN/MAX member) carries
+		// them, so a bound on one of those applies to its classes (FanOutByClass).
+		if (expanded && ((data_rhs && !prov.is_aggregate) || prov.per_kept_row) &&
+		    prov.class_set == DConstants::INVALID_INDEX) {
+			e.applies_to = std::to_string(prov.data_row + 1);
 			edits.push_back(std::move(e));
 			continue;
 		}
-		// Query mode: the block folds a whole clause (all its groups) into one edit, so it
-		// is reported clause-level with no single-group identity.
-		ClauseEdit e;
-		if (!written_rhs.empty()) {
-			// As above: offset the written bound, not the literal canonicalization left
-			// behind. Reported as a virtual offset because that is what it is — there is
-			// no number in the query to retype.
-			e = MakeVirtualOffsetEdit(orig_model, prov, source, display_lhs, written_rhs, sl.sense, amount);
-			e.edit_source = "virtual_offset";
-		} else if (data_rhs) {
-			// The folded shared slack `delta` is one virtual query-level offset over the
-			// data column (`x <= col + delta`). rhs_label names the column; fall back to
-			// the numeric representative RHS when it is unavailable.
-			string rhs_text = SourceAwareRhs(orig_model, prov, orig.rhs);
-			e = MakeVirtualOffsetEdit(orig_model, prov, source, display_lhs, rhs_text, sl.sense, amount);
-			e.edit_source = "virtual_offset";
-		} else {
-			e = MakeLoosenEdit(orig_model, prov, source, display_lhs, orig.rhs, sl.sense, amount);
-			e.edit_source = "source_literal";
+		for (auto &finding : FanOutByClass(std::move(e), prov, orig_model, expanded)) {
+			edits.push_back(std::move(finding));
 		}
-		e.group.clear(); // folded across groups → clause-level, no single group key
-		edits.push_back(std::move(e));
 	}
 
 	return SpellRangeEdits(std::move(edits), orig_model);
@@ -804,8 +749,7 @@ static vector<RemovalGroupInfo> CollectRemovalGroups(const SolverModel &model) {
 
 static ClauseEdit MakeDropEdit(const SolverModel &model, const RemovalGroupInfo &group) {
 	ClauseEdit edit;
-	edit.kind = ClauseEditKind::DROP;
-	edit.edit_source = "remove_only";
+	edit.kind = REPAIR_REMOVE_RULE;
 	if (group.source_clause_id < model.constraint_sources.size()) {
 		edit.label = QuoteWrittenClause(model.constraint_sources, group.source_clause_id, model.source_text);
 	} else {
@@ -1018,9 +962,11 @@ DecideDiagnostic DiagnoseInfeasible(const InfeasibleDiagnosisInput &input) {
 	}
 	vector<ColumnProvenance> columns =
 	    BuildColumnProvenance(input.indexer, input.var_labels, input.var_is_aux, input.global_variable_labels);
+	// A bound no assignment can reach has no edit to read off a solve; its finding leaves the bound to the user, so
+	// no objective follows it.
 	auto unreachable = CollectUnreachableClauses(input.model, columns, input.params.slack_scope == "expanded");
 	if (!unreachable.empty()) {
-		return BuildUnreachableBoundDiagnostic(unreachable);
+		return BuildInfeasibleDiagnostic(unreachable);
 	}
 
 	vector<RemovalGroupInfo> groups = CollectRemovalGroups(input.model);
@@ -1064,14 +1010,16 @@ DecideDiagnostic DiagnoseInfeasible(const InfeasibleDiagnosisInput &input) {
 		if (edits.empty()) {
 			return DecideDiagnostic();
 		}
-		if (best.objective_unbounded) {
-			return BuildInfeasibleDiagnostic(edits, "", /*unbounded_after_fix=*/true);
-		}
-		// The model minimizes; a MAXIMIZE query shows the value as it wrote it.
-		const double shown = input.negate_shown_objective ? 0.0 - best.objective_value : best.objective_value;
-		return BuildInfeasibleDiagnostic(edits, best.has_objective ? FormatNum(SnapDiagnosticValue(shown)) : string());
+		// The model minimizes, so an edited query with no finite optimum reads -inf; a MAXIMIZE query shows the value
+		// as it wrote it.
+		const double minimized =
+		    best.objective_unbounded ? -std::numeric_limits<double>::infinity() : best.objective_value;
+		const double shown = input.negate_shown_objective ? 0.0 - minimized : minimized;
+		return BuildInfeasibleDiagnostic(edits, best.has_objective, SnapDiagnosticValue(shown));
 	}
-	return BuildElasticInfeasibleDiagnostic();
+	// No set of removals and loosenings of the clauses the user wrote restores feasibility: the conflict reaches a
+	// fixed part of the query, and the caller reports the outcome alone.
+	return DecideDiagnostic();
 }
 
 } // namespace duckdb

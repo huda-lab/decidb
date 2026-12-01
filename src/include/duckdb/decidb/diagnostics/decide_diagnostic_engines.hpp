@@ -23,17 +23,14 @@ struct UnboundedDiagnosisInput {
 	const VarIndexer &indexer;
 	const vector<string> &var_labels;
 	const vector<bool> &var_is_aux;
-	const DecideDiagParams &params;
-
-	//! Return categorical candidates for a partially escaping user variable.
-	//! The callback is injected by the caller because building these groupings
-	//! depends on executor-local chunks and keyed-scope metadata.
-	std::function<vector<ColumnGrouping>(idx_t decide_var_idx)> get_candidates;
+	//! Each user decision's declaration as written and the left side of a bound on it (VarEscape), by decide index.
+	const vector<string> &var_declarations;
+	const vector<string> &var_bound_lhs;
 };
 
-//! Build the unbounded diagnosis from an attached ray. Returns valid=false when
-//! the ray has no named per-variable content (the caller should fall through to
-//! the static error).
+//! Build the unbounded diagnosis from an attached ray: one finding per user decision the ray moves, applying to the
+//! instances it moves. Returns valid=false when the ray names no user decision (the caller reports the outcome
+//! alone).
 DecideDiagnostic DiagnoseUnbounded(const UnboundedDiagnosisInput &input);
 
 struct InfeasibleDiagnosisInput {

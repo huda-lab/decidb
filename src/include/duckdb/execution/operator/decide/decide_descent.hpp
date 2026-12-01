@@ -209,6 +209,10 @@ public:
 	const vector<vector<idx_t>> &DecisionRows() const {
 		return decision_rows;
 	}
+	//! Under DIAGNOSE, per keyed scope each class's key values by slot, in the order the classes were made.
+	const vector<vector<vector<Value>>> &DecisionKeyValues() const {
+		return decision_key_values;
+	}
 	//! Entry `entry` of `node`'s signature values (Signature), a decision's instance read off its row where the entry
 	//! holds none.
 	vector<Value> Signature(idx_t node, idx_t entry) const;
@@ -339,6 +343,7 @@ private:
 	vector<DecideNodeGroups> decision_groups;
 	//! Per keyed scope, each class's sort key (Finish ranks them), held in `decision_heap`.
 	vector<vector<string_t>> decision_sort_keys;
+	vector<vector<vector<Value>>> decision_key_values;
 	StringHeap decision_heap;
 	vector<vector<idx_t>> decision_rows;
 	vector<vector<bool>> decision_recorded;

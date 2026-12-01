@@ -63,38 +63,38 @@ string SourceAwareRhs(const SolverModel &model, const ConstraintProvenance &prov
 //! (a canonicalization that turned one half around) is not.
 bool IsRangeEnd(const SolverModel &model, idx_t source_clause_id, char sense);
 
+//! A class's key values as `applies_to` lists them: a key's one value as its text (`D1`), a composite key's in
+//! parentheses (`(D1, R2)`), a NULL as `NULL`.
+string KeyValuesText(const vector<Value> &values);
+
 //! Replace the edits of a range clause's ends by one edit of the clause: `x BETWEEN lo AND hi` with the moved ends
-//! spelled and the other end as written; both ends moved make one edit with the summed amount. Other edits pass
-//! through. Ends merge when they share a group and a row.
+//! spelled and the other end as written; both ends moved make one edit, of the first end's kind. Other edits pass
+//! through. Ends merge when they apply to the same instances.
 vector<ClauseEdit> SpellRangeEdits(vector<ClauseEdit> edits, const SolverModel &model);
 
-//! Build a LOOSEN edit from a constraint's rendered LHS + sense + RHS and the
-//! solved slack `amount` (signed; for `=` it is the net s⁺−s⁻).
-ClauseEdit MakeLoosenEdit(const SolverModel &model, const ConstraintProvenance &prov,
-                          const ConstraintSourceInfo *source, const string &lhs, double rhs, char sense, double amount);
+//! The `change literal` edit of a constraint, from its rendered LHS + sense + RHS and the solved slack `amount`
+//! (signed; for `=` it is the net s⁺−s⁻).
+ClauseEdit MakeLoosenEdit(const ConstraintProvenance &prov, const ConstraintSourceInfo *source, const string &lhs,
+                          double rhs, char sense, double amount);
 
-//! The findings one emitted row stands for (D28): one per class of its group's `per` key
-//! (`expanded_group`, the value in `group`); in the expanded slack scope, one per kept row
-//! when the clause has no `per` key (`expanded_row`, the row in `row`) -- each kept row
-//! its group's row stands for, or the kept row a per-row row was emitted at. A group's
-//! row that names no class (`per ()`, or kept rows in the query scope) is the edit with
-//! no group; any other row, the edit itself. The elastic readback asks for the expanded
-//! scope only, the unreachable-bound scan for either.
+//! The findings one emitted row stands for (D28), each with the instances it applies to. In the query slack scope,
+//! the edit itself, applying to `all`. In the expanded one: one per class of its group's `per` key (the class's key
+//! values); the kept row a per-row row of a clause with no `per` key was emitted at; the group a group's row of a
+//! clause with no `per` key states one constraint in; `all` for `per ()` and a row that names no group.
 vector<ClauseEdit> FanOutByClass(ClauseEdit edit, const ConstraintProvenance &prov, const SolverModel &model,
                                  bool expanded);
 
-//! Name the clauses whose rows can never be satisfied by any assignment. `expanded`
-//! reports a grouped clause once per class (FanOutByClass), as the elastic readback does
-//! in that scope.
-vector<UnreachableClause> CollectUnreachableClauses(const SolverModel &model, const vector<ColumnProvenance> &columns,
-                                                    bool expanded);
+//! Name the clauses whose rows can never be satisfied by any assignment, each as a `change literal` edit whose
+//! repair leaves the bound to the user (`sum(x) >= <bound>`). `expanded` reports a grouped clause once per class
+//! (FanOutByClass), as the elastic readback does in that scope.
+vector<ClauseEdit> CollectUnreachableClauses(const SolverModel &model, const vector<ColumnProvenance> &columns,
+                                             bool expanded);
 
-//! Fold a clause's per-row data slack into one synthetic query-level offset
-//! (`x <= col + delta`; `>=` loosens downward → `col - delta`; `=` by its signed slack),
-//! a strict `<` / `>` keeping its operator.
-ClauseEdit MakeVirtualOffsetEdit(const SolverModel &model, const ConstraintProvenance &prov,
-                                 const ConstraintSourceInfo *source, const string &lhs, const string &rhs_text,
-                                 char sense, double delta);
+//! The `add offset` edit of a clause whose bound reads data: its slack folded into one offset over the bound as
+//! written (`x <= col + delta`; `>=` loosens downward → `col - delta`; `=` by its signed slack), a strict `<` / `>`
+//! keeping its operator.
+ClauseEdit MakeVirtualOffsetEdit(const ConstraintProvenance &prov, const ConstraintSourceInfo *source,
+                                 const string &lhs, const string &rhs_text, char sense, double delta);
 
 } // namespace decide_render
 } // namespace duckdb
