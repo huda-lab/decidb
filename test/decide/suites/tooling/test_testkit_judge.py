@@ -1,8 +1,7 @@
 """The suite's named tolerances and their forms (``testkit/oracle/tolerance.py``); a recorded model read at an
-answer's values, the copy of it that fixes the answer's variables and the edits that change it in one stated way
-(``testkit/oracle/evaluate.py``); and the one judge of an answer (``testkit/judge/answer.py``), its alignments
-(``alignment.py``), its references (``reference.py``), the mutants of its references (``mutants.py``) and their
-listener (``testkit/plugins/judge_mutants.py``), and the cross-backend invariant (``invariants.py``).
+answer's values and the copy of it that fixes the answer's variables (``testkit/oracle/evaluate.py``); and the one
+judge of an answer (``testkit/judge/answer.py``), its alignments (``alignment.py``), its references
+(``reference.py``), and the cross-backend invariant (``invariants.py``).
 
 No test reads the suite's oracle cache: each builds a small ``RecordedModel``, a language model or a domain and checks
 what a function returns. A completion solves through a fake backend each test installs, but for one test that solves
@@ -16,32 +15,26 @@ import math
 import subprocess
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 import pytest
 
-from testkit.judge.alignment import Alignment, Placed, Placement, by_data, by_template, combine, mapped, unaligned
+from testkit.judge.alignment import Alignment, Placed, Placement, by_data, by_template, mapped, unaligned
 from testkit.judge.alignment import printed_decisions
 from testkit.judge.answer import (
     Answer,
     Cell,
     Check,
     JudgeFailure,
-    Judgment,
     Verdict,
-    add_judgment_listener,
     assess,
     compare_solutions,
     judge,
     judge_assignment,
     judge_language,
     judge_rows,
-    remove_judgment_listener,
 )
 from testkit.judge.invariants import assert_backends_agree
-from testkit.judge import mutants as mutants_module
-from testkit.judge.mutants import FACTOR, assess_mutant, mutants
-from testkit.plugins import judge_mutants
 from testkit.judge.reference import (
     KAPPA,
     Domain,
@@ -50,7 +43,6 @@ from testkit.judge.reference import (
     domain_findings,
     enumerated,
     language,
-    model_with_decision,
     prefix_findings,
     read_cells,
     recorded,
@@ -62,10 +54,6 @@ from testkit.oracle.evaluate import (
     audit_fixed_copy,
     evaluate,
     fixed_copy,
-    with_bound,
-    with_flipped_objective,
-    with_flipped_sense,
-    without_row,
 )
 from testkit.oracle.language import AnrModel, Objective
 from testkit.oracle.model import (
@@ -624,96 +612,6 @@ def test_the_audit_refuses_a_copy_that_does_not_keep_the_models_variables(variab
         audit_fixed_copy(model(variables), original, {"x": 2.0}, {}, owned=frozenset({"x"}))
 
 
-# --------------------------------------------------------------------------- the edits of the mutants
-
-
-def edit_model() -> RecordedModel:
-    """Three rows of three kinds, the last an equality, and a maximized objective."""
-    rows = [
-        le(((0, 1.0),), 4.0, "linear"),
-        QuadraticConstraint(linear=(), quadratic=((0, 1, 1.0),), sense=">=", rhs=1.0, label="quadratic"),
-        IndicatorConstraint(indicator=1, value=True, terms=((0, 1.0),), sense="=", rhs=2.0, label="indicator"),
-    ]
-    objective = LinearObjective(terms=((0, 1.0),), sense=ObjSense.MAXIMIZE)
-    return model([var("x"), var("y", VarType.BINARY), var("x", ub=7.0)], rows, objective)
-
-
-def unchanged_but(changed: RecordedModel, original: RecordedModel, *, row: int | None = None) -> None:
-    """``changed`` is ``original`` but at row ``row``: the same name, variables, objective and other rows."""
-    assert (changed.name, changed.variables, changed.objective) == (
-        original.name,
-        original.variables,
-        original.objective,
-    )
-    others = [index for index in range(len(original.constraints)) if index != row]
-    assert [changed.constraints[index] for index in others] == [original.constraints[index] for index in others]
-
-
-@pytest.mark.parametrize(("row", "flipped"), [(0, ">="), (1, "<=")], ids=["at-most", "at-least"])
-def test_with_flipped_sense_flips_one_row(row, flipped):
-    original = edit_model()
-    changed = with_flipped_sense(original, row)
-    assert changed.constraints[row] == replace(original.constraints[row], sense=flipped)
-    assert changed.constraints[row].label == original.constraints[row].label
-    unchanged_but(changed, original, row=row)
-
-
-def test_with_flipped_sense_has_no_flip_for_an_equality():
-    with pytest.raises(KeyError, match="="):
-        with_flipped_sense(edit_model(), 2)
-
-
-def test_without_row_drops_one_row():
-    original = edit_model()
-    changed = without_row(original, 1)
-    assert changed.constraints == (original.constraints[0], original.constraints[2])
-    assert (changed.variables, changed.objective) == (original.variables, original.objective)
-    with pytest.raises(IndexError):
-        without_row(original, 3)
-
-
-@pytest.mark.parametrize(
-    ("lb", "ub", "bounds"),
-    [(None, 3, (0.0, 3.0)), (1.5, None, (1.5, 7.0)), (1, 2, (1.0, 2.0))],
-    ids=["upper", "lower", "both"],
-)
-def test_with_bound_sets_the_bounds_it_is_given_as_floats_on_the_newer_variable_of_a_name(lb, ub, bounds):
-    original = edit_model()
-    changed = with_bound(original, "x", lb=lb, ub=ub)
-    assert (changed.variables[2].lb, changed.variables[2].ub) == bounds
-    assert [type(bound) for bound in (changed.variables[2].lb, changed.variables[2].ub)] == [float, float]
-    assert changed.variables[:2] == original.variables[:2]
-    assert (changed.constraints, changed.objective) == (original.constraints, original.objective)
-
-
-def test_with_bound_refuses_a_name_the_model_does_not_record():
-    with pytest.raises(KeyError, match="ghost"):
-        with_bound(edit_model(), "ghost", lb=None, ub=1.0)
-
-
-@pytest.mark.parametrize(
-    ("objective", "flipped"),
-    [
-        (LinearObjective(terms=((0, 1.0),), sense=ObjSense.MAXIMIZE), ObjSense.MINIMIZE),
-        (
-            QuadraticObjective(linear=(), quadratic=((0, 0, 1.0),), sense=ObjSense.MINIMIZE, constant=3.0),
-            ObjSense.MAXIMIZE,
-        ),
-    ],
-    ids=["maximize", "minimize"],
-)
-def test_with_flipped_objective_flips_the_objectives_sense(objective, flipped):
-    original = model([var("x")], [le(((0, 1.0),), 4.0)], objective)
-    changed = with_flipped_objective(original)
-    assert changed.objective == replace(objective, sense=flipped)
-    unchanged_but(replace(changed, objective=objective), original)
-
-
-def test_with_flipped_objective_returns_a_model_without_an_objective_as_it_is():
-    original = model([var("x")], [le(((0, 1.0),), 4.0)])
-    assert with_flipped_objective(original) is original
-
-
 # --------------------------------------------------------------------------- the judge: answers, findings, verdicts
 
 #: A tolerance with no room: the enumeration's exact comparison.
@@ -887,23 +785,16 @@ def test_an_infinite_objective_reached_at_an_infinite_optimum_is_reached():
     assert verdict.findings == () and verdict.reached == math.inf
 
 
-def test_the_judge_tells_each_listener_and_raises_only_the_checks_its_caller_names():
-    heard = []
-    add_judgment_listener(heard.append)
-    try:
-        reference = recorded(two_rows_result(), two_rows())
-        keywords = dict(origin="caller", objective_tolerance=Scaled(tolerance.ORACLE_GAP))
-        verdict = judge(answer_of(3, 2), reference, by_template({"x": "x_{row}"}), checks=frozenset(), **keywords)
-        assert verdict.failed(Check.CONSTRAINT)
-        with pytest.raises(JudgeFailure) as raised:
-            judge(answer_of(3, 2), reference, by_template({"x": "x_{row}"}), **keywords)
-        assert raised.value.enforced == verdict.findings
-        judge(answer_of(3, 2), reference, by_template({"x": "x_{row}"}), checks=frozenset({Check.OPTIMUM}), **keywords)
-    finally:
-        remove_judgment_listener(heard.append)
-    judge(answer_of(3, 1), reference, by_template({"x": "x_{row}"}), **keywords)
-    assert [judgment.verdict.origin for judgment in heard] == ["caller"] * 3
-    assert heard[0].answer == answer_of(3, 2) and heard[0].reference is reference
+def test_the_judge_raises_only_the_checks_its_caller_names():
+    reference = recorded(two_rows_result(), two_rows())
+    keywords = dict(origin="caller", objective_tolerance=Scaled(tolerance.ORACLE_GAP))
+    verdict = judge(answer_of(3, 2), reference, by_template({"x": "x_{row}"}), checks=frozenset(), **keywords)
+    assert verdict.failed(Check.CONSTRAINT) and verdict.origin == "caller"
+    with pytest.raises(JudgeFailure) as raised:
+        judge(answer_of(3, 2), reference, by_template({"x": "x_{row}"}), **keywords)
+    assert raised.value.enforced == verdict.findings
+    judge(answer_of(3, 2), reference, by_template({"x": "x_{row}"}), checks=frozenset({Check.OPTIMUM}), **keywords)
+    assert judge(answer_of(3, 1), reference, by_template({"x": "x_{row}"}), **keywords).findings == ()
 
 
 def test_the_judge_takes_the_references_own_alignment_and_refuses_a_reference_with_none():
@@ -1022,19 +913,6 @@ def test_an_unaligned_answer_places_nothing_and_says_whether_it_prints_decisions
         assert align.place(answer_of(3), VARIABLES) == Placement(placed=()) and align.reason == "why"
         assert printed_decisions(align) is printed and not align.owns("x_0") and align.missing("x_0") is None
     assert not printed_decisions(by_template({"x": "x_{row}"}))
-
-
-def test_combined_alignments_place_their_own_decisions_and_answer_for_the_names_they_own():
-    align = combine(by_template({"s": "y"}), by_template({"x": "x_{row}"}, missing=0.0))
-    answer = Answer.of([(10, 3, 5)], ["k", "x", "s"])
-    placement = align.place(answer, {"x_0": None, "x_1": None, "y": None, "w": None})
-    assert placed_names(placement) == [("y", 5), ("x_0", 3), ("x_1", 0.0)] and placement.findings == ()
-    assert align.decisions == {"s", "x"} and align.owns("y") and align.owns("x_7") and not align.owns("w")
-    assert (align.missing("x_7"), align.missing("w")) == (0.0, None)
-    narrower = combine(by_data([(10,)], ["x"]), by_template({"s": "y"})).place(answer, {"x_0": None, "y": None})
-    assert checks_of(narrower) == [Check.ALIGN]
-    failing = combine(by_template({"x": "x_{row}"})).place(answer, {})
-    assert checks_of(failing) == [Check.ALIGN]
 
 
 def test_a_mapped_alignment_places_what_its_function_names():
@@ -1491,11 +1369,12 @@ def test_a_clause_text_names_its_instance_and_the_difference_of_its_sides():
 
 
 def test_a_continuous_decision_need_not_be_whole_and_an_unbounded_one_has_no_upper_bound():
-    anr, clauses, goal = language_case()
-    loose = model_with_decision(anr, "x", var_type=VarType.CONTINUOUS, ub=None)
+    from testkit.oracle.language import Decision
+
+    anr = language_case()[0]
+    loose = AnrModel(anr.rows, [Decision("x", key=("g",), var_type=VarType.CONTINUOUS)])
     assert language_verdict(rows_of(3.5, 3.5, 1.5), model_=loose).findings == ()
     assert language_verdict(rows_of(4, 4, 1), model_=loose).findings == ()
-    assert anr.decisions["x"].ub == 4.0
 
 
 def test_a_row_in_no_class_must_be_null_and_a_missing_column_raises_key_error():
@@ -1519,7 +1398,7 @@ def test_the_language_reference_has_its_variables_its_sense_and_no_namespace():
     assert reference.namespace(answer_of(1), unaligned("why")) == () and reference.optimum is None
     align = reference.default_alignment()
     assert align.decisions == {"x"} and align.owns(next(iter(reference.variables()))) and not align.owns("x_0")
-    assert align.missing("x") is None and reference.with_model(anr).model is anr
+    assert align.missing("x") is None
 
 
 # --------------------------------------------------------------------------- the enumerated reference
@@ -1605,390 +1484,7 @@ def test_two_backends_whose_objectives_lie_ten_solver_rooms_apart_disagree():
         assert_backends_agree(results, "far")
 
 
-# --------------------------------------------------------------------------- the mutants (Level 1)
-
-
-def judged(answer: Answer, reference, align: Alignment, **keywords) -> Judgment:
-    """The judgment a listener hears of when ``answer`` is judged, raising nothing."""
-    heard: list[Judgment] = []
-    add_judgment_listener(heard.append)
-    try:
-        judge(answer, reference, align, origin="t", checks=frozenset(), **keywords)
-    finally:
-        remove_judgment_listener(heard.append)
-    return heard[0]
-
-
-def first_steps(judgment: Judgment, **keywords) -> dict[tuple[str, str], list[Check]]:
-    """Each mutant of ``judgment`` by (operator, path), with the checks its verdict fails."""
-    return {
-        (mutant.operator, mutant.path): checks_of(assess_mutant(judgment, mutant))
-        for mutant in mutants(judgment, **keywords)
-    }
-
-
-def slack_rows() -> RecordedModel:
-    """two_rows with a second row, x_0 + x_1 >= 1, that holds at (3, 1) with slack 3."""
-    floor = LinearConstraint(terms=((0, 1.0), (1, 1.0)), sense=">=", rhs=1.0, label="floor")
-    return replace(two_rows(), constraints=two_rows().constraints + (floor,))
-
-
-def slack_judgment(**keywords) -> Judgment:
-    reference = recorded(two_rows_result(), slack_rows())
-    align = by_template({"x": "x_{row}"})
-    return judged(answer_of(3, 1), reference, align, objective_tolerance=EXACT, **keywords)
-
-
-def test_each_mutant_of_a_recorded_model_fails_at_its_step_on_the_direct_path():
-    judgment = slack_judgment()
-    assert judgment.verdict.findings == ()
-    assert first_steps(judgment) == {
-        ("M3", "direct"): [Check.OPTIMUM],
-        ("M1", "direct"): [Check.CONSTRAINT],
-        ("M4", "direct"): [Check.BOUND],
-        ("M6", "direct"): [Check.OPTIMUM],
-    }
-
-
-def test_a_binding_row_gives_no_flipped_sense_and_an_equality_row_none_either():
-    reference = recorded(two_rows_result(), two_rows())
-    judgment = judged(answer_of(3, 1), reference, by_template({"x": "x_{row}"}), objective_tolerance=EXACT)
-    assert ("M1", "direct") not in first_steps(judgment)
-    equal = LinearConstraint(terms=((0, 1.0),), sense="=", rhs=3.0, label="pin")
-    pinned = recorded(two_rows_result(), replace(two_rows(), constraints=(equal,)))
-    judgment = judged(answer_of(3, 1), pinned, by_template({"x": "x_{row}"}), objective_tolerance=Abs(10.0))
-    assert ("M1", "direct") not in first_steps(judgment)
-
-
-@pytest.mark.parametrize(("factor", "found"), [(0.99, True), (1.01, False)], ids=["beyond", "within"])
-def test_a_flipped_sense_needs_slack_beyond_ten_times_its_room(factor, found):
-    """floor holds with slack 3 at (3, 1); its room is SOLVER times its scale 4, plus 2 w for the rounding width w."""
-    width = factor * (3.0 / FACTOR - SOLVER * 4.0) / 2.0
-    rows = evaluate(slack_rows(), {"x_0": 3.0, "x_1": 1.0}, {"x_0": width, "x_1": width}).rows
-    assert (mutants_module._slack_row(rows) is not None) is found
-
-
-@pytest.mark.parametrize(
-    ("objective", "kept"),
-    [(100.0, ["M2", "M5"]), (7.0, [])],
-    ids=["optimum-moved", "optimum-within-the-room"],
-)
-def test_full_mode_drops_a_binding_row_and_flips_the_objective_and_keeps_each_that_moves_the_optimum(
-    backend, objective, kept
-):
-    fake = backend(SolverResult(SolverStatus.OPTIMAL, objective, {"x_0": 3.0, "x_1": 3.0}))
-    judgment = slack_judgment()
-    assert [m.operator for m in mutants(judgment)].count("M2") == 0 and fake.solved == []
-    found = {m.operator: m for m in mutants(judgment, full=True) if m.operator in ("M2", "M5")}
-    assert sorted(found) == kept
-    assert [len(m.constraints) for m in fake.solved] == [1, 2]  # cap dropped, then the objective flipped
-    assert [row.label for row in fake.solved[0].constraints] == ["floor"]
-    assert fake.solved[1].objective.sense is ObjSense.MINIMIZE
-    for mutant in found.values():
-        assert checks_of(assess_mutant(judgment, mutant)) == [Check.OPTIMUM]
-
-
-@pytest.mark.parametrize(
-    "result",
-    [SolverResult(SolverStatus.INFEASIBLE), SolverResult(SolverStatus.OPTIMAL, None, {})],
-    ids=["not-optimal", "no-objective"],
-)
-def test_a_solve_again_that_finds_no_optimum_gives_no_mutant(backend, result):
-    backend(result)
-    assert not [m for m in mutants(slack_judgment(), full=True) if m.operator in ("M2", "M5")]
-
-
-def test_full_mode_drops_the_first_binding_row_that_is_not_an_equality(backend):
-    fake = backend(SolverResult(SolverStatus.OPTIMAL, 100.0, {"x_0": 3.0, "x_1": 3.0}))
-    pin = LinearConstraint(terms=((0, 1.0),), sense="=", rhs=3.0, label="pin")
-    reference = recorded(two_rows_result(), replace(slack_rows(), constraints=(pin,) + slack_rows().constraints))
-    judgment = judged(answer_of(3, 1), reference, by_template({"x": "x_{row}"}), objective_tolerance=EXACT)
-    assert "M2" in [m.operator for m in mutants(judgment, full=True)]
-    assert [row.label for row in fake.solved[0].constraints] == ["pin", "floor"]
-
-
-def test_full_mode_with_no_binding_row_only_flips_the_objective(backend):
-    fake = backend(SolverResult(SolverStatus.OPTIMAL, 100.0, {"x_0": 3.0, "x_1": 3.0}))
-    reference = recorded(two_rows_result(), slack_rows())
-    judgment = judged(answer_of(2, 1), reference, by_template({"x": "x_{row}"}), objective_tolerance=Abs(10.0))
-    assert [m.operator for m in mutants(judgment, full=True) if m.operator in ("M2", "M5")] == ["M5"]
-    assert len(fake.solved) == 1
-
-
-def completion_judgment(backend) -> tuple[Judgment, FakeBackend]:
-    """abs_model, after a first row x_0 >= -3, at x_0 = 2, completed to z = 2: the first row holds with slack 5 over
-    the answer's variable alone, above binds, below holds with slack 4."""
-    fake = backend(SolverResult(SolverStatus.OPTIMAL, 1.0, {"x_0": 2.0, "z": 2.0}))
-    first = LinearConstraint(terms=((0, 1.0),), sense=">=", rhs=-3.0, label="first")
-    floored = replace(abs_model(), constraints=(first,) + abs_model().constraints)
-    reference = recorded(SolverResult(SolverStatus.OPTIMAL, 3.0, {"x_0": 0.0, "z": 0.0}), floored)
-    judgment = judged(answer_of(2), reference, by_template({"x": "x_{row}"}), objective_tolerance=Abs(10.0))
-    return judgment, fake
-
-
-def test_each_mutant_of_a_completed_judgment_fails_at_its_step_on_the_completion_path_and_solves_nothing(backend):
-    judgment, fake = completion_judgment(backend)
-    assert judgment.verdict.findings == () and judgment.verdict.completed
-    assert first_steps(judgment) == {
-        ("M3", "completion"): [Check.OPTIMUM],
-        ("M1", "direct"): [Check.CONSTRAINT],
-        ("M1", "completion"): [Check.CONSTRAINT],
-        ("M4", "completion"): [Check.BOUND],
-    }
-    assert len(fake.solved) == 1
-    flipped = {m.path: m.reference for m in mutants(judgment) if m.operator == "M1"}
-    assert [row.sense for row in flipped["direct"].model.constraints] == ["<=", ">=", ">="]
-    assert [row.sense for row in flipped["completion"].model.constraints] == [">=", ">=", "<="]
-    assert flipped["completion"].at == {"x_0": 2.0, "z": 2.0}
-
-
-def test_a_judgment_whose_completion_went_undecided_keeps_its_mutants_undecided(backend):
-    backend(SolverResult(SolverStatus.OPTIMAL, 1.0, {}), usable=False)
-    reference = recorded(SolverResult(SolverStatus.OPTIMAL, 3.0, {"x_0": 0.0, "z": 0.0}), abs_model())
-    judgment = judged(answer_of(2), reference, by_template({"x": "x_{row}"}), objective_tolerance=Abs(10.0))
-    assert judgment.verdict.findings == () and not judgment.verdict.completed
-    moved = next(m for m in mutants(judgment) if m.operator == "M3")
-    assert moved.reference.at is None and Check.OPTIMUM in assess_mutant(judgment, moved).undecided
-
-
-def test_a_rounded_answer_widens_each_mutant_by_the_room_its_rounding_brings():
-    """x printed to 0 places stands for x +- 0.5: the objective's room is 1.5, floor's room more than 3 / 10."""
-    reference = recorded(two_rows_result(), slack_rows())
-    answer = answer_of(3, 1, rounded={"x": 0})
-    judgment = judged(answer, reference, by_template({"x": "x_{row}"}), objective_tolerance=EXACT)
-    assert judgment.verdict.findings == () and judgment.verdict.objective_room == 1.5
-    found = {m.operator: m for m in mutants(judgment)}
-    assert sorted(found) == ["M3", "M4", "M6"]
-    assert found["M3"].reference.optimum == 7.0 + FACTOR * 1.5
-    assert found["M4"].reference.model.variables[0].ub == 3.0 - FACTOR * (SOLVER + 0.5)
-    assert checks_of(assess_mutant(judgment, found["M4"])) == [Check.BOUND]
-
-
-def test_a_helper_row_needs_slack_beyond_ten_times_its_certificate_room(backend):
-    """At z = 2 + s, above holds with slack s: kept beside below's 4 - s only when s is beyond 10 times its room."""
-    scale = 4.0
-    edge = FACTOR * (SOLVER + KAPPA) * scale
-    for slack, rows in [(1.01 * edge, 2), (0.99 * edge, 1)]:
-        backend(SolverResult(SolverStatus.OPTIMAL, 1.0 - slack, {"x_0": 2.0, "z": 2.0 + slack}))
-        reference = recorded(SolverResult(SolverStatus.OPTIMAL, 3.0, {"x_0": 0.0, "z": 0.0}), abs_model())
-        judgment = judged(answer_of(2), reference, by_template({"x": "x_{row}"}), objective_tolerance=Abs(10.0))
-        assert judgment.verdict.findings == ()
-        rows_of_m1 = [m for m in mutants(judgment) if m.operator == "M1"]
-        assert len(rows_of_m1) == 1
-        assert rows_of_m1[0].reference.model.constraints[0].sense == ("<=" if rows == 2 else ">=")
-
-
-def test_a_recorded_reference_without_its_model_moves_only_its_optimum():
-    reference = recorded(two_rows_result())
-    align = unaligned("why", decisions_printed=True)
-    judgment = judged(answer_of(3, 1), reference, align, objective_tolerance=EXACT, restated_objective=7.0)
-    assert first_steps(judgment) == {("M3", "direct"): [Check.RESTATED]}
-
-
-def test_a_judgment_with_no_optimum_has_no_moved_optimum_and_identical_rows_no_shift():
-    reference = assignment(["a", "b"], lambda v: v["a"] <= v["b"], lambda v: v["a"] + v["b"])
-    answer = Answer.of_dicts([{"a": 1, "b": 2}])
-    judgment = judged(answer, reference, reference.default_alignment(), objective_tolerance=EXACT, objective=False)
-    assert first_steps(judgment) == {("M1", "direct"): [Check.CONSTRAINT]}
-
-
-def test_the_language_references_mutants_fail_at_their_steps():
-    anr, clauses, goal = language_case()
-    reference = language(anr, clauses, goal, optimum=13.0)
-    judgment = judged(
-        Answer.of_dicts(rows_of(3, 3, 1)), reference, reference.default_alignment(), objective_tolerance=Abs(1e-6)
-    )
-    assert judgment.verdict.findings == ()
-    assert first_steps(judgment) == {
-        ("M3", "direct"): [Check.OPTIMUM],
-        ("M1", "direct"): [Check.CONSTRAINT],
-        ("M4", "direct"): [Check.BOUND],
-        ("M6", "direct"): [Check.ONE_VALUE],
-    }
-    bound = next(m for m in mutants(judgment) if m.operator == "M4")
-    assert bound.reference.model.decisions["x"].ub == 3.0 - FACTOR * SOLVER and anr.decisions["x"].ub == 4.0
-
-
-def test_an_instance_with_no_flipped_sense_is_never_flipped():
-    from testkit.oracle.language import Var, clause, le as lle, ne, reduce
-
-    anr, _, goal = language_case()
-    clauses = [clause(ne(reduce("sum", Var("x")), 0), per=()), clause(lle(reduce("sum", Var("x")), 9), per=())]
-    reference = language(anr, clauses, goal)
-    answer = Answer.of_dicts(rows_of(3, 3, 1))
-    judgment = judged(answer, reference, reference.default_alignment(), objective_tolerance=EXACT, objective=False)
-    flipped = next(m for m in mutants(judgment) if m.operator == "M1")
-    assert flipped.reference.flipped == 1 and checks_of(assess_mutant(judgment, flipped)) == [Check.CONSTRAINT]
-
-
-def test_a_binding_instance_gives_no_flipped_sense_and_a_lower_bound_above_the_value_is_lowered():
-    anr, clauses, goal = language_case()
-    raised = model_with_decision(anr, "x", lb=5.0)
-    reference = language(raised, clauses, goal, optimum=17.0)
-    answer = Answer.of_dicts(rows_of(4, 4, 1))
-    verdict = assess(
-        answer, reference, language(anr, clauses, goal).default_alignment(), origin="t", objective_tolerance=Abs(1e-6)
-    )
-    judgment = Judgment(
-        answer=answer,
-        reference=reference,
-        align=language(anr, clauses, goal).default_alignment(),
-        objective_tolerance=Abs(1e-6),
-        restated_objective=None,
-        objective=True,
-        verdict=verdict,
-    )
-    found = {m.operator: m for m in mutants(judgment)}
-    assert "M1" not in found and found["M4"].reference.model.decisions["x"].lb == 4.0
-
-
-def test_the_enumerated_references_mutants_fail_at_their_steps():
-    reference = enumerated_case()
-    judgment = judged(
-        Answer.of_dicts([{"x": 2}, {"x": 1}]), reference, reference.default_alignment(), objective_tolerance=EXACT
-    )
-    assert first_steps(judgment) == {
-        ("M3", "direct"): [Check.OPTIMUM],
-        ("M1", "direct"): [Check.CONSTRAINT],
-        ("M4", "direct"): [Check.MEMBER],
-        ("M6", "direct"): [Check.OPTIMUM],
-    }
-    moved = next(m for m in mutants(judgment) if m.operator == "M3")
-    assert moved.reference.optimum == 5.0 + FACTOR * SOLVER * 5.0
-    shrunk = next(m for m in mutants(judgment) if m.operator == "M4")
-    assert list(shrunk.reference.domains["x0"]) == [0, 1] and shrunk.reference.known == 5.0
-    assert next(m for m in mutants(judgment) if m.operator == "M6").reference.known == 5.0
-
-
-def test_a_minimized_optimum_moves_down_and_by_ten_times_a_room_wider_than_the_solvers():
-    reference = enumerated_case(maximize=False)
-    judgment = judged(
-        Answer.of_dicts([{"x": 0}, {"x": 0}]), reference, reference.default_alignment(), objective_tolerance=Abs(0.5)
-    )
-    moved = next(m for m in mutants(judgment) if m.operator == "M3")
-    assert moved.reference.optimum == -FACTOR * 0.5
-
-
-def test_an_unbounded_optimum_is_not_moved_and_an_unknown_reference_cannot_be():
-    judgment = slack_judgment()
-    infinite = replace(judgment, verdict=replace(judgment.verdict, optimum=math.inf))
-    assert "M3" not in [m.operator for m in mutants(infinite)]
-    with pytest.raises(TypeError, match="no optimum to move on object"):
-        mutants_module._with_optimum(object(), 1.0)
-
-
-def test_a_shift_moves_only_the_decision_cells_and_needs_two_rows_that_differ():
-    align = by_template({"x": "x_{row}"})
-    assert mutants_module._shifted(answer_of(3, 1, 2), align).rows == ((10, 1), (20, 2), (30, 3))
-    assert mutants_module._shifted(answer_of(1, 1), align) is None
-    assert mutants_module._shifted(answer_of(3, 1), unaligned("why")) is None
-
-
-# --------------------------------------------------------------------------- the mutants on the suite (Level 2)
-
-
-def test_the_level_2_listener_counts_a_kill_a_survivor_and_a_raise(monkeypatch):
-    counter = judge_mutants.MutantCounter()
-    counter(slack_judgment())
-    symmetric = enumerated(
-        {"x0": range(3), "x1": range(3)}, lambda a: a["x0"] + a["x1"] <= 3, lambda a: a["x0"] + a["x1"]
-    )
-    counter(
-        judged(
-            Answer.of_dicts([{"x": 2}, {"x": 1}]), symmetric, symmetric.default_alignment(), objective_tolerance=EXACT
-        )
-    )
-    counter(two_rows_judgment_failing())
-    records = {(r["origin"], r["operator"], r["path"]): r for r in counter.records()}
-    assert records[("t", "M1", "direct")] == {
-        "origin": "t",
-        "operator": "M1",
-        "path": "direct",
-        "applied": 2,
-        "killed": 2,
-        "survived": 0,
-        "raised": 0,
-    }
-    assert records[("t", "M6", "direct")]["survived"] == 1 and records[("t", "M6", "direct")]["killed"] == 1
-
-    def refuse(judgment, mutant):
-        raise KeyError(mutant.operator)
-
-    monkeypatch.setattr(judge_mutants, "assess_mutant", refuse)
-    raising = judge_mutants.MutantCounter()
-    raising(slack_judgment())
-    assert {r["operator"]: (r["killed"], r["raised"]) for r in raising.records()} == {
-        "M1": (1, 1),
-        "M3": (1, 1),
-        "M4": (1, 1),
-        "M6": (1, 1),
-    }
-
-
-def test_the_level_2_listener_leaves_the_kits_own_tests_out():
-    from types import SimpleNamespace
-
-    counter = judge_mutants.MutantCounter()
-    counter.pytest_runtest_protocol(SimpleNamespace(nodeid=judge_mutants.KIT_TESTS + "test_x.py::test_y"), None)
-    counter(slack_judgment())
-    assert counter.records() == []
-    counter.pytest_runtest_protocol(SimpleNamespace(nodeid="suites/language/test_x.py::test_y"), None)
-    counter(slack_judgment())
-    assert counter.records() != []
-
-
-def two_rows_judgment_failing() -> Judgment:
-    reference = recorded(two_rows_result(), two_rows())
-    return judged(answer_of(3, 2), reference, by_template({"x": "x_{row}"}), objective_tolerance=EXACT)
-
-
-def test_full_mode_reaches_the_solved_again_mutants(backend):
-    backend(SolverResult(SolverStatus.OPTIMAL, 100.0, {"x_0": 3.0, "x_1": 3.0}))
-    counter = judge_mutants.MutantCounter(full=True)
-    counter(slack_judgment())
-    assert {"M2", "M5"} <= {r["operator"] for r in counter.records()}
-
-
-@pytest.mark.parametrize(
-    ("suite_log", "worker", "where"),
-    [(True, None, "log/judge_mutants.json"), (False, "gw1", "results/judge_mutants_gw1.json")],
-    ids=["controller-beside-the-suite-log", "worker-in-results"],
-)
-def test_the_level_2_listener_writes_its_records_where_the_run_logs(tmp_path, monkeypatch, suite_log, worker, where):
-    import json
-    from types import SimpleNamespace
-
-    if suite_log:
-        monkeypatch.setenv("DECIDB_SUITE_LOG", str(tmp_path / "log"))
-    else:
-        monkeypatch.delenv("DECIDB_SUITE_LOG", raising=False)
-    config = SimpleNamespace(rootpath=tmp_path)
-    if worker:
-        config.workerinput = {"workerid": worker}
-    registered = []
-    config.getoption = {"judge_mutants_full": False}.__getitem__
-    config.pluginmanager = SimpleNamespace(register=lambda plugin, name: registered.append((plugin, name)))
-    judge_mutants.pytest_configure(config)
-    counter, name = registered[0]
-    assert name == "decidb-judge-mutants" and not counter.full
-    slack_judgment()
-    counter.pytest_sessionfinish(SimpleNamespace(config=config))
-    slack_judgment()
-    records = json.loads((tmp_path / where).read_text(encoding="utf-8"))
-    assert {r["operator"] for r in records} == {"M1", "M3", "M4", "M6"} and records[0]["applied"] == 1
-    assert counter.records() == records  # the second judgment came after the session, unheard
-
-
 # --------------------------------------------------------------------------- the adapters
-
-
-@pytest.fixture
-def heard():
-    """The judgments a listener hears during the test."""
-    judgments: list[Judgment] = []
-    add_judgment_listener(judgments.append)
-    yield judgments
-    remove_judgment_listener(judgments.append)
 
 
 def compare(rows, *, objective=7.0, status=SolverStatus.OPTIMAL, tolerance=1e-4, **keywords):
@@ -2004,18 +1500,10 @@ def compare(rows, *, objective=7.0, status=SolverStatus.OPTIMAL, tolerance=1e-4,
     return compare_solutions(rows, ["k", "x"], result, [(10,), (20,)], ["x"], tolerance=tolerance, **keywords)
 
 
-def restated(heard):
-    """The judgment compare_solutions makes of its restated objective, apart from its strict one."""
-    (judgment,) = [j for j in heard if j.verdict.origin == "compare_solutions"]
-    return judgment
-
-
 @pytest.mark.parametrize(
     ("objective", "raised"), [(7.0 + 1e-4, False), (math.nextafter(7.0 + 1e-4, math.inf), True)], ids=["at", "past"]
 )
-def test_compare_solutions_raises_its_text_past_its_tolerance_and_publishes_the_restated_objective(
-    heard, objective, raised
-):
+def test_compare_solutions_raises_its_text_past_its_tolerance(objective, raised):
     rows = [(10, 3.0), (20, 1.0)]
     if raised:
         with pytest.raises(AssertionError) as error:
@@ -2027,23 +1515,18 @@ def test_compare_solutions_raises_its_text_past_its_tolerance_and_publishes_the_
         )
     else:
         assert compare(rows, objective=objective).status == "identical"
-    judgment = restated(heard)
-    assert judgment.restated_objective == 7.0
-    assert judgment.objective_tolerance == Abs(1e-4) and judgment.verdict.unaligned is not None
-    assert checks_of(judgment.verdict) == ([Check.RESTATED] if raised else [])
 
 
-def test_compare_solutions_keeps_its_status_assert_and_its_value_error(heard):
+def test_compare_solutions_keeps_its_status_assert_and_its_value_error():
     with pytest.raises(AssertionError, match="Oracle did not find optimal solution: SolverStatus.INFEASIBLE"):
         compare([(10, 3.0)], status=SolverStatus.INFEASIBLE)
     with pytest.raises(ValueError, match="pass either coeff_fn"):
         compare([(10, 3.0)], coeff_fn=None)
-    assert heard == []
     result = compare([(10, 1.0), (20, 3.0)], objective=5.0, decidb_objective_fn=lambda rows, cols: 5.0)
     assert result.status == "optimal" and result.decidb_vector == [1.0, 3.0] and result.oracle_vector == [3.0, 1.0]
 
 
-def test_judge_assignment_returns_the_objective_and_raises_the_brute_force_judges_texts(heard):
+def test_judge_assignment_returns_the_objective_and_raises_the_brute_force_judges_texts():
     feasible, objective = (lambda a: a["x0"] <= a["y"]), (lambda a: a["x0"] + a["y"])
     assert judge_assignment({"x0": 1.0, "y": 2}, feasible, objective) == 3
     with pytest.raises(AssertionError) as error:
@@ -2051,7 +1534,6 @@ def test_judge_assignment_returns_the_objective_and_raises_the_brute_force_judge
     assert type(error.value) is AssertionError and str(error.value) == "not whole: {'x0': 1.5, 'y': 2}"
     with pytest.raises(AssertionError, match=r"^DeciDB's answer violates a constraint: \{'x0': 3, 'y': 2\}$"):
         judge_assignment({"x0": 3, "y": 2}, feasible, objective)
-    assert [j.verdict.origin for j in heard] == ["judge_assignment"] * 3 and heard[0].verdict.optimum is None
 
 
 def rows_judged(rows, **keywords):
@@ -2070,15 +1552,14 @@ def rows_judged(rows, **keywords):
     ],
     ids=["not-whole", "constraint", "missed-optimum"],
 )
-def test_judge_rows_raises_the_brute_force_judges_texts(heard, rows, message):
+def test_judge_rows_raises_the_brute_force_judges_texts(rows, message):
     with pytest.raises(AssertionError) as error:
         rows_judged(rows)
     assert type(error.value) is AssertionError and str(error.value) == message
-    assert heard[0].verdict.origin == "judge_rows"
 
 
-def test_judge_rows_passes_the_optimum_and_a_query_wide_value_must_agree(heard):
-    assert rows_judged([{"x": 2}, {"x": 1}]) is None and heard[0].verdict.findings == ()
+def test_judge_rows_passes_the_optimum_and_a_query_wide_value_must_agree():
+    assert rows_judged([{"x": 2}, {"x": 1}]) is None
     domains = {"s": range(2), "x0": range(2)}
     with pytest.raises(AssertionError, match=r"^query-wide s differs across rows: \[\{'s': 0, 'x': 1\}"):
         judge_rows([{"s": 0, "x": 1}, {"s": 1, "x": 1}], domains, bool, len)
@@ -2090,10 +1571,9 @@ def test_judge_rows_minimizes_when_asked():
         rows_judged([{"x": 0}, {"x": 0}])
 
 
-def test_judge_rows_reads_no_domain_membership_as_the_brute_force_judge_did(heard):
+def test_judge_rows_reads_no_domain_membership_as_the_brute_force_judge_did():
     """A value outside its domain, at the optimum's objective, passes: only the objective is compared."""
     assert rows_judged([{"x": 7}, {"x": 1}], feasible=lambda a: True, objective=lambda a: 4) is None
-    assert checks_of(heard[0].verdict) == [Check.MEMBER]
 
 
 def language_judged(cells):
@@ -2112,11 +1592,10 @@ def language_judged(cells):
     ],
     ids=["rows", "not-whole", "below", "above", "clause"],
 )
-def test_judge_language_raises_the_language_oracles_texts(heard, cells, message):
+def test_judge_language_raises_the_language_oracles_texts(cells, message):
     with pytest.raises(AssertionError) as error:
         language_judged(cells)
     assert type(error.value) is AssertionError and str(error.value).startswith(message)
-    assert heard[0].verdict.origin == "judge_language"
 
 
 def test_judge_language_returns_the_objective_reached():

@@ -1,5 +1,5 @@
-"""The strict branch of ``compare_solutions`` inside ``strictly()`` (``testkit/judge/strict.py``), the context every
-test runs in (``conftest.py``), and the solves ``observe_solves()`` hears (``testkit/oracle/recorder.py``).
+"""``judge_against_oracle`` inside ``strictly()`` (``testkit/judge/strict.py``), the context every test runs in
+(``conftest.py``), and the solves ``observe_solves()`` hears (``testkit/oracle/recorder.py``).
 
 No test runs the binary or Gurobi: each builds an oracle model over a stand-in backend and checks what a function
 returns or raises.
@@ -14,28 +14,15 @@ from functools import partial
 import pytest
 
 from testkit.judge import strict
-from testkit.judge.alignment import by_data, unaligned
-from testkit.judge.answer import Answer, Check, JudgeFailure, compare_solutions, judge, judge_against_oracle
-from testkit.judge.reference import recorded, set_completion_backend
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import Check, JudgeFailure, judge_against_oracle
+from testkit.judge.reference import set_completion_backend
 from testkit.oracle.cache import ResultCache
 from testkit.oracle.model import ObjSense, RecordedModel, SolverResult, SolverStatus, SolveSettings, VarType
 from testkit.oracle.recorder import RecordingSolver, observe_solves
-from testkit.oracle.tolerance import Abs
 
 
-def a_strict_judgment():
-    result = SolverResult(SolverStatus.OPTIMAL, 1.0, {})
-    judge(
-        Answer.of([], []),
-        recorded(result),
-        unaligned("t", decisions_printed=True),
-        origin="strict",
-        objective_tolerance=Abs(0.0),
-        checks=frozenset(),
-    )
-
-
-# --------------------------------------------------------------------------- the strict branch
+# --------------------------------------------------------------------------- the judgment
 
 
 @dataclass
@@ -75,33 +62,31 @@ DATA = [("a", 4, 5), ("b", 5, 5)]
 
 
 def compared(rows, result):
-    return compare_solutions(rows, ["item", "w", "v", "x"], result, DATA, ["x"], coeff_fn=lambda row: {"x": row[2]})
+    return judge_against_oracle(rows, ["item", "w", "v", "x"], result, by_data(DATA, ["x"]))
 
 
 def test_a_weight_over_the_capacity_at_the_optimal_value_fails():
-    """The wrong answer reaches the optimum, 5, so only the strict branch's constraint check catches it."""
+    """The wrong answer reaches the optimum, 5, so only the constraint check catches it."""
     wrong = [("a", 4, 5, 0), ("b", 5, 5, 1)]
-    with strict.strictly() as state:
+    with strict.strictly():
         _, result = knapsack()
         with pytest.raises(JudgeFailure, match="^constraint: DeciDB's answer breaks the oracle's 'weight'"):
             compared(wrong, result)
-    assert [j.verdict.origin for j in state.judgments] == ["compare_solutions", "strict"]
 
 
 def test_the_right_answer_passes():
     right = [("a", 4, 5, 1), ("b", 5, 5, 0)]
-    with strict.strictly() as state:
+    with strict.strictly():
         _, result = knapsack()
-        assert compared(right, result).status == "identical"
-    (judgment,) = [j for j in state.judgments if j.verdict.origin == "strict"]
-    assert judgment.verdict.findings == () and judgment.verdict.reached == 5.0
+        verdict = compared(right, result)
+    assert verdict.findings == () and verdict.reached == 5.0
 
 
 def test_every_test_runs_inside_strictly():
     assert strict.current() is not None
 
 
-def test_compare_solutions_outside_strictly_raises():
+def test_judge_against_oracle_outside_strictly_raises():
     _, result = knapsack()
     with pytest.raises(RuntimeError, match="runs inside strictly"):
         contextvars.Context().run(compared, [("a", 4, 5, 1), ("b", 5, 5, 0)], result)
@@ -190,17 +175,12 @@ def test_strictly_hears_each_query_and_judges_a_rounded_column_by_its_interval(p
             state.query(None, sql, None)
         _, result = knapsack()
         if checks:
-            with pytest.raises(JudgeFailure, match="^whole: "):
+            with pytest.raises(JudgeFailure, match="^whole: ") as failure:
                 compared(rows, result)
+            assert [f.check for f in failure.value.verdict.findings] == checks
         else:
-            assert compared(rows, result).status == "optimal"
+            assert compared(rows, result).findings == ()
     assert state.query not in process._LISTENERS
-    a_strict_judgment()
-    (judgment,) = [j for j in state.judgments if j.verdict.origin == "strict"]
-    assert (
-        judgment.answer.rounded == ({"x": 0} if printed else {})
-        and [f.check for f in judgment.verdict.findings] == checks
-    )
 
 
 # --------------------------------------------------------------------------- observing solves

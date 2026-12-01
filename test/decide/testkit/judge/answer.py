@@ -12,11 +12,11 @@ Status classification:
   - AssertionError raised if objectives differ beyond tolerance.
 
 The module also holds the one judge of an answer: ``judge`` runs five steps against a reference
-(``testkit/judge/reference.py``) through an alignment (``testkit/judge/alignment.py``), tells the judgment
-listeners, and raises the findings whose check its caller names; ``assess`` is the steps alone.
+(``testkit/judge/reference.py``) through an alignment (``testkit/judge/alignment.py``) and raises the findings whose
+check its caller names; ``assess`` is the steps alone.
 
 ``compare_solutions``, ``judge_rows``, ``judge_assignment`` and ``judge_language`` are adapters: each judges with
-``checks=frozenset()``, so the judgment is told and nothing is raised by the judge, then raises what it raised before
+``checks=frozenset()``, so nothing is raised by the judge, then raises what it raised before
 the one judge, decided by the same comparison on the same numbers, in the same order and words.
 ``judge_against_oracle`` is the adapter that raises what the judge finds: DeciDB's rows, lined up by the test's
 alignment, against the whole model the test's oracle solved, every check enforced; ``compare_solutions`` reaches it
@@ -331,35 +331,6 @@ class JudgeFailure(AssertionError):
         self.enforced = enforced
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class Judgment:
-    """One judgment: its inputs and its verdict, as the judgment listeners hear of it (Observer)."""
-
-    answer: Answer
-    reference: Reference  # noqa: F821 (testkit/judge/reference.py; a module-level import would be a cycle)
-    align: Alignment  # noqa: F821 (testkit/judge/alignment.py)
-    objective_tolerance: Tolerance
-    restated_objective: float | None
-    objective: bool
-    verdict: Verdict
-
-
-JudgmentListener: TypeAlias = Callable[[Judgment], None]
-
-#: The listeners ``judge`` tells of each judgment, in the order they were added.
-_LISTENERS: list[JudgmentListener] = []
-
-
-def add_judgment_listener(listener: JudgmentListener) -> None:
-    """Tell ``listener`` of every judgment this process makes from now on."""
-    _LISTENERS.append(listener)
-
-
-def remove_judgment_listener(listener: JudgmentListener) -> None:
-    """Stop telling ``listener`` of judgments."""
-    _LISTENERS.remove(listener)
-
-
 def assess(
     answer: Answer,
     reference: Reference,  # noqa: F821
@@ -370,8 +341,7 @@ def assess(
     restated_objective: float | None = None,
     objective: bool = True,
 ) -> Verdict:
-    """Steps 1-5 of ``answer`` against ``reference`` (1-4 with ``objective=False``). Pure: it publishes nothing, and
-    raises only what the reference or the answer's cells raise (a missing column is a ``KeyError``, as reading it was).
+    """Steps 1-5 of ``answer`` against ``reference`` (1-4 with ``objective=False``). It raises only what the reference or the answer's cells raise (a missing column is a ``KeyError``, as reading it was).
 
     Each step runs when the steps before it found nothing, so the first finding is the first thing wrong, and no
     step reads values an earlier one found broken; a step-3 finding that is not ``blocking`` lets steps 4-5 run. An
@@ -417,9 +387,9 @@ def judge(
     objective: bool = True,
     checks: frozenset[Check] = EVERY_CHECK,
 ) -> Verdict:
-    """``assess``, tell every judgment listener, then raise ``JudgeFailure`` with the findings whose check is in
-    ``checks``, or, with none, with a check of ``checks`` the judgment could not decide: an enforced check that cannot
-    be decided fails, never passes. With no ``align``, the reference's own alignment is used."""
+    """``assess``, then raise ``JudgeFailure`` with the findings whose check is in ``checks``, or, with none, with a
+    check of ``checks`` the judgment could not decide: an enforced check that cannot be decided fails, never passes.
+    With no ``align``, the reference's own alignment is used."""
     if align is None:
         align = reference.default_alignment()
         if align is None:
@@ -433,17 +403,6 @@ def judge(
         restated_objective=restated_objective,
         objective=objective,
     )
-    judgment = Judgment(
-        answer=answer,
-        reference=reference,
-        align=align,
-        objective_tolerance=objective_tolerance,
-        restated_objective=restated_objective,
-        objective=objective,
-        verdict=verdict,
-    )
-    for listener in tuple(_LISTENERS):
-        listener(judgment)
     enforced = tuple(finding for finding in verdict.findings if finding.check in checks)
     if enforced:
         raise JudgeFailure(verdict, enforced)

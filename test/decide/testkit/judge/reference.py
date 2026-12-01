@@ -26,10 +26,9 @@ evaluates its constraints and objective at the answer's values (step 4), and kno
 
 from __future__ import annotations
 
-import copy
 import math
 from collections.abc import Callable, Hashable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Final, Protocol
 
@@ -37,7 +36,7 @@ from testkit.judge.alignment import Alignment, Placed, Placement, printed_decisi
 from testkit.judge.answer import Answer, Cell, Check, Finding
 from testkit.oracle import brute_force
 from testkit.oracle.evaluate import audit_fixed_copy, evaluate, fixed_copy
-from testkit.oracle.language import AnrModel, Column, Instance, Objective, Scope
+from testkit.oracle.language import AnrModel, Column, Objective, Scope
 from testkit.oracle.model import (
     LinearObjective,
     ObjSense,
@@ -52,8 +51,6 @@ from testkit.oracle.model import (
 from testkit.oracle.solvers.gurobi import GurobiBackend
 from testkit.oracle.tolerance import SOLVER, holds
 
-#: The sense a flipped row takes: ``<=`` and ``>=``, ``<`` and ``>`` trade places.
-FLIPPED_SENSE: Final = MappingProxyType({"<=": ">=", ">=": "<=", "<": ">", ">": "<"})
 #: Gurobi's default ``FeasibilityTol``, the tolerance a completion is solved at.
 COMPLETION_FEASIBILITY: Final = 1e-6
 #: The certificate's room on top of a row's own, per unit of the row's scale: ten times the completion's tolerance.
@@ -253,13 +250,11 @@ def _in_namespace(name: str, stem: str) -> bool:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RecordedReference:
-    """A recorded model and its solve. With ``at``, a completion is not solved: the certificate is checked at that
-    point (a mutant's rows at the true verdict's point)."""
+    """A recorded model and its solve."""
 
     result: SolverResult
     model: RecordedModel | None
     settings: SolveSettings
-    at: Mapping[str, float] | None = None
 
     @property
     def sense(self) -> ObjSense | None:
@@ -313,14 +308,12 @@ class RecordedReference:
         self, values: Mapping[Hashable, Cell], half_widths: Mapping[Hashable, float], broken: frozenset[int]
     ) -> SolverResult | None:
         """The fixed copy with its rows as recorded, audited and solved by the completion backend, then, when it is
-        infeasible, the fixed copy with its rows moved out by their room; at ``at`` when it is given, with no solve."""
+        infeasible, the fixed copy with its rows moved out by their room."""
         owned = frozenset(values)
         result = None
         for moved_out in (False, True):
             copy_ = fixed_copy(self.model, values, half_widths, owned=owned, leave_out=broken, moved_out=moved_out)
             audit_fixed_copy(copy_, self.model, values, half_widths, owned=owned)
-            if self.at is not None:
-                return SolverResult(SolverStatus.OPTIMAL, None, dict(self.at))
             result = complete(copy_, self.settings)
             if result is None or result.status is not SolverStatus.INFEASIBLE:
                 return result
@@ -449,7 +442,6 @@ class LanguageReference:
     objective: Objective | None
     known: float | None
     undecided: tuple[Check, ...] = ()
-    flipped: int | None = None  # the position of a generated instance whose sense is flipped (a mutant's)
 
     @property
     def sense(self) -> ObjSense | None:
@@ -477,17 +469,9 @@ class LanguageReference:
             values.setdefault(cell.variable, cell.value)
         return values, ()
 
-    def instances(self) -> list[Instance]:
-        """The generated instances of the clauses, the one at ``flipped`` with its sense flipped."""
-        instances = self.model.generate(self.clauses)
-        if self.flipped is not None:
-            instance = instances[self.flipped]
-            instances[self.flipped] = Instance(instance.form, FLIPPED_SENSE[instance.sense], instance.row)
-        return instances
-
     def evaluate(self, values: Mapping[Hashable, Cell], half_widths: Mapping[Hashable, float]) -> Evaluation:
         model = self.model
-        for instance in self.instances():
+        for instance in model.generate(self.clauses):
             lhs = model.evaluate(instance.form, values)
             if not model.holds(lhs, instance.sense):
                 message = f"a generated clause is violated: {model.render(instance)} (left side - right side = {lhs})"
@@ -498,17 +482,6 @@ class LanguageReference:
 
     def default_alignment(self) -> Alignment | None:
         return _LanguageCells(model=self.model)
-
-    def with_model(self, model: AnrModel) -> LanguageReference:
-        """The same clauses and objective over another model (a mutant's)."""
-        return replace(self, model=model)
-
-
-def model_with_decision(model: AnrModel, name: str, **changes: float | None) -> AnrModel:
-    """A shallow copy of ``model`` whose decision ``name`` has the bounds ``changes`` give."""
-    changed = copy.copy(model)
-    changed.decisions = {**model.decisions, name: replace(model.decisions[name], **changes)}
-    return changed
 
 
 # ---------------------------------------------------------------------------
@@ -566,7 +539,6 @@ class EnumeratedReference:
     maximize: bool
     undecided: tuple[Check, ...] = ()
     names: tuple[Hashable, ...] | None = None
-    known: float | None = None  # the optimum, when it is known without enumerating (a mutant's)
 
     @property
     def sense(self) -> ObjSense:
@@ -574,7 +546,7 @@ class EnumeratedReference:
 
     @property
     def optimum(self) -> float:
-        return _optimum(self) if self.known is None else self.known
+        return _optimum(self)
 
     def variables(self) -> Mapping[Hashable, Domain]:
         return {name: _enumerated_domain(values) for name, values in self.domains.items()}

@@ -9,9 +9,8 @@ with ``by_data``, which pairs DeciDB's rows with the oracle's data by rank. The 
 ``compare_solutions`` restates the objective it computed. A column the test's DECIDE SQL prints as ``ROUND(<column>, n)``, with or without ``AS``
 before its alias, stands for the interval of half a unit of its ``n``-th place (``Answer.rounded``).
 
-The context holds what the judgment reads: the solves ``observe_solves()`` hears (``testkit/oracle/recorder.py``),
-the SQL of every query the test runs (a query listener, ``testkit/harness/process.py``), and every judgment made in
-it (a judgment listener).
+The context holds what the judgment reads: the solves ``observe_solves()`` hears (``testkit/oracle/recorder.py``) and
+the SQL of every query the test runs (a query listener, ``testkit/harness/process.py``).
 """
 
 from __future__ import annotations
@@ -23,7 +22,6 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from testkit.harness.process import add_query_listener, remove_query_listener
-from testkit.judge.answer import Judgment, add_judgment_listener, remove_judgment_listener
 from testkit.oracle.recorder import ObservedSolve, observe_solves
 
 #: ``ROUND(<column>, n)``, then an alias with or without ``AS``.
@@ -39,7 +37,6 @@ class Strict:
 
     solves: list[ObservedSolve]
     sql: list[str] = field(default_factory=list)
-    judgments: list[Judgment] = field(default_factory=list)
 
     def query(self, result: object, sql: str, env: Mapping[str, str] | None) -> None:
         self.sql.append(sql)
@@ -56,13 +53,11 @@ def current() -> Strict | None:
 
 @contextmanager
 def strictly() -> Iterator[Strict]:
-    """A context in which ``compare_solutions`` also judges strictly, holding the solves, SQL and judgments it hears."""
+    """A context in which ``compare_solutions`` also judges strictly, holding the solves and SQL it hears."""
     with ExitStack() as stack:
         state = Strict(solves=stack.enter_context(observe_solves()))
         add_query_listener(state.query)
         stack.callback(remove_query_listener, state.query)
-        add_judgment_listener(state.judgments.append)
-        stack.callback(remove_judgment_listener, state.judgments.append)
         token = _STRICT.set(state)
         stack.callback(_STRICT.reset, token)
         yield state

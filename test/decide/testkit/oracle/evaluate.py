@@ -1,5 +1,5 @@
 """A recorded model (``testkit/oracle/model.py``) read at the values of its variables, the copy of it that fixes the
-variables an answer gives, and the edits that change it in one stated way.
+variables an answer gives.
 
 ``evaluate`` reads each row and the objective at the values. A row whose variables all have a value gets a
 ``RowCheck``; a row that reads a variable without one (a helper the answer does not show) is pending. An indicator row
@@ -18,9 +18,6 @@ on a quadratic row) times ``max(1, |rhs|, Σ|term|)`` over the terms whose varia
 the range around its right-hand side. ``audit_fixed_copy`` checks a copy: each owned variable fixed to its value or
 boxed within its rounding, each helper with its recorded bounds; anything else is a ``RuntimeError``, since a copy that
 leaves an owned variable free lets the solver repair the answer.
-
-``with_flipped_sense``, ``without_row``, ``with_bound`` and ``with_flipped_objective`` each change a model in one
-stated way, making a mutant of it (mutation testing).
 
 A value is given by variable name and read as the replay reports it: where two variables share a name, the name stands
 for the newer one, and the older has no value.
@@ -41,7 +38,6 @@ from testkit.oracle.model import (
     LinearConstraint,
     LinearObjective,
     ModelObjective,
-    ObjSense,
     QuadraticCoefficients,
     QuadraticConstraint,
     QuadraticObjective,
@@ -59,12 +55,6 @@ _Value = TypeVar("_Value")
 
 #: How the fixed copy moves a row out by its room: the rows each sense becomes, as (sense, side of the right-hand side).
 _RELAXED: Final = MappingProxyType({"<=": (("<=", 1.0),), ">=": ((">=", -1.0),), "=": ((">=", -1.0), ("<=", 1.0))})
-#: The sense a row takes when it is flipped. An equality has none.
-_FLIPPED_ROW: Final = MappingProxyType({"<=": ">=", ">=": "<="})
-#: The sense an objective takes when it is flipped.
-_FLIPPED_OBJECTIVE: Final = MappingProxyType(
-    {ObjSense.MAXIMIZE: ObjSense.MINIMIZE, ObjSense.MINIMIZE: ObjSense.MAXIMIZE}
-)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -168,38 +158,6 @@ def audit_fixed_copy(
             _audit_owned(kept, values[recorded.name], half_widths.get(recorded.name, 0.0))
         elif kept != recorded:
             raise RuntimeError(f"the fixed copy changes the bounds of the helper {recorded.name!r}")
-
-
-def with_flipped_sense(model: RecordedModel, row: int) -> RecordedModel:
-    """``model`` with row ``row``'s ``<=`` made ``>=``, or its ``>=`` made ``<=``; an equality raises ``KeyError``."""
-    constraints = list(model.constraints)
-    constraints[row] = replace(constraints[row], sense=_FLIPPED_ROW[constraints[row].sense])
-    return replace(model, constraints=tuple(constraints))
-
-
-def without_row(model: RecordedModel, row: int) -> RecordedModel:
-    """``model`` without row ``row``."""
-    constraints = list(model.constraints)
-    del constraints[row]
-    return replace(model, constraints=tuple(constraints))
-
-
-def with_bound(model: RecordedModel, name: str, *, lb: float | None, ub: float | None) -> RecordedModel:
-    """``model`` with the variable ``name`` given the bound ``lb``, ``ub`` or both; None keeps the recorded one."""
-    ref = _newest(model)[name]
-    variables = list(model.variables)
-    recorded = variables[ref]
-    lb = recorded.lb if lb is None else float(lb)
-    variables[ref] = replace(recorded, lb=lb, ub=recorded.ub if ub is None else float(ub))
-    return replace(model, variables=tuple(variables))
-
-
-def with_flipped_objective(model: RecordedModel) -> RecordedModel:
-    """``model`` maximizing what it minimized, or the reverse. A model with no objective minimizes 0, which maximizing
-    leaves at 0: it is returned as it is."""
-    if model.objective is None:
-        return model
-    return replace(model, objective=replace(model.objective, sense=_FLIPPED_OBJECTIVE[model.objective.sense]))
 
 
 def _newest(model: RecordedModel) -> dict[str, VarRef]:

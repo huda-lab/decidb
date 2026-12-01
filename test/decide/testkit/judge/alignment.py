@@ -18,7 +18,7 @@ an owned name no cell gives are each an ``ALIGN`` finding.
 - ``unaligned(reason)`` places nothing, for an answer that prints no decision value. With
   ``decisions_printed=True`` it says the answer prints decisions it cannot line up, which turns the recorded
   reference's prefix guard off.
-- ``combine(...)`` joins alignments of different decisions; ``mapped(...)`` is one a test writes as a function.
+- ``mapped(...)`` is one a test writes as a function.
 """
 
 from __future__ import annotations
@@ -81,11 +81,6 @@ def by_data(oracle_data: Sequence[Sequence[Cell]], decisions: Sequence[str], *, 
 def unaligned(reason: str, *, decisions_printed: bool = False) -> Alignment:
     """No cell is placed: the answer holds no decision value, for ``reason``."""
     return _Unaligned(reason=reason, decisions_printed=decisions_printed)
-
-
-def combine(*alignments: Alignment) -> Alignment:
-    """The alignments together, each placing its own decisions."""
-    return _Combined(parts=tuple(alignments))
 
 
 def mapped(
@@ -268,29 +263,6 @@ class _Unaligned:
 
     def missing(self, name: Hashable) -> float | None:
         return None
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _Combined:
-    parts: tuple[Alignment, ...]
-    reason: None = None
-
-    @property
-    def decisions(self) -> frozenset[str]:
-        return frozenset().union(*(part.decisions for part in self.parts))
-
-    def place(self, answer: Answer, variables: Mapping[Hashable, object]) -> Placement:
-        placements = [part.place(answer, variables) for part in self.parts]
-        return Placement(
-            placed=tuple(cell for placement in placements for cell in placement.placed),
-            findings=tuple(finding for placement in placements for finding in placement.findings),
-        )
-
-    def owns(self, name: Hashable) -> bool:
-        return any(part.owns(name) for part in self.parts)
-
-    def missing(self, name: Hashable) -> float | None:
-        return next((part.missing(name) for part in self.parts if part.owns(name)), None)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
