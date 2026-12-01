@@ -118,13 +118,31 @@ def test_a_shared_slack_over_rows_of_different_rms_is_undefined():
 
 
 def test_a_quadratic_row_beside_another_editable_slack_is_undefined():
-    """A `Rows` part stating `x * x <= 4 + s` beside `x >= 15 - s`: the quadratic row's weight is undefined."""
+    """`POWER(x - 1, 2) <= 4` (`x * x - 2 * x <= 3 + s`) beside `x >= 15 - s`: its rms reads 2 without its quadratic
+    coefficient and about 1.58 with it, so its weight is undefined."""
+    square = Rows(
+        lambda column, slack: [
+            (
+                "add_quadratic_constraint",
+                {column("x", 0): -2.0, slack(0): -1.0},
+                {(column("x", 0),) * 2: 1.0},
+                "<=",
+                3.0,
+            )
+        ]
+    )
+    program = Elastic(ONE, [edit("POWER(x - 1, 2) <= 4", square), edit("x >= 15", lambda s: clause(ge(X, 15 - s)))])
+    with pytest.raises(Undefined, match="quadratic"):
+        program.weights()
+
+
+def test_readings_that_weigh_alike_are_one():
+    """`x * x <= 4 + s` reads rms 0 or 1, and either weighs 1 beside `x >= 15`: one weighting."""
     square = Rows(
         lambda column, slack: [("add_quadratic_constraint", {slack(0): -1.0}, {(column("x", 0),) * 2: 1.0}, "<=", 4.0)]
     )
     program = Elastic(ONE, [edit("POWER(x, 2) <= 4", square), edit("x >= 15", lambda s: clause(ge(X, 15 - s)))])
-    with pytest.raises(Undefined, match="quadratic"):
-        program.weights()
+    assert program.vertices() == [program.weights()]
 
 
 #: `c * x <= -10` shares one slack over rows of rms 1 and 3; beside `x >= 0` over a signed x, either takes the 10.
@@ -215,13 +233,17 @@ def test_the_data_tier_is_spent_before_the_editable_one(oracle_solver):
     )
     optimum = program.optimum(oracle_solver)
     assert (optimum.data, optimum.edit) == (pytest.approx(0.0), pytest.approx(10000.0))
+    # The least repair reads as the relation's edits: the moved cap, by its amount.
+    assert optimum.edits == [{"subject": "10000*x <= 0", "edit_kind": "loosen", "amount": pytest.approx(10000.0)}]
 
 
 def test_a_drop_layer_is_entered_only_when_loosening_cannot_repair(oracle_solver):
     """`x <> 0 AND x <> 1` over a BOOLEAN: no loosening helps, so the least repair drops one."""
     model = AnrModel([{"id": 1}], [Decision("x", var_type=VarType.BINARY)])
     program = Elastic(model, [drop(f"x <> {v}", lambda s, v=v: clause(ne(X, v))) for v in (0, 1)])
-    assert len(program.optimum(oracle_solver).dropped) == 1
+    optimum = program.optimum(oracle_solver)
+    assert len(optimum.dropped) == 1
+    assert optimum.edits == [{"subject": optimum.dropped[0], "edit_kind": "drop"}]
 
 
 def test_a_program_no_drop_repairs_fails(oracle_solver):

@@ -123,6 +123,8 @@ class Optimum:
     data: float
     edit: float | None
     slacks: dict = field(default_factory=dict)
+    #: The repair as the relation's edits read it, in the query scope: each dropped clause and each moved part.
+    edits: list = field(default_factory=list)
 
 
 @dataclass
@@ -301,7 +303,9 @@ class Elastic:
             norms.update({column: ranges[column][end] for column, end in zip(open_, ends)})
             positive = [norm for norm in norms.values() if norm > 0]
             ref = min(positive) if positive else 1.0
-            self._vertices.append({column: ref / norm if norm > 0 else 1.0 for column, norm in norms.items()})
+            weights = {column: ref / norm if norm > 0 else 1.0 for column, norm in norms.items()}
+            if weights not in self._vertices:
+                self._vertices.append(weights)
         return self._vertices
 
     def weights(self) -> dict[str, float]:
@@ -392,7 +396,13 @@ class Elastic:
                 best = (dropped, solution)
         dropped, solution = best
         slacks = {f"{c.name}#{c.instance}": v for c, v in solution.values.items() if c.name.startswith("__slack")}
-        self._optimum = Optimum(dropped, least, solution.objective if edit_budget else None, slacks)
+        edits = [{"subject": text, "edit_kind": "drop"} for text in dropped]
+        if self.scope == "query":
+            for part in self.parts:
+                amount = slacks.get(f"{part.slack}#0", 0.0) - slacks.get(f"{part.minus}#0", 0.0)
+                if part.slack and not TWO_GAPS.holds(amount, 0.0):
+                    edits.append({"subject": part.knob.text, "edit_kind": "loosen", "amount": amount})
+        self._optimum = Optimum(dropped, least, solution.objective if edit_budget else None, slacks, edits)
         return self._optimum
 
     # -- judging ---------------------------------------------------------------
