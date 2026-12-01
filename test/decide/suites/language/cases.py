@@ -32,6 +32,7 @@ from testkit.oracle.language import (
     Over,
     Range,
     Scope,
+    ScopeError,
     Var,
     clause,
     ge,
@@ -42,7 +43,7 @@ from testkit.oracle.language import (
 )
 from suites.language.scope_cases import literal, table, values
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
-from testkit.judge.errors import INFEASIBLE
+from testkit.judge.errors import INFEASIBLE, assert_error_text
 
 MAXIMIZE, MINIMIZE = ObjSense.MAXIMIZE, ObjSense.MINIMIZE
 
@@ -66,6 +67,8 @@ class Case:
     instances: Mapping[int, tuple[str, ...]] = field(default_factory=dict)
     #: A ``ScopeError`` kind the data raises, instead of an answer.
     error: str | None = None
+    #: Where that error points in ``sql`` (``assert_error_at``'s ``at``).
+    at: str | None = None
     status: SolverStatus = SolverStatus.OPTIMAL
     #: Small domains for an exhaustive cross-check of ``solve``.
     domains: Mapping[str, range] | None = None
@@ -76,6 +79,13 @@ class Case:
 
     def model(self) -> AnrModel:
         return AnrModel(self.rows, self.decisions)
+
+    def assert_raised(self, stderr: str) -> None:
+        """``stderr`` holds the error the case's data raises: its kind, its place and the oracle's phrase for it."""
+        if self.error == "conversion":
+            assert_error_text(stderr, kind="Conversion Error", at=self.at, word="'none'")
+            return
+        assert_error_text(stderr, kind="Invalid Input Error", at=self.at, word=ScopeError.PHRASES[self.error])
 
 
 def _frame_sql(alias: str, columns, data) -> str:
@@ -417,6 +427,7 @@ F7_POINT = Case(
         SUCH THAT x <= 3 AND x >= at(previous: x) over (t.period within t.product)
         MAXIMIZE sum(x) ORDER BY id""",
     error="ambiguous_peer",
+    at="at(previous: x)",
 )
 F7_RANGE = Case(
     "F7_range",
@@ -431,6 +442,7 @@ F7_RANGE = Case(
         SUCH THAT x <= 3 AND x >= sum(from previous to previous: x) over (t.period within t.product)
         MAXIMIZE sum(x) ORDER BY id""",
     error="ambiguous_peer",
+    at="sum(from previous to previous: x)",
 )
 F7_NULL_COLUMNS = ("id", "period", "w")
 F7_NULL_DATA = ((1, 1, 2), (2, 2, None), (3, 2, 1), (4, 3, 2))
@@ -450,6 +462,7 @@ F7_RANGE_NULL_FIRST = Case(
         SUCH THAT x <= 9 AND x >= max(from previous to previous: t.w * x) over (t.period)
         MINIMIZE sum(x) ORDER BY id""",
     error="ambiguous_peer",
+    at="max(from previous to previous: t.w * x)",
 )
 
 F8_COLUMNS = ("id", "period", "cap")
@@ -684,6 +697,7 @@ F13 = Case(
     f"""SELECT id, x, s {table('t', F13_COLUMNS, F13_DATA)} DECIDE x(INT), per (): s(INT)
         SUCH THAT x <= 1 AND s <= 1 MAXIMIZE sum(x) - t.w * s ORDER BY id""",
     error="objective_variants",
+    at="t.w",
 )
 
 # ---------------------------------------------------------------------------
@@ -913,6 +927,7 @@ def _lazy(name, s, error) -> Case:
                     MAXIMIZE sum(x) ORDER BY id""",
         None if error else 9,
         error=error,
+        at="CAST(t.s AS INTEGER)" if error else None,
     )
 
 
@@ -1068,6 +1083,7 @@ def _partition(name, per, per_sql, error, optimum, data=PARTITION_DATA) -> Case:
                     MINIMIZE sum(x) ORDER BY id""",
         optimum,
         error=error,
+        at="at(first: t.v)" if error else None,
     )
 
 
@@ -1106,6 +1122,7 @@ def _objective_timeline(name, when, when_sql, error, optimum) -> Case:
             MAXIMIZE {when_sql}sum(x) + at(first: t.v * y) over (t.period within t.p) ORDER BY id""",
         optimum,
         error=error,
+        at="at(first: t.v * y)" if error else None,
     )
 
 
@@ -1391,6 +1408,7 @@ def _deck_frame(name, source, clause_sql, body, sense, optimum, rendered, error=
         optimum,
         {1: rendered} if rendered else {},
         error=error,
+        at="at(first else NULL: inventory)" if error else None,
     )
 
 

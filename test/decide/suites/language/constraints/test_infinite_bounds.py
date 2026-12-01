@@ -242,7 +242,7 @@ def test_nan_bound_is_still_rejected(decidb_cli):
     Relaxing the guard to admit infinities must not admit NaN with them: the
     solver has no reading for it, and it usually means the arithmetic went wrong.
     """
-    decidb_cli.assert_error(
+    decidb_cli.assert_error_at(
         """
         WITH data AS (
             SELECT 1 AS id, 1e1000::DOUBLE AS big UNION ALL
@@ -253,7 +253,9 @@ def test_nan_bound_is_still_rejected(decidb_cli):
         SUCH THAT x <= 5 AND x + big <= big
         MAXIMIZE SUM(x)
     """,
-        match=r"NaN",
+        kind="Invalid Input Error",
+        at="big",
+        word="NaN",
     )
 
 
@@ -447,7 +449,7 @@ def test_nan_from_reducer_arithmetic_is_still_rejected(decidb_cli):
     the combined bound back is where the NaN is caught — so the relaxation costs
     nothing here.
     """
-    decidb_cli.assert_error(
+    decidb_cli.assert_error_at(
         """
         WITH data AS (
             SELECT 0 AS g, 1e1000::DOUBLE AS cap UNION ALL
@@ -460,7 +462,9 @@ def test_nan_from_reducer_arithmetic_is_still_rejected(decidb_cli):
         SUCH THAT x >= 0 AND x <= 6 AND per g: min(x) by (g) <= max(cap) by (g) + min(cap) by (g)
         MAXIMIZE SUM(x)
     """,
-        match=r"NaN",
+        kind="Invalid Input Error",
+        at="max(cap) by (g) + min(cap) by (g)",
+        word="NaN",
     )
 
 

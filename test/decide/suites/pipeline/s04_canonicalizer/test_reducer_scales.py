@@ -803,15 +803,16 @@ def test_a_bool_factor_leaves_the_helper_one_sided(decidb_cli_highs, tmp_path, c
 def test_bool_decision_factor_per_row_in_the_objective_is_refused(decidb_cli):
     """The objective is produced once, so a decision outside a reducer needs one instance over the kept rows: a
     Boolean declared per row multiplying a reducer is refused as it is beside one, not counted once."""
-    decidb_cli.assert_error(
+    decidb_cli.assert_error_at(
         f"""
         SELECT id, x FROM {_BOOL_FACTOR_ROWS}
         DECIDE x(INT), c(BOOL)
         SUCH THAT x <= 3
         MAXIMIZE c * SUM(x)
     """,
-        match=r"the decision 'c' \(declared per row\) has more than one instance over the kept rows, so the objective "
-        r"would be produced more than once",
+        kind="Invalid Input Error",
+        at="c(BOOL)",
+        word="more than one instance",
     )
 
 

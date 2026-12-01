@@ -365,9 +365,10 @@ def test_a_reducer_over_an_outer_column_names_the_column(decidb_cli):
 # A missing name inside a construct is the clause's own error. It used to be retried in the
 # outer query, which reported the construct as an unknown function.
 def test_a_missing_column_in_a_construct_is_reported_as_written(decidb_cli):
-    decidb_cli.assert_error(
+    decidb_cli.assert_error_at(
         _lateral_decide("x(REAL)", "x BETWEEN 0 AND 3 AND when typo > 1: x <= 2 MAXIMIZE SUM(v * x)"),
-        match='Referenced column "typo" not found',
+        kind="Binder Error",
+        at="typo",
     )
 
 

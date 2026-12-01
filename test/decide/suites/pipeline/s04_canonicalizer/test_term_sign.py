@@ -24,7 +24,6 @@ Covers:
 
 import pytest
 
-from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.alignment import by_data
 from testkit.judge.answer import judge_against_oracle, judge_rows
@@ -501,5 +500,4 @@ def test_a_minus_over_data_stays_in_the_data(decidb_cli_highs):
         DECIDE x(INT)
         SUCH THAT x <= 3 AND -c * SUM(x) <= 5
         MAXIMIZE SUM(x)"""
-    with pytest.raises(DeciDBCliError, match="Overflow in negation"):
-        decidb_cli_highs.execute(sql)
+    decidb_cli_highs.assert_error_at(sql, kind="Out of Range Error", word="Overflow in negation")

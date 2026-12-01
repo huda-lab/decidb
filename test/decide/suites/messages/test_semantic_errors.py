@@ -5,13 +5,12 @@ match current DeciDB behavior.  Some older error cases (SUM(x+x), strict <)
 now succeed and are omitted.
 """
 
-import re
 from collections import Counter
 from typing import NamedTuple
 
 import pytest
 
-from testkit.harness.output import DeciDBCliError, assert_no_internal_leak
+from testkit.harness.output import DeciDBCliError
 from testkit.judge.answer import compare_solutions
 from testkit.judge.errors import assert_installation_gap
 from testkit.oracle.encodings import add_ne_indicator
@@ -371,16 +370,19 @@ class TestBinderErrors:
         scalar-expected subquery that returns multiple rows (executor-level
         rejection from DuckDB).
         """
-        decidb_cli.assert_error(
-            """
-                WITH t AS (SELECT 1 AS l_quantity UNION ALL SELECT 2)
-                SELECT l_quantity FROM t
-                DECIDE x(INT)
-                SUCH THAT SUM(x) <= (SELECT l_quantity FROM t)
-                MAXIMIZE SUM(x)
-            """,
-            match=r"More than one row returned by a subquery",
-        )
+        # DuckDB raises it as the subquery runs: its message points at no place in the query and quotes its own hint.
+        with pytest.raises(DeciDBCliError) as raised:
+            decidb_cli.execute(
+                """
+                    WITH t AS (SELECT 1 AS l_quantity UNION ALL SELECT 2)
+                    SELECT l_quantity FROM t
+                    DECIDE x(INT)
+                    SUCH THAT SUM(x) <= (SELECT l_quantity FROM t)
+                    MAXIMIZE SUM(x)
+                """
+            )
+        first_line = raised.value.message.splitlines()[0]
+        assert first_line.startswith("Invalid Input Error: More than one row returned by a subquery"), first_line
 
     # `SUM(x*v) <= SUM(y*v)` used to be rejected here, sharing this file's "not a
     # scalar or aggregate without DECIDE variables" message because the bound was
@@ -903,12 +905,6 @@ def _judge_max_sum_x(oracle_solver, name, rows, data, row_bounds, sums=()):
     compare_solutions(rows, ["id", "x"], oracle_solver.solve(), data, ["x"], coeff_fn=_sum_x)
 
 
-def _refusal(decidb_cli, sql, match, context):
-    result = decidb_cli.execute_raw(sql)
-    assert re.search(match, result.stderr), result.stderr
-    assert_no_internal_leak(result, context)
-
-
 class TestRefusalsInEverySpelling:
 
     # Where the OR hides: at the top, under an AND, nested, between reducers, and under each scope wrapper.
@@ -1213,12 +1209,7 @@ class At(NamedTuple):
 
 
 def _branch_refusal(decidb_cli, tail, message, rows=_BRANCH_ROWS):
-    if isinstance(message, At):
-        decidb_cli.assert_error_at(f"{rows}DECIDE x(INT) {tail}", kind=message.kind, at=message.at)
-        return
-    result = decidb_cli.execute_raw(f"{rows}DECIDE x(INT) {tail}")
-    assert re.search(message, result.stderr), result.stderr
-    assert_no_internal_leak(result, "a refused clause")
+    decidb_cli.assert_error_at(f"{rows}DECIDE x(INT) {tail}", kind=message.kind, at=message.at)
 
 
 class TestBinderRefusalBranches:
@@ -1243,8 +1234,8 @@ class TestBinderRefusalBranches:
             ("x IN (SELECT 1)", At("Binder Error", "IN (SELECT 1)")),
             ("x <= (SELECT x)", At("Binder Error", "(SELECT x)")),
             # A `when` whose condition, or a reducer's, does not bind (BindScopedConstraint, BindScopedReducer).
-            ("when nosuch > 0: x <= 3", r'Referenced column "nosuch" not found'),
-            ("SUM(when nosuch > 0: x) <= 3", r'Referenced column "nosuch" not found'),
+            ("when nosuch > 0: x <= 3", At("Binder Error", "nosuch")),
+            ("SUM(when nosuch > 0: x) <= 3", At("Binder Error", "nosuch")),
             ("max(x, 2) <= 2", At("Binder Error", "max(x, 2)")),
             # A COALESCE over a reducer, in the body of a sum's left side (the shape check's vocabulary).
             ("COALESCE(SUM(x), 0) + 1 <= 100", At("Not implemented Error", "COALESCE(SUM(x), 0)")),
@@ -1280,7 +1271,7 @@ class TestBinderRefusalBranches:
         _branch_refusal(
             decidb_cli,
             "SUCH THAT x <= 3 AND SUM(x) <= abs(w) FILTER (WHERE true) MAXIMIZE SUM(x)",
-            r"only applicable to aggregate functions",
+            At("Invalid Input Error", "FILTER"),
         )
 
     @pytest.mark.parametrize(
@@ -1305,7 +1296,7 @@ class TestBinderRefusalBranches:
             ("per a.b.c: SUM(x) <= 3", At("Binder Error", "a.b.c")),
             ("per t.s.a.b.c: SUM(x) <= 3", At("Binder Error", "t.s.a.b.c")),
             # A `by` key of four names that name no column: it is data, and the catalog is not found.
-            ("SUM(x) by (a.b.t.nosuch) <= 3", r'Referenced table "a" not found'),
+            ("SUM(x) by (a.b.t.nosuch) <= 3", At("Binder Error", "a.b.t.nosuch")),
         ],
     )
     def test_key_names(self, decidb_cli, key, message):
@@ -1323,8 +1314,8 @@ class TestBinderRefusalBranches:
             # MAX(x, n) is DuckDB's top-n aggregate, a list: the objective refuses it as a constraint does.
             ("max(x, 2)", At("Binder Error", "max(x, 2)")),
             # A scope whose body, or condition, does not bind.
-            ("when c > 0: sum(nosuch * x)", r'Referenced column "nosuch" not found'),
-            ("when nosuch > 0: sum(w * x)", r'Referenced column "nosuch" not found'),
+            ("when c > 0: sum(nosuch * x)", At("Binder Error", "nosuch")),
+            ("when nosuch > 0: sum(w * x)", At("Binder Error", "nosuch")),
             # An operator or CASE at the top, an operator below it, a product of data, a quotient by a reducer.
             ("COALESCE(SUM(x), 0)", At("Not implemented Error", "COALESCE(SUM(x), 0)")),
             ("SUM(x) + COALESCE(x, 1)", At("Not implemented Error", "COALESCE(x, 1)")),

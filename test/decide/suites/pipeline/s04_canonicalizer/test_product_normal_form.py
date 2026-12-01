@@ -15,7 +15,7 @@ from testkit.judge.alignment import by_data
 from testkit.judge.answer import judge_against_oracle, judge_rows
 from suites.language.scope_cases import answer
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
-from testkit.judge.errors import INFEASIBLE
+from testkit.judge.errors import INFEASIBLE, assert_error_text
 
 # (id, w, c): w is a data weight, c a linear coefficient.
 _ROWS = [(1, 2.0, 3.0), (2, 1.0, 5.0), (3, 4.0, 1.0)]
@@ -411,7 +411,7 @@ class TestShapeCheckRefusals:
         """
         )
         assert result.returncode != 0
-        assert "over a decision is not supported" in result.stderr, result.stderr
+        assert_error_text(result.stderr, kind="Not implemented Error", at=term, word="over a decision")
         lines = result.stderr.splitlines()
         source = next(line for line in lines if line.startswith("LINE "))
         caret = lines[lines.index(source) + 1]

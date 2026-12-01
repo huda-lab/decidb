@@ -788,7 +788,7 @@ class TestBilinearErrors:
 
     def test_missing_upper_bound_rejected(self, decidb_cli):
         """b * x without an upper bound on x should be rejected."""
-        decidb_cli.assert_error(
+        decidb_cli.assert_error_at(
             """
             WITH data AS (SELECT 1 AS id)
             SELECT id, b, x FROM data
@@ -796,7 +796,9 @@ class TestBilinearErrors:
             SUCH THAT b >= 0
             MAXIMIZE SUM(b * x)
         """,
-            match=r"finite upper bound|upper bound",
+            kind="Invalid Input Error",
+            at="SUM(b * x)",
+            word="no finite upper bound",
         )
 
 

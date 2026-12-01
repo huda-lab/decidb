@@ -313,11 +313,8 @@ class TestPoint:
         hand-computed optimum or status, or the error the data raises."""
         result = decidb_cli.execute_raw(case.sql)
         assert_no_internal_leak(result, case.name)
-        if case.error == "conversion":
-            assert "Conversion Error" in result.stderr and "none" in result.stderr, result.stderr
-            return
         if case.error:
-            assert ScopeError.PHRASES[case.error] in result.stderr, result.stderr
+            case.assert_raised(result.stderr)
             return
         if case.status == SolverStatus.INFEASIBLE:
             assert re.search(INFEASIBLE, result.stderr), result.stderr
@@ -1314,7 +1311,7 @@ class TestRange:
         result = decidb_cli.execute_raw(case.sql)
         assert_no_internal_leak(result, case.name)
         if case.error:
-            assert ScopeError.PHRASES[case.error] in result.stderr, result.stderr
+            case.assert_raised(result.stderr)
             return
         model = case.model()
         warnings = model.warnings(case.clauses, case.objective)
@@ -1580,13 +1577,15 @@ class TestRange:
         )
 
     def test_a_relative_range_in_the_objective_is_produced_more_than_once(self, decidb_cli):
-        result = decidb_cli.execute_raw(
+        decidb_cli.assert_error_at(
             _edge(
                 "x <= t.v",
                 objective="MAXIMIZE when t.product = 'A': sum(from previous to next: x) over (t.period within t.product)",
-            )
+            ),
+            kind="Invalid Input Error",
+            at="sum(from previous to next: x)",
+            word=ScopeError.PHRASES["objective_variants"],
         )
-        assert ScopeError.PHRASES["objective_variants"] in result.stderr, result.stderr
 
     def test_a_keyed_payload_and_a_decision_else(self, decidb_cli, scope_solver):
         """A payload over a decision keyed per product reads its instance at each selected
@@ -1769,8 +1768,9 @@ class TestRangeErrors:
             word="the frame reads more than 4 values over its ranges, above decide_frame_limit (4)",
         )
         assert [int(row["x"]) for row in answer(decidb_cli, "SET decide_frame_limit = 5; " + sql)] == [9, 9, 9, 9, 9]
-        result = decidb_cli.execute_raw("SET decide_frame_limit = 0")
-        assert "decide_frame_limit must be >= 1" in result.stderr, result.stderr
+        decidb_cli.assert_error_at(
+            "SET decide_frame_limit = 0", kind="Invalid Input Error", word="decide_frame_limit must be >= 1"
+        )
 
     def test_explain_names_the_helpers(self, decidb_cli):
         explained = _explained(
@@ -2586,8 +2586,7 @@ class TestAFrameBoundReadsOnlyInstances:
         rows = ", ".join(f"({i + 1}, 'a', 1, {i + 1}, '{v}'::DOUBLE)" for i, v in enumerate(("NaN", 5.0, 7.0)))
         sql = f"""SELECT id, x FROM (VALUES {rows}) t({', '.join(CLASSED)}) DECIDE x(REAL)
             SUCH THAT x <= 100 AND per t.k: sum(x) by (t.g) <= at(previous: t.c) {OVER_S} MAXIMIZE sum(x)"""
-        result = decidb_cli.execute_raw(sql)
-        assert "is NaN on some rows" in result.stderr, result.stderr
+        decidb_cli.assert_error_at(sql, kind="Invalid Input Error", at="at(previous: t.c)", word="is NaN on some rows")
 
 
 def test_a_frames_two_positions_read_in_its_own_order(decidb_cli):
@@ -2615,8 +2614,12 @@ def test_a_frame_order_key_holds_no_tag(decidb_cli):
     sql = """SELECT id, x FROM (VALUES (1, 1.0::DOUBLE, 10.0::DOUBLE), (2, 2.0::DOUBLE, 20.0::DOUBLE),
             (3, 2.0::DOUBLE, 30.0::DOUBLE)) t(id, k, v) DECIDE x(REAL)
         SUCH THAT x <= at(next else 0: t.v) over (abs(CAST(t.k AS DOUBLE))) MAXIMIZE sum(x)"""
-    result = decidb_cli.execute_raw(sql)
-    assert "finds 2 rows at abs(CAST(t.k AS DOUBLE)) = 2.0" in result.stderr, result.stderr
+    decidb_cli.assert_error_at(
+        sql,
+        kind="Invalid Input Error",
+        at="at(next else 0: t.v)",
+        word="finds 2 rows at abs(CAST(t.k AS DOUBLE)) = 2.0",
+    )
 
 
 def test_a_frame_else_holds_no_tag(decidb_cli):

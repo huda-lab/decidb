@@ -75,5 +75,9 @@ def test_a_product_refusal_over_a_join_quotes_the_column_as_written(decidb_cli):
         "JOIN (VALUES ('a', 7), ('b', 9)) D(k, capacity) USING (k) DECIDE ship(INT), q(INT) "
         "SUCH THAT ship <= S.demand AND q <= 5 MAXIMIZE sum(ship) + D.capacity * ship * q"
     )
-    stderr = decidb_cli.execute_raw(sql).stderr
-    assert "'D.capacity * ship * q' multiplies decisions outside a reducer" in stderr, stderr
+    decidb_cli.assert_error_at(
+        sql,
+        kind="Not implemented Error",
+        at="D.capacity * ship * q",
+        word="'D.capacity * ship * q' multiplies decisions outside a reducer",
+    )

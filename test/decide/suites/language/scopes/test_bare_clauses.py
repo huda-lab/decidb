@@ -15,6 +15,7 @@ import pytest
 
 from testkit.oracle import language as anr
 from testkit.judge.answer import judge_rows
+from testkit.judge.errors import assert_error_text
 from suites.language.scope_cases import (
     answer,
     const,
@@ -334,34 +335,37 @@ def test_max_of_a_decision_bounded_by_max_of_data(scope_solver, mode_cli):
 
 
 @pytest.mark.parametrize(
-    "decisions, objective, message",
+    "decisions, objective, message, at",
     [
         pytest.param(
             "x(INT), per (): s(INT)",
             "MAXIMIZE SUM(x) - w * s",
             "'w' takes more than one value over the kept rows",
+            "w * s",
             id="row-varying-data",
         ),  # not read off row 0's w
         pytest.param(
             "x(INT)",
             "MAXIMIZE x",
             "the decision 'x' (declared per row) has more than one instance",
+            "x(INT)",
             id="per-row-decision",
         ),  # not "does not support 'x'(ExpressionClass::COLUMN_REF)"
         pytest.param(
             "x(INT), y(INT)",
             "MAXIMIZE SUM(x) + y",
             "the decision 'y' (declared per row) has more than one instance",
+            "y(INT)",
             id="per-row-decision-beside-a-reducer",
         ),  # not "contains a non-aggregate term: y"
     ],
 )
-def test_objective_term_must_be_one_value(decidb_cli, decisions, objective, message):
+def test_objective_term_must_be_one_value(decidb_cli, decisions, objective, message, at):
     """The objective is produced once (D72)."""
     result = decidb_cli.execute_raw(
         _query(decisions, "x <= cap AND s <= 4" if "s(" in decisions else "x <= cap", objective)
     )
-    assert message in result.stderr, result.stderr
+    assert_error_text(result.stderr, kind="Invalid Input Error", at=at, word=message)
     assert "would be produced more than once" in result.stderr, result.stderr
 
 
@@ -647,7 +651,9 @@ def test_product_of_query_wide_decisions_in_the_objective(decidb_cli_gurobi, dec
         lambda a: a["s"] + a["u"] <= 6,
         lambda a: sum(_xs(a)) + a["s"] * a["u"],
     )
-    assert "is not supported on this installation" in decidb_cli_highs.execute_raw(sql).stderr
+    decidb_cli_highs.assert_error_at(
+        sql, kind="Not implemented Error", at="SUM(x) + s * u", word="is not supported on this installation"
+    )
     # A shared budget makes the product's weight decide: counted once, s * u = 2 loses to
     # three units of x; counted once per row it would win.
     shared = _query(
@@ -729,7 +735,9 @@ def test_query_wide_decision_beside_a_squared_reducer(decidb_cli_gurobi, decidb_
         lambda a: sum(v * v for v in _xs(a)) + a["s"] <= 30,
         lambda a: sum(_xs(a)) + a["s"],
     )
-    assert "is not supported on this installation" in decidb_cli_highs.execute_raw(sql).stderr
+    decidb_cli_highs.assert_error_at(
+        sql, kind="Not implemented Error", at="SUM(POWER(x, 2)) + s <= 30", word="is not supported on this installation"
+    )
 
 
 # ---------------------------------------------------------------------------

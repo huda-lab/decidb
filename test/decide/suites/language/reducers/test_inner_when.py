@@ -1909,8 +1909,9 @@ def test_a_reducers_when_known_before_the_rows_are_read(decidb_cli, oracle_solve
 def test_a_when_that_cannot_be_folded_raises_when_it_is_read(decidb_cli):
     """`ln(0 - 1)` has no value: the `when` is constant in form, but evaluating it fails, so it is read like any other
     `when` and raises DuckDB's own error."""
-    decidb_cli.assert_error(
+    decidb_cli.assert_error_at(
         """SELECT id, x FROM (VALUES (1), (2)) t(id)
         DECIDE x(INT) SUCH THAT x <= 10 AND sum(when ln(0 - 1) > 0: x) <= 12 MAXIMIZE sum(x)""",
-        match=r"cannot take logarithm of a negative number",
+        kind="Out of Range Error",
+        word="logarithm",
     )

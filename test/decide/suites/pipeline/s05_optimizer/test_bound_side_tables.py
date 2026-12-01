@@ -20,6 +20,7 @@ from testkit.oracle.language import CONSTANT, GLOBAL, Decision, RelationColumns
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense, VarType
+from testkit.judge.errors import assert_error_text
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -455,7 +456,9 @@ def test_an_equal_bound_in_a_macro_tail_names_its_group_with_no_caret(decidb_cli
     cli = decidb_cli.without_verify_serializer()  # a TEMP MACRO cannot be replayed by the serializer round trip
     for mode in ("off", "auto"):
         message = cli.execute_raw(f"SET decide_direct_solve = '{mode}'; {create}; SELECT * FROM m(cap)").stderr
-        assert "takes two values (1 and 2) in the group g = 'a'" in message, (mode, message)
+        assert_error_text(
+            message, kind="Invalid Input Error", at="cap", word="takes two values (1 and 2) in the group g = 'a'"
+        )
         assert "LINE" not in message, (mode, message)
 
 

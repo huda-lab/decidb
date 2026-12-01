@@ -53,7 +53,7 @@ class TestParserErrors:
     )
     def test_missing_comma_is_a_syntax_error_at_the_second_declaration(self, decidb_cli, query):
         """The query has its SUCH THAT, so nothing may claim otherwise: the parser reports the token it stopped at."""
-        decidb_cli.assert_error(query, match=r'syntax error at or near "y"')
+        decidb_cli.assert_error_at(query, kind="Parser Error", at="y(INT)", word="syntax error")
 
     @pytest.mark.smoke
     def test_missing_decide_variable(self, decidb_cli):
@@ -84,13 +84,15 @@ class TestParserErrors:
 
     def test_unknown_variable_type(self, decidb_cli):
         """CONTINUOUS is not a recognized variable type (REAL is the spelling)."""
-        decidb_cli.assert_error(
+        decidb_cli.assert_error_at(
             """
                 SELECT l_quantity FROM lineitem
                 DECIDE x(CONTINUOUS) SUCH THAT x <= 1
                 MAXIMIZE SUM(x*l_quantity) LIMIT 1
             """,
-            match=r"syntax error.*CONTINUOUS",
+            kind="Parser Error",
+            at="CONTINUOUS",
+            word="syntax error",
         )
 
     def test_comma_separated_constraints_rejected(self, decidb_cli):

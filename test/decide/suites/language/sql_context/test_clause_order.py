@@ -316,7 +316,7 @@ class TestClauseOrderErrors:
         either the pre-FROM or the trailing slot. This test pins the rejection;
         the parser unit test pins the exact message.
         """
-        decidb_cli.assert_error(
+        decidb_cli.assert_error_at(
             """
                 SELECT c_custkey, x
                 DECIDE x(BOOL)
@@ -325,7 +325,9 @@ class TestClauseOrderErrors:
                 SUCH THAT SUM(x) <= 3
                 MAXIMIZE SUM(x * c_acctbal)
             """,
-            match=r"(?i)parser error",
+            kind="Parser Error",
+            at="DECIDE x(BOOL)",
+            word="twice",
         )
 
     def test_split_declaration_without_such_that_rejected(self, decidb_cli):
@@ -547,7 +549,7 @@ def test_declaration_between_from_and_where_rejected(decidb_cli):
     between them is not a third one. Worth pinning because the split order makes
     "somewhere in the middle" a plausible guess.
     """
-    decidb_cli.assert_error(
+    decidb_cli.assert_error_at(
         """
             SELECT c_custkey, x
             FROM customer
@@ -556,5 +558,7 @@ def test_declaration_between_from_and_where_rejected(decidb_cli):
             SUCH THAT SUM(x) <= 3
             MAXIMIZE SUM(x * c_acctbal)
         """,
-        match=r"(?i)parser error",
+        kind="Parser Error",
+        at="WHERE",
+        word="syntax error",
     )

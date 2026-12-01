@@ -80,7 +80,7 @@ def test_the_engine_answers_each_fixture(scope_solver, decidb_cli, case):
     result = decidb_cli.execute_raw(case.sql)
     assert_no_internal_leak(result, case.name)
     if case.error:
-        assert ScopeError.PHRASES[case.error] in result.stderr, result.stderr
+        case.assert_raised(result.stderr)
         return
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
     model = case.model()

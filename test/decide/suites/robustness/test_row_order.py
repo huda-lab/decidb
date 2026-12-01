@@ -19,7 +19,7 @@ import re
 import pytest
 
 from suites.language.cases import CASES, F17, MAXIMIZE, SHIP, X, Case
-from testkit.oracle.language import Abs, Col, Decision, Objective, ScopeError, clause, ge, le, reduce
+from testkit.oracle.language import Abs, Col, Decision, Objective, clause, ge, le, reduce
 from suites.diagnose.relation import run as run_diagnose
 from suites.language.scope_cases import (  # noqa: F401 -- fixture
     aligned,
@@ -43,9 +43,6 @@ from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 _ROW = r"\((?:[^()']|'[^']*')*\)"
 _RELATION = re.compile(rf"(?<=\(VALUES ){_ROW}(?:, {_ROW})*(?=\))")
 _VALUES = re.compile(r"\bVALUES\b", re.I)
-
-#: The text each kind of refusal carries.
-_REFUSALS = {**ScopeError.PHRASES, "conversion": "Conversion Error: Could not convert string 'none'"}
 
 
 def _relations(sql: str) -> list[list[str]]:
@@ -93,7 +90,7 @@ def _judge(cli, solver, case: Case, sql: str) -> None:
     if case.error or case.status != SolverStatus.OPTIMAL:
         result = cli.execute_raw(sql)
         if case.error:
-            assert _REFUSALS[case.error] in result.stderr, result.stderr
+            case.assert_raised(result.stderr)
         else:
             assert re.search(
                 {SolverStatus.INFEASIBLE: INFEASIBLE, SolverStatus.UNBOUNDED: UNBOUNDED}[case.status], result.stderr

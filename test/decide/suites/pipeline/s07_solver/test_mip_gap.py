@@ -11,7 +11,7 @@ import pytest
 
 @pytest.mark.smoke
 def test_negative_mip_gap_rejected(decidb_cli):
-    decidb_cli.assert_error("SET decide_mip_gap = -1e-4;", match=r"decide_mip_gap must be >= 0")
+    decidb_cli.assert_error_at("SET decide_mip_gap = -1e-4;", kind="Invalid Input Error", word="decide_mip_gap")
 
 
 def test_default_mip_gap_is_zero(decidb_cli):

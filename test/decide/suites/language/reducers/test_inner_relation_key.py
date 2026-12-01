@@ -24,7 +24,6 @@ Cites: guide §5.3, D71.
 """
 
 import pytest
-from testkit.harness.output import DeciDBCliError
 from testkit.judge.alignment import by_template
 from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense
@@ -620,10 +619,12 @@ def test_query_wide_decision_alone_inside_qualified_reducer_rejected(decidb_cli)
     de-duplicate or sum over (batch D: "row-invariant", not "contains a scalar" --
     a scalar *combined with* the qualified relation's own data is legal instead,
     see test_qualified_reducer_scalar_times_entity_data_is_weighted_and_deduplicated)."""
-    with pytest.raises(DeciDBCliError, match="query-wide decision"):
-        decidb_cli.execute(
-            _REJECT_BASE.format(extra_decls=", per (): cap(INT)", constraint="cap <= 5", objective="SUM(per n: cap)")
-        )
+    decidb_cli.assert_error_at(
+        _REJECT_BASE.format(extra_decls=", per (): cap(INT)", constraint="cap <= 5", objective="SUM(per n: cap)"),
+        kind="Binder Error",
+        at="SUM(per n: cap)",
+        word="query-wide decision",
+    )
 
 
 def test_unknown_relation_qualifier_rejected(decidb_cli):

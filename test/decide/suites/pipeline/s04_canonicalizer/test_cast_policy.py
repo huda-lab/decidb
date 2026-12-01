@@ -570,12 +570,13 @@ def test_try_cast_of_data_leaves_a_decision_free_gap_for_a_row_it_cannot_cast(de
 
 def test_a_bound_that_cannot_be_evaluated_reports_the_conversion(decidb_cli):
     """The bound is not NULL and not a number: its own error is the one the query reports."""
-    decidb_cli.assert_error(
+    decidb_cli.assert_error_at(
         """
         SELECT id, x FROM (VALUES (1), (2)) t(id)
         DECIDE x(INT)
         SUCH THAT x <= CAST('abc' AS INTEGER)
         MAXIMIZE SUM(x)
     """,
-        match=r"Conversion Error: Could not convert string 'abc' to INT32",
+        kind="Conversion Error",
+        at="CAST('abc' AS INTEGER)",
     )

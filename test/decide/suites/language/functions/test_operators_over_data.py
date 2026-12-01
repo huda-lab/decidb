@@ -162,14 +162,16 @@ class TestUnsupportedOperatorOverVariableRejection:
 
     def test_modulo_over_decide_variable_is_rejected(self, decidb_cli):
         """`x % 97` genuinely applies `%` to a decision variable → not foldable."""
-        decidb_cli.assert_error(
+        decidb_cli.assert_error_at(
             """
             SELECT id, x FROM range(1, 5) t(id)
             DECIDE x(INT)
             SUCH THAT SUM((x % 97)) <= 3
             MAXIMIZE SUM(x)
         """,
-            match=r"(?i)'%'",
+            kind="Not implemented Error",
+            at="%",
+            word="'%'",
         )
 
     def test_scalar_function_over_decide_variable_is_rejected(self, decidb_cli):
