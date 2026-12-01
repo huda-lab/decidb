@@ -27,7 +27,8 @@ import pytest
 from testkit.judge.alignment import by_template
 from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense
-from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
+from testkit.oracle.encodings import emit_hard_inner_max, emit_inner_max, emit_inner_min
+from testkit.oracle.tolerance import ORACLE_GAP
 
 # A nation-scoped keepN is the oracle's keepN_<nation key>; a customer-scoped keepC is keepC_<customer key>.
 _BY_NATION = by_template({"keepN": "keepN_{n_nationkey}"})
@@ -38,19 +39,19 @@ _BY_CUSTOMER = by_template({"keepC": "keepC_{c_custkey}"})
 # ---------------------------------------------------------------------------
 
 
-def _nation_data(duckdb_conn):
-    """Per-nation customer count and acctbal total over the region-0 join.
+def _nation_data(duckdb_conn, where="n.n_regionkey = 0"):
+    """Per-nation customer count and acctbal total over the join of the nations ``where`` keeps.
 
     Returns (nation_ids, row_count, acctbal_total). `row_count` differing across
     nations is what makes the row-weighted and identity-weighted optima diverge.
     """
     rows = duckdb_conn.execute(
-        """
+        f"""
         SELECT CAST(n.n_nationkey AS BIGINT),
                COUNT(*),
                SUM(CAST(c.c_acctbal AS DOUBLE))
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
-        WHERE n.n_regionkey = 0
+        WHERE {where}
         GROUP BY n.n_nationkey
         ORDER BY 1
     """
@@ -61,17 +62,18 @@ def _nation_data(duckdb_conn):
     return nation_ids, row_count, acctbal_total
 
 
-def _keep_by_nation(result, nation_col, keep_col):
-    """Collapse the result relation to one keep value per nation, asserting the
-    entity-consistency guarantee along the way."""
-    values = {}
-    for row in result:
-        nkey = int(row[nation_col])
-        keep = int(row[keep_col])
-        if nkey in values:
-            assert values[nkey] == keep, f"Nation {nkey} has inconsistent keepN: {values[nkey]} vs {keep}"
-        values[nkey] = keep
-    return values
+def _selection(result, names):
+    """The oracle's 0/1 value of each name, by its key."""
+    return {key: round(result.variable_values[name]) for key, name in names.items()}
+
+
+def _keep_model(oracle_solver, name, nation_ids):
+    """A new oracle model with one binary keepN_<n> per nation; returns the names by nation."""
+    oracle_solver.create_model(name)
+    names = {n: f"keepN_{n}" for n in nation_ids}
+    for n in nation_ids:
+        oracle_solver.add_variable(names[n], VarType.BINARY)
+    return names
 
 
 def _pick_chain_nation(duckdb_conn, min_customers=15):
@@ -143,10 +145,7 @@ def test_qualified_and_unqualified_diverge(decidb_cli, duckdb_conn, oracle_solve
     ), "fixture must have nations of differing degree for this test to mean anything"
 
     def solve_oracle(weight, tag):
-        oracle_solver.create_model(f"qualified_divergence_{tag}")
-        names = {n: f"keepN_{n}" for n in nation_ids}
-        for n in nation_ids:
-            oracle_solver.add_variable(names[n], VarType.BINARY)
+        names = _keep_model(oracle_solver, f"qualified_divergence_{tag}", nation_ids)
         oracle_solver.add_constraint(
             {names[n]: acctbal_total[n] for n in nation_ids},
             ">=",
@@ -157,33 +156,24 @@ def test_qualified_and_unqualified_diverge(decidb_cli, duckdb_conn, oracle_solve
             {names[n]: weight(n) for n in nation_ids},
             ObjSense.MINIMIZE,
         )
-        return oracle_solver.solve()
+        return oracle_solver.solve(), names
 
     qualified, q_cols = decidb_cli.execute(template.format(reducer="per n: (n.n_nationkey + 1) * keepN"))
     unqualified, u_cols = decidb_cli.execute(template.format(reducer="(n.n_nationkey + 1) * keepN"))
 
-    q_keep = _keep_by_nation(qualified, 1, 2)
-    u_keep = _keep_by_nation(unqualified, 1, 2)
-
-    q_obj = sum((n + 1) * q_keep.get(n, 0) for n in nation_ids)
-    u_obj = sum((n + 1) * row_count[n] * u_keep.get(n, 0) for n in nation_ids)
-
-    q_oracle = solve_oracle(lambda n: float(n + 1), "q")
-    assert abs(q_obj - q_oracle.objective_value) < ORACLE_GAP
-    u_oracle = solve_oracle(lambda n: float((n + 1) * row_count[n]), "u")
-    assert abs(u_obj - u_oracle.objective_value) < ORACLE_GAP
+    q_oracle, names = solve_oracle(lambda n: float(n + 1), "q")
+    u_oracle, _ = solve_oracle(lambda n: float((n + 1) * row_count[n]), "u")
     judge_against_oracle(qualified, q_cols, q_oracle, _BY_NATION)
     judge_against_oracle(unqualified, u_cols, u_oracle, _BY_NATION)
 
-    # The two forms are different optimization problems: scoring the unqualified
-    # solution under the qualified objective must not beat the qualified optimum.
-    u_under_q = sum((n + 1) * u_keep.get(n, 0) for n in nation_ids)
-    assert q_obj <= u_under_q + SOLVER
-
-    # On this fixture they land on different nation sets. If a data change makes the
-    # two optima coincide the test stops proving anything, so pin it rather than let
-    # it pass vacuously — retune the threshold if this fires.
-    assert q_keep != u_keep, "qualified and unqualified reducers chose the same solution; retune the threshold"
+    # The two forms are different optimization problems: on this fixture the unqualified optimum scores worse than the
+    # qualified one under the qualified objective. If a data change makes the two coincide the test stops proving
+    # anything, so pin it rather than let it pass vacuously -- retune the threshold if this fires.
+    u_keep = _selection(u_oracle, names)
+    u_under_q = sum((n + 1) * u_keep[n] for n in nation_ids)
+    assert (
+        u_under_q > q_oracle.objective_value + ORACLE_GAP
+    ), "qualified and unqualified reducers have the same optimum; retune the threshold"
 
 
 # ---------------------------------------------------------------------------
@@ -215,9 +205,10 @@ def test_three_relation_composite_qualifier_differs_from_single_and_unqualified(
         MINIMIZE SUM({reducer})
     """
 
+    names = {ck: f"keepC_{ck}" for ck in custkeys}
+
     def solve_oracle(weight, tag):
         oracle_solver.create_model(f"composite_qualifier_{tag}")
-        names = {ck: f"keepC_{ck}" for ck in custkeys}
         for ck in custkeys:
             oracle_solver.add_variable(names[ck], VarType.BINARY)
         oracle_solver.add_constraint({names[ck]: 1.0 for ck in custkeys}, ">=", 10.0, name="keep_floor")
@@ -239,20 +230,9 @@ def test_three_relation_composite_qualifier_differs_from_single_and_unqualified(
         expect_number_range=large(lambda ck: acctbal[ck] * row_count[ck]),
     )
 
-    single_keep = _keep_by_nation(single, 0, 3)
-    composite_keep = _keep_by_nation(composite, 0, 3)
-    unqualified_keep = _keep_by_nation(unqualified, 0, 3)
-
-    single_obj = sum(acctbal[ck] * single_keep.get(ck, 0) for ck in custkeys)
-    composite_obj = sum(acctbal[ck] * order_count[ck] * composite_keep.get(ck, 0) for ck in custkeys)
-    unqualified_obj = sum(acctbal[ck] * row_count[ck] * unqualified_keep.get(ck, 0) for ck in custkeys)
-
     single_oracle = solve_oracle(lambda ck: acctbal[ck], "single")
-    assert abs(single_obj - single_oracle.objective_value) < ORACLE_GAP
     composite_oracle = solve_oracle(lambda ck: acctbal[ck] * order_count[ck], "composite")
-    assert abs(composite_obj - composite_oracle.objective_value) < ORACLE_GAP
     unqualified_oracle = solve_oracle(lambda ck: acctbal[ck] * row_count[ck], "unqualified")
-    assert abs(unqualified_obj - unqualified_oracle.objective_value) < ORACLE_GAP
     judge_against_oracle(single, single_cols, single_oracle, _BY_CUSTOMER)
     judge_against_oracle(composite, composite_cols, composite_oracle, _BY_CUSTOMER)
     judge_against_oracle(unqualified, unqualified_cols, unqualified_oracle, _BY_CUSTOMER)
@@ -263,11 +243,11 @@ def test_three_relation_composite_qualifier_differs_from_single_and_unqualified(
     # value instead — order_count and row_count are correlated enough here that the
     # cheapest-10 argmin can coincide by chance even though the two formulas (weight
     # by distinct orders vs. weight by every lineitem row) are not the same function.
+    assert _selection(composite_oracle, names) != _selection(
+        single_oracle, names
+    ), "composite and single-relation qualifiers have the same optimum; retune the fixture"
     assert (
-        composite_keep != single_keep
-    ), "composite and single-relation qualifiers chose the same solution; retune the fixture"
-    assert (
-        abs(composite_obj - unqualified_obj) > 1e-4  # a separation margin: no oracle side, so not ORACLE_GAP
+        abs(composite_oracle.objective_value - unqualified_oracle.objective_value) > 1e-4  # a separation margin
     ), "composite and unqualified objectives coincided; retune the fixture"
 
 
@@ -288,14 +268,10 @@ def test_qualified_avg_denominator_is_distinct_entities(decidb_cli, duckdb_conn,
         MINIMIZE AVG(per n: (n.n_nationkey + 1) * keepN)
     """
     result, cols = decidb_cli.execute(sql)
-    keep = _keep_by_nation(result, 1, 2)
 
     nation_ids, _, acctbal_total = _nation_data(duckdb_conn)
 
-    oracle_solver.create_model("qualified_avg")
-    names = {n: f"keepN_{n}" for n in nation_ids}
-    for n in nation_ids:
-        oracle_solver.add_variable(names[n], VarType.BINARY)
+    names = _keep_model(oracle_solver, "qualified_avg", nation_ids)
     oracle_solver.add_constraint(
         {names[n]: acctbal_total[n] for n in nation_ids},
         ">=",
@@ -308,11 +284,6 @@ def test_qualified_avg_denominator_is_distinct_entities(decidb_cli, duckdb_conn,
         ObjSense.MINIMIZE,
     )
     oracle = oracle_solver.solve()
-
-    decidb_obj = sum((n + 1) * keep.get(n, 0) for n in nation_ids) / denominator
-    assert (
-        abs(decidb_obj - oracle.objective_value) < ORACLE_GAP
-    ), f"AVG objective mismatch: DeciDB={decidb_obj}, Oracle={oracle.objective_value}"
     judge_against_oracle(result, cols, oracle, _BY_NATION)
 
 
@@ -322,10 +293,11 @@ def test_qualified_avg_denominator_is_distinct_entities(decidb_cli, duckdb_conn,
 
 
 @pytest.mark.parametrize("agg,sense", [("MIN", "MAXIMIZE"), ("MAX", "MINIMIZE")])
-def test_qualified_minmax(decidb_cli, duckdb_conn, agg, sense):
+def test_qualified_minmax(decidb_cli, duckdb_conn, oracle_solver, agg, sense):
     """MIN/MAX accept a qualifier. De-duplication cannot change an extremum — every
     row of a tuple identity carries the same value, so dropping duplicates only
-    removes repeats of a value already present — and the two forms must agree.
+    removes repeats of a value already present — so one oracle, the extremum over the
+    nations, judges both forms.
 
     Nation 0 is excluded so no identity has a zero coefficient, which would pin MIN
     at 0 and make the comparison vacuous. The coefficient is a bare column rather
@@ -340,26 +312,19 @@ def test_qualified_minmax(decidb_cli, duckdb_conn, agg, sense):
         SUCH THAT SUM(keepN) >= 1
         {sense} {agg}({reducer})
     """
-    qualified, _ = decidb_cli.execute(template.format(sense=sense, agg=agg, reducer="per n: n.n_nationkey * keepN"))
-    unqualified, _ = decidb_cli.execute(template.format(sense=sense, agg=agg, reducer="n.n_nationkey * keepN"))
+    qualified = decidb_cli.execute(template.format(sense=sense, agg=agg, reducer="per n: n.n_nationkey * keepN"))
+    unqualified = decidb_cli.execute(template.format(sense=sense, agg=agg, reducer="n.n_nationkey * keepN"))
 
-    nation_ids = [
-        int(r[0])
-        for r in duckdb_conn.execute(
-            """
-        SELECT DISTINCT CAST(n.n_nationkey AS BIGINT)
-        FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
-        WHERE n.n_regionkey = 0 AND n.n_nationkey > 0
-        ORDER BY 1
-    """
-        ).fetchall()
-    ]
-    q_keep = _keep_by_nation(qualified, 1, 2)
-    u_keep = _keep_by_nation(unqualified, 1, 2)
-
-    values = lambda keep: [n * keep.get(n, 0) for n in nation_ids]
-    reduce = min if agg == "MIN" else max
-    assert reduce(values(q_keep)) == reduce(values(u_keep))
+    nation_ids, row_count, _ = _nation_data(duckdb_conn, "n.n_regionkey = 0 AND n.n_nationkey > 0")
+    names = _keep_model(oracle_solver, f"qualified_{agg.lower()}", nation_ids)
+    oracle_solver.add_constraint({names[n]: float(row_count[n]) for n in nation_ids}, ">=", 1.0, name="keep_floor")
+    # The easy direction: the extremum is a helper every member bounds.
+    emit = emit_inner_min if agg == "MIN" else emit_inner_max
+    extremum = emit(oracle_solver, "extremum", [{names[n]: float(n)} for n in nation_ids], float(max(nation_ids)))
+    oracle_solver.set_objective({extremum: 1.0}, ObjSense[sense])
+    oracle = oracle_solver.solve()
+    judge_against_oracle(*qualified, oracle, _BY_NATION)
+    judge_against_oracle(*unqualified, oracle, _BY_NATION)
 
 
 # ---------------------------------------------------------------------------
@@ -380,18 +345,11 @@ def test_qualified_reducer_in_constraint(decidb_cli, duckdb_conn, oracle_solver)
         MAXIMIZE SUM(keepN * c.c_acctbal)
     """
     result, cols = decidb_cli.execute(sql)
-    keep = _keep_by_nation(result, 1, 2)
 
     nation_ids, _, acctbal_total = _nation_data(duckdb_conn)
 
-    # The budget must hold with each nation charged exactly once.
-    spent = sum((n + 1) * keep.get(n, 0) for n in nation_ids)
-    assert spent <= 20, f"qualified budget violated: {spent} > 20"
-
-    oracle_solver.create_model("qualified_constraint")
-    names = {n: f"keepN_{n}" for n in nation_ids}
-    for n in nation_ids:
-        oracle_solver.add_variable(names[n], VarType.BINARY)
+    # The budget holds with each nation charged exactly once.
+    names = _keep_model(oracle_solver, "qualified_constraint", nation_ids)
     oracle_solver.add_constraint(
         {names[n]: float(n + 1) for n in nation_ids},
         "<=",
@@ -412,7 +370,7 @@ def test_qualified_reducer_in_constraint(decidb_cli, duckdb_conn, oracle_solver)
 # ---------------------------------------------------------------------------
 
 
-def test_qualified_reducer_with_per(decidb_cli, duckdb_conn):
+def test_qualified_reducer_with_per(decidb_cli, duckdb_conn, oracle_solver):
     """A per-nation budget stated once per nation. Each `per` class holds exactly one
     nation, so every group's charge is that nation's cost — feasible only for the
     nations under the cap."""
@@ -424,16 +382,15 @@ def test_qualified_reducer_with_per(decidb_cli, duckdb_conn):
         SUCH THAT per n.n_nationkey: sum(per n: (n.n_nationkey + 1) * keepN) by (n.n_nationkey) <= 8
         MAXIMIZE SUM(keepN * c.c_acctbal)
     """
-    result, _ = decidb_cli.execute(sql)
-    keep = _keep_by_nation(result, 1, 2)
+    result, cols = decidb_cli.execute(sql)
 
-    nation_ids, _, _ = _nation_data(duckdb_conn)
+    nation_ids, _, acctbal_total = _nation_data(duckdb_conn)
+    names = _keep_model(oracle_solver, "qualified_per", nation_ids)
     for n in nation_ids:
-        charge = (n + 1) * keep.get(n, 0)
-        assert charge <= 8, f"nation {n} charged {charge} against a per-nation cap of 8"
-        if n + 1 <= 8:
-            # Affordable nations are kept: acctbal totals in region 0 are positive.
-            assert keep.get(n, 0) == 1, f"affordable nation {n} was not kept"
+        oracle_solver.add_constraint({names[n]: float(n + 1)}, "<=", 8.0, name=f"cap_{n}")
+    oracle_solver.set_objective({names[n]: acctbal_total[n] for n in nation_ids}, ObjSense.MAXIMIZE)
+    oracle = oracle_solver.solve()
+    judge_against_oracle(result, cols, oracle, _BY_NATION)
 
 
 # ---------------------------------------------------------------------------
@@ -453,14 +410,10 @@ def test_mixed_qualified_and_unqualified_objective(decidb_cli, duckdb_conn, orac
         MINIMIZE SUM(per n: 1000 * keepN) + SUM(keepN * c.c_acctbal)
     """
     result, cols = decidb_cli.execute(sql)
-    keep = _keep_by_nation(result, 1, 2)
 
     nation_ids, row_count, acctbal_total = _nation_data(duckdb_conn)
 
-    oracle_solver.create_model("qualified_mixed")
-    names = {n: f"keepN_{n}" for n in nation_ids}
-    for n in nation_ids:
-        oracle_solver.add_variable(names[n], VarType.BINARY)
+    names = _keep_model(oracle_solver, "qualified_mixed", nation_ids)
     oracle_solver.add_constraint(
         {names[n]: float(row_count[n]) for n in nation_ids},
         ">=",
@@ -472,11 +425,6 @@ def test_mixed_qualified_and_unqualified_objective(decidb_cli, duckdb_conn, orac
         ObjSense.MINIMIZE,
     )
     oracle = oracle_solver.solve()
-
-    decidb_obj = sum((1000.0 + acctbal_total[n]) * keep.get(n, 0) for n in nation_ids)
-    assert (
-        abs(decidb_obj - oracle.objective_value) < ORACLE_GAP
-    ), f"Mixed objective mismatch: DeciDB={decidb_obj}, Oracle={oracle.objective_value}"
     judge_against_oracle(result, cols, oracle, _BY_NATION)
 
 
@@ -504,9 +452,6 @@ def test_qualified_reducer_scalar_times_entity_data_is_weighted_and_deduplicated
         MAXIMIZE cap
     """
     result, cols = decidb_cli.execute(sql)
-    cap_values = {int(row[2]) for row in result}
-    assert len(cap_values) == 1, f"cap must be one value for the query, got {cap_values}"
-    cap_value = cap_values.pop()
 
     nation_ids, row_count, _ = _nation_data(duckdb_conn)
     assert max(row_count.values()) > 1, "fixture must have a nation with more than one customer row for dedup to matter"
@@ -517,9 +462,6 @@ def test_qualified_reducer_scalar_times_entity_data_is_weighted_and_deduplicated
     oracle_solver.add_constraint({"cap": float(weight_sum)}, "<=", 300.0, name="cap_bound")
     oracle_solver.set_objective({"cap": 1.0}, ObjSense.MAXIMIZE)
     oracle = oracle_solver.solve()
-    oracle_cap = oracle.objective_value
-
-    assert abs(cap_value - oracle_cap) < ORACLE_GAP, f"cap mismatch: DeciDB={cap_value}, Oracle={oracle_cap}"
     judge_against_oracle(result, cols, oracle, by_template({"cap": "cap"}))
 
 
@@ -537,11 +479,14 @@ _REJECT_BASE = """
 """
 
 
-def test_two_relation_composite_qualifier_equals_unqualified_when_query_has_only_those_two_relations(decidb_cli):
+def test_two_relation_composite_qualifier_equals_unqualified_when_query_has_only_those_two_relations(
+    decidb_cli, duckdb_conn, oracle_solver
+):
     """`sum(per n,c: ...)` is now legal (batch E). Its composite tuple identity is the
     concatenation of n's and c's own keys — which, in a query joining only n and c,
     *is* the join-result row, so de-duplication is a no-op and the composite form
-    must match the unqualified form exactly. (Batch E1: the paper's own two-relation
+    is the unqualified form: one oracle, weighting each nation by its customer count,
+    judges both. (Batch E1: the paper's own two-relation
     example can't tell a composite scope apart from "no scope" — the two only
     diverge once a third, unnamed relation is in the join and fans out; see
     test_three_relation_composite_qualifier_differs_from_single_and_unqualified.)"""
@@ -553,12 +498,16 @@ def test_two_relation_composite_qualifier_equals_unqualified_when_query_has_only
         SUCH THAT SUM(keepN * c.c_acctbal) >= 700000
         MINIMIZE SUM({reducer})
     """
-    composite, _ = decidb_cli.execute(template.format(reducer="per n,c: n.n_nationkey * keepN"))
-    unqualified, _ = decidb_cli.execute(template.format(reducer="n.n_nationkey * keepN"))
+    composite = decidb_cli.execute(template.format(reducer="per n,c: n.n_nationkey * keepN"))
+    unqualified = decidb_cli.execute(template.format(reducer="n.n_nationkey * keepN"))
 
-    # The same rows, not just the same objective: every (customer, nation) row keeps
-    # the same keepN either way. Without ORDER BY the row order is not part of the answer.
-    assert sorted(composite) == sorted(unqualified)
+    nation_ids, row_count, acctbal_total = _nation_data(duckdb_conn)
+    names = _keep_model(oracle_solver, "composite_two_relations", nation_ids)
+    oracle_solver.add_constraint({names[n]: acctbal_total[n] for n in nation_ids}, ">=", 700000.0, name="floor")
+    oracle_solver.set_objective({names[n]: float(n * row_count[n]) for n in nation_ids}, ObjSense.MINIMIZE)
+    oracle = oracle_solver.solve()
+    judge_against_oracle(*composite, oracle, _BY_NATION)
+    judge_against_oracle(*unqualified, oracle, _BY_NATION)
 
 
 def test_unknown_relation_in_multi_relation_qualifier_rejected(decidb_cli):
@@ -573,10 +522,10 @@ def test_unknown_relation_in_multi_relation_qualifier_rejected(decidb_cli):
     )
 
 
-def test_foreign_column_inside_qualified_reducer_is_one_value_per_variant(decidb_cli, duckdb_conn):
+def test_foreign_column_inside_qualified_reducer_is_one_value_per_variant(decidb_cli, duckdb_conn, oracle_solver):
     """D71: a customer's balance varies within a nation, so `SUM(per n: c.c_acctbal * keepN)`
     reads one value per distinct balance of each nation -- `SUM(DISTINCT c_acctbal)`, as
-    DuckDB computes it -- and the minimum keeps every nation whose sum is negative."""
+    DuckDB computes it -- as each nation's weight."""
     weights = dict(
         duckdb_conn.execute(
             """
@@ -586,27 +535,48 @@ def test_foreign_column_inside_qualified_reducer_is_one_value_per_variant(decidb
         GROUP BY n.n_nationkey"""
         ).fetchall()
     )
-    result, _ = decidb_cli.execute(
+    result = decidb_cli.execute(
         _REJECT_BASE.format(extra_decls="", constraint="SUM(keepN) <= 5", objective="SUM(per n: c.c_acctbal * keepN)")
     )
-    keep = _keep_by_nation(result, nation_col=1, keep_col=2)
-    reached = sum(weights[nation] * kept for nation, kept in keep.items())
-    assert reached == pytest.approx(sum(min(0.0, weight) for weight in weights.values()), abs=SOLVER)
+    nation_ids, row_count, _ = _nation_data(duckdb_conn)
+    names = _keep_model(oracle_solver, "qualified_foreign_column", nation_ids)
+    oracle_solver.add_constraint({names[n]: float(row_count[n]) for n in nation_ids}, "<=", 5.0, name="keep_cap")
+    oracle_solver.set_objective({names[n]: weights[n] for n in nation_ids}, ObjSense.MINIMIZE)
+    oracle = oracle_solver.solve()
+    judge_against_oracle(*result, oracle, _BY_NATION)
 
 
-def test_row_scoped_decision_inside_qualified_reducer_is_one_value_per_row(decidb_cli):
+def test_row_scoped_decision_inside_qualified_reducer_is_one_value_per_row(decidb_cli, duckdb_conn, oracle_solver):
     """A row-scoped decision is one instance per joined row, so each row of a nation is a
-    variant of its own (D71) and `SUM(per n: ...)` reads what the unqualified form reads."""
+    variant of its own (D71) and `SUM(per n: ...)` reads what the unqualified form reads:
+    one oracle, over every joined row, judges both."""
     query = (
         _REJECT_BASE.replace("keepN\n", "keepN, y\n").format(
             extra_decls=", y(INT)", constraint="y <= 5", objective="{objective}"
         )
         + "ORDER BY c.c_custkey"
     )
-    qualified, _ = decidb_cli.execute(query.format(objective="SUM(per n: n.n_nationkey * keepN - y)"))
-    unqualified, _ = decidb_cli.execute(query.format(objective="SUM(n.n_nationkey * keepN - y)"))
-    assert qualified == unqualified
-    assert all(int(row[3]) == 5 for row in qualified)
+    qualified = decidb_cli.execute(query.format(objective="SUM(per n: n.n_nationkey * keepN - y)"))
+    unqualified = decidb_cli.execute(query.format(objective="SUM(n.n_nationkey * keepN - y)"))
+
+    nation_ids, row_count, _ = _nation_data(duckdb_conn)
+    customers = [
+        int(row[0])
+        for row in duckdb_conn.execute(
+            """
+        SELECT c.c_custkey FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey WHERE n.n_regionkey = 0"""
+        ).fetchall()
+    ]
+    names = _keep_model(oracle_solver, "qualified_row_scoped", nation_ids)
+    for ck in customers:
+        oracle_solver.add_variable(f"y_{ck}", VarType.INTEGER, 0.0, 5.0)
+    objective = {names[n]: float(n * row_count[n]) for n in nation_ids}
+    objective.update({f"y_{ck}": -1.0 for ck in customers})
+    oracle_solver.set_objective(objective, ObjSense.MINIMIZE)
+    oracle = oracle_solver.solve()
+    align = by_template({"keepN": "keepN_{n_nationkey}", "y": "y_{c_custkey}"})
+    judge_against_oracle(*qualified, oracle, align)
+    judge_against_oracle(*unqualified, oracle, align)
 
 
 def test_query_wide_decision_alone_inside_qualified_reducer_rejected(decidb_cli):
@@ -643,13 +613,13 @@ def test_unknown_relation_qualifier_rejected(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-def test_qualified_hard_max_objective(decidb_cli, duckdb_conn):
+def test_qualified_hard_max_objective(decidb_cli, duckdb_conn, oracle_solver):
     """`MAXIMIZE MAX(per n: ...)` — the Big-M direction.
 
     `done.md` claims MIN/MAX are unaffected by de-duplication because every row
     of an identity carries the same value. That reasoning should survive the
-    Big-M encoding too, which is what this checks: the qualified and unqualified
-    forms must reach the same extremum.
+    Big-M encoding too, which is what this checks: one oracle, the extremum over
+    the nations, judges the qualified and unqualified forms.
     """
     template = """
         SELECT c.c_custkey, n.n_nationkey, keepN
@@ -659,33 +629,22 @@ def test_qualified_hard_max_objective(decidb_cli, duckdb_conn):
         SUCH THAT SUM(per n: keepN) <= 2
         MAXIMIZE MAX({reducer})
     """
-    qualified, _ = decidb_cli.execute(template.format(reducer="per n: n.n_nationkey * keepN"))
-    unqualified, _ = decidb_cli.execute(template.format(reducer="n.n_nationkey * keepN"))
+    qualified = decidb_cli.execute(template.format(reducer="per n: n.n_nationkey * keepN"))
+    unqualified = decidb_cli.execute(template.format(reducer="n.n_nationkey * keepN"))
 
-    nation_ids = [
-        int(r[0])
-        for r in duckdb_conn.execute(
-            """
-        SELECT DISTINCT CAST(n.n_nationkey AS BIGINT)
-        FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
-        WHERE n.n_regionkey = 0 AND n.n_nationkey > 0
-        ORDER BY 1
-    """
-        ).fetchall()
-    ]
-
-    q_keep = _keep_by_nation(qualified, 1, 2)
-    u_keep = _keep_by_nation(unqualified, 1, 2)
-    q_max = max(n * q_keep.get(n, 0) for n in nation_ids)
-    u_max = max(n * u_keep.get(n, 0) for n in nation_ids)
-
-    assert q_max == u_max, f"qualifier changed the extremum: qualified={q_max}, unqualified={u_max}"
-    assert q_max == max(nation_ids), "the objective should reach the largest available nationkey"
-    assert sum(q_keep.values()) <= 2, "qualified budget violated"
+    nation_ids, _, _ = _nation_data(duckdb_conn, "n.n_regionkey = 0 AND n.n_nationkey > 0")
+    names = _keep_model(oracle_solver, "qualified_hard_max", nation_ids)
+    oracle_solver.add_constraint({names[n]: 1.0 for n in nation_ids}, "<=", 2.0, name="budget")
+    rows = [{names[n]: float(n)} for n in nation_ids]
+    extremum = emit_hard_inner_max(oracle_solver, "extremum", rows, float(max(nation_ids)))
+    oracle_solver.set_objective({extremum: 1.0}, ObjSense.MAXIMIZE)
+    oracle = oracle_solver.solve()
+    judge_against_oracle(*qualified, oracle, _BY_NATION)
+    judge_against_oracle(*unqualified, oracle, _BY_NATION)
 
 
-def test_qualified_hard_min_constraint(decidb_cli, duckdb_conn):
-    """`MIN(per n: ...) <= K` — the hard direction on the constraint side."""
+def test_qualified_hard_min_constraint(decidb_cli, duckdb_conn, oracle_solver):
+    """`MIN(per n: ...) <= K` — the hard direction on the constraint side: some nation's value is at most 1."""
     sql = """
         SELECT c.c_custkey, n.n_nationkey, keepN
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
@@ -694,24 +653,18 @@ def test_qualified_hard_min_constraint(decidb_cli, duckdb_conn):
         SUCH THAT MIN(per n: n.n_nationkey * keepN) <= 1 AND SUM(per n: keepN) >= 2
         MAXIMIZE SUM(per n: keepN)
     """
-    result, _ = decidb_cli.execute(sql)
-    keep = _keep_by_nation(result, 1, 2)
+    result = decidb_cli.execute(sql)
 
-    nation_ids = [
-        int(r[0])
-        for r in duckdb_conn.execute(
-            """
-        SELECT DISTINCT CAST(n.n_nationkey AS BIGINT)
-        FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
-        WHERE n.n_regionkey = 0 AND n.n_nationkey > 0
-        ORDER BY 1
-    """
-        ).fetchall()
-    ]
-
-    values = [n * keep.get(n, 0) for n in nation_ids]
-    assert min(values) <= 1, f"MIN constraint violated: min={min(values)}"
-    assert sum(keep.values()) >= 2, "SUM constraint violated"
+    nation_ids, _, _ = _nation_data(duckdb_conn, "n.n_regionkey = 0 AND n.n_nationkey > 0")
+    names = _keep_model(oracle_solver, "qualified_hard_min", nation_ids)
+    for n in nation_ids:
+        oracle_solver.add_variable(f"at_{n}", VarType.BINARY)
+        oracle_solver.add_indicator_constraint(f"at_{n}", 1, {names[n]: float(n)}, "<=", 1.0, name=f"min_at_{n}")
+    oracle_solver.add_constraint({f"at_{n}": 1.0 for n in nation_ids}, ">=", 1.0, name="min_somewhere")
+    oracle_solver.add_constraint({names[n]: 1.0 for n in nation_ids}, ">=", 2.0, name="keep_floor")
+    oracle_solver.set_objective({names[n]: 1.0 for n in nation_ids}, ObjSense.MAXIMIZE)
+    oracle = oracle_solver.solve()
+    judge_against_oracle(*result, oracle, _BY_NATION)
 
 
 # ---------------------------------------------------------------------------
@@ -722,7 +675,7 @@ def test_qualified_hard_min_constraint(decidb_cli, duckdb_conn):
 # ---------------------------------------------------------------------------
 
 
-def test_qualified_reducer_with_aggregate_local_when_in_objective(decidb_cli, duckdb_conn):
+def test_qualified_reducer_with_aggregate_local_when_in_objective(decidb_cli, duckdb_conn, oracle_solver):
     """Both masks apply, and the qualifier survives the composition.
 
     Nations 5 (9 rows) and 14 (2 rows) are chosen so row-weighting inverts the
@@ -738,41 +691,27 @@ def test_qualified_reducer_with_aggregate_local_when_in_objective(decidb_cli, du
         SUCH THAT SUM(per n: keepN) <= 1
         MAXIMIZE when (n.n_nationkey > 1): sum({reducer})
     """
-    counts = {
-        int(r[0]): int(r[1])
-        for r in duckdb_conn.execute(
-            """
-            SELECT CAST(n.n_nationkey AS BIGINT), COUNT(*)
-            FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
-            WHERE n.n_nationkey IN (5, 14) AND c.c_custkey <= 200
-            GROUP BY 1
-        """
-        ).fetchall()
-    }
+    nation_ids, counts, _ = _nation_data(duckdb_conn, "n.n_nationkey IN (5, 14) AND c.c_custkey <= 200")
     assert 5 * counts[5] > 14 * counts[14], "fixture no longer inverts the ranking; pick different nations"
 
-    qualified, _ = decidb_cli.execute(template.format(reducer="per n: n.n_nationkey * keepN"))
-    unqualified, _ = decidb_cli.execute(template.format(reducer="n.n_nationkey * keepN"))
+    qualified = decidb_cli.execute(template.format(reducer="per n: n.n_nationkey * keepN"))
+    unqualified = decidb_cli.execute(template.format(reducer="n.n_nationkey * keepN"))
 
-    q_keep = _keep_by_nation(qualified, 1, 2)
-    u_keep = _keep_by_nation(unqualified, 1, 2)
-
-    assert (
-        q_keep.get(14) == 1 and q_keep.get(5) == 0
-    ), f"qualified form should charge each nation once and pick 14, got {q_keep}"
-    assert (
-        u_keep.get(5) == 1 and u_keep.get(14) == 0
-    ), f"unqualified form should be row-weighted and pick 5, got {u_keep}"
+    for answer, weight, tag in ((qualified, lambda n: n, "qualified"), (unqualified, lambda n: n * counts[n], "rows")):
+        names = _keep_model(oracle_solver, f"qualified_when_objective_{tag}", nation_ids)
+        oracle_solver.add_constraint({names[n]: 1.0 for n in nation_ids}, "<=", 1.0, name="budget")
+        oracle_solver.set_objective({names[n]: float(weight(n)) for n in nation_ids}, ObjSense.MAXIMIZE)
+        judge_against_oracle(*answer, oracle_solver.solve(), _BY_NATION)
 
 
-def test_aggregate_local_when_filters_inside_a_qualified_reducer(decidb_cli):
+def test_aggregate_local_when_filters_inside_a_qualified_reducer(decidb_cli, oracle_solver):
     """The WHEN mask still excludes rows once the qualifier is in play.
 
     `n_nationkey < 10` drops nation 14 from the term entirely, so the only
     profitable choice left is nation 5 — the opposite of the previous test's
     answer, driven purely by the local filter.
     """
-    result, _ = decidb_cli.execute(
+    result = decidb_cli.execute(
         """
         SELECT c.c_custkey, n.n_nationkey, keepN
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
@@ -782,11 +721,13 @@ def test_aggregate_local_when_filters_inside_a_qualified_reducer(decidb_cli):
         MAXIMIZE when (n.n_nationkey < 10): sum(per n: n.n_nationkey * keepN)
     """
     )
-    keep = _keep_by_nation(result, 1, 2)
-    assert keep.get(5) == 1, f"nation 14 is filtered out of the objective, so 5 is the only gain: {keep}"
+    names = _keep_model(oracle_solver, "qualified_when_filter", [5, 14])
+    oracle_solver.add_constraint({names[5]: 1.0, names[14]: 1.0}, "<=", 1.0, name="budget")
+    oracle_solver.set_objective({names[5]: 5.0}, ObjSense.MAXIMIZE)
+    judge_against_oracle(*result, oracle_solver.solve(), _BY_NATION)
 
 
-def test_qualified_reducer_with_aggregate_local_when_in_constraint(decidb_cli):
+def test_qualified_reducer_with_aggregate_local_when_in_constraint(decidb_cli, oracle_solver):
     """The same composition (WHEN before the comparison) now works on the
     *constraint* side too, matching the objective case above.
 
@@ -799,7 +740,7 @@ def test_qualified_reducer_with_aggregate_local_when_in_constraint(decidb_cli):
     same budget and get dropped in favor of 16 alone — so nation 5's keep
     value is what distinguishes a correctly scoped WHEN from a broken one.
     """
-    result, _ = decidb_cli.execute(
+    result = decidb_cli.execute(
         """
         SELECT c.c_custkey, n.n_nationkey, keepN
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
@@ -809,13 +750,11 @@ def test_qualified_reducer_with_aggregate_local_when_in_constraint(decidb_cli):
         MAXIMIZE SUM(per n: n.n_nationkey * keepN)
     """
     )
-    keep = _keep_by_nation(result, 1, 2)
-    assert keep == {
-        5: 1,
-        14: 0,
-        15: 0,
-        16: 1,
-    }, f"nation 5 should be free (kept) and 16 should win the capped budget, got {keep}"
+    nation_ids = [5, 14, 15, 16]
+    names = _keep_model(oracle_solver, "qualified_when_constraint", nation_ids)
+    oracle_solver.add_constraint({names[n]: 1.0 for n in nation_ids if n > 5}, "<=", 1.0, name="budget")
+    oracle_solver.set_objective({names[n]: float(n) for n in nation_ids}, ObjSense.MAXIMIZE)
+    judge_against_oracle(*result, oracle_solver.solve(), _BY_NATION)
 
 
 # ---------------------------------------------------------------------------
@@ -823,7 +762,7 @@ def test_qualified_reducer_with_aggregate_local_when_in_constraint(decidb_cli):
 # ---------------------------------------------------------------------------
 
 
-def test_composed_minmax_preserves_the_qualifier(decidb_cli):
+def test_composed_minmax_preserves_the_qualifier(decidb_cli, oracle_solver):
     """Adding `+ MAX(keepN)` to a qualified reducer must not change what the
     qualifier means.
 
@@ -845,21 +784,19 @@ def test_composed_minmax_preserves_the_qualifier(decidb_cli):
         SUCH THAT SUM(per n: keepN) <= 1
         MAXIMIZE SUM(per n: n.n_nationkey * keepN){extra}
     """
-    control, _ = decidb_cli.execute(template.format(extra=""))
-    composed, _ = decidb_cli.execute(template.format(extra=" + MAX(keepN)"))
-
-    control_keep = _keep_by_nation(control, 1, 2)
-    composed_keep = _keep_by_nation(composed, 1, 2)
-
-    assert (
-        control_keep.get(14) == 1
-    ), f"control lost its qualifier too — this test no longer isolates the defect: {control_keep}"
-    assert composed_keep.get(14) == 1, (
-        f"composed MIN/MAX dropped the qualifier: picked {composed_keep}, " f"control picked {control_keep}"
-    )
+    for extra in ("", " + MAX(keepN)"):
+        result = decidb_cli.execute(template.format(extra=extra))
+        names = _keep_model(oracle_solver, f"qualified_composed_objective{'_max' if extra else ''}", [5, 14])
+        oracle_solver.add_constraint({names[5]: 1.0, names[14]: 1.0}, "<=", 1.0, name="budget")
+        objective = {names[5]: 5.0, names[14]: 14.0}
+        if extra:
+            # MAX(keepN) pushed up: the hard direction.
+            objective[emit_hard_inner_max(oracle_solver, "max", [{names[5]: 1.0}, {names[14]: 1.0}], 1.0)] = 1.0
+        oracle_solver.set_objective(objective, ObjSense.MAXIMIZE)
+        judge_against_oracle(*result, oracle_solver.solve(), _BY_NATION)
 
 
-def test_composed_minmax_preserves_the_qualifier_in_a_constraint(decidb_cli):
+def test_composed_minmax_preserves_the_qualifier_in_a_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """The composed *constraint* path is separate code from the objective path,
     so it needs its own pin.
 
@@ -876,16 +813,20 @@ def test_composed_minmax_preserves_the_qualifier_in_a_constraint(decidb_cli):
         SUCH THAT SUM({reducer}) + MAX(keepN) <= 20
         MAXIMIZE SUM(per n: keepN)
     """
-    qualified, _ = decidb_cli.execute(template.format(reducer="per n: n.n_nationkey * keepN"))
-    unqualified, _ = decidb_cli.execute(template.format(reducer="n.n_nationkey * keepN"))
-
-    q_keep = _keep_by_nation(qualified, 1, 2)
-    u_keep = _keep_by_nation(unqualified, 1, 2)
-
-    assert (
-        q_keep.get(5) == 1 and q_keep.get(14) == 1
-    ), f"identity semantics fit both nations under the budget, got {q_keep}"
-    assert sum(u_keep.values()) == 0, f"row semantics fit neither nation under the budget, got {u_keep}"
+    nation_ids, counts, _ = _nation_data(duckdb_conn, "n.n_nationkey IN (5, 14) AND c.c_custkey <= 200")
+    forms = (
+        ("per n: n.n_nationkey * keepN", lambda n: float(n), "qualified"),
+        ("n.n_nationkey * keepN", lambda n: float(n * counts[n]), "rows"),
+    )
+    for reducer, weight, tag in forms:
+        result = decidb_cli.execute(template.format(reducer=reducer))
+        names = _keep_model(oracle_solver, f"qualified_composed_constraint_{tag}", nation_ids)
+        # MAX(keepN) on the side bounded above: the easy direction.
+        extremum = emit_inner_max(oracle_solver, "max", [{names[n]: 1.0} for n in nation_ids], 1.0)
+        budget = {names[n]: weight(n) for n in nation_ids}
+        oracle_solver.add_constraint({**budget, extremum: 1.0}, "<=", 20.0, name="budget")
+        oracle_solver.set_objective({names[n]: 1.0 for n in nation_ids}, ObjSense.MAXIMIZE)
+        judge_against_oracle(*result, oracle_solver.solve(), _BY_NATION)
 
 
 # ---------------------------------------------------------------------------
@@ -917,7 +858,6 @@ def test_qualified_reducer_as_a_bound(decidb_cli, duckdb_conn, oracle_solver):
         MAXIMIZE SUM(per n: n.n_nationkey * keepN)
     """
     )
-    keep = _keep_by_nation(result, nation_col=1, keep_col=2)
 
     nation_ids = [5, 14, 15, 16]
     distinct_sum, row_weighted = duckdb_conn.execute(
@@ -950,6 +890,4 @@ def test_qualified_reducer_as_a_bound(decidb_cli, duckdb_conn, oracle_solver):
         ObjSense.MAXIMIZE,
     )
     oracle = oracle_solver.solve()
-
-    assert sum(keep.values()) == 2, f"row-weighted bound would admit all four nations, got {keep}"
     judge_against_oracle(result, cols, oracle, _BY_NATION)

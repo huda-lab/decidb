@@ -46,11 +46,11 @@ import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.alignment import by_data
-from testkit.judge.answer import judge_against_oracle
+from testkit.judge.answer import judge_against_oracle, judge_rows
 from testkit.oracle.encodings import emit_inner_max, emit_inner_min
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401
 from testkit.oracle.language import CONSTANT, Decision
-from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
+from testkit.oracle.scoped import Nested, Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import BIG_M, ORACLE_GAP, SOLVER, WHOLE
 from testkit.judge.errors import INFEASIBLE
@@ -80,6 +80,16 @@ def _judge_by_line(decidb_rows, decidb_cols, duckdb_conn, scope_solver, where, d
 # ============================================================================
 
 
+def _judge_scoped(decidb_cli, scope_solver, rows, decisions, sql, clauses, objective):
+    """DeciDB's answer to ``sql``, its rows in the order of ``rows``, judged against the language oracle's model of
+    ``clauses`` and ``objective`` over ``rows``: every row's value checked, and the objective it reaches the oracle's
+    optimum."""
+    model = ScopedModel(rows, decisions)
+    assert model.judge(answer(decidb_cli, sql), clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
+    )
+
+
 def test_max_leq_constraint(decidb_cli, duckdb_conn, scope_solver):
     """MAX(x) <= 0 forces all x=0; MAX(x) <= 1 is trivially satisfied for BOOLEAN."""
     # MAX(x) <= 0 → each row: x <= 0 → all x = 0
@@ -93,10 +103,6 @@ def test_max_leq_constraint(decidb_cli, duckdb_conn, scope_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    # All x should be 0
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    for row in decidb_result:
-        assert int(row[ci["x"]]) == 0, f"Expected x=0, got {row[ci['x']]}"
     _judge_by_line(
         decidb_result,
         decidb_cols,
@@ -121,9 +127,6 @@ def test_min_geq_constraint(decidb_cli, duckdb_conn, scope_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    for row in decidb_result:
-        assert int(row[ci["x"]]) == 1, f"Expected x=1, got {row[ci['x']]}"
     _judge_by_line(
         decidb_result,
         decidb_cols,
@@ -200,10 +203,6 @@ def test_max_geq_constraint(decidb_cli, duckdb_conn, scope_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    # Oracle: SUM(x) >= 1, MINIMIZE SUM(x) → exactly 1 selected
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_count = sum(1 for row in decidb_result if int(row[ci["x"]]) == 1)
-    assert decidb_count == 1, f"Expected exactly 1 selected, got {decidb_count}"
     _judge_by_line(
         decidb_result,
         decidb_cols,
@@ -228,9 +227,6 @@ def test_min_leq_constraint(decidb_cli, duckdb_conn, scope_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    zero_count = sum(1 for row in decidb_result if int(row[ci["x"]]) == 0)
-    assert zero_count >= 1, "MIN(x) <= 0 requires at least one x=0"
     _judge_by_line(
         decidb_result,
         decidb_cols,
@@ -255,11 +251,6 @@ def test_max_eq_constraint(decidb_cli, duckdb_conn, scope_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    selected = sum(1 for row in decidb_result if int(row[ci["x"]]) == 1)
-    assert selected >= 1, "MAX(x) = 1 requires at least one x=1"
-    # MAX(x) = 1 with MINIMIZE SUM(x) → exactly one selected
-    assert selected == 1, f"Expected 1 selected (minimize), got {selected}"
     _judge_by_line(
         decidb_result,
         decidb_cols,
@@ -284,9 +275,6 @@ def test_min_eq_constraint(decidb_cli, duckdb_conn, scope_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    zeros = sum(1 for row in decidb_result if int(row[ci["x"]]) == 0)
-    assert zeros >= 1, "MIN(x) = 0 requires at least one x=0"
     _judge_by_line(
         decidb_result,
         decidb_cols,
@@ -494,12 +482,6 @@ def test_max_constraint_with_when(decidb_cli, duckdb_conn, scope_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    for row in decidb_result:
-        qty = float(row[ci["l_quantity"]])
-        x_val = int(row[ci["x"]])
-        if qty > 30:
-            assert x_val == 0, f"Row with qty={qty} should have x=0, got {x_val}"
     _judge_by_line(
         decidb_result,
         decidb_cols,
@@ -524,16 +506,21 @@ def test_max_constraint_with_when(decidb_cli, duckdb_conn, scope_solver):
 # ============================================================================
 
 
-def test_maximize_max_mixed_sign_coefficient(decidb_cli):
+def test_maximize_max_mixed_sign_coefficient(decidb_cli, scope_solver):
     """MAXIMIZE MAX(c*x) where c flips sign across rows — exercises the objective
     Big-M GLOBAL spread, the gap a per-row magnitude would miss.
 
     Row 1 has c=+1, row 2 has c=-1 with x pinned to 10. The expression reaches
     +10 (row 1, x=10) and -10 (row 2), so the auxiliary-linking Big-M must cover
     a spread of 20; a value derived from a single row's range (10) would wrongly
-    cap the optimum. True optimum: MAX(c*x) = 10 (set x=10 on the +1 row).
+    cap the optimum.
     """
-    sql = """
+    _judge_scoped(
+        decidb_cli,
+        scope_solver,
+        [{"id": 1, "c": 1.0}, {"id": 2, "c": -1.0}],
+        [Decision("x", ub=10)],
+        """
         WITH data AS (
             SELECT 1 AS id, 1.0 AS c UNION ALL
             SELECT 2 AS id, -1.0 AS c
@@ -543,11 +530,11 @@ def test_maximize_max_mixed_sign_coefficient(decidb_cli):
         DECIDE x(INT)
         SUCH THAT x <= 10 AND when c < 0: x >= 10
         MAXIMIZE MAX(c * x)
-    """
-    rows, cols = decidb_cli.execute(sql)
-    ci = {name: i for i, name in enumerate(cols)}
-    obj = max(float(r[ci["c"]]) * float(r[ci["x"]]) for r in rows)
-    assert abs(obj - 10.0) <= SOLVER, f"expected MAX(c*x)=10, got {obj}"
+        ORDER BY id
+    """,
+        [Scoped((lambda r: {"x": 1.0},), ">=", (lambda r: {CONSTANT: 10},), when=lambda r: r["c"] < 0)],
+        ScopedObjective(ObjSense.MAXIMIZE, (Reduce("max", lambda r: {"x": r["c"]}),)),
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -633,16 +620,9 @@ def test_maximize_max_row_varying_constant(decidb_cli, oracle_solver):
 
     Budget SUM(x) <= 10 forces a choice between the two rows, so an extremum
     capped too low picks the WRONG row rather than merely reporting a low value.
-    Optimum: spend the budget on the c=100 row for MAX = 110.
     """
     rows, cols = decidb_cli.execute(_ROW_CONSTANT_SQL_HEAD + "        MAXIMIZE MAX(x + c)")
-    ci = {name: i for i, name in enumerate(cols)}
-    obj = max(float(r[ci["x"]]) + float(r[ci["c"]]) for r in rows)
-
     expected = _oracle_max_x_plus_c(oracle_solver, "max_row_constant", 0.0)
-    assert (
-        abs(obj - expected.objective_value) <= SOLVER
-    ), f"objective mismatch: DeciDB MAX(x+c)={obj}, oracle={expected.objective_value}"
     judge_against_oracle(rows, cols, expected, by_data(_ROW_CONSTANT_DATA, ["x"]), tolerance=SOLVER)
 
 
@@ -654,23 +634,21 @@ def test_maximize_composed_max_row_varying_constant(decidb_cli, oracle_solver):
     infeasible rather than answered with the wrong number.
     """
     rows, cols = decidb_cli.execute(_ROW_CONSTANT_SQL_HEAD + "        MAXIMIZE MAX(x + c) + 0.001 * SUM(x)")
-    ci = {name: i for i, name in enumerate(cols)}
-    obj = max(float(r[ci["x"]]) + float(r[ci["c"]]) for r in rows) + 0.001 * sum(float(r[ci["x"]]) for r in rows)
-
     expected = _oracle_max_x_plus_c(oracle_solver, "composed_max_row_constant", 0.001)
-    assert (
-        abs(obj - expected.objective_value) <= SOLVER
-    ), f"objective mismatch: DeciDB={obj}, oracle={expected.objective_value}"
     judge_against_oracle(rows, cols, expected, by_data(_ROW_CONSTANT_DATA, ["x"]), tolerance=SOLVER)
 
 
-def test_maximize_max_max_per_mixed_sign(decidb_cli):
+def test_maximize_max_max_per_mixed_sign(decidb_cli, scope_solver):
     """Nested MAXIMIZE max(per g: max(c*x) by (g)) with c flipping sign across rows —
     drives the nested inner + outer hard Big-M paths (not just the flat path)
     with a mixed-sign expression, exercising the objective global-spread M.
-    c*x reaches +10 and -10, so the linking M must cover a spread of 20.
-    Optimum: MAX over all rows of c*x = 10 (set x=10 on a +1 row)."""
-    sql = """
+    c*x reaches +10 and -10, so the linking M must cover a spread of 20."""
+    _judge_scoped(
+        decidb_cli,
+        scope_solver,
+        [{"g": "A", "c": -1.0}, {"g": "A", "c": 1.0}, {"g": "B", "c": -1.0}, {"g": "B", "c": 1.0}],
+        [Decision("x", ub=10)],
+        """
         WITH data AS (
             SELECT 'A' AS g, 1.0 AS c UNION ALL
             SELECT 'A', -1.0 UNION ALL
@@ -682,11 +660,11 @@ def test_maximize_max_max_per_mixed_sign(decidb_cli):
         DECIDE x(INT)
         SUCH THAT x <= 10 AND when c < 0: x >= 10
         MAXIMIZE max(per g: max(c * x) by (g))
-    """
-    rows, cols = decidb_cli.execute(sql)
-    ci = {name: i for i, name in enumerate(cols)}
-    obj = max(float(r[ci["c"]]) * float(r[ci["x"]]) for r in rows)
-    assert abs(obj - 10.0) <= SOLVER, f"expected MAX(MAX(c*x))=10, got {obj}"
+        ORDER BY g, c
+    """,
+        [Scoped((lambda r: {"x": 1.0},), ">=", (lambda r: {CONSTANT: 10},), when=lambda r: r["c"] < 0)],
+        ScopedObjective(ObjSense.MAXIMIZE, (Nested("max", ("g",), "max", lambda r: {"x": r["c"]}),)),
+    )
 
 
 def test_min_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
@@ -748,13 +726,6 @@ def test_min_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    # MIN(x * l_quantity) over WHEN-qualifying rows gives DeciDB's objective.
-    def _decidb_min(rows, cols):
-        x_idx = cols.index("x")
-        q_idx = cols.index("l_quantity")
-        vals = [int(r[x_idx]) * float(r[q_idx]) for r in rows if float(r[q_idx]) <= 30.0]
-        return float(min(vals)) if vals else 0.0
-
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
@@ -813,12 +784,6 @@ def test_max_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
 
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-
-    def _decidb_max(rows, cols):
-        x_idx = cols.index("x")
-        q_idx = cols.index("l_quantity")
-        vals = [int(r[x_idx]) * float(r[q_idx]) for r in rows if float(r[q_idx]) <= 30.0]
-        return float(max(vals)) if vals else 0.0
 
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
@@ -909,10 +874,6 @@ def test_max_constraint_with_per(decidb_cli, duckdb_conn, scope_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    # MAX(x) <= 0 per group → all x = 0 (same as without `per` for easy case)
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    for row in decidb_result:
-        assert int(row[ci["x"]]) == 0, f"Expected x=0, got {row[ci['x']]}"
     _judge_by_line(
         decidb_result,
         decidb_cols,
@@ -950,12 +911,6 @@ def test_min_max_when_per_composition(decidb_cli, duckdb_conn, scope_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    for row in decidb_result:
-        qty = float(row[ci["l_quantity"]])
-        x_val = int(row[ci["x"]])
-        if qty > 40:
-            assert x_val == 0, f"Row with qty={qty} should have x=0 (WHEN filter), got {x_val}"
     _judge_by_line(
         decidb_result,
         decidb_cols,
@@ -993,12 +948,6 @@ def test_max_leq_integer(decidb_cli, duckdb_conn, scope_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    for row in decidb_result:
-        x_val = int(row[ci["x"]])
-        assert x_val <= 3, f"Expected x<=3, got {x_val}"
-        # With MAXIMIZE SUM(x) and MAX(x) <= 3, each x should be 3
-        assert x_val == 3, f"Expected x=3 (maximize), got {x_val}"
     _judge_by_line(
         decidb_result,
         decidb_cols,
@@ -1080,14 +1029,6 @@ def test_multiple_minmax_constraints(decidb_cli, duckdb_conn, scope_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    for row in decidb_result:
-        qty = float(row[ci["l_quantity"]])
-        x_val = int(row[ci["x"]])
-        if qty > 40:
-            assert x_val == 0, f"qty={qty}>40 should force x=0, got {x_val}"
-        if qty < 5:
-            assert x_val == 1, f"qty={qty}<5 should force x=1, got {x_val}"
     _judge_by_line(
         decidb_result,
         decidb_cols,
@@ -1125,16 +1066,6 @@ def test_minmax_constraint_and_objective(decidb_cli, duckdb_conn, scope_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    selected = [row for row in decidb_result if int(row[ci["x"]]) == 1]
-    assert len(selected) >= 1, "MAX(x) >= 1 requires at least one x=1"
-
-    # With MINIMIZE MAX(x*price) and MAX(x)>=1, should select 1 item with lowest price
-    if len(selected) == 1:
-        sel_price = float(selected[0][ci["l_extendedprice"]])
-        all_prices = [float(row[ci["l_extendedprice"]]) for row in decidb_result]
-        min_price = min(all_prices)
-        assert abs(sel_price - min_price) <= 0.01, f"Should select cheapest item: got {sel_price}, min is {min_price}"
     _judge_by_line(
         decidb_result,
         decidb_cols,
@@ -1291,30 +1222,38 @@ def test_min_plus_min_geq_composed(decidb_cli, duckdb_conn, oracle_solver):
     judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
-def test_composed_minmax_hard_max_constraint(decidb_cli):
+def _xv(row):
+    """`x * v` on one row."""
+    return {"x": row["v"]}
+
+
+def test_composed_minmax_hard_max_constraint(decidb_cli, scope_solver):
     """Hard-direction composed MAX constraint: SUM(x*v) + MAX(x*v) >= K.
 
     `>=` pushes the MAX term the "wrong" way, so z is pinned to the true MAX by
     the per-row indicator layer (SUM(y)>=1 + Big-M link). Without it z floats to
     +inf and the solver picks nothing. v=[10,20,30]: one row v gives total 2v, so
     v=20 (40) and v=30 (60) are feasible alone, v=10 (20) is not; 0 rows gives
-    0 < 40. MINIMIZE SUM(x) => exactly one row, satisfying the bound.
+    0 < 40.
     """
-    rows, cols = decidb_cli.execute(
+    _judge_scoped(
+        decidb_cli,
+        scope_solver,
+        [{"id": 1, "v": 10.0}, {"id": 2, "v": 20.0}, {"id": 3, "v": 30.0}],
+        [Decision("x", var_type=VarType.BINARY)],
         """
         SELECT id, v, x FROM (VALUES (1,10.0),(2,20.0),(3,30.0)) t(id,v)
         DECIDE x(BOOL)
         SUCH THAT SUM(x * v) + MAX(x * v) >= 40
         MINIMIZE SUM(x)
-    """
+        ORDER BY id
+    """,
+        [Scoped((Reduce("sum", _xv), Reduce("max", _xv)), ">=", (lambda r: {CONSTANT: 40},))],
+        ScopedObjective(ObjSense.MINIMIZE, (Reduce("sum", lambda r: {"x": 1.0}),)),
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    chosen = [float(r[ci["v"]]) for r in rows if int(r[ci["x"]]) == 1]
-    assert len(chosen) == 1, f"expected exactly 1 row, got {chosen}"
-    assert sum(chosen) + max(chosen) >= 40 - SOLVER
 
 
-def test_composed_minmax_subtraction(decidb_cli):
+def test_composed_minmax_subtraction(decidb_cli, scope_solver):
     """`max(when w: x*v) - min(when w: x*v) <= 3` — subtraction in a composed LHS.
 
     Rejected before the canonicalization sign-awareness work, because a
@@ -1322,25 +1261,37 @@ def test_composed_minmax_subtraction(decidb_cli):
     declined rather than tracking it. The MIN now arrives with sign -1, which
     makes it pushed *up* and therefore easy, same as the MAX pushed down.
 
-    rows v=[10,12], w=true. Selecting both: MAX=12, MIN=10, spread 2 <= 3, so
-    the objective is 22. Selecting one leaves the other row's `x*v` at 0, so
-    MIN=0 and the spread exceeds 3. Selecting neither is feasible at 0.
-    The spread constraint therefore only admits the all-or-nothing choice.
+    rows v=[10,12], w=true. Selecting one leaves the other row's `x*v` at 0, so
+    MIN=0 and the spread exceeds 3: the spread constraint only admits the
+    all-or-nothing choice.
     """
-    rows, cols = decidb_cli.execute(
+    _judge_scoped(
+        decidb_cli,
+        scope_solver,
+        [{"id": 1, "v": 10.0, "w": True}, {"id": 2, "v": 12.0, "w": True}],
+        [Decision("x", var_type=VarType.BINARY)],
         """
         SELECT id, v, x FROM (VALUES (1, 10.0, true), (2, 12.0, true)) t(id, v, w)
         DECIDE x(BOOL)
         SUCH THAT max(when w: x * v) - min(when w: x * v) <= 3
         MAXIMIZE SUM(x * v)
-    """
+        ORDER BY id
+    """,
+        [
+            Scoped(
+                (
+                    Reduce("max", _xv, when=lambda r: r["w"]),
+                    Reduce("min", _xv, when=lambda r: r["w"], factor=lambda r: -1.0),
+                ),
+                "<=",
+                (lambda r: {CONSTANT: 3},),
+            )
+        ],
+        ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", _xv),)),
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    chosen = [float(r[ci["v"]]) for r in rows if int(r[ci["x"]]) == 1]
-    assert sorted(chosen) == [10.0, 12.0], f"expected both rows, got {chosen}"
 
 
-def test_composed_minmax_scalar_mult_hard_min(decidb_cli):
+def test_composed_minmax_scalar_mult_hard_min(decidb_cli, scope_solver):
     """`(2 * min(when w: x*v)) + sum(x*v) <= K` — hard-direction composed MIN with
     a scalar multiplier.
 
@@ -1352,25 +1303,33 @@ def test_composed_minmax_scalar_mult_hard_min(decidb_cli):
     ExtractCoefficient fix that stopped dropping the `2` in the un-normalized
     `(2*x)*v`.
 
-    rows v=[10,5], w=true. Folded => MIN(2*x*v) + SUM(x*v) <= 20. Both selected:
-    MIN(20,10)=10 + SUM 15 = 25 > 20 (infeasible). Row1 alone: MIN(20,0)=0 +
-    SUM 10 = 10 (feasible). Row2 alone: obj 5. MAXIMIZE SUM(x*v) => row1 only,
-    objective 10.
+    rows v=[10,5], w=true. Both selected: MIN(20,10)=10 + SUM 15 = 25 > 20
+    (infeasible); one row alone leaves MIN at 0.
     """
-    rows, cols = decidb_cli.execute(
+    _judge_scoped(
+        decidb_cli,
+        scope_solver,
+        [{"id": 1, "v": 10.0, "w": True}, {"id": 2, "v": 5.0, "w": True}],
+        [Decision("x", var_type=VarType.BINARY)],
         """
         SELECT id, v, x FROM (VALUES (1,10.0,true),(2,5.0,true)) t(id,v,w)
         DECIDE x(BOOL)
         SUCH THAT (2 * min(when w: x * v)) + sum(x * v) <= 20
         MAXIMIZE SUM(x * v)
-    """
+        ORDER BY id
+    """,
+        [
+            Scoped(
+                (Reduce("min", _xv, when=lambda r: r["w"], factor=lambda r: 2.0), Reduce("sum", _xv)),
+                "<=",
+                (lambda r: {CONSTANT: 20},),
+            )
+        ],
+        ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", _xv),)),
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    obj = sum(float(r[ci["v"]]) for r in rows if int(r[ci["x"]]) == 1)
-    assert abs(obj - 10.0) <= SOLVER, f"expected obj 10 (row1 only), got {obj}"
 
 
-def test_composed_minmax_scalar_mult_hard_max(decidb_cli):
+def test_composed_minmax_scalar_mult_hard_max(decidb_cli, scope_solver):
     """`SUM(x*v) + MAX(2 * x * v) >= K` — hard-direction composed MAX with a scalar
     factor inside the inner expression. Discriminates the ExtractCoefficient fix:
     the `2` must survive.
@@ -1378,22 +1337,29 @@ def test_composed_minmax_scalar_mult_hard_max(decidb_cli):
     v=[10,5], MINIMIZE SUM(x). With the 2 applied, row1 alone gives
     SUM(x*v)=10 + MAX(2*x*v)=20 = 30 >= 25 — one row suffices. If the 2 were
     dropped, MAX would be 10, row1 gives 20 < 25 and no single row works, forcing
-    two rows. So the optimum count is 1 iff the scalar is correctly applied.
+    two rows.
     """
-    rows, cols = decidb_cli.execute(
+    _judge_scoped(
+        decidb_cli,
+        scope_solver,
+        [{"id": 1, "v": 10.0}, {"id": 2, "v": 5.0}],
+        [Decision("x", var_type=VarType.BINARY)],
         """
         SELECT id, v, x FROM (VALUES (1,10.0),(2,5.0)) t(id,v)
         DECIDE x(BOOL)
         SUCH THAT SUM(x * v) + MAX(2 * x * v) >= 25
         MINIMIZE SUM(x)
-    """
+        ORDER BY id
+    """,
+        [
+            Scoped(
+                (Reduce("sum", _xv), Reduce("max", lambda r: {"x": 2 * r["v"]})),
+                ">=",
+                (lambda r: {CONSTANT: 25},),
+            )
+        ],
+        ScopedObjective(ObjSense.MINIMIZE, (Reduce("sum", lambda r: {"x": 1.0}),)),
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    chosen = [(float(r[ci["v"]]), int(r[ci["x"]])) for r in rows]
-    n_sel = sum(xv for _, xv in chosen)
-    assert n_sel == 1, f"expected exactly 1 row (scalar 2 applied), got {chosen}"
-    sel_v = [v for v, xv in chosen if xv == 1]
-    assert sum(sel_v) + 2 * max(sel_v) >= 25 - SOLVER
 
 
 @pytest.mark.parametrize(
@@ -1610,68 +1576,69 @@ def test_composed_minmax_outer_equality_max(decidb_cli, oracle_solver):
 
     judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
-    # The equality itself, restated on the returned rows.
-    ci = {c: i for i, c in enumerate(cols)}
-    picked = [float(r[ci["v"]]) for r in rows if int(r[ci["x"]]) == 1]
-    assert abs(sum(picked) + max(picked) - 19.0) < SOLVER
 
-
-def test_composed_minmax_outer_equality_min(decidb_cli):
+def test_composed_minmax_outer_equality_min(decidb_cli, scope_solver):
     """`SUM(x*v) + MIN(x*v) = K` — the MIN arm of the same exact pin.
 
     Integer `x` bounded to 1..2 so no row contributes a zero: `MIN` ranges over
     every row, not just the selected ones, so with BOOL variables any unselected
     row would drive it to 0 and the MIN would stop binding.
 
-    v = [10, 5, 7]. Reachable `SUM + MIN` totals over x in {1,2}^3 are 27, 37,
-    34, 34, 44, 44, 44, 54. K = 37 is reached only by x = (2, 1, 1), where MIN
-    is a genuine 5 — an auxiliary pinned on only one side would let that float
-    and admit other assignments.
+    v = [10, 5, 7]. K = 37 is reached only by x = (2, 1, 1), where MIN is a
+    genuine 5 — an auxiliary pinned on only one side would let that float and
+    admit other assignments.
     """
-    rows, cols = decidb_cli.execute(
+    _judge_scoped(
+        decidb_cli,
+        scope_solver,
+        [{"id": 1, "v": 10.0}, {"id": 2, "v": 5.0}, {"id": 3, "v": 7.0}],
+        [Decision("x", lb=1, ub=2)],
         """
         SELECT id, v, x FROM (VALUES (1, 10.0), (2, 5.0), (3, 7.0)) t(id, v)
         DECIDE x(INT)
         SUCH THAT x >= 1 AND x <= 2 AND (SUM(x * v) + MIN(x * v)) = 37
         MAXIMIZE SUM(x * v)
-    """
+        ORDER BY id
+    """,
+        [Scoped((Reduce("sum", _xv), Reduce("min", _xv)), "=", (lambda r: {CONSTANT: 37},))],
+        ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", _xv),)),
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    got = {int(r[ci["id"]]): int(r[ci["x"]]) for r in rows}
-    assert got == {1: 2, 2: 1, 3: 1}, f"expected x = (2, 1, 1), got {got}"
-    total = sum(float(r[ci["v"]]) * got[int(r[ci["id"]])] for r in rows)
-    assert abs(total + min(float(r[ci["v"]]) * got[int(r[ci["id"]])] for r in rows) - 37.0) < SOLVER
 
 
-def test_composed_minmax_between_is_supported(decidb_cli):
+def test_composed_minmax_between_is_supported(decidb_cli, scope_solver):
     """`(SUM(x*v) + MAX(x*v)) BETWEEN 5 AND 12` solves.
 
     BETWEEN is two directional comparisons by the time the composed path sees
     it, so both halves are ordinary supported bounds.
 
     v = [10, 5]. Totals of `SUM + MAX`: {} -> 0, {1} -> 20, {2} -> 10,
-    {1,2} -> 25. Only `{2}` lands in [5, 12], so the optimum is v = 5 with
-    x = (0, 1) — an interior choice, not the greedy `MAXIMIZE` pick.
+    {1,2} -> 25. Only `{2}` lands in [5, 12] — an interior choice, not the
+    greedy `MAXIMIZE` pick.
     """
-    rows, cols = decidb_cli.execute(
+    composed = (Reduce("sum", _xv), Reduce("max", _xv))
+    _judge_scoped(
+        decidb_cli,
+        scope_solver,
+        [{"id": 1, "v": 10}, {"id": 2, "v": 5}],
+        [Decision("x", var_type=VarType.BINARY)],
         """
         SELECT id, v, x FROM (VALUES (1, 10, true), (2, 5, true)) t(id, v, w)
         DECIDE x(BOOL)
         SUCH THAT (SUM(x * v) + MAX(x * v)) BETWEEN 5 AND 12
         MAXIMIZE SUM(x * v)
-    """
+        ORDER BY id
+    """,
+        [
+            Scoped(composed, ">=", (lambda r: {CONSTANT: 5},)),
+            Scoped(composed, "<=", (lambda r: {CONSTANT: 12},)),
+        ],
+        ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", _xv),)),
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    chosen = [float(r[ci["v"]]) for r in rows if int(r[ci["x"]]) == 1]
-    assert chosen == [5.0], f"expected only v=5 selected, got {chosen}"
-    total = sum(chosen) + max(chosen)
-    assert 5 - SOLVER <= total <= 12 + SOLVER, f"BETWEEN bound violated: {total}"
 
 
-def test_composed_minmax_equality_via_degenerate_between(decidb_cli):
-    """Equal BETWEEN endpoints agree with the `= K` spelling.
+def test_composed_minmax_equality_via_degenerate_between(decidb_cli, scope_solver):
+    """Equal BETWEEN endpoints mean `= K`.
 
-    Both mean the same thing and both now solve, so this pins the agreement.
     `= K` is the cheaper spelling — one auxiliary with both pinning sides —
     while equal endpoints arrive as two directional comparisons and allocate an
     auxiliary each. Same answer, more rows.
@@ -1679,18 +1646,21 @@ def test_composed_minmax_equality_via_degenerate_between(decidb_cli):
     v = [10, 5, 7]; reachable `SUM + MAX` totals are 0, 20, 10, 14, 25, 27, 19,
     32. K = 19 is reached only by `{2, 3}`, so the answer is forced.
     """
-    rows, cols = decidb_cli.execute(
+    _judge_scoped(
+        decidb_cli,
+        scope_solver,
+        [{"id": 1, "v": 10}, {"id": 2, "v": 5}, {"id": 3, "v": 7}],
+        [Decision("x", var_type=VarType.BINARY)],
         """
         SELECT id, v, x FROM (VALUES (1, 10, true), (2, 5, true), (3, 7, true)) t(id, v, w)
         DECIDE x(BOOL)
         SUCH THAT (SUM(x * v) + MAX(x * v)) BETWEEN 19 AND 19
         MAXIMIZE SUM(x * v)
-    """
+        ORDER BY id
+    """,
+        [Scoped((Reduce("sum", _xv), Reduce("max", _xv)), "=", (lambda r: {CONSTANT: 19},))],
+        ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", _xv),)),
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    chosen = sorted(float(r[ci["v"]]) for r in rows if int(r[ci["x"]]) == 1)
-    assert chosen == [5.0, 7.0], f"expected v in {{5, 7}}, got {chosen}"
-    assert abs(sum(chosen) + max(chosen) - 19.0) < SOLVER
 
 
 # ----- Composed MIN/MAX in objectives -----
@@ -1776,48 +1746,49 @@ def test_maximize_min_plus_sum_composed_objective(decidb_cli, duckdb_conn, oracl
     judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
-def test_composed_minmax_objective_hard_max(decidb_cli):
+def test_composed_minmax_objective_hard_max(decidb_cli, scope_solver):
     """MAXIMIZE max(when w: x*v) + sum(x*v) — MAX pushed UP is the hard objective
     direction. Without the indicator layer z_k floats up and the objective is
-    unbounded; the layer pins z_k to the true MAX so the optimum is finite.
-
-    rows v=[10,5], w=true, SUM(x)>=1. Selecting both maximizes both terms:
-    SUM(x*v)=15 + MAX(x*v)=10 = 25.
-    """
-    rows, cols = decidb_cli.execute(
+    unbounded; the layer pins z_k to the true MAX so the optimum is finite."""
+    _judge_scoped(
+        decidb_cli,
+        scope_solver,
+        [{"id": 1, "v": 10.0, "w": True}, {"id": 2, "v": 5.0, "w": True}],
+        [Decision("x", var_type=VarType.BINARY)],
         """
         SELECT id, v, x FROM (VALUES (1,10.0,true),(2,5.0,true)) t(id,v,w)
         DECIDE x(BOOL)
         SUCH THAT SUM(x) >= 1
         MAXIMIZE max(when w: x * v) + sum(x * v)
-    """
+        ORDER BY id
+    """,
+        [Scoped((Reduce("sum", lambda r: {"x": 1.0}),), ">=", (lambda r: {CONSTANT: 1},))],
+        ScopedObjective(ObjSense.MAXIMIZE, (Reduce("max", _xv, when=lambda r: r["w"]), Reduce("sum", _xv))),
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    chosen = [float(r[ci["v"]]) for r in rows if int(r[ci["x"]]) == 1]
-    assert set(chosen) == {10.0, 5.0}, f"expected both rows, got {chosen}"
-    assert abs((sum(chosen) + max(chosen)) - 25.0) <= SOLVER
 
 
-def test_composed_minmax_objective_hard_min(decidb_cli):
+def test_composed_minmax_objective_hard_min(decidb_cli, scope_solver):
     """MINIMIZE SUM(x*v) + MIN(x*v) — MIN pushed DOWN is the hard objective
     direction. If z_k were not pinned below the objective would be unbounded
     (z_k -> -inf); the indicator layer pins it to the true MIN.
 
     v=[10,5,3], SUM(x)>=2 (pick >=2 rows). Any 2-row pick leaves one row
-    unselected so MIN(x*v)=0; MINIMIZE then picks the two smallest, {3,5}, for
-    objective SUM(x*v)=8 (MIN term 0). Row v=10 stays out.
-    """
-    rows, cols = decidb_cli.execute(
+    unselected so MIN(x*v)=0."""
+    _judge_scoped(
+        decidb_cli,
+        scope_solver,
+        [{"id": 1, "v": 10.0}, {"id": 2, "v": 5.0}, {"id": 3, "v": 3.0}],
+        [Decision("x", var_type=VarType.BINARY)],
         """
         SELECT id, v, x FROM (VALUES (1,10.0),(2,5.0),(3,3.0)) t(id,v)
         DECIDE x(BOOL)
         SUCH THAT SUM(x) >= 2
         MINIMIZE SUM(x * v) + MIN(x * v)
-    """
+        ORDER BY id
+    """,
+        [Scoped((Reduce("sum", lambda r: {"x": 1.0}),), ">=", (lambda r: {CONSTANT: 2},))],
+        ScopedObjective(ObjSense.MINIMIZE, (Reduce("sum", _xv), Reduce("min", _xv))),
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    chosen = [float(r[ci["v"]]) for r in rows if int(r[ci["x"]]) == 1]
-    assert set(chosen) == {5.0, 3.0}, f"expected the two smallest, got {chosen}"
 
 
 # ============================================================================
@@ -1825,64 +1796,43 @@ def test_composed_minmax_objective_hard_min(decidb_cli):
 # ============================================================================
 
 
-def test_composed_minmax_entity_scoped_multi_row(decidb_cli):
+def test_composed_minmax_entity_scoped_multi_row(decidb_cli, scope_solver):
     """`MINIMIZE SUM(c*open) + MAX(c*open)` over a decision declared per D on a join.
 
-    Three depots, costs 50/40/30; depot 1 joins two routes, the others one each.
-    Charging every row, the objective is
-    ``100*o1 + 40*o2 + 30*o3 + max(50*o1, 50*o1, 40*o2, 30*o3)``, minimised at
-    ``o3 = 1`` for 60.
+    Three depots, costs 50/40/30; depot 1 joins two routes, the others one each,
+    and every row is charged.
 
     Regression for the composed-term binding bug: the composed MIN/MAX rewrite
     lifts sub-expressions out of the objective into their own vector, and the
     column-binding resolver used to skip that vector — so the operator read each
     coefficient reference's *logical* column index as a position in the
     materialized chunk. Here that made ``D.c`` resolve to ``R.rid``, and the
-    query answered depot 2 (objective 80). A single-table source hides it because
-    the two indexings coincide, which is why every pre-existing composed test
-    passed.
-
-    The oracle is enumeration over the eight assignments rather than a solver
-    call, because the instance is small enough to be exhaustive and the point is
-    the objective *value*, not an alternate optimum.
+    query answered depot 2. A single-table source hides it because the two
+    indexings coincide, which is why every pre-existing composed test passed.
     """
-    setup = """
+    co = lambda r: {"open": r["c"]}  # noqa: E731
+    _judge_scoped(
+        decidb_cli,
+        scope_solver,
+        [
+            {"rid": 10, "did": 1, "c": 50},
+            {"rid": 11, "did": 1, "c": 50},
+            {"rid": 12, "did": 2, "c": 40},
+            {"rid": 13, "did": 3, "c": 30},
+        ],
+        [Decision("open", key=("did",), var_type=VarType.BINARY)],
+        """
         WITH D(did, c) AS (VALUES (1, 50), (2, 40), (3, 30)),
              R(rid, did) AS (VALUES (10, 1), (11, 1), (12, 2), (13, 3))
-    """
-    rows, cols = decidb_cli.execute(
-        setup
-        + """
         SELECT R.rid, D.did, open
         FROM D JOIN R ON D.did = R.did
         DECIDE per D: open(BOOL)
         SUCH THAT SUM(open) >= 1
         MINIMIZE SUM(D.c * open) + MAX(D.c * open)
-    """
-    )
-    assert len(rows) == 4
-
-    ci = {c: i for i, c in enumerate(cols)}
-    cost = {1: 50, 2: 40, 3: 30}
-    chosen = {int(r[ci["did"]]): int(r[ci["open"]]) for r in rows}
-
-    row_values = [cost[int(r[ci["did"]])] * int(r[ci["open"]]) for r in rows]
-    decidb_obj = sum(row_values) + max(row_values)
-
-    # Exhaustive oracle over the three entity decisions.
-    best = None
-    for o1 in (0, 1):
-        for o2 in (0, 1):
-            for o3 in (0, 1):
-                if 2 * o1 + o2 + o3 < 1:
-                    continue
-                vals = [50 * o1, 50 * o1, 40 * o2, 30 * o3]
-                total = sum(vals) + max(vals)
-                if best is None or total < best:
-                    best = total
-
-    assert decidb_obj == best, (
-        f"composed MIN/MAX is suboptimal: DeciDB={decidb_obj} (chose {chosen}), " f"optimal={best}"
+        ORDER BY R.rid
+    """,
+        [Scoped((Reduce("sum", lambda r: {"open": 1.0}),), ">=", (lambda r: {CONSTANT: 1},))],
+        ScopedObjective(ObjSense.MINIMIZE, (Reduce("sum", co), Reduce("max", co))),
     )
 
 
@@ -1917,35 +1867,39 @@ def test_an_extremum_past_every_row_bound_is_infeasible(mode_cli, native, clause
     assert diagnosis.returncode == 0 and "infeasible" in diagnosis.stdout, diagnosis.stderr
 
 
-def _brute_force_best(domain, rows, feasible, objective, maximize):
-    """The best objective over every assignment of `domain` to `rows` rows that `feasible` accepts: the exhaustive
-    answer, from no solver."""
-    import itertools
-
-    values = [objective(a) for a in itertools.product(domain, repeat=rows) if feasible(a)]
-    return max(values) if maximize else min(values)
+def _xs(assignment):
+    return [assignment[f"x{i}"] for i in range(3)]
 
 
 @pytest.mark.parametrize("sense", ["MAXIMIZE", "MINIMIZE"])
 def test_an_equality_on_an_extremum_is_both_of_its_relations(decidb_cli, sense):
     """`max(x) = 3` is `max(x) <= 3` (every member, RewriteMinMax) and `max(x) >= 3` (the helper): dropping the first
     lets MAXIMIZE past 3, dropping the second lets MINIMIZE reach 0."""
-    rows, _ = decidb_cli.execute(
-        f"SELECT id, x FROM (VALUES (1), (2), (3)) t(id) DECIDE x(INT) SUCH THAT x <= 5 AND max(x) = 3 {sense} sum(x)"
+    rows = answer(
+        decidb_cli,
+        f"SELECT id, x FROM (VALUES (1), (2), (3)) t(id) DECIDE x(INT) SUCH THAT x <= 5 AND max(x) = 3 {sense} sum(x) "
+        "ORDER BY id",
     )
-    best = _brute_force_best(range(6), 3, lambda a: max(a) == 3, sum, sense == "MAXIMIZE")
-    assert sum(int(r[1]) for r in rows) == best
+    judge_rows(
+        rows,
+        {f"x{i}": range(6) for i in range(3)},
+        lambda a: max(_xs(a)) == 3,
+        lambda a: sum(_xs(a)),
+        sense == "MAXIMIZE",
+    )
 
 
 @pytest.mark.parametrize("bound", ["9", "(SELECT 9)"])
 def test_a_max_beside_a_sum_is_a_helper_whatever_its_bound(decidb_cli, bound):
     """A MAX beside a SUM takes a helper in the aggregate row, for a literal bound and a subquery's alike."""
-    rows, _ = decidb_cli.execute(
+    rows = answer(
+        decidb_cli,
         f"SELECT id, x FROM (VALUES (1), (2), (3)) t(id) DECIDE x(INT) SUCH THAT x <= 4 AND sum(x) + max(x) <= {bound} "
-        "MAXIMIZE sum(x)"
+        "MAXIMIZE sum(x) ORDER BY id",
     )
-    best = _brute_force_best(range(5), 3, lambda a: sum(a) + max(a) <= 9, sum, True)
-    assert sum(int(r[1]) for r in rows) == best
+    judge_rows(
+        rows, {f"x{i}": range(5) for i in range(3)}, lambda a: sum(_xs(a)) + max(_xs(a)) <= 9, lambda a: sum(_xs(a))
+    )
 
 
 def test_a_helpers_definition_rows_precede_the_clause_that_reads_it(decidb_cli, tmp_path):

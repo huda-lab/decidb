@@ -35,7 +35,7 @@ first in the common case. That layer was deleted at the canonicalization refacto
 now reach the rebuild directly.
 
 Covers:
-  - test_nested_product_matches_expanded_spelling: the two spellings agree
+  - test_nested_product_matches_expanded_spelling: one oracle judges both spellings
   - test_nested_product_oracle: SUM(q*(price+x)) <= K, oracle-verified
   - test_nested_product_subtraction: SUM(q*(price-x)), the `-` distribution arm
   - test_nested_product_scaled_reducer: 2 * SUM(q*(price+x)), a second decline path
@@ -58,21 +58,32 @@ from testkit.judge.answer import judge_against_oracle
 _ROWS = [(1, 1.0, 5.0), (2, 2.0, 3.0), (3, 3.0, 1.0)]
 _TABLE = "(VALUES (1, 1.0, 5.0), (2, 2.0, 3.0), (3, 3.0, 1.0)) t(id, q, price)"
 
-# Sum of q*price over every row = 1*5 + 2*3 + 3*1 = 14.
-_DATA_OFFSET = 14.0
+# The data half of each body, SUM(q*price) over every row: it moves to the bound.
+_DATA_OFFSET = sum(q * price for _, q, price in _ROWS)
 _CAP = 18.0
 
 
-def test_nested_product_matches_expanded_spelling(decidb_cli):
-    """``SUM(q*(price+x))`` and ``SUM(q*price + q*x)`` are the same constraint.
+def _oracle(oracle_solver, name, cap):
+    """The oracle's model of a body distributed into data and ``SUM(q*x) <= cap``, maximizing ``SUM(x*q)``: one
+    binary ``x_i`` per row of ``_ROWS``."""
+    oracle_solver.create_model(name)
+    names = [f"x_{i}" for i in range(len(_ROWS))]
+    for n in names:
+        oracle_solver.add_variable(n, VarType.BINARY, lb=0.0, ub=1.0)
+    oracle_solver.add_constraint({names[i]: q for i, (_, q, _) in enumerate(_ROWS)}, "<=", cap, name="budget")
+    oracle_solver.set_objective({names[i]: q for i, (_, q, _) in enumerate(_ROWS)}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    return result
 
-    This is the sharpest form of the check and needs no solver: the two spellings are
-    algebraically identical, so any disagreement is a bug regardless of which one is
-    right. Before the fix the nested spelling reported the query infeasible while the
-    expanded one returned {1, 3}.
+
+def test_nested_product_matches_expanded_spelling(decidb_cli, oracle_solver):
+    """``SUM(q*(price+x))`` and ``SUM(q*price + q*x)`` are the same constraint, so one
+    oracle judges both spellings. Before the fix the nested spelling reported the query
+    infeasible while the expanded one answered.
     """
-
-    def solve(body):
+    result = _oracle(oracle_solver, "nested_product_spellings", _CAP - _DATA_OFFSET)
+    for body in ("q * (price + x)", "q * price + q * x"):
         rows, cols = decidb_cli.execute(
             f"""
             SELECT id, x FROM {_TABLE}
@@ -81,12 +92,7 @@ def test_nested_product_matches_expanded_spelling(decidb_cli):
             MAXIMIZE SUM(x * q)
         """
         )
-        ci = {c: i for i, c in enumerate(cols)}
-        return sorted(int(r[ci["id"]]) for r in rows if int(r[ci["x"]]) == 1)
-
-    nested = solve("q * (price + x)")
-    expanded = solve("q * price + q * x")
-    assert nested == expanded, f"same constraint, different answers: nested={nested}, expanded={expanded}"
+        judge_against_oracle(rows, cols, result, by_data(_ROWS, ["x"]), tolerance=SOLVER)
 
 
 def test_nested_product_oracle(decidb_cli, oracle_solver):
@@ -105,25 +111,7 @@ def test_nested_product_oracle(decidb_cli, oracle_solver):
     """
     )
 
-    oracle_solver.create_model("nested_product_in_reducer")
-    names = [f"x_{i}" for i in range(len(_ROWS))]
-    for n in names:
-        oracle_solver.add_variable(n, VarType.BINARY, lb=0.0, ub=1.0)
-    # SUM(q*price) is data: it moves to the bound.
-    oracle_solver.add_constraint(
-        {names[i]: q for i, (_, q, _) in enumerate(_ROWS)},
-        "<=",
-        _CAP - _DATA_OFFSET,
-        name="budget",
-    )
-    oracle_solver.set_objective({names[i]: q for i, (_, q, _) in enumerate(_ROWS)}, ObjSense.MAXIMIZE)
-    result = oracle_solver.solve()
-    assert result.status == SolverStatus.OPTIMAL
-
-    ci = {c: i for i, c in enumerate(cols)}
-    # And the constraint as the user wrote it actually holds.
-    lhs = sum(float(r[ci["q"]]) * (price + int(r[ci["x"]])) for r, (_, _, price) in zip(rows, _ROWS))
-    assert lhs <= _CAP + SOLVER, f"user-written constraint violated: {lhs} > {_CAP}"
+    result = _oracle(oracle_solver, "nested_product_in_reducer", _CAP - _DATA_OFFSET)
     judge_against_oracle(rows, cols, result, by_data(_ROWS, ["x"]), tolerance=SOLVER)
 
 
@@ -145,28 +133,12 @@ def test_nested_product_subtraction(decidb_cli, oracle_solver):
     """
     )
 
-    oracle_solver.create_model("nested_product_subtraction")
-    names = [f"x_{i}" for i in range(len(_ROWS))]
-    for n in names:
-        oracle_solver.add_variable(n, VarType.BINARY, lb=0.0, ub=1.0)
-    # 14 - SUM(q*x) >= 11  <=>  SUM(q*x) <= 3
-    oracle_solver.add_constraint(
-        {names[i]: q for i, (_, q, _) in enumerate(_ROWS)},
-        "<=",
-        _DATA_OFFSET - bound,
-        name="budget",
-    )
-    oracle_solver.set_objective({names[i]: q for i, (_, q, _) in enumerate(_ROWS)}, ObjSense.MAXIMIZE)
-    result = oracle_solver.solve()
-    assert result.status == SolverStatus.OPTIMAL
-
-    ci = {c: i for i, c in enumerate(cols)}
-    lhs = sum(float(r[ci["q"]]) * (price - int(r[ci["x"]])) for r, (_, _, price) in zip(rows, _ROWS))
-    assert lhs >= bound - SOLVER, f"user-written constraint violated: {lhs} < {bound}"
+    # SUM(q*price) - SUM(q*x) >= 11  <=>  SUM(q*x) <= SUM(q*price) - 11
+    result = _oracle(oracle_solver, "nested_product_subtraction", _DATA_OFFSET - bound)
     judge_against_oracle(rows, cols, result, by_data(_ROWS, ["x"]), tolerance=SOLVER)
 
 
-def test_nested_product_scaled_reducer(decidb_cli):
+def test_nested_product_scaled_reducer(decidb_cli, oracle_solver):
     """``2 * SUM(q*(price+x)) <= 36`` — a scaled reducer over the same body.
 
     When this was written, the parsed-level simplifier distributed such a body before
@@ -176,8 +148,7 @@ def test_nested_product_scaled_reducer(decidb_cli):
     rebuild directly. Kept because the scaled-reducer path multiplies the factor in at
     the physical layer, which the others do not exercise.
 
-    ``2 * (14 + SUM(q*x)) <= 36`` is ``SUM(q*x) <= 4`` — the same model as
-    ``test_nested_product_oracle``, so the same answer is expected.
+    ``2 * (SUM(q*price) + SUM(q*x)) <= 36`` is ``SUM(q*x) <= 18 - SUM(q*price)``.
     """
     rows, cols = decidb_cli.execute(
         f"""
@@ -187,15 +158,14 @@ def test_nested_product_scaled_reducer(decidb_cli):
         MAXIMIZE SUM(x * q)
     """
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    obj = sum(int(r[ci["x"]]) * float(r[ci["q"]]) for r in rows)
-    assert abs(obj - 4.0) <= SOLVER, f"expected objective 4, got {obj}"
+    result = _oracle(oracle_solver, "nested_product_scaled", 36 / 2 - _DATA_OFFSET)
+    judge_against_oracle(rows, cols, result, by_data(_ROWS, ["x"]), tolerance=SOLVER)
 
 
 # One case per physical storage of the operand: int32 (DECIMAL(9,2)), int64 (DECIMAL(18,2)) and double. The table's own
 # DECIMAL(2,1) (int16) is the query of `test_nested_product_oracle`: a cast to the type a column has is no cast.
 @pytest.mark.parametrize("decl", ["DECIMAL(9,2)", "DECIMAL(18,2)", "DOUBLE"])
-def test_nested_product_narrow_decimal_widths(decidb_cli, decl):
+def test_nested_product_narrow_decimal_widths(decidb_cli, oracle_solver, decl):
     """The same query across DECIMAL widths and DOUBLE.
 
     The bug was a physical-width mismatch, so it only appeared where the operand and
@@ -214,6 +184,5 @@ def test_nested_product_narrow_decimal_widths(decidb_cli, decl):
         MAXIMIZE SUM(x * q)
     """
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    obj = sum(int(r[ci["x"]]) * float(r[ci["q"]]) for r in rows)
-    assert abs(obj - 4.0) <= SOLVER, f"{decl}: expected objective 4, got {obj}"
+    result = _oracle(oracle_solver, "nested_product_in_reducer", _CAP - _DATA_OFFSET)
+    judge_against_oracle(rows, cols, result, by_data(_ROWS, ["x"]), tolerance=SOLVER)

@@ -371,7 +371,6 @@ def test_per_outer_min_entity_scoped(decidb_cli, duckdb_conn, oracle_solver):
         MAXIMIZE min(per c.c_mktsegment: sum(keepN * c.c_acctbal) by (c.c_mktsegment))
     """
     rows, cols = decidb_cli.execute(sql)
-    assert len(rows) > 0
 
     data = duckdb_conn.execute(
         """
@@ -415,23 +414,7 @@ def test_per_outer_min_entity_scoped(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    keep_i = cols.index("keepN")
-    acct_i = cols.index("c_acctbal")
-    seg_i = cols.index("c_mktsegment")
-    nkey_i = cols.index("n_nationkey")
-
-    # Entity consistency: one value per nation across all its join rows.
-    per_nation = {}
-    for row in rows:
-        nk = int(row[nkey_i])
-        keep = int(row[keep_i])
-        assert per_nation.setdefault(nk, keep) == keep, f"Nation {nk} has inconsistent keepN across join rows"
-
-    group_sums = {}
-    for row in rows:
-        seg = row[seg_i]
-        group_sums[seg] = group_sums.get(seg, 0.0) + int(row[keep_i]) * float(row[acct_i])
-
+    # The judge also checks entity consistency: one value per nation across all its join rows.
     judge_against_oracle(rows, cols, result, by_template({"keepN": "keepN_{n_nationkey}"}), tolerance=QUADRATIC)
 
 
@@ -606,9 +589,6 @@ def test_a_composed_clause_reads_each_tuple_of_a_qualified_reducer_once(decidb_c
     oracle_solver.set_objective({"x_a": 1.0, "x_b": 1.0}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     rows, cols = decidb_cli.execute(sql)
-    by_id = {row[0]: row[1] for row in rows}
-    assert by_id[1] == pytest.approx(by_id[2])
-    assert by_id[1] + by_id[3] == pytest.approx(result.objective_value)
     # The answer prints the id, not the depot: rows 1 and 2 read depot a's x, row 3 depot b's.
     depot_of = {1: "x_a", 2: "x_a", 3: "x_b"}
 

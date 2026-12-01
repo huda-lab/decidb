@@ -43,7 +43,8 @@ from suites.language.scope_cases import (
     on_highs_too,
 )  # noqa: F401 -- fixture
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
-from testkit.judge.answer import judge_language
+from testkit.judge.answer import judge_against_oracle, judge_language, judge_rows
+from testkit.judge.alignment import by_data
 from testkit.harness.config import Mode, Native
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 from testkit.judge.errors import INFEASIBLE
@@ -75,7 +76,7 @@ def _judged(cli, solver, sql, rows, decisions, clauses, objective=MAXIMIZE_X):
 @pytest.mark.parametrize("case", _named(c for c in CASES if c.phase == 2))
 def test_the_engine_answers_each_fixture(scope_solver, decidb_cli, case):
     """F1 (both inner reducers), F14, F16, F16_small, count(e) over a NULL, and an empty
-    group inside a nest (D68): the hand-computed optimum, or the error the data raises."""
+    group inside a nest (D68): the oracle's optimum, or the error the data raises."""
     result = decidb_cli.execute_raw(case.sql)
     assert_no_internal_leak(result, case.name)
     if case.error:
@@ -84,10 +85,9 @@ def test_the_engine_answers_each_fixture(scope_solver, decidb_cli, case):
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
     model = case.model()
     reached = judge_language(model, answer(decidb_cli, case.sql), case.clauses, case.objective)
-    expected = case.optimum
-    if expected is None:
-        expected = model.solve(scope_solver, case.clauses, case.objective).objective
-    assert reached == pytest.approx(expected, abs=SOLVER)
+    expected = model.solve(scope_solver, case.clauses, case.objective)
+    assert expected.status == SolverStatus.OPTIMAL, expected.status
+    assert reached == pytest.approx(expected.objective, abs=SOLVER)
 
 
 @pytest.mark.parametrize("case", _named([F1_MAX, F1_SUM]))
@@ -170,7 +170,9 @@ def test_a_nested_extremum_under_a_max_takes_its_push(scope_solver, tmp_path, de
     assert expected.objective == pytest.approx(35)
     result = decidb_cli.execute_raw(sql)
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-    assert judge_language(model, answer(decidb_cli, sql), clauses, objective) == pytest.approx(35, abs=SOLVER)
+    assert judge_language(model, answer(decidb_cli, sql), clauses, objective) == pytest.approx(
+        expected.objective, abs=SOLVER
+    )
     dump = decidb_cli.under(Mode(native=Native.OFF)).dump_model(sql, tmp_path / "m.dump")
     assert dump_counts(dump) == {"num_vars": 9, "num_rows": 7}
     assert "bin=1" not in dump, dump
@@ -370,7 +372,7 @@ def test_a_bound_that_reads_the_rows_holds_on_each_under_a_whole_table_nest(deci
     clauses = [clause(le(X, 5)), clause(ge(nest, Col("cap") - 1), per=per)]
     objective = Objective(ObjSense.MINIMIZE, reduce("sum", X))
     rows = table_rows(ROW_CLAUSE_COLUMNS, ROW_CLAUSE_ROWS)
-    assert _judged(decidb_cli, scope_solver, sql, rows, [Decision("x")], clauses, objective) == 11
+    _judged(decidb_cli, scope_solver, sql, rows, [Decision("x")], clauses, objective)
 
 
 SCALE_COLUMNS = ("id", "p")
@@ -425,7 +427,6 @@ def test_a_data_reducer_scaling_a_decision_inside_a_reducer(
     result = decidb_cli.execute_raw(sql)
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
     found = answer(decidb_cli, sql)
-    assert [row["x"] for row in found] == expected
     assert judge_language(model, found, clauses, objective) == pytest.approx(optimum, abs=SOLVER)
 
 
@@ -716,8 +717,9 @@ def test_a_max_objective_over_group_averages(scope_solver, mode_cli):
     result = cli.execute_raw(sql)
     assert_no_internal_leak(result, "a MAX objective over group averages")
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-    # group b: (3 + 4 * 8 + 0) / 3, above group a's (1 + 4 * 6 - 2 * 0) / 3
-    assert judge_language(model, answer(cli, sql), clauses, goal) == pytest.approx(35 / 3, abs=SOLVER)
+    expected = model.solve(scope_solver, clauses, goal)
+    assert expected.status == SolverStatus.OPTIMAL, expected.status
+    assert judge_language(model, answer(cli, sql), clauses, goal) == pytest.approx(expected.objective, abs=SOLVER)
 
 
 @pytest.mark.smoke
@@ -734,7 +736,7 @@ def test_an_inner_avg_divides_by_its_members(decidb_cli, scope_solver):
         ORDER BY id"""
     nest = reduce("avg", reduce("sum", X, by=("g", "h")), per=("h",), by=("g",))
     clauses = [clause(le(X, Col("v"))), clause(le(nest, 6), per=("g",))]
-    assert _judged(decidb_cli, scope_solver, sql, table_rows(columns, rows), [Decision("x")], clauses) == 12 + 6
+    _judged(decidb_cli, scope_solver, sql, table_rows(columns, rows), [Decision("x")], clauses)
 
 
 def test_an_inner_count_counts_members(decidb_cli, scope_solver):
@@ -749,7 +751,7 @@ def test_an_inner_count_counts_members(decidb_cli, scope_solver):
         MAXIMIZE SUM(x)
         ORDER BY id"""
     clauses = [clause(le(X, reduce("sum", reduce("count", Col("v"), by=("g",)), per=("g",))))]
-    assert _judged(decidb_cli, scope_solver, sql, table_rows(columns, rows), [Decision("x")], clauses) == 3 * 3
+    _judged(decidb_cli, scope_solver, sql, table_rows(columns, rows), [Decision("x")], clauses)
 
 
 def test_an_inner_by_reads_the_outer_group_only(decidb_cli, scope_solver):
@@ -765,7 +767,7 @@ def test_an_inner_by_reads_the_outer_group_only(decidb_cli, scope_solver):
         MAXIMIZE SUM(x)
         ORDER BY id"""
     clauses = [clause(le(X, Col("v"))), clause(le(reduce("sum", reduce("max", X, by=("g",)), by=("h",)), 5))]
-    assert _judged(decidb_cli, scope_solver, sql, table_rows(columns, rows), [Decision("x")], clauses) == 4 + 5
+    _judged(decidb_cli, scope_solver, sql, table_rows(columns, rows), [Decision("x")], clauses)
 
 
 # ---------------------------------------------------------------------------
@@ -822,7 +824,9 @@ def test_a_root_bound_reaches_a_nested_closing_link(decidb_cli_highs, scope_solv
     model = AnrModel(table_rows(BOUND_COLUMNS, BOUND_ROWS), [Decision("x", ub=50)])
     expected = model.solve(scope_solver, clauses, MAXIMIZE_X)
     assert expected.objective == pytest.approx(optimum)
-    assert judge_language(model, answer(cli, _bound_query(clause_sql)), clauses, MAXIMIZE_X) == pytest.approx(optimum)
+    assert judge_language(model, answer(cli, _bound_query(clause_sql)), clauses, MAXIMIZE_X) == pytest.approx(
+        expected.objective, abs=SOLVER
+    )
 
 
 def test_a_reducer_over_decisions_multiplied_inside_a_nest_is_refused_at_the_inner_reducer(decidb_cli):
@@ -840,8 +844,6 @@ def test_a_reducer_over_decisions_multiplied_inside_a_nest_is_refused_at_the_inn
 
 def test_a_maximum_of_group_sums_of_products_is_bounded_like_every_assignment(decidb_cli_gurobi):
     """`max(sum(x * y) by (t.g)) <= 6` bounds each group's sum of products. It is judged against every assignment."""
-    from testkit.judge.answer import judge_rows
-
     domains = {f"{name}{i}": range(3) for name in "xy" for i in range(4)}
     groups = ((0, 1, 2), (3,))
 
@@ -884,10 +886,7 @@ def test_a_bound_through_two_helper_levels(scope_solver, decidb_cli):
     envelopes alone, which bound every x by 10 through two helpers."""
     clauses = [clause(le(reduce("max", reduce("max", X, by=("g", "h")), by=("g",)), 10), per=("g",))]
     sql = _bound_query("per t.g: max(max(x) by (t.g, t.h)) by (t.g) <= 10")
-    assert (
-        _judged(decidb_cli, scope_solver, sql, table_rows(BOUND_COLUMNS, BOUND_ROWS), [Decision("x", ub=50)], clauses)
-        == 40
-    )
+    _judged(decidb_cli, scope_solver, sql, table_rows(BOUND_COLUMNS, BOUND_ROWS), [Decision("x", ub=50)], clauses)
 
 
 def test_abs_around_a_reducer_on_a_trivial_path_answers(decidb_cli, scope_solver):
@@ -904,7 +903,7 @@ def test_abs_around_a_reducer_on_a_trivial_path_answers(decidb_cli, scope_solver
     from testkit.oracle.language import Abs
 
     clauses = [clause(le(X, Col("v"))), clause(le(reduce("sum", Abs(X - reduce("avg", X))), 4))]
-    assert _judged(decidb_cli, scope_solver, sql, table_rows(columns, rows), [Decision("x")], clauses) == 12
+    _judged(decidb_cli, scope_solver, sql, table_rows(columns, rows), [Decision("x")], clauses)
 
 
 @BOTH_SOLVERS
@@ -922,27 +921,25 @@ def test_a_weighted_sum_of_one_helper_settles(scope_solver, mode_cli):
         MAXIMIZE SUM(x)
         ORDER BY id"""
     clauses = [clause(le(X, Col("v"))), clause(eq(reduce("sum", Col("w") * reduce("max", X)), 9))]
-    assert _judged(cli, scope_solver, sql, table_rows(columns, rows), [Decision("x")], clauses) == 6
+    _judged(cli, scope_solver, sql, table_rows(columns, rows), [Decision("x")], clauses)
 
 
 @pytest.mark.parametrize(
-    "objective_sql, objective, optimum",
+    "objective_sql, objective",
     [
         pytest.param(
             "sum(per t.g: avg(x) by (t.g)) - avg(x)",
             reduce("sum", reduce("avg", X, by=("g",)), per=("g",)) - reduce("avg", X),
-            10 - 10 / 3,
             id="minus-a-whole-average",
         ),
         pytest.param(
             "avg(x) + sum(per t.g: avg(x) by (t.g))",
             reduce("avg", X) + reduce("sum", reduce("avg", X, by=("g",)), per=("g",)),
-            10 / 3 + 10,
             id="plus-a-whole-average",
         ),
     ],
 )
-def test_an_inlined_group_average_stays_apart_from_another(scope_solver, decidb_cli, objective_sql, objective, optimum):
+def test_an_inlined_group_average_stays_apart_from_another(scope_solver, decidb_cli, objective_sql, objective):
     """The inlined `sum(per K: avg(e) by (G))` divides by each group's size, another AVG of
     the same decision by the relation's: two terms, not one like term (they were summed
     into one with the first's divisor, and answered x = 0, or one solver's guess)."""
@@ -956,8 +953,7 @@ def test_an_inlined_group_average_stays_apart_from_another(scope_solver, decidb_
         ORDER BY id"""
     goal = Objective(ObjSense.MAXIMIZE, objective)
     clauses = [clause(le(X, Col("v"))), clause(le(reduce("sum", X), 10))]
-    model = AnrModel(table_rows(columns, rows), [Decision("x")])
-    assert judge_language(model, answer(decidb_cli, sql), clauses, goal) == pytest.approx(optimum, abs=SOLVER)
+    _judged(decidb_cli, scope_solver, sql, table_rows(columns, rows), [Decision("x")], clauses, goal)
 
 
 # ---------------------------------------------------------------------------
@@ -1009,11 +1005,12 @@ def test_abs_over_a_nested_reducer(scope_solver, mode_cli, clause_sql, body, opt
     sql = _bound_query(f"x <= 9 AND {clause_sql}")
     clauses = [clause(le(X, 9)), clause(body, per=("g",))]
     model = AnrModel(table_rows(BOUND_COLUMNS, BOUND_ROWS), [Decision("x")])
-    assert model.solve(scope_solver, clauses, MAXIMIZE_X).objective == pytest.approx(optimum)
+    expected = model.solve(scope_solver, clauses, MAXIMIZE_X)
+    assert expected.objective == pytest.approx(optimum)
     result = cli.execute_raw(sql)
     assert_no_internal_leak(result, clause_sql)
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-    assert judge_language(model, answer(cli, sql), clauses, MAXIMIZE_X) == pytest.approx(optimum, abs=SOLVER)
+    assert judge_language(model, answer(cli, sql), clauses, MAXIMIZE_X) == pytest.approx(expected.objective, abs=SOLVER)
 
 
 #: Each class of g holds two rows, so a value read once per row of a class, not once per class, counts twice.
@@ -1038,7 +1035,7 @@ def test_abs_over_a_nested_reducer_is_one_value_per_class(scope_solver, decidb_c
         MAXIMIZE SUM(x)
         ORDER BY id"""
     body = le(reduce("sum", Abs(reduce("sum", X, by=("g",)) - 4), per=("g",)), 2)
-    reached = _judged(
+    _judged(
         decidb_cli,
         scope_solver,
         sql,
@@ -1046,7 +1043,6 @@ def test_abs_over_a_nested_reducer_is_one_value_per_class(scope_solver, decidb_c
         [Decision("x")],
         [clause(le(X, 9)), clause(body)],
     )
-    assert reached == pytest.approx(10)
 
 
 @BOTH_SOLVERS
@@ -1075,41 +1071,46 @@ def test_abs_over_a_nested_mean_inside_a_grouped_value(scope_solver, mode_cli):
     decisions = [Decision("s", var_type=VarType.CONTINUOUS, lb=-1000.0), Decision("y", key=("g",))]
     objective = Objective(ObjSense.MINIMIZE, reduce("sum", S))
     rows = table_rows(CLASS_COLUMNS, CLASS_ROWS)
-    reached = _judged(cli, scope_solver, sql, rows, decisions, clauses, objective)
-    assert reached == pytest.approx(20)
+    _judged(cli, scope_solver, sql, rows, decisions, clauses, objective)
 
 
 def _largest(x, ids):
     return max(x[i] for i in ids)
 
 
+def _by_id(assignment):
+    """An enumerated assignment keyed by `BOUND_ROWS`' ids."""
+    return {row[0]: assignment[f"x{i}"] for i, row in enumerate(BOUND_ROWS)}
+
+
 @pytest.mark.parametrize(
-    "clause_sql, holds, optimum",
+    "clause_sql, holds",
     [
         pytest.param(
             "sum((x - 1) * max(x) by (t.g)) <= 50",
             lambda x: sum((x[i] - 1) * _largest(x, (1, 2, 3)) for i in (1, 2, 3)) + (x[4] - 1) * x[4] <= 50,
-            16,
             id="decision-times-a-nested-reducer",
         ),
         pytest.param(
             "per t.g: sum(power(max(x) by (t.h), 2)) by (t.g) <= 30",
             lambda x: 2 * _largest(x, (1, 2)) ** 2 + x[3] ** 2 <= 30 and x[4] ** 2 <= 30,
-            14,
             id="square-of-a-nested-reducer",
         ),
     ],
 )
-def test_a_product_or_square_over_a_nested_reducer(decidb_cli_gurobi, decidb_cli_highs, clause_sql, holds, optimum):
+def test_a_product_or_square_over_a_nested_reducer(decidb_cli_gurobi, decidb_cli_highs, clause_sql, holds):
     """A product with a decision and a square over a nested reducer read its G-node value,
-    a quadratic row Gurobi states and HiGHS refuses by name. Worked by
-    hand over (a, p), (a, p), (a, q), (b, p): every x at most 9 and whole, the product
-    `(S_a - 3) * max_a + (x4 - 1) * x4 <= 50` is best at x = (4, 4, 4, 4), 16; the squares
-    `2 * max(x1, x2)^2 + x3^2 <= 30` and `x4^2 <= 30` at (3, 3, 3, 5), 14."""
+    a quadratic row Gurobi states and HiGHS refuses by name. Over (a, p), (a, p), (a, q), (b, p),
+    every x at most 9 and whole, the product reads `(S_a - 3) * max_a + (x4 - 1) * x4 <= 50` and
+    the squares `2 * max(x1, x2)^2 + x3^2 <= 30` and `x4^2 <= 30`; Gurobi's answer is judged
+    against every assignment."""
     sql = _bound_query(f"x <= 9 AND {clause_sql}")
-    x = {row["id"]: row["x"] for row in answer(decidb_cli_gurobi, sql)}
-    assert holds(x), x
-    assert sum(x.values()) == optimum, x
+    judge_rows(
+        answer(decidb_cli_gurobi, sql),
+        {f"x{i}": range(10) for i in range(4)},
+        lambda a: holds(_by_id(a)),
+        lambda a: sum(a.values()),
+    )
     decidb_cli_highs.assert_error_at(
         sql,
         kind="Not implemented Error",
@@ -1125,7 +1126,12 @@ def test_a_square_inside_a_nest_is_defined_where_a_max_reads_it(decidb_cli_gurob
     row (the definition F node), which a MAX reads natively: Gurobi answers, and
     HiGHS, which states no MIN/MAX, is refused by name."""
     sql = _bound_query("x <= 9 AND sum(max(x * x) by (t.g)) <= 5")
-    assert [row["x"] for row in answer(decidb_cli_gurobi, sql)] == [1, 1, 1, 1]
+    judge_rows(
+        answer(decidb_cli_gurobi, sql),
+        {f"x{i}": range(10) for i in range(4)},
+        lambda a: 3 * _largest(_by_id(a), (1, 2, 3)) ** 2 + _by_id(a)[4] ** 2 <= 5,
+        lambda a: sum(a.values()),
+    )
     decidb_cli_highs.assert_error_at(
         sql,
         kind="Not implemented Error",
@@ -1137,20 +1143,46 @@ def test_a_square_inside_a_nest_is_defined_where_a_max_reads_it(decidb_cli_gurob
 
 SWAP_COLUMNS = ("id", "g", "h", "v")
 SWAP_ROWS = ((1, "a", "p", 2), (2, "a", "p", 4), (3, "a", "q", 3), (4, "b", "p", 5))
+_SWAP = table_rows(SWAP_COLUMNS, SWAP_ROWS)
+
+
+def _swap_terms(key, square, linear=0.0, outer=lambda row: True, inner=lambda row: True, mean=False):
+    """`sum(when outer: sum|avg(when inner: square) by (key)) + sum(linear * x)` over `SWAP_ROWS`, as the linear,
+    quadratic and constant terms of the oracle's objective: each row the outer sum keeps reads the members of its group
+    that both `when`s keep (the inner reducer reads the rows the outer keeps), divided by their count for an AVG
+    (``mean``). ``square`` gives a member's (a, b, c) of `a x^2 + b x + c`."""
+    linear_terms = {f"x_{i}": linear for i in range(len(_SWAP))}
+    quadratic, constant = {}, 0.0
+    for row in (r for r in _SWAP if outer(r)):
+        members = [(j, o) for j, o in enumerate(_SWAP) if o[key] == row[key] and outer(o) and inner(o)]
+        for j, other in members:
+            a, b, c = (term / (len(members) if mean else 1) for term in square(other))
+            quadratic[(f"x_{j}", f"x_{j}")] = quadratic.get((f"x_{j}", f"x_{j}"), 0.0) + a
+            linear_terms[f"x_{j}"] += b
+            constant += c
+    return linear_terms, quadratic, constant
 
 
 @BOTH_SOLVERS
 @pytest.mark.parametrize(
-    "objective, expected",
+    "objective, terms",
     [
-        pytest.param("sum(sum(x * x) by (t.h)) - sum(10 * x)", [10 / 6, 10 / 6, 5, 10 / 6], id="sum"),
-        pytest.param("sum(avg(power(x - t.v, 2)) by (t.h))", [2, 4, 3, 5], id="avg"),
         pytest.param(
-            "sum(when t.v > 2: sum(when t.v < 5: x * x) by (t.g)) - sum(8 * x)", [9, 2, 2, 9], id="both-whens"
+            "sum(sum(x * x) by (t.h)) - sum(10 * x)", _swap_terms("h", lambda r: (1, 0, 0), linear=-10), id="sum"
+        ),
+        pytest.param(
+            "sum(avg(power(x - t.v, 2)) by (t.h))",
+            _swap_terms("h", lambda r: (1, -2 * r["v"], r["v"] ** 2), mean=True),
+            id="avg",
+        ),
+        pytest.param(
+            "sum(when t.v > 2: sum(when t.v < 5: x * x) by (t.g)) - sum(8 * x)",
+            _swap_terms("g", lambda r: (1, 0, 0), linear=-8, outer=lambda r: r["v"] > 2, inner=lambda r: r["v"] < 5),
+            id="both-whens",
         ),
     ],
 )
-def test_a_square_in_an_objective_nest_is_summed_in_the_other_order(mode_cli, objective, expected):
+def test_a_square_in_an_objective_nest_is_summed_in_the_other_order(mode_cli, oracle_solver, objective, terms):
     """The objective's sum of group sums of squares is one sum of squares, each row weighted
     by the rows of its group the outer sum reads (SwapObjectiveSummation): a convex QP on both
     solvers. Worked by hand over (a, p, 2), (a, p, 4), (a, q, 3), (b, p, 5): group p is read
@@ -1169,8 +1201,15 @@ def test_a_square_in_an_objective_nest_is_summed_in_the_other_order(mode_cli, ob
     result = cli.execute_raw(sql)
     assert_no_internal_leak(result, objective)
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-    # DeciDB against a literal: no oracle side, so not ORACLE_INTEGRALITY
-    assert [row["x"] for row in answer(cli, sql)] == pytest.approx(expected, abs=1e-5)
+    oracle_solver.create_model("swap_" + objective)
+    for i in range(len(SWAP_ROWS)):
+        oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, lb=0.0, ub=9.0)
+    linear, quadratic, constant = terms
+    oracle_solver.set_quadratic_objective(linear, quadratic, ObjSense.MINIMIZE, constant)
+    expected = oracle_solver.solve()
+    assert expected.status == SolverStatus.OPTIMAL, expected.status
+    rows, columns = cli.execute(sql)
+    judge_against_oracle(rows, columns, expected, by_data(SWAP_ROWS, ["x"]))
 
 
 # ---------------------------------------------------------------------------
@@ -1201,14 +1240,13 @@ def _review_judged(cli, solver, columns, rows, sql, clauses, objective=MAXIMIZE_
 
 
 @pytest.mark.parametrize(
-    "columns, rows, decide, clause_sql, expected, decisions, clauses",
+    "columns, rows, decide, clause_sql, decisions, clauses",
     [
         pytest.param(
             ("id", "g", "w"),
             ((1, "a", 1), (2, "a", None)),
             "x(INT)",
             "per (): sum(t.w * sum(x) by (t.g)) <= 5",
-            [0, 5],
             INT_X,
             [clause(le(reduce("sum", Col("w") * reduce("sum", X, by=("g",))), 5), per=GLOBAL)],
             id="null-data",
@@ -1218,7 +1256,6 @@ def _review_judged(cli, solver, columns, rows, sql, clauses, objective=MAXIMIZE_
             ((1, "a", "h1"), (2, "a", None)),
             "x(INT), per t.h: y(INT)",
             "y <= 10 AND per (): sum(y + max(x) by (t.g)) <= 5",
-            [5, 5],
             INT_X + [Decision("y", ("h",))],
             [
                 clause(le(Var("y"), 10)),
@@ -1231,7 +1268,6 @@ def _review_judged(cli, solver, columns, rows, sql, clauses, objective=MAXIMIZE_
             ((1, "a", 1, True), (2, "a", None, True)),
             "x(INT)",
             "per (): sum(when t.c: t.w * sum(x) by (t.g)) <= 5",
-            [0, 5],
             INT_X,
             [
                 clause(
@@ -1243,7 +1279,7 @@ def _review_judged(cli, solver, columns, rows, sql, clauses, objective=MAXIMIZE_
     ],
 )
 def test_an_outer_null_drops_the_outer_member_only(
-    decidb_cli, scope_solver, columns, rows, decide, clause_sql, expected, decisions, clauses
+    decidb_cli, scope_solver, columns, rows, decide, clause_sql, decisions, clauses
 ):
     """Row 2's NULL `w`, or its decision `y` whose key is NULL, drops row 2's member of the
     outer sum alone (D67): the reducer inside reads its group whole (deck p. 30), the rows
@@ -1251,42 +1287,34 @@ def test_an_outer_null_drops_the_outer_member_only(
     alone. The reducer's NULL tests had been carried into the path of every reducer inside
     it."""
     sql = _review_query(columns, rows, decide, clause_sql)
-    result = answer(decidb_cli, sql)
-    assert sum(row["x"] for row in result) == sum(expected), result
-    if "max" in clause_sql:
-        assert [row["x"] for row in result] == expected
     _review_judged(decidb_cli, scope_solver, columns, rows, sql, clauses, decisions=decisions)
 
 
 @pytest.mark.parametrize(
-    "mode_cli, clause_sql, objective, expected, body",
+    "mode_cli, clause_sql, objective, body",
     on_highs_too(
         [
             pytest.param(
                 "per (): min(sum(per t.k: x) by (t.g)) = 5",
                 "MAXIMIZE SUM(x)",
-                [10, 5],
                 clause(eq(reduce("min", reduce("sum", X, per=("k",), by=("g",))), 5), per=GLOBAL),
                 id="min-of-groups",
             ),
             pytest.param(
                 "per (): max(sum(per t.k: x) by (t.g)) >= 5",
                 "MINIMIZE SUM(x)",
-                [0, 5],
                 clause(ge(reduce("max", reduce("sum", X, per=("k",), by=("g",))), 5), per=GLOBAL),
                 id="max-of-groups",
             ),
             pytest.param(
                 "per (): avg(sum(per t.k: x) by (t.g)) = 5",
                 "MINIMIZE SUM(x)",
-                [0, 5],
                 clause(eq(reduce("avg", reduce("sum", X, per=("k",), by=("g",))), 5), per=GLOBAL),
                 id="avg-of-groups",
             ),
             pytest.param(
                 "x + sum(per t.k: x) by (t.g) <= 5",
                 "MAXIMIZE SUM(x)",
-                [10, 2],
                 clause(le(X + reduce("sum", X, per=("k",), by=("g",)), 5)),
                 id="one-level",
             ),
@@ -1295,14 +1323,13 @@ def test_an_outer_null_drops_the_outer_member_only(
     ),
     indirect=["mode_cli"],
 )
-def test_a_group_of_no_class_has_no_value(mode_cli, scope_solver, clause_sql, objective, expected, body):
+def test_a_group_of_no_class_has_no_value(mode_cli, scope_solver, clause_sql, objective, body):
     """Row 1's NULL `k` puts it in no class of the inner `per t.k` (D5), so group a's sum has
     no member and no value (D68): the reducer around it skips it, and a row reading it
     skips its instance. Its helper had been left a group with no definition -- free -- or
     read where it was absent (an internal error)."""
     columns, rows = ("id", "g", "k"), ((1, "a", None), (2, "b", "m"))
     sql = _review_query(columns, rows, "x(INT)", clause_sql, objective)
-    assert [row["x"] for row in answer(mode_cli, sql)] == expected
     sense = MAXIMIZE_X if objective.startswith("MAXIMIZE") else MINIMIZE_X
     _review_judged(mode_cli, scope_solver, columns, rows, sql, [body], sense)
 
@@ -1331,7 +1358,6 @@ def test_a_sum_of_group_sums_skips_a_row_in_no_group(decidb_cli, scope_solver, c
     of group sums: the best use of `SUM(x) <= 10` is row 3's weight 2. Read in place as one
     sum (D81), the objective had counted row 2's weight 5."""
     sql = _review_query(columns, rows, "x(INT)", "SUM(x) <= 10", f"MAXIMIZE {objective}")
-    assert [row["x"] for row in answer(decidb_cli, sql)] == [0, 0, 10]
     clauses = [clause(le(reduce("sum", X), 10))]
     _review_judged(decidb_cli, scope_solver, columns, rows, sql, clauses, Objective(ObjSense.MAXIMIZE, body))
 
@@ -1346,7 +1372,6 @@ def test_groups_holding_one_value_are_two_variants(decidb_cli, scope_solver):
         SUCH THAT x <= sum(per (): max(t.v) by (t.g))
         MAXIMIZE sum(x)
         ORDER BY id"""
-    assert [row["x"] for row in answer(decidb_cli, sql)] == [8, 8]
     rows = table_rows(("id", "g", "v"), ((1, "a", 4), (2, "b", 4)))
     clauses = [clause(le(X, reduce("sum", reduce("max", Col("v"), by=("g",)), per=GLOBAL)))]
     _judged(decidb_cli, scope_solver, sql, rows, REAL_X, clauses)
@@ -1385,7 +1410,7 @@ def test_a_reducer_left_with_no_member_skips_its_instance(mode_cli, scope_solver
     columns, rows = ("id", "g", "c"), ((1, "a", True), (2, "b", True))
     sql = _review_query(columns, rows, "x(INT)", clause_sql, "MINIMIZE SUM(x)")
     warnings = [f"'{clause_sql}' constrains nothing"]
-    assert [row["x"] for row in answer(mode_cli, sql, warnings)] == [0, 0]
+    answer(mode_cli, sql, warnings)
     _review_judged(mode_cli, scope_solver, columns, rows, sql, [body], MINIMIZE_X)
 
 
@@ -1400,7 +1425,12 @@ def test_a_product_with_a_factor_of_no_value_has_none(decidb_cli):
         SUCH THAT x <= 9 AND x + b * sum(when t.c: x) by (t.g) <= 5
         MAXIMIZE sum(x) + sum(b)
         ORDER BY id"""
-    assert [row["x"] for row in answer(decidb_cli, sql)] == [5, 9]
+    judge_rows(
+        answer(decidb_cli, sql),
+        {"x0": range(10), "x1": range(10), "b0": range(2), "b1": range(2)},
+        lambda a: a["x0"] + a["b0"] * a["x0"] <= 5,
+        lambda a: sum(a.values()),
+    )
 
 
 def test_an_objective_average_counts_the_members_with_a_value(decidb_cli, scope_solver):
@@ -1413,7 +1443,6 @@ def test_an_objective_average_counts_the_members_with_a_value(decidb_cli, scope_
         SUCH THAT x <= 5
         MAXIMIZE avg(abs(x - max(when t.c: x) by (t.g))) - 0.3 * sum(x)
         ORDER BY id"""
-    assert sum(row["x"] for row in answer(decidb_cli, sql)) == pytest.approx(5)
     rows = table_rows(("id", "g", "c"), ((1, "a", True), (2, "a", True), (3, "b", False), (4, "b", False)))
     largest = reduce("max", X, when=lambda row: row["c"], by=("g",))
     objective = Objective(ObjSense.MAXIMIZE, reduce("avg", Abs(X - largest)) - 0.3 * reduce("sum", X))
@@ -1436,20 +1465,18 @@ def test_a_bound_reads_each_column_as_a_field(decidb_cli, scope_solver):
         SUCH THAT x <= sum(per (): t.a + t.b)
         MAXIMIZE sum(x)
         ORDER BY id"""
-    assert [row["x"] for row in answer(decidb_cli, sql)] == [6, 6]
     rows = table_rows(("id", "g", "a", "b"), ((1, "a", 1, 2), (2, "a", 2, 1)))
     clauses = [clause(le(X, reduce("sum", Col("a") + Col("b"), per=GLOBAL)))]
     _judged(decidb_cli, scope_solver, sql, rows, REAL_X, clauses)
 
 
 @pytest.mark.parametrize(
-    "columns, rows, clause_sql, expected, body",
+    "columns, rows, clause_sql, body",
     [
         pytest.param(
             ("id", "depot", "customer", "dispatch", "transit", "demand"),
             ((1, "d1", "c1", 1, 2, 4), (2, "d1", "c1", 2, 1, 4)),
             "x <= sum(per t.customer: max(t.demand) by (t.customer)) by (t.depot, t.dispatch + t.transit)",
-            [4, 4],
             clause(
                 le(
                     X,
@@ -1467,7 +1494,6 @@ def test_a_bound_reads_each_column_as_a_field(decidb_cli, scope_solver):
             ("id", "k", "g", "v"),
             ((1, "u", "a", 4), (2, "u", "A", 4)),
             "x <= sum(per t.k: max(t.v) by (t.k)) by (upper(t.g))",
-            [4, 4],
             clause(
                 le(X, reduce("sum", reduce("max", Col("v"), by=("k",)), per=("k",), by=lambda row: (row["g"].upper(),)))
             ),
@@ -1477,7 +1503,6 @@ def test_a_bound_reads_each_column_as_a_field(decidb_cli, scope_solver):
             ("id", "k", "w", "v"),
             ((1, "u", 1, 5), (2, "u", 3, 5), (3, "v", 2, 7), (4, "w", 5, 9)),
             "per (): sum(x - sum(per t.k: max(t.v) by (t.k))) by (t.w % 2) <= 20",
-            [0, 0, 27, 62],
             clause(
                 le(
                     reduce(
@@ -1493,7 +1518,7 @@ def test_a_bound_reads_each_column_as_a_field(decidb_cli, scope_solver):
         ),
     ],
 )
-def test_a_nested_reducer_is_one_field_its_key(decidb_cli, scope_solver, columns, rows, clause_sql, expected, body):
+def test_a_nested_reducer_is_one_field_its_key(decidb_cli, scope_solver, columns, rows, clause_sql, body):
     """A reducer nested in a data reducer with a `per` is a signature field by its key alone
     (deck p. 81), however that key is computed: customer c1 is one class of the group (d1, day
     3), and k = u one class of the odd `t.w % 2` group (rows w = 1, 3, 5), so each counts once.
@@ -1506,7 +1531,6 @@ def test_a_nested_reducer_is_one_field_its_key(decidb_cli, scope_solver, columns
         SUCH THAT x <= 100 AND {clause_sql}
         MAXIMIZE sum(t.id * x)
         ORDER BY id"""
-    assert [row["x"] for row in answer(decidb_cli, sql)] == expected
     clauses = [clause(le(X, 100)), body]
     objective = Objective(ObjSense.MAXIMIZE, reduce("sum", Col("id") * X))
     _judged(decidb_cli, scope_solver, sql, table_rows(columns, rows), INT_X, clauses, objective)

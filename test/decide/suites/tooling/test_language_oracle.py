@@ -1,15 +1,13 @@
 """Self-checks of the ANR reference evaluator, ``testkit/oracle/language.py``, which every ANR suite
 judges against.
 
-Three independent readings must agree with it:
+Two independent readings must agree with it:
 
 1. **The deck and the rulings, by hand.** Every ``suites.language.cases.Case`` pins the instances
    the deck or a ruling computes by hand, its optimum, or the error its data raises.
 2. **Exhaustive enumeration** over small domains: the solved model (pick and sign
    indicators, strict stepping) and the numeric reading of the same instances find the
    same optimum.
-3. **DeciDB's feasibility with every decision fixed**, against the oracle's, assignment
-   by assignment (the status grid): a check no de-duplication after solving can pass.
 """
 
 import pytest
@@ -21,14 +19,11 @@ from suites.language.cases import (
     F5_OFFSET_FIRST_ROW,
     F5_WEEKLY,
     F5_WEEKLY_ROW,
-    decidb_feasible,
-    fixing_clauses,
 )
 from testkit.oracle.language import (
     FIRST,
     AnrModel,
     At,
-    Col,
     Column,
     Decision,
     Extremum,
@@ -43,7 +38,7 @@ from testkit.oracle.language import (
     previous,
     reduce,
 )
-from suites.language.scope_cases import scope_solver, table, table_rows  # noqa: F401 -- fixture
+from suites.language.scope_cases import scope_solver, table_rows  # noqa: F401 -- fixture
 from testkit.oracle.model import SolverStatus
 from testkit.oracle.tolerance import SOLVER
 
@@ -165,51 +160,3 @@ def test_enumeration_agrees_with_the_solved_model(case, scope_solver):
     if solved.status == SolverStatus.OPTIMAL:
         assert exhaustive.objective == pytest.approx(solved.objective, abs=SOLVER)
         assert model.feasible(model.generate(case.clauses), solved.values)
-
-
-# ---------------------------------------------------------------------------
-# 3. The status grid: DeciDB's feasibility with every decision fixed
-# ---------------------------------------------------------------------------
-
-
-def _status_grid(cli, model, clauses, template, alias, id_column, domains):
-    instances = model.generate(clauses)
-    outcomes, mismatches = set(), []
-    for values in model.assignments(domains):
-        expected = model.feasible(instances, values)
-        outcomes.add(expected)
-        sql = template.format(fix=fixing_clauses(model, values, alias, id_column))
-        if decidb_feasible(cli, sql) != expected:
-            mismatches.append({model.label(column): value for column, value in values.items()})
-    assert outcomes == {True, False}, "the grid must hold feasible and infeasible assignments"
-    assert not mismatches, f"DeciDB and the oracle disagree on {len(mismatches)} assignments: {mismatches[:5]}"
-
-
-GRID_COLUMNS = ("id", "g", "cap")
-GRID_DATA = ((1, "a", 3), (2, "a", 2), (3, "b", 3))
-
-
-def test_status_grid_over_a_helper_decision(decidb_cli):
-    """A per-row decision beside a reducer: today's value rewrite."""
-    model = AnrModel(table_rows(GRID_COLUMNS, GRID_DATA), [Decision("x")])
-    clauses = [clause(le(X, Col("cap"))), clause(le(X, 0.5 * reduce("sum", X, by=("g",)) + 1))]
-    template = (
-        f"SELECT id, x {table('t', GRID_COLUMNS, GRID_DATA)} DECIDE x(INT) "
-        "SUCH THAT x <= t.cap AND x <= 0.5 * sum(x) by (t.g) + 1 AND {fix} MAXIMIZE sum(x) ORDER BY id"
-    )
-    _status_grid(decidb_cli, model, clauses, template, "t", "id", {"x": range(0, 4)})
-
-
-KEYED_COLUMNS = ("id", "g", "h", "cap")
-KEYED_DATA = ((1, "a", "p", 4), (2, "a", "q", 4), (3, "b", "p", 5))
-
-
-def test_status_grid_over_a_keyed_decision(decidb_cli):
-    """A keyed decision read on two rows of a ``per`` class."""
-    model = AnrModel(table_rows(KEYED_COLUMNS, KEYED_DATA), [Decision("x", ("h",))])
-    clauses = [clause(le(reduce("sum", X, by=("g",)), Col("cap")), per=("g",))]
-    template = (
-        f"SELECT id, x {table('t', KEYED_COLUMNS, KEYED_DATA)} DECIDE per t.h: x(INT) "
-        "SUCH THAT per t.g: sum(x) by (t.g) <= t.cap AND {fix} MAXIMIZE sum(x) ORDER BY id"
-    )
-    _status_grid(decidb_cli, model, clauses, template, "t", "id", {"x": range(0, 6)})

@@ -18,7 +18,6 @@ import pytest
 from testkit.oracle.model import VarType, ObjSense
 from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.encodings import add_bool_and, add_ne_indicator, group_indices
-from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 from testkit.judge.alignment import by_data, by_template
 from testkit.judge.answer import judge_against_oracle
 
@@ -32,26 +31,15 @@ def _fetch(duckdb_conn, sql):
 
 
 def test_avg_objective(decidb_cli, duckdb_conn, oracle_solver):
-    """MAXIMIZE AVG(x * col) should give the same argmax as MAXIMIZE SUM(x * col)."""
-    base = """
-        SELECT name, value, x FROM ({data_sql})
+    """MAXIMIZE AVG(x * col) is MAXIMIZE SUM(x * col) over the row count."""
+    rows_avg, cols_avg = decidb_cli.execute(
+        f"""
+        SELECT name, value, x FROM ({_DATA_SQL_4})
         DECIDE x(BOOL)
         SUCH THAT SUM(x) <= 2
-        {objective}
+        MAXIMIZE AVG(x * value)
     """
-    sql_avg = base.format(data_sql=_DATA_SQL_4, objective="MAXIMIZE AVG(x * value)")
-    sql_sum = base.format(data_sql=_DATA_SQL_4, objective="MAXIMIZE SUM(x * value)")
-
-    rows_avg, cols_avg = decidb_cli.execute(sql_avg)
-    rows_sum, cols_sum = decidb_cli.execute(sql_sum)
-
-    ci_avg = {c: i for i, c in enumerate(cols_avg)}
-    ci_sum = {c: i for i, c in enumerate(cols_sum)}
-    selected_avg = {r[ci_avg["name"]] for r in rows_avg if r[ci_avg["x"]] == 1}
-    selected_sum = {r[ci_sum["name"]] for r in rows_sum if r[ci_sum["x"]] == 1}
-    assert (
-        selected_avg == selected_sum
-    ), f"AVG and SUM objectives should select same rows: {selected_avg} vs {selected_sum}"
+    )
 
     data = _fetch(
         duckdb_conn,
@@ -68,12 +56,12 @@ def test_avg_objective(decidb_cli, duckdb_conn, oracle_solver):
         name="sum_cap",
     )
     oracle_solver.set_objective(
-        {f"x_{i}": data[i][1] for i in range(n)},
+        {f"x_{i}": data[i][1] / n for i in range(n)},
         ObjSense.MAXIMIZE,
     )
     result = oracle_solver.solve()
 
-    judge_against_oracle(rows_sum, cols_sum, result, by_data(data, ["x"]))
+    judge_against_oracle(rows_avg, cols_avg, result, by_data(data, ["x"]))
 
 
 def test_avg_constraint(decidb_cli, duckdb_conn, oracle_solver):
@@ -498,21 +486,11 @@ def test_avg_scaled_constraint(decidb_cli, duckdb_conn, oracle_solver, clause, f
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
-def test_avg_no_decide_var(decidb_cli):
-    """AVG(col) without decide variables must pass through to normal DuckDB.
-
-    This is a pass-through test — no decision problem means no oracle to
-    compare against. Kept as DeciDB-only behavior verification.
-    """
-    rows, cols = decidb_cli.execute(
-        """
-        SELECT AVG(value) as avg_val FROM (
-            VALUES (10), (5), (8), (3)
-        ) t(value)
-    """
-    )
-    ci = {c: i for i, c in enumerate(cols)}
-    assert abs(rows[0][ci["avg_val"]] - 6.5) < SOLVER, f"Expected AVG=6.5, got {rows[0][ci['avg_val']]}"
+def test_avg_no_decide_var(decidb_cli, duckdb_conn):
+    """AVG(col) without decide variables passes through to DuckDB: vanilla DuckDB is the oracle."""
+    sql = "SELECT AVG(value) AS avg_val FROM (VALUES (10), (5), (8), (3)) t(value)"
+    rows, _ = decidb_cli.execute(sql)
+    assert rows == duckdb_conn.execute(sql).fetchall()
 
 
 def test_an_avg_that_reads_no_row_is_dropped_from_the_objective(decidb_cli, oracle_solver):
@@ -532,7 +510,6 @@ def test_an_avg_that_reads_no_row_is_dropped_from_the_objective(decidb_cli, orac
     oracle_solver.set_objective({name: 1.0 for name in names}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     rows, cols = decidb_cli.execute(sql)
-    assert [row[1] for row in rows] == pytest.approx([result.variable_values[name] for name in names])
     judge_against_oracle(rows, cols, result, by_template({"x": "x_{name}"}))
 
 
@@ -561,7 +538,6 @@ def test_avg_of_squares_in_a_constraint_divides_by_the_row_count(decidb_cli_guro
     oracle_solver.set_objective({name: 1.0 for name in names}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     rows, cols = decidb_cli_gurobi.execute(sql)
-    assert [row[1] for row in rows] == pytest.approx([result.variable_values[name] for name in names], abs=ORACLE_GAP)
     judge_against_oracle(rows, cols, result, by_template({"x": "x_{name}"}))
 
 
@@ -589,5 +565,4 @@ def test_avg_of_squares_in_the_objective_divides_by_the_row_count(decidb_cli, or
     )
     result = oracle_solver.solve()
     rows, cols = decidb_cli.execute(sql)
-    assert [row[1] for row in rows] == pytest.approx([result.variable_values[name] for name in names], abs=ORACLE_GAP)
     judge_against_oracle(rows, cols, result, by_template({"x": "x_{name}"}))

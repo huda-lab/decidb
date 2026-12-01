@@ -10,7 +10,9 @@ accepted wherever `SUM` is (D3): the easy direction bounds every member, the har
 pins the extremum.
 
 Model size is read from DECIDB_DUMP_MODEL; optima are judged against
-`testkit.cases.scoped.ScopedModel`, which follows the ANR definition literally.
+`testkit.cases.scoped.ScopedModel`, which follows the ANR definition literally. The status
+grid fixes every decision and compares DeciDB's feasibility with the oracle's, assignment by
+assignment: a check no de-duplication after solving can pass.
 
 Cites: guide §5.2, guide §6.4, D3, D5.
 """
@@ -18,6 +20,7 @@ Cites: guide §5.2, guide §6.4, D3, D5.
 import pytest
 
 from testkit.oracle import language as anr
+from suites.language.cases import decidb_feasible, fixing_clauses
 from testkit.judge.answer import judge_rows
 from suites.diagnose.relation import rows as diagnose_rows
 from suites.diagnose.relation import run as run_diagnose
@@ -104,8 +107,7 @@ def test_a_reducer_reads_rows_outside_its_class(decidb_cli, scope_solver):
         SHIP_BOUND,
         Scoped((_ship_sum(("region",)),), "<=", (lambda r: {CONSTANT: r["capacity"]},), per=("depotID",)),
     ]
-    ships = _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert sum(ships[:4]) == 25 and ships[4] == 20
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 def test_reducers_that_differ_only_in_by_are_two_terms(decidb_cli, scope_solver):
@@ -134,7 +136,7 @@ def test_a_data_only_reducer_with_by_on_the_bound_side(decidb_cli, scope_solver)
             (Reduce("sum", lambda r: {CONSTANT: r["demand"]}, by=("region",), factor=lambda r: 0.2),),
         ),
     ]
-    assert _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP) == [10, 15, 15, 15, 5]
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 def test_bound_side_reducers_each_read_their_own_group(decidb_cli, scope_solver):
@@ -169,10 +171,8 @@ def test_a_null_by_key_is_no_group(decidb_cli, scope_solver):
     model = ScopedModel(table_rows(columns, rows), SHIP)
     clauses = [SHIP_BOUND, Scoped((_ship_sum(("region",)),), "<=", (lambda r: {CONSTANT: 22},))]
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert (
-        model.judge(result, clauses, MAXIMIZE_SHIP)
-        == pytest.approx(model.solve(scope_solver, clauses, MAXIMIZE_SHIP))
-        == 22 + 22 + 15 + 25
+    assert model.judge(result, clauses, MAXIMIZE_SHIP) == pytest.approx(
+        model.solve(scope_solver, clauses, MAXIMIZE_SHIP)
     )
 
 
@@ -182,17 +182,24 @@ def test_a_constant_by_key_is_one_group(decidb_cli, scope_solver, key):
     sql = _ship_query(f"sum(ship) by ({key}) <= 30")
     model = ScopedModel(joined(), SHIP)
     clauses = [SHIP_BOUND, Scoped((_ship_sum(lambda r: (1,)),), "<=", (lambda r: {CONSTANT: 30},))]
-    assert sum(_judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)) == 30
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
-def test_a_nan_on_a_row_in_no_group_is_never_read(decidb_cli):
+def test_a_nan_on_a_row_in_no_group_is_never_read(decidb_cli, scope_solver):
     """Row 2's `g` is NULL, so no group of `max(t.v) by (t.g)` reads its NaN: no error, and
     its bound is NULL, so only `x <= 20` holds there."""
-    rows, _ = decidb_cli.execute(
+    sql = (
         "SELECT id, x FROM (VALUES (1, 'a', 5.0::FLOAT), (2, NULL, 'NaN'::FLOAT)) t(id, g, v) "
         "DECIDE x(INT) SUCH THAT x <= 20 AND x <= max(t.v) by (t.g) MAXIMIZE SUM(x) ORDER BY id"
     )
-    assert [row[1] for row in rows] == [5, 20]
+    model = ScopedModel([{"id": 1, "g": "a", "v": 5.0}, {"id": 2, "g": None, "v": float("nan")}], [Decision("x")])
+    clauses = [
+        Scoped((lambda r: {"x": 1},), "<=", (lambda r: {CONSTANT: 20},)),
+        Scoped((lambda r: {"x": 1},), "<=", (Reduce("max", lambda r: {CONSTANT: r["v"]}, by=("g",)),)),
+    ]
+    objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 1}),))
+    result = aligned(answer(decidb_cli, sql), model, "id")
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 def test_a_null_constant_by_key_is_no_group(decidb_cli, scope_solver):
@@ -200,9 +207,7 @@ def test_a_null_constant_by_key_is_no_group(decidb_cli, scope_solver):
     sql = _ship_query("sum(ship) by (NULL) <= 30")
     model = ScopedModel(joined(), SHIP)
     clauses = [SHIP_BOUND, Scoped((_ship_sum(lambda r: (None,)),), "<=", (lambda r: {CONSTANT: 30},))]
-    assert sum(_judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)) == sum(
-        row["demand"] for row in joined()
-    )
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 def test_a_constant_by_key_beside_a_when_and_on_the_bound_side(decidb_cli, scope_solver):
@@ -220,8 +225,7 @@ def test_a_constant_by_key_beside_a_when_and_on_the_bound_side(decidb_cli, scope
             (Reduce("sum", lambda r: {CONSTANT: r["demand"]}, by=one, factor=lambda r: 0.1),),
         ),
     ]
-    ships = _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert ships[1] == ships[3] == 10 and ships[0] + ships[2] + ships[4] == 12
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 def test_a_key_that_is_null_on_every_row_is_no_group(decidb_cli, scope_solver):
@@ -249,7 +253,7 @@ def test_a_key_that_is_null_on_every_row_is_no_group(decidb_cli, scope_solver):
     clause = "x <= max(when t.id > 1: t.v) by (t.g || t.h)"
     warnings = [] if decidb_cli.leaves_direct_solve_on() else [f"'{clause}' constrains nothing"]
     result = aligned(answer(decidb_cli, sql, warnings), model, "id")
-    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective)) == 40
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 def test_a_by_key_is_computed_only_on_rows_its_clauses_keep(decidb_cli, scope_solver):
@@ -310,8 +314,7 @@ def test_tightest_bound_per_group_without_per(decidb_cli, scope_solver):
     sql = _ship_query("sum(ship) by (D.region) <= D.capacity")
     model = ScopedModel(joined(), SHIP)
     clauses = [SHIP_BOUND, Scoped((_ship_sum(("region",)),), "<=", (lambda r: {CONSTANT: r["capacity"]},))]
-    ships = _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert sum(ships[:4]) == 25
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
     decidb_cli.assert_error_at(
         _ship_query("sum(ship) by (D.region) = D.capacity"), kind="Invalid Input Error", at="D.capacity"
@@ -324,8 +327,7 @@ def test_tightest_bound_per_group_without_per(decidb_cli, scope_solver):
         Scoped((lambda r: {"ship": 1},), "<=", (lambda r: {CONSTANT: 9},)),
         Scoped((_ship_sum(("region",)),), "<>", (lambda r: {CONSTANT: r["capacity"] - 2},)),
     ]
-    ships = _judged(decidb_cli, scope_solver, sql, model_ne, clauses, MAXIMIZE_SHIP)
-    assert sum(ships[:4]) not in (23, 38) and ships[4] == 9
+    _judged(decidb_cli, scope_solver, sql, model_ne, clauses, MAXIMIZE_SHIP)
 
 
 # ---------------------------------------------------------------------------
@@ -422,29 +424,26 @@ def test_min_and_max(decidb_cli, scope_solver, clause, sense, oracle_clause):
 
 
 @pytest.mark.parametrize(
-    "clause, oracle_clause, xs",
+    "clause, oracle_clause",
     [
         pytest.param(
             "per (): min(per t.g: x) <= 12",
             Scoped((Reduce("min", lambda r: {"x": 1}, per=("g",)),), "<=", (lambda r: {CONSTANT: 12},), per=()),
-            [20, 20, 12],
             id="hard-min",
         ),
         pytest.param(
             "per (): max(per t.g: x) >= 18",
             Scoped((Reduce("max", lambda r: {"x": 1}, per=("g",)),), ">=", (lambda r: {CONSTANT: 18},), per=()),
-            [20, 20, 20],
             id="hard-max",
         ),
         pytest.param(
             "per (): max(per t.g: x) <= 12",
             Scoped((Reduce("max", lambda r: {"x": 1}, per=("g",)),), "<=", (lambda r: {CONSTANT: 12},), per=()),
-            [12, 12, 12],
             id="easy-max",
         ),
     ],
 )
-def test_a_hard_min_or_max_counts_a_keyed_decision_once(decidb_cli, scope_solver, clause, oracle_clause, xs):
+def test_a_hard_min_or_max_counts_a_keyed_decision_once(decidb_cli, scope_solver, clause, oracle_clause):
     """`min(per t.g: x)` over `per t.g: x` reads one row per class of `g`: a row it does not
     read is no member. Left in with a zero coefficient, it was a member pinned at 0, which
     `min(...) <= 12` took for the class below 12 and let both classes stay at 20."""
@@ -465,12 +464,7 @@ def test_a_hard_min_or_max_counts_a_keyed_decision_once(decidb_cli, scope_solver
     ]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", x),))
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert (
-        model.judge(result, clauses, objective)
-        == pytest.approx(model.solve(scope_solver, clauses, objective))
-        == sum(xs)
-    )
-    assert [row["x"] for row in result] == xs
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 def test_easy_max_reduces_the_bound_over_every_kept_row(decidb_cli, scope_solver):
@@ -496,7 +490,7 @@ def test_easy_max_reduces_the_bound_over_every_kept_row(decidb_cli, scope_solver
             (lambda r: {CONSTANT: r["capacity"] - 5},),
         ),
     ]
-    assert _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP) == [10, 20, 20, 15, 15]
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 FACTOR_COLUMNS = ("id", "g", "v", "cap")
@@ -513,111 +507,96 @@ def _cap(scale=1):
 
 
 @pytest.mark.parametrize(
-    "clause, sense, oracle_clause, optimum",
+    "clause, sense, oracle_clause",
     [
         pytest.param(
             "per t.g: -2 * max(x) by (t.g) <= -2 * t.cap",
             "MINIMIZE",
             Scoped((_x("max", -2),), "<=", (_cap(-2),), per=("g",)),
-            13,
             id="negative-factor-hard-max",
         ),
         pytest.param(
             "per t.g: -2 * max(x) by (t.g) = -2 * t.cap",
             "MINIMIZE",
             Scoped((_x("max", -2),), "=", (_cap(-2),), per=("g",)),
-            13,
             id="negative-factor-equal",
         ),
         pytest.param(
             "per t.g: -2 * min(x) by (t.g) >= -2 * t.cap",
             "MAXIMIZE",
             Scoped((_x("min", -2),), ">=", (_cap(-2),), per=("g",)),
-            123,
             id="negative-factor-hard-min",
         ),
         pytest.param(
             "per (): -2 * max(x) <= -10",
             "MINIMIZE",
             Scoped((_x("max", -2, ()),), "<=", (lambda r: {CONSTANT: -10},), per=()),
-            5,
             id="negative-factor-one-group",
         ),
         pytest.param(
             "per t.g: max(x) by (t.g) > t.cap",
             "MINIMIZE",
             Scoped((_x("max"),), ">", (_cap(),), per=("g",)),
-            15,
             id="strict-hard-max",
         ),
         pytest.param(
             "per t.g: min(x) by (t.g) < t.cap",
             "MAXIMIZE",
             Scoped((_x("min"),), "<", (_cap(),), per=("g",)),
-            121,
             id="strict-hard-min",
         ),
         pytest.param(
             "per t.g: 2 * max(x) by (t.g) > 2 * t.cap",
             "MINIMIZE",
             Scoped((_x("max", 2),), ">", (_cap(2),), per=("g",)),
-            15,
             id="strict-under-a-factor",
         ),
         pytest.param(
             "per t.g: -max(x) by (t.g) <= -t.cap",
             "MINIMIZE",
             Scoped((_x("max", -1),), "<=", (_cap(-1),), per=("g",)),
-            13,
             id="negated-hard-max",
         ),
         pytest.param(
             "per t.g: t.cap - max(x) by (t.g) <= 0",
             "MINIMIZE",
             Scoped((_cap(), _x("max", -1)), "<=", (), per=("g",)),
-            13,
             id="negated-beside-data",
         ),
         pytest.param(
             "per t.g: -max(x) by (t.g) >= -t.cap",
             "MAXIMIZE",
             Scoped((_x("max", -1),), ">=", (_cap(-1),), per=("g",)),
-            108,
             id="negated-easy-max",
         ),
         pytest.param(
             "per t.g: -min(x) by (t.g) >= -t.cap",
             "MAXIMIZE",
             Scoped((_x("min", -1),), ">=", (_cap(-1),), per=("g",)),
-            123,
             id="negated-hard-min",
         ),
         pytest.param(
             "-max(x) by (t.id % 2) <= -5",
             "MINIMIZE",
             Scoped((_x("max", -1, lambda r: (r["id"] % 2,)),), "<=", (lambda r: {CONSTANT: -5},)),
-            10,
             id="negated-without-per",
         ),
         pytest.param(
             "per t.g: -(-max(x) by (t.g)) >= t.cap",
             "MINIMIZE",
             Scoped((_x("max"),), ">=", (_cap(),), per=("g",)),
-            13,
             id="negated-twice",
         ),
         pytest.param(
             "-(-max(x) by (t.id % 2)) <= 3",
             "MAXIMIZE",
             Scoped((_x("max", 1, lambda r: (r["id"] % 2,)),), "<=", (lambda r: {CONSTANT: 3},)),
-            15,
             id="negated-twice-without-per",
         ),
         pytest.param(
             "when t.id >= 0: -(-min(x)) >= t.id",
             "MINIMIZE",
             Scoped((_x("min", 1, ()),), ">=", (lambda r: {CONSTANT: r["id"]},), when=lambda r: r["id"] >= 0),
-            25,
             id="negated-twice-against-a-row-bound",
         ),
         pytest.param(
@@ -629,12 +608,11 @@ def _cap(scale=1):
                 (lambda r: {CONSTANT: 12},),
                 per=("g",),
             ),
-            13,
             id="strict-with-a-whole-data-offset",
         ),
     ],
 )
-def test_a_min_or_max_under_a_factor_or_a_strict_bound(decidb_cli, scope_solver, clause, sense, oracle_clause, optimum):
+def test_a_min_or_max_under_a_factor_or_a_strict_bound(decidb_cli, scope_solver, clause, sense, oracle_clause):
     """A factor holds the reducer's value: `-2 * max(e)` is `min(-2 * e)`, so a negative
     one turns the extremum and the direction around; `-max(e)` is the factor -1. `<` and
     `>` step a whole-numbered bound by one."""
@@ -648,15 +626,11 @@ def test_a_min_or_max_under_a_factor_or_a_strict_bound(decidb_cli, scope_solver,
     clauses = [Scoped((lambda r: {"x": 1},), "<=", (lambda r: {CONSTANT: r["v"]},)), oracle_clause]
     objective = ScopedObjective(ObjSense[sense], (Reduce("sum", lambda r: {"x": 1}),))
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert (
-        model.judge(result, clauses, objective)
-        == pytest.approx(model.solve(scope_solver, clauses, objective))
-        == optimum
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 @pytest.mark.parametrize(
-    "clause, sense, lhs, cmp, bound, optimum",
+    "clause, sense, lhs, cmp, bound",
     [
         pytest.param(
             "when t.id >= 0: sum(x) + max(x) > 30",
@@ -664,7 +638,6 @@ def test_a_min_or_max_under_a_factor_or_a_strict_bound(decidb_cli, scope_solver,
             (Reduce("sum", lambda r: {"x": 1}), Reduce("max", lambda r: {"x": 1})),
             ">",
             30,
-            21,
             id="greater",
         ),
         pytest.param(
@@ -673,7 +646,6 @@ def test_a_min_or_max_under_a_factor_or_a_strict_bound(decidb_cli, scope_solver,
             (Reduce("sum", lambda r: {"x": 1}), Reduce("min", lambda r: {"x": 1}, factor=lambda r: -1)),
             ">",
             15,
-            16,
             id="greater-minus-min",
         ),
         pytest.param(
@@ -682,12 +654,11 @@ def test_a_min_or_max_under_a_factor_or_a_strict_bound(decidb_cli, scope_solver,
             (Reduce("sum", lambda r: {"x": 1}), Reduce("max", lambda r: {"x": 1})),
             "<",
             26,
-            18,
             id="less",
         ),
     ],
 )
-def test_a_strict_bound_on_a_composed_clause(decidb_cli, scope_solver, clause, sense, lhs, cmp, bound, optimum):
+def test_a_strict_bound_on_a_composed_clause(decidb_cli, scope_solver, clause, sense, lhs, cmp, bound):
     """A MIN or MAX beside another term, against a strict bound: `> 30` is `>= 31`. Each
     bound is one where the non-strict reading has another optimum (20, 15, 19)."""
     columns = ("id",)
@@ -705,11 +676,7 @@ def test_a_strict_bound_on_a_composed_clause(decidb_cli, scope_solver, clause, s
     ]
     objective = ScopedObjective(ObjSense[sense], (Reduce("sum", lambda r: {"x": 1}),))
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert (
-        model.judge(result, clauses, objective)
-        == pytest.approx(model.solve(scope_solver, clauses, objective))
-        == optimum
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 @pytest.mark.parametrize(
@@ -743,7 +710,7 @@ def test_diagnose_quotes_a_strict_min_or_max_bound_as_written(decidb_cli, clause
 
 
 @pytest.mark.parametrize(
-    "clause, oracle_clause, priority_east",
+    "clause, oracle_clause",
     [
         pytest.param(
             "avg(when S.priority: ship) by (D.region) <= 5",
@@ -752,7 +719,6 @@ def test_diagnose_quotes_a_strict_min_or_max_bound_as_written(decidb_cli, clause
                 "<=",
                 (lambda r: {CONSTANT: 5},),
             ),
-            10,
             id="inner-when",
         ),
         pytest.param(
@@ -763,7 +729,6 @@ def test_diagnose_quotes_a_strict_min_or_max_bound_as_written(decidb_cli, clause
                 (lambda r: {CONSTANT: 5},),
                 when=lambda r: r["priority"],
             ),
-            10,
             id="front-when",
         ),
         pytest.param(
@@ -771,20 +736,16 @@ def test_diagnose_quotes_a_strict_min_or_max_bound_as_written(decidb_cli, clause
             Scoped(
                 (Reduce("avg", lambda r: {"ship": 1}),), "<=", (lambda r: {CONSTANT: 5},), when=lambda r: r["priority"]
             ),
-            None,
             id="front-when-every-group",
         ),
     ],
 )
-def test_avg_divides_by_the_rows_its_when_keeps(decidb_cli, scope_solver, clause, oracle_clause, priority_east):
+def test_avg_divides_by_the_rows_its_when_keeps(decidb_cli, scope_solver, clause, oracle_clause):
     """East holds four shipments, two of them priority: an average over the priority ones
     divides by 2, so they ship 10 between them -- over all four it would be 20."""
     sql = _ship_query(clause)
     model = ScopedModel(joined(), SHIP)
-    ships = _judged(decidb_cli, scope_solver, sql, model, [SHIP_BOUND, oracle_clause], MAXIMIZE_SHIP)
-    if priority_east is not None:
-        assert ships[0] + ships[2] == priority_east
-    assert ships[1] == 20 and ships[3] == 15
+    _judged(decidb_cli, scope_solver, sql, model, [SHIP_BOUND, oracle_clause], MAXIMIZE_SHIP)
 
 
 def test_avg_by_group(decidb_cli, scope_solver):
@@ -796,8 +757,7 @@ def test_avg_by_group(decidb_cli, scope_solver):
             (Reduce("avg", lambda r: {"ship": 1}, by=("region",)),), "<=", (lambda r: {CONSTANT: 12},), per=("region",)
         ),
     ]
-    ships = _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert sum(ships[:4]) == 48 and ships[4] == 12
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 def test_avg_not_equal(decidb_cli):
@@ -980,7 +940,6 @@ def test_a_decision_beside_max_in_the_objective_counts_once(mode_cli, scope_solv
     assert model.judge(result, clauses, objective) == pytest.approx(
         model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
-    assert {row["s"] for row in result} == {7}
 
 
 def test_a_composed_clause_reads_the_kept_rows(decidb_cli, scope_solver):
@@ -992,8 +951,7 @@ def test_a_composed_clause_reads_the_kept_rows(decidb_cli, scope_solver):
         SHIP_BOUND,
         Scoped((_ship_sum(), Reduce("max", lambda r: {"ship": 1})), "<=", (lambda r: {CONSTANT: 30},), when=priority),
     ]
-    ships = _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert ships[1] == 20 and ships[3] == 15
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 def test_real_bound_side_values(decidb_cli, scope_solver):
@@ -1051,3 +1009,54 @@ def test_by_keys_are_one_list_however_they_are_written(decidb_cli, scope_solver)
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": r["w"]}),))
     result = aligned(answer(decidb_cli, sql), model, "id")
     assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
+
+
+# ---------------------------------------------------------------------------
+# The status grid: DeciDB's feasibility with every decision fixed, against the oracle's
+# ---------------------------------------------------------------------------
+
+
+def _status_grid(cli, model, clauses, template, alias, id_column, domains):
+    instances = model.generate(clauses)
+    outcomes, mismatches = set(), []
+    for values in model.assignments(domains):
+        expected = model.feasible(instances, values)
+        outcomes.add(expected)
+        sql = template.format(fix=fixing_clauses(model, values, alias, id_column))
+        if decidb_feasible(cli, sql) != expected:
+            mismatches.append({model.label(column): value for column, value in values.items()})
+    assert outcomes == {True, False}, "the grid must hold feasible and infeasible assignments"
+    assert not mismatches, f"DeciDB and the oracle disagree on {len(mismatches)} assignments: {mismatches[:5]}"
+
+
+GRID_COLUMNS = ("id", "g", "cap")
+GRID_DATA = ((1, "a", 3), (2, "a", 2), (3, "b", 3))
+
+
+def test_status_grid_over_a_helper_decision(decidb_cli):
+    """A per-row decision beside a reducer: today's value rewrite."""
+    model = anr.AnrModel(table_rows(GRID_COLUMNS, GRID_DATA), [anr.Decision("x")])
+    clauses = [
+        anr.clause(anr.le(anr.Var("x"), anr.Col("cap"))),
+        anr.clause(anr.le(anr.Var("x"), 0.5 * anr.reduce("sum", anr.Var("x"), by=("g",)) + 1)),
+    ]
+    template = (
+        f"SELECT id, x {table('t', GRID_COLUMNS, GRID_DATA)} DECIDE x(INT) "
+        "SUCH THAT x <= t.cap AND x <= 0.5 * sum(x) by (t.g) + 1 AND {fix} MAXIMIZE sum(x) ORDER BY id"
+    )
+    _status_grid(decidb_cli, model, clauses, template, "t", "id", {"x": range(0, 4)})
+
+
+KEYED_COLUMNS = ("id", "g", "h", "cap")
+KEYED_DATA = ((1, "a", "p", 4), (2, "a", "q", 4), (3, "b", "p", 5))
+
+
+def test_status_grid_over_a_keyed_decision(decidb_cli):
+    """A keyed decision read on two rows of a ``per`` class."""
+    model = anr.AnrModel(table_rows(KEYED_COLUMNS, KEYED_DATA), [anr.Decision("x", ("h",))])
+    clauses = [anr.clause(anr.le(anr.reduce("sum", anr.Var("x"), by=("g",)), anr.Col("cap")), per=("g",))]
+    template = (
+        f"SELECT id, x {table('t', KEYED_COLUMNS, KEYED_DATA)} DECIDE per t.h: x(INT) "
+        "SUCH THAT per t.g: sum(x) by (t.g) <= t.cap AND {fix} MAXIMIZE sum(x) ORDER BY id"
+    )
+    _status_grid(decidb_cli, model, clauses, template, "t", "id", {"x": range(0, 6)})

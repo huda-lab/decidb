@@ -23,6 +23,7 @@ from suites.language.scope_cases import (  # noqa: F401
     SHIPMENTS,
     aligned,
     answer,
+    const,
     from_clause,
     joined,
     scope_solver,
@@ -49,7 +50,6 @@ def _open_query(clause: str, shipments=SHIPMENTS, objective: str = "MAXIMIZE SUM
 def _judged(cli, solver, sql, model, clauses, objective):
     result = aligned(answer(cli, sql), model)
     assert model.judge(result, clauses, objective) == pytest.approx(model.solve(solver, clauses, objective))
-    return result
 
 
 def _capacity_once(per=("depotID",), when=None, by=(), agg="sum"):
@@ -79,8 +79,7 @@ def test_inner_when_filters_its_own_reducer_only(decidb_cli, scope_solver):
             (lambda r: {CONSTANT: 79},),
         ),
     ]
-    result = _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert result[1]["ship"] == 20 and result[3]["ship"] == 15
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 # ---------------------------------------------------------------------------
@@ -93,20 +92,22 @@ def test_inner_per_charges_a_depot_once_across_its_shipments(decidb_cli, scope_s
     sql = _open_query("sum(per D.depotID: D.capacity * open) <= 60")
     model = ScopedModel(joined(), SHIP_OPEN)
     clauses = [SHIP_IF_OPEN, Scoped((_capacity_once(),), "<=", (lambda r: {CONSTANT: 60},))]
-    result = _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert [row["open"] for row in result] == [0, 0, 1, 1, 1]
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 @pytest.mark.smoke
-def test_an_inner_per_takes_a_by(decidb_cli):
+def test_an_inner_per_takes_a_by(decidb_cli, scope_solver):
     """`sum(per D: e) by (Γ)` reads its `by` group, which opens D2 and D3 alone."""
     sql = f"""
-        SELECT shipmentID, open {from_clause()}
+        SELECT shipmentID, ship, open {from_clause()}
         DECIDE ship(INT), per D: open(BOOL)
         SUCH THAT ship <= S.demand * open AND sum(per D: capacity * open) by (D.region) <= 50
         MAXIMIZE SUM(ship)
         ORDER BY shipmentID"""
-    assert [opened for _, opened in decidb_cli.execute(sql)[0]] == [0, 0, 1, 1, 1]
+    # A depot's row is its D tuple, so `per D` is `per D.depotID`.
+    model = ScopedModel(joined(), SHIP_OPEN)
+    clauses = [SHIP_IF_OPEN, Scoped((_capacity_once(per=DEPOT_COLUMNS, by=("region",)),), "<=", (const(50),))]
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 def test_inner_when_and_per_together_count_a_class_from_its_first_kept_row(decidb_cli, scope_solver):
@@ -115,8 +116,7 @@ def test_inner_when_and_per_together_count_a_class_from_its_first_kept_row(decid
     sql = _open_query("sum(when S.priority per D.depotID: D.capacity * open) <= 45", shipments)
     model = ScopedModel(joined(shipments), SHIP_OPEN)
     clauses = [SHIP_IF_OPEN, Scoped((_capacity_once(when=lambda r: r["priority"]),), "<=", (lambda r: {CONSTANT: 45},))]
-    result = _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert [row["open"] for row in result] == [1, 1, 0, 0, 1]
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 def test_inner_per_empty_hands_one_value(decidb_cli, scope_solver):
@@ -136,8 +136,7 @@ def test_inner_per_empty_hands_one_value(decidb_cli, scope_solver):
             (Reduce("sum", lambda r: {CONSTANT: r["networkCapacity"]}, per=GLOBAL), lambda r: {CONSTANT: -5}),
         ),
     ]
-    result = _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert sum(row["ship"] for row in result) == 55
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 def test_avg_divides_by_the_values_it_receives(decidb_cli, scope_solver):
@@ -151,8 +150,7 @@ def test_avg_divides_by_the_values_it_receives(decidb_cli, scope_solver):
         SHIP_IF_OPEN,
         Scoped((_capacity_once(by=("region",), agg="avg"),), "<=", (lambda r: {CONSTANT: 33},), per=("region",)),
     ]
-    result = _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert [row["open"] for row in result] == [1, 1, 1, 1, 1]
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 def test_inner_per_with_by_and_an_outer_per(decidb_cli, scope_solver):
@@ -164,8 +162,7 @@ def test_inner_per_with_by_and_an_outer_per(decidb_cli, scope_solver):
         SHIP_IF_OPEN,
         Scoped((_capacity_once(by=("region",)),), "<=", (lambda r: {CONSTANT: 50},), per=("region",)),
     ]
-    result = _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert [row["open"] for row in result] == [0, 0, 1, 1, 1]
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 def test_max_is_unaffected_by_an_inner_per(decidb_cli, scope_solver):
@@ -175,8 +172,7 @@ def test_max_is_unaffected_by_an_inner_per(decidb_cli, scope_solver):
         SHIP_IF_OPEN,
         Scoped((_capacity_once(by=("region",), agg="max"),), "<=", (lambda r: {CONSTANT: 30},), per=("region",)),
     ]
-    result = _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert [row["open"] for row in result] == [1, 1, 0, 0, 1]
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 def test_inner_per_in_the_objective_counts_a_class_from_its_first_kept_row(decidb_cli, scope_solver):
@@ -191,11 +187,7 @@ def test_inner_per_in_the_objective_counts_a_class_from_its_first_kept_row(decid
         ObjSense.MINIMIZE, (_capacity_once(when=lambda r: r["priority"]), Reduce("sum", lambda r: {"ship": -1}))
     )
     result = aligned(answer(decidb_cli, sql), model)
-    assert (
-        model.judge(result, clauses, objective)
-        == pytest.approx(model.solve(scope_solver, clauses, objective))
-        == 25 + 40 + 20 - 100
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 # ---------------------------------------------------------------------------
@@ -211,26 +203,29 @@ def test_an_inner_key_takes_one_value_per_variant(decidb_cli, scope_solver):
     sql = _open_query("sum(per D.region: D.capacity * open) <= 60")
     model = ScopedModel(joined(), SHIP_OPEN)
     clauses = [SHIP_IF_OPEN, Scoped((_capacity_once(per=("region",)),), "<=", (lambda r: {CONSTANT: 60},))]
-    result = _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert sum(row["ship"] for row in result) == 45 + 25
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
     depots = (DEPOTS[0], ("D2", "East", "CA", 25, 12, 0.2, 0.6, 60), DEPOTS[2])
-    rows, _ = decidb_cli.execute(
-        f"""
-        SELECT shipmentID, ship {from_clause(SHIPMENTS, depots)}
+    sql = f"""
+        SELECT shipmentID, ship, open {from_clause(SHIPMENTS, depots)}
         DECIDE ship(INT), per D.region: open(BOOL)
         SUCH THAT ship <= S.demand * open AND sum(per D.region: D.capacity * open) <= 30
         MAXIMIZE SUM(ship)
         ORDER BY shipmentID"""
-    )
-    assert [ship for _, ship in rows] == [10, 20, 30, 15, 0]
+    model = ScopedModel(joined(SHIPMENTS, depots), [Decision("ship"), Decision("open", ("region",), lb=0, ub=1)])
+    clauses = [SHIP_IF_OPEN, Scoped((_capacity_once(per=("region",)),), "<=", (const(30),))]
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 @pytest.mark.smoke
-def test_a_when_in_front_leaves_the_groups_it_keeps_no_row_of_out(decidb_cli):
+def test_a_when_in_front_leaves_the_groups_it_keeps_no_row_of_out(decidb_cli, scope_solver):
     """D1 and D3 have no shipment on hold, so only D2's group is bounded."""
-    rows, _ = decidb_cli.execute(_open_query("when S.status = 'hold' per D.depotID: sum(ship) by (D.depotID) <= 3"))
-    assert [ship for _, ship, _ in rows] == [10, 20, 30, 3, 25]
+    sql = _open_query("when S.status = 'hold' per D.depotID: sum(ship) by (D.depotID) <= 3")
+    model = ScopedModel(joined(), SHIP_OPEN)
+    hold = lambda r: r["status"] == "hold"  # noqa: E731
+    total = Reduce("sum", lambda r: {"ship": 1}, by=("depotID",))
+    clauses = [SHIP_IF_OPEN, Scoped((total,), "<=", (const(3),), when=hold, per=("depotID",))]
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
 
 
 @pytest.mark.parametrize(
@@ -252,5 +247,4 @@ def test_an_inner_relation_key_reads_a_per_row_decision_once_per_row(decidb_cli,
     model = ScopedModel(joined(), SHIP_OPEN)
     total = Reduce("sum", lambda r: {"ship": 1}, per=DEPOT_COLUMNS, by=("region",))
     clauses = [SHIP_IF_OPEN, Scoped((total,), "<=", (lambda r: {CONSTANT: 80},))]
-    result = _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
-    assert sum(row["ship"] for row in result) == 100
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_SHIP)
