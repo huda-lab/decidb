@@ -18,6 +18,7 @@ both backends.
 
 import csv
 import io
+import itertools
 import re
 
 import pytest
@@ -66,20 +67,13 @@ def _attrs(rows, subject_kind, subject):
     return {r["attribute"]: r["value"] for r in rows if r["subject_kind"] == subject_kind and r["subject"] == subject}
 
 
-def _resolve_objective(cli, sql, drop_sqls, columns):
-    """Oracle for the achievable objective a drop-repair reports: rebuild the query with
-    each clause in `drop_sqls` removed, re-solve it independently, and return the summed
-    value of `columns` over the result rows. Compares diagnosis output to a real re-solve,
-    never a hand-computed constant."""
-    fixed_sql = sql
-    for clause in drop_sqls:
-        fixed_sql = (
-            fixed_sql.replace(f"{clause} AND ", "")
-            if f"{clause} AND " in fixed_sql
-            else fixed_sql.replace(f" AND {clause}", "")
-        )
-    fixed = list(csv.DictReader(io.StringIO(cli.execute_script(".mode csv\n" + fixed_sql + ";\n").stdout)))
-    return sum(sum(float(r[c]) for c in columns) for r in fixed)
+def _enumerated_optimum(domains, holds, value, maximize):
+    """Oracle for the achievable objective of a repaired query small enough to enumerate: the best `value` over every
+    assignment of `domains` (a name to its range) that `holds`."""
+    names = list(domains)
+    points = [dict(zip(names, point)) for point in itertools.product(*domains.values())]
+    values = [value(a) for a in points if holds(a)]
+    return max(values) if maximize else min(values)
 
 
 def _clause_edits(rows):
@@ -413,12 +407,11 @@ class TestDiagnosticsRelation:
         _apply_reported_fix(cli, sql, rows)
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_infeasible_stage2_picks_objective_best_edit(self, mode_cli):
+    def test_infeasible_stage2_picks_objective_best_edit(self, mode_cli, oracle_solver):
         """I3: two editable caps `x <= 0` and `y <= 0` tie with the floor `x + y >= 10`
         on total loosening (S* = 10), so the minimal fix is non-unique. Stage 2 freezes
         the budget and maximizes the user's objective, so it must loosen x's cap (not y's)
-        and report the achievable objective. The reported objective is differential-checked
-        against an independent re-solve of the fixed query — nothing is hand-computed."""
+        and report the achievable objective, which is the oracle's optimum of the fixed query."""
         cli = mode_cli
         sql = (
             "SELECT x, y FROM (VALUES (1)) t(id) "
@@ -438,12 +431,17 @@ class TestDiagnosticsRelation:
         # The achievable objective is surfaced as a model-level fact (NULL subject).
         reported = _attrs(rows, "model", "NULL")["achievable_objective"]
 
-        # Differential: apply the reported edit, re-solve the now-feasible query, and
-        # confirm its objective matches what the diagnosis promised.
-        fixed_sql = sql.replace("x <= 0", x_cap["suggested_change"])
-        fixed = list(csv.DictReader(io.StringIO(cli.execute_script(".mode csv\n" + fixed_sql + ";\n").stdout)))
-        objective = sum(float(r["x"]) for r in fixed)
-        assert float(reported) == pytest.approx(objective)
+        # The fixed query: x <= 10, y <= 0, x + y >= 10, MAXIMIZE x.
+        oracle_solver.create_model("stage2_fixed")
+        for name in ("x", "y"):
+            oracle_solver.add_variable(name, VarType.CONTINUOUS, lb=0.0)
+        oracle_solver.add_constraint({"x": 1.0}, "<=", 10.0)
+        oracle_solver.add_constraint({"y": 1.0}, "<=", 0.0)
+        oracle_solver.add_constraint({"x": 1.0, "y": 1.0}, ">=", 10.0)
+        oracle_solver.set_objective({"x": 1.0}, ObjSense.MAXIMIZE)
+        expected = oracle_solver.solve()
+        assert expected.status == SolverStatus.OPTIMAL
+        assert float(reported) == pytest.approx(expected.objective_value, abs=SOLVER)
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_no_objective_loosen_tie_is_solver_agnostic(self, mode_cli):
@@ -1481,21 +1479,19 @@ class TestDiagnosticsRelation:
         )
 
     @pytest.mark.parametrize(
-        "objective, expected_drop, drop_sql, expected_objective",
+        "objective, expected_drop",
         [
-            ("MINIMIZE SUM(x)", "x <> 0", "x <> 0", "0"),
-            ("MAXIMIZE SUM(x)", "x <> 1", "x <> 1", "1"),
+            ("MINIMIZE SUM(x)", "x <> 0"),
+            ("MAXIMIZE SUM(x)", "x <> 1"),
         ],
     )
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_infeasible_ne_must_drop_reports_objective_best_drop(
-        self, mode_cli, objective, expected_drop, drop_sql, expected_objective
-    ):
+    def test_infeasible_ne_must_drop_reports_objective_best_drop(self, mode_cli, objective, expected_drop):
         """T4: `x <> 0 AND x <> 1` on a BOOLEAN must drop exactly one `<>`, and stage 2
         chooses the objective-best minimum-cardinality DROP set rather than freezing the
         stage-1 arbitrary choice: `x <> 0` under MINIMIZE (pins x=0), `x <> 1` under
-        MAXIMIZE (pins x=1). The reported objective is both the expected literal AND
-        differential-checked against an independent re-solve of the fixed query."""
+        MAXIMIZE (pins x=1). The reported objective is the enumerated optimum of the fixed query, printed as a
+        whole number."""
         cli = mode_cli
         sql = "SELECT x FROM (VALUES (1)) t(id) " f"DECIDE x(BOOL) SUCH THAT x <> 0 AND x <> 1 {objective}"
         result = _diagnose(cli, sql)
@@ -1507,28 +1503,26 @@ class TestDiagnosticsRelation:
         dropped = drops[0]["subject"]
         assert dropped == expected_drop
         reported = _attrs(rows, "model", "NULL")["achievable_objective"]
-        assert reported == expected_objective
-        # Oracle: re-solve the query with the dropped `<>` removed and confirm the match.
-        assert float(reported) == pytest.approx(_resolve_objective(cli, sql, [drop_sql], ["x"]))
+        expected = _enumerated_optimum(
+            {"x": range(2)},
+            lambda a: all(a["x"] != v for v in (0, 1) if f"x <> {v}" != dropped),
+            lambda a: a["x"],
+            objective.startswith("MAXIMIZE"),
+        )
+        assert reported == f"{expected:g}"
 
     @pytest.mark.parametrize(
-        "objective, expected_drop, drop_sql, expected_objective",
+        "objective, expected_drop",
         [
-            pytest.param(
-                "MINIMIZE SUM(x)", "SUM(x) <> 0", "SUM(x) <> 0", "0", id="MINIMIZE SUM(x)-sum(x) <> 0-SUM(x) <> 0-0"
-            ),
-            pytest.param(
-                "MAXIMIZE SUM(x)", "SUM(x) <> 1", "SUM(x) <> 1", "1", id="MAXIMIZE SUM(x)-sum(x) <> 1-SUM(x) <> 1-1"
-            ),
+            pytest.param("MINIMIZE SUM(x)", "SUM(x) <> 0", id="MINIMIZE SUM(x)-sum(x) <> 0"),
+            pytest.param("MAXIMIZE SUM(x)", "SUM(x) <> 1", id="MAXIMIZE SUM(x)-sum(x) <> 1"),
         ],
     )
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_infeasible_aggregate_ne_must_drop_is_named_and_objective_best(
-        self, mode_cli, objective, expected_drop, drop_sql, expected_objective
-    ):
+    def test_infeasible_aggregate_ne_must_drop_is_named_and_objective_best(self, mode_cli, objective, expected_drop):
         """T4 plus I4 aggregate naming: aggregate `<>` indicators live in the global
         block, so the DROP must stay *named* while stage 2 chooses the objective-best
-        minimum-cardinality aggregate DROP set. Objective is differential-checked."""
+        minimum-cardinality aggregate DROP set. Objective is the enumerated optimum of the fixed query."""
         cli = mode_cli
         sql = "SELECT x FROM (VALUES (1)) t(id) " f"DECIDE x(BOOL) SUCH THAT SUM(x) <> 0 AND SUM(x) <> 1 {objective}"
         result = _diagnose(cli, sql)
@@ -1542,9 +1536,14 @@ class TestDiagnosticsRelation:
         assert "<>" in dropped and "sum" in dropped.lower(), dropped
         assert dropped == expected_drop
         reported = _attrs(rows, "model", "NULL")["achievable_objective"]
-        assert reported == expected_objective
-        # Oracle: re-solve with the dropped aggregate `<>` removed and confirm the match.
-        assert float(reported) == pytest.approx(_resolve_objective(cli, sql, [drop_sql], ["x"]))
+        # One row: SUM(x) is x.
+        expected = _enumerated_optimum(
+            {"x": range(2)},
+            lambda a: all(a["x"] != v for v in (0, 1) if f"SUM(x) <> {v}" != dropped),
+            lambda a: a["x"],
+            objective.startswith("MAXIMIZE"),
+        )
+        assert reported == f"{expected:g}"
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_objective_indifferent_drop_tie_is_solver_agnostic(self, mode_cli):
@@ -1573,26 +1572,26 @@ class TestDiagnosticsRelation:
         assert len(drops) == 1, rows  # minimum-cardinality: exactly one dropped
         assert drops[0]["subject"] == "x <> 0", rows  # earliest-declared, both backends
         reported = _attrs(rows, "model", "NULL")["achievable_objective"]
-        assert reported == "5"  # objective is unaffected by which `<>` is dropped
-        # Oracle: dropping either `<>` yields the same objective; check the reported one.
-        assert float(reported) == pytest.approx(_resolve_objective(cli, sql, ["x <> 0"], ["y"]))
+        # The fixed query keeps `x <> 1 AND y <= 5`; y is an INT, 0 at least.
+        expected = _enumerated_optimum(
+            {"x": range(2), "y": range(6)}, lambda a: a["x"] != 1 and a["y"] <= 5, lambda a: a["y"], True
+        )
+        assert reported == f"{expected:g}"
 
     @pytest.mark.parametrize(
-        "objective, expected_drops, expected_objective",
+        "objective, expected_drops",
         [
-            ("MINIMIZE SUM(x) + SUM(y)", ["x <> 0", "y <> 0"], "0"),
-            ("MAXIMIZE SUM(x) + SUM(y)", ["x <> 1", "y <> 1"], "2"),
+            ("MINIMIZE SUM(x) + SUM(y)", ["x <> 0", "y <> 0"]),
+            ("MAXIMIZE SUM(x) + SUM(y)", ["x <> 1", "y <> 1"]),
         ],
     )
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_infeasible_must_drop_multiple_reports_objective_best_set(
-        self, mode_cli, objective, expected_drops, expected_objective
-    ):
+    def test_infeasible_must_drop_multiple_reports_objective_best_set(self, mode_cli, objective, expected_drops):
         """T4 at cardinality > 1 — the objective-best *set*, not just a single drop. Two
         independent BOOLEANs, each with a contradictory `<> 0 AND <> 1`, so the only fix is
         to drop exactly one `<>` per variable (minimum cardinality 2). Stage 2 picks the
         objective-best drop per variable: `<> 0` under MINIMIZE (pins each to 0), `<> 1`
-        under MAXIMIZE (pins each to 1). Objective is differential-checked."""
+        under MAXIMIZE (pins each to 1). Objective is the enumerated optimum of the fixed query."""
         cli = mode_cli
         sql = (
             "SELECT x, y FROM (VALUES (1)) t(id) "
@@ -1606,9 +1605,13 @@ class TestDiagnosticsRelation:
         drops = sorted(r["subject"] for r in rows if r["attribute"] == "edit_kind" and r["value"] == "drop")
         assert drops == sorted(expected_drops), rows  # exactly two, objective-best per var
         reported = _attrs(rows, "model", "NULL")["achievable_objective"]
-        assert reported == expected_objective
-        # Oracle: re-solve with both dropped `<>` removed and confirm the match.
-        assert float(reported) == pytest.approx(_resolve_objective(cli, sql, expected_drops, ["x", "y"]))
+        expected = _enumerated_optimum(
+            {"x": range(2), "y": range(2)},
+            lambda a: all(a[n] != v for n in ("x", "y") for v in (0, 1) if f"{n} <> {v}" not in drops),
+            lambda a: a["x"] + a["y"],
+            objective.startswith("MAXIMIZE"),
+        )
+        assert reported == f"{expected:g}"
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize("domain", ["(2)", "(2, 3)"])
@@ -1627,10 +1630,10 @@ class TestDiagnosticsRelation:
         rows = _rows(result)
         edits = _clause_edits(rows)
         assert edits == [{"subject": clause, "edit_kind": "drop"}], rows
-        fixed_sql = _apply_reported_fix(cli, sql, rows)
-        assert float(_attrs(rows, "model", "NULL")["achievable_objective"]) == pytest.approx(
-            _resolve_objective(cli, fixed_sql, [], ["b"])
-        )
+        _apply_reported_fix(cli, sql, rows)
+        # The fixed query keeps `SUM(b) >= 0` over one BOOL b.
+        expected = _enumerated_optimum({"b": range(2)}, lambda a: a["b"] >= 0, lambda a: a["b"], True)
+        assert float(_attrs(rows, "model", "NULL")["achievable_objective"]) == pytest.approx(expected)
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_negative_in_group_participates_in_atomic_choice(self, mode_cli):
@@ -1828,7 +1831,7 @@ class TestInfeasibleHeadlineAndRendering:
         """A uniform-valued data coefficient keeps the written `SUM(x * w)` source
         expression (never a raw `x + x` fan-out). The infeasibility is repaired by a
         single objective-preserving edit: loosen the budget to `<= 5` so one `x` can be
-        chosen (achievable objective 1). Before the boolean singleton-row-folding fix, `x` was
+        chosen. Before the boolean singleton-row-folding fix, `x` was
         wrongly pinned to 0 (the budget `<= -1` folded `x <= -0.2`), which forced a
         degenerate two-clause objective-0 fix; the bound fix now lets stage 2 keep the
         floor and reach objective 1 with one edit."""
@@ -1840,7 +1843,14 @@ class TestInfeasibleHeadlineAndRendering:
         result = _diagnose(cli, sql)
         rows = _rows(result)
         assert _attrs(rows, "clause", "SUM(x * w) <= -1")["suggested_change"] == "SUM(x * w) <= 5"
-        assert _attrs(rows, "model", "NULL")["achievable_objective"] == "1"
+        # The fixed query: SUM(x) >= 1 AND SUM(x * 5) <= 5 over three BOOL x.
+        expected = _enumerated_optimum(
+            {f"x{i}": range(2) for i in range(3)},
+            lambda a: sum(a.values()) >= 1 and 5 * sum(a.values()) <= 5,
+            lambda a: sum(a.values()),
+            True,
+        )
+        assert _attrs(rows, "model", "NULL")["achievable_objective"] == f"{expected:g}"
         assert "x + x" not in result.stdout
         # The single objective-preserving fix loosens only the budget clause.
         assert [e["subject"] for e in _clause_edits(rows)] == ["SUM(x * w) <= -1"], rows

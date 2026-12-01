@@ -3,11 +3,10 @@
 A diagnosis loosens or drops what the user wrote: never a row a rewrite added to define an
 auxiliary or a helper decision (a structural row), and it names each clause, group and
 decision as the query does -- no internal name in any output. Each repair is checked by
-solving the query it describes, through the oracle or DeciDB itself.
+solving the query it describes through an oracle.
 """
 
-import csv
-import io
+import itertools
 
 import pytest
 
@@ -16,6 +15,7 @@ from testkit.oracle.language import AnrModel, Col, Var, clause, ge, le
 from suites.diagnose.relation import rows as diagnose_rows
 from suites.diagnose.relation import run as run_diagnose
 from testkit.harness.output import assert_no_internal_leak
+from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import scope_solver, table  # noqa: F401 -- fixture
 from testkit.oracle.model import SolverStatus
 
@@ -47,12 +47,6 @@ def _findings(result, written):
 
 def _achievable(findings) -> float:
     return float(next(row["amount"] for row in findings if row["edit_source"] == "achievable_objective"))
-
-
-def _solved(cli, sql, column):
-    out = cli.execute_script(".mode csv\n" + sql + ";\n")
-    assert out.returncode == 0 and not out.stderr.strip(), out.stderr
-    return sum(float(row[column]) for row in csv.DictReader(io.StringIO(out.stdout)))
 
 
 @BOTH_SOLVERS
@@ -168,8 +162,9 @@ def test_f1_with_its_limits_lowered(decidb_cli, scope_solver):
 def test_dropping_a_clause_drops_its_helpers_alone(mode_cli):
     """Four `<>` over one range's sum of three BOOLs leave it no value, so one must go. Each
     clause has its own helper; the one dropped goes with its definition, and `y`'s bound
-    keeps its own: `y` cannot exceed the sum, so the objective is 0 whichever is dropped --
-    where a free helper would let it reach 3. The repair is re-solved by DeciDB."""
+    keeps its own: `y` cannot exceed the sum, where a free helper would let it reach 3. The achievable objective is
+    the enumerated optimum of the query without the dropped clause, and DeciDB's answer to that query is judged
+    against every assignment."""
     frame = "sum(from first to last: x) over (t.period)"
     clauses = [f"{frame} <> {k}" for k in range(4)]
     sql = f"""SELECT id, x, y FROM (VALUES (1, 1), (2, 2), (3, 3)) t(id, period)
@@ -180,10 +175,21 @@ def test_dropping_a_clause_drops_its_helpers_alone(mode_cli):
     findings = _findings(run_diagnose(cli, sql), sql)
     drops = [row for row in findings if row["edit_source"] == "remove_only"]
     assert len(drops) == 1 and drops[0]["clause"] in clauses, findings
-    assert _achievable(findings) == pytest.approx(0.0)
+    kept = [k for k in range(4) if clauses[k] != drops[0]["clause"]]
+    domains = {"x0": range(2), "x1": range(2), "x2": range(2), "y": range(11)}
+
+    def holds(a):
+        total = a["x0"] + a["x1"] + a["x2"]
+        return all(total != k for k in kept) and a["y"] <= total
+
+    def value(a):
+        return a["y"] - a["x0"] - a["x1"] - a["x2"]
+
+    best = max(value(a) for a in (dict(zip(domains, p)) for p in itertools.product(*domains.values())) if holds(a))
+    assert _achievable(findings) == pytest.approx(best)
     fixed = sql.replace(f"{drops[0]['clause']} AND ", "")
-    rows = list(csv.DictReader(io.StringIO(cli.execute_script(".mode csv\n" + fixed + ";\n").stdout)))
-    assert sum(float(row["y"]) for row in rows[:1]) - sum(float(row["x"]) for row in rows) == pytest.approx(0.0)
+    rows, columns = cli.execute(fixed)
+    judge_rows([dict(zip(columns, row)) for row in rows], domains, holds, value)
 
 
 @pytest.mark.parametrize(
