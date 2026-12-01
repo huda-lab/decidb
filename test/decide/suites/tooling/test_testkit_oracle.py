@@ -39,7 +39,7 @@ from testkit.oracle.model import (
     canonical_bytes,
     content_key,
 )
-from testkit.oracle.recorder import OracleUnavailable, RecordingSolver, SolveRecord
+from testkit.oracle.recorder import OracleUnavailable, RecordingSolver
 from testkit.oracle.solvers import gurobi
 from testkit.oracle.solvers.gurobi import REPLAY_DIGEST, REPLAY_NAME, GurobiBackend
 from testkit.plugins import oracle_session
@@ -107,13 +107,28 @@ def recorded(solver: RecordingSolver, backend: FakeBackend) -> RecordedModel:
     return backend.solved[-1][0]
 
 
+class KeyLog(ResultCache):
+    """A cache that holds nothing and keeps, in order, every key the recorder looks up: the recorder's keys, seen from
+    outside it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.looked_up: list[str] = []
+
+    def get(self, key: str) -> None:
+        self.looked_up.append(key)
+
+    def put(self, key: str, result: SolverResult) -> None:
+        pass
+
+
 def key_of(build) -> str:
     """The key of the model ``build`` records on a new solver over the fake backend."""
-    records: list[SolveRecord] = []
-    solver = RecordingSolver(FakeBackend(), on_solve=records.append)
+    log = KeyLog()
+    solver = RecordingSolver(FakeBackend(), cache=log)
     build(solver)
     solver.solve()
-    return records[-1].key
+    return log.looked_up[-1]
 
 
 def result(status: SolverStatus = SolverStatus.OPTIMAL, objective: float | None = 1.5, **values: float) -> SolverResult:
@@ -130,16 +145,15 @@ def cache_report(
 
 
 def test_the_pinned_model_records_to_the_pinned_bytes_and_key():
-    backend = FakeBackend()
-    records: list[SolveRecord] = []
-    solver = RecordingSolver(backend, on_solve=records.append)
+    backend, log = FakeBackend(), KeyLog()
+    solver = RecordingSolver(backend, cache=log)
     record_pinned(solver)
     model = recorded(solver, backend)
     settings = backend.solved[-1][1]
     assert settings == SolveSettings(time_limit=60.0)
     assert canonical_bytes(model, settings, backend="fake", digest="00000000").decode() == PINNED_BYTES
     assert content_key(model, settings, backend="fake", digest="00000000") == PINNED_KEY
-    assert records[-1].key == PINNED_KEY
+    assert log.looked_up[-1] == PINNED_KEY
 
 
 def test_every_constraint_kind_and_a_quadratic_objective_are_written_in_call_order():
@@ -205,12 +219,12 @@ def test_a_name_outside_ascii_is_written_as_itself_in_utf_8():
 
 
 def test_the_time_limit_is_inside_the_key_and_an_int_keys_as_its_float():
-    records: list[SolveRecord] = []
-    solver = RecordingSolver(FakeBackend(), on_solve=records.append)
+    log = KeyLog()
+    solver = RecordingSolver(FakeBackend(), cache=log)
     record_pinned(solver)
     solver.solve(time_limit=60)
     solver.solve(time_limit=30)
-    assert [record.key == PINNED_KEY for record in records] == [True, False]
+    assert [key == PINNED_KEY for key in log.looked_up] == [True, False]
 
 
 def indicator_model(solver: RecordingSolver, value: object) -> None:
@@ -241,11 +255,11 @@ def test_the_schema_the_backend_and_its_digest_are_inside_the_key(monkeypatch):
 
 def test_the_recorder_keys_a_model_with_its_backends_name_and_digest():
     for backend in [FakeBackend(name="other"), FakeBackend(digest="00000001")]:
-        records: list[SolveRecord] = []
-        solver = RecordingSolver(backend, on_solve=records.append)
+        log = KeyLog()
+        solver = RecordingSolver(backend, cache=log)
         record_pinned(solver)
         solver.solve()
-        assert records[-1].key != PINNED_KEY
+        assert log.looked_up[-1] != PINNED_KEY
 
 
 def test_a_repeated_name_points_at_its_newest_variable_from_the_call_on():
@@ -406,16 +420,15 @@ def test_a_build_call_after_solve_says_to_start_another_model(call):
 
 
 def test_solving_again_solves_the_same_model_and_create_model_starts_another():
-    backend = FakeBackend()
-    records: list[SolveRecord] = []
-    solver = RecordingSolver(backend, on_solve=records.append)
+    backend, log = FakeBackend(), KeyLog()
+    solver = RecordingSolver(backend, cache=log)
     record_pinned(solver)
     solver.solve()
     solver.solve()
     record_pinned(solver)
     solver.add_variable("z")
     solver.solve()
-    assert [(record.key == PINNED_KEY, record.model_index) for record in records] == [(True, 1), (True, 1), (False, 2)]
+    assert [key == PINNED_KEY for key in log.looked_up] == [True, True, False]
     assert backend.solved[0][0] == backend.solved[1][0]
 
 
@@ -425,14 +438,12 @@ def test_solving_again_solves_the_same_model_and_create_model_starts_another():
 def test_a_miss_solves_with_the_backend_and_stores_the_result_and_a_hit_does_not_solve():
     backend = FakeBackend()
     cache = ResultCache()
-    records: list[SolveRecord] = []
-    solver = RecordingSolver(backend, cache=cache, on_solve=records.append)
+    solver = RecordingSolver(backend, cache=cache)
     record_pinned(solver)
     first = solver.solve()
     record_pinned(solver)
     second = solver.solve()
     assert len(backend.solved) == 1
-    assert [(record.hit, record.model_index) for record in records] == [(False, 1), (True, 2)]
     assert second == first
     assert (cache.report().hits, cache.report().misses) == (1, 1)
 

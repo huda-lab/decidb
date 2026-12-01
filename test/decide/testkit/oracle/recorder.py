@@ -65,19 +65,6 @@ class OracleUnavailable(Exception):
     """A model missed the cache, and no backend can solve it in this process."""
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class SolveRecord:
-    """One solve, as the recorder's ``on_solve`` hook hears of it.
-
-    ``model_index`` counts the solver's ``create_model`` calls from 1; ``hit`` is whether the cache answered.
-    """
-
-    key: str
-    model_index: int
-    hit: bool
-    result: SolverResult
-
-
 def _raise_unavailable(message: str) -> Never:
     """The recorder's default answer to a miss that nothing can solve here."""
     raise OracleUnavailable(message)
@@ -116,19 +103,15 @@ class RecordingSolver:
         backend: Backend,
         *,
         cache: ResultCache | None = None,
-        on_solve: Callable[[SolveRecord], None] | None = None,
         unavailable: Callable[[str], Never] = _raise_unavailable,
     ) -> None:
         self._backend = backend
         self._cache = cache
-        self._on_solve = on_solve
         self._unavailable = unavailable
-        self._model_index = 0
         self._builder: _Builder | None = None
 
     def create_model(self, name: str) -> None:
         """Create a new empty model, discarding any previous one."""
-        self._model_index += 1
         self._builder = _Builder(name=name)
 
     def add_variable(
@@ -274,11 +257,8 @@ class RecordingSolver:
         settings = SolveSettings(time_limit=float(time_limit))
         key = content_key(model, settings, backend=self._backend.name, digest=self._backend.digest)
         result = self._cache.get(key) if self._cache is not None else None
-        hit = result is not None
         if result is None:
             result = self._solve_miss(model, settings, key)
-        if self._on_solve is not None:
-            self._on_solve(SolveRecord(key=key, model_index=self._model_index, hit=hit, result=result))
         observed = _OBSERVED.get()
         if observed is not None:
             observed.append(ObservedSolve(result, model, settings))
