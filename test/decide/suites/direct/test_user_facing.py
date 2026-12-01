@@ -1177,7 +1177,7 @@ def test_inner_join_passthrough_prunes_stored_payload_but_keeps_computed_errors(
     rows, _ = _run(decidb_cli.under(Mode(serializer=True)), setup + aggregate)
     oracle = _top_oracle(oracle_solver, [(i % 101) * (1.0 + (i % 7 % 3) / 10.0) for i in range(5000)], 500)
     assert rows[0][:2] == (5000, round(sum(oracle.variable_values.values())))
-    assert math.isclose(rows[0][2], oracle.objective_value, rel_tol=0, abs_tol=SOLVER), (rows, oracle.objective_value)
+    assert math.isclose(rows[0][2], oracle.objective_value, rel_tol=0, abs_tol=1e-7), (rows, oracle.objective_value)
 
     full, _ = _run(decidb_cli, setup + f"SELECT i, score, payload, x FROM ({decide}) q WHERE i=0")
     assert full == [(0, 0.0, "p" * 200, round(oracle.variable_values["x_0"]))]
