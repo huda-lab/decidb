@@ -41,7 +41,9 @@ from suites.direct.oracle_common import (
     sql_literal,
     values_clause,
 )
-from testkit.oracle.tolerance import FLOAT, ORACLE_GAP, SOLVER
+from testkit.judge.alignment import by_data, by_template
+from testkit.judge.answer import judge_against_oracle
+from testkit.oracle.tolerance import FLOAT, ORACLE_GAP
 from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
@@ -318,27 +320,21 @@ def _solve_with_oracle(oracle_solver, case_):
     return oracle_solver.solve()
 
 
+def _judge(rows, columns, oracle, source_rows, decisions):
+    """The answer, one float per decision, against the oracle, whose variables are `<decision>_<row index>`."""
+    assert all(isinstance(value, float) for row in rows for value in row[1:]), rows
+    judge_against_oracle(
+        rows,
+        columns,
+        oracle,
+        by_data([(row["id"],) for row in source_rows], decisions),
+        tolerance=ORACLE_GAP * max(1.0, abs(oracle.objective_value)),
+    )
+
+
 def _check_assignment(case_, rows, columns, oracle, mode):
     assert columns == ["id", "amount"], mode
-    assert [row[0] for row in rows] == [row["id"] for row in case_.rows], mode
-    spend = total = 0.0
-    for result, source in zip(rows, case_.rows):
-        value = result[1]
-        assert isinstance(value, float), (mode, source["id"], value)
-        lower, upper = _box(case_, source)
-        assert lower - FLOAT * max(1.0, abs(lower)) <= value <= upper + FLOAT * max(1.0, abs(upper)), (
-            mode,
-            source["id"],
-            value,
-            (lower, upper),
-        )
-        spend += _weight(case_, source) * value
-        total += _value(case_, source) * value
-    lower, upper = _limits(case_)
-    assert spend <= upper + SOLVER * max(1.0, abs(upper)), (mode, spend, upper)
-    assert spend >= lower - SOLVER * max(1.0, abs(lower)), (mode, spend, lower)
-    expected = oracle.objective_value
-    assert abs(total - expected) <= ORACLE_GAP * max(1.0, abs(expected)), (mode, total, expected)
+    _judge(rows, columns, oracle, case_.rows, ["amount"])
 
 
 def _agree(decidb_cli, oracle_solver, case_, wrap="plain", modes=("off", "require")):
@@ -924,28 +920,7 @@ def _solve_scoped_with_oracle(oracle_solver, case_):
 
 def _check_scoped_assignment(case_, rows, columns, oracle, mode):
     assert columns == ["id", "amount"], mode
-    assert [row[0] for row in rows] == [row["id"] for row in case_.rows], mode
-    spend, total = {}, 0.0
-    objective = OBJECTIVES[case_.objective]
-    for result, source in zip(rows, case_.rows):
-        value = result[1]
-        assert isinstance(value, float), (mode, source["id"], value)
-        lower, upper = _scoped_box(source)
-        assert lower - FLOAT * max(1.0, abs(lower)) <= value <= upper + FLOAT * max(1.0, abs(upper)), (
-            mode,
-            source["id"],
-            value,
-            (lower, upper),
-        )
-        key = _group(case_, source)
-        if key is not None:
-            spend[key] = spend.get(key, 0.0) + source["w"] * value
-        total += objective.value(source) * value
-    lower, upper = case_.limits
-    for key, used in spend.items():
-        assert lower - SOLVER * max(1.0, abs(lower)) <= used <= upper + SOLVER * max(1.0, abs(upper)), (mode, key, used)
-    expected = oracle.objective_value
-    assert abs(total - expected) <= ORACLE_GAP * max(1.0, abs(expected)), (mode, total, expected)
+    _judge(rows, columns, oracle, case_.rows, ["amount"])
 
 
 # Rows of the groups a, b and c, whose budgets bind at different prices. Under `<= 6` and MAXIMIZE, a fills row 1 to 3
@@ -1366,32 +1341,8 @@ def _solve_data_budget_with_oracle(oracle_solver, case_):
 
 
 def _check_data_budget_assignment(case_, rows, columns, oracle, mode):
-    assert columns == (["id", "amount", "extra"] if case_.pieces else ["id", "amount"]), mode
-    assert [row[0] for row in rows] == [row["id"] for row in case_.rows], mode
-    spend, total = {}, 0.0
-    for result, source in zip(rows, case_.rows):
-        key = _data_group(case_, source)
-        for position, (weight, value) in enumerate((("w", "v"), ("w2", "v2")), start=1):
-            if position > 1 and not case_.pieces:
-                break
-            amount = result[position]
-            assert isinstance(amount, float), (mode, source["id"], amount)
-            assert -FLOAT <= amount <= source["cap"] + FLOAT * max(1.0, source["cap"]), (mode, source["id"], amount)
-            if key is not None:
-                spend[key] = spend.get(key, 0.0) + source[weight] * amount
-            total += source[value] * amount
-    for key, used in spend.items():
-        over = _read_over(case_, key)
-        for comparison, limit in case_.clauses:
-            for row in over:
-                bound = limit(row, over)
-                if bound is None:
-                    continue
-                slack = 1e-6 * max(1.0, abs(bound))
-                assert comparison == ">=" or used <= bound + slack, (mode, key, used, bound)
-                assert comparison == "<=" or used >= bound - slack, (mode, key, used, bound)
-    expected = oracle.objective_value
-    assert abs(total - expected) <= ORACLE_GAP * max(1.0, abs(expected)), (mode, total, expected)
+    assert columns == ["id", *_data_decisions(case_)], mode
+    _judge(rows, columns, oracle, case_.rows, _data_decisions(case_))
 
 
 # A column: the group's smallest limit rules a `<=`, so the whole input shares the smallest of all six (5).
@@ -2381,26 +2332,32 @@ def test_r1_a_source_with_a_correlated_subquery_agrees_with_the_solver(decidb_cl
     assert direct[3] == pytest.approx(solver[3], rel=FLOAT)
 
 
-def test_r1_a_volatile_source_is_read_once(decidb_cli):
+def test_r1_a_volatile_source_is_read_once(decidb_cli, oracle_solver):
     # random() changes on every evaluation, so the plan must not evaluate it once per stage: the rows it returns are one
-    # set of rows, and the answer is an optimum for them. The check is independent of the solver: a greedy fill of the
-    # returned rows by v / w. Seeded on one thread, so two runs print the same rows and a captured log compares; the
+    # set of rows, and the answer is an optimum for them. Seeded on one thread, so two runs print the same rows and a captured log compares; the
     # seed is set through a table, which prints nothing.
     sql = (
         "SET threads=1; CREATE TEMP TABLE _seed AS SELECT setseed(0.42); "
         "SELECT i, w, v, x FROM (FROM (SELECT i, 1.0 + floor(random() * 4) AS w, 1.0 + floor(random() * 9) AS v, 3.0 AS cap "
         "FROM range(300) t(i)) DECIDE x(REAL) SUCH THAT x BETWEEN 0 AND cap AND SUM(w*x) <= 400 MAXIMIZE SUM(v*x)) q"
     )
-    rows = _run(decidb_cli, sql, "require")[0]
+    rows, columns = _run(decidb_cli, sql, "require")
     assert len(rows) == 300
-    assert all(0 <= x <= 3.0 for _, _, _, x in rows)
-    assert sum(w * x for _, w, _, x in rows) <= 400 + SOLVER
-    budget, best = 400.0, 0.0
-    for _, w, v, _ in sorted(rows, key=lambda row: row[2] / row[1], reverse=True):
-        take = min(3.0, budget / w)
-        best += v * take
-        budget -= w * take
-    assert sum(v * x for _, _, v, x in rows) == pytest.approx(best, rel=FLOAT)
+    # The oracle solves the problem over the rows the answer returns.
+    oracle = _knapsack_oracle(oracle_solver, {f"x_{i}": (3.0, w, v) for i, (_, w, v, _) in enumerate(rows)}, [400.0])
+    judge_against_oracle(rows, columns, oracle, by_data([row[:3] for row in rows], ["x"]))
+
+
+def _knapsack_oracle(oracle_solver, items, limits):
+    """The oracle of `SUM(w*x) <= limit` for each of `limits`, maximizing `SUM(v*x)`, over `items` (variable ->
+    (cap, w, v)), each between 0 and its cap."""
+    oracle_solver.create_model("direct_r1_knapsack")
+    for name, (cap, _, _) in items.items():
+        oracle_solver.add_variable(name, VarType.CONTINUOUS, 0.0, min(cap, BIG))
+    for limit in limits:
+        oracle_solver.add_constraint({name: w for name, (_, w, _) in items.items()}, "<=", limit)
+    oracle_solver.set_objective({name: v for name, (_, _, v) in items.items()}, ObjSense.MAXIMIZE)
+    return oracle_solver.solve()
 
 
 # Items tied at the price share what the budget leaves them in proportion to their room: every tied item moves the same
@@ -2409,30 +2366,35 @@ TIED_ROWS = "(1, 3.0, 1.0, 1.0), (2, 4.0, 2.0, 2.0), (3, 2.0, 0.5, 0.5)"
 
 
 @pytest.mark.parametrize("limit", [3.0, 9.0])
-def test_r1_tied_items_share_in_proportion_to_their_room(decidb_cli, limit):
+def test_r1_tied_items_share_in_proportion_to_their_room(decidb_cli, oracle_solver, limit):
     sql = (
         f"SELECT id, x FROM (FROM (VALUES {TIED_ROWS}) t(id, cap, w, v) "
         f"DECIDE x(REAL) SUCH THAT x BETWEEN 0 AND cap AND SUM(w*x) <= {limit} MAXIMIZE SUM(v*x)) q ORDER BY id"
     )
-    direct = _run(decidb_cli, sql, "require")[0]
-    solver = _run(decidb_cli, sql, "off")[0]
     caps = {1: 3.0, 2: 4.0, 3: 2.0}
     weights = {1: 1.0, 2: 2.0, 3: 0.5}
+    oracle = _knapsack_oracle(oracle_solver, {f"x_{id}": (caps[id], weights[id], weights[id]) for id in caps}, [limit])
+    for mode in ("off", "require"):
+        # The solver's split of the tie may differ; the oracle judges both.
+        rows, columns = _run(decidb_cli, sql, mode)
+        judge_against_oracle(rows, columns, oracle, by_template({"x": "x_{id}"}))
+    # The direct path's split: every tied item moves the same share of its room.
     fraction = min(1.0, limit / 12.0)
-    for id, x in direct:
+    for id, x in rows:
         assert x == pytest.approx(fraction * caps[id])
-    # The same spend and objective as the solver's, whose split of the tie may differ.
-    assert sum(weights[id] * x for id, x in direct) == pytest.approx(sum(weights[id] * x for id, x in solver))
 
 
-def test_r1_tied_items_with_infinite_rooms_share_what_the_finite_rooms_leave_evenly(decidb_cli):
+def test_r1_tied_items_with_infinite_rooms_share_what_the_finite_rooms_leave_evenly(decidb_cli, oracle_solver):
     # Price 1 for all. Row 1 has a room of 2; rows 2 and 3 have no cap (weights 1 and 2). The budget of 10 fills row 1
     # (2) and leaves 8, which the two open rows share evenly in units of budget: 4 each.
     sql = (
         "SELECT id, x FROM (FROM (VALUES (1, 2.0, 1.0, 1.0), (2, 1e30, 1.0, 1.0), (3, 1e30, 2.0, 2.0)) t(id, cap, w, v) "
         "DECIDE x(REAL) SUCH THAT x BETWEEN 0 AND cap AND SUM(w*x) <= 10 MAXIMIZE SUM(v*x)) q ORDER BY id"
     )
-    direct = _run(decidb_cli, sql, "require")[0]
+    items = {"x_1": (2.0, 1.0, 1.0), "x_2": (INF, 1.0, 1.0), "x_3": (INF, 2.0, 2.0)}
+    direct, columns = _run(decidb_cli, sql, "require")
+    judge_against_oracle(direct, columns, _knapsack_oracle(oracle_solver, items, [10.0]), by_template({"x": "x_{id}"}))
+    # The direct path's split of the tie: even, in units of budget.
     assert [row[1] for row in direct] == pytest.approx([2.0, 4.0, 2.0])
 
 
@@ -2453,16 +2415,21 @@ def test_r1_nested_decisions_agree(decidb_cli):
     assert plan.count('"R1_CONTINUOUS_KNAPSACK"') >= 2, plan
 
 
-def test_r1_a_parent_filter_or_limit_still_solves_the_whole_problem(decidb_cli):
-    # Rows share one budget, so a row's answer depends on rows the parent drops.
-    inner = _sql(R1_CASES["worked_example"]).replace(" ORDER BY id", "")
-    for outer, expected in (
-        (f"SELECT id, amount FROM ({inner}) q WHERE id <= 2 ORDER BY id", [(1, 4.0), (2, 2.0)]),
-        (f"SELECT id, amount FROM ({inner}) q ORDER BY id LIMIT 2", [(1, 4.0), (2, 2.0)]),
-        (f"SELECT COUNT(*) FROM ({inner}) q WHERE amount > 0", [(2,)]),
-    ):
-        assert _run(decidb_cli, outer, "require")[0] == expected, outer
-        assert _run(decidb_cli, outer, "off")[0] == expected, outer
+def test_r1_a_parent_filter_or_limit_still_solves_the_whole_problem(decidb_cli, oracle_solver):
+    # Rows share one budget, so a row's answer depends on rows the parent drops: the parent sees the rows of the whole
+    # problem's answer, which the oracle judges.
+    case_ = R1_CASES["worked_example"]
+    inner = _sql(case_).replace(" ORDER BY id", "")
+    oracle = _solve_with_oracle(oracle_solver, case_)
+    for mode in ("off", "require"):
+        full, columns = _run(decidb_cli, f"{inner} ORDER BY id", mode)
+        _check_assignment(case_, full, columns, oracle, mode)
+        for outer, expected in (
+            (f"SELECT id, amount FROM ({inner}) q WHERE id <= 2 ORDER BY id", [row for row in full if row[0] <= 2]),
+            (f"SELECT id, amount FROM ({inner}) q ORDER BY id LIMIT 2", full[:2]),
+            (f"SELECT COUNT(*) FROM ({inner}) q WHERE amount > 0", [(sum(row[1] > 0 for row in full),)]),
+        ):
+            assert _run(decidb_cli, outer, mode)[0] == expected, (mode, outer)
 
 
 DUPLICATE_ROWS = (
@@ -2472,14 +2439,12 @@ DUPLICATE_ROWS = (
 )
 
 
-def test_r1_duplicate_rows_stay_separate_rows(decidb_cli):
-    sql = DUPLICATE_ROWS
-    rows, _ = _run(decidb_cli, sql, "require")
-    assert len(rows) == 4 and [row[0] for row in rows] == [1, 2, 2, 3]
-    assert sum(row[1] * w for row, w in zip(rows, (1.0, 1.0, 1.0, 2.0))) <= 8.0 + FLOAT
-    solver, _ = _run(decidb_cli, sql, "off")
-    values = {1: 2.0, 2: 3.0, 3: 1.0}
-    assert sum(values[row[0]] * row[1] for row in rows) == pytest.approx(sum(values[row[0]] * row[1] for row in solver))
+def test_r1_duplicate_rows_stay_separate_rows(decidb_cli, oracle_solver):
+    items = [(1, 5.0, 1.0, 2.0), (2, 4.0, 1.0, 3.0), (2, 4.0, 1.0, 3.0), (3, 6.0, 2.0, 1.0)]
+    oracle = _knapsack_oracle(oracle_solver, {f"amount_{i}": item[1:] for i, item in enumerate(items)}, [8.0])
+    for mode in ("off", "require"):
+        rows, columns = _run(decidb_cli, DUPLICATE_ROWS, mode)
+        judge_against_oracle(rows, columns, oracle, by_data([item[:1] for item in items], ["amount"]))
 
 
 # ---------------------------------------------------------------------------
@@ -2612,25 +2577,7 @@ def _solve_pieces_with_oracle(oracle_solver, case_):
 
 def _check_pieces(case_, rows, columns, oracle, mode):
     assert columns == ["id", *PIECE_NAMES[: case_.count]], mode
-    assert [row[0] for row in rows] == [row["id"] for row in case_.rows], mode
-    spend, total = {}, 0.0
-    for result, source in zip(rows, case_.rows):
-        weights = _piece_coefficients(case_, source, "budget_on", "w")
-        values = _piece_values(case_, source)
-        for d in range(case_.count):
-            value = result[1 + d]
-            assert isinstance(value, float), (mode, source["id"], d, value)
-            cap = source[f"cap{d}"]
-            assert -FLOAT <= value <= cap + FLOAT * max(1.0, abs(cap)), (mode, source["id"], d, value, cap)
-            if d in _on(case_, "budget_on"):
-                key = _piece_key(case_, source)
-                spend[key] = spend.get(key, 0.0) + weights[d] * value
-            total += values[d] * value
-    lower, upper = case_.limits
-    for key, used in spend.items():
-        assert lower - SOLVER * max(1.0, abs(lower)) <= used <= upper + SOLVER * max(1.0, abs(upper)), (mode, key, used)
-    expected = oracle.objective_value
-    assert abs(total - expected) <= ORACLE_GAP * max(1.0, abs(expected)), (mode, total, expected)
+    _judge(rows, columns, oracle, case_.rows, PIECE_NAMES[: case_.count])
 
 
 def _agree_pieces(decidb_cli, oracle_solver, case_):
@@ -2956,7 +2903,7 @@ def test_r1_several_decisions_plan_has_one_sort_one_unpivot_and_one_aggregate(de
     assert [(rows, len(inputs)) for rows, inputs in unpivots] == [(4000, 5 if scoped else 4)], unpivots
 
 
-def test_r1_tied_items_of_several_decisions_share_in_proportion_to_their_room(decidb_cli):
+def test_r1_tied_items_of_several_decisions_share_in_proportion_to_their_room(decidb_cli, oracle_solver):
     # Both decisions of every row have the price 1 (v = w), so the six items tie; their rooms are 3, 6, 8, 4, 1 and 2
     # units of budget. A budget of 12 of the 24 moves every item half of its own room.
     sql = (
@@ -2964,7 +2911,13 @@ def test_r1_tied_items_of_several_decisions_share_in_proportion_to_their_room(de
         "t(id, cap_x, w, cap_y, w2) DECIDE x(REAL), y(REAL) SUCH THAT x BETWEEN 0 AND cap_x AND y BETWEEN 0 AND cap_y "
         "AND SUM(w*x + w2*y) <= 12 MAXIMIZE SUM(w*x + w2*y)) q ORDER BY id"
     )
-    direct = _run(decidb_cli, sql, "require")[0]
+    rows = {1: (3.0, 1.0, 6.0, 1.0), 2: (4.0, 2.0, 2.0, 2.0), 3: (2.0, 0.5, 4.0, 0.5)}
+    items = {f"x_{id}": (cap_x, w, w) for id, (cap_x, w, _, _) in rows.items()}
+    items.update({f"y_{id}": (cap_y, w2, w2) for id, (_, _, cap_y, w2) in rows.items()})
+    direct, columns = _run(decidb_cli, sql, "require")
+    oracle = _knapsack_oracle(oracle_solver, items, [12.0])
+    judge_against_oracle(direct, columns, oracle, by_template({"x": "x_{id}", "y": "y_{id}"}))
+    # The direct path's split of the tie: half of every item's room.
     assert [row[1] for row in direct] == pytest.approx([1.5, 2.0, 1.0])
     assert [row[2] for row in direct] == pytest.approx([3.0, 1.0, 2.0])
 
@@ -3054,18 +3007,19 @@ def test_r1_leaves_clauses_of_different_scope_to_the_solver(decidb_cli):
     assert _run_all(decidb_cli, sql, "auto") == _run_all(decidb_cli, sql, "off")
 
 
-def test_r1_a_limit_that_varies_in_a_class_is_its_tightest_on_both_paths(decidb_cli):
-    # Classes a and c read several caps: one instance per variant (D70), each over the whole budget, so the budget is
-    # the tightest cap of all, 3, on both paths: 2 of the best value and 1 of the next.
+def test_r1_a_limit_that_varies_in_a_class_is_its_tightest_on_both_paths(decidb_cli, oracle_solver):
+    # Classes a and c read several caps: one instance per variant (D70), each over the whole budget, so every row's cap
+    # bounds the whole budget on both paths.
     rows = "(1, 'c', 1.0, 1.0, 8), (2, 'c', 1.0, 2.0, 7), (3, 'a', 1.0, 3.0, 6), (4, 'a', 1.0, 4.0, 4), (5, 'b', 1.0, 5.0, 3)"
     sql = (
         f"SELECT id, amount FROM (FROM (VALUES {rows}) t(id, g, w, v, cap) "
         "DECIDE amount(REAL) SUCH THAT amount BETWEEN 0 AND 2 AND per g: SUM(w*amount) <= cap "
         "MAXIMIZE SUM(v*amount)) q ORDER BY id"
     )
-    answers = [_run(decidb_cli, sql, mode)[0] for mode in ("off", "require")]
-    for answer in answers:
-        assert [amount for _, amount in answer] == pytest.approx([0.0, 0.0, 0.0, 1.0, 2.0])
+    items = {f"amount_{id}": (2.0, 1.0, float(id)) for id in range(1, 6)}
+    oracle = _knapsack_oracle(oracle_solver, items, [8.0, 7.0, 6.0, 4.0, 3.0])
+    for mode in ("off", "require"):
+        judge_against_oracle(*_run(decidb_cli, sql, mode), oracle, by_template({"amount": "amount_{id}"}))
 
 
 # ---------------------------------------------------------------------------

@@ -33,6 +33,8 @@ from dataclasses import dataclass
 
 import pytest
 
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.tolerance import SOLVER
 from testkit.oracle.model import ObjSense, VarType
 
@@ -478,26 +480,14 @@ def _solve_with_oracle(oracle_solver, case_):
 
 def _check_assignment(case_, rows, columns, oracle, mode):
     assert columns == ["id", "x"], mode
-    assert [row[0] for row in rows] == [row["id"] for row in case_.rows], mode
-    values = {row[0]: row[1] for row in rows}
-    box = BOXES[case_.box]
-    for source in case_.rows:
-        value = values[source["id"]]
-        assert isinstance(value, int), (mode, source["id"], value)
-        low, high = box.ends(source)
-        assert low is None or value >= math.ceil(low), (mode, value, low)
-        assert high is None or value <= math.floor(high), (mode, value, high)
-    for key, (members, lower, upper) in _groups(case_).items():
-        spent = BUDGETS[case_.budget].weight * sum(values[source["id"]] for source in members)
-        assert lower is None or spent >= lower, (mode, key, spent, lower)
-        assert upper is None or spent <= upper, (mode, key, spent, upper)
-    objective = 0.0
-    for source in case_.rows:
-        a, b = _coefficients(case_, source)
-        value = values[source["id"]]
-        objective += a * value * value + b * value
-    expected = oracle.objective_value
-    assert abs(objective - expected) <= _OBJECTIVE_TOLERANCE * max(1.0, abs(expected)), (mode, objective, expected)
+    assert all(isinstance(row[1], int) for row in rows), (mode, rows)
+    judge_against_oracle(
+        rows,
+        columns,
+        oracle,
+        by_template({"x": "x_{id}"}),
+        tolerance=_OBJECTIVE_TOLERANCE * max(1.0, abs(oracle.objective_value)),
+    )
 
 
 def _agree(decidb_cli, oracle_solver, case_, sql):
@@ -531,16 +521,25 @@ def test_r2_agrees_inside_a_parent_query(decidb_cli, oracle_solver, base, wrap):
     _agree(decidb_cli, oracle_solver, case_, _sql_in_context(case_, wrap))
 
 
-def test_r2_the_untied_example_gives_three_and_seven(decidb_cli):
+def test_r2_the_untied_example_gives_three_and_seven(decidb_cli, oracle_solver):
     # Targets 4.2 and 7.6 under SUM(x) <= 10: the continuous answers 3.3 and 6.7 floor to 3 and 6, and the unit owed
     # goes to the second row, whose next unit is the cheaper.
     sql = (
         "SELECT id, x FROM (FROM (VALUES (1, 4.2::DOUBLE), (2, 7.6::DOUBLE)) v(id, t) DECIDE x(INT) "
         "SUCH THAT x BETWEEN 0 AND 10 AND SUM(x) <= 10 MINIMIZE SUM(POWER(x, 2)) - SUM(2 * t * x)) q ORDER BY id"
     )
+    targets = {1: 4.2, 2: 7.6}
+    oracle_solver.create_model("direct_r2_untied_example")
+    for id_ in targets:
+        oracle_solver.add_variable(f"x_{id_}", VarType.INTEGER, 0.0, 10.0)
+    oracle_solver.add_constraint({f"x_{id_}": 1.0 for id_ in targets}, "<=", 10.0)
+    quadratic = {(f"x_{id_}", f"x_{id_}"): 1.0 for id_ in targets}
+    oracle_solver.set_quadratic_objective(
+        {f"x_{id_}": -2.0 * t for id_, t in targets.items()}, quadratic, ObjSense.MINIMIZE
+    )
+    oracle = oracle_solver.solve()
     for mode in ("off", "require"):
-        rows, _ = run(decidb_cli, sql, mode)
-        assert [row[1] for row in rows] == [3, 7], mode
+        judge_against_oracle(*run(decidb_cli, sql, mode), oracle, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
 @pytest.mark.parametrize("budget", ["SUM(x) <= -1", "SUM(x) >= 25", "SUM(x) = 2.5", "SUM(x) <= 1 AND SUM(x) >= 2"])

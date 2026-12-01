@@ -27,14 +27,15 @@ from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import agree_with_oracle, run, same_error_on_both_paths, sql_literal, values_clause
 from testkit.judge.errors import INFEASIBLE
-from testkit.oracle.tolerance import R4_OBJECTIVE, SOLVER
+from testkit.judge.alignment import Placed, mapped
+from testkit.judge.answer import judge_against_oracle
+from testkit.oracle.tolerance import R4_OBJECTIVE
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
 
 BIG = 1e30  # the oracle reads a bound this large as none
 
-_FEASIBILITY_TOLERANCE = SOLVER
 _OBJECTIVE_TOLERANCE = R4_OBJECTIVE
 
 # ---------------------------------------------------------------------------
@@ -521,39 +522,23 @@ def _solve_with_oracle(oracle_solver, case_):
 def _check_assignment(case_, rows, columns, oracle, mode):
     assert columns == ["id", "amount"], mode
     assert [row[0] for row in rows] == [row["id"] for row in case_.rows], mode
-    values = {row[0]: row[1] for row in rows}
-    box, budget, objective = BOXES[case_.box], BUDGETS[case_.budget], OBJECTIVES[case_.objective]
-    chosen = {}
-    for source in case_.rows:
-        value = values[source["id"]]
-        name = _variable(case_, source)
-        if name is None:
-            assert value is None, (mode, source["id"], value)
-            continue
-        assert isinstance(value, float), (mode, source["id"], value)
-        assert chosen.setdefault(name, value) == value, (mode, source["id"], value, chosen[name])
-        upper = box.upper(source)
-        assert value >= -_FEASIBILITY_TOLERANCE, (mode, source["id"], value)
-        assert upper is None or value <= upper + _FEASIBILITY_TOLERANCE * max(1.0, abs(upper)), (
-            mode,
-            source["id"],
-            value,
-            upper,
-        )
-    for key, (members, limit) in _groups(case_).items():
-        spent = sum(
-            budget.weight(source) * values[source["id"]] for source in members if values[source["id"]] is not None
-        )
-        assert spent <= limit + _FEASIBILITY_TOLERANCE * max(1.0, abs(limit)), (mode, key, spent, limit)
-    level = [
-        c * values[source["id"]]
-        for source in case_.rows
-        if values[source["id"]] is not None and (c := objective.coefficient(source)) is not None
-    ]
-    if not level:
-        return
-    expected = oracle.objective_value
-    assert abs(min(level) - expected) <= _OBJECTIVE_TOLERANCE * max(1.0, abs(expected)), (mode, min(level), expected)
+    # Each row on its decision's variable; a row with no decision (a NULL key) must show NULL.
+    names = [_variable(case_, source) for source in case_.rows]
+    assert all(isinstance(row[1], float) for row, name in zip(rows, names) if name is not None), (mode, rows)
+
+    def place(answer):
+        return [
+            Placed(variable=name, value=answer.cell(i, "amount"), row=i, column="amount")
+            for i, name in enumerate(names)
+        ]
+
+    judge_against_oracle(
+        rows,
+        columns,
+        oracle,
+        mapped(place, set(names).__contains__, decisions=["amount"]),
+        tolerance=_OBJECTIVE_TOLERANCE * max(1.0, abs(oracle.objective_value)),
+    )
 
 
 def _warnings(case_):
@@ -600,11 +585,8 @@ def test_r4_agrees_inside_a_parent_query(decidb_cli, oracle_solver, base, wrap):
 
 
 @pytest.mark.smoke
-def test_r4_the_worked_example_gives_three_and_six(decidb_cli):
-    sql = _sql(R4_CASES["worked_example_the_budget_binds"])
-    for mode in ("off", "require"):
-        rows, _ = run(decidb_cli, sql, mode)
-        assert [row[1] for row in rows] == pytest.approx([3.0, 6.0]), mode
+def test_r4_the_worked_example_gives_three_and_six(decidb_cli, oracle_solver):
+    _agree(decidb_cli, oracle_solver, R4_CASES["worked_example_the_budget_binds"])
 
 
 @pytest.mark.parametrize("name", ["min_that_reads_no_row_null_demands", "min_that_reads_no_row_when_drops_all"])

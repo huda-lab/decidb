@@ -25,7 +25,8 @@ from dataclasses import dataclass
 
 import pytest
 
-from testkit.oracle.tolerance import SOLVER
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import agree_with_oracle, run, same_error_on_both_paths, sql_literal, values_clause
@@ -37,7 +38,6 @@ pytestmark = pytest.mark.usefixtures("unforced_solver")
 BIG = 1e30  # the oracle reads a bound this large as none
 
 # The solver path and the oracle stop at a barrier tolerance, as N1's do.
-_FEASIBILITY_TOLERANCE = 1e-5
 _OBJECTIVE_TOLERANCE = 5e-6
 # An objective off by d moves the amounts of a square of curvature K >= 1 by at most about sqrt(d).
 _AMOUNT_TOLERANCE = 2e-3
@@ -380,27 +380,16 @@ def _solve_with_oracle(oracle_solver, case_):
 def _check_assignment(case_, rows, columns, oracle, mode):
     assert columns == ["id", "x"], mode
     assert [row[0] for row in rows] == [row["id"] for row in case_.rows], mode
+    assert all(isinstance(row[1], float) for row in rows), (mode, rows)
+    judge_against_oracle(
+        rows,
+        columns,
+        oracle,
+        by_template({"x": "x_{id}"}),
+        tolerance=_OBJECTIVE_TOLERANCE * max(1.0, abs(oracle.objective_value)),
+    )
+    # The objective is strictly convex, so the optimum is the oracle's one point.
     values = {row[0]: row[1] for row in rows}
-    box, budget = BOXES[case_.box], BUDGETS[case_.budget]
-    for source in case_.rows:
-        value = values[source["id"]]
-        assert isinstance(value, float), (mode, source["id"], value)
-        lower, upper = box.ends(source)
-        assert lower is None or value >= lower - _FEASIBILITY_TOLERANCE * max(1.0, abs(lower)), (mode, value, lower)
-        assert upper is None or value <= upper + _FEASIBILITY_TOLERANCE * max(1.0, abs(upper)), (mode, value, upper)
-    for key, (members, lower, upper) in _groups(case_).items():
-        spent = sum(budget.weight(source) * values[source["id"]] for source in members)
-        if lower is not None:
-            assert spent >= lower - _FEASIBILITY_TOLERANCE * max(1.0, abs(lower)), (mode, key, spent, lower)
-        if upper is not None:
-            assert spent <= upper + _FEASIBILITY_TOLERANCE * max(1.0, abs(upper)), (mode, key, spent, upper)
-    objective = 0.0
-    for source in case_.rows:
-        a, b = _coefficients(case_, source)
-        value = values[source["id"]]
-        objective += a * value * value + b * value
-    expected = oracle.objective_value
-    assert abs(objective - expected) <= _OBJECTIVE_TOLERANCE * max(1.0, abs(expected)), (mode, objective, expected)
     for source in case_.rows:
         value, oracle_value = values[source["id"]], oracle.variable_values[f"x_{source['id']}"]
         assert abs(value - oracle_value) <= _AMOUNT_TOLERANCE * max(1.0, abs(oracle_value)), (
@@ -458,11 +447,9 @@ def test_r3_a_not_null_target_reaches_the_square_through_the_source(decidb_cli, 
     _agree(decidb_cli, oracle_solver, case_, sql)
 
 
-def test_r3_the_worked_example_gives_three_and_seven(decidb_cli):
-    sql = _sql(R3_CASES["worked_example_the_budget_binds"])
-    for mode in ("off", "require"):
-        rows, _ = run(decidb_cli, sql, mode)
-        assert [row[1] for row in rows] == pytest.approx([3.0, 7.0], abs=SOLVER), mode
+def test_r3_the_worked_example_gives_three_and_seven(decidb_cli, oracle_solver):
+    case_ = R3_CASES["worked_example_the_budget_binds"]
+    _agree(decidb_cli, oracle_solver, case_, _sql(case_))
 
 
 @pytest.mark.parametrize("budget", ["SUM(x) <= -1", "SUM(x) >= 25", "SUM(x) <= 1 AND SUM(x) >= 2"])
@@ -606,19 +593,14 @@ def _solve_two_decisions(oracle_solver, case_):
 def _check_two_decisions(case_, rows, columns, oracle, mode):
     assert columns == ["id", "x", "y"], mode
     assert [row[0] for row in rows] == [row[0] for row in TWO_DECISION_ROWS], mode
+    judge_against_oracle(
+        rows,
+        columns,
+        oracle,
+        by_template({"x": "x_{id}", "y": "y_{id}"}),
+        tolerance=_OBJECTIVE_TOLERANCE * max(1.0, abs(oracle.objective_value)),
+    )
     values = {row[0]: (row[1], row[2]) for row in rows}
-    for x, y in values.values():
-        for value in (x, y):
-            assert -_FEASIBILITY_TOLERANCE <= value <= 10.0 + _FEASIBILITY_TOLERANCE, (mode, value)
-    for members, limit in case_.groups(TWO_DECISION_ROWS).values():
-        spent = sum(case_.weights[0] * values[row[0]][0] + case_.weights[1] * values[row[0]][1] for row in members)
-        assert spent <= limit + _FEASIBILITY_TOLERANCE * max(1.0, abs(limit)), (mode, spent, limit)
-    objective = 0.0
-    for row in TWO_DECISION_ROWS:
-        for value, (k, b) in zip(values[row[0]], _two_decision_terms(row)):
-            objective += k * value * value + b * value
-    expected = oracle.objective_value
-    assert abs(objective - expected) <= _OBJECTIVE_TOLERANCE * max(1.0, abs(expected)), (mode, objective, expected)
     for row in TWO_DECISION_ROWS:
         for name, value in zip(("x", "y"), values[row[0]]):
             oracle_value = oracle.variable_values[f"{name}_{row[0]}"]
