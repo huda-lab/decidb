@@ -1153,7 +1153,7 @@ class TestPointErrors:
             _edge("sum(x) by (t.product) = at(previous: t.v) over (t.period within t.product)"),
             kind="Invalid Input Error",
             at="at(previous: t.v) over (t.period within t.product)",
-            word="(4 and 6) in the group t.product = 'A'",
+            word="(4.0 and 6.0) in the group t.product = 'A'",
         )
 
     @pytest.mark.parametrize(
@@ -2659,7 +2659,7 @@ class TestATightestFrameBound:
         sql = f"""SELECT id, x {table('t', TIGHT, TIGHT_ROWS)} DECIDE x(REAL)
             SUCH THAT x <= 100 AND sum(x) by (t.g) = at(previous: t.c) {OVER_S} MAXIMIZE sum(x)"""
         decidb_cli.assert_error_at(
-            sql, kind="Invalid Input Error", at="at(previous: t.c)", word="(3 and 4) in the group t.g = 'a'"
+            sql, kind="Invalid Input Error", at="at(previous: t.c)", word="(3.0 and 4.0) in the group t.g = 'a'"
         )
         assert_no_internal_leak(decidb_cli.execute_raw(sql), "an = frame bound with two values")
 
@@ -2677,14 +2677,14 @@ class TestATightestFrameBound:
         "clause, values",
         [
             # The class `k = 'p'` holds 3 and 4, and the group of the whole query (no key) takes 2 and 4.
-            pytest.param("per t.k: sum(x) = {frame}", "(2 and 4)", id="per-class-whole-query-group"),
+            pytest.param("per t.k: sum(x) = {frame}", "(2.0 and 4.0)", id="per-class-whole-query-group"),
             # The `by` group a takes 3 and 4.
             pytest.param(
-                "per t.k: sum(x) by (t.g) = {frame}", "(3 and 4) in the group t.g = 'a'", id="per-class-by-group"
+                "per t.k: sum(x) by (t.g) = {frame}", "(3.0 and 4.0) in the group t.g = 'a'", id="per-class-by-group"
             ),
             # A class key that is the `by` key: one check, the group named once.
             pytest.param(
-                "per t.g: sum(x) by (t.g) = {frame}", "(3 and 4) in the group t.g = 'a'", id="class-is-by-key"
+                "per t.g: sum(x) by (t.g) = {frame}", "(3.0 and 4.0) in the group t.g = 'a'", id="class-is-by-key"
             ),
         ],
     )
@@ -2729,7 +2729,7 @@ class TestATightestFrameBound:
         sql = f"""SELECT id, x {table('t', TIGHT, TIGHT_ROWS)} DECIDE x(REAL) SUCH THAT x <= 100
             AND sum(when t.c > 3: x) by (t.g) = at(next: t.c) {OVER_S} MAXIMIZE sum(x)"""
         decidb_cli.assert_error_at(
-            sql, kind="Invalid Input Error", at="at(next: t.c)", word="(4 and 9) in the group t.g = 'a'"
+            sql, kind="Invalid Input Error", at="at(next: t.c)", word="(4.0 and 9.0) in the group t.g = 'a'"
         )
         assert_no_internal_leak(decidb_cli.execute_raw(sql), "an = frame bound over a filtered anchor")
 
@@ -2839,7 +2839,7 @@ class TestAFrameBoundReadsOnlyInstances:
         sql = f"""SELECT id, x {table('t', TIGHT, TIGHT_ROWS)} DECIDE x(REAL) SUCH THAT x >= -50 AND x <= 100
             AND -sum(x) = at(first: t.c) {OVER_S} - 10 MAXIMIZE sum(x)"""
         decidb_cli.assert_error_at(
-            sql, kind="Invalid Input Error", at="at(first: t.c) over (t.s within t.g) - 10", word="(-8 and -7)"
+            sql, kind="Invalid Input Error", at="at(first: t.c) over (t.s within t.g) - 10", word="(-8.0 and -7.0)"
         )
         assert_no_internal_leak(decidb_cli.execute_raw(sql), "a rebuilt = frame bound")
 
@@ -2878,7 +2878,7 @@ class TestAFrameBoundReadsOnlyInstances:
         sql = f"""SELECT id, x {table('t', TIGHT, TIGHT_ROWS)} DECIDE x(REAL)
             SUCH THAT x <= 100 AND (SELECT 2.0::DOUBLE) * sum(x) by (t.g) = at(previous: t.c) {OVER_S} MAXIMIZE sum(x)"""
         decidb_cli.assert_error_at(
-            sql, kind="Invalid Input Error", at="at(previous: t.c)", word="(3 and 4) in the group t.g = 'a'"
+            sql, kind="Invalid Input Error", at="at(previous: t.c)", word="(3.0 and 4.0) in the group t.g = 'a'"
         )
 
     @pytest.mark.parametrize(

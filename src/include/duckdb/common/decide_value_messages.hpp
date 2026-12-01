@@ -179,14 +179,15 @@ inline DecideDomainRefusal DecideRefuseDomain(const DecideBoundBox &box, bool is
 
 //! The error of an `=` bound that takes two values (`low` and `high`) in one `by` group: `written` is the bound as the
 //! query writes it, `names` the group's key columns as the query writes them and `values` the group's value of each.
+//! Each value prints as DuckDB prints a DOUBLE, which reads back to it, so two values never print alike.
 //! Without a key (a bound over the whole query) it names no group. The solver path, the frame bound and the
 //! direct-solve plans (`__internal_decide_bound_disagreement`, which reads the bound's place from its own expression)
 //! all build it here.
 inline string DecideBoundDisagreementMessage(const string &written, double low, double high,
                                              const vector<string> &names, const vector<Value> &values) {
 	auto group = DescribeKeyValues(names, values);
-	return "the = bound '" + written + "' takes two values (" + StringUtil::Format("%g and %g", low, high) + ")" +
-	       (group.empty() ? string() : " in the group " + group);
+	return "the = bound '" + written + "' takes two values (" + DecideSqlLiteral(Value::DOUBLE(low)) + " and " +
+	       DecideSqlLiteral(Value::DOUBLE(high)) + ")" + (group.empty() ? string() : " in the group " + group);
 }
 
 } // namespace duckdb

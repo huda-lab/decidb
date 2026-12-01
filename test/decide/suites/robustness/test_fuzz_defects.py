@@ -156,4 +156,4 @@ def test_an_equal_bound_of_a_group_with_an_instance_takes_one_value(decidb_cli):
     sql = """SET decide_direct_solve = 'off';
         SELECT id, x FROM (VALUES (1, 'a', true, 3), (2, 'b', true, 4), (3, 'b', true, 5)) t(id, g, p, c) DECIDE x(INT)
         SUCH THAT x <= 9 AND sum(when t.p: x) by (t.g) = t.c MAXIMIZE sum(x) ORDER BY id"""
-    decidb_cli.assert_error_at(sql, kind="Invalid Input Error", at="t.c", word="(4 and 5) in the group t.g = 'b'")
+    decidb_cli.assert_error_at(sql, kind="Invalid Input Error", at="t.c", word="(4.0 and 5.0) in the group t.g = 'b'")

@@ -470,7 +470,7 @@ def test_an_equal_bound_with_two_values_names_its_group_on_every_path(decidb_cli
             f"SET decide_direct_solve = '{mode}'; {sql}",
             kind="Invalid Input Error",
             at="t.cap",
-            word=f"(1 and 2) in the group {group}",
+            word=f"(1.0 and 2.0) in the group {group}",
         )
 
 
@@ -517,12 +517,11 @@ def test_an_equal_bound_in_a_macro_tail_names_its_group_with_no_caret(decidb_cli
     for mode in ("off", "auto"):
         message = cli.execute_raw(f"SET decide_direct_solve = '{mode}'; {create}; SELECT * FROM m(cap)").stderr
         assert_error_text(
-            message, kind="Invalid Input Error", at="cap", word="takes two values (1 and 2) in the group g = 'a'"
+            message, kind="Invalid Input Error", at="cap", word="takes two values (1.0 and 2.0) in the group g = 'a'"
         )
         assert "LINE" not in message, (mode, message)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-56: the two values of an = bound print alike at six significant digits")
 def test_an_equal_bound_names_two_close_values_as_two_numbers(decidb_cli):
     """2^53 and 2^53 + 2 are two DOUBLEs: the message prints each as a number that reads back to it."""
     low, high = 9007199254740992.0, 9007199254740994.0
@@ -548,24 +547,26 @@ RULE_BOUND_ROWS = (
         # S1 (the ranked prefix): a count limit by group, and one per class (whose group is the whole query).
         pytest.param(
             "x(BOOL) SUCH THAT SUM(x) by (g) = t.cap MAXIMIZE SUM(score * x)",
-            "(3 and 4) in the group g = 'a'",
+            "(3.0 and 4.0) in the group g = 'a'",
             id="s1-by-group",
         ),
-        pytest.param("x(BOOL) SUCH THAT per g: SUM(x) = t.cap MAXIMIZE SUM(score * x)", "(2 and 4)", id="s1-per-class"),
+        pytest.param(
+            "x(BOOL) SUCH THAT per g: SUM(x) = t.cap MAXIMIZE SUM(score * x)", "(2.0 and 4.0)", id="s1-per-class"
+        ),
         # R1 (the continuous knapsack): the budget by group, per class, and by group and class.
         pytest.param(
             "x(REAL) SUCH THAT x <= 5 AND SUM(w * x) by (g) = t.cap MAXIMIZE SUM(score * x)",
-            "(3 and 4) in the group g = 'a'",
+            "(3.0 and 4.0) in the group g = 'a'",
             id="r1-by-group",
         ),
         pytest.param(
             "x(REAL) SUCH THAT x <= 5 AND per g: SUM(w * x) = t.cap MAXIMIZE SUM(score * x)",
-            "(2 and 4)",
+            "(2.0 and 4.0)",
             id="r1-per-class",
         ),
         pytest.param(
             "x(REAL) SUCH THAT x <= 5 AND per h: SUM(w * x) by (g) = t.cap MAXIMIZE SUM(score * x)",
-            "(3 and 4) in the group g = 'a'",
+            "(3.0 and 4.0) in the group g = 'a'",
             id="r1-by-group-and-class",
         ),
     ],
