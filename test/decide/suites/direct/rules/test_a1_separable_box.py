@@ -49,6 +49,8 @@ from suites.direct.oracle_common import (
 )
 from testkit.oracle.number_range import writes_number_out_of_range
 from testkit.oracle.tolerance import FLOAT, ORACLE_GAP
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
@@ -335,26 +337,28 @@ def _check_assignment(case_, rows, columns, oracle, mode):
     names = [name for name, _ in case_.decisions]
     assert columns == ["id", *names], mode
     assert [row[0] for row in rows] == [row["id"] for row in case_.rows], mode
-    total = 0.0
+    judge_against_oracle(
+        rows,
+        columns,
+        oracle,
+        by_data([(row["id"],) for row in case_.rows], names),
+        tolerance=ORACLE_GAP * max(1.0, abs(oracle.objective_value)),
+    )
     domains = _domains(case_)
     for result, source in zip(rows, case_.rows):
         for position, decision in enumerate(names, start=1):
             value = result[position]
             domain = domains[decision]
-            lower, upper = _box(case_, source, decision)
             if domain == "REAL":
                 assert isinstance(value, float), (mode, decision, value)
             else:
                 assert isinstance(value, int) and not isinstance(value, bool), (mode, decision, value)
-            assert lower - FLOAT <= value <= upper + FLOAT, (mode, source["id"], decision, value, (lower, upper))
             a, b = case_.objective.coefficients(source).get(decision, (0.0, 0.0))
-            total += a * value * value + b * value
             minimum_a, minimum_b = (-a, -b) if case_.objective.maximize else (a, b)
             if mode == "require" and minimum_a <= 0:
+                lower, upper = _box(case_, source, decision)
                 ruled = _ruled_end(domain, minimum_a, minimum_b, lower, upper)
                 assert value == ruled, (mode, source["id"], decision, value, ruled, (lower, upper))
-    expected = oracle.objective_value
-    assert abs(total - expected) <= ORACLE_GAP * max(1.0, abs(expected)), (mode, total, expected)
 
 
 def _agree(decidb_cli, oracle_solver, case_, wrap="plain"):
@@ -1340,13 +1344,19 @@ def test_a1_nested_decisions_agree(decidb_cli):
     assert plan.count("A1_SEPARABLE_BOX") >= 2, plan
 
 
-def test_a1_duplicate_rows_stay_separate_rows(decidb_cli):
+def test_a1_duplicate_rows_stay_separate_rows(decidb_cli, oracle_solver):
     sql = (
         "SELECT id, x FROM (VALUES (1, 5.0), (2, 4.0), (2, 4.0), (3, 6.0)) t(id, cap) "
         "DECIDE x(REAL) SUCH THAT x BETWEEN 0 AND cap MAXIMIZE SUM(x) ORDER BY id"
     )
-    rows, _ = _run(decidb_cli, sql, "require")
-    assert rows == [(1, 5.0), (2, 4.0), (2, 4.0), (3, 6.0)]
+    data = [(1, 5.0), (2, 4.0), (2, 4.0), (3, 6.0)]
+    oracle_solver.create_model("direct_a1_duplicate_rows")
+    for index, (_, cap) in enumerate(data):
+        oracle_solver.add_variable(f"x_{index}", VarType.CONTINUOUS, 0.0, cap)
+    oracle_solver.set_objective({f"x_{index}": 1.0 for index in range(len(data))}, ObjSense.MAXIMIZE)
+    oracle = oracle_solver.solve()
+    rows, columns = _run(decidb_cli, sql, "require")
+    judge_against_oracle(rows, columns, oracle, by_data([(id_,) for id_, _ in data], ["x"]))
     assert rows == _run(decidb_cli, sql, "off")[0]
 
 
@@ -1356,42 +1366,53 @@ def test_a1_duplicate_rows_stay_separate_rows(decidb_cli):
 #
 # Both paths fold unconditional bounds into a decision's box with one function (`DecideFoldSingletonRow`). A lower bound that
 # was written is a bound even when it is -1e30 or below: it removes the default floor of 0, as -1e29 does, and leaves the
-# decision unbounded below. Only a decision with no lower bound written at all keeps the floor.
+# decision unbounded below. Only a decision with no lower bound written at all keeps the floor. Each case states the box
+# its bounds give every row, -INF for none, and the oracle solves it.
 LOWER_BOUND_AS_NO_BOUND_CASES = {
-    f"{domain}_{_tag}_{objective.lower()}": (domain, constraint, objective, expected)
+    f"{domain}_{_tag}_{objective.lower()}": (domain, constraint, objective, box)
     for domain in ("REAL", "INT")
     for _tag, bound in (("1e30", "-1e30"), ("1e31", "-1e31"), ("1e29", "-1e29"))
-    for objective, constraint, expected in (
-        # MINIMIZE has nothing to stop it from going down: unbounded.
-        ("MINIMIZE", f"x >= {bound} AND x <= 5", ("error", "unbounded")),
+    for objective, constraint, box in (
+        # MINIMIZE has nothing to stop it from going down.
+        ("MINIMIZE", f"x >= {bound} AND x <= 5", (-INF, 5.0)),
         # A second, tighter lower bound decides the answer, as it does without the -1e30.
-        ("MINIMIZE", f"x >= {bound} AND x >= 1 AND x <= 5", ("ok", [(1, 1), (2, 1)])),
+        ("MINIMIZE", f"x >= {bound} AND x >= 1 AND x <= 5", (1.0, 5.0)),
     )
 }
 LOWER_BOUND_AS_NO_BOUND_CASES.update(
     {
         # No lower bound written: the floor of 0 holds.
-        "REAL_none_written": ("REAL", "x <= 5", "MINIMIZE", ("ok", [(1, 0.0), (2, 0.0)])),
-        "INT_none_written": ("INT", "x <= 5", "MINIMIZE", ("ok", [(1, 0), (2, 0)])),
+        "REAL_none_written": ("REAL", "x <= 5", "MINIMIZE", (0.0, 5.0)),
+        "INT_none_written": ("INT", "x <= 5", "MINIMIZE", (0.0, 5.0)),
         # A written lower bound of -1e30 with an upper bound below 0 is a valid box, not a contradiction of the floor.
-        "REAL_upper_below_zero": ("REAL", "x >= -1e31 AND x <= -1", "MAXIMIZE", ("ok", [(1, -1.0), (2, -1.0)])),
-        "INT_upper_below_zero": ("INT", "x >= -1e30 AND x <= -1", "MAXIMIZE", ("ok", [(1, -1), (2, -1)])),
-        "REAL_upper_below_zero_minimized": ("REAL", "x >= -1e31 AND x <= -1", "MINIMIZE", ("error", "unbounded")),
+        "REAL_upper_below_zero": ("REAL", "x >= -1e31 AND x <= -1", "MAXIMIZE", (-INF, -1.0)),
+        "INT_upper_below_zero": ("INT", "x >= -1e30 AND x <= -1", "MAXIMIZE", (-INF, -1.0)),
+        "REAL_upper_below_zero_minimized": ("REAL", "x >= -1e31 AND x <= -1", "MINIMIZE", (-INF, -1.0)),
         # An ordinary written bound still replaces the floor.
-        "REAL_written_below_zero": ("REAL", "x >= -3 AND x <= 5", "MINIMIZE", ("ok", [(1, -3.0), (2, -3.0)])),
+        "REAL_written_below_zero": ("REAL", "x >= -3 AND x <= 5", "MINIMIZE", (-3.0, 5.0)),
     }
 )
 
 
 @pytest.mark.parametrize("name", sorted(LOWER_BOUND_AS_NO_BOUND_CASES))
-def test_a1_written_lower_bound_of_no_bound_matches_the_solver(decidb_cli, name):
-    domain, constraint, objective, expected = LOWER_BOUND_AS_NO_BOUND_CASES[name]
+def test_a1_written_lower_bound_of_no_bound_matches_the_solver(decidb_cli, oracle_solver, name):
+    domain, constraint, objective, (lower, upper) = LOWER_BOUND_AS_NO_BOUND_CASES[name]
     sql = (
         f"SELECT id, x FROM (FROM (VALUES (1, 2.0), (2, 3.0)) t(id, s) "
         f"DECIDE x({domain}) SUCH THAT {constraint} {objective} SUM(s * x)) q ORDER BY id"
     )
-    for mode in ("off", "require"):
-        assert _run_all(decidb_cli, sql, mode) == expected, mode
+    oracle_solver.create_model("direct_a1_written_lower_bound")
+    kind = VarType.CONTINUOUS if domain == "REAL" else VarType.INTEGER
+    for index in range(2):
+        oracle_solver.add_variable(f"x_{index}", kind, max(lower, -BIG), upper)
+    sense = ObjSense.MAXIMIZE if objective == "MAXIMIZE" else ObjSense.MINIMIZE
+    oracle_solver.set_objective({"x_0": 2.0, "x_1": 3.0}, sense)
+    oracle = oracle_solver.solve()
+
+    def check_assignment(rows, columns, mode):
+        judge_against_oracle(rows, columns, oracle, by_data([(1,), (2,)], ["x"]))
+
+    agree_with_oracle(decidb_cli, sql, oracle, check_assignment)
 
 
 # ---------------------------------------------------------------------------

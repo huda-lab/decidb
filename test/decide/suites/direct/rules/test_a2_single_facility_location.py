@@ -32,10 +32,13 @@ or to the model builder solves it again, and moving or renaming a test keeps its
 import math
 import random
 from dataclasses import dataclass
+from fractions import Fraction
 
 import pytest
 
 from testkit.harness.output import DeciDBCliError
+from testkit.judge.alignment import Placed, by_template, mapped
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import (
@@ -328,32 +331,38 @@ def _solve_with_oracle(oracle_solver, case_):
     return oracle_solver.solve()
 
 
-def _check_assignment(case_, rows, columns, oracle, mode):
+def _ruled_quadratic(case_, members, lower, upper):
+    a, b = _totals(case_, members)
+    sign = -1.0 if case_.objective.maximize else 1.0
+    return _ruled_point(sign * a, sign * b, lower, upper)
+
+
+def _check_assignment(case_, rows, columns, oracle, mode, ruled=_ruled_quadratic):
+    """The oracle judges the answer; `ruled(case_, members, lower, upper)` names the point the direct path answers."""
     assert columns == ["id", "c"], mode
     assert [row[0] for row in rows] == [row["id"] for row in case_.rows], mode
-    classes = _classes(case_)
-    in_class = {id(row): key for key, members in classes.items() for row in members}
-    centers = {key: set() for key in classes}
-    for source_row, row in zip(case_.rows, rows):
-        key = in_class.get(id(source_row))
-        if key is None:
-            # A row in no class has no decision (D5): it shows NULL.
-            assert row[1] is None, (mode, "a row with no class shows NULL", row)
-            continue
-        assert isinstance(row[1], float), (mode, rows)
-        centers[key].add(row[1])
-    total = 0.0
-    for key, members in classes.items():
-        assert len(centers[key]) == 1, (mode, "every row of a class carries its one shared center", key, centers[key])
-        center = next(iter(centers[key]))
+    # Each row on its class's variable (`_solve_with_oracle` numbers the classes in order); a row in no class has no
+    # decision (D5) and must show NULL.
+    classes = list(_classes(case_).values())
+    in_class = {id(row): index for index, members in enumerate(classes) for row in members}
+    names = [None if id(row) not in in_class else f"c{in_class[id(row)]}" for row in case_.rows]
+
+    def place(answer):
+        return [Placed(variable=name, value=answer.cell(i, "c"), row=i, column="c") for i, name in enumerate(names)]
+
+    judge_against_oracle(
+        rows,
+        columns,
+        oracle,
+        mapped(place, set(names).__contains__, decisions=["c"]),
+        tolerance=ORACLE_INTEGRALITY * max(1.0, abs(oracle.objective_value)),
+    )
+    assert all(isinstance(row[1], float) for row, name in zip(rows, names) if name is not None), (mode, rows)
+    position = {id(row): i for i, row in enumerate(case_.rows)}
+    for index, members in enumerate(classes):
+        center = rows[position[id(members[0])]][1]
         lower, upper = _interval(case_, members)
-        assert lower - FLOAT <= center <= upper + FLOAT, (mode, center, lower, upper)
-        a, b = _totals(case_, members)
-        total += a * center * center + b * center
-        sign = -1.0 if case_.objective.maximize else 1.0
-        _check_ruled_point(mode, center, _ruled_point(sign * a, sign * b, lower, upper), key)
-    expected = oracle.objective_value
-    assert abs(total - expected) <= ORACLE_INTEGRALITY * max(1.0, abs(expected)), (mode, total, expected)
+        _check_ruled_point(mode, center, ruled(case_, members, lower, upper), index)
 
 
 def _agree(decidb_cli, oracle_solver, case_, wrap="plain", modes=("off", "require")):
@@ -415,16 +424,20 @@ def test_a2_oracle_solver_and_direct_agree(decidb_cli, oracle_solver, name):
 
 
 @pytest.mark.smoke
-def test_a2_the_worked_example_returns_the_mean(decidb_cli):
-    # 2, 4 and 9 have the mean 5, and `center BETWEEN 0 AND 10` holds it.
+def test_a2_the_worked_example_returns_the_mean(decidb_cli, oracle_solver):
     sql = (
         "SELECT id, center FROM (FROM (VALUES (1, 2.0), (2, 4.0), (3, 9.0)) t(id, value) "
         "DECIDE per (): center(REAL) SUCH THAT center BETWEEN 0 AND 10 "
         "MINIMIZE SUM(POWER(center - value, 2))) q ORDER BY id"
     )
+    # The sum of (c - v)^2 over 2, 4 and 9 is 3c^2 - 30c plus a constant.
+    oracle_solver.create_model("direct_a2_worked_example")
+    oracle_solver.add_variable("c0", VarType.CONTINUOUS, 0.0, 10.0)
+    oracle_solver.set_quadratic_objective({"c0": -30.0}, {("c0", "c0"): 3.0}, ObjSense.MINIMIZE)
+    oracle = oracle_solver.solve()
     rows, columns = _run(decidb_cli, sql, "require")
     assert columns == ["id", "center"]
-    assert rows == [(1, 5.0), (2, 5.0), (3, 5.0)]
+    judge_against_oracle(rows, columns, oracle, by_template({"center": "c0"}))
 
 
 # ---------------------------------------------------------------------------
@@ -707,17 +720,17 @@ def test_a2_an_answer_of_zero_is_positive_zero(decidb_cli, value, objective):
     assert all(math.copysign(1.0, row[1]) == 1.0 for row in rows), rows
 
 
-def test_a2_a_filter_on_the_result_does_not_shrink_the_problem(decidb_cli):
+def test_a2_a_filter_on_the_result_does_not_shrink_the_problem(decidb_cli, oracle_solver):
     # The center is the mean of every row; a parent that keeps two rows still reads the mean of all five.
     case_ = A2_CASES["box_interior"]
     source = f"(VALUES {_values(case_.rows)}) t({', '.join(_names(case_.rows))})"
     filtered = f"SELECT id, c FROM (FROM {source} {_decide(case_)}) q WHERE id <= 2 ORDER BY id"
-    full = _run(decidb_cli, _sql(case_), "require")[0]
+    full, columns = _run(decidb_cli, _sql(case_), "require")
+    _check_assignment(case_, full, columns, _solve_with_oracle(oracle_solver, case_), "require")
     for mode in ("off", "require"):
         rows = _run(decidb_cli, filtered, mode)[0]
         assert [row[0] for row in rows] == [1, 2], mode
         assert all(abs(row[1] - full[0][1]) < FLOAT for row in rows), (mode, rows, full)
-    assert abs(full[0][1] - sum(row["v"] for row in case_.rows) / len(case_.rows)) < FLOAT
 
 
 def test_a2_empty_source_returns_no_rows_whatever_the_bounds_say(decidb_cli):
@@ -1249,8 +1262,10 @@ def test_a2_a_turning_point_past_a_double_answers_the_finite_end(decidb_cli, sig
     a = sum(w for _, w in triples)
     b = sum(-2.0 * w * v for v, w in triples)
     assert a > 0 and abs(b) < 1e301 and abs(b / (2.0 * a)) == INF, "the turning point overflows"
-    expected = 10.0 if b < 0 else 0.0
     case_ = _weighted_case("interior", "w_sq", _query_wide_rows(triples))
+    # The loss is convex and turns far outside the interval, so the better end in exact arithmetic is the optimum.
+    ends = (case_.box.lower, case_.box.upper)
+    expected = min(ends, key=lambda c: sum(Fraction(w) * (Fraction(c) - Fraction(v)) ** 2 for v, w in triples))
     assert [row[1] for row in _run(decidb_cli, _sql(case_), "require")[0]] == [expected, expected]
     decidb_cli.assert_error_at(
         "SET decide_direct_solve='off'; " + _sql(case_),
@@ -1375,16 +1390,6 @@ def _solve_abs_with_oracle(oracle_solver, case_):
     return oracle_solver.solve()
 
 
-def _abs_objective_at(case_, centers):
-    """The objective at one center per class (key -> center): the sum of the terms, or their maximum."""
-    values = []
-    for key, members in _classes(case_).items():
-        values.extend(_abs_values(case_, members, centers[key]))
-    if case_.objective.kind == "max":
-        return max(values, default=0.0)
-    return sum(values)
-
-
 def _ruled_absolute(case_, members, lower, upper):
     """The point the rulings name for the absolute loss, derived by enumeration: the objective is piecewise linear, so
     its optimal points are a segment whose ends are among the centers and the ends of the interval. Among the
@@ -1406,26 +1411,8 @@ def _ruled_midpoint(case_, members, lower, upper):
 
 
 def _check_abs_assignment(case_, rows, columns, oracle, mode):
-    assert columns == ["id", "c"], mode
-    assert [row[0] for row in rows] == [row["id"] for row in case_.rows], mode
-    classes = _classes(case_)
-    in_class = {id(row): key for key, members in classes.items() for row in members}
-    centers = {}
-    for source_row, row in zip(case_.rows, rows):
-        key = in_class.get(id(source_row))
-        if key is None:
-            assert row[1] is None, (mode, "a row with no class shows NULL", row)
-            continue
-        assert isinstance(row[1], float), (mode, rows)
-        assert centers.setdefault(key, row[1]) == row[1], (mode, "every row of a class carries its one center", key)
     ruled = _ruled_midpoint if case_.objective.kind == "max" else _ruled_absolute
-    for key, members in classes.items():
-        lower, upper = _interval(case_, members)
-        assert lower - FLOAT <= centers[key] <= upper + FLOAT, (mode, centers[key], lower, upper)
-        _check_ruled_point(mode, centers[key], ruled(case_, members, lower, upper), key)
-    total = _abs_objective_at(case_, centers)
-    expected = oracle.objective_value
-    assert abs(total - expected) <= ORACLE_INTEGRALITY * max(1.0, abs(expected)), (mode, total, expected)
+    _check_assignment(case_, rows, columns, oracle, mode, ruled)
 
 
 def _agree_abs(decidb_cli, oracle_solver, case_, wrap="plain"):

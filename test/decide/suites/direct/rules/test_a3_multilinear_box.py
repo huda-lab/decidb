@@ -22,17 +22,18 @@ from dataclasses import dataclass
 
 import pytest
 
-from testkit.oracle.tolerance import FLOAT, SOLVER
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
+from testkit.oracle.tolerance import SOLVER
 from testkit.oracle.model import ObjSense, VarType
 
-from suites.direct.oracle_common import agree_with_oracle, run, same_error_on_both_paths, sql_literal, values_clause
+from suites.direct.oracle_common import agree_with_oracle, same_error_on_both_paths, sql_literal, values_clause
 from testkit.judge.errors import INFEASIBLE
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
 
 # Gurobi's global optimum of a bilinear objective is exact at a corner; its tolerances bound what it may miss.
-_FEASIBILITY_TOLERANCE = SOLVER
 _OBJECTIVE_TOLERANCE = SOLVER
 
 # ---------------------------------------------------------------------------
@@ -295,33 +296,16 @@ def _solve_with_oracle(oracle_solver, case_):
 
 
 def _check_assignment(case_, rows, columns, oracle, mode):
-    box, objective = BOXES[case_.box], OBJECTIVES[case_.objective]
+    objective = OBJECTIVES[case_.objective]
     assert columns == ["id", *objective.decisions], mode
-    assert [row[0] for row in rows] == [row["id"] for row in case_.rows], mode
-    values = {row[0]: dict(zip(objective.decisions, row[1:])) for row in rows}
-    total = 0.0
-    for source in case_.rows:
-        value = values[source["id"]]
-        for d, (lower, upper) in box.ends(source).items():
-            if d not in value:
-                continue
-            assert isinstance(value[d], float), (mode, source["id"], d, value[d])
-            within = lower - _FEASIBILITY_TOLERANCE <= value[d] <= upper + _FEASIBILITY_TOLERANCE
-            assert within, (mode, source["id"], d, value[d], lower, upper)
-        for coefficient, decisions in _row_terms(objective, source):
-            product = coefficient
-            for d in decisions:
-                product *= value[d]
-            total += product
-    # The oracle's objective leaves out the constant terms.
-    constant = sum(
-        coefficient
-        for source in case_.rows
-        for coefficient, decisions in _row_terms(objective, source)
-        if not decisions
+    assert all(isinstance(value, float) for row in rows for value in row[1:]), (mode, rows)
+    judge_against_oracle(
+        rows,
+        columns,
+        oracle,
+        by_template({d: f"{d}_{{id}}" for d in objective.decisions}),
+        tolerance=_OBJECTIVE_TOLERANCE * max(1.0, abs(oracle.objective_value)),
     )
-    expected = oracle.objective_value + constant
-    assert abs(total - expected) <= _OBJECTIVE_TOLERANCE * max(1.0, abs(expected)), (mode, total, expected)
 
 
 def _agree(decidb_cli, oracle_solver, case_, sql):
@@ -355,11 +339,9 @@ def test_a3_agrees_inside_a_parent_query(decidb_cli, oracle_solver, base, wrap):
     _agree(decidb_cli, oracle_solver, case_, _sql_in_context(case_, wrap))
 
 
-def test_a3_the_worked_example_takes_the_corner_one_one(decidb_cli):
-    sql = _sql(A3_CASES["worked_example"])
-    for mode in ("off", "require"):
-        rows, _ = run(decidb_cli, sql, mode)
-        assert [tuple(row[1:]) for row in rows] == [pytest.approx((1.0, 1.0), abs=FLOAT)], mode
+def test_a3_the_worked_example_takes_the_corner_one_one(decidb_cli, oracle_solver):
+    case_ = A3_CASES["worked_example"]
+    _agree(decidb_cli, oracle_solver, case_, _sql(case_))
 
 
 # ---------------------------------------------------------------------------
