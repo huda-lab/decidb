@@ -305,11 +305,4 @@ def test_aggregate_bounds_that_apply_agree_with_the_oracle(decidb_cli, oracle_so
     assert oracle.status == SolverStatus.OPTIMAL
     for mode in ("off", "require"):
         rows, cols = _run(decidb_cli, sql, mode)
-        chosen = {row[0]: row[1] for row in rows}
-        assert sum(chosen.values()) <= limit, (mode, rows)
-        assert sum(scores[i] * chosen[i] for i in scores) == oracle.objective_value, (
-            mode,
-            rows,
-            oracle.objective_value,
-        )
         judge_against_oracle(rows, cols, oracle, by_template({"x": "x_{id}"}))

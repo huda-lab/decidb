@@ -4,6 +4,7 @@ The answers themselves are checked in `suites/direct/rules/test_s1_uniform_matro
 in the conformance suite, `suites/direct/test_rule_conformance.py`.
 """
 
+import itertools
 import json
 import re
 import re
@@ -12,12 +13,15 @@ import math
 import pytest
 
 from testkit.harness.config import Mode
+from testkit.judge.alignment import by_data, by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.judge.errors import INFEASIBLE, UNBOUNDED, assert_error_text
 from testkit.harness.output import error_kind
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 from suites.direct.oracle_common import outcome, without_gurobi
 from testkit.harness.output import INTERNAL_NAME_RE
-from testkit.oracle.tolerance import FLOAT, N1_OBJECTIVE, SOLVER
+from testkit.oracle.tolerance import FLOAT, N1_OBJECTIVE, ORACLE_GAP, SOLVER
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -91,10 +95,26 @@ def test_s1_direct_reads_bounds_exactly_near_an_integer(decidb_cli):
             DECIDE x(BOOL) SUCH THAT SUM(x) <= 1.9999999 MAXIMIZE SUM(score * x)
         ) q ORDER BY id
     """
-    assert [row[1] for row in _run(decidb_cli, sql)[0]] == [1, 0, 0]
+    # The best selection whose count the bound holds read exactly, by enumeration.
+    scores = (9.0, 5.0, 8.0)
+    picks = [pick for k in range(4) for pick in itertools.combinations(range(3), k) if k <= 1.9999999]
+    best = max(picks, key=lambda pick: sum(scores[i] for i in pick))
+    assert [row[1] for row in _run(decidb_cli, sql)[0]] == [int(i in best) for i in range(3)]
 
 
-def test_direct_solve_is_on_by_default(decidb_cli):
+def _top_oracle(oracle_solver, scores, limit):
+    """The oracle of `SUM(x) <= limit` over one 0/1 `x_<i>` per score, maximizing the scores."""
+    oracle_solver.create_model("direct_user_facing_top")
+    for i in range(len(scores)):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+    oracle_solver.add_constraint({f"x_{i}": 1.0 for i in range(len(scores))}, "<=", float(limit))
+    oracle_solver.set_objective({f"x_{i}": float(score) for i, score in enumerate(scores)}, ObjSense.MAXIMIZE)
+    oracle = oracle_solver.solve()
+    assert oracle.status == SolverStatus.OPTIMAL, oracle.status
+    return oracle
+
+
+def test_direct_solve_is_on_by_default(decidb_cli, oracle_solver):
     # No SET anywhere in this test: it exercises what a user gets out of the box, so it opts out of the
     # suite-wide DECIDB_TEST_DIRECT_SOLVE override.
     decidb_cli = decidb_cli.with_env({"DECIDB_TEST_DIRECT_SOLVE": ""})
@@ -109,8 +129,9 @@ def test_direct_solve_is_on_by_default(decidb_cli):
         and "WINDOW" in plan
         and not _has_decide_operator(plan)
     )
-    rows, _ = decidb_cli.execute(s1)
-    assert sum(row[2] for row in rows) == 1 and sum(row[1] * row[2] for row in rows) == 9.0
+    rows, columns = decidb_cli.execute(s1)
+    oracle = _top_oracle(oracle_solver, (2.0, 9.0, -1.0), 1)
+    judge_against_oracle(rows, columns, oracle, by_data([(0, 2.0), (1, 9.0), (2, -1.0)], ["x"]))
 
     # A shape no rule applies to keeps the solver plan and prints nothing about direct solve.
     weighted = """
@@ -122,8 +143,13 @@ def test_direct_solve_is_on_by_default(decidb_cli):
     """
     plan = decidb_cli.execute_raw(f"EXPLAIN {weighted}").stdout
     assert _has_decide_operator(plan) and "Direct solve" not in plan
-    rows, _ = decidb_cli.execute(weighted)
-    assert sorted(rows) == [(1, 0), (2, 1)]
+    rows, columns = decidb_cli.execute(weighted)
+    oracle_solver.create_model("direct_user_facing_weighted")
+    for id_ in (1, 2):
+        oracle_solver.add_variable(f"x_{id_}", VarType.BINARY)
+    oracle_solver.add_constraint({"x_1": 3.0, "x_2": 2.0}, "<=", 3.0)
+    oracle_solver.set_objective({"x_1": 2.0, "x_2": 9.0}, ObjSense.MAXIMIZE)
+    judge_against_oracle(rows, columns, oracle_solver.solve(), by_template({"x": "x_{id}"}))
 
     # `off` still reaches the solver for a shape direct solve would take.
     off = _raw(decidb_cli, f"EXPLAIN {s1}", mode="off").stdout
@@ -1015,7 +1041,7 @@ def test_r1_budget_limit_error_is_the_solvers(decidb_cli):
         assert solver == direct
 
 
-def test_unused_wide_output_is_pruned_without_losing_rank_or_bindings(decidb_cli):
+def test_unused_wide_output_is_pruned_without_losing_rank_or_bindings(decidb_cli, oracle_solver):
     setup = """
         CREATE TEMP TABLE pruning_source AS
         SELECT i, (i % 101)::DOUBLE AS score, repeat('p', 200) AS payload
@@ -1041,11 +1067,13 @@ def test_unused_wide_output_is_pruned_without_losing_rank_or_bindings(decidb_cli
     assert "payload" not in alias_plan.rsplit("SEQ_SCAN", 1)[-1]
 
     rows, _ = _run(decidb_cli.under(Mode(serializer=True)), setup + aggregate)
-    expected = sum(sorted((i % 101 for i in range(5000)), reverse=True)[:500])
-    assert rows == [(5000, 500, float(expected))]
+    oracle = _top_oracle(oracle_solver, [i % 101 for i in range(5000)], 500)
+    selected = round(sum(oracle.variable_values.values()))
+    assert rows[0][:2] == (5000, selected)
+    assert math.isclose(rows[0][2], oracle.objective_value, rel_tol=0, abs_tol=SOLVER), (rows, oracle.objective_value)
 
     full, _ = _run(decidb_cli, setup + f"SELECT i, score, payload, x FROM ({decide}) q WHERE i=0")
-    assert full == [(0, 0.0, "p" * 200, 0)]
+    assert full == [(0, 0.0, "p" * 200, round(oracle.variable_values["x_0"]))]
 
     invalid = setup.replace("(i % 101)::DOUBLE AS score", "CASE WHEN i=4999 THEN 'NaN'::DOUBLE ELSE 1.0 END AS score")
     count_only = f"SELECT COUNT(*) FROM ({decide.replace('<=500', '<=0')}) q"
@@ -1066,7 +1094,7 @@ def test_unused_wide_output_is_pruned_without_losing_rank_or_bindings(decidb_cli
         assert_error_text(_raw(decidb_cli, throwing, mode=mode).stderr, kind="Invalid Input Error", word="payload boom")
 
 
-def test_a1_unused_wide_columns_stay_out_of_the_barrier_and_computed_errors_stay_in(decidb_cli):
+def test_a1_unused_wide_columns_stay_out_of_the_barrier_and_computed_errors_stay_in(decidb_cli, oracle_solver):
     setup = """
         CREATE TEMP TABLE a1_pruning_source AS
         SELECT i, (i % 11)::DOUBLE AS score, 20.0 AS cap, repeat('p', 200) AS payload
@@ -1083,11 +1111,31 @@ def test_a1_unused_wide_columns_stay_out_of_the_barrier_and_computed_errors_stay
     assert "A1_SEPARABLE_BOX" in plan and "direct_verdict" in plan and "WINDOW" not in plan
     assert "score" in scan and "payload" not in scan
 
+    # The oracle's objective carries the constant sum of score^2, so its optimum is the total the query prints.
+    scores = [float(i % 11) for i in range(5000)]
+    oracle_solver.create_model("direct_user_facing_a1_pruning")
+    for i in range(len(scores)):
+        oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, 0.0, 20.0)
+    oracle_solver.set_quadratic_objective(
+        {f"x_{i}": -2.0 * score for i, score in enumerate(scores)},
+        {(f"x_{i}", f"x_{i}"): 1.0 for i in range(len(scores))},
+        ObjSense.MINIMIZE,
+        constant=sum(score * score for score in scores),
+    )
+    oracle = oracle_solver.solve()
+    assert oracle.status == SolverStatus.OPTIMAL, oracle.status
+
+    def close(value, expected):
+        return math.isclose(value, expected, rel_tol=0, abs_tol=ORACLE_GAP * max(1.0, abs(expected)))
+
     rows, _ = _run(decidb_cli.under(Mode(serializer=True)), setup + aggregate)
-    assert rows == [(5000, float(sum(i % 11 for i in range(5000))), 0.0)]
+    assert len(rows) == 1 and rows[0][0] == 5000, rows
+    assert close(rows[0][1], sum(oracle.variable_values.values())), rows
+    assert close(rows[0][2], oracle.objective_value), rows
 
     full, _ = _run(decidb_cli, setup + f"SELECT i, payload, x FROM ({decide}) q WHERE i=3")
-    assert full == [(3, "p" * 200, 3.0)]
+    assert [row[:2] for row in full] == [(3, "p" * 200)], full
+    assert close(full[0][2], oracle.variable_values["x_3"]), full
 
     # A computed column that can raise is not pruned: the solver evaluates it on every row.
     throwing_source = """
@@ -1105,7 +1153,7 @@ def test_a1_unused_wide_columns_stay_out_of_the_barrier_and_computed_errors_stay
         assert_error_text(_raw(decidb_cli, throwing, mode=mode).stderr, kind="Invalid Input Error", word="payload boom")
 
 
-def test_inner_join_passthrough_prunes_stored_payload_but_keeps_computed_errors(decidb_cli):
+def test_inner_join_passthrough_prunes_stored_payload_but_keeps_computed_errors(decidb_cli, oracle_solver):
     setup = """
         CREATE TEMP TABLE join_source AS
         SELECT i, (i % 101)::DOUBLE AS score, repeat('p', 200) AS payload
@@ -1127,12 +1175,12 @@ def test_inner_join_passthrough_prunes_stored_payload_but_keeps_computed_errors(
     assert "payload" not in plan
 
     rows, _ = _run(decidb_cli.under(Mode(serializer=True)), setup + aggregate)
-    scores = [(i % 101) * (1.0 + (i % 7 % 3) / 10.0) for i in range(5000)]
-    assert rows[0][:2] == (5000, 500)
-    assert math.isclose(rows[0][2], sum(sorted(scores, reverse=True)[:500]), rel_tol=0, abs_tol=1e-7)
+    oracle = _top_oracle(oracle_solver, [(i % 101) * (1.0 + (i % 7 % 3) / 10.0) for i in range(5000)], 500)
+    assert rows[0][:2] == (5000, round(sum(oracle.variable_values.values())))
+    assert math.isclose(rows[0][2], oracle.objective_value, rel_tol=0, abs_tol=SOLVER), (rows, oracle.objective_value)
 
     full, _ = _run(decidb_cli, setup + f"SELECT i, score, payload, x FROM ({decide}) q WHERE i=0")
-    assert full == [(0, 0.0, "p" * 200, 0)]
+    assert full == [(0, 0.0, "p" * 200, round(oracle.variable_values["x_0"]))]
 
     throwing_relation = relation.replace(
         "s.payload", "CASE WHEN s.i=4999 THEN error('joined payload boom') " "ELSE s.payload END AS payload"

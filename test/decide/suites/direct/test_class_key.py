@@ -14,10 +14,11 @@ suites/pipeline/s05_optimizer/test_bound_side_tables.py, the rules' suites).
 """
 
 import json
-import math
 
 import pytest
 
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import agree_with_oracle
@@ -128,9 +129,6 @@ def test_a_clause_with_no_instance_bounds_none_of_its_groups(decidb_cli, oracle_
     oracle = oracle_solver.solve()
 
     def check_assignment(result, columns, mode):
-        chosen = {row[0]: row[1] for row in result}
-        assert set(chosen) == set(scores), mode
-        value = sum(scores[i] * chosen[i] for i in scores)
-        assert math.isclose(value, oracle.objective_value, abs_tol=SOLVER), (mode, value, oracle.objective_value)
+        judge_against_oracle(result, columns, oracle, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
     agree_with_oracle(decidb_cli, sql, oracle, check_assignment)
