@@ -677,32 +677,13 @@ def test_a_failed_write_removes_its_temporary_file_and_leaves_the_cache_as_it_wa
 
 # --------------------------------------------------------------------------- when to prune
 
-WHOLE = dict(
-    requested=True,
-    exitstatus=0,
-    complete=True,
-    args=["suites/"],
-    invocation_dir=Path("/repo/test/decide"),
-    rootpath=Path("/repo/test/decide"),
-    ignored=[],
-    last_failed=False,
-    deselected=0,
-    teardowns=10,
-    collected=10,
-)
+WHOLE = dict(requested=True, exitstatus=0, complete=True)
 
 #: Each reason, with the condition that gives it and, to show the order, one the reasons after it check.
 REFUSALS = [
     pytest.param({"requested": False, "exitstatus": 1}, "not requested", id="not-requested"),
     pytest.param({"exitstatus": 1, "complete": False}, "exit status 1", id="exit-status"),
-    pytest.param({"complete": False, "args": ["suites/test_a.py"]}, "a worker sent no report", id="worker"),
-    pytest.param({"args": ["suites/test_a.py"], "last_failed": True}, "not the whole suite", id="a-file"),
-    pytest.param({"args": ["suites/", "suites/test_a.py::t"]}, "not the whole suite", id="a-node-id-too"),
-    pytest.param({"args": ["."]}, "not the whole suite", id="another-directory"),
-    pytest.param({"ignored": ["suites/test_a.py"], "last_failed": True}, "not the whole suite", id="ignored"),
-    pytest.param({"last_failed": True, "deselected": 3}, "--lf given", id="lf"),
-    pytest.param({"deselected": 3, "teardowns": 9}, "3 tests deselected", id="deselected"),
-    pytest.param({"teardowns": 9}, "not every test ran", id="stopped"),
+    pytest.param({"complete": False}, "a worker sent no report", id="worker"),
 ]
 
 
@@ -711,9 +692,8 @@ def test_prune_refusal_gives_the_first_reason_not_to_prune(changes, reason):
     assert prune_refusal(**{**WHOLE, **changes}) == reason
 
 
-@pytest.mark.parametrize("args", [["suites/"], ["suites"], ["/repo/test/decide/suites"], ["./suites/"]])
-def test_a_complete_run_of_the_whole_suite_that_exits_0_may_prune(args):
-    assert prune_refusal(**{**WHOLE, "args": args}) is None
+def test_a_requested_run_that_exits_0_with_every_report_may_prune():
+    assert prune_refusal(**WHOLE) is None
 
 
 def test_no_reason_and_no_summary_line_holds_a_word_of_pytests_tally():
@@ -744,47 +724,15 @@ def test_the_counters_line_sums_the_reports():
 # --------------------------------------------------------------------------- the plugin's session
 
 
-#: An option of ``config_for`` set to this is one no plugin added.
-ABSENT = object()
-
-
-def config_for(
-    tmp_path: Path,
-    *,
-    worker: str | None = None,
-    distributed: bool = False,
-    args: Iterable[str] = ("suites/",),
-    invoked_in: str = "",
-    **options,
-) -> SimpleNamespace:
-    """A stand-in for pytest's config, with the attributes and options the session reads.
-
-    The run's root is ``tmp_path``; it was invoked in ``tmp_path / invoked_in`` with ``args``. Its ``getoption`` answers
-    as pytest's: the default for an option no plugin added, and ``ValueError`` without one.
-    """
-    values = {
-        "oracle_cache": "results/oracle_cache.v2.json",
-        "oracle_prune": True,
-        "ignore": None,
-        "ignore_glob": None,
-        "lf": False,
-        **options,
-    }
-
-    def getoption(name: str, default: object = ABSENT) -> object:
-        if values.get(name, ABSENT) is not ABSENT:
-            return values[name]
-        if default is ABSENT:
-            raise ValueError(f"no option named {name!r}")
-        return default
-
+def config_for(tmp_path: Path, *, worker: str | None = None, distributed: bool = False, **options) -> SimpleNamespace:
+    """A stand-in for pytest's config, rooted and invoked in ``tmp_path``, with the options the session reads."""
+    values = {"oracle_cache": "results/oracle_cache.v2.json", "oracle_prune": True, **options}
     plugins = SimpleNamespace(has_plugin=lambda name: distributed and name == "dsession", register=None)
     config = SimpleNamespace(
         stash=pytest.Stash(),
-        invocation_params=SimpleNamespace(dir=tmp_path / invoked_in),
+        invocation_params=SimpleNamespace(dir=tmp_path),
         rootpath=tmp_path,
-        args=list(args),
-        getoption=getoption,
+        getoption=values.__getitem__,
         pluginmanager=plugins,
     )
     if worker is not None:
@@ -793,15 +741,9 @@ def config_for(
     return config
 
 
-def ended(config, *, tests: int, exitstatus: int = 0) -> SimpleNamespace:
-    """A stand-in for pytest's session at its end, after ``tests`` tests were collected."""
-    return SimpleNamespace(config=config, exitstatus=exitstatus, testscollected=tests)
-
-
-def ran(session: oracle_session._OracleSession, tests: int) -> None:
-    """Tell the session that ``tests`` tests ran: a setup, a call and a teardown report each."""
-    for when in ["setup", "call", "teardown"] * tests:
-        session.pytest_runtest_logreport(SimpleNamespace(when=when))
+def ended(config, *, exitstatus: int = 0) -> SimpleNamespace:
+    """A stand-in for pytest's session at its end."""
+    return SimpleNamespace(config=config, exitstatus=exitstatus)
 
 
 def summary(session: oracle_session._OracleSession) -> list[str]:
@@ -832,14 +774,13 @@ def test_a_serial_run_merges_its_own_report_and_prunes_only_what_it_did_not_look
     path.write_text(dumps({"used": encode_entry(result()), "unused": encode_entry(result())}), encoding="utf-8")
     config = config_for(tmp_path)
     session = oracle_session._OracleSession(config)
-    session.pytest_sessionstart(ended(config, tests=0))
+    session.pytest_sessionstart(ended(config))
     cache = session.cache()
     assert cache is session.cache()
     cache.get("used")
     cache.get("new")
     cache.put("new", result(SolverStatus.INFEASIBLE, None))
-    ran(session, 2)
-    session.pytest_sessionfinish(ended(config, tests=2))
+    session.pytest_sessionfinish(ended(config))
     assert ResultCache.load(path).keys() == {"used", "new"}
     assert summary(session) == [
         "DECIDE oracle cache: 2 lookups, 1 hits, 1 misses, 1 stored, 1 pruned (results/oracle_cache.v2.json); "
@@ -851,33 +792,31 @@ def test_a_cache_outside_the_root_is_shown_by_its_full_path(tmp_path):
     outside = tmp_path / "elsewhere" / "c.json"
     config = config_for(tmp_path / "root", oracle_cache=str(outside), oracle_prune=False)
     session = oracle_session._OracleSession(config)
-    session.pytest_sessionfinish(ended(config, tests=0))
+    session.pytest_sessionfinish(ended(config))
     [line] = summary(session)
     assert line.endswith(f"({outside}, started empty: no file); pruning off: not requested")
 
 
-def test_a_worker_takes_no_snapshot_and_hands_back_its_report_and_deselections_through_workeroutput(tmp_path):
+def test_a_worker_takes_no_snapshot_and_hands_back_its_report_through_workeroutput(tmp_path):
     config = config_for(tmp_path, worker="gw3")
     session = oracle_session._OracleSession(config)
     session.path.parent.mkdir()
     on_file = dumps({"other": encode_entry(result())})
     session.path.write_text(on_file, encoding="utf-8")
-    session.pytest_sessionstart(ended(config, tests=0))
+    session.pytest_sessionstart(ended(config))
     assert session.snapshot == frozenset()  # only the controller prunes, so only it reads the keys at the start
-    session.pytest_deselected([object()] * 4)
     session.cache().get("k")
-    session.pytest_sessionfinish(ended(config, tests=0))
+    session.pytest_sessionfinish(ended(config))
     payload = execnet.loads(execnet.dumps(config.workeroutput["decidb_oracle"]))
-    assert payload["deselected"] == 4
-    assert CacheReport.from_wire(payload["cache"]) == cache_report(accessed={"k"}, misses=1)
+    assert CacheReport.from_wire(payload) == cache_report(accessed={"k"}, misses=1)
     assert session.path.read_text(encoding="utf-8") == on_file
     assert summary(session) == []
 
 
 def test_a_worker_that_used_no_oracle_hands_back_an_empty_report(tmp_path):
     config = config_for(tmp_path, worker="gw0")
-    oracle_session._OracleSession(config).pytest_sessionfinish(ended(config, tests=0))
-    assert config.workeroutput["decidb_oracle"] == {"cache": cache_report().to_wire(), "deselected": 0}
+    oracle_session._OracleSession(config).pytest_sessionfinish(ended(config))
+    assert config.workeroutput["decidb_oracle"] == cache_report().to_wire()
 
 
 def node(worker: str, payload: dict | None) -> SimpleNamespace:
@@ -891,83 +830,39 @@ def node(worker: str, payload: dict | None) -> SimpleNamespace:
 def distributed_session(tmp_path: Path) -> tuple[SimpleNamespace, oracle_session._OracleSession]:
     config = config_for(tmp_path, distributed=True)
     session = oracle_session._OracleSession(config)
-    session.pytest_sessionstart(ended(config, tests=0))
+    session.pytest_sessionstart(ended(config))
     return config, session
 
 
-def test_the_controller_merges_each_workers_report_and_takes_the_runs_deselections(tmp_path):
+def test_the_controller_merges_each_workers_report_and_may_prune(tmp_path):
     config, session = distributed_session(tmp_path)
     for worker in ["gw0", "gw1"]:
-        session.pytest_testnodeready(node(worker, None))
         sent = cache_report({worker: encode_entry(result())}, accessed={worker}, misses=1).to_wire()
-        session.pytest_testnodedown(node(worker, {"cache": sent, "deselected": 2}), None)
-    ran(session, 3)
-    session.pytest_sessionfinish(ended(config, tests=3))
+        session.pytest_testnodedown(node(worker, sent), None)
+    session.pytest_sessionfinish(ended(config))
     assert ResultCache.load(session.path).keys() == {"gw0", "gw1"}
-    assert session.refusal == "2 tests deselected"
+    assert session.refusal is None
     assert summary(session)[0].startswith("DECIDE oracle cache: 2 lookups, 0 hits, 2 misses, 2 stored,")
 
 
 @pytest.mark.parametrize(
-    "down",
-    [
-        pytest.param(lambda session, payload: session.pytest_testnodedown(node("gw1", payload), "crashed"), id="error"),
-        pytest.param(lambda session, payload: session.pytest_testnodedown(node("gw1", None), None), id="no-payload"),
-        pytest.param(lambda session, payload: None, id="fewer-payloads-than-nodes"),
-    ],
+    ("worker", "error"),
+    [(node("gw1", cache_report().to_wire()), "crashed"), (node("gw1", None), None)],
+    ids=["error", "no-payload"],
 )
-def test_a_worker_without_a_clean_report_leaves_the_run_incomplete(tmp_path, down):
+def test_a_worker_without_a_clean_report_leaves_the_run_incomplete(tmp_path, worker, error):
     config, session = distributed_session(tmp_path)
-    payload = {"cache": cache_report().to_wire(), "deselected": 0}
-    session.pytest_testnodeready(node("gw0", None))
-    session.pytest_testnodeready(node("gw1", None))
-    session.pytest_testnodedown(node("gw0", payload), None)
-    down(session, payload)
-    ran(session, 1)
-    session.pytest_sessionfinish(ended(config, tests=1))
+    session.pytest_testnodedown(node("gw0", cache_report().to_wire()), None)
+    session.pytest_testnodedown(worker, error)
+    session.pytest_sessionfinish(ended(config))
     assert session.refusal == "a worker sent no report"
 
 
-def test_a_worker_that_went_down_before_it_was_ready_leaves_the_run_incomplete(tmp_path):
-    """xdist counts a worker when it is ready, so one that crashed while starting shows by its error alone."""
-    config, session = distributed_session(tmp_path)
-    session.pytest_testnodedown(node("gw0", None), "crashed")
-    session.pytest_testnodeready(node("gw1", None))
-    session.pytest_testnodedown(node("gw1", {"cache": cache_report().to_wire(), "deselected": 0}), None)
-    ran(session, 1)
-    session.pytest_sessionfinish(ended(config, tests=1))
-    assert session.refusal == "a worker sent no report"
-
-
-def test_a_complete_distributed_run_may_prune(tmp_path):
-    config, session = distributed_session(tmp_path)
-    session.pytest_testnodeready(node("gw0", None))
-    session.pytest_testnodedown(node("gw0", {"cache": cache_report().to_wire(), "deselected": 0}), None)
-    ran(session, 1)
-    session.pytest_sessionfinish(ended(config, tests=1))
-    assert session.refusal is None
-
-
-#: What the session reads of its run, each with the reason it then gives: ``config_for``'s keywords, the exit status.
-RUN_READS = [
-    pytest.param({}, 1, "exit status 1", id="exit-status"),
-    pytest.param({"args": ["suites/test_a.py"]}, 0, "not the whole suite", id="args"),
-    pytest.param({"args": ["."], "invoked_in": "suites"}, 0, None, id="invocation-dir"),
-    pytest.param({"ignore": ["suites/test_a.py"]}, 0, "not the whole suite", id="ignore"),
-    pytest.param({"ignore_glob": ["suites/x*"]}, 0, "not the whole suite", id="ignore-glob"),
-    pytest.param({"lf": True}, 0, "--lf given", id="lf"),
-    # -p no:cacheprovider: the plugin that adds --lf is not loaded, so the run has no such option
-    pytest.param({"lf": ABSENT}, 0, None, id="cache-provider-blocked"),
-]
-
-
-@pytest.mark.parametrize(("run", "exitstatus", "reason"), RUN_READS)
-def test_the_session_reads_the_exit_status_and_the_options_of_its_run(tmp_path, run, exitstatus, reason):
-    config = config_for(tmp_path, **run)
+def test_the_session_reads_the_exit_status_of_its_run(tmp_path):
+    config = config_for(tmp_path)
     session = oracle_session._OracleSession(config)
-    ran(session, 1)
-    session.pytest_sessionfinish(ended(config, tests=1, exitstatus=exitstatus))
-    assert session.refusal == reason
+    session.pytest_sessionfinish(ended(config, exitstatus=1))
+    assert session.refusal == "exit status 1"
 
 
 def fixture_solver(config: SimpleNamespace, test: str) -> RecordingSolver:
