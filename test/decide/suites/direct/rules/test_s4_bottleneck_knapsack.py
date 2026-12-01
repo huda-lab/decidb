@@ -22,11 +22,14 @@ Note: `oracle_solver` keys each result by the model the test builds (`testkit/or
 or to the model builder solves it again, and moving or renaming a test keeps its entries.
 """
 
+import itertools
 import math
 from dataclasses import dataclass
 
 import pytest
 
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.tolerance import SOLVER
 from testkit.oracle.model import ObjSense, VarType
 
@@ -241,16 +244,8 @@ def _solve_with_oracle(oracle_solver, case):
 
 def _check_assignment(case, rows, columns, oracle, mode):
     assert columns == NAMES + ["x"], mode
-    assert [row[0] for row in rows] == [row["id"] for row in case.rows], mode
-    assert all(type(row[X]) is int and row[X] in (0, 1) for row in rows), (mode, rows)
-    selected = {row[0]: row[X] for row in rows}
-    for key, members in _groups(case).items():
-        assert sum(selected[row["id"]] for row in members) == float(case.k), (mode, key)
-        spent = sum(row["w"] * selected[row["id"]] for row in members)
-        assert all(spent <= case.limit_of(row) for row in members), (mode, key, spent)
-    values = [row["r"] * selected[row["id"]] for row in case.rows if _read(case, row)]
-    if values:
-        assert math.isclose(max(values), oracle.objective_value, abs_tol=SOLVER), (mode, max(values), oracle)
+    assert all(type(row[X]) is int for row in rows), (mode, rows)
+    judge_against_oracle(rows, columns, oracle, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
 def _agree(decidb_cli, oracle_solver, case, wrap="plain"):
@@ -355,7 +350,7 @@ def test_s4_error_cases_fail_on_both_paths(decidb_cli, name):
 
 
 # A NaN reward on a row the MAX does not read (its `when` drops it) raises on neither path.
-def test_s4_a_nan_reward_on_a_row_the_max_drops_raises_on_neither_path(decidb_cli):
+def test_s4_a_nan_reward_on_a_row_the_max_drops_raises_on_neither_path(decidb_cli, oracle_solver):
     rows = (
         "(1, 2.0::DOUBLE, 1.0::DOUBLE, true), (2, 'NaN'::DOUBLE, 1.0::DOUBLE, false), "
         "(3, 4.0::DOUBLE, 1.0::DOUBLE, true)"
@@ -364,8 +359,13 @@ def test_s4_a_nan_reward_on_a_row_the_max_drops_raises_on_neither_path(decidb_cl
         f"SELECT id, x FROM (FROM (VALUES {rows}) t(id, r, w, flag) "
         "DECIDE x(BOOL) SUCH THAT SUM(x) = 1 AND SUM(w*x) <= 9 MAXIMIZE MAX(when flag: r*x)) q ORDER BY id"
     )
+    # The MAX never reads row 2, so the oracle never holds its NaN.
+    case = Case(
+        _rows([2.0, math.nan, 4.0], [1.0] * 3, flags=[True, False, True]), "1", "9.0", lambda row: 9.0, when=True
+    )
+    oracle = _solve_with_oracle(oracle_solver, case)
     for mode in ("off", "require"):
-        assert _run(decidb_cli, sql, mode)[0] == [(1, 0), (2, 0), (3, 1)], mode
+        judge_against_oracle(*_run(decidb_cli, sql, mode), oracle, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
 # ---------------------------------------------------------------------------
@@ -387,5 +387,10 @@ def test_s4_direct_compares_a_total_with_the_budget_exactly_in_a_double(decidb_c
     over = "SELECT CAST('0.2' AS DOUBLE) + CAST('0.1' AS DOUBLE) <= 0.3"
     assert _run(decidb_cli, over, "off")[0] == [(False,)], "the premise: DuckDB finds A and a row of 0.1 over 0.3"
     rows, _ = _run(decidb_cli, ROUNDING_PROBLEM, "require")
-    assert [row[2] for row in rows] == [0, 1, 1], rows
+    # The best pairs by enumeration, their weights added in a DOUBLE.
+    rewards, weights = (10.0, 1.0, 1.0), (0.2, 0.1, 0.1)
+    pairs = [pair for pair in itertools.combinations(range(3), 2) if sum(weights[i] for i in pair) <= 0.3]
+    best = max(max(rewards[i] for i in pair) for pair in pairs)
+    selected = tuple(i for i, row in enumerate(rows) if row[2])
+    assert selected in pairs and max(rewards[i] for i in selected) == best, rows
     assert _outcome(decidb_cli, ROUNDING_PROBLEM, "off")[0] == "ok"

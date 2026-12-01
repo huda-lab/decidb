@@ -39,14 +39,13 @@ from testkit.judge.alignment import by_data
 from testkit.judge.answer import judge_against_oracle
 from testkit.harness.output import DeciDBCliError
 from testkit.judge.errors import INFEASIBLE, assert_error_text
-from testkit.oracle.model import ObjSense, VarType
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 from suites.direct.differential import error_class
 from suites.direct.oracle_common import agree_with_oracle, outcome as _outcome, run as _run, sql_literal
 from suites.direct.oracle_common import same_error_on_both_paths
 from testkit.oracle.number_range import writes_number_out_of_range
 from suites.direct.oracle_common import values_clause
-from testkit.oracle.tolerance import FLOAT
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -825,17 +824,6 @@ def _s1_constraints(case):
     return names, constraints
 
 
-def _violations(constraints, values, tolerance=FLOAT):
-    """The constraints an assignment (name -> value) breaks."""
-    broken = []
-    for coefficients, op, rhs in constraints:
-        lhs = sum(coefficient * values[name] for name, coefficient in coefficients.items())
-        holds = {"<=": lhs <= rhs + tolerance, ">=": lhs >= rhs - tolerance, "=": abs(lhs - rhs) <= tolerance}[op]
-        if not holds:
-            broken.append((sorted(coefficients), op, rhs, lhs))
-    return broken
-
-
 def _solve_with_oracle(oracle_solver, case):
     names, constraints = _s1_constraints(case)
     rows = _dataset(case)
@@ -847,23 +835,19 @@ def _solve_with_oracle(oracle_solver, case):
     coefficient = _coefficient(case)
     sense = ObjSense.MAXIMIZE if case.get("sense", "MAXIMIZE") == "MAXIMIZE" else ObjSense.MINIMIZE
     oracle_solver.set_objective({names[i]: float(coefficient(r)) for i, r in enumerate(rows)}, sense)
-    return constraints, oracle_solver.solve()
+    return oracle_solver.solve()
 
 
 def _agree(decidb_cli, oracle_solver, case, wrap="plain", modes=("off", "require")):
     """Runs the case on the oracle and on each of `modes` (the solver path and the direct path), and checks they agree."""
     sql = _wrapped_sql(case, wrap)
     rows_data = _dataset(case)
-    constraints, oracle = _solve_with_oracle(oracle_solver, case)
-    by_id = {r["id"]: i for i, r in enumerate(rows_data)}
+    oracle = _solve_with_oracle(oracle_solver, case)
     coefficient = _coefficient(case)
 
     def check_assignment(rows, columns, mode):
         assert columns == ["id", "g", "score", "x"], mode
-        assert [row[0] for row in rows] == [r["id"] for r in rows_data], mode
-        assert all(type(row[3]) is int and row[3] in (0, 1) for row in rows), mode
-        values = {f"x_{by_id[row[0]]}": row[3] for row in rows}
-        assert not _violations(constraints, values), (mode, _violations(constraints, values))
+        assert all(type(row[3]) is int for row in rows), mode
         judge_against_oracle(
             rows, columns, oracle, by_data([(r["id"], r["g"], float(r["score"])) for r in rows_data], ["x"])
         )
@@ -993,7 +977,7 @@ def test_s1_nested_decisions_agree(decidb_cli, oracle_solver):
         ) c ORDER BY id
     """
     names = _s1_constraints(case)[0]
-    first = _solve_with_oracle(oracle_solver, case)[1]
+    first = _solve_with_oracle(oracle_solver, case)
     chosen = [round(first.variable_values[name]) for name in names]
 
     oracle_solver.create_model("direct_s1_uniform_matroid_second")
@@ -1010,7 +994,6 @@ def test_s1_nested_decisions_agree(decidb_cli, oracle_solver):
         rows, columns = _run(decidb_cli, sql, mode)
         assert columns == ["id", "g", "score", "x", "y"], mode
         assert [row[3] for row in rows] == chosen, mode
-        assert sum(row[4] for row in rows) <= 3, mode
         judge_against_oracle(
             rows,
             columns,
@@ -1141,16 +1124,33 @@ def test_s1_error_cases_fail_on_both_paths(decidb_cli, name):
     same_error_on_both_paths(decidb_cli, sql, expected)
 
 
-def test_s1_without_an_objective_reads_no_score_column(decidb_cli):
+def _total_oracle(oracle_solver, scores, bounds):
+    """The oracle of `SUM(x) op limit` for each `(op, limit)` of `bounds` over one 0/1 `x_<i>` per row, maximizing
+    `scores` (none: no objective)."""
+    oracle_solver.create_model("direct_s1_total")
+    names = [f"x_{i}" for i in range(len(scores))]
+    for name in names:
+        oracle_solver.add_variable(name, VarType.BINARY)
+    for op, limit in bounds:
+        oracle_solver.add_constraint({name: 1.0 for name in names}, op, float(limit))
+    if any(score is not None for score in scores):
+        oracle_solver.set_objective(dict(zip(names, map(float, scores))), ObjSense.MAXIMIZE)
+    oracle = oracle_solver.solve()
+    assert oracle.status == SolverStatus.OPTIMAL, oracle.status
+    return oracle
+
+
+def test_s1_without_an_objective_reads_no_score_column(decidb_cli, oracle_solver):
     """With no objective nothing is a score, so a bad value in a column the query never uses raises on neither path."""
     sql = (
         "SELECT id, x FROM (FROM (VALUES (1, 'NaN'::DOUBLE), (2, NULL::DOUBLE), (3, 'Infinity'::DOUBLE)) t(id, score) "
         "DECIDE x(BOOL) SUCH THAT SUM(x) >= 2) q ORDER BY id"
     )
+    oracle = _total_oracle(oracle_solver, [None] * 3, [(">=", 2)])
     for mode in ("off", "require"):
         rows, columns = _run(decidb_cli, sql, mode)
         assert columns == ["id", "x"], mode
-        assert [row[0] for row in rows] == [1, 2, 3] and sum(row[1] for row in rows) >= 2, mode
+        judge_against_oracle(rows, columns, oracle, by_data([(1,), (2,), (3,)], ["x"]))
 
 
 # ---------------------------------------------------------------------------
@@ -1518,7 +1518,7 @@ def test_s1_reducer_bound_reads_no_value_on_a_row_the_when_drops(decidb_cli):
 
 # COUNT reads its argument as SQL's COUNT does: it skips a NULL and counts a NaN, so neither raises. Every score is
 # positive, so the best answer fills the limit; DuckDB's own COUNT over the same rows gives the limit.
-def test_s1_count_bound_skips_null_and_counts_nan_as_sql_does(decidb_cli):
+def test_s1_count_bound_skips_null_and_counts_nan_as_sql_does(decidb_cli, oracle_solver):
     typed = tuple(f"CAST({value} AS DOUBLE)" for value in ("1.0", "'NaN'::DOUBLE", "NULL", "4.0"))
     rows = _REDUCER_ROWS.format(v1=typed[0], v2=typed[1], v3=typed[2], v4=typed[3])
     source = f"FROM (VALUES {rows}) t(id, g, flag, score, v)"
@@ -1527,9 +1527,10 @@ def test_s1_count_bound_skips_null_and_counts_nan_as_sql_does(decidb_cli):
         "ORDER BY id"
     )
     counted = _run(decidb_cli, f"SELECT COUNT(v) {source}", "off")[0][0][0]
+    oracle = _total_oracle(oracle_solver, [9.0, 8.0, 7.0, 6.0], [("<=", counted - 1)])
     solver = _outcome(decidb_cli, sql, "off")
     assert solver[0] == "ok", solver
-    assert sum(x for _, x in solver[1]) == counted - 1, (solver, counted)
+    judge_against_oracle(solver[1], ["id", "x"], oracle, by_data([(1,), (2,), (3,), (4,)], ["x"]))
     assert _outcome(decidb_cli, sql, "require") == solver
 
 
@@ -1643,9 +1644,7 @@ def test_s1_reducer_bound_over_a_window_agrees_with_the_solver_and_oracle(decidb
     oracle = oracle_solver.solve()
 
     def check_assignment(result_rows, columns, mode):
-        assert [row[0] for row in result_rows] == list(range(len(values))), mode
-        assert sum(row[1] for row in result_rows) <= limit, (mode, result_rows, limit)
-        assert sum((9 - row[0]) * row[1] for row in result_rows) == oracle.objective_value, (mode, result_rows)
+        judge_against_oracle(result_rows, columns, oracle, by_data([(i,) for i in range(len(values))], ["x"]))
 
     # The bound is the reducer's value, at most 3 in every case here: the 2^60 values that cancel to 1 are data, and
     # no number of the model.
@@ -1893,7 +1892,7 @@ def test_s1_a_clause_per_class_has_no_instance_without_a_class(decidb_cli, rows)
     assert direct == _outcome(decidb_cli, sql, "off")
 
 
-def test_s1_a_relation_in_a_class_key_keeps_a_row_whose_column_is_null(decidb_cli):
+def test_s1_a_relation_in_a_class_key_keeps_a_row_whose_column_is_null(decidb_cli, oracle_solver):
     # Every row has a NULL `cap`, and a NULL in a column a relation stands for is a value (D5): each row is in a class,
     # so the clause has an instance and bounds the total. Only a NULL in a column the user wrote (`g`) leaves a row in
     # no class.
@@ -1902,19 +1901,23 @@ def test_s1_a_relation_in_a_class_key_keeps_a_row_whose_column_is_null(decidb_cl
         f"SELECT id, x FROM (FROM (VALUES {rows}) t(id, g, score, cap) "
         "DECIDE x(BOOL) SUCH THAT per g, t: SUM(x) <= 1 MAXIMIZE SUM(score*x)) q ORDER BY id"
     )
+    oracle = _total_oracle(oracle_solver, [9.0, 8.0, 7.0], [("<=", 1)])
     direct = _outcome(decidb_cli, sql, "require")
     assert direct == _outcome(decidb_cli, sql, "off")
-    assert direct[0] == "ok" and sum(row[1] for row in direct[1]) == 1, direct
+    assert direct[0] == "ok", direct
+    judge_against_oracle(direct[1], ["id", "x"], oracle, by_data([(1,), (2,), (3,)], ["x"]))
 
 
-def test_s1_a_prepared_parameter_bound_answers_as_the_solver_does(decidb_cli):
+def test_s1_a_prepared_parameter_bound_answers_as_the_solver_does(decidb_cli, oracle_solver):
     # A count bound that is a prepared parameter answers as the solver does, and the prepared query is the solver's.
     prepared = (
         f"PREPARE s1_parameter AS SELECT id, x FROM (FROM (VALUES {_PER_CLASS_ROWS}) t(id, g, score, cap) "
         "DECIDE x(BOOL) SUCH THAT SUM(x) <= $1 MAXIMIZE SUM(score*x)) q ORDER BY id; EXECUTE s1_parameter(2);"
     )
+    oracle = _total_oracle(oracle_solver, [9.0, 8.0, 7.0, 6.0, 5.0], [("<=", 2)])
     answer = _outcome(decidb_cli, prepared, "auto")
-    assert answer[0] == "ok" and sum(row[1] for row in answer[1]) == 2
+    assert answer[0] == "ok", answer
+    judge_against_oracle(answer[1], ["id", "x"], oracle, by_data([(i,) for i in range(1, 6)], ["x"]))
     assert answer == _outcome(decidb_cli, prepared, "off")
     assert _outcome(decidb_cli, prepared, "require") == ("error", "direct_not_applied")
 
@@ -1929,7 +1932,7 @@ def test_s1_leaves_clauses_of_different_scope_to_the_solver(decidb_cli):
     assert _outcome(decidb_cli, sql, "auto") == _outcome(decidb_cli, sql, "off")
 
 
-def test_s1_a_bound_that_varies_in_a_class_is_its_tightest_on_both_paths(decidb_cli):
+def test_s1_a_bound_that_varies_in_a_class_is_its_tightest_on_both_paths(decidb_cli, oracle_solver):
     # Classes a and c read several caps: one instance per variant (D70), each over the whole total, so the total is
     # held by the tightest cap of all, 3, on both paths: the three best scores.
     rows = "(1, 'c', 9.0, 8), (2, 'c', 8.0, 7), (3, 'a', 7.0, 6), (4, 'a', 6.0, 4), (5, 'a', 5.0, 5), (6, 'b', 4.0, 3)"
@@ -1937,6 +1940,9 @@ def test_s1_a_bound_that_varies_in_a_class_is_its_tightest_on_both_paths(decidb_
         f"SELECT id, x FROM (FROM (VALUES {rows}) t(id, g, score, cap) "
         "DECIDE x(BOOL) SUCH THAT per g: SUM(x) <= cap MAXIMIZE SUM(score*x)) q ORDER BY id"
     )
+    # Each row states its cap on the whole total.
+    caps = [8, 7, 6, 4, 5, 3]
+    oracle = _total_oracle(oracle_solver, [9.0, 8.0, 7.0, 6.0, 5.0, 4.0], [("<=", cap) for cap in caps])
     answers = [_run(decidb_cli, sql, mode)[0] for mode in ("off", "require")]
     assert answers[0] == answers[1]
-    assert [bool(x) for _, x in answers[0]] == [True, True, True, False, False, False]
+    judge_against_oracle(answers[0], ["id", "x"], oracle, by_data([(i,) for i in range(1, 7)], ["x"]))

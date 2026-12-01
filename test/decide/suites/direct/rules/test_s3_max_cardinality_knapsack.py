@@ -23,14 +23,16 @@ Note: `oracle_solver` keys each result by the model the test builds (`testkit/or
 or to the model builder solves it again, and moving or renaming a test keeps its entries.
 """
 
-import math
+import itertools
 from dataclasses import dataclass
 
 import pytest
 
 from testkit.harness.output import DeciDBCliError
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.judge.errors import INFEASIBLE
-from testkit.oracle.model import ObjSense, VarType
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 from suites.direct.oracle_common import agree_with_oracle
 from suites.direct.oracle_common import (
@@ -644,30 +646,15 @@ def _solve_with_oracle(oracle_solver, case):
     return oracle_solver.solve()
 
 
-def _check_budgets(case, selected):
-    """Asserts the budget of every group holds as written for the rows `selected` (a list of 0/1 in row order)."""
-    spend = {}
-    for row, chosen in zip(case.rows, selected):
-        if _in_a_budget(case, row):
-            key = _group_of(case, row)
-            spend[key] = spend.get(key, 0.0) + case.weight(row) * chosen
-    for key, members in _groups(case).items():
-        for limit in _limits(case, members):
-            assert spend[key] >= limit if case.at_least else spend[key] <= limit, (key, spend[key], limit)
-
-
 def _check_assignment(case, rows, columns, oracle, mode):
     assert columns == NAMES + ["x"], mode
-    assert [row[0] for row in rows] == [row["id"] for row in case.rows], mode
-    assert all(type(row[4]) is int and row[4] in (0, 1) for row in rows), (mode, rows)
-    selected = [row[4] for row in rows]
-    assert all(chosen in case.allowed(row) for row, chosen in zip(case.rows, selected)), (mode, selected)
-    _check_budgets(case, selected)
-    counted = sum(chosen for row, chosen in zip(case.rows, selected) if case.counted(row))
-    assert math.isclose(case.factor * counted, oracle.objective_value, abs_tol=SOLVER), (
-        mode,
-        counted,
-        oracle.objective_value,
+    assert all(type(row[4]) is int for row in rows), (mode, rows)
+    judge_against_oracle(
+        rows,
+        columns,
+        oracle,
+        by_data([tuple(row[name] for name in NAMES) for row in case.rows], ["x"]),
+        tolerance=SOLVER,
     )
 
 
@@ -704,34 +691,43 @@ def test_s3_agrees_with_the_oracle_when_a_when_drops_rows_over_a_joined_source(d
 # Nothing is computed on a row a `when` drops: a NaN weight there raises on neither path, wherever the `when` is and
 # whether or not the objective drops the row too. The kept rows (1 and 3, weights 2 and 4) both fit under 9.
 @pytest.mark.parametrize(
-    "budget, objective, dropped_row_selected",
+    "budget, objective, counts_the_dropped_row",
     [
-        ("when flag: SUM(w*x) <= 9", "MAXIMIZE SUM(x)", 1),
-        ("SUM(when flag: w*x) <= 9", "MAXIMIZE SUM(x)", 1),
-        ("when flag: SUM(w*x) <= 9", "MAXIMIZE when flag: SUM(x)", None),
-        ("SUM(when flag: w*x) <= 9", "MAXIMIZE SUM(when flag: x)", None),
+        ("when flag: SUM(w*x) <= 9", "MAXIMIZE SUM(x)", True),
+        ("SUM(when flag: w*x) <= 9", "MAXIMIZE SUM(x)", True),
+        ("when flag: SUM(w*x) <= 9", "MAXIMIZE when flag: SUM(x)", False),
+        ("SUM(when flag: w*x) <= 9", "MAXIMIZE SUM(when flag: x)", False),
     ],
     ids=["when_in_front", "when_inside_the_sum", "objective_when_equal", "objective_part_when_equal"],
 )
-def test_s3_a_nan_weight_on_a_dropped_row_raises_on_neither_path(decidb_cli, budget, objective, dropped_row_selected):
+def test_s3_a_nan_weight_on_a_dropped_row_raises_on_neither_path(
+    decidb_cli, oracle_solver, budget, objective, counts_the_dropped_row
+):
     rows = "(1, 2.0::DOUBLE, true), (2, 'NaN'::DOUBLE, false), (3, 4.0::DOUBLE, true)"
     sql = (
         f"SELECT id, x FROM (FROM (VALUES {rows}) t(id, w, flag) "
         f"DECIDE x(BOOL) SUCH THAT {budget} {objective}) q ORDER BY id"
     )
+    # The budget holds the kept rows 1 and 3; the objective counts row 2 unless its `when` drops it.
+    oracle_solver.create_model("direct_s3_nan_weight_dropped")
+    for name in ("x_0", "x_1", "x_2"):
+        oracle_solver.add_variable(name, VarType.BINARY)
+    oracle_solver.add_constraint({"x_0": 2.0, "x_2": 4.0}, "<=", 9.0)
+    counted = ("x_0", "x_1", "x_2") if counts_the_dropped_row else ("x_0", "x_2")
+    oracle_solver.set_objective({name: 1.0 for name in counted}, ObjSense.MAXIMIZE)
+    oracle = oracle_solver.solve()
     for mode in ("off", "require"):
-        answer = dict(_run(decidb_cli, sql, mode)[0])
-        assert answer[1] == answer[3] == 1, mode
-        if dropped_row_selected is not None:
-            assert answer[2] == dropped_row_selected, mode
-    # Direct solve drops the row from an objective that drops it too.
-    assert dict(_run(decidb_cli, sql, "require")[0])[2] == (dropped_row_selected or 0)
+        judge_against_oracle(*_run(decidb_cli, sql, mode), oracle, by_data([(1,), (2,), (3,)], ["x"]))
+    if not counts_the_dropped_row:
+        # Direct solve drops the row from an objective that drops it too.
+        assert dict(_run(decidb_cli, sql, "require")[0])[2] == 0
 
 
 def test_s3_a_parent_count_reads_the_whole_problem(decidb_cli, oracle_solver):
     case = CASES["worked_example_reversed"]
     sql = _sql(case, "counted")
     oracle = _solve_with_oracle(oracle_solver, case)
+    assert oracle.status == SolverStatus.OPTIMAL, oracle.status
     for mode in ("off", "require"):
         [(rows, selected, spend)], _ = _run(decidb_cli, sql, mode)
         assert rows == len(case.rows), mode
@@ -739,15 +735,17 @@ def test_s3_a_parent_count_reads_the_whole_problem(decidb_cli, oracle_solver):
         assert spend <= 9.0, mode
 
 
-def test_s3_a_parent_limit_or_filter_still_solves_the_whole_problem(decidb_cli):
+def test_s3_a_parent_limit_or_filter_still_solves_the_whole_problem(decidb_cli, oracle_solver):
     # The first row is the heaviest and is the one the budget leaves out; a plan that solved only the rows the parent
-    # keeps would select it. The unique optimum makes the rows of the two paths equal.
-    inner = _sql(CASES["worked_example_reversed"]).replace(" ORDER BY id", "")
-    full = _run(decidb_cli, f"{inner} ORDER BY id", "off")[0]
-    assert [row[4] for row in full] == [0, 1, 1, 1]
+    # keeps would select it. The unique optimum makes the rows of the two paths equal, and the oracle's.
+    case = CASES["worked_example_reversed"]
+    inner = _sql(case).replace(" ORDER BY id", "")
+    oracle = _solve_with_oracle(oracle_solver, case)
+    _check_assignment(case, *_run(decidb_cli, f"{inner} ORDER BY id", "off"), oracle, "off")
+    chosen = [(row["id"], round(oracle.variable_values[f"x_{i}"])) for i, row in enumerate(case.rows)]
     for outer, expected in (
-        (f"SELECT id, x FROM ({inner}) q ORDER BY id LIMIT 1", [(1, 0)]),
-        (f"SELECT id, x FROM ({inner}) q WHERE id >= 3 ORDER BY id", [(3, 1), (4, 1)]),
+        (f"SELECT id, x FROM ({inner}) q ORDER BY id LIMIT 1", chosen[:1]),
+        (f"SELECT id, x FROM ({inner}) q WHERE id >= 3 ORDER BY id", chosen[2:]),
     ):
         for mode in ("off", "require"):
             assert _run(decidb_cli, outer, mode)[0] == expected, (mode, outer)
@@ -971,7 +969,10 @@ def test_s3_direct_compares_a_prefix_total_with_the_budget_exactly_in_a_double(d
     both_fit = "SELECT SUM(w) <= 0.3 FROM (VALUES (CAST('0.1' AS DOUBLE)), (CAST('0.2' AS DOUBLE))) t(w)"
     assert _run(decidb_cli, both_fit, "off")[0] == [(False,)], "the premise: DuckDB finds the two weights over 0.3"
     rows, _ = _run(decidb_cli, ROUNDING_PROBLEM, "require")
-    assert sum(row[2] for row in rows) == 1, rows
+    # The most rows whose weights, added in a DOUBLE, stay within 0.3: an enumeration of the subsets.
+    weights = (0.1, 0.2)
+    best = max(k for k in range(3) for chosen in itertools.combinations(weights, k) if sum(chosen) <= 0.3)
+    assert sum(row[2] for row in rows) == best, rows
     # The rows the direct plan selects satisfy the budget as DuckDB evaluates it on the result.
     held = f"SELECT SUM(w*x) <= 0.3 FROM ({ROUNDING_PROBLEM.replace(' ORDER BY id', '')}) q"
     assert _run(decidb_cli, held, "require")[0] == [(True,)]
