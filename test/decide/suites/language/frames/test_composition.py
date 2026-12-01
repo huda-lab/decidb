@@ -48,14 +48,15 @@ from suites.language.scope_cases import (
     values,
     on_highs_too,
 )  # noqa: F401 -- fixture
-from testkit.oracle.model import ObjSense, SolverStatus
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.judge.answer import judge_language
-from testkit.oracle.tolerance import SOLVER
+from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 from testkit.judge.errors import INFEASIBLE
 
 X, SHIP = Var("x"), Var("ship")
 MAXIMIZE_X = Objective(ObjSense.MAXIMIZE, reduce("sum", X))
 MINIMIZE_X = Objective(ObjSense.MINIMIZE, reduce("sum", X))
+REAL_X = [Decision("x", var_type=VarType.CONTINUOUS)]
 BOTH_SOLVERS = pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 
 EDGE = ("id", "product", "period", "v", "w")
@@ -514,13 +515,15 @@ class TestUnderAbs:
         )
 
     @pytest.mark.parametrize(
-        "read, first_demand",
+        "read, first_demand, oracle_read",
         [
-            pytest.param("t.d", "NULL", id="a-null-column"),
-            pytest.param("at(previous: t.d) over (t.p)", "5", id="a-missing-position"),
+            pytest.param("t.d", "NULL", Col("d"), id="a-null-column"),
+            pytest.param(
+                "at(previous: t.d) over (t.p)", "5", At(previous(), Col("d"), Over("p")), id="a-missing-position"
+            ),
         ],
     )
-    def test_a_null_under_abs_skips_the_instance(self, decidb_cli, read, first_demand):
+    def test_a_null_under_abs_skips_the_instance(self, decidb_cli, scope_solver, read, first_demand, oracle_read):
         """Row 1 reads no value under `abs` -- a NULL demand, or a previous period it does not
         have -- so `abs(x - ...)` has none, and the comparison reading it skips that instance
         (D67, D88): x1 keeps its cap of 9, and x2 is held to 5. The auxiliary had been left
@@ -528,9 +531,12 @@ class TestUnderAbs:
         sql = f"""SELECT id, x FROM (VALUES (1, 1, {first_demand}), (2, 2, 5)) t(id, p, d) DECIDE x(REAL)
             SUCH THAT x <= 9 AND abs(x - {read}) + x <= 5 MAXIMIZE sum(x) ORDER BY id"""
         assert [row["x"] for row in answer(decidb_cli, sql)] == [9, 5]
+        rows = table_rows(("id", "p", "d"), ((1, 1, None if first_demand == "NULL" else 5), (2, 2, 5)))
+        clauses = [CAP, clause(le(Abs(X - oracle_read) + X, 5))]
+        _judged(decidb_cli, scope_solver, sql, rows, REAL_X, clauses, MAXIMIZE_X)
 
     @pytest.mark.parametrize("bound, expected", [(8, None), (2, 2.0)])
-    def test_a_reducer_emptied_by_its_when_under_abs(self, decidb_cli, bound, expected):
+    def test_a_reducer_emptied_by_its_when_under_abs(self, decidb_cli, scope_solver, bound, expected):
         """Group b keeps no row for `max(when t.c: x)`, so it has no value, and nor has the
         `abs` of rows 3 and 4: the sum reads rows 1 and 2 alone, |x1 - m| + |x2 - m| with m
         their maximum. It cannot reach 8 with every x at most 5, and reaches 2 at x2 = 2. The
@@ -539,10 +545,20 @@ class TestUnderAbs:
             t(id, g, c) DECIDE x(REAL) SUCH THAT x <= 5 AND sum(abs(x - max(when t.c: x) by (t.g))) >= {bound}
             MINIMIZE sum(x) ORDER BY id"""
         result = decidb_cli.execute_raw(sql)
+        rows = table_rows(("id", "g", "c"), ((1, "a", True), (2, "a", True), (3, "b", False), (4, "b", False)))
+        largest = reduce("max", X, when=lambda row: row["c"], by=("g",))
+        clauses = [clause(le(X, 5)), clause(ge(reduce("sum", Abs(X - largest)), bound))]
+        model = AnrModel(rows, REAL_X)
+        oracle = model.solve(scope_solver, clauses, MINIMIZE_X)
         if expected is None:
             assert re.search(INFEASIBLE, result.stderr), result.stderr
+            assert oracle.status == SolverStatus.INFEASIBLE, oracle.status
             return
         assert sum(row["x"] for row in answer(decidb_cli, sql)) == pytest.approx(expected)
+        # The oracle's `abs` of a reducer is a MIP: its optimum is within its own gap.
+        assert oracle.status == SolverStatus.OPTIMAL, oracle.status
+        reached = judge_language(model, answer(decidb_cli, sql), clauses, MINIMIZE_X)
+        assert reached == pytest.approx(oracle.objective, abs=ORACLE_GAP)
 
     def test_a_square_beside_the_frame_goes_with_its_member(self, decidb_cli_gurobi):
         """`sum(power(x, 2) + at(previous: t.v))`: the frame's NULL test drops the whole
@@ -954,6 +970,13 @@ def test_explain_prints_the_clause_as_written(decidb_cli):
 
 
 WHEN_ROWS = ((1, False, "a"), (2, True, "a"), (3, False, "b"), (4, True, "b"))
+_clause = clause
+
+
+def _cap(bound):
+    return _clause(le(X, bound))
+
+
 #: The same rows led by a kept row: group a starts with a kept row, group b with a rejected one.
 KEPT_FIRST = WHEN_ROWS[1:] + WHEN_ROWS[:1]
 
@@ -963,21 +986,47 @@ class TestAnAbsUnderAWhen:
     so its definition stands on a row where it has one, whichever comes first. The sums are worked out by hand."""
 
     @pytest.mark.parametrize(
-        "rows, clause, total",
+        "rows, clause, total, body",
         [
             # |x2 + x4| counts once per kept row, twice: x2 + x4 <= 2, and the rejected rows hold 5 each.
-            pytest.param(WHEN_ROWS, "sum(when t.p: abs(sum(x))) <= 4", 12, id="rejected-first-sum-of-abs-of-a-sum"),
-            pytest.param(KEPT_FIRST, "sum(when t.p: abs(sum(x))) <= 4", 12, id="kept-first-sum-of-abs-of-a-sum"),
+            pytest.param(
+                WHEN_ROWS,
+                "sum(when t.p: abs(sum(x))) <= 4",
+                12,
+                le(reduce("sum", Abs(reduce("sum", X)), when=lambda row: row["p"]), 4),
+                id="rejected-first-sum-of-abs-of-a-sum",
+            ),
+            pytest.param(
+                KEPT_FIRST,
+                "sum(when t.p: abs(sum(x))) <= 4",
+                12,
+                le(reduce("sum", Abs(reduce("sum", X)), when=lambda row: row["p"]), 4),
+                id="kept-first-sum-of-abs-of-a-sum",
+            ),
             # Each group's kept row reads its own sum: x2 + x4 <= 4. The rows lead each group with either kind of row.
-            pytest.param(KEPT_FIRST, "sum(when t.p: abs(sum(x) by (t.g))) <= 4", 14, id="kept-first-by-key"),
+            pytest.param(
+                KEPT_FIRST,
+                "sum(when t.p: abs(sum(x) by (t.g))) <= 4",
+                14,
+                le(reduce("sum", Abs(reduce("sum", X, by=("g",))), when=lambda row: row["p"]), 4),
+                id="kept-first-by-key",
+            ),
             # The first row is rejected, so the definition skips it.
-            pytest.param(WHEN_ROWS, "max(when t.p: abs(sum(x))) <= 4", 14, id="rejected-first-max-of-abs"),
+            pytest.param(
+                WHEN_ROWS,
+                "max(when t.p: abs(sum(x))) <= 4",
+                14,
+                le(reduce("max", Abs(reduce("sum", X)), when=lambda row: row["p"]), 4),
+                id="rejected-first-max-of-abs",
+            ),
         ],
     )
-    def test_the_definition_stands_whichever_row_comes_first(self, decidb_cli, rows, clause, total):
+    def test_the_definition_stands_whichever_row_comes_first(self, decidb_cli, scope_solver, rows, clause, total, body):
         sql = f"""SELECT id, x {table('t', ('id', 'p', 'g'), rows)} DECIDE x(REAL)
             SUCH THAT x <= 5 AND {clause} MAXIMIZE sum(x) ORDER BY id"""
         assert sum(row["x"] for row in answer(decidb_cli, sql)) == pytest.approx(total)
+        model_rows = table_rows(("id", "p", "g"), sorted(rows))
+        _judged(decidb_cli, scope_solver, sql, model_rows, REAL_X, [_cap(5), _clause(body)], MAXIMIZE_X)
 
     def test_explain_prints_a_row_a_rewrite_added(self, decidb_cli):
         """The definition's own `per` wrapper was never written, so it prints no key. A plain EXPLAIN reads no row."""
