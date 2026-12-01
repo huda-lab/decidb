@@ -201,13 +201,6 @@ def _picked_ids(rows, cols):
     return {int(row[id_idx]) for row in rows if float(row[x_idx]) > 0.5}
 
 
-def _picked_pair_ids(rows, cols, left, right):
-    id_idx = cols.index("id")
-    left_idx = cols.index(left)
-    right_idx = cols.index(right)
-    return {int(row[id_idx]) for row in rows if float(row[left_idx]) > 0.5 and float(row[right_idx]) > 0.5}
-
-
 def _judged_binary(oracle_solver, name, rows, cols, data, constraints, profit):
     """DeciDB's `rows` against the oracle's model over `data` (the printed columns before `x`, one tuple per row, in
     `id` order): one BOOL `x_i` per row, each constraint `({i: coefficient}, sense, rhs)`, and the maximum of
@@ -247,6 +240,7 @@ def test_aggregate_bound_may_subtract(decidb_cli, oracle_solver):
         budget = ({i: row[1] for i, row in enumerate(data)}, "<=", 10.0)
         _judged_binary(oracle_solver, "bound_may_subtract", rows, cols, data, [budget], lambda row: row[2])
         expected, expected_cols = decidb_cli.execute(query.format(bound=same_as))
+        _judged_binary(oracle_solver, "bound_may_subtract", expected, expected_cols, data, [budget], lambda row: row[2])
         assert _picked_ids(rows, cols) == _picked_ids(
             expected, expected_cols
         ), f"bound `{bound}` did not behave like `{same_as}`"
@@ -266,7 +260,6 @@ def test_sum_body_data_only_offset_plain(decidb_cli, oracle_solver):
         MAXIMIZE SUM(x * value)
     """
     )
-    assert _picked_ids(rows, cols) == {2}
     data = [(1, 4.0, 10.0), (2, 5.0, 20.0), (3, 2.0, 15.0)]
     constraints = [({i: 1.0 for i in range(3)}, "<=", 12.0 - sum(row[1] for row in data))]
     _judged_binary(oracle_solver, "sum_body_offset_plain", rows, cols, data, constraints, lambda row: row[2])
@@ -285,13 +278,12 @@ def test_sum_body_data_only_offset_weighted_repro_shape(decidb_cli, oracle_solve
         MAXIMIZE SUM(x * q)
     """
     )
-    assert _picked_ids(rows, cols) == {1, 3}
     data = [(1, 1.0, 5.0), (2, 2.0, 3.0), (3, 3.0, 1.0)]
     constraints = [({i: row[1] for i, row in enumerate(data)}, "<=", 18.0 - sum(row[1] * row[2] for row in data))]
     _judged_binary(oracle_solver, "sum_body_offset_weighted", rows, cols, data, constraints, lambda row: row[1])
 
 
-def test_sum_body_data_only_offset_bilinear_constraint(decidb_cli):
+def test_sum_body_data_only_offset_bilinear_constraint(decidb_cli, oracle_solver):
     """Bilinear aggregate constraints subtract fixed LHS offsets before model build."""
     rows, cols = decidb_cli.execute(
         """
@@ -304,7 +296,16 @@ def test_sum_body_data_only_offset_bilinear_constraint(decidb_cli):
         MAXIMIZE SUM(x * y * value)
     """
     )
-    assert _picked_pair_ids(rows, cols, "x", "y") == {2, 3}
+    data = [(1, 2.0, 10.0), (2, 3.0, 20.0), (3, 1.0, 15.0)]
+    oracle_solver.create_model("sum_body_offset_bilinear")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+        oracle_solver.add_variable(f"y_{i}", VarType.BINARY)
+    pairs = {(f"x_{i}", f"y_{i}"): 1.0 for i in range(len(data))}
+    oracle_solver.add_quadratic_constraint({}, pairs, "<=", 8.0 - sum(row[1] for row in data), name="budget")
+    profit = {(f"x_{i}", f"y_{i}"): row[2] for i, row in enumerate(data)}
+    oracle_solver.set_quadratic_objective({}, profit, ObjSense.MAXIMIZE)
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x", "y"]))
 
 
 def test_sum_body_data_only_offset_outer_when(decidb_cli, oracle_solver):
@@ -322,7 +323,6 @@ def test_sum_body_data_only_offset_outer_when(decidb_cli, oracle_solver):
         MAXIMIZE SUM(x * value)
     """
     )
-    assert _picked_ids(rows, cols) == {2, 3}
     data = [(1, 4.0, True, 10.0), (2, 4.0, True, 20.0), (3, 100.0, False, 30.0)]
     constraints = [
         ({i: 1.0 for i, row in enumerate(data) if row[2]}, "<=", 9.0 - sum(row[1] for row in data if row[2]))
@@ -346,7 +346,6 @@ def test_sum_body_data_only_offset_per_group(decidb_cli, oracle_solver):
         MAXIMIZE SUM(x * value)
     """
     )
-    assert _picked_ids(rows, cols) == {2, 3, 4}
     data = [(1, "A", 2.0, 10.0), (2, "A", 3.0, 20.0), (3, "B", 1.0, 5.0), (4, "B", 1.0, 6.0)]
     constraints = [
         ({i: 1.0 for i, row in enumerate(data) if row[1] == g}, "<=", 6.0 - sum(row[2] for row in data if row[1] == g))
@@ -368,7 +367,6 @@ def test_avg_body_data_only_offset(decidb_cli, oracle_solver):
         MAXIMIZE SUM(x * value)
     """
     )
-    assert _picked_ids(rows, cols) == {2}
     data = [(1, 2.0, 10.0), (2, 4.0, 20.0)]
     constraints = [
         ({i: 1.0 / len(data) for i in range(len(data))}, "<=", 3.5 - sum(row[1] for row in data) / len(data))

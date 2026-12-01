@@ -21,29 +21,34 @@ from testkit.judge.alignment import by_template
 from testkit.judge.answer import judge_against_oracle
 
 
-def test_column_bound_reduces_to_tightest_per_group(decidb_cli, oracle_solver):
+@pytest.mark.parametrize(
+    "scope",
+    [
+        pytest.param("", id="no_per_key"),
+        pytest.param("per grp: ", id="one_instance_per_cap"),
+    ],
+)
+def test_column_bound_reduces_to_tightest_per_group(decidb_cli, oracle_solver, scope):
     """`sum(x) by (grp) <= cap`: each group takes the tightest of its own rows' caps.
 
     The clause has no per key, so every row bounds its group's sum by its own cap.
     Group 'a' has two rows (caps 10 and 15) so its bound is MIN(10, 15) = 10; group
     'b' has one row (cap 7) so its bound is just 7. Verified against an independently
     built model carrying the same per-row conjunction, not a hand-computed MIN.
+
+    The `per grp:` spelling is one instance per variant of the class (D70): 'a' is
+    bounded by 10 and by 15, so the same model holds.
     """
     rows, cols = decidb_cli.execute(
-        """
+        f"""
         SELECT id, grp, x FROM (
             VALUES (1, 'a', 10), (2, 'a', 15), (3, 'b', 7)
         ) t(id, grp, cap)
         DECIDE x(INT)
-        SUCH THAT sum(x) by (grp) <= cap
+        SUCH THAT {scope}sum(x) by (grp) <= cap
         MAXIMIZE SUM(x)
     """
     )
-    gi, xi = cols.index("grp"), cols.index("x")
-    by_group: dict[str, int] = {}
-    for r in rows:
-        by_group[r[gi]] = by_group.get(r[gi], 0) + int(r[xi])
-
     oracle_solver.create_model("column_bound_per_group")
     for i in (1, 2, 3):
         oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0)
@@ -55,30 +60,7 @@ def test_column_bound_reduces_to_tightest_per_group(decidb_cli, oracle_solver):
     oracle_solver.set_objective({"x_1": 1.0, "x_2": 1.0, "x_3": 1.0}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-
-    assert by_group == {"a": 10, "b": 7}
-    assert sum(by_group.values()) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}))
-
-
-def test_column_bound_varying_within_a_per_class_is_one_instance_per_cap(decidb_cli):
-    """The `per grp:` spelling of the clause above is one instance per variant of the class
-    (D70): 'a' is bounded by 10 and by 15, so its tightest cap, 10, holds, as above."""
-    rows, cols = decidb_cli.execute(
-        """
-        SELECT id, grp, x FROM (
-            VALUES (1, 'a', 10), (2, 'a', 15), (3, 'b', 7)
-        ) t(id, grp, cap)
-        DECIDE x(INT)
-        SUCH THAT per grp: sum(x) by (grp) <= cap
-        MAXIMIZE SUM(x)
-    """
-    )
-    gi, xi = cols.index("grp"), cols.index("x")
-    by_group: dict[str, int] = {}
-    for r in rows:
-        by_group[r[gi]] = by_group.get(r[gi], 0) + int(r[xi])
-    assert by_group == {"a": 10, "b": 7}
 
 
 def test_figure1_paper_query_matches_published_output(decidb_cli, oracle_solver):
@@ -119,14 +101,6 @@ def test_figure1_paper_query_matches_published_output(decidb_cli, oracle_solver)
         MINIMIZE SUM(unit_cost * ship) + SUM(per D: opening_cost * open)
     """
     rows, cols = decidb_cli.execute(query)
-    ri, oi, si = cols.index("routeID"), cols.index("open"), cols.index("ship")
-    by_route = {r[ri]: (bool(r[oi]), int(r[si])) for r in rows}
-
-    assert by_route == {
-        "T1": (True, 450),
-        "T2": (True, 0),
-        "T3": (False, 0),
-    }
 
     # Independent cross-check: the same MP, built directly.
     oracle_solver.create_model("figure1_paper_query")

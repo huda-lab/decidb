@@ -70,6 +70,23 @@ from testkit.judge.answer import judge_against_oracle
 from testkit.judge.errors import INFEASIBLE
 
 
+def _boxed_optimum(oracle_solver, name, n, groups=()):
+    """max SUM(x) over ``n`` INT ``x_i`` in [0, 6], where each ``(rows, bound)`` of ``groups`` has some row at or below
+    ``bound`` (the hard side of ``min(x) by (g) <= bound``, with native indicators): the OPTIMAL result."""
+    oracle_solver.create_model(name)
+    for i in range(n):
+        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=6.0)
+    for k, (rows, bound) in enumerate(groups):
+        for i in rows:
+            oracle_solver.add_variable(f"y_{i}", VarType.BINARY)
+            oracle_solver.add_indicator_constraint(f"y_{i}", 1, {f"x_{i}": 1.0}, "<=", bound, name=f"binds_{i}")
+        oracle_solver.add_constraint({f"y_{i}": 1.0 for i in rows}, ">=", 1.0, name=f"some_row_{k}")
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(n)}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    return result
+
+
 def test_infinite_bound_survives_the_rebuilt_rhs(decidb_cli, duckdb_conn, oracle_solver):
     """``x + l_linenumber <= 1e1000`` is the same non-constraint as ``x <= 1e1000``.
 
@@ -86,29 +103,13 @@ def test_infinite_bound_survives_the_rebuilt_rhs(decidb_cli, duckdb_conn, oracle
         SUCH THAT x <= 6 AND {bound}
         MAXIMIZE SUM(x)
     """
-    bare, bare_cols = decidb_cli.execute(common.format(bound="x <= 1e1000::DOUBLE"))
-    rebuilt, rebuilt_cols = decidb_cli.execute(common.format(bound="x + l_linenumber <= 1e1000::DOUBLE"))
-
-    assert bare_cols == rebuilt_cols
-    xi = bare_cols.index("x")
-    bare_obj = sum(int(r[xi]) for r in bare)
-    rebuilt_obj = sum(int(r[xi]) for r in rebuilt)
-    assert bare_obj == rebuilt_obj, f"rebuilt bound disagrees with the bare one: {rebuilt_obj} vs {bare_obj}"
-
     n = duckdb_conn.execute("SELECT COUNT(*) FROM lineitem WHERE l_orderkey <= 3").fetchone()[0]
-    assert n > 1 and len(rebuilt) == n
-
-    oracle_solver.create_model("infinite_bound_is_no_bound")
-    obj = {}
-    for i in range(n):
-        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=6.0)
-        obj[f"x_{i}"] = 1.0
-    oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    result = oracle_solver.solve()
-    assert result.status == SolverStatus.OPTIMAL
+    assert n > 1
+    result = _boxed_optimum(oracle_solver, "infinite_bound_is_no_bound", n)
     # The oracle's x are interchangeable: each is boxed to [0, 6] and counts once in the objective.
-    for answer_rows in (bare, rebuilt):
-        judge_against_oracle(answer_rows, bare_cols, result, by_template({"x": "x_{row}"}), tolerance=SOLVER)
+    for bound in ("x <= 1e1000::DOUBLE", "x + l_linenumber <= 1e1000::DOUBLE"):
+        rows, cols = decidb_cli.execute(common.format(bound=bound))
+        judge_against_oracle(rows, cols, result, by_template({"x": "x_{row}"}), tolerance=SOLVER)
 
 
 def test_infinite_bound_wrong_direction_is_infeasible(decidb_cli):
@@ -133,7 +134,7 @@ def test_infinite_bound_wrong_direction_is_infeasible(decidb_cli):
         )
 
 
-def test_infinite_bound_is_a_tautology_for_ne(decidb_cli):
+def test_infinite_bound_is_a_tautology_for_ne(decidb_cli, duckdb_conn, oracle_solver):
     """``<> +inf`` is satisfied by every value, so no Big-M is ever needed.
 
     The ``<>`` rewrite drops rows whose bound no integer can equal, and an
@@ -150,13 +151,14 @@ def test_infinite_bound_is_a_tautology_for_ne(decidb_cli):
         SUCH THAT x <= 6 AND {constraint}
         MAXIMIZE SUM(x)
     """
+    n = duckdb_conn.execute("SELECT COUNT(*) FROM lineitem WHERE l_orderkey <= 3").fetchone()[0]
+    result = _boxed_optimum(oracle_solver, "infinite_bound_is_no_bound", n)
     for constraint in ("x + l_linenumber <> 1e1000::DOUBLE", "SUM(x) <> 1e1000::DOUBLE"):
         rows, cols = decidb_cli.execute(common.format(constraint=constraint))
-        xi = cols.index("x")
-        assert all(int(r[xi]) == 6 for r in rows), f"a vacuous <> bound restricted the model: {constraint}"
+        judge_against_oracle(rows, cols, result, by_template({"x": "x_{row}"}), tolerance=SOLVER)
 
 
-def test_vacuous_minmax_bound_drops(decidb_cli, oracle_solver):
+def test_vacuous_minmax_bound_drops(decidb_cli, duckdb_conn, oracle_solver):
     """``MIN(x) <= +inf`` and ``MAX(x) >= -inf`` hold for every assignment.
 
     The easy direction of a MIN/MAX constraint becomes a per-row bound and has
@@ -166,9 +168,10 @@ def test_vacuous_minmax_bound_drops(decidb_cli, oracle_solver):
     drops it instead, exactly as the ``<>`` rewrite drops a bound no integer can
     equal.
 
-    Dropping has to leave the rest of the model alone, so the objective is compared
-    against the same query without the constraint and then pinned by the oracle. The
-    ``per`` spelling is included because the verdict is reached per group.
+    Dropping has to leave the rest of the model alone, so each spelling, and the same
+    query without the constraint, is judged against the oracle's model with no
+    constraint. The ``per`` spelling is included because the verdict is reached per
+    group.
     """
     common = """
         SELECT l_orderkey, x
@@ -177,34 +180,17 @@ def test_vacuous_minmax_bound_drops(decidb_cli, oracle_solver):
         SUCH THAT x >= 0 AND x <= 6{extra}
         MAXIMIZE SUM(x)
     """
-
-    answers = []
-
-    def solve(extra):
-        rows, cols = decidb_cli.execute(common.format(extra=extra))
-        answers.append((rows, cols))
-        xi = cols.index("x")
-        return sum(int(r[xi]) for r in rows), len(rows)
-
-    unconstrained, n = solve("")
+    n = duckdb_conn.execute("SELECT COUNT(*) FROM lineitem WHERE l_orderkey <= 3").fetchone()[0]
     assert n > 1
+    result = _boxed_optimum(oracle_solver, "vacuous_minmax_bound", n)
     for extra in (
+        "",
         " AND MIN(x) <= 1e1000::DOUBLE",
         " AND MAX(x) >= -1e1000",
         " AND per l_orderkey: min(x) by (l_orderkey) <= 1e1000::DOUBLE",
     ):
-        assert solve(extra) == (unconstrained, n), f"a vacuous bound restricted the model: {extra}"
-
-    oracle_solver.create_model("vacuous_minmax_bound")
-    obj = {}
-    for i in range(n):
-        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=6.0)
-        obj[f"x_{i}"] = 1.0
-    oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    result = oracle_solver.solve()
-    assert result.status == SolverStatus.OPTIMAL
-    # Every spelling is the model with no constraint, whose x are interchangeable.
-    for rows, cols in answers:
+        rows, cols = decidb_cli.execute(common.format(extra=extra))
+        # Every spelling is the model with no constraint, whose x are interchangeable.
         judge_against_oracle(rows, cols, result, by_template({"x": "x_{row}"}), tolerance=SOLVER)
 
 
@@ -302,16 +288,11 @@ _MIXED = """
 """
 
 
-def _by_group(rows, cols):
-    """``{g: sorted([x, ...])}``. Row order out of a CTE is not stable."""
-    gi, xi = cols.index("g"), cols.index("x")
-    out: dict[int, list[int]] = {}
-    for r in rows:
-        out.setdefault(int(r[gi]), []).append(int(r[xi]))
-    return {g: sorted(v) for g, v in out.items()}
+#: Rows 0 and 1 are g=0, rows 2 and 3 g=1; a group's rows are interchangeable, and row order out of a CTE is not stable.
+_GROUPS = by_data([(0,), (0,), (1,), (1,)], ["x"])
 
 
-def test_data_reducer_bound_agrees_with_the_literal_spelling(decidb_cli):
+def test_data_reducer_bound_agrees_with_the_literal_spelling(decidb_cli, oracle_solver):
     """``max(cap) by (g)`` folding to +inf is the same bound as a typed ``1e1000``.
 
     This is the bug at its smallest: the reducer's input was extracted under the
@@ -332,11 +313,11 @@ def test_data_reducer_bound_agrees_with_the_literal_spelling(decidb_cli):
         SUCH THAT x >= 0 AND x <= 6 AND per g: min(x) by (g) <= {bound}
         MAXIMIZE SUM(x)
     """
-    reduced = _by_group(*decidb_cli.execute(data.format(bound="max(cap) by (g)")))
-    literal = _by_group(*decidb_cli.execute(data.format(bound="1e1000::DOUBLE")))
-    assert reduced == literal, f"data reducer and literal disagree: {reduced} vs {literal}"
     # Both vacuous, so nothing but `x <= 6` is left holding x down.
-    assert reduced == {0: [6, 6], 1: [6, 6]}
+    result = _boxed_optimum(oracle_solver, "data_reducer_vacuous", 4)
+    for bound in ("max(cap) by (g)", "1e1000::DOUBLE"):
+        rows, cols = decidb_cli.execute(data.format(bound=bound))
+        judge_against_oracle(rows, cols, result, _GROUPS, tolerance=SOLVER)
 
 
 def test_data_reducer_bound_is_classified_per_group(decidb_cli, oracle_solver):
@@ -345,41 +326,17 @@ def test_data_reducer_bound_is_classified_per_group(decidb_cli, oracle_solver):
     The per-group verdict was previously unreachable from SQL: a uniform literal
     gave every group the same kind, and the mixed case needed a data reducer,
     which was refused. So the group that reduces to +inf must drop while the
-    group beside it still linearizes — the halves are checked independently and
-    then the whole model is pinned against the oracle, which encodes the
-    surviving group's "some row is at or below the bound" with native indicator
-    constraints rather than a Big-M of our own.
+    group beside it still linearizes. The oracle encodes the surviving group's
+    "some row is at or below the bound" with native indicator constraints rather
+    than a Big-M of our own.
     """
-    mixed_rows, mixed_cols = decidb_cli.execute(_MIXED.format(extra=" AND per g: min(x) by (g) <= max(cap) by (g)"))
-    mixed = _by_group(mixed_rows, mixed_cols)
-    unconstrained = _by_group(*decidb_cli.execute(_MIXED.format(extra="")))
-
-    # g=0 reduces to MAX(inf, 2.0) = +inf: vacuous, so it matches the model with
-    # the constraint absent. g=1 reduces to MAX(3.0, 1.0) = 3.0 and still binds.
-    assert mixed[0] == unconstrained[0] == [6, 6], f"the vacuous group was constrained anyway: {mixed[0]}"
-    assert mixed[1] == [3, 6], f"the finite group's disjunction did not bind: {mixed[1]}"
-
-    oracle_solver.create_model("data_reducer_mixed_groups")
-    obj = {}
-    for i in range(4):
-        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=6.0)
-        obj[f"x_{i}"] = 1.0
-    # Only g=1 (rows 2 and 3) carries a bound: at least one of them is <= 3.
-    ys = []
-    for i in (2, 3):
-        y = f"y_{i}"
-        oracle_solver.add_variable(y, VarType.BINARY)
-        oracle_solver.add_indicator_constraint(y, 1, {f"x_{i}": 1.0}, "<=", 3.0, name=f"binds_{i}")
-        ys.append(y)
-    oracle_solver.add_constraint({y: 1.0 for y in ys}, ">=", 1.0, name="some_row")
-    oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    result = oracle_solver.solve()
-    assert result.status == SolverStatus.OPTIMAL
-    # x_0, x_1 are the rows of g=0 and x_2, x_3 those of g=1; a group's rows are interchangeable.
-    judge_against_oracle(mixed_rows, mixed_cols, result, by_data([(0,), (0,), (1,), (1,)], ["x"]), tolerance=SOLVER)
+    rows, cols = decidb_cli.execute(_MIXED.format(extra=" AND per g: min(x) by (g) <= max(cap) by (g)"))
+    # g=0 reduces to MAX(inf, 2.0) = +inf: vacuous. g=1 reduces to MAX(3.0, 1.0) = 3.0 and still binds.
+    result = _boxed_optimum(oracle_solver, "data_reducer_mixed_groups", 4, [((2, 3), 3.0)])
+    judge_against_oracle(rows, cols, result, _GROUPS, tolerance=SOLVER)
 
 
-def test_data_reducer_ignores_an_infinity_it_never_reads(decidb_cli):
+def test_data_reducer_ignores_an_infinity_it_never_reads(decidb_cli, oracle_solver):
     """A row the reducer's own ``when`` excludes cannot poison the bound.
 
     The guard ran during extraction, ahead of the ``WHEN`` mask and the
@@ -402,7 +359,8 @@ def test_data_reducer_ignores_an_infinity_it_never_reads(decidb_cli):
         MAXIMIZE SUM(x)
     """
     )
-    assert _by_group(rows, cols) == {0: [2, 6], 1: [3, 6]}
+    result = _boxed_optimum(oracle_solver, "data_reducer_masked_infinity", 4, [((0, 1), 2.0), ((2, 3), 3.0)])
+    judge_against_oracle(rows, cols, result, _GROUPS, tolerance=SOLVER)
 
 
 def test_data_reducer_unreachable_bound_is_infeasible(decidb_cli):
@@ -487,7 +445,7 @@ def test_highs_answers_an_unreachable_bound_as_infeasible(decidb_cli_highs, cons
     )
 
 
-def test_highs_still_solves_a_vacuous_infinity(decidb_cli_highs):
+def test_highs_still_solves_a_vacuous_infinity(decidb_cli_highs, oracle_solver):
     """`x <= +inf` points the other way and must keep solving under HiGHS.
 
     The guard keys on the direction the infinity points, not on the infinity, so the
@@ -502,8 +460,14 @@ def test_highs_still_solves_a_vacuous_infinity(decidb_cli_highs):
         MAXIMIZE SUM(x)
     """
     )
-    xi = cols.index("x")
-    assert sum(int(r[xi]) for r in rows) == 7
+    oracle_solver.create_model("highs_vacuous_infinity")
+    for i in (1, 2):
+        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0)
+    oracle_solver.add_constraint({"x_1": 1.0, "x_2": 1.0}, "<=", 7.0, name="total")
+    oracle_solver.set_objective({"x_1": 1.0, "x_2": 1.0}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
 @pytest.mark.parametrize(

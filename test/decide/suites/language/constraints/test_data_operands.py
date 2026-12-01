@@ -10,7 +10,7 @@ a parameter as *"SUCH THAT does not support '$1'"*, and a macro parameter as
 clauses.
 
 Each test solves the same knapsack with the operand written out and with its value
-computed in Python, then checks DeciDB's objective against the oracle's.
+computed in Python, then judges DeciDB's answer against the oracle's model.
 
 Cites: guide §3.
 """
@@ -44,12 +44,6 @@ def _oracle(oracle_solver, name, ub, coeffs, budget, weights):
 _BY_ROW = by_data(_ROWS, ["x"])  # x_i is the decision of _ROWS[i]; the answer prints its id
 
 
-def _objective(rows, cols, weights):
-    ci = {c: i for i, c in enumerate(cols)}
-    by_id = {int(r[ci["id"]]): int(r[ci["x"]]) for r in rows}
-    return sum(w * by_id[i] for (i, _, _), w in zip(_ROWS, weights))
-
-
 caps = [cap for _, cap, _ in _ROWS]
 ones = [1] * len(_ROWS)
 
@@ -64,7 +58,6 @@ def test_lambda_in_a_reducer_coefficient(decidb_cli, oracle_solver):
     )
     coeffs = [cap + b for _, cap, b in _ROWS]
     result = _oracle(oracle_solver, "lambda_coef", caps, coeffs, 30, ones)
-    assert _objective(rows, cols, ones) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, _BY_ROW)
 
 
@@ -78,7 +71,6 @@ def test_comparison_inside_a_lambda(decidb_cli, oracle_solver):
     )
     coeffs = [len([v for v in (cap, b) if v > 1]) for _, cap, b in _ROWS]
     result = _oracle(oracle_solver, "lambda_cmp", caps, coeffs, 12, ones)
-    assert _objective(rows, cols, ones) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, _BY_ROW)
 
 
@@ -92,7 +84,6 @@ def test_lambda_in_a_per_row_bound(decidb_cli, oracle_solver):
     )
     ub = [cap - b for _, cap, b in _ROWS]
     result = _oracle(oracle_solver, "lambda_row", ub, None, 0, ones)
-    assert _objective(rows, cols, ones) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, _BY_ROW)
 
 
@@ -106,7 +97,6 @@ def test_lambda_in_the_objective(decidb_cli, oracle_solver):
     )
     weights = [cap * b for _, cap, b in _ROWS]
     result = _oracle(oracle_solver, "lambda_obj", caps, ones, 8, weights)
-    assert _objective(rows, cols, weights) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, _BY_ROW)
 
 
@@ -119,7 +109,6 @@ def test_lambda_in_a_reduced_bound(decidb_cli, oracle_solver):
     """
     )
     result = _oracle(oracle_solver, "lambda_bound", caps, ones, 6, caps)
-    assert _objective(rows, cols, caps) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, _BY_ROW)
 
 
@@ -133,7 +122,6 @@ def test_comparison_in_a_reducer_coefficient(decidb_cli, oracle_solver):
     )
     coeffs = [int(cap > 4) for _, cap, _ in _ROWS]
     result = _oracle(oracle_solver, "cmp_coef", caps, coeffs, 4, ones)
-    assert _objective(rows, cols, ones) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, _BY_ROW)
 
 
@@ -160,7 +148,6 @@ def test_prepared_statement_parameters(decidb_cli, oracle_solver, limit, weight)
     oracle_solver.set_objective({n: float(w) for n, w in zip(names, weights)}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-    assert _objective(rows, cols, weights) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, _BY_ROW)
 
 
@@ -181,7 +168,6 @@ def test_table_macro_parameters(decidb_cli, oracle_solver):
     )
     weights = [2 * cap for cap in caps]
     result = _oracle(oracle_solver, "macro", caps, ones, 6, weights)
-    assert _objective(rows, cols, weights) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, _BY_ROW)
 
 
@@ -201,7 +187,6 @@ def test_a_truth_value_over_data_in_a_bound(decidb_cli, oracle_solver, bound):
     """
     )
     result = _oracle(oracle_solver, "truth_bound", caps, ones, 4, caps)
-    assert _objective(rows, cols, caps) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, _BY_ROW)
 
 
@@ -216,7 +201,6 @@ def test_a_conjunction_in_a_reducer_coefficient(decidb_cli, oracle_solver):
     )
     coeffs = [int(cap > 3 and b < 3) for _, cap, b in _ROWS]
     result = _oracle(oracle_solver, "and_coef", caps, coeffs, 4, ones)
-    assert _objective(rows, cols, ones) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, _BY_ROW)
 
 
@@ -231,7 +215,6 @@ def test_a_function_over_a_decision_that_folds_to_a_constant(decidb_cli, oracle_
     """
     )
     result = _oracle(oracle_solver, "typeof", caps, [6] * len(_ROWS), 18, ones)
-    assert _objective(rows, cols, ones) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, _BY_ROW)
 
 
@@ -246,7 +229,6 @@ def test_an_operator_over_data_beside_a_reducer(decidb_cli, oracle_solver):
     )
     budget = min(10 - cap for _, cap, _ in _ROWS)
     result = _oracle(oracle_solver, "coalesce_bound", caps, ones, budget, caps)
-    assert _objective(rows, cols, caps) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, _BY_ROW)
 
 
@@ -259,7 +241,6 @@ def test_a_five_part_by_key_is_a_field_path(decidb_cli, oracle_solver):
         MAXIMIZE SUM(x)
     """
     )
-    got = sum(int(r[cols.index("x")]) for r in rows)
     oracle_solver.create_model("field_path_key")
     names = [f"x_{i}" for i in range(3)]
     for n in names:
@@ -267,7 +248,6 @@ def test_a_five_part_by_key_is_a_field_path(decidb_cli, oracle_solver):
     oracle_solver.add_constraint({n: 1.0 for n in names}, "<=", 4.0, name="one_group")
     oracle_solver.set_objective({n: 1.0 for n in names}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
-    assert got == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}))
 
 
@@ -283,7 +263,6 @@ def test_a_view_is_a_relation_of_keys(decidb_cli, oracle_solver):
     )
     ub = [min(2, cap) for cap in caps]
     result = _oracle(oracle_solver, "view_key", ub, None, 0, caps)
-    assert _objective(rows, cols, caps) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, _BY_ROW)
 
 
@@ -305,5 +284,4 @@ def test_table_macro_parameters_in_scopes_keep_the_written_scopes_out_of_the_sou
     ub = [min(3, cap) for _, cap, _ in _ROWS]
     coeffs = [int(b > 1) for _, _, b in _ROWS]
     result = _oracle(oracle_solver, "macro_scopes", ub, coeffs, 2, caps)
-    assert _objective(rows, cols, caps) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, _BY_ROW)

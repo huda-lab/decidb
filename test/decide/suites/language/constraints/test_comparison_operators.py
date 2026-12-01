@@ -16,8 +16,9 @@ import pytest
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.alignment import by_data
-from testkit.judge.answer import judge_against_oracle
+from testkit.judge.answer import judge_against_oracle, judge_rows
 
+from suites.language.scope_cases import answer
 from testkit.oracle.encodings import add_ne_indicator
 from testkit.oracle.tolerance import L0, QUADRATIC, SOLVER
 from testkit.judge.errors import assert_installation_gap
@@ -268,9 +269,9 @@ def test_sum_negative_coeffs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
 
 
 @pytest.mark.smoke
-def test_perrow_not_equal(decidb_cli):
+def test_perrow_not_equal(decidb_cli, duckdb_conn, oracle_solver):
     """x <> 3 — per-row not-equal constraint."""
-    result, _ = decidb_cli.execute(
+    rows, cols = decidb_cli.execute(
         """
         SELECT l_orderkey, l_linenumber, x
         FROM lineitem WHERE l_orderkey < 50
@@ -281,10 +282,22 @@ def test_perrow_not_equal(decidb_cli):
         MAXIMIZE SUM(x * l_extendedprice)
     """
     )
-    assert len(result) > 0
-    x_idx = 2
-    for row in result:
-        assert row[x_idx] != 3, f"x={row[x_idx]}, expected <> 3"
+    data = duckdb_conn.execute(
+        """
+        SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT),
+               CAST(l_quantity AS DOUBLE), CAST(l_extendedprice AS DOUBLE)
+        FROM lineitem WHERE l_orderkey < 50
+    """
+    ).fetchall()
+    oracle_solver.create_model("perrow_not_equal")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=5.0)
+        add_ne_indicator(oracle_solver, {f"x_{i}": 1.0}, 3.0, name=f"ne_{i}")
+    oracle_solver.add_constraint({f"x_{i}": row[2] for i, row in enumerate(data)}, "<=", 500.0, name="quantity")
+    oracle_solver.set_objective({f"x_{i}": row[3] for i, row in enumerate(data)}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_sum_not_equal_with_when_binding(decidb_cli, oracle_solver):
@@ -466,7 +479,6 @@ def test_real_strict_accepted_when_l0_count_is_integral(decidb_cli, duckdb_conn,
     # `< 3` and `<= 2` are the same cap on an integer count, so they must agree.
     stepped_rows, stepped_cols = decidb_cli.execute(sql.replace("< 3", "<= 2"))
     assert stepped_rows, "norm(..., 0, M) <= 2 should solve"
-    assert len(strict_rows) == len(stepped_rows)
 
     # `<>` follows the same rule — it is the same integer-step argument.
     ne_rows, ne_cols = decidb_cli.execute(sql.replace("< 3", "<> 3"))
@@ -588,11 +600,13 @@ def test_offset_beside_a_nonlinear_term_still_steps(decidb_cli_gurobi, clause, h
     """The linear forms around the same terms keep stepping: the constant sits beside the
     power or product, or under a constant factor, and moves to the bound. A square or a
     product of decisions in a constraint needs Gurobi."""
-    rows, cols = decidb_cli_gurobi.execute(_SMALL.format(clause) + " MAXIMIZE SUM(x) + SUM(y) ORDER BY id")
-    xi, yi = cols.index("x"), cols.index("y")
-    best = max(x + y for x in range(4) for y in range(4) if holds(x, y))
-    assert all(holds(r[xi], r[yi]) for r in rows), rows
-    assert sum(r[xi] + r[yi] for r in rows) == 3 * best, rows
+    rows = answer(decidb_cli_gurobi, _SMALL.format(clause) + " MAXIMIZE SUM(x) + SUM(y) ORDER BY id")
+    judge_rows(
+        rows,
+        {f"{d}{i}": range(4) for d in "xy" for i in range(3)},
+        lambda a: all(holds(a[f"x{i}"], a[f"y{i}"]) for i in range(3)),
+        lambda a: sum(a[f"x{i}"] + a[f"y{i}"] for i in range(3)),
+    )
 
 
 def test_strict_rejected_on_fractional_column_type(decidb_cli, duckdb_conn, oracle_solver):
@@ -716,11 +730,6 @@ def test_bilinear_bool_int_strict_oracle(decidb_cli, oracle_solver):
     res = oracle_solver.solve()
     assert res.status == SolverStatus.OPTIMAL
 
-    b_col = cols.index("b")
-    n_col = cols.index("n")
-    decidb_obj = sum(int(r[b_col]) * int(r[n_col]) for r in rows)
-    # Integer-valued objective — no tolerance slack needed.
-    assert decidb_obj < 5, f"strict `< 5` violated: DeciDB SUM(b*n) = {decidb_obj}"
     ids = [(i + 1,) for i in range(n_rows)]  # row i of the oracle is id i + 1
     judge_against_oracle(rows, cols, res, by_data(ids, ["b", "n"]), tolerance=SOLVER)
 
@@ -771,10 +780,6 @@ def test_bilinear_int_int_strict_oracle(decidb_cli, oracle_solver):
     res = oracle_solver.solve()
     assert res.status == SolverStatus.OPTIMAL
 
-    x_col = cols.index("x")
-    y_col = cols.index("y")
-    decidb_obj = sum(int(r[x_col]) * int(r[y_col]) for r in rows)
-    assert decidb_obj < 10, f"strict `< 10` violated: DeciDB SUM(x*y) = {decidb_obj}"
     ids = [(i + 1,) for i in range(n_rows)]  # row i of the oracle is id i + 1
     judge_against_oracle(rows, cols, res, by_data(ids, ["x", "y"]), tolerance=SOLVER)
 
@@ -818,9 +823,6 @@ def test_integer_sum_strict_lt_oracle(decidb_cli, duckdb_conn, oracle_solver):
     res = oracle_solver.solve()
     assert res.status == SolverStatus.OPTIMAL
 
-    x_col = cols.index("x")
-    decidb_sum_x = sum(int(r[x_col]) for r in rows)
-    assert decidb_sum_x < 10, f"strict `< 10` violated: SUM(x) = {decidb_sum_x}"
     judge_against_oracle(rows, cols, res, by_data(data, ["x"]), tolerance=QUADRATIC)
 
 
@@ -859,9 +861,6 @@ def test_abs_integer_strict_oracle(decidb_cli, oracle_solver):
     res = oracle_solver.solve()
     assert res.status == SolverStatus.OPTIMAL
 
-    x_col = cols.index("x")
-    decidb_sum_abs = sum(abs(int(r[x_col]) - 2) for r in rows)
-    assert decidb_sum_abs < 4, f"strict `< 4` violated: SUM(|x-2|) = {decidb_sum_abs}"
     ids = [(i + 1,) for i in range(n)]  # row i of the oracle is id i + 1
     judge_against_oracle(rows, cols, res, by_data(ids, ["x"]), tolerance=SOLVER)
 
@@ -906,9 +905,6 @@ def test_integer_perrow_strict_oracle(decidb_cli, duckdb_conn, oracle_solver):
     res = oracle_solver.solve()
     assert res.status == SolverStatus.OPTIMAL
 
-    x_col = cols.index("x")
-    for r in rows:
-        assert int(r[x_col]) < 4, f"per-row `x < 4` violated: x={r[x_col]}"
     judge_against_oracle(rows, cols, res, by_data(data, ["x"]), tolerance=QUADRATIC)
 
 
@@ -1066,9 +1062,6 @@ def test_sum_not_equal_mixed_sign_coeffs(decidb_cli, oracle_solver):
     res = oracle_solver.solve()
     assert res.status == SolverStatus.OPTIMAL
 
-    ci = {name: i for i, name in enumerate(cols)}
-    decidb_signed_sum = sum(int(r[ci["x"]]) * int(r[ci["cost"]]) for r in rows)
-    assert decidb_signed_sum != 0, f"NE constraint violated: DeciDB SUM(x*cost) = 0"
     judge_against_oracle(rows, cols, res, by_data(data, ["x"]), tolerance=SOLVER)
 
 
@@ -1091,12 +1084,6 @@ def _gate_optimum(oracle_solver, name, vtype, ub, coeffs, limit):
     return result
 
 
-def _gate_objective(rows, cols):
-    ci = {c: i for i, c in enumerate(cols)}
-    by_id = {int(r[ci["id"]]): int(r[ci["x"]]) for r in rows}
-    return sum(w * by_id[i] for i, _, w in _GATE_ROWS)
-
-
 @pytest.mark.parametrize("narrow", ["TINYINT", "SMALLINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT"])
 def test_strict_over_a_widened_whole_type(decidb_cli, oracle_solver, narrow):
     """A whole-numbered type widened to DOUBLE stays on the lattice, so `< 30` is `<= 29`. The cast to DOUBLE is not a
@@ -1109,7 +1096,6 @@ def test_strict_over_a_widened_whole_type(decidb_cli, oracle_solver, narrow):
     """
     )
     result = _gate_optimum(oracle_solver, f"strict_{narrow}", VarType.INTEGER, 5, [c for _, c, _ in _GATE_ROWS], 29)
-    assert _gate_objective(rows, cols) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, by_data(_GATE_ROWS, ["x"]))
 
 
@@ -1124,7 +1110,6 @@ def test_strict_over_a_power(decidb_cli, oracle_solver):
     """
     )
     result = _gate_optimum(oracle_solver, "strict_power", VarType.BINARY, 1, [1] * len(_GATE_ROWS), 2)
-    assert _gate_objective(rows, cols) == pytest.approx(result.objective_value)
     judge_against_oracle(rows, cols, result, by_data(_GATE_ROWS, ["x"]))
 
 
