@@ -1,8 +1,11 @@
 """A decision's name must not resolve to a column of the input.
 
-Cites: guide §2."""
+Cites: guide §2, stage 02."""
 
 import pytest
+
+from testkit.judge.answer import compare_solutions
+from testkit.oracle.model import ObjSense, VarType
 
 DATA = "(VALUES (1, 10), (2, 20)) t(a, v)"
 
@@ -62,3 +65,69 @@ def test_decision_name_like_a_helper_solves(decidb_cli, decision):
     named, _ = decidb_cli.execute(_helper_named_query(decision, "__body_0__", "__value_0__"))
     assert named == plain
     assert len(named) == 3
+
+
+_NOT_FOUND = 'Referenced table "decide_variables" not found'
+
+
+@pytest.mark.parametrize(
+    "sql, at, word",
+    [
+        (
+            f"SELECT a, x FROM {DATA} DECIDE x(INT) SUCH THAT x <= 2 AND decide_variables.x <= 3 MAXIMIZE SUM(x)",
+            "decide_variables.x <= 3",
+            _NOT_FOUND,
+        ),
+        (
+            f"SELECT a, x FROM {DATA} DECIDE x(INT) SUCH THAT x <= 2 AND decide_variables.w <= 3 MAXIMIZE SUM(x)",
+            "decide_variables.w <= 3",
+            _NOT_FOUND,
+        ),
+        (
+            f"SELECT a, x FROM {DATA} DECIDE x(INT) SUCH THAT x <= 2 MAXIMIZE SUM(decide_variables.x)",
+            "decide_variables.x",
+            _NOT_FOUND,
+        ),
+        (
+            f"SELECT a, x FROM {DATA} DECIDE x(INT) SUCH THAT x <= 2 MAXIMIZE SUM(x) ORDER BY decide_variables.x",
+            "decide_variables.x",
+            _NOT_FOUND,
+        ),
+        (
+            f"SELECT decide_variables.* FROM {DATA} DECIDE x(INT) SUCH THAT x <= 2 MAXIMIZE SUM(x)",
+            "decide_variables",
+            _NOT_FOUND,
+        ),
+        (
+            f"SELECT * EXCLUDE (decide_variables.x) FROM {DATA} DECIDE x(INT) SUCH THAT x <= 2 MAXIMIZE SUM(x)",
+            "decide_variables.x",
+            'Column "decide_variables.x" in EXCLUDE list not found',
+        ),
+        # The query's own relation named decide_variables has no column x.
+        (
+            "SELECT a, x FROM (VALUES (1), (2)) decide_variables(a) DECIDE x(INT) "
+            "SUCH THAT x <= 2 AND decide_variables.x <= 3 MAXIMIZE SUM(x)",
+            "decide_variables.x <= 3",
+            'Values list "decide_variables" does not have a column named "x"',
+        ),
+    ],
+    ids=["clause-decision", "clause-unknown-column", "objective", "order-by", "star", "exclude", "own-relation"],
+)
+def test_decide_variables_is_no_table_of_the_query(decidb_cli, sql, at, word):
+    """Only a decision's bare name references it: `decide_variables.<column>` names a relation the query must have, in
+    any clause, and the query's own relation of that name has only its own columns."""
+    decidb_cli.assert_error_at(sql, kind="Binder Error", at=at, word=word)
+
+
+def test_a_relation_named_decide_variables_answers(decidb_cli, oracle_solver):
+    """A relation the query names `decide_variables` is the query's own: its columns are read through that name."""
+    data = [(1, 1), (2, 2)]
+    rows, cols = decidb_cli.execute(
+        "SELECT decide_variables.a, x FROM (VALUES (1), (2)) decide_variables(a) DECIDE x(INT) "
+        "SUCH THAT x >= 0 AND x <= decide_variables.a MAXIMIZE SUM(x)"
+    )
+    oracle_solver.create_model("relation_named_decide_variables")
+    for i, (_, a) in enumerate(data):
+        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=float(a))
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
+    compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": 1.0})

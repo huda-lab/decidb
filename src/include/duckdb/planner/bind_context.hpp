@@ -113,6 +113,8 @@ public:
 	//! Adds a base table with the given alias to the BindContext.
 	void AddGenericBinding(idx_t index, const string &alias, const vector<string> &names,
 	                       const vector<LogicalType> &types);
+	//! Adds the binding of a DECIDE clause's decisions (BindingType::DECIDE)
+	void AddDecideBinding(idx_t index, const vector<string> &names, const vector<LogicalType> &types);
 
 	//! Adds a base table with the given alias to the CTE BindContext.
 	//! We need this to correctly bind recursive CTEs with multiple references.

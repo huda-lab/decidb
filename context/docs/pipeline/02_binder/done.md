@@ -36,6 +36,12 @@ resolves, so a key can be told from a decision declared before or after it. The 
 Each is a Binder Error at the declaration. The messages of every layer are in [`../../language/errors.md`](../../language/errors.md).
 
 A decision is registered under its bare name, and only that name references it.
+The decisions form one binding of type `BindingType::DECIDE` (`BindContext::AddDecideBinding`), which a
+query never names as a table. Its name ends in a NUL byte, which no SQL text holds, so no written table name
+equals it in any lookup, `table.*`, or `EXCLUDE` list: `decide_variables.x` names a relation the query must
+have. The binder still qualifies a bare decision with that name, as DuckDB qualifies every bare column. When a
+written table name is not found, DuckDB's list of candidate tables leaves the binding out, so the error offers
+the query's own relations.
 `RefuseQualifiedDecisionReferences` refuses `D.x`, where `D` is a relation of the FROM
 clause with no column `x` and `x` is a decision, in a `when` condition, a `per` key or a
 `by` key, before anything else reads them: *"'D.x' is a decision, which when, per and by

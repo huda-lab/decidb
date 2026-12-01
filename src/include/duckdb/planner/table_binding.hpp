@@ -29,7 +29,9 @@ class BoundTableFunction;
 class StandardEntry;
 struct ColumnBinding;
 
-enum class BindingType { BASE, TABLE, DUMMY, CATALOG_ENTRY };
+//! DECIDE is the binding of a DECIDE clause's decisions: a query names a decision as a column, never the binding as
+//! a table, so it is no candidate when a written table name is not found.
+enum class BindingType { BASE, TABLE, DUMMY, CATALOG_ENTRY, DECIDE };
 
 //! A Binding represents a binding to a table, table-producing function or subquery with a specified table index.
 struct Binding {

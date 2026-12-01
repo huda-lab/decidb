@@ -280,7 +280,9 @@ vector<reference<Binding>> BindContext::GetBindings(const BindingAlias &alias, E
 		// alias not found in this BindContext
 		vector<string> candidates;
 		for (auto &binding : bindings_list) {
-			candidates.push_back(binding->alias.GetAlias());
+			if (binding->binding_type != BindingType::DECIDE) {
+				candidates.push_back(binding->alias.GetAlias());
+			}
 		}
 		string candidate_str = StringUtil::CandidatesMessage(StringUtil::TopNJaroWinkler(candidates, alias.GetAlias()),
 		                                                     "Candidate tables");
@@ -677,6 +679,14 @@ void BindContext::AddSubquery(idx_t index, const string &alias, TableFunctionRef
 void BindContext::AddGenericBinding(idx_t index, const string &alias, const vector<string> &names,
                                     const vector<LogicalType> &types) {
 	AddBinding(make_uniq<Binding>(BindingType::BASE, BindingAlias(alias), types, names, index));
+}
+
+//! The name of the DECIDE binding ends in a NUL byte, which no SQL text holds (the parser reads up to the first one),
+//! so no written table name equals it: only the binder's own qualification of a bare decision reaches the binding.
+static const string DECIDE_BINDING_NAME("decide_variables\0", 17);
+
+void BindContext::AddDecideBinding(idx_t index, const vector<string> &names, const vector<LogicalType> &types) {
+	AddBinding(make_uniq<Binding>(BindingType::DECIDE, BindingAlias(DECIDE_BINDING_NAME), types, names, index));
 }
 
 void BindContext::AddCTEBinding(idx_t index, const string &alias, const vector<string> &names,

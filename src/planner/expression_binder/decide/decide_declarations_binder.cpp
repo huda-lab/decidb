@@ -229,7 +229,7 @@ void DecideDeclarationsBinder::BindDeclarations(SelectNode &statement, BoundSele
 		ValidateDecideNoExplicitDecisionCasts(*expr, decide_variable_names, &decide.text);
 	});
 
-	bind_context.AddGenericBinding(result.decide_index, "decide_variables", var_names, var_types);
+	bind_context.AddDecideBinding(result.decide_index, var_names, var_types);
 	// Query-wide decisions (`per (): x`), so the constraint and objective binders can
 	// tell a query-wide decision from a per-row one.
 	case_insensitive_set_t scalar_variable_names;
