@@ -1,5 +1,5 @@
-"""A few seeds of each fuzzer in ``test/decide/fuzz`` (run more with ``python -m fuzz``), and the proof that each can
-fail: every deliberately broken oracle a module carries reports a mismatch within a few seeds.
+"""A few seeds of each fuzzer in ``test/decide/fuzz`` (run more with ``python -m fuzz``; ``make decide-fuzz`` also
+proves each broken oracle reports a mismatch, ``fuzz/test_broken_oracles.py``).
 
 The runner's verdicts are pinned one branch at a time, the CLI's outcomes with stand-in executables for the ones a
 healthy build never shows (a crash, an INTERNAL error, a hang, a refusal of every query).
@@ -46,9 +46,6 @@ SEEDS = {
     # A UNION ALL and a default collation, a subquery with NULL keys first, a join with NULL keys.
     "order_keys": (9, 23, 30),
 }
-#: How many seeds a broken oracle may take to find a mismatch.
-BROKEN_SEEDS = 25
-PASSING = {"ok", "refused"}
 
 
 def stand_in(tmp_path, monkeypatch, body: str) -> None:
@@ -65,29 +62,6 @@ def test_module_agrees_with_its_oracle(name):
     report = runner.run(name, SEEDS[name])
     assert not report.failures, "\n\n".join(map(str, report.failures))
     assert report.counts["ok"] >= len(SEEDS[name])
-
-
-def finds_wrong(module, model, seed: int, outcomes: dict) -> bool:
-    """Whether ``model`` judges the CLI wrong on a spelling of the seed's case, under direct solve off. A broken oracle
-    mostly asks the very queries the true one does, so ``outcomes`` runs each script once."""
-    case = module.generate(seed, model)
-    expected = case.reference.expected()
-    for script in case.scripts.values():
-        if script not in outcomes:
-            outcomes[script] = runner.execute(runner.session("off", script), None)
-    return any(judge(case, expected, outcomes[script])[0] not in PASSING for script in case.scripts.values())
-
-
-@pytest.mark.parametrize("name", runner.MODULES)
-def test_each_broken_oracle_reports_a_mismatch(name):
-    """Every broken oracle of the module finds the CLI wrong within a few seeds: a fuzzer whose oracle cannot fail
-    proves nothing."""
-    module = runner.load(name)
-    outcomes: dict = {}
-    for broken, model in module.BROKEN.items():
-        seeds = range(1, BROKEN_SEEDS + 1)
-        found = any(finds_wrong(module, model, seed, outcomes) for seed in seeds)
-        assert found, f"{name}: {broken} finds nothing wrong in seeds {seeds.start}..{seeds.stop - 1}"
 
 
 def test_the_pinned_nest_counts():

@@ -16,5 +16,6 @@ a fuzzer shows it can fail. A generator stays clear of the open defects the Q7 r
 failure ``known.py`` records is named and counted under its defect and fails no run; a recorded seed that no longer
 fails fails the run, and the fix of a defect takes its seeds out.
 
-``make decide-test`` runs only ``suites/robustness/test_fuzz_smoke.py``: a few seeds of each module.
+``make decide-test`` runs only ``suites/robustness/test_fuzz_smoke.py``: a few seeds of each module. ``make decide-fuzz``
+runs ``test_broken_oracles.py``, every broken oracle on a few seeds, before its many seeds.
 """

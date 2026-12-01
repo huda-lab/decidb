@@ -565,11 +565,13 @@ DECIDE_DEBUG_TIME_SCALE ?= 8
 decide-test-debug:
 	DECIDB_EXE_PATH=$(PROJ_DIR)build/debug/decidb DECIDB_TEST_TIME_SCALE=$(DECIDE_DEBUG_TIME_SCALE) test/decide/run_tests.sh
 
-# Many fuzz seeds, inside the ranges fuzz/known.py records its failures from, so that only a new failure fails:
-# FUZZ_COUNT seeds of each module on DeciDB's own backend, then FUZZ_HIGHS_COUNT under HiGHS.
+# The proof that each fuzzer's broken oracles report a mismatch (fuzz/test_broken_oracles.py), then many fuzz seeds,
+# inside the ranges fuzz/known.py records its failures from, so that only a new failure fails: FUZZ_COUNT seeds of each
+# module on DeciDB's own backend, then FUZZ_HIGHS_COUNT under HiGHS.
 FUZZ_COUNT ?= 1000
 FUZZ_HIGHS_COUNT ?= 400
 decide-fuzz:
+	cd test/decide && .venv/bin/python -m pytest fuzz/test_broken_oracles.py
 	cd test/decide && .venv/bin/python -m fuzz all --count $(FUZZ_COUNT)
 	cd test/decide && .venv/bin/python -m fuzz all --count $(FUZZ_HIGHS_COUNT) --solver highs
 
