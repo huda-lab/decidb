@@ -1,61 +1,115 @@
-"""The fuzzers' defects once listed in fuzz/known.py, each fixed at its cause, with its answer worked by hand."""
+"""The fuzzers' defects once listed in fuzz/known.py, each fixed at its cause, its answer judged by the language
+oracle."""
 
 import pytest
 
-from suites.language.scope_cases import answer
+from suites.language.scope_cases import aligned, answer, scope_solver  # noqa: F401 -- fixture
 from testkit.harness.config import Mode, Solver
+from testkit.judge.answer import judge_language
 from testkit.judge.errors import INFEASIBLE
+from testkit.oracle.language import (
+    LAST,
+    Abs,
+    AnrModel,
+    At,
+    Col,
+    Decision,
+    Objective,
+    Over,
+    Var,
+    clause,
+    eq,
+    ge,
+    le,
+    reduce,
+)
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.oracle.tolerance import SOLVER
 
 SETUP = "SET decide_direct_solve = 'off';\n"
+X = Var("x")
+MAXIMIZE, MINIMIZE = ObjSense.MAXIMIZE, ObjSense.MINIMIZE
 
-#: Each query reaches one fixed branch, named, and its answer, worked by hand, differs from the defect's.
+
+def _judged(cli, solver, sql, columns, data, decisions, clauses, objective):
+    """DeciDB's answer to ``sql``, ordered by ``id``, judged by the language oracle over ``data``: every generated
+    instance holds and the objective reaches the oracle's optimum."""
+    model = AnrModel([dict(zip(columns, row)) for row in data], decisions)
+    rows = answer(cli, sql, model.warnings(clauses, objective))
+    expected = model.solve(solver, clauses, objective)
+    assert expected.status == SolverStatus.OPTIMAL
+    reached = judge_language(model, aligned(rows, model, "id"), clauses, objective)
+    assert reached == pytest.approx(expected.objective, abs=SOLVER)
+
+
+#: Each query reaches one fixed branch, named, and the defect's answer breaks the oracle's model or misses its optimum:
+#: (sql, columns, data, clauses, objective) over one INT decision `x` per row.
 CASES = {
     # Q7-wrong-2. Row 3's g is NULL, so it is in no class of the MIN's own `per`, and no member of it
-    # (DecideModelEmitter::Filter): the MIN over classes b and a must reach 0, which the cheaper, a (weight 2), does.
-    # Read as a member, row 3 (weight 1) reached it: 2, 2, 0.
+    # (DecideModelEmitter::Filter): the MIN over classes b and a must reach 0. Read as a member, row 3 reached it.
     "a-row-in-no-class-is-no-member-of-a-per-reducer": (
         """SELECT id, x FROM (VALUES (1, 'b'), (2, 'a'), (3, NULL)) t(id, g) DECIDE x(INT)
         SUCH THAT x <= 2 AND min(per t.g: x) <= 0 MAXIMIZE sum((4 - t.id) * x) ORDER BY id""",
-        [2, 0, 2],
+        ("id", "g"),
+        ((1, "b"), (2, "a"), (3, None)),
+        (clause(le(X, 2)), clause(le(reduce("min", X, per=("g",)), 0))),
+        Objective(MAXIMIZE, reduce("sum", (4 - Col("id")) * X)),
     ),
     # Every k is NULL and the clause has no `by` key: its kept rows are one group, in no class, so it holds nothing
     # (GroupRowsByShape, the group of every kept row).
     "a-clause-with-no-class-and-no-key-holds-nothing": (
         """SELECT id, x FROM (VALUES (1, NULL::VARCHAR), (2, NULL)) t(id, k) DECIDE x(INT)
         SUCH THAT x <= 5 AND per t.k: sum(x) <= 1 MAXIMIZE sum(x) ORDER BY id""",
-        [5, 5],
+        ("id", "k"),
+        ((1, None), (2, None)),
+        (clause(le(X, 5)), clause(le(reduce("sum", X), 1), per=("k",))),
+        Objective(MAXIMIZE, reduce("sum", X)),
     ),
     # Q7-internal-abs. The nested SUM stays a G node; its ABS operand is an F read, so the outer SUM sees
-    # 2 * (|x1| + |x2|) <= 4, hence x1 + x2 <= 2, all on x2.
+    # 2 * (|x1| + |x2|) <= 4.
     "an-abs-in-a-nested-reducer": (
         """SELECT id, x FROM (VALUES (1), (2)) t(id) DECIDE x(INT)
         SUCH THAT x <= 3 AND sum(abs(sum(abs(x)))) <= 4 MAXIMIZE sum(t.id * x) ORDER BY id""",
-        [0, 2],
+        ("id",),
+        ((1,), (2,)),
+        (clause(le(X, 3)), clause(le(reduce("sum", Abs(reduce("sum", Abs(X)))), 4))),
+        Objective(MAXIMIZE, reduce("sum", Col("id") * X)),
     ),
-    # The same body under `>=`: its ABS is pinned exactly (RewriteAbs, from the sides of the helper's value link), so |x1| + |x2| >=
-    # 2 costs the cheaper x1 two units. Pinned from below alone, the helper's value grew past 2 with x at 0.
+    # The same body under `>=`: its ABS is pinned exactly (RewriteAbs, from the sides of the helper's value link).
+    # Pinned from below alone, the helper's value grew past 2 with x at 0.
     "an-abs-in-a-lifted-reducer-pushed-up": (
         """SELECT id, x FROM (VALUES (1), (2)) t(id) DECIDE x(INT)
         SUCH THAT x <= 3 AND sum(abs(sum(abs(x)))) >= 4 MINIMIZE sum(t.id * x) ORDER BY id""",
-        [2, 0],
+        ("id",),
+        ((1,), (2,)),
+        (clause(le(X, 3)), clause(ge(reduce("sum", Abs(reduce("sum", Abs(X)))), 4))),
+        Objective(MINIMIZE, reduce("sum", Col("id") * X)),
     ),
 }
 
 
 @pytest.mark.parametrize("case", list(CASES))
-def test_a_fuzz_defect_answers_as_worked_by_hand(decidb_cli, case):
-    sql, xs = CASES[case]
-    assert [row["x"] for row in answer(decidb_cli, SETUP + sql)] == xs
+def test_a_fuzz_defect_answers_as_the_oracle(decidb_cli, scope_solver, case):
+    sql, columns, data, clauses, objective = CASES[case]
+    _judged(decidb_cli, scope_solver, SETUP + sql, columns, data, (Decision("x"),), clauses, objective)
 
 
-def test_a_pinned_keyed_decision_bounds_a_max_on_highs(decidb_cli):
+def test_a_pinned_keyed_decision_bounds_a_max_on_highs(decidb_cli, scope_solver):
     """D5. Row 3's p is NULL, so it has no instance of x and no bound from `x = t.v`; every instance x has is pinned,
     so x is bounded and HiGHS lowers the MAX with a Big-M (DecidePropagateImpliedBounds bounds a decision by the rows
     that read its instances). The row with no instance stopped the bound, and HiGHS refused for want of one."""
     sql = """SELECT id, x FROM (VALUES (1, 'a', 10), (2, 'a', 10), (3, NULL, 4)) t(id, p, v)
         DECIDE per t.p: x(REAL) SUCH THAT x = t.v AND max(x) >= 5 MAXIMIZE sum(x) ORDER BY id"""
-    cli = decidb_cli.under(Mode(solver=Solver.HIGHS))
-    assert [row["x"] for row in answer(cli, SETUP + sql)] == [10, 10, None]
+    _judged(
+        decidb_cli.under(Mode(solver=Solver.HIGHS)),
+        scope_solver,
+        SETUP + sql,
+        ("id", "p", "v"),
+        ((1, "a", 10), (2, "a", 10), (3, None, 4)),
+        (Decision("x", ("p",), VarType.CONTINUOUS),),
+        (clause(eq(X, Col("v"))), clause(ge(reduce("max", X), 5))),
+        Objective(MAXIMIZE, reduce("sum", X)),
+    )
 
 
 def test_a_crossed_box_leaves_every_helper_bounded_on_highs(decidb_cli):
@@ -80,14 +134,21 @@ def test_a_crossed_box_leaves_every_helper_bounded_on_highs(decidb_cli):
 #: not read (owner's ruling on Q7-ruling-equals). No direct rule takes these queries, so they
 #: run on the solver path in every `decide_direct_solve` mode.
 EQUAL_ROWS = "(VALUES (1, 'a', true, 3), (2, 'b', false, 4), (3, 'b', false, 5)) t(id, g, p, c)"
+EQUAL_DATA = ((1, "a", True, 3), (2, "b", False, 4), (3, "b", False, 5))
 
 
-@pytest.mark.parametrize("bound", ["t.c", "at(last: t.c) over (t.id within t.g)"], ids=["column", "frame"])
-def test_an_equal_bound_of_a_group_with_no_instance_is_not_read(decidb_cli, bound):
+@pytest.mark.parametrize(
+    "bound, oracle_bound",
+    [("t.c", Col("c")), ("at(last: t.c) over (t.id within t.g)", At(LAST, Col("c"), Over("id", within=("g",))))],
+    ids=["column", "frame"],
+)
+def test_an_equal_bound_of_a_group_with_no_instance_is_not_read(decidb_cli, scope_solver, bound, oracle_bound):
     sql = f"""SET decide_direct_solve = 'off';
         SELECT id, x FROM {EQUAL_ROWS} DECIDE x(INT)
         SUCH THAT x <= 9 AND sum(when t.p: x) by (t.g) = {bound} MAXIMIZE sum(x) ORDER BY id"""
-    assert [row["x"] for row in answer(decidb_cli, sql)] == [3, 9, 9]
+    clauses = (clause(le(X, 9)), clause(eq(reduce("sum", X, when=lambda r: r["p"], by=("g",)), oracle_bound)))
+    objective = Objective(MAXIMIZE, reduce("sum", X))
+    _judged(decidb_cli, scope_solver, sql, ("id", "g", "p", "c"), EQUAL_DATA, (Decision("x"),), clauses, objective)
 
 
 def test_an_equal_bound_of_a_group_with_an_instance_takes_one_value(decidb_cli):

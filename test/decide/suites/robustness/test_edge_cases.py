@@ -31,7 +31,6 @@ def test_single_row(decidb_cli, duckdb_conn, oracle_solver):
         MAXIMIZE SUM(x * l_extendedprice)
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
-    assert len(decidb_result) == 1, f"Expected 1 row, got {len(decidb_result)}"
 
     data = duckdb_conn.execute(
         """
@@ -103,7 +102,6 @@ def test_trivial_all_selected(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
 
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
-    assert all(float(row[decidb_cols.index("x")]) == 1.0 for row in decidb_result), "Expected all x=1"
 
 
 def test_rhs_zero_forces_all_zero(decidb_cli, duckdb_conn, oracle_solver):
@@ -145,7 +143,6 @@ def test_rhs_zero_forces_all_zero(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
 
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
-    assert all(float(row[decidb_cols.index("x")]) == 0.0 for row in decidb_result), "Expected all x=0"
 
 
 def test_negative_objective_coefficients(decidb_cli, duckdb_conn, oracle_solver):
@@ -304,18 +301,26 @@ def test_avg_per_constraint_with_empty_group(decidb_cli, duckdb_conn, oracle_sol
         MAXIMIZE SUM(x * val)
     """
     rows, cols = decidb_cli.execute(sql)
-    x_idx, grp_idx, val_idx = cols.index("x"), cols.index("grp"), cols.index("val")
 
-    # Group B keeps no row under `when flag` → no class → both B rows selected.
-    b_rows = [r for r in rows if r[grp_idx] == "B"]
-    assert all(int(r[x_idx]) == 1 for r in b_rows), (
-        f"Group B (empty after WHEN) should have no constraint; expected " f"all x=1, got {[r[x_idx] for r in b_rows]}"
-    )
-
-    # Group A enforces AVG(x*val) <= 8, i.e. SUM(x*val over flag rows) <= 8 * 3 = 24.
-    a_rows = [r for r in rows if r[grp_idx] == "A"]
-    a_when_sum = sum(float(r[val_idx]) * int(r[x_idx]) for r in a_rows)
-    assert a_when_sum <= 24.0 + SOLVER, f"Group A AVG cap violated: SUM={a_when_sum} > 24"
+    # One AVG cap per group that keeps a row under `when flag`, over the rows it keeps.
+    data = [
+        (1, "A", 10.0, True),
+        (2, "A", 20.0, True),
+        (3, "A", 5.0, True),
+        (4, "B", 50.0, False),
+        (5, "B", 100.0, False),
+    ]
+    oracle_solver.create_model("avg_per_with_empty_group")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+    for grp in dict.fromkeys(row[1] for row in data):
+        kept = [i for i, row in enumerate(data) if row[1] == grp and row[3]]
+        if kept:
+            oracle_solver.add_constraint({f"x_{i}": data[i][2] / len(kept) for i in kept}, "<=", 8.0)
+    oracle_solver.set_objective({f"x_{i}": row[2] for i, row in enumerate(data)}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_feasibility_no_objective(decidb_cli, duckdb_conn, oracle_solver):
@@ -333,18 +338,17 @@ def test_feasibility_no_objective(decidb_cli, duckdb_conn, oracle_solver):
         DECIDE x(BOOL)
         SUCH THAT SUM(x) = 2 AND SUM(x * val) <= 50
     """
-    result, cols = decidb_cli.execute(sql)
-    assert len(result) == 5
+    rows, cols = decidb_cli.execute(sql)
 
-    x_idx = cols.index("x")
-    val_idx = cols.index("val")
-
-    total_x = sum(int(row[x_idx]) for row in result)
-    assert total_x == 2, f"SUM(x) = {total_x}, expected 2"
-
-    weighted_sum = sum(int(row[x_idx]) * float(row[val_idx]) for row in result)
-    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-    assert weighted_sum <= 50 + 1e-4, f"SUM(x*val) = {weighted_sum} > 50"
+    data = [(1, 10.0), (2, 20.0), (3, 30.0), (4, 40.0), (5, 50.0)]
+    oracle_solver.create_model("feasibility_no_objective")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+    oracle_solver.add_constraint({f"x_{i}": 1.0 for i in range(len(data))}, "=", 2.0)
+    oracle_solver.add_constraint({f"x_{i}": val for i, (_, val) in enumerate(data)}, "<=", 50.0)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_feasibility_per(decidb_cli, duckdb_conn, oracle_solver):
@@ -426,17 +430,6 @@ def test_feasibility_per(decidb_cli, duckdb_conn, oracle_solver):
         f"DeciDB returned {len(rows)} rows, so DeciDB thinks it is feasible — divergence."
     )
 
-    # Structural validation of DeciDB's chosen point.
-    assert len(rows) == n, f"row count mismatch: DeciDB returned {len(rows)}, expected {n}"
-    x_idx, grp_idx, val_idx = cols.index("x"), cols.index("grp"), cols.index("val")
-    by_grp: dict = defaultdict(int)
-    for r in rows:
-        by_grp[str(r[grp_idx])] += int(r[x_idx])
-    for grp, total in by_grp.items():
-        assert total == 1, f"Group {grp} SUM(x)={total} but PER constraint requires exactly 1"
-    weighted = sum(int(r[x_idx]) * float(r[val_idx]) for r in rows)
-    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-    assert weighted <= 35 + 1e-4, f"DeciDB violates global budget: SUM(x*val)={weighted} > 35"
     judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
@@ -475,11 +468,6 @@ def test_null_coefficients(decidb_cli, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    id_idx, x_idx = decidb_cols.index("id"), decidb_cols.index("x")
-    picked = {int(r[id_idx]): int(r[x_idx]) for r in decidb_rows}
-    assert sum(weights[i] * x for i, x in picked.items() if weights[i] is not None) <= 15.0
-    decidb_obj = sum(values[i] * x for i, x in picked.items() if values[i] is not None)
-    assert abs(decidb_obj - result.objective_value) <= SOLVER, (decidb_obj, result.objective_value)
     judge_against_oracle(decidb_rows, decidb_cols, result, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
@@ -522,15 +510,6 @@ def test_all_zero_objective(decidb_cli, oracle_solver):
     from testkit.oracle.model import SolverStatus
 
     assert result.status == SolverStatus.OPTIMAL
-    assert abs(result.objective_value) <= FLOAT, f"Oracle objective should be 0, got {result.objective_value}"
-
-    val_idx = decidb_cols.index("val")
-    x_idx = decidb_cols.index("x")
-    decidb_obj = sum(int(r[x_idx]) * float(r[val_idx]) for r in decidb_rows)
-    assert abs(decidb_obj) <= FLOAT, f"DeciDB objective should be 0, got {decidb_obj}"
-    # Feasibility: at least one row picked (per SUM(x) >= 1).
-    total_x = sum(int(r[x_idx]) for r in decidb_rows)
-    assert total_x >= 1, f"SUM(x)={total_x} violates feasibility constraint"
     data = [(1, 0.0), (2, 0.0), (3, 0.0)]  # (id, val) of x_i's row
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]), tolerance=FLOAT)
 
@@ -752,8 +731,8 @@ def test_large_coefficient_numeric_stability(decidb_cli, duckdb_conn, oracle_sol
 # ---------------------------------------------------------------------------
 
 
-def test_gurobi_highs_agree_on_objective(decidb_cli_highs, decidb_cli_gurobi):
-    """Run a linear ILP through both backends; objectives must agree.
+def test_gurobi_highs_agree_on_objective(decidb_cli_highs, decidb_cli_gurobi, oracle_solver):
+    """Run a linear ILP through both backends; each answer is judged against one oracle.
 
     Skips if Gurobi isn't linked (``decidb_cli_gurobi`` fixture skips).
     The 3-row cost-knapsack shape mirrors the ``test_bilinear_minimize_objective``
@@ -771,15 +750,17 @@ def test_gurobi_highs_agree_on_objective(decidb_cli_highs, decidb_cli_gurobi):
         SUCH THAT SUM(b) >= 2
         MINIMIZE SUM(cost * b)
     """
-    highs_rows, highs_cols = decidb_cli_highs.execute(sql)
-    gurobi_rows, gurobi_cols = decidb_cli_gurobi.execute(sql)
-
-    h_ci = {name: i for i, name in enumerate(highs_cols)}
-    g_ci = {name: i for i, name in enumerate(gurobi_cols)}
-    highs_obj = sum(float(r[h_ci["cost"]]) * int(r[h_ci["b"]]) for r in highs_rows)
-    gurobi_obj = sum(float(r[g_ci["cost"]]) * int(r[g_ci["b"]]) for r in gurobi_rows)
-    # DeciDB against DeciDB: no oracle side, so not ORACLE_GAP
-    assert abs(highs_obj - gurobi_obj) <= 1e-4, f"Solver disagreement: HiGHS={highs_obj}, Gurobi={gurobi_obj}"
+    data = [(1, 5.0), (2, 10.0), (3, 3.0)]
+    oracle_solver.create_model("cost_knapsack_both_backends")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"b_{i}", VarType.BINARY)
+    oracle_solver.add_constraint({f"b_{i}": 1.0 for i in range(len(data))}, ">=", 2.0)
+    oracle_solver.set_objective({f"b_{i}": cost for i, (_, cost) in enumerate(data)}, ObjSense.MINIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    for cli in (decidb_cli_highs, decidb_cli_gurobi):
+        rows, cols = cli.execute(sql)
+        judge_against_oracle(rows, cols, result, by_data(data, ["b"]))
 
 
 # One query shape per case: `k * x <= rhs AND x >= floor`, with the cap `rhs / k` rounded in floating point just
@@ -847,8 +828,6 @@ def test_rounded_box_is_one_point(decidb_cli, oracle_solver, case):
 
     assert result.status == SolverStatus.OPTIMAL
     rows, cols = decidb_cli.execute(sql)
-    xs = [float(r[cols.index("x")]) for r in rows]
-    assert len(xs) == n
     _judge_rounded_box(rows, cols, result)
 
 
@@ -885,6 +864,4 @@ def test_rounded_box_is_one_point_on_the_direct_plan(decidb_cli, oracle_solver, 
 
     assert result.status == SolverStatus.OPTIMAL
     rows, cols = decidb_cli.execute(query)
-    xs = [float(r[cols.index("x")]) for r in rows]
-    assert len(xs) == n
     _judge_rounded_box(rows, cols, result)

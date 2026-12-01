@@ -100,10 +100,9 @@ def _judge(cli, solver, case: Case, sql: str) -> None:
     rows = answer(cli, sql, model.warnings(case.clauses, case.objective))
     # The oracle reads the answer by position, which only the query's ORDER BY now gives it.
     reached = judge_language(model, aligned(rows, model, next(iter(rows[0]))), case.clauses, case.objective)
-    expected = case.optimum
-    if expected is None:
-        expected = model.solve(solver, case.clauses, case.objective).objective
-    assert reached == pytest.approx(expected, abs=SOLVER)
+    expected = model.solve(solver, case.clauses, case.objective)
+    assert expected.status == SolverStatus.OPTIMAL
+    assert reached == pytest.approx(expected.objective, abs=SOLVER)
 
 
 WHEN_COLUMNS = ("id", "p")
@@ -123,11 +122,10 @@ ABS_UNDER_A_WHEN = Case(
     Objective(MAXIMIZE, reduce("sum", X)),
     f"""SELECT id, x {table('t', WHEN_COLUMNS, WHEN_ROWS[1:] + WHEN_ROWS[:1])} DECIDE x(REAL)
         SUCH THAT x <= 5 AND sum(when t.p: abs(sum(x))) <= 4 MAXIMIZE sum(x) ORDER BY id""",
-    12,
 )
 
 
-def _control(name, bound_sql, bounds, optimum) -> Case:
+def _control(name, bound_sql, bounds) -> Case:
     """A query that does follow row order, on purpose: ``bound_sql`` reads a row's place among the rows as they arrive,
     and the model reads the ``bounds`` of the order written."""
     return Case(
@@ -141,16 +139,13 @@ def _control(name, bound_sql, bounds, optimum) -> Case:
         Objective(MAXIMIZE, reduce("sum", X)),
         f"""SELECT id, x FROM (SELECT id, {bound_sql} AS bound FROM (VALUES (1), (2), (3)) t(id)) t
             DECIDE x(INT) SUCH THAT x <= t.bound MAXIMIZE sum(x) ORDER BY id""",
-        optimum,
     )
 
 
 #: A row's bound moves with it, so in any other order some row exceeds the bound the model reads.
-BREAKS_A_CLAUSE = _control("breaks_a_clause", "row_number() OVER ()", (1, 2, 3), 6)
+BREAKS_A_CLAUSE = _control("breaks_a_clause", "row_number() OVER ()", (1, 2, 3))
 #: A row out of place holds 0, so any other order satisfies the model's bounds and falls short of its optimum.
-MISSES_THE_OPTIMUM = _control(
-    "misses_the_optimum", "CASE WHEN row_number() OVER () = id THEN 3 ELSE 0 END", (3, 3, 3), 9
-)
+MISSES_THE_OPTIMUM = _control("misses_the_optimum", "CASE WHEN row_number() OVER () = id THEN 3 ELSE 0 END", (3, 3, 3))
 
 #: F17 is a DIAGNOSE, judged on its own below.
 RUN = [case for case in CASES if case is not F17] + [ABS_UNDER_A_WHEN]
@@ -229,7 +224,7 @@ def test_rows_reach_the_operator_in_the_order_written(solver_path, tmp_path, fro
     "control, failure",
     [
         pytest.param(BREAKS_A_CLAUSE, "a generated clause is violated", id="a-broken-clause"),
-        pytest.param(MISSES_THE_OPTIMUM, "== 9 ", id="a-missed-optimum"),
+        pytest.param(MISSES_THE_OPTIMUM, "== 9.0 ± ", id="a-missed-optimum"),
     ],
 )
 def test_the_judgment_fails_an_answer_that_follows_row_order(solver_path, scope_solver, control, failure):
@@ -255,7 +250,7 @@ def test_the_judgment_fails_an_answer_that_follows_row_order(solver_path, scope_
     ],
 )
 def test_the_answer_holds_in_every_order(solver_path, scope_solver, case, order):
-    """The hand-computed optimum or status, or the error the data raises, whatever order the rows arrive in."""
+    """The oracle's optimum or the status, or the error the data raises, whatever order the rows arrive in."""
     _judge(solver_path, scope_solver, case, _reordered(case.sql, order))
 
 
