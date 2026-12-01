@@ -61,8 +61,8 @@ def _judged(cli, solver, sql, clauses, rows=_ROWS, objective=_MAX_PROFIT):
     """DeciDB's answer to `sql`, read in `id` order, judged by the oracle against its own optimum."""
     model = ScopedModel(rows, _BINARY_X)
     result = answer(cli, f"{sql} ORDER BY id")
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -164,8 +164,8 @@ def test_rhs_count_is_group_aware(decidb_cli, scope_solver):
     ]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": r["profit"]}),))
     result = answer(decidb_cli, _DATA.format(cons="per grp: sum(x) by (grp) <= count(*) by (grp) - 1") + " ORDER BY id")
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 

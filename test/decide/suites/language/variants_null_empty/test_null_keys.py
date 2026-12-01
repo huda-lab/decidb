@@ -21,7 +21,7 @@ from suites.language.scope_cases import (  # noqa: F401
 )
 from testkit.oracle.language import CONSTANT, Decision, RelationColumns
 from testkit.oracle.scoped import Objective, Reduce, RowClause, Scoped, ScopedObjective
-from testkit.cases.scoped import ScopeModel, ScopedModel
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense, VarType
 
 COLUMNS = ("id", "g", "p")
@@ -31,9 +31,7 @@ MAXIMIZE_PX = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 
 
 def _judged(cli, solver, sql, model, clauses, objective):
     result = aligned(answer(cli, sql), model, "id")
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(solver, clauses, objective))
     return result
 
 
@@ -115,7 +113,7 @@ def test_a_relation_key_compares_null_as_a_value_beside_a_written_column(decidb_
         DECIDE per D, S.g: y(INT) SUCH THAT y <= S.cap MAXIMIZE SUM(S.p * y) ORDER BY S.id"""
     depots = dict(DEPOT_ROWS)
     rows = [dict(zip(SHIP_COLUMNS, row), region=depots[row[1]]) for row in SHIP_ROWS]
-    model = ScopeModel(rows, [Decision("y", key=(RelationColumns(("dk", "region")), "g"))])
+    model = ScopedModel(rows, [Decision("y", key=(RelationColumns(("dk", "region")), "g"))])
     clauses = [RowClause(lambda r: {"y": 1}, "<=", lambda r: r["cap"])]
     objective = Objective(ObjSense.MAXIMIZE, rows=lambda r: {"y": r["p"]})
     result = aligned(answer(decidb_cli, sql), model, "id")
@@ -222,9 +220,7 @@ def test_a_relation_null_key_keeps_its_constant_bound_in_the_box(scope_solver, m
     ]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": r["p"]}),))
     result = aligned(answer(cli, sql), model, "id")
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
     assert [row["x"] for row in result] == [2] * len(rows)
     # Folded into the box, the clause makes no constraints, which EXPLAIN ANALYZE counts under a clause that does
     # (`per d: 3 constraints from 2 classes`); a clause left to its rows would show that line.

@@ -70,8 +70,8 @@ def _judge_by_line(decidb_rows, decidb_cols, duckdb_conn, scope_solver, where, d
     result = sorted(
         (dict(zip(decidb_cols, row)) for row in decidb_rows), key=lambda r: (r["l_orderkey"], r["l_linenumber"])
     )
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -1425,8 +1425,8 @@ def test_max_against_a_reducer_bound(decidb_cli, scope_solver, sense, objective)
         ORDER BY id
     """,
     )
-    assert model.judge_scoped(result, clauses, objective_terms) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective_terms), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective_terms) == pytest.approx(
+        model.solve(scope_solver, clauses, objective_terms), abs=ORACLE_GAP
     )
 
 
@@ -1461,8 +1461,8 @@ def test_composed_minmax_per_scope_answers(decidb_cli, scope_solver):
         ORDER BY id
     """,
     )
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -1484,8 +1484,8 @@ def test_composed_minmax_subquery_rhs_answers(decidb_cli, scope_solver):
         ORDER BY id
     """,
     )
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -1513,8 +1513,8 @@ def test_composed_minmax_column_rhs_answers(decidb_cli, scope_solver):
         ORDER BY id
     """,
     )
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -1549,8 +1549,8 @@ def test_composed_minmax_front_when_answers(decidb_cli, scope_solver):
         ORDER BY id
     """,
     )
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 

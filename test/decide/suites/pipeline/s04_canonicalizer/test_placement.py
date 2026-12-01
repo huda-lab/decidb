@@ -352,6 +352,6 @@ def test_row_scoped_decision_as_aggregate_bound_answers(decidb_cli, scope_solver
     clauses = [Scoped((Reduce("sum", lambda r: {"x": 1}),), "<=", (y,)), Scoped((y,), "<=", (lambda r: {CONSTANT: 3},))]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 1}),))
     assert len(result) == 10
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )

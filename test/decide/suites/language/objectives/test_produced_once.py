@@ -76,9 +76,7 @@ def test_when_in_front_reads_kept_rows_only(decidb_cli, scope_solver):
         ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": r["w"]}),), when=lambda r: r["w"] is not None
     )
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 # ---------------------------------------------------------------------------
@@ -108,8 +106,8 @@ def test_a_query_wide_decision_beside_a_reducer_counts_once(decidb_cli, scope_so
     )
     result = aligned(answer(decidb_cli, sql), model)
     assert (
-        model.judge_scoped(result, clauses, objective)
-        == pytest.approx(model.solve_scoped(scope_solver, clauses, objective))
+        model.judge(result, clauses, objective)
+        == pytest.approx(model.solve(scope_solver, clauses, objective))
         == 35 + 60 * 5
     )
 
@@ -135,8 +133,8 @@ def test_a_keyed_decision_with_one_instance_counts_once(decidb_cli, scope_solver
     )
     result = aligned(answer(decidb_cli, sql), model)
     assert (
-        model.judge_scoped(result, clauses, objective)
-        == pytest.approx(model.solve_scoped(scope_solver, clauses, objective))
+        model.judge(result, clauses, objective)
+        == pytest.approx(model.solve(scope_solver, clauses, objective))
         == 30 + 21
     )
 
@@ -283,9 +281,7 @@ def test_two_level_form(decidb_cli, scope_solver, outer, inner, sense):
     ]
     objective = ScopedObjective(ObjSense[sense], (Nested(outer, ("g",), inner, lambda r: {"x": r["w"]}),))
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 @pytest.mark.smoke
@@ -305,9 +301,7 @@ def test_two_level_form_over_nullable_data(decidb_cli, scope_solver):
     body = lambda r: {"x": r["w"]} if r["w"] is not None else {}  # noqa: E731
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Nested("sum", ("g",), "sum", body),))
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 def test_two_level_form_under_when(decidb_cli, scope_solver):
@@ -331,8 +325,8 @@ def test_two_level_form_under_when(decidb_cli, scope_solver):
         objective = ScopedObjective(ObjSense.MAXIMIZE, nested, when=oracle_when)
         result = aligned(answer(decidb_cli, sql), model, "id")
         assert (
-            model.judge_scoped(result, clauses, objective)
-            == pytest.approx(model.solve_scoped(scope_solver, clauses, objective))
+            model.judge(result, clauses, objective)
+            == pytest.approx(model.solve(scope_solver, clauses, objective))
             == optimum
         )
 
@@ -462,9 +456,7 @@ def test_an_objective_part_that_reads_no_row_is_dropped(decidb_cli, scope_solver
         Scoped((Reduce("sum", lambda r: {"x": 1}),), "<=", (lambda r: {CONSTANT: 5},), per=()),
     ]
     result = aligned(answer(decidb_cli, sql, warnings), model, "id")
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 def test_an_inner_min_counts_every_member_of_its_group(decidb_cli, scope_solver):
@@ -486,11 +478,7 @@ def test_an_inner_min_counts_every_member_of_its_group(decidb_cli, scope_solver)
     ]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Nested("sum", ("g",), "min", lambda r: {"x": r["w"]}),))
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert (
-        model.judge_scoped(result, clauses, objective)
-        == pytest.approx(model.solve_scoped(scope_solver, clauses, objective))
-        == 3
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective)) == 3
 
 
 def test_a_composed_objective_reads_the_kept_rows(decidb_cli, scope_solver):
@@ -514,11 +502,7 @@ def test_a_composed_objective_reads_the_kept_rows(decidb_cli, scope_solver):
         when=lambda r: r["priority"],
     )
     result = aligned(answer(decidb_cli, sql), model)
-    assert (
-        model.judge_scoped(result, clauses, objective)
-        == pytest.approx(model.solve_scoped(scope_solver, clauses, objective))
-        == 6
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective)) == 6
 
 
 @pytest.mark.parametrize(
@@ -543,9 +527,7 @@ def test_two_level_form_spellings(decidb_cli, scope_solver, inner, tail):
     ]
     objective = ScopedObjective(ObjSense.MINIMIZE, (Nested("sum", ("g",), "max", lambda r: {"x": r["w"]}),))
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 def test_two_level_form_plan_prints_its_key_as_written(decidb_cli, scope_solver):
@@ -564,8 +546,6 @@ def test_two_level_form_plan_prints_its_key_as_written(decidb_cli, scope_solver)
     ]
     objective = ScopedObjective(ObjSense.MINIMIZE, (Nested("sum", ("g", "id"), "max", lambda r: {"x": 1}),))
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
     plan = decidb_cli.execute_raw(f"EXPLAIN {sql}").stdout
     assert "↳ max(x) by (t.g,t.id)" in plan, plan

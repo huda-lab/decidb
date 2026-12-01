@@ -1,12 +1,11 @@
 """A scope test's model: the rows and decisions of one query, solved and judged through the language oracle.
 
-``ScopeModel`` and ``ScopedModel`` take the statements of ``testkit/oracle/scoped.py`` and hand each one's language
-oracle statement to one ``AnrModel`` (``testkit/oracle/language.py``): ``solve`` returns the optimum of the model the
+``ScopedModel`` takes the statements of ``testkit/oracle/scoped.py`` and hands each one's language oracle
+statement to one ``AnrModel`` (``testkit/oracle/language.py``): ``solve`` returns the optimum of the model the
 language defines, through the solver the test passes in, and ``judge`` checks DeciDB's answer with
-``judge_language`` (``testkit/judge/answer.py``) and returns the objective it reaches. ``ScopeModel`` states keyed
-declarations with row and sum clauses (``RowClause``, ``SumClause``, ``Objective``); ``ScopedModel`` adds the clause
-scopes (``Scoped``, ``ScopedObjective``) under the names ``solve_scoped`` and ``judge_scoped``, and ``check``, which
-raises the language's run-time error (``ScopeError``) for the data, if any.
+``judge_language`` (``testkit/judge/answer.py``) and returns the objective it reaches. It states keyed declarations with
+row and sum clauses (``RowClause``, ``SumClause``, ``Objective``) and the clause scopes (``Scoped``,
+``ScopedObjective``), and ``check`` raises the language's run-time error (``ScopeError``) for the data, if any.
 """
 
 from __future__ import annotations
@@ -22,8 +21,9 @@ from testkit.oracle.scoped import Objective, RowClause, Scoped, ScopedObjective,
 Row = Mapping[str, object]
 
 
-class ScopeModel:
-    """The rows and decisions of one query, with each decision's classes."""
+class ScopedModel:
+    """The rows and decisions of one query, with each decision's classes, and the clause scopes: ``when``, ``per``
+    and ``by``, a scope inside a reducer, the objective's ``when`` and its two-level form."""
 
     def __init__(self, rows: Sequence[Row], decisions: Sequence[Decision]):
         self._model = AnrModel(rows, decisions)
@@ -59,14 +59,6 @@ class ScopeModel:
         reaches. Every row of a class must show one value, whole for a whole-numbered decision and within its
         bounds, and every generated clause must hold."""
         return judge_language(self._model, answer, [clause.statement() for clause in clauses], objective.statement())
-
-
-class ScopedModel(ScopeModel):
-    """``ScopeModel`` with the clause scopes: ``when``, ``per`` and ``by``, a scope inside a reducer, the
-    objective's ``when`` and its two-level form."""
-
-    solve_scoped = ScopeModel.solve
-    judge_scoped = ScopeModel.judge
 
     def check(self, clauses: Sequence[Scoped], objective: ScopedObjective | None = None) -> None:
         """Raise the ``ScopeError`` the language defines for this data, if any."""

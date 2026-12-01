@@ -61,8 +61,8 @@ def _agrees_with_oracle(cli, solver, sql, rows, clauses, objective=None):
     model = ScopedModel(rows, [Decision("x")])
     objective = objective or ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 1}),))
     result = answer(cli, sql)
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(solver, clauses, objective), abs=ORACLE_GAP
     )
     return result
 

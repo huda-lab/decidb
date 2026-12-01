@@ -62,9 +62,7 @@ def _ship_query(clause: str, shipments=SHIPMENTS, depots=DEPOTS) -> str:
 
 def _check_optimum(cli, solver, sql, model, clauses, objective):
     result = aligned(answer(cli, sql), model)
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(solver, clauses, objective))
     return result
 
 
@@ -176,8 +174,8 @@ def test_a_fractional_strict_bound_steps_onto_the_lattice(decidb_cli, scope_solv
     sum_x = (Reduce("sum", lambda r: {"x": 1}),)
     oracle_objective = ScopedObjective(ObjSense[objective], sum_x)
     result = answer(decidb_cli, sql)
-    assert model.judge_scoped(result, clauses, oracle_objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, oracle_objective)
+    assert model.judge(result, clauses, oracle_objective) == pytest.approx(
+        model.solve(scope_solver, clauses, oracle_objective)
     )
 
 
@@ -529,8 +527,8 @@ def test_nothing_is_computed_on_a_row_the_when_drops(
     model = ScopedModel(table_rows(GUARD_COLUMNS, GUARD_ROWS), [Decision("x")])
     clauses = [X_BOUND, oracle_clause]
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert model.judge_scoped(result, clauses, oracle_objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, oracle_objective)
+    assert model.judge(result, clauses, oracle_objective) == pytest.approx(
+        model.solve(scope_solver, clauses, oracle_objective)
     )
 
 
@@ -551,9 +549,7 @@ def test_a_when_guards_a_function_that_fails_on_its_dropped_rows(decidb_cli, sco
     ]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (_x_sum(),))
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 def test_a_reducer_when_guards_a_function_that_fails_on_its_dropped_rows(decidb_cli, scope_solver):
@@ -572,9 +568,7 @@ def test_a_reducer_when_guards_a_function_that_fails_on_its_dropped_rows(decidb_
     clauses = [X_BOUND, Scoped((member,), "<=", (lambda r: {CONSTANT: 20},), per=GLOBAL)]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (_x_sum(),))
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 @pytest.mark.parametrize(
@@ -602,9 +596,7 @@ def test_a_when_reads_its_parts_left_to_right(decidb_cli, scope_solver, conditio
     clauses = [X_BOUND, Scoped((lambda r: {"x": 1},), "<=", (lambda r: {CONSTANT: 5},), when=holds)]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (_x_sum(),))
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 def test_an_or_with_a_null_part_keeps_the_row_only_where_another_part_is_true(decidb_cli, scope_solver):
@@ -625,9 +617,7 @@ def test_an_or_with_a_null_part_keeps_the_row_only_where_another_part_is_true(de
     ]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (_x_sum(),))
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 # ---------------------------------------------------------------------------
@@ -800,9 +790,7 @@ def test_scoped_plan_survives_a_serialization_round_trip(decidb_cli, scope_solve
         when=lambda r: r["demand"] > 12,
     )
     result = aligned([dict(zip(columns, row)) for row in rows], model)
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
     # The reducer reads no row in any region, so its clause has no instance, which stderr says.
     empty = sql.replace("S.status = 'active'", "S.status = 'lost'")
     warnings = ["'sum(when S.status = 'lost' per D: D.capacity * reserve) by (D.region) <= 900' constrains nothing"]

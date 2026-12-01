@@ -48,9 +48,7 @@ def _open_query(clause: str, shipments=SHIPMENTS, objective: str = "MAXIMIZE SUM
 
 def _judged(cli, solver, sql, model, clauses, objective):
     result = aligned(answer(cli, sql), model)
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(solver, clauses, objective))
     return result
 
 
@@ -194,8 +192,8 @@ def test_inner_per_in_the_objective_counts_a_class_from_its_first_kept_row(decid
     )
     result = aligned(answer(decidb_cli, sql), model)
     assert (
-        model.judge_scoped(result, clauses, objective)
-        == pytest.approx(model.solve_scoped(scope_solver, clauses, objective))
+        model.judge(result, clauses, objective)
+        == pytest.approx(model.solve(scope_solver, clauses, objective))
         == 25 + 40 + 20 - 100
     )
 

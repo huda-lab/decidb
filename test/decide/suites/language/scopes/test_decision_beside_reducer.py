@@ -96,8 +96,8 @@ def test_row_scoped_decision_beside_data_reducer_answers(decidb_cli, scope_solve
         ORDER BY id
     """,
     )
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -134,8 +134,8 @@ def test_keyed_decision_beside_global_reducer_answers(decidb_cli, duckdb_conn, s
         ORDER BY c.c_custkey
     """,
     )
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -161,8 +161,8 @@ def test_row_varying_coefficient_on_query_wide_decision_beside_reducer_answers(d
         ORDER BY id
     """,
     )
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 

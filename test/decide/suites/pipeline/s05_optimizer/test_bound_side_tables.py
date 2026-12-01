@@ -242,11 +242,11 @@ def _sql(source, constraints):
 def test_a_bound_read_from_the_data_is_the_oracles(decidb_cli, scope_solver, name):
     source, constraints, clauses, direct = CASES[name]
     model = ScopedModel(RECORDS, [X])
-    optimum = model.solve_scoped(scope_solver, clauses, MAXIMIZE_P)
+    optimum = model.solve(scope_solver, clauses, MAXIMIZE_P)
     for mode in ("off", "auto", "require") if direct else ("off", "auto"):
         rows, columns = run(decidb_cli, _sql(source, constraints), mode)
         result = aligned([dict(zip(columns, row)) for row in rows], model, "id")
-        assert model.judge_scoped(result, clauses, MAXIMIZE_P) == pytest.approx(optimum), mode
+        assert model.judge(result, clauses, MAXIMIZE_P) == pytest.approx(optimum), mode
 
 
 def test_a_bound_over_a_stored_table_is_the_oracles(decidb_cli, scope_solver):
@@ -254,12 +254,12 @@ def test_a_bound_over_a_stored_table_is_the_oracles(decidb_cli, scope_solver):
     adapter's outputs as the row id is, and the answer is the oracle's."""
     source, constraints, clauses, _ = CASES["a_null_key_is_no_group"]
     model = ScopedModel(RECORDS, [X])
-    optimum = model.solve_scoped(scope_solver, clauses, MAXIMIZE_P)
+    optimum = model.solve(scope_solver, clauses, MAXIMIZE_P)
     sql = f"CREATE TEMP TABLE bound_rows AS SELECT * FROM {source}; {_sql('bound_rows', constraints)}"
     for mode in ("off", "require"):
         rows, columns = run(decidb_cli, sql, mode)
         result = aligned([dict(zip(columns, row)) for row in rows], model, "id")
-        assert model.judge_scoped(result, clauses, MAXIMIZE_P) == pytest.approx(optimum), mode
+        assert model.judge(result, clauses, MAXIMIZE_P) == pytest.approx(optimum), mode
 
 
 # The side table's aggregate is a copy of the reducer, whose alias carries its tags; the plan shows none
@@ -534,14 +534,14 @@ def test_an_equal_bound_of_one_value_in_each_class_is_the_oracles(decidb_cli, sc
     ]
     clauses = [Scoped((Reduce("sum", _x),), "=", (_const(lambda r: r["cap"]),), per=("g",))]
     model = ScopedModel(records, [X])
-    optimum = model.solve_scoped(scope_solver, clauses, MAXIMIZE_P)
+    optimum = model.solve(scope_solver, clauses, MAXIMIZE_P)
     rows = ", ".join(f"({r['id']}, '{r['g']}', {int(r['cap'])}, {int(r['p'])})" for r in records)
     source = f"(VALUES {rows}) t(id, g, cap, p)"
     sql = f"SELECT id, x FROM {source} DECIDE x(BOOL) SUCH THAT per g: sum(x) = cap MAXIMIZE SUM(p * x) ORDER BY id"
     for mode in ("off", "auto"):
         rows, columns = run(decidb_cli, sql, mode)
         result = aligned([dict(zip(columns, row)) for row in rows], model, "id")
-        assert model.judge_scoped(result, clauses, MAXIMIZE_P) == pytest.approx(optimum), mode
+        assert model.judge(result, clauses, MAXIMIZE_P) == pytest.approx(optimum), mode
 
 
 @pytest.mark.parametrize("macro", ["a", "max(a)"], ids=["a-scalar-macro", "an-aggregate-macro"])

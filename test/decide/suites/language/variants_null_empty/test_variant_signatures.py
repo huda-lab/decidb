@@ -78,9 +78,9 @@ def _answers(
     sql = _query(clause_sql, depots, shipments, decide, select=select)
     model = ScopedModel(joined(shipments, depots), list(decisions))
     statements = [DEMAND_BOUND, *clauses]
-    expected = model.solve_scoped(solver, statements, MAXIMIZE_SHIP)
+    expected = model.solve(solver, statements, MAXIMIZE_SHIP)
     rows = aligned(answer(cli, sql), model)
-    assert model.judge_scoped(rows, statements, MAXIMIZE_SHIP) == pytest.approx(expected, abs=SOLVER)
+    assert model.judge(rows, statements, MAXIMIZE_SHIP) == pytest.approx(expected, abs=SOLVER)
     return expected
 
 

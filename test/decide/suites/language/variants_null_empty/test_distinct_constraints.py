@@ -54,8 +54,8 @@ def _sizes(cli, tmp_path, sql):
 
 def _judged(cli, solver, sql, decisions, clauses, objective=MAXIMIZE_X):
     model = ScopedModel(table_rows(COLUMNS, ROWS), decisions)
-    assert model.judge_scoped(answer(cli, sql), clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(answer(cli, sql), clauses, objective) == pytest.approx(
+        model.solve(solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -135,8 +135,8 @@ def test_classes_that_agree_on_what_a_clause_reads_are_one_row(decidb_cli, scope
     ]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (lambda r: {"s": 1, "u": 1},))
     model = ScopedModel(table_rows(KEYED_COLUMNS, rows), [Decision("s", GLOBAL), Decision("u", GLOBAL)])
-    assert model.judge_scoped(answer(decidb_cli, sql), clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(answer(decidb_cli, sql), clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -154,6 +154,6 @@ def test_classes_that_differ_in_a_field_their_key_holds_stay_two_rows(decidb_cli
     ]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (lambda r: {"s": 1, "u": 1},))
     model = ScopedModel(table_rows(KEYED_COLUMNS, rows), [Decision("s", GLOBAL), Decision("u", GLOBAL)])
-    assert model.judge_scoped(answer(decidb_cli, sql), clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(answer(decidb_cli, sql), clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )

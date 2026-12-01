@@ -327,8 +327,8 @@ def test_perrow_strict_lt_with_offset(decidb_cli, duckdb_conn, scope_solver):
     model = ScopedModel(rows, [Decision("x")])
     clauses = [Scoped((lambda r: {"x": 1, CONSTANT: 3},), "<", (lambda r: {CONSTANT: 10},))]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": r["ps_availqty"]}),))
-    assert model.judge_scoped(answer(decidb_cli, sql), clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(answer(decidb_cli, sql), clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 

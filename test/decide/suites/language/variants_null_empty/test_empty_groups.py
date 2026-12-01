@@ -205,8 +205,8 @@ def test_an_empty_group_skips_its_constraint(decidb_cli, scope_solver, name):
         f"DECIDE {declared} SUCH THAT {constraints} {objective_sql} ORDER BY id"
     )
     model = ScopedModel(table_rows(COLUMNS, ROWS), decisions)
-    optimum = model.solve_scoped(scope_solver, clauses, objective)
+    optimum = model.solve(scope_solver, clauses, objective)
     for mode in ("off", "require") if direct else ("off",):
         rows, columns = run(decidb_cli, sql, mode, expect_warnings=WARNINGS.get(name, ()) if mode == "off" else ())
         result = aligned([dict(zip(columns, row)) for row in rows], model, "id")
-        assert model.judge_scoped(result, clauses, objective) == pytest.approx(optimum), mode
+        assert model.judge(result, clauses, objective) == pytest.approx(optimum), mode

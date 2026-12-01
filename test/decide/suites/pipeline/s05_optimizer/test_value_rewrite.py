@@ -71,8 +71,8 @@ def _ship_query(
 
 def _judged(cli, solver, sql, model, clauses, objective=MAXIMIZE_SHIP):
     result = aligned(answer(cli, sql), model)
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(solver, clauses, objective), abs=ORACLE_GAP
     )
     return [row["ship"] for row in result]
 
@@ -186,8 +186,8 @@ def test_a_keyed_decision_beside_a_reducer(decidb_cli, scope_solver):
     result = aligned(answer(decidb_cli, sql), model)
     # D1 (capacity 25) and D2 (40) open: 65. D2 and D3 would give 60.
     assert (
-        model.judge_scoped(result, clauses, MAXIMIZE_SHIP)
-        == pytest.approx(model.solve_scoped(scope_solver, clauses, MAXIMIZE_SHIP))
+        model.judge(result, clauses, MAXIMIZE_SHIP)
+        == pytest.approx(model.solve(scope_solver, clauses, MAXIMIZE_SHIP))
         == 65
     )
     assert [row["open"] for row in result] == [True, True, True, True, False]
@@ -262,8 +262,8 @@ def test_a_term_beside_a_reducer_is_one_row_per_group_when_the_by_key_determines
         Scoped((Reduce("sum", lambda r: {"open": 1}, per=("depotID",)),), "<=", (const(2),), per=GLOBAL),
     ]
     result = aligned(answer(cli, sql), model)
-    assert model.judge_scoped(result, clauses, MAXIMIZE_SHIP) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, MAXIMIZE_SHIP), abs=ORACLE_GAP
+    assert model.judge(result, clauses, MAXIMIZE_SHIP) == pytest.approx(
+        model.solve(scope_solver, clauses, MAXIMIZE_SHIP), abs=ORACLE_GAP
     )
 
 
@@ -632,8 +632,8 @@ def test_a_helper_over_a_reducer_with_its_own_per(decidb_cli, scope_solver):
     ]
     result = aligned(answer(decidb_cli, sql), model)
     assert (
-        model.judge_scoped(result, clauses, MAXIMIZE_SHIP)
-        == pytest.approx(model.solve_scoped(scope_solver, clauses, MAXIMIZE_SHIP))
+        model.judge(result, clauses, MAXIMIZE_SHIP)
+        == pytest.approx(model.solve(scope_solver, clauses, MAXIMIZE_SHIP))
         == 85
     )
     assert [row["open"] for row in result] == [False, False, True, True, False]
@@ -653,8 +653,8 @@ def test_a_null_helper_key_is_no_group(decidb_cli, scope_solver):
     model = ScopedModel(table_rows(columns, rows), SHIP)
     clauses = [SHIP_BOUND, Scoped((X,), "<=", (_ship_reduce(by=("region",), factor=0.6),))]
     result = aligned(answer(decidb_cli, sql), model, "id")
-    assert model.judge_scoped(result, clauses, MAXIMIZE_SHIP) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, MAXIMIZE_SHIP)
+    assert model.judge(result, clauses, MAXIMIZE_SHIP) == pytest.approx(
+        model.solve(scope_solver, clauses, MAXIMIZE_SHIP)
     )
     assert [row["ship"] for row in result] == [10, 15, 0, 15, 25]
 
@@ -899,9 +899,7 @@ def test_the_helper_key_is_read_on_the_kept_rows_only(decidb_cli, scope_solver):
     ]
     result = aligned(answer(decidb_cli, sql), model, "i")
     assert (
-        model.judge_scoped(result, clauses, MAXIMIZE_X)
-        == pytest.approx(model.solve_scoped(scope_solver, clauses, MAXIMIZE_X))
-        == 69
+        model.judge(result, clauses, MAXIMIZE_X) == pytest.approx(model.solve(scope_solver, clauses, MAXIMIZE_X)) == 69
     )
     assert [row["x"] for row in result] == [9, 10, 20, 30]
 
@@ -916,9 +914,7 @@ def test_a_min_helper_counts_a_keyed_decision_once(decidb_cli, scope_solver):
     clauses = [X_CAP, Scoped((XV,), "<=", (Reduce("min", XV, per=("g",), factor=lambda r: 2), const(-5)))]
     result = aligned(answer(decidb_cli, sql), model, "id")
     assert (
-        model.judge_scoped(result, clauses, MAXIMIZE_X)
-        == pytest.approx(model.solve_scoped(scope_solver, clauses, MAXIMIZE_X))
-        == 35
+        model.judge(result, clauses, MAXIMIZE_X) == pytest.approx(model.solve(scope_solver, clauses, MAXIMIZE_X)) == 35
     )
     assert [row["x"] for row in result] == [10, 10, 15]
 

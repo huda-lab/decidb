@@ -183,8 +183,8 @@ def test_deck_example(decidb_cli, scope_solver, tmp_path, written, explicit, cla
     model = ScopedModel(joined(), DECISIONS)
     clauses = [SHIP_BOUND, clause]
     result = aligned(answer(decidb_cli, sql), model)
-    assert model.judge_scoped(result, clauses, oracle_objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, oracle_objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, oracle_objective) == pytest.approx(
+        model.solve(scope_solver, clauses, oracle_objective), abs=ORACLE_GAP
     )
 
 
@@ -216,6 +216,6 @@ def test_deck_example_7_on_a_depot_without_priority_shipments(decidb_cli, scope_
     for clause, scoped in spellings.items():
         clauses = [SHIP_BOUND, scoped]
         rows = aligned(answer(decidb_cli, _query(clause, "MAXIMIZE SUM(ship)", shipments)), model)
-        assert model.judge_scoped(rows, clauses, objective) == pytest.approx(
-            model.solve_scoped(scope_solver, clauses, objective)
+        assert model.judge(rows, clauses, objective) == pytest.approx(
+            model.solve(scope_solver, clauses, objective)
         ), clause

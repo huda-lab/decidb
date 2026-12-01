@@ -2565,8 +2565,8 @@ def test_keyed_vs_per_null_semantics(decidb_cli, duckdb_conn, oracle_solver, sco
         Scoped((Reduce("sum", lambda r: {"keep": 1.0}, by=("rk",)),), "<=", (lambda r: {CONSTANT: 1.0},), per=("rk",))
     ]
     objective_b = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"keep": r["val"]}),))
-    obj_b = model_b.judge_scoped([{"keep": r[keep_idx_b]} for r in rows_per], clauses_b, objective_b)
-    oracle_b = model_b.solve_scoped(scope_solver, clauses_b, objective_b)
+    obj_b = model_b.judge([{"keep": r[keep_idx_b]} for r in rows_per], clauses_b, objective_b)
+    oracle_b = model_b.solve(scope_solver, clauses_b, objective_b)
     assert obj_b == pytest.approx(oracle_b), f"(B) PER: DeciDB obj={obj_b}, oracle={oracle_b}"
 
     # Divergence check: the two forms still give different optima on this shape

@@ -53,8 +53,8 @@ def _query(decisions, clauses, objective, select="id, x"):
 def _judged(cli, solver, sql, clauses, objective, decisions=(Decision("x"),)):
     model = ScopedModel(table_rows(COLUMNS, ROWS), list(decisions))
     result = answer(cli, sql)
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(solver, clauses, objective), abs=ORACLE_GAP
     )
     return [row["x"] for row in result]
 
@@ -324,8 +324,8 @@ def test_max_of_a_decision_bounded_by_max_of_data(scope_solver, mode_cli):
     ]
     model = ScopedModel(table_rows(columns, rows), [Decision("x")])
     result = answer(cli, sql)
-    assert model.judge_scoped(result, clauses, MAXIMIZE_X) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, MAXIMIZE_X), abs=ORACLE_GAP
+    assert model.judge(result, clauses, MAXIMIZE_X) == pytest.approx(
+        model.solve(scope_solver, clauses, MAXIMIZE_X), abs=ORACLE_GAP
     )
 
 
@@ -375,8 +375,8 @@ def test_a_per_row_objective_decision_on_one_row(decidb_cli, scope_solver):
         DECIDE x(INT) SUCH THAT x <= cap MAXIMIZE x ORDER BY id"""
     model = ScopedModel(table_rows(COLUMNS, ROWS[:1]), [Decision("x")])
     objective = ScopedObjective(ObjSense.MAXIMIZE, (X,))
-    assert model.judge_scoped(answer(decidb_cli, sql), [CAP_BOUND], objective) == pytest.approx(
-        model.solve_scoped(scope_solver, [CAP_BOUND], objective), abs=ORACLE_GAP
+    assert model.judge(answer(decidb_cli, sql), [CAP_BOUND], objective) == pytest.approx(
+        model.solve(scope_solver, [CAP_BOUND], objective), abs=ORACLE_GAP
     )
 
 

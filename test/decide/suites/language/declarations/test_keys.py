@@ -34,7 +34,7 @@ from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from testkit.oracle.language import CONSTANT, GLOBAL, Decision
 from testkit.oracle.scoped import Objective, Reduce, RowClause, Scoped, ScopedObjective, SumClause
-from testkit.cases.scoped import ScopeModel, ScopedModel
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.tolerance import ORACLE_GAP
 
@@ -98,7 +98,7 @@ def _answer(cli, sql: str) -> list[dict]:
     return [dict(zip(columns, row)) for row in rows]
 
 
-def _aligned(answer: list[dict], model: ScopeModel, id_column: str) -> list[dict]:
+def _aligned(answer: list[dict], model: ScopedModel, id_column: str) -> list[dict]:
     assert [row[id_column] for row in answer] == [
         row[id_column] for row in model.rows
     ], "DeciDB's rows are not in the oracle's order"
@@ -128,7 +128,7 @@ def test_column_key_is_one_decision_per_value(decidb_cli, scope_solver, tmp_path
         SUCH THAT reserve <= D.capacity AND reserve <= S.demand
         MAXIMIZE SUM(reserve)
         ORDER BY shipmentID"""
-    model = ScopeModel(_joined(), [Decision("reserve", ("depotID",))])
+    model = ScopedModel(_joined(), [Decision("reserve", ("depotID",))])
     clauses = [
         RowClause(lambda r: {"reserve": 1}, "<=", lambda r: r["capacity"]),
         RowClause(lambda r: {"reserve": 1}, "<=", lambda r: r["demand"]),
@@ -156,7 +156,7 @@ def test_relation_key_is_all_its_stored_columns(decidb_cli, scope_solver, tmp_pa
     columns = decidb_cli.dump_model(query("D.depotID, D.region, D.country, D.capacity"), tmp_path / "columns.dump")
     assert relation == columns
 
-    model = ScopeModel(_joined(), [Decision("open", DEPOT_COLUMNS, VarType.BINARY, ub=1.0)])
+    model = ScopedModel(_joined(), [Decision("open", DEPOT_COLUMNS, VarType.BINARY, ub=1.0)])
     clauses = [SumClause(lambda r: {"open": 1}, "<=", 3)]
     objective = Objective(ObjSense.MAXIMIZE, rows=lambda r: {"open": r["demand"]})
     assert _num_vars(relation) == model.class_count("open") == 3
@@ -196,7 +196,7 @@ def test_key_across_two_relations(decidb_cli, scope_solver, tmp_path):
         SUCH THAT stock <= S.demand
         MAXIMIZE SUM(stock)
         ORDER BY shipmentID"""
-    model = ScopeModel(_joined(), [Decision("stock", ("region", "customerID"))])
+    model = ScopedModel(_joined(), [Decision("stock", ("region", "customerID"))])
     clauses = [RowClause(lambda r: {"stock": 1}, "<=", lambda r: r["demand"])]
     objective = Objective(ObjSense.MAXIMIZE, rows=lambda r: {"stock": 1})
 
@@ -220,7 +220,7 @@ def test_per_empty_is_one_decision_and_no_per_is_one_per_row(decidb_cli, scope_s
 
     keyed = decidb_cli.dump_model(query("per (): cap"), tmp_path / "per.dump")
 
-    model = ScopeModel(_joined(), [Decision("cap", GLOBAL), Decision("ship")])
+    model = ScopedModel(_joined(), [Decision("cap", GLOBAL), Decision("ship")])
     clauses = [
         RowClause(lambda r: {"ship": 1, "cap": -1}, "<=", lambda r: 0),
         RowClause(lambda r: {"ship": 1}, "<=", lambda r: r["demand"]),
@@ -257,7 +257,7 @@ def test_key_column_survives_pruning_on_a_base_table(decidb_cli, duckdb_conn, sc
                 WHERE c.c_custkey <= 30 ORDER BY c.c_custkey"""
         ).fetchall()
     ]
-    model = ScopeModel(rows, [Decision("keep", ("n_regionkey",), VarType.BINARY, ub=1.0)])
+    model = ScopedModel(rows, [Decision("keep", ("n_regionkey",), VarType.BINARY, ub=1.0)])
     clauses = [SumClause(lambda r: {"keep": 1}, "<=", 10)]
     objective = Objective(ObjSense.MAXIMIZE, rows=lambda r: {"keep": r["c_acctbal"]})
 
@@ -276,7 +276,7 @@ def test_key_column_survives_pruning_on_values(decidb_cli, scope_solver, tmp_pat
         SUCH THAT x <= S.demand
         MAXIMIZE SUM(x)
         ORDER BY shipmentID"""
-    model = ScopeModel(_joined(), [Decision("x", ("region",))])
+    model = ScopedModel(_joined(), [Decision("x", ("region",))])
     clauses = [RowClause(lambda r: {"x": 1}, "<=", lambda r: r["demand"])]
     objective = Objective(ObjSense.MAXIMIZE, rows=lambda r: {"x": 1})
 
@@ -299,7 +299,7 @@ def test_keyed_plan_survives_a_serialization_round_trip(decidb_cli, scope_solver
     rows, columns = decidb_cli.execute(sql)
     assert copied.execute(sql) == (rows, columns)
 
-    model = ScopeModel(
+    model = ScopedModel(
         _joined(),
         [
             Decision("ship"),
@@ -349,7 +349,7 @@ def test_a_null_key_value_has_no_decision(decidb_cli, scope_solver):
         SUCH THAT r <= D.capacity
         MAXIMIZE SUM(r)
         ORDER BY shipmentID"""
-    model = ScopeModel(_joined(depots), [Decision("r", ("region",))])
+    model = ScopedModel(_joined(depots), [Decision("r", ("region",))])
     clauses = [RowClause(lambda r: {"r": 1}, "<=", lambda r: r["capacity"])]
     objective = Objective(ObjSense.MAXIMIZE, rows=lambda r: {"r": 1})
 
@@ -379,7 +379,7 @@ def test_both_clause_orders(decidb_cli, scope_solver, tmp_path):
     rows, columns = decidb_cli.execute(after_where)
     assert (rows, columns) == decidb_cli.execute(before_from)
 
-    model = ScopeModel([row for row in _joined() if row["demand"] > 10], [Decision("reserve", ("depotID",))])
+    model = ScopedModel([row for row in _joined() if row["demand"] > 10], [Decision("reserve", ("depotID",))])
     clauses = [RowClause(lambda r: {"reserve": 1}, "<=", lambda r: r["demand"])]
     objective = Objective(ObjSense.MAXIMIZE, rows=lambda r: {"reserve": 1})
     answer = _aligned([dict(zip(columns, row)) for row in rows], model, "shipmentID")
@@ -399,7 +399,7 @@ def test_four_keys_in_one_clause(decidb_cli, scope_solver, tmp_path):
         SUCH THAT ship <= S.demand * open AND ship <= cap AND r <= D.capacity AND cap <= 22
         MAXIMIZE SUM(ship) + SUM(r) - 10 * SUM(open) - cap
         ORDER BY shipmentID"""
-    model = ScopeModel(
+    model = ScopedModel(
         _joined(),
         [
             Decision("ship"),
@@ -440,7 +440,7 @@ def test_two_declarators_with_one_key(decidb_cli, scope_solver, tmp_path):
         SUCH THAT a + b <= S.demand
         MAXIMIZE SUM(a) + 2 * SUM(b)
         ORDER BY shipmentID"""
-    model = ScopeModel(_joined(), [Decision("a", ("depotID",)), Decision("b", ("depotID",))])
+    model = ScopedModel(_joined(), [Decision("a", ("depotID",)), Decision("b", ("depotID",))])
     clauses = [RowClause(lambda r: {"a": 1, "b": 1}, "<=", lambda r: r["demand"])]
     objective = Objective(ObjSense.MAXIMIZE, rows=lambda r: {"a": 1, "b": 2})
 
@@ -680,8 +680,8 @@ def test_per_decision_in_a_qualified_reducer_answers(decidb_cli, scope_solver):
         MAXIMIZE SUM(open)
         ORDER BY shipmentID""",
     )
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -704,6 +704,6 @@ def test_keyed_decision_beside_a_reducer_answers(decidb_cli, scope_solver):
         MAXIMIZE SUM(x)
         ORDER BY shipmentID""",
     )
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )

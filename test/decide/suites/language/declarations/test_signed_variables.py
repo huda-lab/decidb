@@ -435,8 +435,8 @@ def test_signed_integer_fractional_lower_bound(scope_solver, mode_cli, bound):
         f"""SELECT id, x FROM (VALUES (1, 9), (2, 9)) t(id, cap)
         DECIDE x(INT) SUCH THAT x <= cap AND x >= {bound} MINIMIZE SUM(x) ORDER BY id""",
     )
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -474,8 +474,8 @@ def test_signed_extremum_bounded_by_a_column(scope_solver, mode_cli, shift):
         f"""SELECT id, x FROM (VALUES (1, 3), (2, 5), (3, 2)) t(id, cap)
         DECIDE x(INT) SUCH THAT x >= -2 AND x <= cap - {shift} AND MAX(x) > 0 MINIMIZE SUM(x) ORDER BY id""",
     )
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 

@@ -117,10 +117,10 @@ def test_grid_cell(decidb_cli, scope_solver, declaration, front, body, agg, inne
     clauses = [X_BOUND, Scoped(lhs, sense, rhs, when=when, per=per)]
     model = ScopedModel(table_rows(COLUMNS, ROWS), [DECISIONS[declaration]])
 
-    expected = model.solve_scoped(scope_solver, clauses, MAXIMIZE_X)
+    expected = model.solve(scope_solver, clauses, MAXIMIZE_X)
     result = decidb_cli.execute_raw(sql)
     assert_no_internal_leak(result, f"grid cell {front}{sql_of(agg, inner)}")
     assert "is not supported" not in result.stderr, f"items 3 to 5 handle every cell; got:\n{result.stderr}"
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
     rows = aligned(answer(decidb_cli, sql), model, "id")
-    assert model.judge_scoped(rows, clauses, MAXIMIZE_X) == pytest.approx(expected, abs=ORACLE_GAP)
+    assert model.judge(rows, clauses, MAXIMIZE_X) == pytest.approx(expected, abs=ORACLE_GAP)

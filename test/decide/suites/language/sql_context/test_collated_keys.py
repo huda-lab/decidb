@@ -34,9 +34,7 @@ def _oracle_rows(rows=ROWS):
 def _judged(cli, solver, sql, decisions, clauses, objective):
     model = ScopedModel(_oracle_rows(), decisions)
     result = aligned(answer(cli, sql), model, "id")
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(solver, clauses, objective))
     return result
 
 
@@ -142,9 +140,7 @@ def _keyed_source(rows=KEYED_ROWS):
 def _keyed_judged(cli, solver, sql, clauses, objective, rows=KEYED_ROWS):
     model = ScopedModel([dict(zip(KEYED_COLUMNS, row), gk=row[2].lower()) for row in rows], [X])
     result = aligned(answer(cli, sql), model, "id")
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(solver, clauses, objective))
 
 
 def test_an_inner_per_counts_each_collated_class_once(decidb_cli, scope_solver):

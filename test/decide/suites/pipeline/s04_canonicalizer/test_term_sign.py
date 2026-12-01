@@ -304,8 +304,8 @@ def test_negated_extremum_answers(decidb_cli, scope_solver, clause, agg, multipl
     clauses = [Scoped((reducer,), relation, (lambda r: {CONSTANT: bound},))]
     objective = ScopedObjective(ObjSense[sense], (Reduce("sum", lambda r: {"x": r["w"]}),))
     result = answer(decidb_cli, _sign_sql(clause, sense))
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -319,8 +319,8 @@ def test_negated_extremum_per_group(decidb_cli, scope_solver):
     clauses = [Scoped((reducer,), "<=", (lambda r: {CONSTANT: -3},), per=("g",))]
     objective = ScopedObjective(ObjSense.MINIMIZE, (Reduce("sum", lambda r: {"x": r["w"]}),))
     result = answer(decidb_cli, _sign_sql("per g: -max(x) by (g) <= -3", "MINIMIZE"))
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -395,7 +395,7 @@ def test_maximize_an_extremum_and_minimize_its_negation_are_one_problem(
     )
     clauses = [Scoped((Reduce("sum", lambda r: {"x": 1.0}),), "<=", (lambda r: {CONSTANT: 9},), per=())]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce(agg, lambda r: {"x": r["w"]}),), when=when)
-    expected = model.solve_scoped(scope_solver, clauses, objective)
+    expected = model.solve(scope_solver, clauses, objective)
 
     def sql(objective_text):
         return f"""
@@ -406,9 +406,7 @@ def test_maximize_an_extremum_and_minimize_its_negation_are_one_problem(
             ORDER BY id"""
 
     for text in (maximized, negated):
-        assert model.judge_scoped(answer(decidb_cli, sql(text)), clauses, objective) == pytest.approx(
-            expected, abs=ORACLE_GAP
-        )
+        assert model.judge(answer(decidb_cli, sql(text)), clauses, objective) == pytest.approx(expected, abs=ORACLE_GAP)
     assert decidb_cli.dump_model(sql(maximized), tmp_path / "maximized.txt") == decidb_cli.dump_model(
         sql(negated), tmp_path / "negated.txt"
     )

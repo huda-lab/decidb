@@ -1458,8 +1458,8 @@ def _judge_row_varying_factor(cli, solver, clause_sql, factor, rhs):
         ORDER BY id
     """,
     )
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(solver, clauses, objective), abs=ORACLE_GAP
     )
 
 
@@ -1557,8 +1557,8 @@ def _judged_members(cli, solver, sql, rows, clauses, sense):
     model = ScopedModel(rows, [Decision("x")])
     objective = ScopedObjective(sense, (_SUM_X,))
     result = answer(cli, sql)
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(solver, clauses, objective), abs=ORACLE_GAP
+    assert model.judge(result, clauses, objective) == pytest.approx(
+        model.solve(solver, clauses, objective), abs=ORACLE_GAP
     )
     return [row["x"] for row in result]
 
@@ -1666,9 +1666,7 @@ def test_easy_extremum_own_when_skips_a_null_member(decidb_cli, scope_solver):
         """SELECT id, x FROM (VALUES (1, true, NULL), (2, true, 2), (3, false, 7)) t(id, p, a)
         DECIDE x(INT) SUCH THAT x <= 5 AND min(when p: x + a) >= 3 MINIMIZE SUM(x) ORDER BY id""",
     )
-    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective)
-    )
+    assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
 def test_a_reducers_when_known_before_the_rows_are_read(decidb_cli, oracle_solver):

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from testkit.cases.scoped import ScopedModel, ScopeModel
+from testkit.cases.scoped import ScopedModel
 from testkit.oracle.language import CONSTANT, GLOBAL, AnrModel, Column, Const, Decision, ScopeError
 from testkit.oracle.model import ObjSense, RecordedModel, SolverResult, SolverStatus, SolveSettings
 from testkit.oracle.recorder import RecordingSolver
@@ -164,7 +164,7 @@ def answer(xs: list[float]) -> list[dict]:
 
 
 def test_the_model_has_the_language_oracles_rows_and_classes_and_counts_one_column_per_class():
-    model = ScopeModel(ROWS, DECISIONS)
+    model = ScopedModel(ROWS, DECISIONS)
     assert model.rows == ROWS and list(model.decisions) == ["x", "y", "z"]
     assert model.classes == {"x": [0, 1, 2, 3], "y": [0, 0, 1, None], "z": [0, 0, 0, 0]}
     assert [model.class_count(name) for name in ("x", "y", "z")] == [4, 2, 1]
@@ -182,24 +182,14 @@ def test_solve_returns_the_optimum_with_the_objectives_constant():
 
 def test_solve_fails_on_a_model_that_is_not_optimal():
     with pytest.raises(AssertionError, match="oracle model is not optimal: .*INFEASIBLE"):
-        ScopeModel(ROWS, DECISIONS).solve(solver(SolverStatus.INFEASIBLE, None), [SUM_X_AT_MOST_2], MAXIMIZE_X)
+        ScopedModel(ROWS, DECISIONS).solve(solver(SolverStatus.INFEASIBLE, None), [SUM_X_AT_MOST_2], MAXIMIZE_X)
 
 
 def test_judge_returns_the_objective_an_answer_reaches_and_fails_one_that_breaks_a_clause():
-    model = ScopeModel(ROWS, DECISIONS)
+    model = ScopedModel(ROWS, DECISIONS)
     assert model.judge(answer([1, 1, 0, 0]), [SUM_X_AT_MOST_2], MAXIMIZE_X) == 2.0
     with pytest.raises(AssertionError, match="a generated clause is violated"):
         model.judge(answer([1, 1, 1, 0]), [SUM_X_AT_MOST_2], MAXIMIZE_X)
-
-
-def test_the_scoped_model_solves_and_judges_scoped_clauses():
-    clauses = [Scoped((Reduce("sum", lambda r: {"x": 1}),), "<=", (lambda r: {CONSTANT: 2},), per=GLOBAL)]
-    objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 1}),))
-    model = ScopedModel(ROWS, DECISIONS)
-    assert model.solve_scoped(solver(), clauses, objective) == 5.0
-    assert model.judge_scoped(answer([0, 1, 0, 1]), clauses, objective) == 2.0
-    with pytest.raises(AssertionError, match="a generated clause is violated"):
-        model.judge_scoped(answer([1, 1, 1, 0]), clauses, objective)
 
 
 #: An objective whose tuple term takes one value per row: it would be produced more than once.
@@ -222,5 +212,5 @@ def test_check_passes_without_an_objective_and_with_one_produced_once():
 def test_solve_raises_the_languages_error_before_it_solves():
     oracle = solver()
     with pytest.raises(ScopeError) as raised:
-        ScopedModel(ROWS, DECISIONS).solve_scoped(oracle, [SUM_X_AT_MOST_2], VARYING)
+        ScopedModel(ROWS, DECISIONS).solve(oracle, [SUM_X_AT_MOST_2], VARYING)
     assert raised.value.kind == "objective_variants" and oracle._backend.models == []

@@ -822,6 +822,6 @@ def test_per_null_group_with_when(decidb_cli, scope_solver):
         )
     ]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": r["val"]}),))
-    assert model.judge_scoped(answer(decidb_cli, sql), clauses, objective) == pytest.approx(
-        model.solve_scoped(scope_solver, clauses, objective), abs=SOLVER
+    assert model.judge(answer(decidb_cli, sql), clauses, objective) == pytest.approx(
+        model.solve(scope_solver, clauses, objective), abs=SOLVER
     )
