@@ -29,6 +29,7 @@ import textwrap
 
 import pytest
 
+from testkit.harness.config import Mode
 from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from testkit.oracle.language import CONSTANT, GLOBAL, Decision
@@ -293,7 +294,7 @@ def test_keyed_plan_survives_a_serialization_round_trip(decidb_cli, scope_solver
         SUCH THAT ship <= S.demand * open AND ship <= cap AND r <= D.capacity AND cap <= 22
         MAXIMIZE SUM(ship) + SUM(r) - 10 * SUM(open) - cap
         ORDER BY shipmentID"""
-    copied = decidb_cli.with_verify_serializer()
+    copied = decidb_cli.under(Mode(serializer=True))
     assert copied.dump_model(sql, tmp_path / "copied.dump") == decidb_cli.dump_model(sql, tmp_path / "plain.dump")
     rows, columns = decidb_cli.execute(sql)
     assert copied.execute(sql) == (rows, columns)

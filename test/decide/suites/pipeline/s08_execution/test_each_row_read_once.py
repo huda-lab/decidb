@@ -10,6 +10,7 @@ import json
 import pytest
 
 from suites.language.cases import EXAMPLE_9, F1_MAX, F1_SUM, F2_PREVIOUS
+from testkit.harness.config import Mode
 
 
 def counters(cli, sql: str, name: str) -> list[float]:
@@ -30,6 +31,6 @@ def counters(cli, sql: str, name: str) -> list[float]:
 @pytest.mark.parametrize("case", [F1_MAX, F1_SUM, F2_PREVIOUS, EXAMPLE_9], ids=lambda case: case.name)
 def test_the_evaluation_reads_the_input_once(decidb_cli, case):
     """Nested reducers, a frame and the deck's example 9: the descent reads each input row once, as it arrives."""
-    cli = decidb_cli.without_verify_serializer()
+    cli = decidb_cli.under(Mode(serializer=False))
     rows = counters(cli, case.sql, "execution.descent_rows")
     assert rows == [len(case.data)], rows

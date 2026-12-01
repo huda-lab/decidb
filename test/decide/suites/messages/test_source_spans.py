@@ -6,6 +6,7 @@ over the spans of its children. The cases below are the messages that used to pr
 chain, a CASE it expanded, `CAST(w AS DECIMAL(12,1)) + CAST(1 AS DECIMAL(12,1))`.
 """
 
+from testkit.harness.config import Mode
 from testkit.harness.output import assert_no_internal_leak
 
 #: `w` is a DECIMAL, so a reprint of the bound tree shows the casts the binder added around it.
@@ -113,7 +114,7 @@ def test_a_macro_call_is_quoted_as_the_call(decidb_cli):
     """A macro's body was parsed from its definition, so its locations are cleared and the expansion takes the call's:
     the message quotes `twice(b + 1)` and points at the call, never a span of this query cut at an offset of the
     macro's text."""
-    decidb_cli.without_verify_serializer().assert_error_at(
+    decidb_cli.under(Mode(serializer=False)).assert_error_at(
         "CREATE TEMP MACRO twice(v) AS v * 2 + w;\n" + _query("SUM(x) <= 7", "MAXIMIZE SUM(x) * twice(b + 1)") + ";",
         kind="Binder Error",
         at="twice(b + 1)",
@@ -129,7 +130,7 @@ def test_a_macro_body_is_reprinted_beside_the_arguments_written_in_the_query(dec
     prefix = "CREATE TEMP MACRO triple(v) AS v *"
     macro = prefix + " " * (query.index("<= 7") + 3 - len(prefix)) + "3"
     assert macro.index("3") == query.index("<= 7") + 3
-    result = decidb_cli.without_verify_serializer().execute_script(macro + ";\n" + query + ";\n")
+    result = decidb_cli.under(Mode(serializer=False)).execute_script(macro + ";\n" + query + ";\n")
     plan = "".join(result.stdout.split()).replace("│", "")
     assert "SUM(triple(x))>=1≡sum(3*x)>=1" in plan, result.stdout
 

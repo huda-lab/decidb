@@ -11,6 +11,7 @@ import math
 
 import pytest
 
+from testkit.harness.config import Mode
 from testkit.judge.errors import INFEASIBLE, UNBOUNDED, assert_error_text
 from testkit.harness.output import error_kind
 
@@ -1039,7 +1040,7 @@ def test_unused_wide_output_is_pruned_without_losing_rank_or_bindings(decidb_cli
     alias_plan = _raw(decidb_cli, setup + f"EXPLAIN {aliased}").stdout
     assert "payload" not in alias_plan.rsplit("SEQ_SCAN", 1)[-1]
 
-    rows, _ = _run(decidb_cli.with_verify_serializer(), setup + aggregate)
+    rows, _ = _run(decidb_cli.under(Mode(serializer=True)), setup + aggregate)
     expected = sum(sorted((i % 101 for i in range(5000)), reverse=True)[:500])
     assert rows == [(5000, 500, float(expected))]
 
@@ -1082,7 +1083,7 @@ def test_a1_unused_wide_columns_stay_out_of_the_barrier_and_computed_errors_stay
     assert "A1_SEPARABLE_BOX" in plan and "direct_verdict" in plan and "WINDOW" not in plan
     assert "score" in scan and "payload" not in scan
 
-    rows, _ = _run(decidb_cli.with_verify_serializer(), setup + aggregate)
+    rows, _ = _run(decidb_cli.under(Mode(serializer=True)), setup + aggregate)
     assert rows == [(5000, float(sum(i % 11 for i in range(5000))), 0.0)]
 
     full, _ = _run(decidb_cli, setup + f"SELECT i, payload, x FROM ({decide}) q WHERE i=3")
@@ -1125,7 +1126,7 @@ def test_inner_join_passthrough_prunes_stored_payload_but_keeps_computed_errors(
     assert "Direct solve rule" in plan and "HASH_JOIN" in plan and "WINDOW" in plan
     assert "payload" not in plan
 
-    rows, _ = _run(decidb_cli.with_verify_serializer(), setup + aggregate)
+    rows, _ = _run(decidb_cli.under(Mode(serializer=True)), setup + aggregate)
     scores = [(i % 101) * (1.0 + (i % 7 % 3) / 10.0) for i in range(5000)]
     assert rows[0][:2] == (5000, 500)
     assert math.isclose(rows[0][2], sum(sorted(scores, reverse=True)[:500]), rel_tol=0, abs_tol=1e-7)
@@ -1382,7 +1383,7 @@ def test_second_read_returns_the_solvers_answers_and_the_plan_reads_the_table_tw
 
     # The same plan with the table round-tripped through a plan serializer, the solver, and a source that is held
     # because it sits over a join.
-    late_materialization, _ = _run(decidb_cli.with_verify_serializer(), setup + query)
+    late_materialization, _ = _run(decidb_cli.under(Mode(serializer=True)), setup + query)
     solver, _ = _run(decidb_cli, setup + query, mode="off")
     joined = _late_materialization_decide(rule, "(SELECT s.* FROM rr_src s JOIN rr_one o ON o.k = 1) s")
     held_query = f"SELECT id, payload, x FROM ({joined}) q ORDER BY id"
@@ -1407,8 +1408,8 @@ def test_second_read_still_raises_on_a_bad_value_in_the_last_row_under_limit(dec
     plan = _raw(decidb_cli, setup + f"EXPLAIN {query}").stdout
     assert "Direct solve rule" in plan and _table_scans(plan) == 2
 
-    solver = outcome(decidb_cli.with_verify_serializer(), setup + query, "off")
-    direct = outcome(decidb_cli.with_verify_serializer(), setup + query, "require")
+    solver = outcome(decidb_cli.under(Mode(serializer=True)), setup + query, "off")
+    direct = outcome(decidb_cli.under(Mode(serializer=True)), setup + query, "require")
     assert solver[0] == "error", solver
     assert direct == solver
 
@@ -1521,7 +1522,7 @@ def test_second_read_reaches_the_row_id_through_the_ctes_around_the_plan(decidb_
     )
     plan = _json_plan(decidb_cli, setup, query)
     assert _applied_rule(plan) and cte in plan and _table_scans(plan) == scans, plan
-    direct, _ = _run(decidb_cli.with_verify_serializer(), setup + query)
+    direct, _ = _run(decidb_cli.under(Mode(serializer=True)), setup + query)
     solver, _ = _run(decidb_cli, setup + query, mode="off")
     assert direct[0][0] == _LATE_MATERIALIZATION_ROWS
     assert direct[0][0] == solver[0][0] and math.isclose(direct[0][1], solver[0][1], rel_tol=FLOAT)

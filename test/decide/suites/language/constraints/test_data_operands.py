@@ -17,6 +17,7 @@ Cites: guide §3.
 
 import pytest
 
+from testkit.harness.config import Mode
 from testkit.judge.alignment import by_data, by_template
 from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
@@ -169,7 +170,7 @@ def test_table_macro_parameters(decidb_cli, oracle_solver):
     Without the serializer round trip, which cannot replay the macro's CREATE; the plan
     the macro expands to holds only constants.
     """
-    rows, cols = decidb_cli.without_verify_serializer().execute(
+    rows, cols = decidb_cli.under(Mode(serializer=False)).execute(
         f"""
         CREATE TEMP MACRO capped(lim, w) AS TABLE
             SELECT id, x FROM {_TABLE} DECIDE x(INT)
@@ -272,7 +273,7 @@ def test_a_five_part_by_key_is_a_field_path(decidb_cli, oracle_solver):
 
 def test_a_view_is_a_relation_of_keys(decidb_cli, oracle_solver):
     """A view's column keys a class like a table's (IsStoredColumn reads a catalog entry that is not a table)."""
-    rows, cols = decidb_cli.without_verify_serializer().execute(
+    rows, cols = decidb_cli.under(Mode(serializer=False)).execute(
         f"""
         CREATE TEMP VIEW capped AS SELECT * FROM {_TABLE};
         SELECT id, x FROM capped DECIDE x(INT)
@@ -290,7 +291,7 @@ def test_table_macro_parameters_in_scopes_keep_the_written_scopes_out_of_the_sou
     """A macro argument in the DECIDE tail leaves the tail with no source text, so the scopes' keys, conditions and
     `by` keys are rendered from the parsed tree: a `when` and `per` before a constraint, a `by`, a reducer's own `per` and an
     objective's `when` all run their text-less branch here."""
-    rows, cols = decidb_cli.without_verify_serializer().execute(
+    rows, cols = decidb_cli.under(Mode(serializer=False)).execute(
         f"""
         CREATE TEMP MACRO scoped(lim, lim2) AS TABLE
             SELECT id, x FROM {_TABLE} DECIDE x(INT)

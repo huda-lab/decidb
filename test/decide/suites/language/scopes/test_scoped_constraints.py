@@ -19,6 +19,7 @@ import math
 
 import pytest
 
+from testkit.harness.config import Mode
 from testkit.judge.answer import judge_rows
 from suites.diagnose.relation import rows as diagnose_rows
 from suites.diagnose.relation import run as run_diagnose
@@ -764,7 +765,7 @@ def test_scoped_plan_survives_a_serialization_round_trip(decidb_cli, scope_solve
           AND sum(when S.status = 'active' per D: D.capacity * reserve) by (D.region) <= 900
         MAXIMIZE when S.demand > 12: sum(ship) + sum(reserve)
         ORDER BY shipmentID"""
-    copied = decidb_cli.with_verify_serializer()
+    copied = decidb_cli.under(Mode(serializer=True))
     assert copied.dump_model(sql, tmp_path / "copied.dump") == decidb_cli.dump_model(sql, tmp_path / "plain.dump")
     rows, columns = decidb_cli.execute(sql)
     assert copied.execute(sql) == (rows, columns)

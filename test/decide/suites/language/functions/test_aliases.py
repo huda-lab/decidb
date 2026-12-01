@@ -13,6 +13,7 @@ Cites: guide §3, guide §5.
 
 import pytest
 
+from testkit.harness.config import Mode
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense
 
@@ -195,7 +196,7 @@ def test_alias_a_name_that_resolves_to_a_user_function_is_not_respelled(decidb_c
     )
     # The serializer's round trip replays the CREATE against the read-only database, so this script runs without it.
     with_macro = _rows(
-        decidb_cli.without_verify_serializer(),
+        decidb_cli.under(Mode(serializer=False)),
         "CREATE OR REPLACE TEMP MACRO pow(a, b) AS a + b; " + query.format(e="pow(w, 2)"),
     )
     assert with_macro == _rows(decidb_cli, query.format(e="(w + 2)"))

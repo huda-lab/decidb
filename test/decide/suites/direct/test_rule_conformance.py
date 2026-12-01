@@ -12,6 +12,7 @@ import re
 
 import pytest
 
+from testkit.harness.config import Mode
 from testkit.harness.output import DeciDBCliError
 from testkit.judge.errors import INFEASIBLE, UNBOUNDED, assert_error_text
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
@@ -134,7 +135,7 @@ def test_every_input_row_is_read_before_any_row_is_released(decidb_cli, fixture,
 
 @_RULES
 def test_serializer_explain_and_model_dump(decidb_cli, fixture, tmp_path):
-    rows, _ = _run(decidb_cli.with_verify_serializer(), fixture.applies)
+    rows, _ = _run(decidb_cli.under(Mode(serializer=True)), fixture.applies)
     assert rows == _run(decidb_cli, fixture.applies, mode="off")[0]
     logical = _raw(decidb_cli, f"PRAGMA explain_output='optimized_only'; EXPLAIN {fixture.applies}").stdout
     physical = _raw(decidb_cli, f"EXPLAIN {fixture.applies}").stdout

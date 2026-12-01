@@ -12,6 +12,7 @@ large for a DOUBLE points at its clause or the objective.
 
 import pytest
 
+from testkit.harness.config import Mode
 from testkit.harness.output import error_kind
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
@@ -180,7 +181,7 @@ SERIALIZED_CARET_CASES = [
 )
 def test_a_serialized_plan_keeps_the_caret_of_an_invalid_value(decidb_cli, mode, decide, at):
     sql = f"SET decide_direct_solve='{mode}'; {_query(decide, NAN)}"
-    decidb_cli.with_verify_serializer().assert_error_at(sql, kind=INVALID_INPUT, at=at)
+    decidb_cli.under(Mode(serializer=True)).assert_error_at(sql, kind=INVALID_INPUT, at=at)
 
 
 class At(str):

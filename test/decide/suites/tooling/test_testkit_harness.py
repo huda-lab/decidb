@@ -28,6 +28,7 @@ from testkit.harness.config import (
     TIME_SCALE_ENV,
     VERIFY_SERIALIZER_ENV,
     DirectSolve,
+    Mode,
     RunConfig,
     RunConfigError,
     Solver,
@@ -286,8 +287,8 @@ def test_a_copy_of_a_checked_wrapper_is_a_checked_wrapper():
     cli = CheckedCli(EXE, DB, env={FORCE_SOLVER_ENV: "highs"}, verify_serializer=False)
     copies = {
         "with_env": cli.with_env({DIRECT_SOLVE_ENV: "off"}),
-        "with_verify_serializer": cli.with_verify_serializer(),
-        "without_verify_serializer": cli.without_verify_serializer(),
+        "serializer-on": cli.under(Mode(serializer=True)),
+        "serializer-off": cli.under(Mode(serializer=False)),
     }
     assert {name: type(copy) for name, copy in copies.items()} == dict.fromkeys(copies, CheckedCli)
     assert copies["with_env"].env == {FORCE_SOLVER_ENV: "highs", DIRECT_SOLVE_ENV: "off"}

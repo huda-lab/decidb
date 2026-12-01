@@ -6,10 +6,11 @@ import pytest
 
 from suites.language.cases import F3_AVG_LIMIT
 from suites.language.scope_cases import answer
+from testkit.harness.config import Mode
 
 
 def native(cli):
-    return cli.without_verify_serializer()
+    return cli.under(Mode(serializer=False))
 
 
 def test_data_reducers_have_no_aggregate_or_check_source_plan(decidb_cli):

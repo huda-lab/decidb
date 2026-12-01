@@ -16,6 +16,7 @@ import pytest
 
 from suites.direct.oracle_common import run
 from suites.language.scope_cases import aligned, scope_solver  # noqa: F401
+from testkit.harness.config import Mode
 from testkit.oracle.language import CONSTANT, GLOBAL, Decision, RelationColumns
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
@@ -441,7 +442,7 @@ def test_a_serialized_plan_keeps_the_caret_of_an_equal_bound_that_takes_two_valu
     """The raising call carries the bound's place as its own query location, which the plan's serialized copy keeps."""
     sql = f"""SELECT id, x FROM {CLASS_BOUND_ROWS} DECIDE x(INT) SUCH THAT x >= 0 AND x <= 10 AND sum(x) by (g) = t.cap
         MAXIMIZE SUM(x)"""
-    decidb_cli.with_verify_serializer().assert_error_at(
+    decidb_cli.under(Mode(serializer=True)).assert_error_at(
         f"SET decide_direct_solve = 'off'; {sql}", kind="Invalid Input Error", at="t.cap"
     )
 
@@ -453,7 +454,7 @@ def test_an_equal_bound_in_a_macro_tail_names_its_group_with_no_caret(decidb_cli
         "CREATE TEMP MACRO m(c) AS TABLE SELECT id, x FROM (VALUES (1, 'a', 1), (2, 'a', 2)) t(id, g, cap) "
         "DECIDE x(INT) SUCH THAT x <= 9 AND sum(x) by (g) = c MAXIMIZE sum(x)"
     )
-    cli = decidb_cli.without_verify_serializer()  # a TEMP MACRO cannot be replayed by the serializer round trip
+    cli = decidb_cli.under(Mode(serializer=False))  # a TEMP MACRO cannot be replayed by the serializer round trip
     for mode in ("off", "auto"):
         message = cli.execute_raw(f"SET decide_direct_solve = '{mode}'; {create}; SELECT * FROM m(cap)").stderr
         assert_error_text(

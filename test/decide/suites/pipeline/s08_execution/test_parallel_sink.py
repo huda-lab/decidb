@@ -10,6 +10,7 @@ import duckdb
 import pytest
 
 from suites.language.scope_cases import scope_solver  # noqa: F401 -- scope_solver is a fixture
+from testkit.harness.config import Mode
 from testkit.harness.output import RESULT_MODE as _RESULT_MODE, parse_quote_rows as _parse_quote_rows
 from testkit.harness.process import run as _run
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
@@ -234,7 +235,7 @@ def test_descents_merged_from_real_threads_reach_the_optimum(decidb_cli, scope_s
         f"SELECT t.id, {decision} {source} DECIDE {decisions} SUCH THAT {constraints} "
         f"MAXIMIZE {objective.format(decision)} ORDER BY t.id"
     )
-    cli = decidb_cli.without_verify_serializer()
+    cli = decidb_cli.under(Mode(serializer=False))
     weights = [row["w"] if weighted else 1 for row in rows]
     # The objective's coefficient of each variable: a decision per row carries its row's weight, one per k the weights
     # of its rows.

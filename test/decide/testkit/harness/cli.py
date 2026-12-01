@@ -105,26 +105,11 @@ class DeciDBCli:
         )
 
     def under(self, mode: Mode) -> Self:
-        """A copy of this wrapper whose queries run under ``mode``: ``with_env(mode.to_env())``, so a variable
-        ``mode`` does not name stays as this wrapper has it."""
-        return self.with_env(mode.to_env())
-
-    def with_verify_serializer(self) -> Self:
-        """A copy of this wrapper that round-trips every bound plan through
-        serialization, whatever the environment says.
-
-        Used by tests asserting that a plan field survives the round trip, so they
-        hold with the suite-wide switch off.
-        """
-        return type(self)(self.exe, self.db, env=self.env, verify_serializer=True)
-
-    def without_verify_serializer(self) -> Self:
-        """A copy of this wrapper that never round-trips plans, whatever the environment says.
-
-        For a script DuckDB's round trip cannot replay: it re-runs a ``CREATE TEMP MACRO``
-        against the read-only database and fails there, with or without DECIDE.
-        """
-        return type(self)(self.exe, self.db, env=self.env, verify_serializer=False)
+        """A copy of this wrapper whose queries run under ``mode``: ``mode.to_env()`` laid over this wrapper's overlay,
+        and the serializer round trip as ``mode.serializer`` names it. What ``mode`` does not name stays as this
+        wrapper has it."""
+        serializer = self.verify_serializer if mode.serializer is None else mode.serializer
+        return type(self)(self.exe, self.db, env={**(self.env or {}), **mode.to_env()}, verify_serializer=serializer)
 
     def _runs(self) -> int:
         """How many times a query runs: twice under ``verify_serializer`` (the harness runs it again on the plan's

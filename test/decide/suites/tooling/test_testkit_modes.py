@@ -97,6 +97,14 @@ def test_under_is_with_env_of_the_modes_overlay(verify):
     assert cli.env == {FORCE_SOLVER_ENV: "gurobi"}
 
 
+@pytest.mark.parametrize("serializer", [False, True], ids=["serializer-off", "serializer-on"])
+def test_under_a_mode_that_names_the_serializer_pins_it(serializer):
+    cli = CheckedCli(EXE, DB, env={FORCE_SOLVER_ENV: "gurobi"}, verify_serializer=not serializer)
+    under = cli.under(Mode(serializer=serializer))
+    assert (type(under), under.env, under.verify_serializer) == (CheckedCli, {FORCE_SOLVER_ENV: "gurobi"}, serializer)
+    assert cli.verify_serializer is not serializer
+
+
 def test_dump_model_runs_its_query_under_direct_solve_off(monkeypatch, tmp_path):
     """``dump_model`` lays ``Mode(direct=DirectSolve.OFF)`` over the wrapper's own overlay, which it otherwise keeps."""
     calls = []

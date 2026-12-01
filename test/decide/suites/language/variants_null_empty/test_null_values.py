@@ -18,6 +18,7 @@ import subprocess
 
 import pytest
 
+from testkit.harness.config import Mode
 from testkit.judge.alignment import by_template
 from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, VarType
@@ -263,7 +264,7 @@ def test_a_null_test_the_statistics_decide_is_not_read(decidb_cli, oracle_solver
         CREATE TEMP TABLE w AS FROM (VALUES {values}) t(id, c, p);
         SELECT id, x FROM (FROM w DECIDE x(INT) SUCH THAT x <= 3 AND SUM(c * x) <= 4 MAXIMIZE SUM(p * x)) q
         ORDER BY id"""
-    cli = decidb_cli.without_verify_serializer()
+    cli = decidb_cli.under(Mode(serializer=False))
     # In a process of its own: the dump names generated terms, which the wrapper's leak check refuses.
     dumped = subprocess.run(
         [cli.exe, "-c", "SET decide_debug = 'tree,bodies'; " + sql],

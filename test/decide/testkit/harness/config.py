@@ -79,11 +79,17 @@ class Native(StrEnum):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Mode:
     """The mode a test names for some of its queries: a forced backend, a direct-solve mode, a native-constructs
-    value. A field left ``None`` names nothing, so the wrapper keeps that variable as it has it."""
+    value, the serializer round trip. A field left ``None`` names nothing, so the wrapper keeps that setting as it has
+    it."""
 
     solver: Solver | None = None
     direct: DirectSolve | None = None
     native: Native | None = None
+    #: Round-trip every bound plan through serialization (``PRAGMA verify_serializer``) whatever the run's switch says:
+    #: ``True`` for a test that a plan field survives the round trip, ``False`` for a script the round trip cannot
+    #: replay, such as a ``CREATE TEMP MACRO``, which it re-runs against the read-only database. The wrapper reads it,
+    #: not DeciDB, so ``to_env`` leaves it out.
+    serializer: bool | None = None
 
     def to_env(self) -> dict[str, str]:
         """The overlay that sets the fields this mode names: each field's variable, spelled as its member's value."""

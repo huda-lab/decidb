@@ -10,6 +10,8 @@ import re
 
 import pytest
 
+from testkit.harness.config import Mode
+
 _DATA = "(VALUES (1, 'a', 5, 7), (2, 'b', 6, 7)) t(id, g, cap, v)"
 _OFF = "SET decide_direct_solve='off'; "
 
@@ -96,7 +98,7 @@ def test_a_macro_argument_in_a_decide_tail_does_not_borrow_the_bodys_text(decidb
     head = "EXPLAIN SELECT * FROM m(x"
     call = head + " " * (create.index(">=") - len(head)) + "<= 3)"
     assert call.index("<=") == create.index(">=")
-    plan = re.sub(r"[│\s]", "", decidb_cli.without_verify_serializer().execute_raw(f"{_OFF}{create}; {call}").stdout)
+    plan = re.sub(r"[│\s]", "", decidb_cli.under(Mode(serializer=False)).execute_raw(f"{_OFF}{create}; {call}").stdout)
     assert "x>=0" in plan and "x<=3" in plan and "x<=0" not in plan, plan
 
 
@@ -107,7 +109,7 @@ def test_a_between_in_a_macro_tail_with_an_argument_is_written_from_its_halves(d
         "CREATE TEMP MACRO m(c) AS TABLE SELECT id, x FROM (VALUES (1, 5), (2, 6)) t(id, cap) "
         "DECIDE x(INT) SUCH THAT x <= 9 AND x BETWEEN 1 AND c MAXIMIZE sum(x)"
     )
-    cli = decidb_cli.without_verify_serializer()
+    cli = decidb_cli.under(Mode(serializer=False))
     plan = re.sub(r"[│\s]", "", cli.execute_raw(f"{_OFF}{create}; EXPLAIN SELECT * FROM m(3)").stdout)
     assert "xBETWEEN1AND3≡x>=1≡x<=3" in plan, plan
 
@@ -121,7 +123,7 @@ def test_a_reducer_in_a_macro_body_keeps_its_name_in_the_bound_check(decidb_cli)
         "SELECT id, x FROM (VALUES (1, 'a', 'inf'::DOUBLE), (2, 'a', '-inf'::DOUBLE), (3, 'b', 7.0::DOUBLE)) "
         "t(id, g, cap) DECIDE x(REAL) SUCH THAT x <= 3 AND SUM(x) by (g) <= ts(cap) MAXIMIZE SUM(x)"
     )
-    cli = decidb_cli.without_verify_serializer()
+    cli = decidb_cli.under(Mode(serializer=False))
     cli.assert_error_at(f"{_OFF}{create}; {query}", kind="Invalid Input Error", at="ts(cap)")
 
 
@@ -130,6 +132,6 @@ def test_a_macro_without_arguments_in_its_tail_keeps_its_text(decidb_cli):
         "CREATE TEMP MACRO n() AS TABLE SELECT id, x FROM (VALUES (1, 5)) t(id, cap) "
         "DECIDE x(INT) SUCH THAT SUM(x) <= 3 MAXIMIZE sum(x)"
     )
-    cli = decidb_cli.without_verify_serializer()  # a TEMP MACRO cannot be replayed by the serializer round trip
+    cli = decidb_cli.under(Mode(serializer=False))  # a TEMP MACRO cannot be replayed by the serializer round trip
     plan = re.sub(r"[│\s]", "", cli.execute_raw(f"{_OFF}{create}; EXPLAIN SELECT * FROM n()").stdout)
     assert "SUM(x)<=3" in plan, plan
