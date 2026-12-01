@@ -6,10 +6,35 @@ instance, so its payload, fallback or range error must travel with the value unt
 Cites: guide §5.6, guide §6.2, D5.
 """
 
+import math
+
 import pytest
 
 from testkit.harness.output import assert_no_internal_leak
-from suites.language.scope_cases import answer
+from testkit.oracle.language import (
+    AnrModel,
+    At,
+    Col,
+    Const,
+    Decision,
+    Objective,
+    Over,
+    Range,
+    Var,
+    clause,
+    le,
+    next_,
+    previous,
+    reduce,
+)
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.judge.answer import judge_language
+from testkit.oracle.tolerance import SOLVER
+from suites.language.scope_cases import answer, scope_solver, table_rows  # noqa: F401 -- fixture
+
+#: `sqrt(t.c)` as the oracle reads it: a negative value is a NaN, which raises wherever an instance reads it.
+SQRT_C = Col(lambda row: math.sqrt(row["c"]) if row["c"] >= 0 else math.nan)
+X = Var("x")
 
 
 FRAME_ERRORS = [
@@ -17,7 +42,7 @@ FRAME_ERRORS = [
         "at(previous: sqrt(t.c))",
         (-4.0, 9.0, 7.0),
         2,
-        3,
+        At(previous(), SQRT_C, Over("p")),
         "square root",
         id="point-payload",
     ),
@@ -25,7 +50,7 @@ FRAME_ERRORS = [
         "at(next else sqrt(t.c): 4)",
         (4.0, 9.0, -1.0),
         3,
-        4,
+        At(next_(), Const(4), Over("p"), fallback=SQRT_C),
         "square root",
         id="point-fallback",
     ),
@@ -33,7 +58,7 @@ FRAME_ERRORS = [
         "sum(from previous to previous: sqrt(t.c))",
         (-4.0, 9.0, 7.0),
         2,
-        3,
+        Range("sum", previous(), previous(), SQRT_C, Over("p")),
         "square root",
         id="range-payload",
     ),
@@ -41,7 +66,7 @@ FRAME_ERRORS = [
         "sum(from next to next else sqrt(t.c): 4)",
         (4.0, 9.0, -1.0),
         3,
-        4,
+        Range("sum", next_(), next_(), Const(4), Over("p"), fallback=SQRT_C),
         "square root",
         id="range-fallback",
     ),
@@ -49,7 +74,7 @@ FRAME_ERRORS = [
         "min(from previous to previous: t.c)",
         ("NaN", 9.0, 7.0),
         2,
-        9,
+        Range("min", previous(), previous(), Col("c"), Over("p")),
         "is NaN on some rows",
         id="range-fold",
     ),
@@ -67,17 +92,30 @@ def _query(frame, cells, failed_anchor, consumed):
         MAXIMIZE sum(x) ORDER BY id"""
 
 
-@pytest.mark.parametrize("frame,cells,failed_anchor,total,error", FRAME_ERRORS)
+@pytest.mark.parametrize("frame,cells,failed_anchor,oracle_frame,error", FRAME_ERRORS)
 def test_a_frame_failure_without_a_consuming_instance_is_deferred(
-    decidb_cli, frame, cells, failed_anchor, total, error
+    decidb_cli, scope_solver, frame, cells, failed_anchor, oracle_frame, error
 ):
     """Only a NULL-key anchor reads the bad value; the remaining instance still enforces its good bound."""
-    rows = answer(decidb_cli, _query(frame, cells, failed_anchor, consumed=False))
-    assert sum(row["x"] for row in rows) == pytest.approx(total)
+    rows = table_rows(
+        ("id", "g", "k", "p", "c"),
+        [(i, "a", None if i == failed_anchor else 1, i, float(value)) for i, value in enumerate(cells, 1)],
+    )
+    clauses = [clause(le(X, 100)), clause(le(reduce("sum", X, by=("g",)), oracle_frame), per=("k",))]
+    objective = Objective(ObjSense.MAXIMIZE, reduce("sum", X))
+    model = AnrModel(rows, [Decision("x", var_type=VarType.CONTINUOUS)])
+    expected = model.solve(scope_solver, clauses, objective)
+    assert expected.status == SolverStatus.OPTIMAL, expected.status
+    reached = judge_language(
+        model, answer(decidb_cli, _query(frame, cells, failed_anchor, consumed=False)), clauses, objective
+    )
+    assert reached == pytest.approx(expected.objective, abs=SOLVER)
 
 
-@pytest.mark.parametrize("frame,cells,failed_anchor,total,error", FRAME_ERRORS)
-def test_a_frame_failure_is_raised_when_an_instance_consumes_it(decidb_cli, frame, cells, failed_anchor, total, error):
+@pytest.mark.parametrize("frame,cells,failed_anchor,oracle_frame,error", FRAME_ERRORS)
+def test_a_frame_failure_is_raised_when_an_instance_consumes_it(
+    decidb_cli, frame, cells, failed_anchor, oracle_frame, error
+):
     """The same anchor now has a class: deferral must preserve and report its original failure."""
     result = decidb_cli.execute_raw(_query(frame, cells, failed_anchor, consumed=True))
     assert error in result.stderr, result.stderr

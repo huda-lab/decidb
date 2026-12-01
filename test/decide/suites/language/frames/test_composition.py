@@ -49,7 +49,8 @@ from suites.language.scope_cases import (
     on_highs_too,
 )  # noqa: F401 -- fixture
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
-from testkit.judge.answer import judge_language
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle, judge_language, judge_rows
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 from testkit.judge.errors import INFEASIBLE
 
@@ -466,13 +467,19 @@ class TestUnderAbs:
     def test_an_l0_norm_counts_the_members_left(self, decidb_cli):
         """`norm(e, 0)` counts the members where `e` is not 0, and the first period is no
         member: with caps 4, 6, 1, 5 and at most one change, the third period's cap of 1
-        forces the change into the second or third member -- 4, 4, 1, 1 is 10, beside
-        1, 1, 1, 5 at 8. Were the first period a member `x1 - 0`, it would be a change of
-        its own, and 1, 1, 1, 1 the best at 4."""
+        forces the change into the second or third member. Were the first period a member
+        `x1 - 0`, it would be a change of its own. Judged by enumeration, which a count of
+        nonzeros needs."""
         sql = _single("x <= t.v AND norm(x - at(previous: x) over (t.period), 0) <= 1")
         result = decidb_cli.execute_raw(sql)
         assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-        assert [int(row["x"]) for row in answer(decidb_cli, sql)] == [4, 4, 1, 1]
+        caps = [min(9, row[2]) for row in SINGLE_ROWS]
+        domains = {f"x{i}": range(cap + 1) for i, cap in enumerate(caps)}
+
+        def changes(a):
+            return sum(a[f"x{i}"] != a[f"x{i - 1}"] for i in range(1, len(caps)))
+
+        judge_rows(answer(decidb_cli, sql), domains, lambda a: changes(a) <= 1, lambda a: sum(a.values()))
 
     def test_a_reducer_under_abs_whose_frame_cannot_miss_is_read(self, decidb_cli, scope_solver):
         """With an `else`, the reducer under `abs` reads a member at every period, so it is
@@ -530,13 +537,12 @@ class TestUnderAbs:
         free, so row 1 read `x1 <= 5`."""
         sql = f"""SELECT id, x FROM (VALUES (1, 1, {first_demand}), (2, 2, 5)) t(id, p, d) DECIDE x(REAL)
             SUCH THAT x <= 9 AND abs(x - {read}) + x <= 5 MAXIMIZE sum(x) ORDER BY id"""
-        assert [row["x"] for row in answer(decidb_cli, sql)] == [9, 5]
         rows = table_rows(("id", "p", "d"), ((1, 1, None if first_demand == "NULL" else 5), (2, 2, 5)))
         clauses = [CAP, clause(le(Abs(X - oracle_read) + X, 5))]
         _judged(decidb_cli, scope_solver, sql, rows, REAL_X, clauses, MAXIMIZE_X)
 
-    @pytest.mark.parametrize("bound, expected", [(8, None), (2, 2.0)])
-    def test_a_reducer_emptied_by_its_when_under_abs(self, decidb_cli, scope_solver, bound, expected):
+    @pytest.mark.parametrize("bound, feasible", [(8, False), (2, True)])
+    def test_a_reducer_emptied_by_its_when_under_abs(self, decidb_cli, scope_solver, bound, feasible):
         """Group b keeps no row for `max(when t.c: x)`, so it has no value, and nor has the
         `abs` of rows 3 and 4: the sum reads rows 1 and 2 alone, |x1 - m| + |x2 - m| with m
         their maximum. It cannot reach 8 with every x at most 5, and reaches 2 at x2 = 2. The
@@ -550,28 +556,35 @@ class TestUnderAbs:
         clauses = [clause(le(X, 5)), clause(ge(reduce("sum", Abs(X - largest)), bound))]
         model = AnrModel(rows, REAL_X)
         oracle = model.solve(scope_solver, clauses, MINIMIZE_X)
-        if expected is None:
+        if not feasible:
             assert re.search(INFEASIBLE, result.stderr), result.stderr
             assert oracle.status == SolverStatus.INFEASIBLE, oracle.status
             return
-        assert sum(row["x"] for row in answer(decidb_cli, sql)) == pytest.approx(expected)
         # The oracle's `abs` of a reducer is a MIP: its optimum is within its own gap.
         assert oracle.status == SolverStatus.OPTIMAL, oracle.status
         reached = judge_language(model, answer(decidb_cli, sql), clauses, MINIMIZE_X)
         assert reached == pytest.approx(oracle.objective, abs=ORACLE_GAP)
 
-    def test_a_square_beside_the_frame_goes_with_its_member(self, decidb_cli_gurobi):
+    def test_a_square_beside_the_frame_goes_with_its_member(self, decidb_cli_gurobi, oracle_solver):
         """`sum(power(x, 2) + at(previous: t.v))`: the frame's NULL test drops the whole
         member, its square included, so the row reads the squares of A2, A3 and B2 and the
-        values 4, 6 and 7 they read: x2² + x3² + x5² <= 73. With every other x at its cap of
-        9, the most the three reach is 14 (6, 4, 4 or 5, 5, 4), 41 in all. A quadratic row
-        needs Gurobi."""
+        values 4, 6 and 7 they read. A quadratic row needs Gurobi."""
         sql = _edge(f"sum(power(x, 2) + at(previous: t.v) {TL}) <= 90")
         result = decidb_cli_gurobi.execute_raw(sql)
         assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-        x = [int(row["x"]) for row in answer(decidb_cli_gurobi, sql)]
-        assert x[1] ** 2 + x[2] ** 2 + x[4] ** 2 <= 73, x
-        assert (x[0], x[3], x[5]) == (9, 9, 9) and sum(x) == 41, x
+        rows, cols = decidb_cli_gurobi.execute(sql)
+        # Rows 2, 3 and 5 read rows 1, 2 and 4; rows 1, 4 and 6 have no previous period.
+        previous_row = {2: 1, 3: 2, 5: 4}
+        oracle_solver.create_model("square_beside_a_frame")
+        for row in EDGE_ROWS:
+            oracle_solver.add_variable(f"x_{row[0]}", VarType.INTEGER, lb=0.0, ub=9.0)
+        read = sum(EDGE_ROWS[r - 1][3] for r in previous_row.values())
+        squares = {(f"x_{i}", f"x_{i}"): 1.0 for i in previous_row}
+        oracle_solver.add_quadratic_constraint({}, squares, "<=", 90.0 - read, name="members")
+        oracle_solver.set_objective({f"x_{row[0]}": 1.0 for row in EDGE_ROWS}, ObjSense.MAXIMIZE)
+        oracle = oracle_solver.solve()
+        assert oracle.status == SolverStatus.OPTIMAL
+        judge_against_oracle(rows, cols, oracle, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
 # ---------------------------------------------------------------------------
@@ -841,14 +854,21 @@ class TestDefects:
     def test_a_skipped_instance_keeps_a_products_rows(self, decidb_cli):
         """The same for a Boolean product inside the sum: its rows define each member.
         With b fixed to 1, sum(b * x) is sum(x), and the instances of periods 2 and 3 hold
-        sum(x) + x1 <= 4 and sum(x) + x2 <= 4: the best is 0, 0, 4."""
+        sum(x) + x1 <= 4 and sum(x) + x2 <= 4. Judged by enumeration."""
         rows = ((1, 1, 4, 2), (2, 2, 6, 1), (3, 3, 1, 3))
         sql = f"""SELECT id, x, b {table('t', SINGLE, rows)} DECIDE x(INT), b(BOOL)
             SUCH THAT x <= 9 AND b >= 1 AND sum(b * x) + at(previous: x) over (t.period) <= 4
             MAXIMIZE sum(x) ORDER BY id"""
         result = decidb_cli.execute_raw(sql)
         assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-        assert [int(row["x"]) for row in answer(decidb_cli, sql)] == [0, 0, 4]
+        domains = {**{f"x{i}": range(10) for i in range(3)}, **{f"b{i}": range(2) for i in range(3)}}
+
+        def feasible(a):
+            total = sum(a[f"b{i}"] * a[f"x{i}"] for i in range(3))
+            # Periods 2 and 3 read the previous period's x; period 1 has none, so its instance is skipped.
+            return all(a[f"b{i}"] >= 1 for i in range(3)) and all(total + a[f"x{i - 1}"] <= 4 for i in (1, 2))
+
+        judge_rows(answer(decidb_cli, sql), domains, feasible, lambda a: sum(a[f"x{i}"] for i in range(3)))
 
     @BOTH_SOLVERS
     @pytest.mark.parametrize(
@@ -983,23 +1003,21 @@ KEPT_FIRST = WHEN_ROWS[1:] + WHEN_ROWS[:1]
 
 class TestAnAbsUnderAWhen:
     """`abs` of a reducer inside another reducer's `when`: the auxiliary has no value on a row the `when` rejects (D88),
-    so its definition stands on a row where it has one, whichever comes first. The sums are worked out by hand."""
+    so its definition stands on a row where it has one, whichever comes first. The oracle judges each answer."""
 
     @pytest.mark.parametrize(
-        "rows, clause, total, body",
+        "rows, clause, body",
         [
             # |x2 + x4| counts once per kept row, twice: x2 + x4 <= 2, and the rejected rows hold 5 each.
             pytest.param(
                 WHEN_ROWS,
                 "sum(when t.p: abs(sum(x))) <= 4",
-                12,
                 le(reduce("sum", Abs(reduce("sum", X)), when=lambda row: row["p"]), 4),
                 id="rejected-first-sum-of-abs-of-a-sum",
             ),
             pytest.param(
                 KEPT_FIRST,
                 "sum(when t.p: abs(sum(x))) <= 4",
-                12,
                 le(reduce("sum", Abs(reduce("sum", X)), when=lambda row: row["p"]), 4),
                 id="kept-first-sum-of-abs-of-a-sum",
             ),
@@ -1007,7 +1025,6 @@ class TestAnAbsUnderAWhen:
             pytest.param(
                 KEPT_FIRST,
                 "sum(when t.p: abs(sum(x) by (t.g))) <= 4",
-                14,
                 le(reduce("sum", Abs(reduce("sum", X, by=("g",))), when=lambda row: row["p"]), 4),
                 id="kept-first-by-key",
             ),
@@ -1015,16 +1032,14 @@ class TestAnAbsUnderAWhen:
             pytest.param(
                 WHEN_ROWS,
                 "max(when t.p: abs(sum(x))) <= 4",
-                14,
                 le(reduce("max", Abs(reduce("sum", X)), when=lambda row: row["p"]), 4),
                 id="rejected-first-max-of-abs",
             ),
         ],
     )
-    def test_the_definition_stands_whichever_row_comes_first(self, decidb_cli, scope_solver, rows, clause, total, body):
+    def test_the_definition_stands_whichever_row_comes_first(self, decidb_cli, scope_solver, rows, clause, body):
         sql = f"""SELECT id, x {table('t', ('id', 'p', 'g'), rows)} DECIDE x(REAL)
             SUCH THAT x <= 5 AND {clause} MAXIMIZE sum(x) ORDER BY id"""
-        assert sum(row["x"] for row in answer(decidb_cli, sql)) == pytest.approx(total)
         model_rows = table_rows(("id", "p", "g"), sorted(rows))
         _judged(decidb_cli, scope_solver, sql, model_rows, REAL_X, [_cap(5), _clause(body)], MAXIMIZE_X)
 
