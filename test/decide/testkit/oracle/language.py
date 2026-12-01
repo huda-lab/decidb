@@ -1083,9 +1083,17 @@ class AnrModel:
 
     # -- solving ------------------------------------------------------------------
 
-    def solve(self, solver: RecordingSolver, clauses: Sequence[Scope], objective: Objective | None) -> Solution:
+    def solve(
+        self,
+        solver: RecordingSolver,
+        clauses: Sequence[Scope],
+        objective: Objective | None,
+        state: Callable[[RecordingSolver, Callable[[str, int], str]], None] | None = None,
+    ) -> Solution:
         """The optimum of the model the language defines, extrema and absolute values
-        stated exactly."""
+        stated exactly. ``state`` adds what this evaluator does not state (a product of
+        decisions, ``IN``, ``norm(e, 0)``) to the model, given each decision's solver
+        column at a row."""
         instances = self.generate(clauses)
         form = self.objective_form(objective)
         solver.create_model("anr_oracle")
@@ -1164,6 +1172,8 @@ class AnrModel:
                 solver.add_variable(side, VarType.BINARY)
                 solver.add_indicator_constraint(side, 1, row, "<=", below)
                 solver.add_indicator_constraint(side, 0, row, ">=", above)
+        if state is not None:
+            state(solver, lambda name, i: names[self._column(name, i)])
         objective_row, objective_constant = coefficients(form)
         solver.set_objective(objective_row, objective.sense if objective else ObjSense.MAXIMIZE)
         result = solver.solve()
