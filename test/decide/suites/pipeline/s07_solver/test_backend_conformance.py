@@ -8,8 +8,7 @@ class, each cell ``solves`` or ``refuses``. Its columns are the classes every ba
 query per column and the oracle's model of it. A cell that solves is judged against that model with every check of the
 judge (``testkit/judge/answer.py``): DeciDB's values are within their bounds, hold every row and reach the optimum. A
 cell that refuses raises its cause, a key of the causes' table of errors.md §3, at its place. The Gurobi cells run on
-``decidb_cli_gurobi``, which skips them as "Gurobi not available" where gurobipy is missing, and pins Gurobi, so the
-``ci`` tier leaves them out (``testkit/plugins/tiers.py``).
+``decidb_cli_gurobi``, which skips them as "Gurobi not available" where gurobipy is missing.
 
 Neither SQL nor the binary lists the backends or the model classes, so both are read from the source text: the
 registry, ``REGISTERED_BACKENDS`` of ``src/decidb/solver/solver_registry.cpp``, and the header's structs. A backend
