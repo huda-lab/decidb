@@ -6,13 +6,6 @@ to run. How to write a test function, with a worked example, is [oracle.md](orac
 repository root after `make release`; the four modes of `test/decide/modes.sh` are no switch,
 `DECIDB_TEST_DIRECT_SOLVE=off`, `DECIDB_VERIFY_SERIALIZER=1` and `DECIDB_FORCE_SOLVER=highs`.
 
-After adding or moving a test module, rerun both generators and commit their pages, or `suites/tooling/` fails:
-
-```bash
-test/decide/.venv/bin/python test/decide/tools/inventory.py
-test/decide/.venv/bin/python test/decide/tools/citations.py
-```
-
 ## A language construct
 
 - **Touch.** The layer that owns it in `src/` (parser, binder, canonicalizer, optimizer); its section of
@@ -21,9 +14,9 @@ test/decide/.venv/bin/python test/decide/tools/citations.py
   `test/decide/golden/corpus.sql` when it changes the model a query builds.
 - **The test.** Each case judged by the first oracle rung that states it (design.md § The oracle ladder): the language
   oracle when it can, else enumeration, else a recorded model. The module's docstring ends with a `Cites:` paragraph
-  naming the guide sections and decisions it pins; `test_every_language_module_cites_what_it_pins`
-  (`suites/tooling/test_tools_citations.py`) fails until it does, and `test_the_citations_page_is_current` until the
-  page is regenerated. A clause position a reducer can stand in also gets a place in the reducer grid (below).
+  naming the guide sections and decisions it pins; `test_every_language_module_cites_refs_that_exist`
+  (`suites/tooling/test_tools_citations.py`) fails until it does, and while a citation names nothing. A clause position
+  a reducer can stand in also gets a place in the reducer grid (below).
 - **Run.** `./test/decide/run_tests.sh -k <module>` in the four modes; `make decide-golden` and read any diff before
   regenerating (oracle.md §9).
 
@@ -69,8 +62,7 @@ test/decide/.venv/bin/python test/decide/tools/citations.py
 
 - **Touch.** `testkit/harness/config.py`: the variable's name, its field of `RunConfig` and its strict parse, and a
   field of `Mode` when a test names it for its own queries; `testkit/harness/cli.py`, which hands it to DeciDB; a line
-  of `test/decide/modes.sh` when the matrix runs it as a fifth mode; the rule of `testkit/plugins/tiers.py` when it
-  chooses the backend; `test/decide/README.md` § Modes.
+  of `test/decide/modes.sh` when the matrix runs it as a fifth mode; `test/decide/README.md` § Modes.
 - **The test.** `suites/tooling/test_matrix_modes.py` fails when a switch of `modes.sh` is not one the kit reads, and
   `suites/tooling/test_testkit_modes.py` checks `Mode` and `under`. A test that needs a mode names it with
   `decidb_cli.under(Mode(...))`, never by setting the variable.

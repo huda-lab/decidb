@@ -2,7 +2,8 @@
 
 Why each feature area is tested as it is: the shape a case needs so that a wrong formulation gives a wrong answer, and
 whether its tests check optimality (oracle) or only feasibility. The tests of each area are in
-[inventory.md](inventory.md), and the guide sections, decisions and stages they pin in [citations.md](citations.md).
+the folders of `test/decide/suites/` (design.md § Where a test goes), and `test/decide/tools/citations.py` prints the
+guide sections, decisions and stages they pin.
 The quality levels and the rules for new tests are in [README.md](README.md); the scoping language's suite is in
 [scope_suite.md](scope_suite.md); open gaps are in [todo.md](todo.md).
 

@@ -26,7 +26,7 @@ The rest of this page is the Python suite.
 | `messages/` | Errors, warnings, EXPLAIN, settings |
 | `diagnose/` | DIAGNOSE |
 | `robustness/` | Fuzz smoke, fixed fuzz defects, edge cases |
-| `workloads/` | TPC-H end to end |
+| `workloads/` | Whole workloads: TPC-H end to end, large inputs, and the benchmark, profiler and coverage scripts |
 | `tooling/` | The kit's own tests |
 
 `language/` and `pipeline/` hold two kinds of test. A language test exists because the guide promises something: it
@@ -36,7 +36,6 @@ branch goes. The folder tells a reviewer which of the two a deleted test was. A 
 than `05_optimizer` because a Python package name cannot start with a digit.
 
 A support module sits in the folder of the tests it serves (`direct/oracle_common.py`, `diagnose/relation.py`).
-`inventory.md` lists every folder and module.
 
 ## The kit's layers
 
@@ -51,9 +50,8 @@ A support module sits in the folder of the tests it serves (`direct/oracle_commo
 | `plugins/` | The pytest plugins `pytest.ini` loads with `-p` | the kit |
 | `suites/` | The tests (outside the kit) | the kit |
 
-`testkit/layers.py` holds the table and its rules, and `suites/tooling/test_testkit_layers.py` checks them by parsing
-every module with `ast`, as import-linter does. Only `oracle/solvers/` imports gurobipy, inside a function, so the kit
-imports on a host without it. The kit needs Python 3.11 or newer.
+Only `oracle/solvers/` imports gurobipy, inside a function, so the kit imports on a host without it. The kit needs
+Python 3.11 or newer.
 
 ## The oracle ladder
 
@@ -75,8 +73,9 @@ A test uses the first rung that can state its problem. No rung reads SQL, and a 
 `oracle/cache.py` keys an oracle result by content: the recorded model, its solve settings and the text of the replay
 file. Two tests that build one model share an entry, a test can move or take another name without solving again, and
 any change to a model solves it again. Only definite results (optimal, infeasible, unbounded) are stored. xdist workers
-report their entries to the controller, which merges and writes the file once. `make decide-test` passes
-`--oracle-prune`, which drops the entries a passing run of the whole suite did not use; no other run prunes.
+report their entries to the controller, which merges and writes the file once. `make decide-test` runs the whole
+suite with `--oracle-prune`, which drops the entries the run did not use when it exits 0 and every worker sends its
+report; no other run prunes.
 
 The key holds neither the gurobipy version nor host-level Gurobi parameters. After a gurobipy upgrade, delete
 `results/oracle_cache.v2.json` once.
@@ -94,23 +93,21 @@ reference's variables:
 5. the objective reaches the optimum.
 
 `judge` raises the checks its caller names, and fails a check it names but cannot decide (a completion with no
-backend, a reference with no model): a judgment that cannot decide never passes. `compare_solutions`, `judge_rows`,
-`judge_assignment` and `judge_language` are Adapters over it, each raising what its comparison raises.
+backend, a reference with no model): a judgment that cannot decide never passes. `judge_rows` and `judge_language` are
+Adapters over it, each raising its first finding as a plain assertion.
 
 `judge_against_oracle` judges DeciDB's rows, lined up by the test's alignment (`judge/alignment.py`), against the
-whole model the oracle solved, every check enforced. A test that builds a gurobipy model of its query calls it, or
-`compare_solutions`, which checks the objective and then calls it with `by_data`. Every test runs inside `strictly()`
-(`judge/strict.py`, an autouse fixture in `conftest.py`), which records the model of each oracle solve so the judgment
-can read it. `by_data` pairs the rows with the oracle's data by rank: each data row starts with the columns the answer prints beside its decisions, in
-the order it prints them, and further fields are model inputs the answer does not print. A pair is checked over the
-printed columns; a data row narrower than them is a finding.
+whole model the oracle solved, every check enforced. A test that builds a gurobipy model of its query calls it with
+`by_data` or `by_template`; a query that prints only a total compares that number with the oracle's optimum by a plain
+assert. Every test runs inside `strictly()` (`judge/strict.py`, an autouse fixture in `conftest.py`), which records the
+model of each oracle solve so the judgment can read it. `by_data` pairs the rows with the oracle's data by rank: each
+data row starts with the columns the answer prints beside its decisions, in the order it prints them, and further
+fields are model inputs the answer does not print. A pair is checked over the printed columns; a data row narrower
+than them is a finding.
 
 A test never sees a known bug and passes. A test that reproduces one asserts the correct behavior and carries
 `@pytest.mark.xfail(strict=True, reason="BUG-<n>: ...")`, naming an open entry of `../issues/bugs.md`; once the bug is
 fixed the xfail passes and fails the run.
-
-`judge/mutants.py` breaks each kind of reference in one stated way, and `plugins/judge_mutants.py` (loaded with `-p`)
-checks that the judge rejects every mutant (mutation analysis of the judge itself).
 
 Tolerances are named by the source of error they allow for, in `oracle/tolerance.py` (`SOLVER`, `ORACLE_GAP`,
 `FLOAT`, ...). A check takes a name; a constant measured on one rule's cases sits in the file's register with its
@@ -145,15 +142,14 @@ backends takes `mode_cli` by indirect parametrization. A direct-solve module dec
 
 ## Tiers
 
-Five marks select parts of the suite; none leaves a test out of a run that does not ask for it.
+Three marks, each written on the test, select parts of the suite; none leaves a test out of a run that does not ask
+for it.
 
-| Mark | Set by | Selects |
-|---|---|---|
-| `smoke` | written on the test | one case per guide section, direct-solve rule, error phase and DIAGNOSE kind (`make decide-smoke`) |
-| `timing` | written on the test | tests that wait on a real clock |
-| `large_scale` | written on the test | oracle-checked tests on hundreds to thousands of rows |
-| `workloads` | `plugins/tiers.py` | tests on the generated TPC-H copy, or under `suites/workloads/` |
-| `ci` | `plugins/tiers.py` | tests that run on HiGHS with gurobipy's bundled licence, no network and no real clock |
+| Mark | Selects |
+|---|---|
+| `smoke` | one case per guide section, direct-solve rule, error phase and DIAGNOSE kind (`make decide-smoke`) |
+| `timing` | tests that wait on a real clock |
+| `large_scale` | oracle-checked tests on hundreds to thousands of rows |
 
 `pytest.ini` passes `--strict-markers`, so a mark it does not register fails collection. Which feature a test covers is
 said by its folder and its citations, not by a mark.
@@ -179,18 +175,14 @@ reaches. It is a category-partition grid (Ostrand and Balcer): 8 reducers × 20 
 promise of guide §5, so a new reducer is one entry and a new place one row, and an aggregate DeciDB starts to accept
 fails the catalog test until it has its entry.
 
-## Citations and the generated pages
+## Citations
 
 A test names what it pins: a `Cites:` paragraph in the docstring of a module, class or function, or `cites=` on a case
 record. A citation is `guide §N[.M]`, a decision `D<n>` or `S<n>` of `../language/decisions.md`, or `stage NN`, which a
-module under `suites/pipeline/sNN_*/` cites by its folder. Every module under `suites/language/` cites.
-Two tools write the pages from the tree, parsing with `ast`:
-
-- [inventory.md](inventory.md): every folder of the suite, what it tests and its files (`tools/inventory.py`);
-- [citations.md](citations.md): per guide section, decision and stage, the tests that cite it, and what nothing cites
-  (`tools/citations.py`).
-
-`suites/tooling/` fails when either page is stale.
+module under `suites/pipeline/sNN_*/` cites by its folder. Every module under `suites/language/` cites in its own
+docstring, and `suites/tooling/test_tools_citations.py` fails when one does not or when a citation names nothing.
+`tools/citations.py` reads the tree with `ast` and prints, per guide section, decision and stage, the tests that cite
+it, and what nothing cites.
 
 ## Always-on checks
 

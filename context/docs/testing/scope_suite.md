@@ -46,11 +46,11 @@ defines from their language oracle statements through `RecordingSolver`. Because
 a test that keeps passing after its SQL is respelled shows the two spellings mean the
 same thing.
 
-- **`ScopeModel`** — keyed declarations. A `Decision` is one per row (`PER_ROW`), one
-  per class of a key of row columns, or one for the whole query (`GLOBAL`, `per ()`);
+- **`ScopedModel`** — keyed declarations and the clause scopes, in one class. A `Decision` is one per row (`PER_ROW`),
+  one per class of a key of row columns, or one for the whole query (`GLOBAL`, `per ()`);
   the model has one solver column per class. Clauses are `RowClause` (once per row) and
   `SumClause` (one sum over all rows); an `Objective` counts bare query-wide terms once.
-- **`ScopedModel`** — the clause scopes. `Scoped` is `[when c] [per K]: lhs sense rhs`,
+- **The clause scopes.** `Scoped` is `[when c] [per K]: lhs sense rhs`,
   each side a sum of parts: a tuple term (a function of the row), a `Reduce`
   (`factor * agg([when c] [per K]: body) by (key)`) or, in the objective, a `Nested`
   two-level form `outer(per k: inner(body) by (k))`. A `ScopedObjective` is generated
@@ -71,8 +71,8 @@ same thing.
 - **The run-time error.** `check` raises `ScopeError` before any model is built, carrying the phrase
   DeciDB's message carries: `objective_variants` ("would be produced more than once": the objective's
   one class holds two variants, D72).
-- **Solving and judging share one generator.** `solve_scoped` returns the optimum of the
-  model; `judge_scoped` checks DeciDB's answer, row-aligned with the oracle's rows, and
+- **Solving and judging share one generator.** `solve` returns the optimum of the
+  model; `judge` checks DeciDB's answer, row-aligned with the oracle's rows, and
   returns the objective it reaches: every row of a decision's class shows one value, a
   whole-numbered decision is whole and within its bounds, and every generated clause
   holds. Both build their clauses with the same code, so they cannot drift apart.
@@ -99,8 +99,8 @@ order), `dump_counts` (`num_vars` and `num_rows` from `DECIDB_DUMP_MODEL`) and
 For a model the scope statements cannot state — a product of decisions, `POWER`, an L0
 count, `<>` over an `AVG` — a test names each solver column with a small whole-number
 domain and writes the constraints and the objective as Python over one assignment.
-`optimum` enumerates every assignment; `judge_rows` and `judge_assignment`
-(`testkit/judge/answer.py`) check DeciDB's answer against the same statement, through the
+`optimum` enumerates every assignment; `judge_rows`
+(`testkit/judge/answer.py`) checks DeciDB's answer against the same statement, through the
 one judge's enumerated reference.
 
 ### `testkit/oracle/language.py` — the full ANR language
@@ -168,7 +168,7 @@ variants, 2 nesting, 4 point frames and 5 range frames run today; 6 composition)
 
 ## The suites
 
-"Oracle" below means the answer is judged by `judge_scoped` (or `ScopeModel.judge`)
+"Oracle" below means the answer is judged by `ScopedModel.judge`
 and must reach the oracle's optimum. "Dump" means the model size or the whole model
 read from `DECIDB_DUMP_MODEL`. "Brute force" means `testkit.judge.answer.judge_rows` enumerates
 every assignment of small whole-number domains, for shapes the scope oracle cannot state
@@ -226,8 +226,9 @@ one group at a time. No test asserts an answer its docstring derives.
 - **`suites/language/variants_null_empty/test_variant_bounds_both_paths.py`** — a `per K:` clause whose classes hold
   several bounds answers alike on the solver path and the direct path (S1): a relation's NULL column is a class, a
   column key's NULL row is in none, a collated key, a join and a table source.
-- **`suites/language/variants_null_empty/test_variant_instances.py`** — the variant fixtures of
-  `suites/language/cases.py` through DeciDB, judged by `testkit/oracle/language.py`: one instance per variant (D83:
+- **`suites/language/variants_null_empty/test_variant_instances.py`** — the phase-0 and variant fixtures of
+  `suites/language/cases.py` through DeciDB, judged by `testkit/oracle/language.py`: `count(e)` over a NULL, a NULL
+  bound and a reducer that keeps no row (D67, D68), one instance per variant (D83:
   `a + b` is one field, written associativity does not change the rows), a row in no `by` group skipped, equal bodies of
   two classes kept as two rows, `=` with two values infeasible, `<>` keeping each value, EXPLAIN ANALYZE's variant count
   (silent without variants and under a plain EXPLAIN), and DIAGNOSE naming the variant it loosens (`a, 2`), by its row
@@ -364,12 +365,11 @@ one group at a time. No test asserts an answer its docstring derives.
   column, and in `when`, `per` and `by` the data-only message; a struct field or column named like a decision still
   binds. `scalar` is an ordinary name, and a relation before a colon in a reducer is a syntax error.
 
-- **`suites/tooling/test_language_oracle.py`** — the ANR evaluator against four independent readings: the deck's and the
-  rulings' hand computations (every case's instances, optimum, error and status; the shared extremum of deck p. 115 and
-  the collapsed singleton of p. 112); exhaustive enumeration over small domains against the solved model; DeciDB on the
-  cases the engine runs; and DeciDB's
-  feasibility with every decision fixed, assignment by assignment, over a helper-decision clause and a keyed decision
-  (the status grid). Oracle, hand-checked and brute force.
+- **`suites/tooling/test_language_oracle.py`** — the ANR evaluator against three independent readings: the deck's and
+  the rulings' hand computations (every case's instances, optimum, error and status; the shared extremum of deck p. 115
+  and the collapsed singleton of p. 112); exhaustive enumeration over small domains against the solved model; and
+  DeciDB's feasibility with every decision fixed, assignment by assignment, over a helper-decision clause and a keyed
+  decision (the status grid). Oracle, hand-checked and brute force.
 
 ## Old spellings and the leak guard
 

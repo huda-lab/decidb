@@ -22,7 +22,7 @@ Located at `test/decide/`.
   (via duckdb_conn)    └──────────────┘
                               │
                               ▼
-                   compare_solutions(...) — objective AND vector
+        judge_against_oracle(...) — every value, every constraint, the optimum
 ```
 
 Each correctness test:
@@ -32,12 +32,10 @@ Each correctness test:
    against a separately-generated TPC-H database, `_tpch_oracle.duckdb`).
 3. Builds an equivalent ILP in gurobipy via the `oracle_solver` fixture.
 4. Solves it.
-5. Calls `compare_solutions` which checks (a) that DeciDB's objective
-   (computed from its variable values) matches the oracle's `objective_value`
-   within tolerance and (b) that the decision-variable vector matches row
-   by row. The returned `ComparisonResult.status` is `"identical"` when both
-   match and `"optimal"` when objectives agree but the vectors differ (an
-   alternate optimum at the same objective value).
+5. Calls `judge_against_oracle` with an alignment that pairs DeciDB's cells
+   with the model's variables. It checks that DeciDB's values satisfy every
+   constraint of the oracle's model and reach its optimum within tolerance
+   (§3.2), so an alternate optimum at the same objective value passes.
 
 Forbidden: analytical / hand-computed closed-form assertions like
 `expected = {1: 10.0, 2: 20.0, 3: 30.0}`. Those only check the instance the
@@ -61,16 +59,14 @@ test/decide/
 ├── _tpch_oracle.duckdb        # Vanilla TPC-H DB for duckdb_conn (gitignored)
 ├── .gitignore
 │
-├── testkit/                   # The test kit: its layers, their import check, and plugins/ (the skip audit, §3.8,
-│                              # and the oracle cache's session, §3.4); oracle/ holds the oracle and its cache
-│                              # (cache.py), the suite's named tolerances (tolerance.py, §3.2) and a recorded
-│                              # model read at an answer (evaluate.py, §3.2), and oracle/solvers/gurobi.py
-│                              # replays a model in gurobipy; judge/ holds the one judge of an answer (answer.py,
-│                              # with its alignments, alignment.py, and references, reference.py, §3.2) and the
-│                              # mutants of its references (mutants.py); plugins/judge_mutants.py judges the suite's
-│                              # answers against them when a run loads it with -p; judge/strict.py records the
-│                              # model each oracle solve answers, for compare_solutions' strict judgment (§3.2)
-├── tools/                     # inventory.py and citations.py write inventory.md and citations.md
+├── testkit/                   # The test kit: its layers, and plugins/ (the skip audit, §3.8, and the oracle
+│                              # cache's session, §3.4); oracle/ holds the oracle and its cache (cache.py), the
+│                              # suite's named tolerances (tolerance.py, §3.2) and a recorded model read at an
+│                              # answer (evaluate.py, §3.2), and oracle/solvers/gurobi.py replays a model in
+│                              # gurobipy; judge/ holds the one judge of an answer (answer.py, with its alignments,
+│                              # alignment.py, and references, reference.py, §3.2), and judge/strict.py records
+│                              # the model each oracle solve answers, for judge_against_oracle (§3.2)
+├── tools/                     # citations.py prints the tests that cite each guide section, decision and stage
 ├── results/                   # oracle_cache.v2.json and run logs (gitignored)
 └── suites/                    # The tests, one folder per kind of promise
     ├── language/              # What a query means: scope_cases.py, the deck's relations and the scope suites'
@@ -139,30 +135,17 @@ in `../pipeline/07_solver/done.md` is unrelated.
 
 The code lives in `test/decide/testkit/judge/answer.py`.
 
-**`compare_solutions(decidb_rows, decidb_cols, oracle_result, oracle_data, decide_var_names, coeff_fn=None, tolerance=1e-4, decidb_objective_fn=None) -> ComparisonResult`**
+**`judge_against_oracle(decidb_rows, decidb_cols, oracle_result, align, tolerance=ORACLE_GAP, objective=True) -> Verdict`**
 
-Checks both the objective value and the decision-variable vector; every new
-correctness test uses it.
+A test that builds a gurobipy model of its query judges DeciDB's answer with it. `align` pairs DeciDB's cells with the
+model's variables: `by_data(oracle_data, decisions)` for variables built one per row of the oracle's data,
+`by_template({"x": "x_{id}"})` for variables named from a row's cells (the alignments are below). The call checks one
+value per variable, whole values, bounds, every constraint of the model, and the objective DeciDB's values reach on the
+model against the optimum within `Abs(tolerance)`; `objective=False` leaves out the optimum, for an answer the solver
+did not prove optimal. It raises a `JudgeFailure`, an `AssertionError`, with what it finds wrong. A query that prints
+only a total, with no decision column, compares that number with `oracle_result.objective_value` by a plain assert.
 
-- For linear objectives, pass `coeff_fn(row) -> {var_name: coefficient}`. The
-  DeciDB objective is computed as `Σ (row[var] × coeff_fn(row)[var])` over
-  rows × variables.
-- For non-linear objectives (QP/QCQP), pass
-  `decidb_objective_fn(rows, cols) -> float` which evaluates the objective
-  directly on DeciDB's variable values — e.g. for
-  `MINIMIZE SUM(POWER(x - t, 2))` compute `Σ (x_i - t_i)²` from the rows.
-  When the oracle uses `set_quadratic_objective` without a `constant`, the
-  oracle's reported `objective_value` omits the `Σ t_i²` term; the
-  `decidb_objective_fn` should subtract the same constant so both sides
-  match.
-
-Returns a `ComparisonResult` with:
-- `status`: `"identical"` (objective + vector match) or `"optimal"`
-  (objective matches but vector differs — alternate optimum).
-- `decidb_objective`, `oracle_objective`, `decidb_vector`, `oracle_vector`.
-
-Raises `AssertionError` if objectives differ beyond `tolerance`. Typical
-tolerance is `1e-4` (`ORACLE_GAP`) for linear problems; QCQP with tight
+The typical tolerance is `1e-4` (`ORACLE_GAP`) for linear problems; QCQP with tight
 `POWER(expr, 2) <= 0` (equality-via-quadratic) constraints may need `5e-2` (`SQUARE`):
 the constraint holds only up to Gurobi's feasibility tolerance (~1e-6), which
 propagates into the objective, while a real encoding bug differs by orders of
@@ -224,15 +207,13 @@ rows of its range. `audit_fixed_copy` checks a copy by its properties: the model
 each owned variable held within its rounding of its value, each helper as recorded. Anything else raises
 `RuntimeError`, since a copy that leaves an owned variable free lets the solver repair the answer.
 
-`with_flipped_sense`, `without_row`, `with_bound` and `with_flipped_objective` each change a model in one stated way,
-making a mutant of it (mutation testing). `suites/tooling/test_testkit_judge.py` tests both modules.
+`suites/tooling/test_testkit_judge.py` tests `tolerance.py` and `evaluate.py`.
 
 **The one judge (`testkit/judge/answer.py`).** `judge(answer, reference, align, origin=, objective_tolerance=,
-restated_objective=, objective=, checks=)` judges DeciDB's answer against a reference in five steps, tells each
-judgment listener (`add_judgment_listener`) of the `Judgment`, and raises a `JudgeFailure` (an `AssertionError`) with
-the findings whose `Check` is in `checks`; with `checks=frozenset()` it raises nothing and returns the `Verdict`.
-`assess` is the same five steps with no listener and no raise. An `Answer` is the answer's columns and rows, with the
-columns a query prints rounded (`rounded={"x": 4}`), whose cells stand for the interval of half a unit of their last
+objective=, checks=)` judges DeciDB's answer against a reference in five steps and raises a `JudgeFailure` (an
+`AssertionError`) with the findings whose `Check` is in `checks`; with `checks=frozenset()` it raises nothing and
+returns the `Verdict`. `assess` is the same five steps with no raise. An `Answer` is the answer's columns and rows, with
+the columns a query prints rounded (`rounded={"x": 4}`), whose cells stand for the interval of half a unit of their last
 place.
 
 | Step | Checks | Rule |
@@ -241,16 +222,15 @@ place.
 | 2 One value | `ONE_VALUE` | The cells on one variable agree. |
 | 3 Domain | `WHOLE`, `BOUND`, `MEMBER` | Each value is whole for an INTEGER, 0 or 1 for a BINARY, within its bounds and in an enumerated domain. |
 | 4 Constraints | `CONSTRAINT`, `COMPLETION` | Every constraint of the reference holds at the answer's values. |
-| 5 Objective | `OPTIMUM`, `RESTATED`, `RESTATEMENT` | The objective reached against the optimum, within the call's tolerance and the rounding's room; a restated objective (the test's own) against the optimum at the call's tolerance, and against the one reached. |
+| 5 Objective | `OPTIMUM` | The objective reached against the optimum, within the call's tolerance and the rounding's room; `objective=False` leaves the step out. |
 
 Each step runs when the steps before it found nothing, so the first finding is the first thing wrong; a `BOUND` or
 `MEMBER` finding, which leaves a value a value, lets steps 4-5 run.
 
 The alignment (`testkit/judge/alignment.py`) is the test's statement of its row key: `by_template({"x": "x_{row}"})`
 names a cell's variable from its row; `by_data(oracle_data, decisions)` pairs DeciDB's rows with the oracle's data by
-rank, as `compare_solutions` does, and checks the count and each pair's data; `unaligned(reason)` places nothing;
-`combine` and `mapped` join or hand-write alignments. A template owns the names that match it with each placeholder read
-as `[^_]+`; every other recorded name is a helper.
+rank and checks the count and each pair's data; `mapped` is an alignment a test writes as a function. A template owns
+the names that match it with each placeholder read as `[^_]+`; every other recorded name is a helper.
 
 The reference (`testkit/judge/reference.py`) is the oracle:
 
@@ -269,52 +249,26 @@ The reference (`testkit/judge/reference.py`) is the oracle:
 - `enumerated(domains, feasible, objective)`, every assignment of small domains (`testkit/oracle/brute_force.py`): a
   per-row decision `x`'s cells are `x0`, `x1`, ..., a query-wide one is named bare; wholeness and the optimum are exact.
 
-**The judge's mutants (`testkit/judge/mutants.py`).** A judge that passes DeciDB's answer against a reference changed
-in one stated way proves nothing about the step the change reaches (mutation analysis; each mutant is a Decorator of
-the reference it changes). `mutants(judgment)` gives each that applies to a judgment, by operator and path (`direct`
-or `completion`), and `assess_mutant` judges the judgment's answer against one:
-
-| Operator | Change | Fails at |
-|---|---|---|
-| M1 | one `<=` row turned `>=` (or the reverse) that holds with slack beyond 10 times its room: a row over the answer's variables (path `direct`) or a helper row at the completion's point, with `KAPPA` in its room (path `completion`); for the language reference a generated instance, for the enumerated one `feasible` negated | step 4 |
-| M2 | a row binding at the answer's values dropped and the model solved again, kept when its optimum moves beyond the step-5 room | step 5 |
-| M3 | the optimum moved by 10 times the step-5 room, at least 10 times `SOLVER` at its scale | step 5 |
-| M4 | the upper bound of the first variable the answer gives set 10 times the step-3 room below its value; for the enumerated reference its value taken out of its domain | step 3 |
-| M5 | the objective's sense flipped and the model solved again, kept as M2 is | step 5 |
-| M6 | the answer's decision cells moved one row on, when two rows' cells differ | reported only: a symmetric answer survives honestly |
-
-A mutant of a completed judgment is evaluated at the completion's point, with no solve; M2 and M5 solve through the
-completion backend and come only with `full=True`. Every test of the judge's steps checks each operator at its step for
-each reference. `testkit/plugins/judge_mutants.py`, loaded only by `-p testkit.plugins.judge_mutants` (never by
-`pytest.ini`), is a judgment listener: for each judgment with no finding it judges every mutant of it, counts per
-(origin, operator, path) the mutants applied, killed and survived (a mutant the judge refuses by raising counts as
-killed, and under `raised`), and writes the counts at the end of the session to `judge_mutants.json`
-(`judge_mutants_<worker>.json` in an xdist worker) in the suite log's directory, else in `results/`;
-`--judge-mutants-full` adds M2 and M5.
-
-**The adapters.** `compare_solutions`, `judge_rows`, `judge_assignment` and `judge_language` (all in
-`testkit/judge/answer.py`) are Adapters over the one judge: each calls `judge(..., checks=frozenset())`, so the
-judgment reaches the listeners and the judge raises nothing, then raises what the function raised before it had one
-judge: the same class, the same text (empty for `judge_rows`' bare comparison of the objective with the optimum), the
-same first failure, decided by the same comparison on the same numbers. `compare_solutions` judges the objective it
-computed as a restated objective against `recorded(oracle_result)` at `Abs(tolerance)`, with
-`unaligned("compare_solutions pairs its rows itself", decisions_printed=True)`, then pairs its rows by rank as before.
-`judge_rows` and `judge_assignment` judge against `enumerated` and `assignment` (`testkit/oracle/brute_force.py`'s
-statement: `x0`, `x1`, ... for a per-row `x`); `judge_language(model, answer, clauses, objective)` judges against
-`language`, in the language oracle's order and words.
+**The adapters.** `judge_rows` and `judge_language` (both in `testkit/judge/answer.py`) are Adapters over the one
+judge: each calls `judge(..., checks=frozenset())`, so the judge raises nothing, then raises its first finding as a
+plain `AssertionError` with the finding's text. `judge_rows(rows, domains, feasible, objective)` judges against
+`enumerated` (`testkit/oracle/brute_force.py`'s statement: `x0`, `x1`, ... for a per-row `x`, a query-wide decision
+named bare): it raises its first finding other than a value outside its domain or the optimum, then asserts that
+the objective reached equals the optimum. `judge_language(model, answer, clauses, objective)` judges against `language` and returns the objective
+the answer reaches.
 
 **The strict judgment (`testkit/judge/strict.py`).** Every test runs inside `strictly()`, an autouse fixture of
-`conftest.py`. There `judge_against_oracle(rows, cols, oracle_result, align, tolerance=...)` judges DeciDB's rows,
-lined up by the test's alignment, against the whole model the oracle solved, every check enforced; a test that
-compares more than the objective calls it. `compare_solutions`, after its own checks, calls it with
-`by_data(oracle_data, decide_var_names)`. A keyed decision lines up with `by_template({"x": "x_{key}"})`, a
-query-wide one with `by_template({"cap": "cap"})`. The judgment uses `recorded` with the model of the observed
+`conftest.py`, which records each oracle solve and the SQL of each query the test runs. There
+`judge_against_oracle(rows, cols, oracle_result, align, tolerance=...)` judges DeciDB's rows, lined up by the test's
+alignment, against the whole model the oracle solved, every check enforced. A decision with one variable per row of
+the oracle's data lines up with `by_data(oracle_data, ["x"])`, a keyed decision with `by_template({"x": "x_{key}"})`,
+a query-wide one with `by_template({"cap": "cap"})`. The judgment uses `recorded` with the model of the observed
 solve that returned `oracle_result` (`observe_solves()` in `testkit/oracle/recorder.py`, which changes no key and no
-cache entry), the restated objective at the call's `Abs(tolerance)`, and each `ROUND(<column>, n)` of the test's
-DECIDE SQL as the column's rounding. `by_data` pairs by rank: each row of `oracle_data` starts with the columns the
-answer prints beside its decisions, in the order it prints them, and its further fields are model inputs; a pair is
-checked over the printed columns, and a data row narrower than them is a finding. A result no observed solve returned
-fails, and a check the judgment cannot decide fails (`judge`).
+cache entry), the optimum at the call's `Abs(tolerance)`, and each `ROUND(<column>, n)` of the test's DECIDE SQL as
+the column's rounding. `by_data` pairs by rank: each row of `oracle_data` starts with the columns the answer prints
+beside its decisions, in the order it prints them, and its further fields are model inputs; a pair is checked over the
+printed columns, and a data row narrower than them is a finding. A result no observed solve returned fails, and a
+check the judgment cannot decide fails (`judge`).
 
 A test that reproduces an open defect of `context/docs/issues/bugs.md` asserts the correct behavior and carries
 `@pytest.mark.xfail(strict=True, reason="BUG-<n>: ...")`; no test passes on a known defect.
@@ -325,7 +279,7 @@ A test that reproduces an open defect of `context/docs/issues/bugs.md` asserts t
 |---------|-------|---------|
 | `decidb_db_path` | session | Path to `decidb.db` (TPC-H SF-0.01); skip if missing |
 | `decidb_exe_path` | session | Path to `build/release/decidb`; skip if missing |
-| `decidb_cli` | session | `DeciDBCli` subprocess wrapper — `execute(sql) -> (rows, cols)`, `assert_error(sql, match=...)`, `assert_error_at(sql, kind=..., at=...)` (§3.6). `execute` reads the CLI's quote-mode output, so a NULL is `None` and a NaN is `float('nan')` (`suites/tooling/test_cli_result_values.py`). DeciDB picks its own backend (Gurobi when available). Every run fails its test on an internal error or an internal name in the output. A call whose CLI invalidates its database (after an INTERNAL or other fatal error) fails at once with the CLI's text rather than at its timeout (`suites/tooling/test_cli_session_invalidated.py`) |
+| `decidb_cli` | session | `DeciDBCli` subprocess wrapper — `execute(sql) -> (rows, cols)`, `assert_error(sql, verdict=...)` and `assert_error_at(sql, kind=..., at=...)` (§3.6). `execute` reads the CLI's quote-mode output, so a NULL is `None` and a NaN is `float('nan')` (`suites/tooling/test_cli_result_values.py`). DeciDB picks its own backend (Gurobi when available). Every run fails its test on an internal error or an internal name in the output. A call whose CLI invalidates its database (after an INTERNAL or other fatal error) fails at once with the CLI's text rather than at its timeout (`suites/tooling/test_cli_session_invalidated.py`) |
 | `decidb_cli_gurobi` | session | Same wrapper with `DECIDB_FORCE_SOLVER=gurobi`; skips up front if Gurobi is unavailable on the host |
 | `decidb_cli_highs` | session | Same wrapper with `DECIDB_FORCE_SOLVER=highs`, for verifying HiGHS-specific error paths on a host where Gurobi is also linked |
 | `mode_cli` | function | The CLI fixture a test's parametrization names, taken indirectly: `@pytest.mark.parametrize("mode_cli", ["decidb_cli_highs", "decidb_cli_gurobi"], indirect=["mode_cli"])` gives the test that fixture's wrapper, with its skip, and keeps the fixture's name as the id |
@@ -392,28 +346,27 @@ the hash seed.
 **Who writes**: each process loads the file at its first `oracle_solver` and never writes it. At the end of the
 session each xdist worker hands its report (the entries it stored, the keys it looked up, its hits and misses) to the
 controller in `workeroutput`, and the controller, or a serial run, merges the reports into the file. The merge reads
-the file again, keeps an entry already there over a different one and counts that as a conflict, and writes a
-temporary file that it then renames, so the file is always whole. The details are in the docstrings of
+the file again, keeps an entry already there over a different one, and writes a temporary file that it then
+renames, so the file is always whole. The details are in the docstrings of
 `testkit/oracle/cache.py` and `testkit/plugins/oracle_session.py`.
 
-**Pruning**: only with `--oracle-prune`, which only `make decide-test` passes. Such a run drops the entries the file
-held when the run started that no test looked up, unless it finds a reason not to, in this order: `exit status N`
-(read after the skip audit; a stop at `-x` or `--maxfail`, or an interrupt, exits nonzero), `a worker sent no report`,
-`not the whole suite` (a file, a node id or another directory was given, or `--ignore`), `--lf given`,
-`N tests deselected` (`-k`, `-m`, `--deselect`, stepwise) and `not every test ran` (`--collect-only`, or any run
-that exits 0 before every collected test has run). `run_direct_matrix.sh` runs `make decide-test` in each mode, so
-each mode prunes the models that only the other modes reach, and the next run that reaches one solves it again. A
+**Pruning**: only with `--oracle-prune`. Such a run drops the entries the file held when the run started that no test
+looked up. The summary names the reason a run does not prune, the first that holds: `not requested` (no
+`--oracle-prune`); `exit status N` (read after the skip audit; a failure, a stop at `-x` or `--maxfail`, or an
+interrupt exits nonzero, so a test that uses an entry may not have run); `a worker sent no report` (xdist fails no
+test when a worker crashes with none pending, and the keys that worker looked up go with it). A run given
+`--oracle-prune` with `-k` or a path drops the entries that only the tests it leaves out use, so only
+`make decide-test`, which runs the whole suite, passes it. `run_direct_matrix.sh` runs `make decide-test` in each mode,
+so each mode prunes the models that only the other modes reach, and the next run that reaches one solves it again. A
 test that skips before its solve looks nothing up, so a pruning run drops its entries unless another test builds
 the same model.
 
-**Summary**: every run ends with one line, `DECIDE oracle cache: N lookups, N hits, N misses, N stored, N pruned, N
-conflicts (results/oracle_cache.v2.json); pruning done`, or `pruning off: ` and the reason; when the merge found a
-conflict, a second line names up to five conflicting keys by their first 16 hex digits. Neither line holds `passed`,
-`failed` or `error`, the words the suite's scripts read as pytest's tally.
+**Summary**: every run ends with one line, `DECIDE oracle cache: N lookups, N hits, N misses, N stored, N pruned
+(results/oracle_cache.v2.json); pruning done`, or `pruning off: ` and the reason; a file that read as an empty cache
+adds `, started empty: ` and why, inside the parentheses. The line holds none of `passed`, `failed` or `error`, the
+words the suite's scripts read as pytest's tally.
 
-**Options**: `--oracle-cache=PATH` names another file. `--oracle-provenance=DIR` appends a line per solve (the test,
-the model's number in it, the key, hit or miss, the result) to `DIR/<worker>.jsonl`, and a line per conflict to
-`DIR/conflicts.jsonl`. `--oracle-prune` asks for pruning.
+**Options**: `--oracle-cache=PATH` names another file. `--oracle-prune` asks for pruning.
 
 **Manual reset**: delete `test/decide/results/oracle_cache.v2.json`, or run `make decide-clean-results ORACLE_CACHE=1`.
 The next run solves every model again.
@@ -443,7 +396,7 @@ same ILP in gurobipy and asserts the solver's status matches:
 ```python
 from testkit.judge.errors import INFEASIBLE
 
-decidb_cli.assert_error(sql, match=INFEASIBLE)
+decidb_cli.assert_error(sql, verdict=INFEASIBLE)
 
 # Independent cross-check:
 oracle_solver.create_model("infeas_case")
@@ -455,7 +408,8 @@ This guards against DeciDB falsely reporting infeasibility on a feasible
 problem (or vice versa). A verdict is the query's answer, so the test pins its whole line:
 `INFEASIBLE` and `UNBOUNDED` (`testkit/judge/errors.py`) match `Invalid Input Error: the DECIDE query is
 infeasible` or `… is unbounded` to the end of the line, and `the DECIDE query is infeasible or unbounded` matches
-neither. Every infeasible or unbounded check goes through them. See
+neither. Every infeasible or unbounded check goes through them, and `assert_error(sql, verdict=...)` checks only that
+line: any other error is checked by kind and place. See
 `suites/messages/test_infeasible_and_unbounded.py` for the canonical pattern.
 
 A test of an error asserts its kind and where it points, not its wording
@@ -466,7 +420,8 @@ the kind as the DuckDB error class that opens the message (`Binder Error`, ...).
 it, or, with no caret, a quoted fragment of the message contains it. A message
 that points somewhere needs `at`, and `at` needs a message that points.
 `word` is one more word, for two errors of one kind at one place
-(`suites/tooling/test_error_helper.py`).
+(`suites/tooling/test_error_helper.py`). `assert_error_text(stderr, kind=..., at=..., word=...)` is the same check on
+the stderr of a statement another process ran.
 
 ### 3.7 Independent semantics, not Big-M mirrors
 
@@ -504,10 +459,11 @@ glance, exactly like a run that lost a test. The audit prints the sum, which is
 stable, and names each skip that made it move.
 
 **What is declared, and what is not.** Environment skips are declared: no usable Gurobi, no `decidb.db`, no binary, no
-solver and no oracle cache. No behavioral skip is declared. Where Gurobi answers a non-convex QCQP SUBOPTIMAL
-(`suites/language/functions/test_quadratic_constraints.py`), the test judges the answer on every constraint of the
-oracle's model, leaving out the optimum (`judge_against_oracle(..., objective=False)`), and checks that its caveat is
-printed.
+solver and no oracle cache. No behavioral skip is declared. Where Gurobi answers a non-convex QCQP SUBOPTIMAL, the
+quadratic suites read and judge the answer with `suites/language/functions/suboptimal.py`: `answer_of` reads it and
+checks that its caveat is printed, `assert_oracle_obj` judges it on every constraint of the oracle's model, leaving out
+the optimum (`judge_against_oracle(..., objective=False)`), and `expect_gurobi` fails a test that leaves such an
+answer unjudged.
 
 A skip taken because *DeciDB* refused the query is not declarable. It is a
 property of the run rather than of the host, and it makes a test report green
@@ -522,11 +478,10 @@ The `per` / `when` / `by` language (`../language/guide.md` §1.1, §2, §4–§7
 oracle, `testkit/oracle/language.py`, which reads no SQL. The scope suites state their cases with the
 statements of `testkit/oracle/scoped.py` (`Reduce`, `Nested`, `Scoped`, `ScopedObjective`, `RowClause`,
 `SumClause`, `Objective`), constructors that each give their language oracle statement through `expr()` or
-`statement()`, and `testkit/cases/scoped.py` holds the model over them, `ScopeModel` and `ScopedModel`, which
-solves through the solver it is handed and judges an answer with `judge_language`.
-`testkit/oracle/brute_force.py` enumerates the tiny
-models the scope statements cannot state (`judge_rows` and `judge_assignment` in
-`testkit/judge/answer.py` judge an answer against them, as `judge_language` judges one against
+`statement()`, and `testkit/cases/scoped.py` holds the model over them, `ScopedModel`, which solves through the solver
+it is handed and judges an answer with `judge_language`. `testkit/oracle/brute_force.py` enumerates the tiny
+models the scope statements cannot state (`judge_rows` in
+`testkit/judge/answer.py` judges an answer against them, as `judge_language` judges one against
 `testkit/oracle/language.py`), and `suites/language/scope_cases.py` holds the deck's
 relations. All three, and the suites that use them, are described in
 [scope_suite.md](scope_suite.md).
@@ -534,16 +489,14 @@ relations. All three, and the suites that use them, are described in
 ### 3.10 Raw cases (`testkit/cases/case.py`, `testkit/cases/engine.py`)
 
 A raw case states a hand-built oracle test as data. `RawCase` holds the test's id (its pytest id), DeciDB's query and
-the query that reads the oracle's rows, both verbatim, the recorded model's name (`label`) and the function that fills
-the model from the rows (`model(oracle_solver, data)`), one restatement of DeciDB's objective, and the decisions
-`compare_solutions` compares (`("x",)` unless the case names others). The restatement is `coeff`, a function of the
-answer's columns that returns the `coeff_fn` of each row, or `total`, the `decidb_objective_fn` of the whole answer.
+the query that reads the oracle's rows, both verbatim, the recorded model's name (`label`), the function that fills
+the model from the rows (`model(oracle_solver, data)`), and the decisions the judge lines up with the oracle's rows
+(`("x",)` unless the case names others).
 
 `run(case, cli, conn, oracle)` in `testkit/cases/engine.py` takes a test's steps in the test's order: DeciDB's query,
-the oracle's rows, `create_model(label)`, the model, `solve()`, the coefficients from DeciDB's columns, and last
-`compare_solutions(rows, cols, result, data, list(decisions), coeff_fn=..., decidb_objective_fn=...)`, where the
-restatement the case does not name is None, that keyword's default. The engine adds no check of its own: the CLI
-wrapper's checks apply to its queries. A file's cases are its `CASES` table, run by one test:
+the oracle's rows, `create_model(label)`, the model, `solve()`, and last
+`judge_against_oracle(rows, cols, result, by_data(data, list(decisions)))`. The engine adds no check of its own: the
+CLI wrapper's checks apply to its queries. A file's cases are its `CASES` table, run by one test:
 
 ```python
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.id)
@@ -551,8 +504,7 @@ def test_case(case, decidb_cli, duckdb_conn, oracle_solver):
     run(case, decidb_cli, duckdb_conn, oracle_solver)
 ```
 
-so a case's node id is `<file>::test_case[<id>]`. A mark a case carries is `pytest.param(case, marks=...)`; the tier
-marks follow from the fixtures, as for any test.
+so a case's node id is `<file>::test_case[<id>]`. A mark a case carries is `pytest.param(case, marks=...)`.
 
 ---
 
@@ -586,19 +538,14 @@ and `suites/pipeline/s08_execution/test_slow_solves.py`, and
 `test_an_interrupt_stops_the_bottom_up_evaluation` (`-m "not timing"` leaves them out).
 `smoke` marks one case of each guide section, each direct-solve rule, each error phase
 and each DIAGNOSE kind a test reaches (`make decide-smoke` runs them serially).
-`workloads` and `ci` are set at collection by the rule of `testkit/plugins/tiers.py`:
-`workloads` marks the tests that read the generated TPC-H copy (`_oracle_db_path`) or
-live under `suites/workloads/`, and `ci` every other test that neither waits on a real
-clock, carries `large_scale`, pins Gurobi, unsets the forced backend (`unforced_solver`) nor names it in its
-code, so it runs with DeciDB on HiGHS. No marker leaves a test out of a
-run that does not select by it.
+No marker leaves a test out of a run that does not select by it.
 
 ---
 
 ## 6. Test Reference
 
-The test files in `test/decide/suites/` are the source of truth; [inventory.md](inventory.md) lists them by folder, and
-[coverage.md](coverage.md) says why each area is tested as it is.
+The test files in `test/decide/suites/` are the source of truth, one folder per kind of promise ([design.md](design.md)
+§ Where a test goes); [coverage.md](coverage.md) says why each area is tested as it is.
 
 ---
 
@@ -612,8 +559,9 @@ Create a new file if none fits.
 ### Step 2: Write the test function
 
 ```python
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense
-from testkit.judge.answer import compare_solutions
 
 
 def test_my_new_query(decidb_cli, duckdb_conn, oracle_solver):
@@ -650,12 +598,10 @@ def test_my_new_query(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    # 4. Compare objective + decision vector. For non-linear objectives,
-    #    pass decidb_objective_fn=lambda rows, cols: ... instead of coeff_fn.
-    compare_solutions(
-        decidb_rows, decidb_cols, result, data, ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("col2")])},
-    )
+    # 4. Judge DeciDB's rows against the whole model. by_data pairs each answer row
+    #    with the data row that holds its printed columns (col1, col2) and reads
+    #    its x as x_<i>, i being that data row's index.
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 ```
 
 In a file with a `CASES` table, add a `RawCase` there (§3.10) instead of a function of this shape.
@@ -669,8 +615,8 @@ clause with a `when`, a `per` key or a `by` key is easier to state to
 For quadratic objectives / constraints, use
 `oracle_solver.set_quadratic_objective(linear, quadratic, sense)` and
 `oracle_solver.add_quadratic_constraint(linear, quadratic, sense, rhs)`.
-Pass `decidb_objective_fn` to `compare_solutions` since DeciDB's objective
-cannot be recovered via a linear `coeff_fn`.
+The judge evaluates the model's own objective at DeciDB's values, so a
+quadratic objective needs nothing more.
 
 ### Step 3: Run
 
@@ -682,7 +628,8 @@ bash run_tests.sh -k "test_my_new_query" -v
 
 ## 8. Known Caveats
 
-1. **Absolute tolerance on large objectives.** Comparison uses `|decidb - oracle| <= 1e-4`.
+1. **Absolute tolerance on large objectives.** `judge_against_oracle` holds the optimum at
+   `Abs(tolerance)`, `1e-4` by default.
    For objectives in the millions, a relative tolerance might be more appropriate.
    No failures observed in practice.
 

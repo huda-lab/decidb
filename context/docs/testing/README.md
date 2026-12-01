@@ -10,8 +10,6 @@ What the DECIDE tests cover and how they judge an answer. The Python suite is in
 | [oracle.md](oracle.md) | The oracle, the judge's API, fixtures, the cache, raw cases, adding a test step by step, the golden model dumps |
 | [scope_suite.md](scope_suite.md) | The scoping language's suite (`per`, `when`, `by`): the scope oracle, the grid, the deck examples |
 | [coverage.md](coverage.md) | Why each feature area is tested as it is |
-| [inventory.md](inventory.md) | Generated: every folder of the suite, what it tests, and its files |
-| [citations.md](citations.md) | Generated: per guide section, decision and stage, the tests that cite it, and what nothing cites |
 | [todo.md](todo.md) | Open work on the suite |
 
 Coverage of direct solve is in each rule's `done.md` under [../direct_solve/rules/](../direct_solve/rules/).
@@ -19,10 +17,9 @@ Coverage of direct solve is in each rule's `done.md` under [../direct_solve/rule
 ## How strongly a test checks
 
 - **Oracle.** DeciDB's answer is judged against an oracle that reads no SQL (design.md § The oracle ladder): the
-  language oracle, an enumeration, or a gurobipy model the test records. `judge_language`, `judge_rows` and
-  `judge_assignment` check one value per class, every constraint and the optimum. `judge_against_oracle` and
-  `compare_solutions` check every value, every constraint of the oracle's model and the optimum (design.md § The
-  judge).
+  language oracle, an enumeration, or a gurobipy model the test records. `judge_language` and `judge_rows` check
+  one value per class, every constraint and the optimum. `judge_against_oracle` checks every value, every constraint
+  of the oracle's model and the optimum (design.md § The judge).
 - **Two paths.** Direct solve against the solver, or one backend against the other: the paths agree, which does not
   show that either is right. A direct-solve rule's module also checks each answer against an oracle.
 - **Constraints only.** The constraints hold and the result is not empty. Acceptable only for a query with no
@@ -43,11 +40,7 @@ A hand-computed expected answer is not an oracle ([oracle.md](oracle.md) §1).
 ## Keeping this folder current
 
 Before a change to a tested area, read its section of `coverage.md`, its recipe in `recipes.md` and the gaps in
-`todo.md` and `citations.md`. After adding or moving a test module, regenerate both pages and commit them:
-
-```bash
-test/decide/.venv/bin/python test/decide/tools/inventory.py
-```
+`todo.md`. The tests that cite each guide section, decision and stage, and the ones nothing cites, print with:
 
 ```bash
 test/decide/.venv/bin/python test/decide/tools/citations.py
