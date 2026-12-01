@@ -24,7 +24,7 @@ import pytest
 
 from testkit.harness.output import ERROR_HEADER, DeciDBCliError
 from testkit.judge.alignment import Alignment, by_data, by_template, unaligned
-from testkit.judge.answer import judge_against_oracle
+from testkit.judge.answer import JudgeFailure, judge_against_oracle
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.oracle.tolerance import QUADRATIC, SQUARE
 from testkit.judge.errors import INFEASIBLE, assert_installation_gap
@@ -1391,8 +1391,8 @@ class TestReducerInsideAProductFactor:
 
     def test_square_of_a_sum_minus_a_constant(self, decidb_cli_gurobi, oracle_solver):
         """`power(sum(x) - 3, 2) <= 4`: the total lies in [1, 5], so the answer is 5."""
-        answer = _run(decidb_cli_gurobi, _reducer_factor_sql("power(sum(x) - 3, 2) <= 4"))
-        rows, cols = answer.rows, answer.cols
+        rows, cols = decidb_cli_gurobi.execute(_reducer_factor_sql("power(sum(x) - 3, 2) <= 4"))
+        answer = _Answer(rows, cols, proven=True)
         _reducer_factor_model(oracle_solver, "square_of_a_sum")
         oracle_solver.add_variable("s", VarType.CONTINUOUS, lb=0.0)
         oracle_solver.add_constraint(
@@ -1404,8 +1404,8 @@ class TestReducerInsideAProductFactor:
 
     def test_square_of_a_group_sum_minus_a_constant(self, decidb_cli_gurobi, oracle_solver):
         """`power(sum(x) by (g) - 3, 2) <= 4`: each group's total lies in [1, 5], so the answer is 3 + 5."""
-        answer = _run(decidb_cli_gurobi, _reducer_factor_sql("power(sum(x) by (g) - 3, 2) <= 4"))
-        rows, cols = answer.rows, answer.cols
+        rows, cols = decidb_cli_gurobi.execute(_reducer_factor_sql("power(sum(x) by (g) - 3, 2) <= 4"))
+        answer = _Answer(rows, cols, proven=True)
         _reducer_factor_model(oracle_solver, "square_of_a_group_sum")
         for g in _group_sums(oracle_solver):
             oracle_solver.add_quadratic_constraint({f"s_{g}": -6.0}, {(f"s_{g}", f"s_{g}"): 1.0}, "<=", -5.0)
@@ -1413,8 +1413,8 @@ class TestReducerInsideAProductFactor:
 
     def test_sum_of_squares_over_a_group_maximum(self, decidb_cli_gurobi, oracle_solver):
         """`sum(power(max(x) by (g) - 1, 2)) <= 2`: every row of a group reads that group's maximum."""
-        answer = _run(decidb_cli_gurobi, _reducer_factor_sql("sum(power(max(x) by (g) - 1, 2)) <= 2"))
-        rows, cols = answer.rows, answer.cols
+        rows, cols = decidb_cli_gurobi.execute(_reducer_factor_sql("sum(power(max(x) by (g) - 1, 2)) <= 2"))
+        answer = _Answer(rows, cols, proven=True)
         _reducer_factor_model(oracle_solver, "sum_of_squares_over_a_maximum")
         _group_maxima(oracle_solver)
         linear, quadratic, rhs = {}, {}, 2.0
@@ -1428,11 +1428,92 @@ class TestReducerInsideAProductFactor:
 
     def test_sum_of_a_group_maximum_plus_one_times_a_decision(self, decidb_cli_gurobi, oracle_solver):
         """`sum((max(x) by (g) + 1) * x) <= 10`: a helper plus a constant, times a decision."""
-        answer = _run(decidb_cli_gurobi, _reducer_factor_sql("sum((max(x) by (g) + 1) * x) <= 10"))
-        rows, cols = answer.rows, answer.cols
+        rows, cols = decidb_cli_gurobi.execute(_reducer_factor_sql("sum((max(x) by (g) + 1) * x) <= 10"))
+        answer = _Answer(rows, cols, proven=True)
         _reducer_factor_model(oracle_solver, "sum_of_a_maximum_times_a_decision")
         _group_maxima(oracle_solver)
         linear = {f"x_{i}": 1.0 for i, _, _ in _REDUCER_FACTOR_ROWS}
         quadratic = {(f"m_{g}", f"x_{i}"): 1.0 for i, g, _ in _REDUCER_FACTOR_ROWS}
         oracle_solver.add_quadratic_constraint(linear, quadratic, "<=", 10.0, name="products")
         _assert_oracle_obj(oracle_solver, answer, by_template({"x": "x_{id}"}), self._total(rows, cols), tol=QUADRATIC)
+
+
+# ===================================================================
+# A SUBOPTIMAL answer
+# ===================================================================
+
+
+@dataclass
+class _EndsSuboptimal:
+    """A stand-in CLI whose every query ends SUBOPTIMAL: the rows, and ``message`` on stderr beside the marker."""
+
+    rows: list[tuple]
+    cols: list[str]
+    message: str = "a caveat"
+
+    def execute(self, sql):
+        raise DeciDBCliError(self.message, status="SUBOPTIMAL", rows=self.rows, columns=self.cols)
+
+    def backend(self):
+        return "gurobi"
+
+
+def _disk(oracle_solver):
+    """``x_0^2 + x_1^2 <= 25`` over [0, 10]², ``x_0 + x_1`` maximized: the optimum is 5·√2."""
+    oracle_solver.create_model("qcp_suboptimal_disk")
+    for i in range(2):
+        oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, lb=0.0, ub=10.0)
+    oracle_solver.add_quadratic_constraint({}, {("x_0", "x_0"): 1.0, ("x_1", "x_1"): 1.0}, "<=", 25.0, name="disk")
+    oracle_solver.set_objective({"x_0": 1.0, "x_1": 1.0}, ObjSense.MAXIMIZE)
+
+
+class TestASuboptimalAnswer:
+    """What ``_run`` and ``_assert_oracle_obj`` do with an answer Gurobi did not prove optimal, on a stand-in CLI: its
+    rows are judged on every constraint of the oracle's model, its optimality aside, and its caveat must be printed."""
+
+    ALIGN = by_data([(1,), (2,)], ["x"])
+
+    def test_a_feasible_answer_short_of_the_optimum_passes_unproven(self, oracle_solver):
+        answer = _run(_EndsSuboptimal([(1, 1.0), (2, 1.0)], ["id", "x"]), "a query")
+        _disk(oracle_solver)
+        assert _assert_oracle_obj(oracle_solver, answer, self.ALIGN, 2.0) is False and not _UNJUDGED
+
+    def test_an_answer_that_breaks_a_constraint_fails(self, oracle_solver):
+        answer = _run(_EndsSuboptimal([(1, 5.0), (2, 5.0)], ["id", "x"]), "a query")
+        _disk(oracle_solver)
+        with pytest.raises(JudgeFailure, match="^constraint: "):
+            _assert_oracle_obj(oracle_solver, answer, self.ALIGN, 10.0)
+
+    def test_an_answer_the_test_never_judges_fails_it(self):
+        @_expect_gurobi
+        def body(decidb_cli):
+            _run(decidb_cli, "a query")
+
+        with pytest.raises(AssertionError, match="a SUBOPTIMAL answer the test never judged"):
+            body(decidb_cli=_EndsSuboptimal([(1, 1.0)], ["id", "x"]))
+
+    def test_an_error_beside_the_marker_fails(self):
+        with pytest.raises(AssertionError, match="Invalid Input Error"):
+            _run(_EndsSuboptimal([], [], message="Invalid Input Error: it failed"), "a query")
+
+    def test_an_answer_that_prints_no_decision_cannot_be_judged(self, oracle_solver):
+        answer = _run(_EndsSuboptimal([(2.0,)], ["total"]), "a query")
+        _disk(oracle_solver)
+        with pytest.raises(AssertionError, match="prints no decision cannot be judged"):
+            _assert_oracle_obj(oracle_solver, answer, unaligned("the query prints a total"), 2.0)
+
+    def test_a_property_of_the_optimum_is_not_asked_of_it(self, duckdb_conn, oracle_solver):
+        """``test_when_per_quadratic_constraint`` on an answer that holds every constraint with its inactive rows at 0,
+        short of the bound 100 they reach at the optimum."""
+        rows = [
+            (1, "A", 1, 10.0, 10.0),
+            (2, "A", 1, 12.0, 12.0),
+            (3, "A", 0, 0.0, 99.0),
+            (4, "B", 1, 30.0, 30.0),
+            (5, "B", 1, 32.0, 32.0),
+            (6, "B", 0, 0.0, 99.0),
+        ]
+        cli = _EndsSuboptimal(rows, ["id", "grp", "active", "x", "target"])
+        TestQuadraticConstraintInteractions.test_when_per_quadratic_constraint.__wrapped__(
+            TestQuadraticConstraintInteractions(), decidb_cli=cli, duckdb_conn=duckdb_conn, oracle_solver=oracle_solver
+        )
