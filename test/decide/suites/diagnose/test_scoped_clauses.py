@@ -935,7 +935,7 @@ _OFFSET_BOUNDS = {
             id="equal",
             marks=pytest.mark.xfail(
                 strict=True,
-                reason="BUG-?: an `=` clause's amount is its magnitude, not the signed net s+ - s- (done.md)",
+                reason="BUG-58: an `=` repair's amount is unsigned where its text moves the bound down",
             ),
         ),
     ],

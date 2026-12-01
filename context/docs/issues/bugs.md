@@ -15,6 +15,13 @@
   `test_an_infinite_constant_in_abs_is_named_by_the_query_text` (`suites/language/functions/test_abs.py`), a strict
   xfail.
 
+- **BUG-58. An `=` repair's amount has no sign.** With `SET diagnose_decide_infeasible_slack_scope = 'expanded'`,
+  `DIAGNOSE SELECT id, x FROM (VALUES (1, 'D1', 'E', 10), (2, 'D1', 'E', 20), (3, 'D2', 'E', 30), (4, 'D3', 'W', 15))
+  t(id, depot, region, cap) DECIDE x(INT) SUCH THAT x <= t.cap AND x = 0.5 * sum(x) by (t.region) + 20 MAXIMIZE
+  SUM(x)` suggests `x = 0.5 * sum(x) by (t.region) + 20 - 20` with `amount` 20: the text moves the bound down, the
+  amount reads as a move up. Test: `test_an_offset_bound_keeps_its_operator_and_moves_the_right_way[equal]`
+  (`suites/diagnose/test_scoped_clauses.py`), a strict xfail.
+
 ## Limitations (not bugs)
 
 - **Gurobi's non-convex tolerance.** On `SUM(POWER(x, 2)) BY (k) <= 25 MAXIMIZE SUM(POWER(x, 2))`, with optimum 50,
