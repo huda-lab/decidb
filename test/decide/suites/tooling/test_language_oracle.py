@@ -1,15 +1,14 @@
 """Self-checks of the ANR reference evaluator, ``testkit/oracle/language.py``, which every ANR suite
 judges against.
 
-Four independent readings must agree with it:
+Three independent readings must agree with it:
 
 1. **The deck and the rulings, by hand.** Every ``suites.language.cases.Case`` pins the instances
    the deck or a ruling computes by hand, its optimum, or the error its data raises.
 2. **Exhaustive enumeration** over small domains: the solved model (pick and sign
    indicators, strict stepping) and the numeric reading of the same instances find the
    same optimum.
-3. **DeciDB**, on the cases today's language already runs (``Case.phase == 0``).
-4. **DeciDB's feasibility with every decision fixed**, against the oracle's, assignment
+3. **DeciDB's feasibility with every decision fixed**, against the oracle's, assignment
    by assignment (the status grid): a check no de-duplication after solving can pass.
 """
 
@@ -44,10 +43,8 @@ from testkit.oracle.language import (
     previous,
     reduce,
 )
-from testkit.harness.output import assert_no_internal_leak
-from suites.language.scope_cases import answer, scope_solver, table, table_rows  # noqa: F401 -- fixture
+from suites.language.scope_cases import scope_solver, table, table_rows  # noqa: F401 -- fixture
 from testkit.oracle.model import SolverStatus
-from testkit.judge.answer import judge_language
 from testkit.oracle.tolerance import SOLVER
 
 X = Var("x")
@@ -171,24 +168,7 @@ def test_enumeration_agrees_with_the_solved_model(case, scope_solver):
 
 
 # ---------------------------------------------------------------------------
-# 3. DeciDB, on what today's language runs
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("case", _named(c for c in CASES if c.phase == 0))
-def test_todays_engine_agrees(decidb_cli, case):
-    result = decidb_cli.execute_raw(case.sql)
-    assert_no_internal_leak(result, case.name)
-    if case.error:
-        assert ScopeError.PHRASES[case.error] in result.stderr, result.stderr
-        return
-    assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-    reached = judge_language(case.model(), answer(decidb_cli, case.sql), case.clauses, case.objective)
-    assert reached == pytest.approx(case.optimum, abs=SOLVER)
-
-
-# ---------------------------------------------------------------------------
-# 4. The status grid: DeciDB's feasibility with every decision fixed
+# 3. The status grid: DeciDB's feasibility with every decision fixed
 # ---------------------------------------------------------------------------
 
 

@@ -2,12 +2,12 @@
 
 A scoped expression is one instance per class of its key and distinct value of its
 signature: its data terms by value (those of one additive context summed into one, D77),
-its decisions by instance, its reducers' ``by`` keys. Every phase-1 fixture of
+its decisions by instance, its reducers' ``by`` keys. Every phase-0 and phase-1 fixture of
 ``suites/language/cases.py`` runs through DeciDB and is judged by ``testkit/oracle/language.py``, which reads no SQL;
 the shape of the model is pinned where the rows shape makes one row per instance; and
 EXPLAIN ANALYZE and DIAGNOSE name the variants.
 
-Cites: guide §7.1, D5, D67, D70, D71, D72, D83.
+Cites: guide §7.1, D5, D67, D68, D70, D71, D72, D83.
 """
 
 import re
@@ -55,13 +55,14 @@ def _judged(cli, solver, sql, rows, decisions, clauses, objective=MAXIMIZE_X):
 
 
 # ---------------------------------------------------------------------------
-# The phase-1 fixtures , judged by the oracle
+# The phase-0 and phase-1 fixtures, judged by the oracle
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("case", _named(c for c in CASES if c.phase == 1))
+@pytest.mark.parametrize("case", _named(c for c in CASES if c.phase <= 1))
 def test_the_engine_answers_each_fixture(decidb_cli, scope_solver, case):
-    """F3, F10, F11, F12, F13, F20: the hand-computed optimum, or the error the data raises."""
+    """F3, F10, F11, F12, F13, F20, count(e) over a NULL, a NULL bound and a reducer that keeps no row (D67,
+    D68): the hand-computed optimum, or the error the data raises."""
     result = decidb_cli.execute_raw(case.sql)
     assert_no_internal_leak(result, case.name)
     if case.error:
