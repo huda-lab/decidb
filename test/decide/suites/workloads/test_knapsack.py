@@ -6,7 +6,8 @@ Covers:
 """
 
 from testkit.oracle.model import VarType, ObjSense
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 
 
 def test_q01_knapsack_binary(decidb_cli, duckdb_conn, oracle_solver):
@@ -51,11 +52,4 @@ def test_q01_knapsack_binary(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
 
     # Compare objectives
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))

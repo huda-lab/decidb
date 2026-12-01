@@ -1,26 +1,11 @@
-"""Comparison logic for DeciDB DECIDE results vs oracle solver results.
+"""The one judge of an answer: ``judge`` runs five steps against a reference (``testkit/judge/reference.py``) through an
+alignment (``testkit/judge/alignment.py``) and raises the findings whose check its caller names; ``assess`` is the
+steps alone.
 
-Two levels of comparison:
-  1. Objective value comparison (always performed).
-  2. Decision-variable vector comparison — sorts both sides by all
-     non-decision columns, then checks element-wise equality.
-
-Status classification:
-  - "identical": objective AND all variable assignments match.
-  - "optimal":   objective matches but at least one assignment differs
-                 (alternate optimal solution).
-  - AssertionError raised if objectives differ beyond tolerance.
-
-The module also holds the one judge of an answer: ``judge`` runs five steps against a reference
-(``testkit/judge/reference.py``) through an alignment (``testkit/judge/alignment.py``) and raises the findings whose
-check its caller names; ``assess`` is the steps alone.
-
-``compare_solutions``, ``judge_rows``, ``judge_assignment`` and ``judge_language`` are adapters: each judges with
-``checks=frozenset()``, so nothing is raised by the judge, then raises what it raised before
-the one judge, decided by the same comparison on the same numbers, in the same order and words.
-``judge_against_oracle`` is the adapter that raises what the judge finds: DeciDB's rows, lined up by the test's
-alignment, against the whole model the test's oracle solved, every check enforced; ``compare_solutions`` reaches it
-with the alignment ``by_data``.
+``judge_against_oracle`` judges DeciDB's rows, lined up by the test's alignment, against the whole model the test's
+oracle solved, every check enforced. ``judge_rows``, ``judge_assignment`` and ``judge_language`` are adapters: each
+judges with ``checks=frozenset()``, so nothing is raised by the judge, then raises what it raised before the one judge,
+decided by the same comparison on the same numbers, in the same order and words.
 """
 
 from __future__ import annotations
@@ -31,159 +16,8 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Callable, Final, Hashable, TypeAlias
 
-from testkit.oracle.model import SolverResult, SolverStatus
+from testkit.oracle.model import SolverResult
 from testkit.oracle.tolerance import FLOAT, ORACLE_GAP, Abs, Scaled, Tolerance
-
-
-def _sortable(val):
-    """Convert a value to a float if possible, for deterministic sorting."""
-    try:
-        return float(val)
-    except (TypeError, ValueError):
-        return val
-
-
-def compute_decidb_objective(
-    decidb_rows: list[tuple],
-    decidb_cols: list[str],
-    decide_var_names: list[str],
-    coeff_fn: Callable[[tuple], dict[str, float]],
-) -> float:
-    """Compute the achieved objective from DeciDB output rows.
-
-    Args:
-        decidb_rows: Rows returned by decidb_conn.execute(...).fetchall().
-        decidb_cols: Column names from decidb_conn.description.
-        decide_var_names: Names of the DECIDE variable columns (e.g. ["x"]).
-        coeff_fn: Given a row tuple, returns {var_name: coefficient} for the
-            objective.  For a simple ``MAXIMIZE SUM(x * col)``, this would
-            return ``{"x": row[col_index]}``.
-
-    Returns:
-        The sum of (variable_value * coefficient) across all rows.
-    """
-    col_idx = {name: i for i, name in enumerate(decidb_cols)}
-    total = 0.0
-    for row in decidb_rows:
-        coeffs = coeff_fn(row)
-        for vname in decide_var_names:
-            var_val = float(row[col_idx[vname]])
-            total += var_val * coeffs.get(vname, 0.0)
-    return total
-
-
-# ---------------------------------------------------------------------------
-# Full solution comparison
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class ComparisonResult:
-    """Result of comparing DeciDB output against the oracle solution."""
-
-    status: str  # "identical" or "optimal"
-    decidb_objective: float
-    oracle_objective: float
-    decidb_vector: list[float]
-    oracle_vector: list[float]
-
-
-def compare_solutions(
-    decidb_rows: list[tuple],
-    decidb_cols: list[str],
-    oracle_result: SolverResult,
-    oracle_data: list[tuple],
-    decide_var_names: list[str],
-    coeff_fn: Callable[[tuple], dict[str, float]] | None = None,
-    tolerance: float = ORACLE_GAP,
-    decidb_objective_fn: Callable[[list[tuple], list[str]], float] | None = None,
-) -> ComparisonResult:
-    """Compare DeciDB output against the oracle solution.
-
-    1. Asserts that objectives match (raises on mismatch).
-    2. Sorts both sides by non-decision columns and compares variable
-       assignments element-wise (the status: "identical" or "optimal").
-    3. Judges DeciDB's rows against the whole model the oracle solved
-       (``judge_against_oracle``): bounds, whole values, every constraint and the
-       optimum; a finding raises ``JudgeFailure``.
-
-    Args:
-        decidb_rows: Rows from DeciDB query.
-        decidb_cols: Column names from DeciDB result description.
-        oracle_result: Result from the oracle solver (must include
-            variable_values for vector comparison).
-        oracle_data: Raw data rows from duckdb_conn — same rows the oracle
-            model was built from, in original query order.
-        decide_var_names: DECIDE variable column names (e.g. ["x"]).
-        coeff_fn: Maps a DeciDB row to objective coefficients per variable.
-        tolerance: Acceptable absolute difference.
-
-    Returns:
-        ComparisonResult with status "identical" or "optimal".
-
-    Raises:
-        AssertionError: If objectives differ beyond tolerance.
-    """
-    assert oracle_result.status == SolverStatus.OPTIMAL, f"Oracle did not find optimal solution: {oracle_result.status}"
-    assert oracle_result.objective_value is not None
-
-    if decidb_objective_fn is not None:
-        decidb_obj = decidb_objective_fn(decidb_rows, decidb_cols)
-    else:
-        if coeff_fn is None:
-            raise ValueError("compare_solutions: pass either coeff_fn (linear) or decidb_objective_fn")
-        decidb_obj = compute_decidb_objective(decidb_rows, decidb_cols, decide_var_names, coeff_fn)
-    oracle_obj = oracle_result.objective_value
-    _judge_restated(decidb_rows, decidb_cols, oracle_result, decidb_obj, tolerance)
-
-    obj_diff = abs(decidb_obj - oracle_obj)
-    assert obj_diff <= tolerance, (
-        f"Objective mismatch: DeciDB={decidb_obj:.6f}, "
-        f"Oracle={oracle_obj:.6f}, diff={obj_diff:.6f} (tolerance={tolerance})"
-    )
-
-    # Sort key: all non-decision columns in DeciDB
-    var_set = set(decide_var_names)
-    key_indices = [i for i, c in enumerate(decidb_cols) if c not in var_set]
-    var_indices = [decidb_cols.index(v) for v in decide_var_names]
-
-    decidb_sorted = sorted(
-        enumerate(decidb_rows),
-        key=lambda pair: tuple(_sortable(pair[1][i]) for i in key_indices),
-    )
-
-    oracle_sorted = sorted(
-        enumerate(oracle_data),
-        key=lambda pair: tuple(_sortable(v) for v in pair[1]),
-    )
-
-    decidb_vector = [float(row[vi]) for _, row in decidb_sorted for vi in var_indices]
-
-    oracle_vector = [
-        float(oracle_result.variable_values.get(f"{vname}_{orig_idx}", 0.0))
-        for orig_idx, _ in oracle_sorted
-        for vname in decide_var_names
-    ]
-
-    vectors_match = len(decidb_vector) == len(oracle_vector) and all(
-        abs(p - o) <= tolerance for p, o in zip(decidb_vector, oracle_vector)
-    )
-
-    status = "identical" if vectors_match else "optimal"
-    from testkit.judge.alignment import by_data
-
-    align = by_data(oracle_data, decide_var_names)
-    judge_against_oracle(
-        decidb_rows, decidb_cols, oracle_result, align, restated_objective=decidb_obj, tolerance=tolerance
-    )
-
-    return ComparisonResult(
-        status=status,
-        decidb_objective=decidb_obj,
-        oracle_objective=oracle_obj,
-        decidb_vector=decidb_vector,
-        oracle_vector=oracle_vector,
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -306,7 +140,7 @@ class Finding:
 class Verdict:
     """What the judge found, with the numbers it found it at."""
 
-    origin: str  # the caller: "compare_solutions", "judge_rows", "judge_language", "strict", ...
+    origin: str  # the caller: "strict", "judge_rows", "judge_language", ...
     findings: tuple[Finding, ...]
     reached: float | None  # the objective DeciDB's values reach on the reference
     optimum: float | None
@@ -491,25 +325,6 @@ def _restated(
 # ---------------------------------------------------------------------------
 # The adapters: each asks the one judge, then raises what it always raised
 # ---------------------------------------------------------------------------
-
-
-def _judge_restated(
-    decidb_rows: list[tuple], decidb_cols: list[str], oracle_result: SolverResult, decidb_obj: float, tolerance: float
-) -> Verdict:
-    """``compare_solutions``' judgment: the objective it computed, restated against the oracle's optimum at its
-    tolerance. It pairs its rows itself, after the judgment, so the alignment lines nothing up."""
-    from testkit.judge.alignment import unaligned
-    from testkit.judge.reference import recorded
-
-    return judge(
-        Answer.of(decidb_rows, decidb_cols),
-        recorded(oracle_result),
-        unaligned("compare_solutions pairs its rows itself", decisions_printed=True),
-        origin="compare_solutions",
-        objective_tolerance=Abs(tolerance),
-        restated_objective=decidb_obj,
-        checks=frozenset(),
-    )
 
 
 def judge_against_oracle(

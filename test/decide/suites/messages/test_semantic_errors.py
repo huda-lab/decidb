@@ -11,7 +11,8 @@ from typing import NamedTuple
 import pytest
 
 from testkit.harness.output import DeciDBCliError
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.judge.errors import assert_installation_gap
 from testkit.oracle.encodings import add_ne_indicator
 from testkit.oracle.model import ObjSense, VarType
@@ -26,10 +27,6 @@ def _assert_decision_free_rows(decidb_cli, rows, plain_sql, limit=None):
     else:
         assert len(rows) == min(limit, len(plain)), rows
         assert not Counter(rows) - Counter(plain), rows
-
-
-def _sum_x(row):
-    return {"x": 1.0}
 
 
 class TestBinderErrors:
@@ -119,14 +116,14 @@ class TestBinderErrors:
             oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
         oracle_solver.add_constraint({f"x_{i}": 1.0 for i in range(n)}, "<=", float(avg_p), name="sum_le_avg_p")
         oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(n)}, ObjSense.MAXIMIZE)
-        compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=_sum_x)
+        judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x"]))
 
         oracle_solver.create_model("decide_avg_rhs")
         for i in range(n):
             oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
         oracle_solver.add_constraint({f"x_{i}": data[i][1] / n for i in range(n)}, ">=", 5.0, name="avg_xp_ge_5")
         oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(n)}, ObjSense.MAXIMIZE)
-        compare_solutions(rows2, cols2, oracle_solver.solve(), data, ["x"], coeff_fn=_sum_x)
+        judge_against_oracle(rows2, cols2, oracle_solver.solve(), by_data(data, ["x"]))
 
     def test_sum_with_in_not_allowed(self, decidb_cli):
         """SUM(x) IN (...) is not a valid constraint form.
@@ -566,7 +563,7 @@ class TestBinderErrors:
             oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
         oracle_solver.add_constraint({f"x_{i}": data[i][0] ** 2 for i in range(n)}, "<=", 1000.0, name="sum_xq2")
         oracle_solver.set_objective({f"x_{i}": data[i][0] for i in range(n)}, ObjSense.MAXIMIZE)
-        compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": float(row[0])})
+        judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x"]))
 
     def test_power_wrapping_bilinear_rejected(self, decidb_cli):
         """POWER(x * y, 2) — base is bilinear, so total degree is 4.
@@ -870,9 +867,7 @@ class TestBinderErrors:
             add_ne_indicator(oracle_solver, {f"x_{i}": 1.0}, 3.0, name=f"row_ne_3_{i}")
         add_ne_indicator(oracle_solver, {f"x_{i}": 1.0 for i in range(n)}, 6.0, name="sum_ne_6")
         oracle_solver.set_objective({f"x_{i}": data[i][1] for i in range(n)}, ObjSense.MAXIMIZE)
-        compare_solutions(
-            rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": float(row[cols.index("s")])}
-        )
+        judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x"]))
 
 
 # --- Refusals that hold in every spelling ---
@@ -902,7 +897,7 @@ def _judge_max_sum_x(oracle_solver, name, rows, data, row_bounds, sums=()):
             {f"x_{i}": float(c) for i, c in enumerate(coeffs)}, sense, float(rhs), name=f"sum_{k}"
         )
     oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(n)}, ObjSense.MAXIMIZE)
-    compare_solutions(rows, ["id", "x"], oracle_solver.solve(), data, ["x"], coeff_fn=_sum_x)
+    judge_against_oracle(rows, ["id", "x"], oracle_solver.solve(), by_data(data, ["x"]))
 
 
 class TestRefusalsInEverySpelling:
@@ -1037,7 +1032,7 @@ class TestRefusalsInEverySpelling:
             oracle_solver.add_constraint({f"x_{i}": 1.0}, "<=", total / 3, name=f"third_{i}")
             oracle_solver.add_constraint({f"x_{i}": 1.0 / total}, "<=", 0.25, name=f"share_{i}")
         oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(n)}, ObjSense.MAXIMIZE)
-        compare_solutions(rows, ["id", "x"], oracle_solver.solve(), data, ["x"], coeff_fn=_sum_x)
+        judge_against_oracle(rows, ["id", "x"], oracle_solver.solve(), by_data(data, ["x"]))
 
     def test_decision_free_objective_term_named_in_sql(self, decidb_cli):
         """The refusal of a row-varying objective term, which stays a term the objective reads and takes more

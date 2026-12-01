@@ -90,15 +90,6 @@ def _model_when_compound_and_objective(oracle_solver, data):
     )
 
 
-def _coeff_when_compound_and_objective(decidb_cols):
-    price_idx = decidb_cols.index("l_extendedprice")
-    flag_idx = decidb_cols.index("l_returnflag")
-    disc_idx = decidb_cols.index("l_discount")
-    return lambda row: {
-        "x": float(row[price_idx]) if row[flag_idx] == 'R' and float(row[disc_idx]) >= 0.06 else 0.0,
-    }
-
-
 def _model_when_compound_or_perrow(oracle_solver, data):
     vnames = [f"x_{i}" for i in range(len(data))]
     for i, row in enumerate(data):
@@ -143,7 +134,6 @@ CASES = [
     """,
         label="when_cmpd_and_agg",
         model=_model_when_compound_and_aggregate,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     ),
     # OR compound: when (returnflag='R' OR returnflag='A'): sum(x*qty) <= 100.
     RawCase(
@@ -167,7 +157,6 @@ CASES = [
     """,
         label="when_cmpd_or_agg",
         model=_model_when_compound_or_aggregate,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     ),
     # AND compound on per-row: when (returnflag='N' AND quantity > 30): x <= 0.
     RawCase(
@@ -192,7 +181,6 @@ CASES = [
     """,
         label="when_cmpd_and_perrow",
         model=_model_when_compound_and_perrow,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     ),
     # AND compound on objective: MAXIMIZE when (returnflag='R' AND discount >= 0.06): sum(...).
     RawCase(
@@ -217,7 +205,6 @@ CASES = [
     """,
         label="when_cmpd_and_obj",
         model=_model_when_compound_and_objective,
-        coeff=_coeff_when_compound_and_objective,
     ),
     # OR compound on per-row: when (discount >= 0.09 OR quantity < 3): x = 1.
     RawCase(
@@ -242,7 +229,6 @@ CASES = [
     """,
         label="when_cmpd_or_perrow",
         model=_model_when_compound_or_perrow,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     ),
 ]
 

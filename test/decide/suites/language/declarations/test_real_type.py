@@ -208,7 +208,6 @@ CASES = [
     """,
         label="real_basic",
         model=_model_real_basic,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     ),
     # REAL variable with explicit upper bound constraint x <= 5.
     RawCase(
@@ -230,7 +229,6 @@ CASES = [
     """,
         label="real_with_bounds",
         model=_model_real_with_bounds,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     ),
     # Mixed BOOLEAN + REAL variables in same query.
     RawCase(
@@ -253,10 +251,6 @@ CASES = [
     """,
         label="real_mixed",
         model=_model_real_mixed,
-        coeff=lambda decidb_cols: lambda row: {
-            "s": float(row[decidb_cols.index("l_extendedprice")]),
-            "w": float(row[decidb_cols.index("l_quantity")]),
-        },
         decisions=("s", "w"),
     ),
     # REAL variable with WHEN conditional on constraint.
@@ -281,7 +275,6 @@ CASES = [
     """,
         label="real_with_when",
         model=_model_real_with_when,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     ),
     # REAL variable with MINIMIZE — exercises the coefficient-sign path distinct
     # from MAXIMIZE (negation happens at the solver boundary or in the objective
@@ -306,7 +299,6 @@ CASES = [
     """,
         label="real_minimize",
         model=_model_real_minimize,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     ),
     # REAL variable with `per` grouping constraint.
     RawCase(
@@ -328,7 +320,6 @@ CASES = [
     """,
         label="real_with_per",
         model=_model_real_with_per,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     ),
 ]
 

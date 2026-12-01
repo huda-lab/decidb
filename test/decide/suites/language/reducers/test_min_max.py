@@ -46,7 +46,7 @@ import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.alignment import by_data
-from testkit.judge.answer import compare_solutions, judge_against_oracle
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.encodings import emit_inner_max, emit_inner_min
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401
 from testkit.oracle.language import CONSTANT, Decision
@@ -777,15 +777,7 @@ def test_min_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
         vals = [int(r[x_idx]) * float(r[q_idx]) for r in rows if float(r[q_idx]) <= 30.0]
         return float(min(vals)) if vals else 0.0
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": 0.0},
-        decidb_objective_fn=_decidb_min,
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_max_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
@@ -850,15 +842,7 @@ def test_max_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
         vals = [int(r[x_idx]) * float(r[q_idx]) for r in rows if float(r[q_idx]) <= 30.0]
         return float(max(vals)) if vals else 0.0
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": 0.0},
-        decidb_objective_fn=_decidb_max,
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 # ============================================================================
@@ -1251,14 +1235,7 @@ def test_sum_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective({vnames[i]: data[i][1] for i in range(n)}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
 
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[cols.index("v")])},
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_max_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver):
@@ -1297,14 +1274,7 @@ def test_max_plus_max_leq_composed(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective({vnames[i]: data[i][1] for i in range(n)}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
 
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[cols.index("v")])},
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_min_plus_min_geq_composed(decidb_cli, duckdb_conn, oracle_solver):
@@ -1350,14 +1320,7 @@ def test_min_plus_min_geq_composed(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective({vnames[i]: data[i][1] for i in range(n)}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[cols.index("v")])},
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_composed_minmax_hard_max_constraint(decidb_cli):
@@ -1677,19 +1640,7 @@ def test_composed_minmax_outer_equality_max(decidb_cli, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("v")
-        return sum(int(r[xi]) * float(r[vi]) for r in rs)
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
     # The equality itself, restated on the returned rows.
     ci = {c: i for i, c in enumerate(cols)}
@@ -1814,23 +1765,7 @@ def test_minimize_sum_plus_max_composed_objective(decidb_cli, duckdb_conn, oracl
     oracle_solver.set_objective(obj, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj_m(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("v")
-        wi = cs.index("w")
-        sum_part = sum(int(r[xi]) * float(r[vi]) for r in rs)
-        max_vals = [float(r[vi]) * int(r[xi]) for r in rs if r[wi]]
-        max_part = max(max_vals) if max_vals else 0.0
-        return sum_part + max_part
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj_m,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_maximize_min_plus_sum_composed_objective(decidb_cli, duckdb_conn, oracle_solver):
@@ -1870,23 +1805,7 @@ def test_maximize_min_plus_sum_composed_objective(decidb_cli, duckdb_conn, oracl
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("v")
-        wi = cs.index("w")
-        sum_part = sum(int(r[xi]) * float(r[vi]) for r in rs)
-        min_vals = [float(r[vi]) * int(r[xi]) for r in rs if r[wi]]
-        min_part = min(min_vals) if min_vals else 0.0
-        return sum_part + min_part
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_composed_minmax_objective_hard_max(decidb_cli):

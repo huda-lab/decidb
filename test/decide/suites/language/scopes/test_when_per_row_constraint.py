@@ -101,11 +101,6 @@ def _model_when_row_real(oracle_solver, data):
     )
 
 
-def _coeff_when_row_real(decidb_cols):
-    price_idx = decidb_cols.index("l_extendedprice")
-    return lambda row: {"x": float(row[price_idx])}
-
-
 CASES = [
     # Block non-returned items: when returnflag='N': x <= 0, plus capacity.
     RawCase(
@@ -130,7 +125,6 @@ CASES = [
     """,
         label="when_perrow_zero",
         model=_model_when_row_force_zero,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     ),
     # Force selection of high-discount items: when discount >= 0.09: x = 1.
     RawCase(
@@ -155,7 +149,6 @@ CASES = [
     """,
         label="when_perrow_select",
         model=_model_when_row_force_select,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     ),
     # WHEN matches all rows — equivalent to unconditional per-row bound.
     RawCase(
@@ -176,7 +169,6 @@ CASES = [
     """,
         label="when_perrow_all",
         model=_model_when_row_all_match,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("ps_availqty")])},
     ),
     # Per-row WHEN bound with(REAL) — continuous skip-constraint path.
     #
@@ -213,7 +205,6 @@ CASES = [
     """,
         label="when_perrow_real",
         model=_model_when_row_real,
-        coeff=_coeff_when_row_real,
     ),
 ]
 

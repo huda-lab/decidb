@@ -13,6 +13,7 @@ import pytest
 
 from testkit.cases import engine
 from testkit.cases.case import RawCase
+from testkit.judge.answer import JudgeFailure
 from testkit.oracle.model import ObjSense, RecordedModel, SolverResult, SolverStatus, SolveSettings, VarType
 from testkit.oracle.recorder import RecordingSolver
 
@@ -97,34 +98,20 @@ def knapsack(sense: ObjSense):
     return model
 
 
-def by_value(cols: list[str]):
-    """The coefficients of ``MAXIMIZE SUM(x * v)`` from the answer's columns."""
-    return lambda row: {"x": float(row[cols.index("v")])}
-
-
 CASE = RawCase(
     "test_knapsack",
     sql="SELECT id, v, w, x FROM t DECIDE x(BOOL) SUCH THAT SUM(x * w) <= 4 MAXIMIZE SUM(x * v)",
     data_sql="SELECT id, v, w FROM t",
     label="knapsack",
     model=knapsack(ObjSense.MAXIMIZE),
-    coeff=by_value,
 )
 
 
 def ran(case: RawCase, rows: list[tuple], *, maximum: float = 9.0) -> list:
-    """Run ``case`` with the real ``compare_solutions`` over the stand-ins; return the log."""
+    """Run ``case`` with the real ``judge_against_oracle`` over the stand-ins; return the log."""
     log: list = []
     engine.run(case, FakeCli(log, rows), FakeConn(log), LoggedSolver(SenseBackend(log, maximum=maximum)))
     return log
-
-
-@pytest.fixture
-def checks(monkeypatch) -> list:
-    """The calls of ``compare_solutions`` the engine makes, as (args, kwargs), in place of the real check."""
-    calls: list = []
-    monkeypatch.setattr(engine, "compare_solutions", lambda *args, **kwargs: calls.append((args, kwargs)))
-    return calls
 
 
 # --------------------------------------------------------------------------- the steps
@@ -137,41 +124,21 @@ def test_a_case_takes_the_steps_of_the_test_it_restates_in_order(monkeypatch):
         log.append(("model", data))
         knapsack(ObjSense.MAXIMIZE)(oracle, data)
 
-    def coeff(cols):
-        log.append(("coeff", cols))
-        return by_value(cols)
-
     def check(*args, **kwargs):
         log.append(("check", args, kwargs))
 
-    monkeypatch.setattr(engine, "compare_solutions", check)
+    monkeypatch.setattr(engine, "judge_against_oracle", check)
     backend = SenseBackend(log)
-    case = replace(CASE, model=model, coeff=coeff, decisions=("x", "y"))
+    case = replace(CASE, model=model, decisions=("x", "y"))
     engine.run(case, FakeCli(log, RIGHT), FakeConn(log), LoggedSolver(backend))
-    assert [entry[0] for entry in log] == ["execute", "fetch", "create_model", "model", "solve", "coeff", "check"]
+    assert [entry[0] for entry in log] == ["execute", "fetch", "create_model", "model", "solve", "check"]
     assert log[0] == ("execute", CASE.sql) and log[1] == ("fetch", CASE.data_sql)
     assert log[2] == ("create_model", "knapsack") and log[4] == ("solve", "knapsack")
-    assert log[3] == ("model", DATA) and log[5] == ("coeff", COLUMNS)
-    args, kwargs = log[6][1], log[6][2]
-    assert args[:2] == (RIGHT, COLUMNS) and args[3:] == (DATA, ["x", "y"])
-    assert args[2].objective_value == 9.0 and type(args[4]) is list
-    assert sorted(kwargs) == ["coeff_fn", "decidb_objective_fn"]
+    assert log[3] == ("model", DATA)
+    args, kwargs = log[5][1], log[5][2]
+    assert args[:2] == (RIGHT, COLUMNS) and args[2].objective_value == 9.0
+    assert args[3].decisions == {"x", "y"} and kwargs == {}
     assert [model.name for model in backend.solved] == ["knapsack"]
-
-
-def test_coefficients_are_built_from_the_answer_columns(checks):
-    engine.run(CASE, FakeCli([], RIGHT), FakeConn([]), LoggedSolver(SenseBackend()))
-    (_, kwargs), row = checks[0], RIGHT[1]
-    assert kwargs["coeff_fn"](row) == {"x": 4.0} and kwargs["decidb_objective_fn"] is None
-
-
-def test_a_total_replaces_coefficients(checks):
-    def total(rows, cols):
-        return 9.0
-
-    case = replace(CASE, coeff=None, total=total)
-    engine.run(case, FakeCli([], RIGHT), FakeConn([]), LoggedSolver(SenseBackend()))
-    assert checks[0][1] == {"coeff_fn": None, "decidb_objective_fn": total}
 
 
 # --------------------------------------------------------------------------- broken on purpose
@@ -182,15 +149,15 @@ def test_the_right_answer_passes():
 
 
 def test_a_wrong_answer_fails():
-    with pytest.raises(AssertionError, match="Objective mismatch: DeciDB=8.000000, Oracle=9.000000"):
+    with pytest.raises(JudgeFailure, match="^constraint: DeciDB's answer breaks the oracle's 'capacity'"):
         ran(CASE, WRONG)
 
 
 def test_a_wrong_oracle_fails():
-    with pytest.raises(AssertionError, match="Objective mismatch: DeciDB=9.000000, Oracle=10.000000"):
+    with pytest.raises(JudgeFailure, match=r"^optimum: DeciDB's answer reaches 9\.0, and the optimum is 10\.0"):
         ran(CASE, RIGHT, maximum=10.0)
 
 
 def test_a_flipped_sense_fails():
-    with pytest.raises(AssertionError, match="Objective mismatch: DeciDB=9.000000, Oracle=0.000000"):
+    with pytest.raises(JudgeFailure, match=r"^optimum: DeciDB's answer reaches 9\.0, and the optimum is 0\.0"):
         ran(replace(CASE, model=knapsack(ObjSense.MINIMIZE)), RIGHT)

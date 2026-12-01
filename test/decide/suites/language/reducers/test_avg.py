@@ -16,10 +16,10 @@ Cites: guide §5, guide §5.3, D68.
 import pytest
 
 from testkit.oracle.model import VarType, ObjSense
-from testkit.judge.answer import compare_solutions
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.encodings import add_bool_and, add_ne_indicator, group_indices
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
-from testkit.judge.alignment import by_template
+from testkit.judge.alignment import by_data, by_template
 from testkit.judge.answer import judge_against_oracle
 
 
@@ -73,14 +73,7 @@ def test_avg_objective(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        rows_sum,
-        cols_sum,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[cols_sum.index("value")])},
-    )
+    judge_against_oracle(rows_sum, cols_sum, result, by_data(data, ["x"]))
 
 
 def test_avg_constraint(decidb_cli, duckdb_conn, oracle_solver):
@@ -113,14 +106,7 @@ def test_avg_constraint(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("value")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_avg_with_when(decidb_cli, duckdb_conn, oracle_solver):
@@ -157,14 +143,7 @@ def test_avg_with_when(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("value")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_avg_with_per(decidb_cli, duckdb_conn, oracle_solver):
@@ -201,14 +180,7 @@ def test_avg_with_per(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("value")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_avg_with_when_per(decidb_cli, duckdb_conn, oracle_solver):
@@ -253,14 +225,7 @@ def test_avg_with_when_per(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("value")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_avg_boolean(decidb_cli, duckdb_conn, oracle_solver):
@@ -294,14 +259,7 @@ def test_avg_boolean(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("value")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_avg_integer(decidb_cli, duckdb_conn, oracle_solver):
@@ -337,14 +295,7 @@ def test_avg_integer(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("value")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_avg_bilinear_constraint(decidb_cli, duckdb_conn, oracle_solver):
@@ -382,14 +333,7 @@ def test_avg_bilinear_constraint(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x", "y"],
-        coeff_fn=lambda row: {"x": 1.0, "y": 1.0},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x", "y"]))
 
 
 def test_avg_not_equal_boolean(decidb_cli, duckdb_conn, oracle_solver):
@@ -441,14 +385,7 @@ def test_avg_not_equal_boolean(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("profit")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_avg_not_equal_with_when(decidb_cli, duckdb_conn, oracle_solver):
@@ -505,14 +442,7 @@ def test_avg_not_equal_with_when(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("profit")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 @pytest.mark.parametrize(
@@ -565,14 +495,7 @@ def test_avg_scaled_constraint(decidb_cli, duckdb_conn, oracle_solver, clause, f
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("value")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_avg_no_decide_var(decidb_cli):

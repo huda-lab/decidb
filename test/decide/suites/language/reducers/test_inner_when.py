@@ -16,7 +16,7 @@ from collections import defaultdict
 import pytest
 
 from testkit.oracle.model import VarType, ObjSense
-from testkit.judge.answer import compare_solutions
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.encodings import (
     add_bool_and,
     add_ne_indicator,
@@ -33,7 +33,7 @@ from testkit.oracle.language import CONSTANT, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import ORACLE_GAP
-from testkit.judge.alignment import by_template
+from testkit.judge.alignment import by_data, by_template
 from testkit.judge.answer import judge_against_oracle
 
 
@@ -57,7 +57,6 @@ def _run_constraint_test(
     decide_sql,
     data_sql,
     build_oracle,
-    decidb_obj_fn,
     decisions=("x",),
 ):
     rows, cols = decidb_cli.execute(decide_sql)
@@ -67,14 +66,7 @@ def _run_constraint_test(
     build_oracle(oracle_solver, data, cols, rows)
     result = oracle_solver.solve()
 
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        list(decisions),
-        decidb_objective_fn=decidb_obj_fn,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, list(decisions)))
 
 
 # ===========================================================================
@@ -118,11 +110,6 @@ def test_aggregate_local_when_constraint_independent_masks(decidb_cli, duckdb_co
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -131,7 +118,6 @@ def test_aggregate_local_when_constraint_independent_masks(decidb_cli, duckdb_co
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -166,11 +152,6 @@ def test_aggregate_local_when_constraint_parenthesized_condition(decidb_cli, duc
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -179,7 +160,6 @@ def test_aggregate_local_when_constraint_parenthesized_condition(decidb_cli, duc
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -216,19 +196,6 @@ def test_aggregate_local_when_objective_independent_masks(decidb_cli, duckdb_con
             _accumulate(obj, vnames[i], term)
         oracle.set_objective(obj, ObjSense.MAXIMIZE)
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        bi = cs.index("bonus")
-        w1i = cs.index("w1")
-        w2i = cs.index("w2")
-        total = 0.0
-        for r in rs:
-            x = float(r[xi])
-            total += x * float(r[vi]) * (1.0 if r[w1i] else 0.0)
-            total += x * float(r[bi]) * (1.0 if r[w2i] else 0.0)
-        return total
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -237,7 +204,6 @@ def test_aggregate_local_when_objective_independent_masks(decidb_cli, duckdb_con
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -269,11 +235,6 @@ def test_expression_level_when_still_works(decidb_cli, duckdb_conn, oracle_solve
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -282,7 +243,6 @@ def test_expression_level_when_still_works(decidb_cli, duckdb_conn, oracle_solve
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -324,11 +284,6 @@ def test_aggregate_local_when_with_avg_constraint(decidb_cli, duckdb_conn, oracl
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -337,7 +292,6 @@ def test_aggregate_local_when_with_avg_constraint(decidb_cli, duckdb_conn, oracl
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -380,11 +334,6 @@ def test_aggregate_local_when_with_per_constraint(decidb_cli, duckdb_conn, oracl
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -393,7 +342,6 @@ def test_aggregate_local_when_with_per_constraint(decidb_cli, duckdb_conn, oracl
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -438,11 +386,6 @@ def test_aggregate_local_when_with_avg_and_per(decidb_cli, duckdb_conn, oracle_s
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -451,7 +394,6 @@ def test_aggregate_local_when_with_avg_and_per(decidb_cli, duckdb_conn, oracle_s
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -489,11 +431,6 @@ def test_aggregate_local_when_with_max(decidb_cli, duckdb_conn, oracle_solver):
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -502,7 +439,6 @@ def test_aggregate_local_when_with_max(decidb_cli, duckdb_conn, oracle_solver):
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -573,11 +509,6 @@ def test_aggregate_local_when_with_hard_max(decidb_cli, duckdb_conn, oracle_solv
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -586,7 +517,6 @@ def test_aggregate_local_when_with_hard_max(decidb_cli, duckdb_conn, oracle_solv
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -626,11 +556,6 @@ def test_aggregate_local_when_mixed_filtered_unfiltered_constraint(decidb_cli, d
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -639,7 +564,6 @@ def test_aggregate_local_when_mixed_filtered_unfiltered_constraint(decidb_cli, d
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -674,18 +598,6 @@ def test_aggregate_local_when_objective_mixed_filtered_unfiltered(decidb_cli, du
             _accumulate(obj, vnames[i], term)
         oracle.set_objective(obj, ObjSense.MAXIMIZE)
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        bi = cs.index("bonus")
-        vip_i = cs.index("vip")
-        total = 0.0
-        for r in rs:
-            x = float(r[xi])
-            total += x * float(r[vi]) * (1.0 if r[vip_i] else 0.0)
-            total += x * float(r[bi])
-        return total
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -694,7 +606,6 @@ def test_aggregate_local_when_objective_mixed_filtered_unfiltered(decidb_cli, du
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -737,11 +648,6 @@ def test_aggregate_local_when_overlapping_filters(decidb_cli, duckdb_conn, oracl
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -750,7 +656,6 @@ def test_aggregate_local_when_overlapping_filters(decidb_cli, duckdb_conn, oracl
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -782,11 +687,6 @@ def test_aggregate_local_when_single_aggregate(decidb_cli, duckdb_conn, oracle_s
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -795,7 +695,6 @@ def test_aggregate_local_when_single_aggregate(decidb_cli, duckdb_conn, oracle_s
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -832,11 +731,6 @@ def test_aggregate_local_when_three_terms(decidb_cli, duckdb_conn, oracle_solver
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -845,7 +739,6 @@ def test_aggregate_local_when_three_terms(decidb_cli, duckdb_conn, oracle_solver
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -918,12 +811,6 @@ def test_expression_level_when_objective_still_works(decidb_cli, duckdb_conn, or
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        vip_i = cs.index("vip")
-        return sum(float(r[xi]) * float(r[vi]) * (1.0 if r[vip_i] else 0.0) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -932,7 +819,6 @@ def test_expression_level_when_objective_still_works(decidb_cli, duckdb_conn, or
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -975,11 +861,6 @@ def test_expression_level_when_per_still_works(decidb_cli, duckdb_conn, oracle_s
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -988,7 +869,6 @@ def test_expression_level_when_per_still_works(decidb_cli, duckdb_conn, oracle_s
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -1035,20 +915,7 @@ def test_bilinear_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracl
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        bi = cs.index("b")
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum((float(r[bi]) + float(r[xi])) * float(r[vi]) for r in rs)
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["b", "x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["b", "x"]))
 
 
 def test_bilinear_aggregate_local_when_objective(decidb_cli, duckdb_conn, oracle_solver):
@@ -1084,21 +951,7 @@ def test_bilinear_aggregate_local_when_objective(decidb_cli, duckdb_conn, oracle
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        bi = cs.index("b")
-        xi = cs.index("x")
-        vi = cs.index("value")
-        pi = cs.index("premium")
-        return sum(float(r[bi]) * float(r[xi]) * float(r[vi]) * (1.0 if r[pi] else 0.0) for r in rs)
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["b", "x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["b", "x"]))
 
 
 def test_ne_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle_solver):
@@ -1136,11 +989,6 @@ def test_ne_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle_solv
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -1149,7 +997,6 @@ def test_ne_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle_solv
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -1190,11 +1037,6 @@ def test_ne_with_per_constraint(decidb_cli, duckdb_conn, oracle_solver):
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -1203,7 +1045,6 @@ def test_ne_with_per_constraint(decidb_cli, duckdb_conn, oracle_solver):
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -1236,11 +1077,6 @@ def test_between_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -1249,7 +1085,6 @@ def test_between_aggregate_local_when_constraint(decidb_cli, duckdb_conn, oracle
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -1336,12 +1171,6 @@ def test_aggregate_local_when_objective_atomic_comparison(decidb_cli, duckdb_con
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        ti = cs.index("tier")
-        return sum(float(r[xi]) * float(r[vi]) * (1.0 if r[ti] == "high" else 0.0) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -1350,7 +1179,6 @@ def test_aggregate_local_when_objective_atomic_comparison(decidb_cli, duckdb_con
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -1405,10 +1233,6 @@ def test_when_with_constant_offset_paren_condition(decidb_cli, duckdb_conn, orac
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        return sum(float(r[xi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -1417,7 +1241,6 @@ def test_when_with_constant_offset_paren_condition(decidb_cli, duckdb_conn, orac
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -1453,10 +1276,6 @@ def test_when_with_scalar_multiplier(decidb_cli, duckdb_conn, oracle_solver):
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        return sum(float(r[xi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -1465,7 +1284,6 @@ def test_when_with_scalar_multiplier(decidb_cli, duckdb_conn, oracle_solver):
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -1504,11 +1322,6 @@ def test_when_with_parallel_sum_and_offset(decidb_cli, duckdb_conn, oracle_solve
         obj = {nm: 1.0 for nm in xnames + ynames}
         oracle.set_objective(obj, ObjSense.MAXIMIZE)
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        yi = cs.index("y")
-        return sum(float(r[xi]) + float(r[yi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -1517,7 +1330,6 @@ def test_when_with_parallel_sum_and_offset(decidb_cli, duckdb_conn, oracle_solve
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
         decisions=("x", "y"),
     )
 
@@ -1552,12 +1364,6 @@ def test_when_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_sol
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        wi = cs.index("w")
-        # Match oracle: sum of x over w>1 rows (no constant offset).
-        return sum(float(r[xi]) for r in rs if float(r[wi]) > 1)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -1566,7 +1372,6 @@ def test_when_objective_with_constant_offset(decidb_cli, duckdb_conn, oracle_sol
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -1606,11 +1411,6 @@ def test_outer_when_with_arithmetic_offset_works(decidb_cli, duckdb_conn, oracle
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("value")
-        return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -1619,7 +1419,6 @@ def test_outer_when_with_arithmetic_offset_works(decidb_cli, duckdb_conn, oracle
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 
@@ -1717,10 +1516,6 @@ def test_when_with_data_column_moved_inside(decidb_cli, duckdb_conn, oracle_solv
             ObjSense.MAXIMIZE,
         )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        return sum(float(r[xi]) for r in rs)
-
     _run_constraint_test(
         decidb_cli,
         duckdb_conn,
@@ -1729,7 +1524,6 @@ def test_when_with_data_column_moved_inside(decidb_cli, duckdb_conn, oracle_solv
         decide_sql=decide_sql,
         data_sql=data_sql,
         build_oracle=build,
-        decidb_obj_fn=decidb_obj,
     )
 
 

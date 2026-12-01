@@ -13,7 +13,8 @@ Cites: guide §6.4, D30.
 
 import pytest
 
-from testkit.judge.answer import compare_solutions, judge_rows
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle, judge_rows
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from testkit.oracle.language import CONSTANT, GLOBAL, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
@@ -72,7 +73,7 @@ def test_row_scoped_decision_inside_reducer_remains_legal(decidb_cli, duckdb_con
         oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=3.0)
     oracle_solver.add_constraint({f"x_{i}": float(data[i][1]) for i in range(len(data))}, "<=", 6.0, name="sum_px")
     oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
-    compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": 1.0})
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x"]))
 
 
 def test_row_scoped_decision_beside_data_reducer_answers(decidb_cli, scope_solver):

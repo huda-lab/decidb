@@ -15,7 +15,8 @@ import pytest
 
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.judge.errors import UNBOUNDED
 
 
@@ -60,14 +61,7 @@ def test_q10_logic_dependency(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": 1.0},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_aggregate_between_standalone(decidb_cli, duckdb_conn, oracle_solver):
@@ -116,15 +110,7 @@ def test_aggregate_between_standalone(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    value_idx = decidb_cols.index("value")
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[value_idx])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_real_between_oracle(decidb_cli, duckdb_conn, oracle_solver):
@@ -171,14 +157,7 @@ def test_real_between_oracle(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 # ---------------------------------------------------------------------------
@@ -254,14 +233,7 @@ def _check_wrapped_between(decidb_cli, oracle_solver, data, sense, query_tail, b
     for mode in _WRAPPED_BETWEEN_MODES:
         rows, cols = _run_mode(decidb_cli, mode, sql)
         try:
-            compare_solutions(
-                rows,
-                cols,
-                result,
-                data,
-                ["x"],
-                coeff_fn=lambda row: {"x": float(row[cols.index("s")])},
-            )
+            judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
         except AssertionError as error:
             raise AssertionError(f"[{mode}] {error}") from None
 

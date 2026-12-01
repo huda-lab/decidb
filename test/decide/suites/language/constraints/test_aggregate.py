@@ -10,7 +10,8 @@ Cites: guide §3, guide §5.
 import pytest
 
 from testkit.oracle.model import VarType, ObjSense
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 
 
 def test_q08_marketing_campaign(decidb_cli, duckdb_conn, oracle_solver):
@@ -52,14 +53,7 @@ def test_q08_marketing_campaign(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("c_acctbal")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_order_selection(decidb_cli, duckdb_conn, oracle_solver):
@@ -101,14 +95,7 @@ def test_order_selection(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("o_totalprice")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_sum_gte_with_maximize(decidb_cli, duckdb_conn, oracle_solver):
@@ -157,14 +144,7 @@ def test_sum_gte_with_maximize(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 # --- Aggregate constraint with constant offset on LHS ---
@@ -212,14 +192,7 @@ def test_aggregate_lhs_with_constant_offset(decidb_cli, duckdb_conn, oracle_solv
         ObjSense.MAXIMIZE,
     )
     result = oracle_solver.solve()
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("ps_availqty")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def _picked_ids(rows, cols):
@@ -246,7 +219,7 @@ def _judged_binary(oracle_solver, name, rows, cols, data, constraints, profit):
         oracle_solver.add_constraint({f"x_{i}": c for i, c in coefficients.items()}, sense, rhs, name=f"c{n}")
     oracle_solver.set_objective({f"x_{i}": profit(row) for i, row in enumerate(data)}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
-    compare_solutions(rows, cols, result, data, ["x"], coeff_fn=lambda row: {"x": profit(row[:-1])})
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_aggregate_bound_may_subtract(decidb_cli, oracle_solver):
@@ -447,14 +420,7 @@ def test_aggregate_sum_divided_by_constant(decidb_cli, duckdb_conn, oracle_solve
         ObjSense.MAXIMIZE,
     )
     result = oracle_solver.solve()
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("ps_availqty")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_aggregate_sum_divided_by_data_column(decidb_cli, duckdb_conn, oracle_solver):
@@ -500,11 +466,4 @@ def test_aggregate_sum_divided_by_data_column(decidb_cli, duckdb_conn, oracle_so
         ObjSense.MAXIMIZE,
     )
     result = oracle_solver.solve()
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": 1.0},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))

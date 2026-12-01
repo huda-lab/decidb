@@ -2,12 +2,11 @@
 rows against the whole model the oracle solved.
 
 Inside it, ``judge_against_oracle`` (``testkit/judge/answer.py``) judges the answer with every check enforced
-(``origin="strict"``), its rows lined up by the test's alignment; ``compare_solutions``, after its own checks, calls it
-with ``by_data``, which pairs DeciDB's rows with the oracle's data by rank. The reference is
-``recorded`` with the model of the observed solve whose result is the call's ``oracle_result`` (none: a
-``JudgeFailure`` that says the result has no recorded model), the optimum is held at the call's ``Abs(tolerance)``, and
-``compare_solutions`` restates the objective it computed. A column the test's DECIDE SQL prints as ``ROUND(<column>, n)``, with or without ``AS``
-before its alias, stands for the interval of half a unit of its ``n``-th place (``Answer.rounded``).
+(``origin="strict"``), its rows lined up by the test's alignment. The reference is ``recorded`` with the model of the
+observed solve whose result is the call's ``oracle_result`` (none: a ``JudgeFailure`` that says the result has no
+recorded model), and the optimum is held at the call's ``Abs(tolerance)``. A column the test's DECIDE SQL prints as
+``ROUND(<column>, n)``, with or without ``AS`` before its alias, stands for the interval of half a unit of its
+``n``-th place (``Answer.rounded``).
 
 The context holds what the judgment reads: the solves ``observe_solves()`` hears (``testkit/oracle/recorder.py``) and
 the SQL of every query the test runs (a query listener, ``testkit/harness/process.py``).
@@ -53,7 +52,7 @@ def current() -> Strict | None:
 
 @contextmanager
 def strictly() -> Iterator[Strict]:
-    """A context in which ``compare_solutions`` also judges strictly, holding the solves and SQL it hears."""
+    """A context in which ``judge_against_oracle`` judges, holding the solves and SQL it hears."""
     with ExitStack() as stack:
         state = Strict(solves=stack.enter_context(observe_solves()))
         add_query_listener(state.query)

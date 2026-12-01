@@ -16,7 +16,7 @@ from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 from testkit.harness.output import assert_no_internal_leak
 from testkit.judge.alignment import by_data
-from testkit.judge.answer import compare_solutions, judge_against_oracle
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.encodings import group_indices
 
 # (id, nat, bal): `nat` picks the CASE's branch, `bal` is a weight.
@@ -412,7 +412,4 @@ class TestCaseAnswersEverywhere:
         for k, group in enumerate(groups):
             oracle_solver.add_constraint({f"x_{i}": 1.0 for i in group}, "<=", cap, name=f"sum_{k}")
         oracle_solver.set_objective({f"x_{i}": data[i][1] for i in range(n)}, ObjSense.MAXIMIZE)
-        bal = {int(row[0]): row[1] for row in data}
-        compare_solutions(
-            rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": bal[int(row[cols.index("id")])]}
-        )
+        judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x"]))

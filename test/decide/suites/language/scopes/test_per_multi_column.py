@@ -10,7 +10,8 @@ Cites: guide §6.2.
 """
 
 from testkit.oracle.model import VarType, ObjSense
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.encodings import group_indices
 
 
@@ -59,14 +60,7 @@ def test_multi_column_per_basic(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_multi_column_per_with_when_on_different_column(decidb_cli, duckdb_conn, oracle_solver):
@@ -119,14 +113,7 @@ def test_multi_column_per_with_when_on_different_column(decidb_cli, duckdb_conn,
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_multi_column_per_when_overlaps_per_column(decidb_cli, duckdb_conn, oracle_solver):
@@ -176,14 +163,7 @@ def test_multi_column_per_when_overlaps_per_column(decidb_cli, duckdb_conn, orac
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_multi_column_per_when_eliminates_all_in_group(decidb_cli, duckdb_conn, oracle_solver):
@@ -235,14 +215,7 @@ def test_multi_column_per_when_eliminates_all_in_group(decidb_cli, duckdb_conn, 
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_multi_column_per_more_groups(decidb_cli, duckdb_conn, oracle_solver):
@@ -298,14 +271,7 @@ def test_multi_column_per_more_groups(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        rows_multi,
-        cols_multi,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[cols_multi.index("l_extendedprice")])},
-    )
+    judge_against_oracle(rows_multi, cols_multi, result, by_data(data, ["x"]))
 
 
 def test_multi_column_per_three_columns(decidb_cli, duckdb_conn, oracle_solver):
@@ -346,14 +312,7 @@ def test_multi_column_per_three_columns(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_multi_column_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_solver):
@@ -395,14 +354,7 @@ def test_multi_column_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_parenthesized_multi_column_per_is_the_supported_form(decidb_cli, duckdb_conn, oracle_solver):
@@ -426,4 +378,4 @@ def test_parenthesized_multi_column_per_is_the_supported_form(decidb_cli, duckdb
     for key, idxs in group_indices(data, lambda r: (r[1], r[2])).items():
         oracle_solver.add_constraint({f"x_{i}": 1.0 for i in idxs}, ">=", 1.0, name=f"per_{key[0]}_{key[1]}")
     oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
-    compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": 1.0})
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x"]))

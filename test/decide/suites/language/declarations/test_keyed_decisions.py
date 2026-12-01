@@ -26,7 +26,7 @@ from testkit.oracle.language import CONSTANT, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import ORACLE_GAP, QUADRATIC, SOLVER
-from testkit.judge.alignment import by_template
+from testkit.judge.alignment import by_data, by_template
 from testkit.judge.answer import judge_against_oracle
 
 
@@ -2213,17 +2213,9 @@ def test_row_scoped_vars_on_fanout_join(decidb_cli, duckdb_conn, oracle_solver):
     res = oracle_solver.solve()
     assert res.status == SolverStatus.OPTIMAL
 
-    from testkit.judge.answer import compare_solutions
+    from testkit.judge.answer import judge_against_oracle
 
-    cmp = compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        res,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-    assert cmp.status in ("identical", "optimal")
+    judge_against_oracle(decidb_rows, decidb_cols, res, by_data(data, ["x"]))
 
 
 # ---------------------------------------------------------------------------

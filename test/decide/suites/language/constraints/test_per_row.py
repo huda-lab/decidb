@@ -9,13 +9,13 @@ Cites: guide §3.
 import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
-from testkit.judge.answer import compare_solutions
+from testkit.judge.answer import judge_against_oracle
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from testkit.oracle.language import CONSTANT, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
-from testkit.judge.alignment import by_template
+from testkit.judge.alignment import by_data, by_template
 from testkit.judge.answer import judge_against_oracle
 
 
@@ -60,14 +60,7 @@ def test_q07_row_wise_bounds(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("ps_availqty")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_per_row_lower_bound(decidb_cli, duckdb_conn, oracle_solver):
@@ -109,14 +102,7 @@ def test_per_row_lower_bound(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": 1.0},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 @pytest.mark.smoke
@@ -209,14 +195,7 @@ def test_perrow_linear_lhs_upper_bound(decidb_cli, duckdb_conn, oracle_solver, l
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("ps_availqty")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_perrow_unary_minus_lower_bound(decidb_cli, duckdb_conn, oracle_solver):
@@ -250,14 +229,7 @@ def test_perrow_unary_minus_lower_bound(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": 1.0},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_perrow_data_column_in_lhs(decidb_cli, duckdb_conn, oracle_solver):
@@ -292,14 +264,7 @@ def test_perrow_data_column_in_lhs(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": 1.0},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 # --- Edge cases around per-row linear LHS (defensive lock-ins) ---
@@ -339,14 +304,7 @@ def test_perrow_negative_constant_divisor(decidb_cli, duckdb_conn, oracle_solver
         ObjSense.MAXIMIZE,
     )
     result = oracle_solver.solve()
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": 1.0},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_perrow_strict_lt_with_offset(decidb_cli, duckdb_conn, scope_solver):
@@ -408,14 +366,7 @@ def test_perrow_integer_with_fractional_coef(decidb_cli, duckdb_conn, oracle_sol
         ObjSense.MAXIMIZE,
     )
     result = oracle_solver.solve()
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("ps_availqty")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_perrow_when_plus_linear_lhs(decidb_cli, duckdb_conn, oracle_solver):
@@ -450,14 +401,7 @@ def test_perrow_when_plus_linear_lhs(decidb_cli, duckdb_conn, oracle_solver):
         ObjSense.MAXIMIZE,
     )
     result = oracle_solver.solve()
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("ps_availqty")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_perrow_division_by_zero_column_errors_cleanly(decidb_cli):

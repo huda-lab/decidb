@@ -19,7 +19,8 @@ Cites: guide §3, guide §5.
 """
 
 from testkit.oracle.model import VarType, ObjSense
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 
 from testkit.harness.output import assert_no_internal_leak
 
@@ -61,14 +62,7 @@ def test_modulo_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, oracle_
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float((int(row[decidb_cols.index("id")]) * 7) % 97)},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_modulo_data_coefficient_in_constraint_runs(decidb_cli):
@@ -128,14 +122,7 @@ def test_mod_function_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, o
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(int(row[decidb_cols.index("id")]) % 5)},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_floor_function_data_coefficient_in_constraint(decidb_cli):

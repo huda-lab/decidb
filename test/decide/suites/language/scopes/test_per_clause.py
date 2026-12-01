@@ -19,14 +19,14 @@ Cites: guide §6.2, D5, D70.
 import pytest
 
 from testkit.oracle.model import VarType, ObjSense
-from testkit.judge.answer import compare_solutions
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.encodings import group_indices as _group_indices, add_ne_bigm as _add_ne_bigm
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from testkit.oracle.language import CONSTANT, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import ORACLE_GAP
-from testkit.judge.alignment import Placed, by_template, mapped
+from testkit.judge.alignment import Placed, by_data, by_template, mapped
 from testkit.judge.answer import judge_against_oracle
 
 
@@ -66,14 +66,7 @@ def test_per_basic(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("s_acctbal")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_solver):
@@ -114,14 +107,7 @@ def test_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("ps_availqty")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_per_combined_with_when(decidb_cli, duckdb_conn, oracle_solver):
@@ -171,20 +157,7 @@ def test_per_combined_with_when(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {
-            "x": (
-                float(row[decidb_cols.index("l_extendedprice")])
-                if row[decidb_cols.index("l_returnflag")] == "R"
-                else 0.0
-            )
-        },
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_per_not_equal(decidb_cli, duckdb_conn, oracle_solver):
@@ -233,14 +206,7 @@ def test_per_not_equal(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_per_not_equal_varying_bound_keeps_every_exclusion(decidb_cli, oracle_solver):
@@ -401,14 +367,7 @@ def test_per_different_grouping_columns(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_real_between_per_oracle(decidb_cli, duckdb_conn, oracle_solver):
@@ -458,14 +417,7 @@ def test_real_between_per_oracle(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 @pytest.mark.smoke

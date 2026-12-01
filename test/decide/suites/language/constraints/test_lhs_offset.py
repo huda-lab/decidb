@@ -9,7 +9,8 @@ Cites: guide §3.
 """
 
 import pytest
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.tolerance import SOLVER
 
@@ -34,7 +35,7 @@ def _judged(rows, cols, duckdb_conn, oracle_solver, name, with_quantity):
             {f"x_{i}": 1.0, f"y_{i}": 1.0}, ">=", row[2] if with_quantity else 10.0, name=f"r{i}"
         )
     oracle_solver.set_objective({f"{v}_{i}": 1.0 for i in range(len(data)) for v in "xy"}, ObjSense.MINIMIZE)
-    compare_solutions(rows, cols, oracle_solver.solve(), data, ["x", "y"], coeff_fn=lambda row: {"x": 1.0, "y": 1.0})
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x", "y"]))
 
 
 _Q = """

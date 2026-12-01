@@ -8,7 +8,8 @@ that stay are checked here too: `scalar` as a name and a relation-qualified name
 import pytest
 
 from suites.language.scope_cases import table
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, VarType
 
 COLUMNS = ("id", "cap", "g")
@@ -28,7 +29,7 @@ def _judge_capped(oracle_solver, name, rows, cols, decision, data):
         oracle_solver.add_variable(f"{decision}_{i}", VarType.INTEGER)
         oracle_solver.add_constraint({f"{decision}_{i}": 1.0}, "<=", float(cap), name=f"cap_{i}")
     oracle_solver.set_objective({f"{decision}_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
-    compare_solutions(rows, cols, oracle_solver.solve(), data, [decision], coeff_fn=lambda row: {decision: 1.0})
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, [decision]))
 
 
 # ---------------------------------------------------------------------------

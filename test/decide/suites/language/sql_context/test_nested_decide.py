@@ -30,8 +30,8 @@ Cites: guide §3.
 
 import pytest
 
-from testkit.judge.alignment import by_template
-from testkit.judge.answer import compare_solutions, judge_against_oracle
+from testkit.judge.alignment import by_data, by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.tolerance import SOLVER
 
@@ -389,10 +389,7 @@ def test_a_subquery_correlated_to_the_decide_rows_still_solves(decidb_cli, duckd
         oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, ub=3.0)
         oracle_solver.add_constraint({f"x_{i}": 1.0}, "<=", float(bound), name=f"subquery_{i}")
     oracle_solver.set_objective({f"x_{i}": float(v) for i, (_, v, _) in enumerate(data)}, ObjSense.MAXIMIZE)
-    v_by_id = {row[0]: float(row[1]) for row in data}
-    compare_solutions(
-        rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": v_by_id[row[cols.index("id")]]}
-    )
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x"]))
 
 
 # A DECIDE in another DECIDE's FROM (or WITH) is a two-stage pipeline: the inner problem

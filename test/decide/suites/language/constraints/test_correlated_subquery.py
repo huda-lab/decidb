@@ -13,7 +13,8 @@ Cites: guide §3, guide §5.
 
 from testkit.oracle.model import VarType, ObjSense
 from testkit.oracle.encodings import group_indices
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 
 
 def test_correlated_subquery_perrow_bound(decidb_cli, duckdb_conn, oracle_solver):
@@ -63,14 +64,7 @@ def test_correlated_subquery_perrow_bound(decidb_cli, duckdb_conn, oracle_solver
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": 1.0},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_correlated_subquery_boolean_filter(decidb_cli, duckdb_conn, oracle_solver):
@@ -119,14 +113,7 @@ def test_correlated_subquery_boolean_filter(decidb_cli, duckdb_conn, oracle_solv
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": 1.0},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_correlated_subquery_objective(decidb_cli, duckdb_conn, oracle_solver):
@@ -178,14 +165,7 @@ def test_correlated_subquery_objective(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("retail_price")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_correlated_subquery_when_composition(decidb_cli, duckdb_conn, oracle_solver):
@@ -242,14 +222,7 @@ def test_correlated_subquery_when_composition(decidb_cli, duckdb_conn, oracle_so
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": 1.0},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_correlated_subquery_null_coalesce(decidb_cli, duckdb_conn, oracle_solver):
@@ -301,14 +274,7 @@ def test_correlated_subquery_null_coalesce(decidb_cli, duckdb_conn, oracle_solve
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": 1.0},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_correlated_subquery_is_real(decidb_cli, duckdb_conn, oracle_solver):
@@ -371,14 +337,7 @@ def test_correlated_subquery_is_real(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 # --- Row-varying RHS on a reduced constraint (B.5 / D3) ---
@@ -435,14 +394,7 @@ def test_correlated_subquery_aggregate_rhs_tightest_bound(decidb_cli, duckdb_con
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": 1.0},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_correlated_subquery_aggregate_per_rhs_tightest_per_group(decidb_cli, duckdb_conn, oracle_solver):
@@ -493,14 +445,7 @@ def test_correlated_subquery_aggregate_per_rhs_tightest_per_group(decidb_cli, du
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": 1.0},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_correlated_subquery_rhs_ignores_aggregate_local_when(decidb_cli, duckdb_conn, oracle_solver):
@@ -558,11 +503,4 @@ def test_correlated_subquery_rhs_ignores_aggregate_local_when(decidb_cli, duckdb
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": 1.0},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))

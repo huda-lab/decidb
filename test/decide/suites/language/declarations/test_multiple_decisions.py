@@ -186,10 +186,6 @@ CASES = [
     """,
         label="var_multi_bool_int",
         model=_model_two_variables_separate_constraints,
-        coeff=lambda decidb_cols: lambda row: {
-            "x": float(row[decidb_cols.index("l_extendedprice")]),
-            "y": 0.0,
-        },
         decisions=("x", "y"),
     ),
     # Two boolean variables with a cross-constraint.
@@ -212,10 +208,6 @@ CASES = [
     """,
         label="var_multi_bool_bool",
         model=_model_two_boolean_variables,
-        coeff=lambda decidb_cols: lambda row: {
-            "x": float(row[decidb_cols.index("l_extendedprice")]),
-            "y": float(row[decidb_cols.index("l_quantity")]),
-        },
         decisions=("x", "y"),
     ),
     # DECIDE x(INT), y(REAL) without a BOOLEAN in the mix.
@@ -235,10 +227,6 @@ CASES = [
         data_sql=f"SELECT id, CAST(val_a AS DOUBLE), CAST(val_b AS DOUBLE) FROM ({_INTEGER_REAL_PAIRED_DATA})",
         label="integer_real_paired",
         model=_model_integer_real_paired,
-        coeff=lambda decidb_cols: lambda row: {
-            "x": float(row[decidb_cols.index("val_a")]),
-            "y": float(row[decidb_cols.index("val_b")]),
-        },
         decisions=("x", "y"),
     ),
     # Three-variable stress test for VarIndexer / physical_decide loop bounds.
@@ -264,11 +252,6 @@ CASES = [
             FROM ({_THREE_DECIDE_VARIABLES_DATA})""",
         label="three_decide_variables",
         model=_model_three_decide_variables,
-        coeff=lambda decidb_cols: lambda row: {
-            "x": float(row[decidb_cols.index("val_a")]),
-            "y": float(row[decidb_cols.index("val_b")]),
-            "z": float(row[decidb_cols.index("val_c")]),
-        },
         decisions=("x", "y", "z"),
     ),
     # BOOLEAN + REAL user-declared variables in the same SUM(...) term.
@@ -292,10 +275,6 @@ CASES = [
             FROM ({_MIXED_TYPES_SAME_AGGREGATE_TERM_DATA})""",
         label="mixed_types_same_term",
         model=_model_mixed_types_same_aggregate_term,
-        coeff=lambda decidb_cols: lambda row: {
-            "x": float(row[decidb_cols.index("val_x")]),
-            "y": float(row[decidb_cols.index("val_y")]),
-        },
         decisions=("x", "y"),
     ),
 ]

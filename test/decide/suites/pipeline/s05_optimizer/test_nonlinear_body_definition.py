@@ -35,7 +35,8 @@ import pytest
 
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, VarType
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.judge.answer import judge_rows
 
 _TWO_ROWS = "(VALUES (1), (2)) v(id)"
@@ -238,14 +239,7 @@ def test_defined_constraint_matches_oracle(decidb_cli_gurobi, oracle_solver, nam
         oracle_solver.add_variable(x, VarType.INTEGER, lb=0.0, ub=7.0)
     oracle_clause(oracle_solver, xs)
     oracle_solver.set_objective({x: 1.0 for x in xs}, sense)
-    compare_solutions(
-        rows,
-        cols,
-        oracle_solver.solve(),
-        _TWO_ROWS_DATA,
-        ["x"],
-        decidb_objective_fn=lambda rs, cs: sum(_x_values(rs, cs)),
-    )
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(_TWO_ROWS_DATA, ["x"]))
 
 
 # ---------------------------------------------------------------------------
@@ -269,9 +263,7 @@ def _by_group(pairs):
     return groups
 
 
-def _solve_targets(
-    cli, oracle, budget, objective_sql, oracle_objective, true_objective, data=_TARGETS, data_sql=_TARGETS_SQL
-):
+def _solve_targets(cli, oracle, budget, objective_sql, oracle_objective, data=_TARGETS, data_sql=_TARGETS_SQL):
     """Solve `objective_sql` over REAL `0 <= x <= 10` with the coupling row `sum(x) <relation> <bound>` given as
     `budget`, and the oracle alike."""
     relation, bound = budget
@@ -286,7 +278,7 @@ def _solve_targets(
     oracle.add_constraint({x: 1.0 for x in xs}, relation, float(bound))
     oracle_objective(oracle, xs, data)
     result = oracle.solve()
-    compare_solutions(rows, cols, result, data, ["x"], decidb_objective_fn=true_objective)
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
     return result
 
 
@@ -330,7 +322,6 @@ def test_maximize_sum_max_power_per_is_not_a_sum_of_squares(decidb_cli_gurobi, o
         ("<=", 20),
         "MAXIMIZE sum(per grp: max(power(x - target, 2)) by (grp))",
         oracle_objective,
-        true_objective,
     )
     xs = [f"x_{i}" for i in range(len(_TARGETS))]
     old = _sum_of_squares_answer(oracle_solver, xs, _TARGETS, "<=", 20.0, ObjSense.MAXIMIZE)
@@ -359,7 +350,6 @@ def test_minimize_sum_min_power_per_is_not_a_sum_of_squares(decidb_cli_gurobi, o
         (">=", 15),
         "MINIMIZE sum(per grp: min(power(x - target, 2)) by (grp))",
         oracle_objective,
-        true_objective,
         _UNIT_TARGETS,
         _UNIT_TARGETS_SQL,
     )
@@ -411,7 +401,6 @@ _OBJECTIVE_CASES = [
         ("<=", 6),
         "MAXIMIZE max(power(x, 2) + 10 * x)",
         _flat_mixed,
-        lambda rs, cs: max(x * x + 10 * x for x in _x_values(rs, cs)),
     ),
     # A factor sends the objective to the composed path.
     (
@@ -419,7 +408,6 @@ _OBJECTIVE_CASES = [
         (">=", 6),
         "MINIMIZE 2 * max(power(x - target, 2))",
         _composed_scaled,
-        lambda rs, cs: 2 * max(v for _, v in _squares(rs, cs)),
     ),
     # The inner SUM of a two-level objective under an outer MAX.
     (
@@ -427,7 +415,6 @@ _OBJECTIVE_CASES = [
         (">=", 6),
         "MINIMIZE max(per grp: sum(power(x - target, 2)) by (grp))",
         _two_level_inner_sum,
-        lambda rs, cs: max(sum(v) for v in _by_group(_squares(rs, cs)).values()),
     ),
     # The inner MAX of a two-level objective under an outer MAX.
     (
@@ -435,18 +422,15 @@ _OBJECTIVE_CASES = [
         (">=", 6),
         "MINIMIZE max(per grp: max(power(x - target, 2)) by (grp))",
         _two_level_inner_max,
-        lambda rs, cs: max(v for _, v in _squares(rs, cs)),
     ),
 ]
 
 
 @pytest.mark.parametrize(
-    "name,budget,objective,oracle_objective,true_objective", _OBJECTIVE_CASES, ids=[c[0] for c in _OBJECTIVE_CASES]
+    "name,budget,objective,oracle_objective", _OBJECTIVE_CASES, ids=[c[0] for c in _OBJECTIVE_CASES]
 )
-def test_defined_objective_matches_oracle(
-    decidb_cli_gurobi, oracle_solver, name, budget, objective, oracle_objective, true_objective
-):
-    _solve_targets(decidb_cli_gurobi, oracle_solver, budget, objective, oracle_objective, true_objective)
+def test_defined_objective_matches_oracle(decidb_cli_gurobi, oracle_solver, name, budget, objective, oracle_objective):
+    _solve_targets(decidb_cli_gurobi, oracle_solver, budget, objective, oracle_objective)
 
 
 # ---------------------------------------------------------------------------

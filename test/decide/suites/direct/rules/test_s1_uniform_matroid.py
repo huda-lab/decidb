@@ -11,8 +11,8 @@ when all three agree:
 - the oracle finds it infeasible: both DeciDB runs raise the infeasible error;
 - the problem has no oracle model (bad input): both DeciDB runs raise the same class of error.
 
-`compare_solutions` only compares objective values, so the constraints are also checked
-directly: the list that builds the oracle model is evaluated on each DeciDB assignment.
+The constraints are also checked directly: the list that builds the oracle model is evaluated
+on each DeciDB assignment.
 
 Strict bounds follow the solver path (`ilp_model_builder.cpp`): on an integer-valued left
 side, `< K` is `<= ceil(K) - 1` and `> K` is `>= floor(K) + 1`.
@@ -35,7 +35,8 @@ from fractions import Fraction
 
 import pytest
 
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.harness.output import DeciDBCliError
 from testkit.judge.errors import assert_error_text
 from testkit.oracle.model import ObjSense, VarType
@@ -862,13 +863,8 @@ def _agree(decidb_cli, oracle_solver, case, wrap="plain", modes=("off", "require
         assert all(type(row[3]) is int and row[3] in (0, 1) for row in rows), mode
         values = {f"x_{by_id[row[0]]}": row[3] for row in rows}
         assert not _violations(constraints, values), (mode, _violations(constraints, values))
-        compare_solutions(
-            rows,
-            columns,
-            oracle,
-            [(r["id"], r["g"], float(r["score"])) for r in rows_data],
-            ["x"],
-            coeff_fn=lambda row: {"x": float(coefficient(rows_data[by_id[row[0]]]))},
+        judge_against_oracle(
+            rows, columns, oracle, by_data([(r["id"], r["g"], float(r["score"])) for r in rows_data], ["x"])
         )
 
     # An objective whose every coefficient is 0 is 0 whatever the decisions, which the solver path warns of.
@@ -1014,13 +1010,11 @@ def test_s1_nested_decisions_agree(decidb_cli, oracle_solver):
         assert columns == ["id", "g", "score", "x", "y"], mode
         assert [row[3] for row in rows] == chosen, mode
         assert sum(row[4] for row in rows) <= 3, mode
-        compare_solutions(
+        judge_against_oracle(
             rows,
             columns,
             second,
-            [(r["id"], r["g"], float(r["score"]), x) for r, x in zip(rows_data, chosen)],
-            ["y"],
-            coeff_fn=lambda row: {"y": float(row[columns.index("score")] + row[columns.index("x")])},
+            by_data([(r["id"], r["g"], float(r["score"]), x) for r, x in zip(rows_data, chosen)], ["y"]),
         )
 
 

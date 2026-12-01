@@ -7,7 +7,7 @@ Cites: guide §3.
 """
 
 from testkit.oracle.model import VarType, ObjSense
-from testkit.judge.answer import compare_solutions
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.tolerance import SOLVER
 from testkit.judge.alignment import by_data
 from testkit.judge.answer import judge_against_oracle
@@ -57,14 +57,7 @@ def test_q04_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("o_totalprice")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_per_constraint_with_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver):

@@ -11,7 +11,8 @@ Cites: guide §2, guide §3.
 import pytest
 
 from testkit.oracle.model import VarType, ObjSense
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.judge.answer import judge_rows
 from testkit.oracle.encodings import add_in_domain
 from suites.language.scope_cases import answer, dump_counts
@@ -91,14 +92,7 @@ def test_in_domain_restriction(decidb_cli, duckdb_conn, oracle_solver):
     for row in decidb_rows:
         assert row[x_idx] in (0, 1, 3), f"x={row[x_idx]} not in allowed domain"
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_in_single_value(decidb_cli, duckdb_conn, oracle_solver):
@@ -132,14 +126,7 @@ def test_in_single_value(decidb_cli, duckdb_conn, oracle_solver):
     for row in decidb_rows:
         assert row[x_idx] == 3, f"x={row[x_idx]}, expected 3"
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_quantity")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_in_negative_domain_lowers_floor(decidb_cli, duckdb_conn, oracle_solver):
@@ -185,14 +172,7 @@ def test_in_negative_domain_lowers_floor(decidb_cli, duckdb_conn, oracle_solver)
             f"smallest domain value: x={row[x_idx]}"
         )
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_quantity")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_in_arithmetic_domain_lowers_floor(decidb_cli, duckdb_conn, oracle_solver):
@@ -237,14 +217,7 @@ def test_in_arithmetic_domain_lowers_floor(decidb_cli, duckdb_conn, oracle_solve
             f"an arithmetic domain value must lower the floor the same way a " f"literal does: x={row[x_idx]}"
         )
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_quantity")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_in_cast_domain_floor_uses_cast_value(decidb_cli, duckdb_conn, oracle_solver):
@@ -286,14 +259,7 @@ def test_in_cast_domain_floor_uses_cast_value(decidb_cli, duckdb_conn, oracle_so
         assert row[x_idx] in (-6, 3), f"x escaped the domain: x={row[x_idx]}"
         assert row[x_idx] == -6, f"the floor must be read after the cast, so -6 stays reachable: " f"x={row[x_idx]}"
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_quantity")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_in_with_when(decidb_cli, duckdb_conn, oracle_solver):
@@ -338,14 +304,7 @@ def test_in_with_when(decidb_cli, duckdb_conn, oracle_solver):
         if row[qty_idx] > 20:
             assert row[x_idx] in (0, 2, 4), f"x={row[x_idx]} not in domain when l_quantity={row[qty_idx]} > 20"
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_in_boolean_explicit(decidb_cli, duckdb_conn, oracle_solver):
@@ -387,14 +346,7 @@ def test_in_boolean_explicit(decidb_cli, duckdb_conn, oracle_solver):
     for row in decidb_rows:
         assert row[x_idx] in (0, 1), f"x={row[x_idx]} not in {{0, 1}}"
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_real_in_oracle(decidb_cli, duckdb_conn, oracle_solver):
@@ -448,14 +400,7 @@ def test_real_in_oracle(decidb_cli, duckdb_conn, oracle_solver):
     for row in decidb_rows:
         assert any(abs(float(row[x_idx]) - a) < SOLVER for a in allowed), f"x={row[x_idx]} not in {allowed}"
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_in_negative_value_with_negative_upper_bound(decidb_cli, duckdb_conn, oracle_solver):
@@ -493,14 +438,7 @@ def test_in_negative_value_with_negative_upper_bound(decidb_cli, duckdb_conn, or
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_quantity")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_in_negative_value_with_per_row_upper_bound(decidb_cli, duckdb_conn, oracle_solver):
@@ -541,14 +479,7 @@ def test_in_negative_value_with_per_row_upper_bound(decidb_cli, duckdb_conn, ora
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_quantity")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 # ---------------------------------------------------------------------------

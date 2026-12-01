@@ -15,7 +15,8 @@ Cites: guide §3, guide §4.
 """
 
 from testkit.oracle.model import VarType, ObjSense
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 
 
 # Nations sharing a region with nation 1 (ARGENTINA, AMERICA). `n2` is pinned to
@@ -69,14 +70,7 @@ def test_qualified_column_distinguishes_self_join_sides(decidb_cli, duckdb_conn,
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("n_nationkey")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_qualified_column_in_objective_only(decidb_cli, duckdb_conn):

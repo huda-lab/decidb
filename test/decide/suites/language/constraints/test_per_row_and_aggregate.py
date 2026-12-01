@@ -7,7 +7,8 @@ Cites: guide §3.
 """
 
 from testkit.oracle.model import VarType, ObjSense
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 
 
 def test_q02_integer_procurement(decidb_cli, duckdb_conn, oracle_solver):
@@ -54,11 +55,4 @@ def test_q02_integer_procurement(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
 
     # For MAXIMIZE SUM(x), the objective coefficient per row is 1.0
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": 1.0},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))

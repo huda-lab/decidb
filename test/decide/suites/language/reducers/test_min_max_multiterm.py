@@ -34,7 +34,7 @@ Cites: guide §5, guide §5.5.
 import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
-from testkit.judge.answer import compare_solutions
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.encodings import (
     emit_hard_inner_max,
     emit_hard_inner_min,
@@ -43,7 +43,7 @@ from testkit.oracle.encodings import (
     group_indices,
 )
 from testkit.oracle.tolerance import QUADRATIC
-from testkit.judge.alignment import Placed, by_template, mapped
+from testkit.judge.alignment import Placed, by_data, by_template, mapped
 from testkit.judge.answer import judge_against_oracle
 
 
@@ -62,15 +62,6 @@ def _fetch_lineitem(conn):
     ).fetchall()
 
 
-def _row_max(rows, cols, value_fn):
-    """MAX over rows of a per-row expression built from DeciDB's output."""
-    return max(value_fn(row, cols) for row in rows)
-
-
-def _row_min(rows, cols, value_fn):
-    return min(value_fn(row, cols) for row in rows)
-
-
 def _fetch_lineitem_with_flag(conn):
     """Rows of (orderkey, linenumber, quantity, returnflag) in query order."""
     return conn.execute(
@@ -82,17 +73,6 @@ def _fetch_lineitem_with_flag(conn):
         FROM lineitem WHERE {LINEITEM_FILTER}
     """
     ).fetchall()
-
-
-def _per_group_extreme(rows, cols, pick):
-    """`pick` (min/max) applied within each l_returnflag group of DeciDB's output."""
-    flag_i = cols.index("l_returnflag")
-    qty_i = cols.index("l_quantity")
-    x_i = cols.index("x")
-    per_group = {}
-    for row in rows:
-        per_group.setdefault(row[flag_i], []).append((float(row[qty_i]) + 1.0) * int(row[x_i]))
-    return sum(pick(vals) for vals in per_group.values())
 
 
 # ===========================================================================
@@ -141,21 +121,7 @@ def test_flat_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_solve
     oracle_solver.set_objective({"z": 1.0}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        return _row_max(
-            rs,
-            cs,
-            lambda r, c: (float(r[c.index("l_quantity")]) + 1.0) * int(r[c.index("x")]),
-        )
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_flat_min_max_repeated_variable(decidb_cli, duckdb_conn, oracle_solver):
@@ -198,21 +164,7 @@ def test_flat_min_max_repeated_variable(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective({"z": 1.0}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        return _row_max(
-            rs,
-            cs,
-            lambda r, c: float(r[c.index("l_quantity")]) * int(r[c.index("x")]) + int(r[c.index("x")]),
-        )
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_flat_min_max_constant_term(decidb_cli, duckdb_conn, oracle_solver):
@@ -257,21 +209,7 @@ def test_flat_min_max_constant_term(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective({"z": 1.0}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        return _row_max(
-            rs,
-            cs,
-            lambda r, c: float(r[c.index("l_quantity")]) * int(r[c.index("x")]) + 5.0,
-        )
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 # ===========================================================================
@@ -317,21 +255,7 @@ def test_flat_max_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solv
     oracle_solver.set_objective({z: 1.0}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        return _row_max(
-            rs,
-            cs,
-            lambda r, c: (float(r[c.index("l_quantity")]) + 1.0) * int(r[c.index("x")]),
-        )
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_flat_min_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solver):
@@ -372,21 +296,7 @@ def test_flat_min_additive_coefficient_hard(decidb_cli, duckdb_conn, oracle_solv
     oracle_solver.set_objective({z: 1.0}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        return _row_min(
-            rs,
-            cs,
-            lambda r, c: (float(r[c.index("l_quantity")]) + 1.0) * int(r[c.index("x")]),
-        )
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 # ===========================================================================
@@ -436,22 +346,7 @@ def test_composed_min_max_additive_coefficient(decidb_cli, duckdb_conn, oracle_s
     oracle_solver.set_objective(obj, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        worst = _row_max(
-            rs,
-            cs,
-            lambda r, c: (float(r[c.index("l_quantity")]) + 1.0) * int(r[c.index("x")]),
-        )
-        return worst + sum(int(r[cs.index("x")]) for r in rs)
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 # ===========================================================================
@@ -602,18 +497,7 @@ def test_per_sum_outer_min_inner_additive_coefficient(decidb_cli, duckdb_conn, o
     oracle_solver.set_objective({z: 1.0 for z in z_names}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        return _per_group_extreme(rs, cs, min)
-
-    cmp = compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
-    assert cmp.status in ("identical", "optimal")
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_per_sum_outer_min_inner_repeated_variable(decidb_cli, duckdb_conn, oracle_solver):
@@ -658,18 +542,7 @@ def test_per_sum_outer_min_inner_repeated_variable(decidb_cli, duckdb_conn, orac
     oracle_solver.set_objective({z: 1.0 for z in z_names}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        return _per_group_extreme(rs, cs, min)
-
-    cmp = compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
-    assert cmp.status in ("identical", "optimal")
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_per_sum_outer_max_inner_additive_coefficient(decidb_cli, duckdb_conn, oracle_solver):
@@ -714,18 +587,7 @@ def test_per_sum_outer_max_inner_additive_coefficient(decidb_cli, duckdb_conn, o
     oracle_solver.set_objective({z: 1.0 for z in z_names}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        return _per_group_extreme(rs, cs, max)
-
-    cmp = compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
-    assert cmp.status in ("identical", "optimal")
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_a_composed_clause_reads_each_tuple_of_a_qualified_reducer_once(decidb_cli, oracle_solver):

@@ -16,7 +16,7 @@ import pytest
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.alignment import by_data
-from testkit.judge.answer import compare_solutions, judge_against_oracle
+from testkit.judge.answer import judge_against_oracle
 
 from testkit.oracle.encodings import add_ne_indicator
 from testkit.oracle.tolerance import L0, QUADRATIC, SOLVER
@@ -71,14 +71,7 @@ def test_sum_equality_constraint(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_sum_strict_less_than(decidb_cli, duckdb_conn, oracle_solver):
@@ -126,14 +119,7 @@ def test_sum_strict_less_than(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_sum_strict_greater_than(decidb_cli, duckdb_conn, oracle_solver):
@@ -182,14 +168,7 @@ def test_sum_strict_greater_than(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_sum_negative_constant_multiplier(decidb_cli, duckdb_conn, oracle_solver):
@@ -239,15 +218,7 @@ def test_sum_negative_constant_multiplier(decidb_cli, duckdb_conn, oracle_solver
     )
     result = oracle_solver.solve()
 
-    price_idx = decidb_cols.index("l_extendedprice")
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[price_idx])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_sum_negative_coeffs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
@@ -293,15 +264,7 @@ def test_sum_negative_coeffs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    val_idx = decidb_cols.index("val")
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[val_idx])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 @pytest.mark.smoke
@@ -526,11 +489,10 @@ def test_real_strict_accepted_when_l0_count_is_integral(decidb_cli, duckdb_conn,
     """
     ).fetchall()
     capped = _l0_count_oracle(oracle_solver, "l0_count_le_2", data, "<=", 2.0)
-    coeff = lambda row: {"new_qty": 1.0}  # noqa: E731
-    compare_solutions(strict_rows, cols, capped, data, ["new_qty"], coeff_fn=coeff)
-    compare_solutions(stepped_rows, stepped_cols, capped, data, ["new_qty"], coeff_fn=coeff)
+    judge_against_oracle(strict_rows, cols, capped, by_data(data, ["new_qty"]))
+    judge_against_oracle(stepped_rows, stepped_cols, capped, by_data(data, ["new_qty"]))
     excluded = _l0_count_oracle(oracle_solver, "l0_count_ne_3", data, "<>", 3.0)
-    compare_solutions(ne_rows, ne_cols, excluded, data, ["new_qty"], coeff_fn=coeff)
+    judge_against_oracle(ne_rows, ne_cols, excluded, by_data(data, ["new_qty"]))
 
 
 def test_real_strict_rejected_when_term_stays_continuous(decidb_cli):
@@ -595,7 +557,7 @@ def test_a_whole_data_factor_with_a_constant_takes_the_strict_step(decidb_cli, d
         oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=5.0)
     oracle_solver.add_constraint({f"x_{i}": float(wi + 1) for i, (_, wi) in enumerate(data)}, ">=", 3.0, name="gt_2")
     oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MINIMIZE)
-    compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": 1.0})
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x"]))
 
 
 _SMALL = "SELECT id, x, y FROM (VALUES (1), (2), (3)) t(id) DECIDE x(INT), y(INT) SUCH THAT x <= 3 AND y <= 3 AND {}"
@@ -681,7 +643,7 @@ def test_strict_rejected_on_fractional_column_type(decidb_cli, duckdb_conn, orac
         oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
     oracle_solver.add_constraint({f"x_{i}": float(r[2]) for i, r in enumerate(data)}, "<=", 99.0, name="lt_100")
     oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
-    compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": 1.0})
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x"]))
 
 
 def test_decimal_scale_zero_needs_no_cast(decidb_cli, duckdb_conn, oracle_solver):
@@ -709,7 +671,7 @@ def test_decimal_scale_zero_needs_no_cast(decidb_cli, duckdb_conn, oracle_solver
         oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=4.0)
     oracle_solver.add_constraint({f"x_{i}": w for i, (_, w) in enumerate(data)}, "<=", 9.0, name="lt_10")
     oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
-    compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": 1.0})
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x"]))
 
 
 def test_mixed_bool_real_strict_rejected(decidb_cli):
@@ -1023,14 +985,7 @@ def test_real_sum_le_still_works(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_real_sum_not_equal_rejected(decidb_cli):

@@ -12,7 +12,7 @@ Cites: guide §6.3.
 
 import pytest
 
-from testkit.judge.answer import compare_solutions
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense
 from testkit.oracle.tolerance import SOLVER
 from testkit.judge.alignment import by_data
@@ -84,14 +84,7 @@ def test_when_constraint_ordering_invariance(decidb_cli, duckdb_conn, oracle_sol
     returned = {f"x_{i}": data[i][3] for i in range(n) if data[i][4] == "R"}
     oracle_solver.add_constraint(returned, "<=", 50.0, name="when_r")
     oracle_solver.set_objective({f"x_{i}": data[i][2] for i in range(n)}, ObjSense.MAXIMIZE)
-    compare_solutions(
-        result_before,
-        cols_before,
-        oracle_solver.solve(),
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[cols_before.index("l_extendedprice")])},
-    )
+    judge_against_oracle(result_before, cols_before, oracle_solver.solve(), by_data(data, ["x"]))
 
 
 def test_when_null_condition_column(decidb_cli, duckdb_conn, oracle_solver):
@@ -331,7 +324,6 @@ CASES = [
     """,
         label="when_agg_str_eq",
         model=_model_when_aggregate_string_equality,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     ),
     # Different capacity limits per category using multiple WHEN constraints.
     RawCase(
@@ -356,7 +348,6 @@ CASES = [
     """,
         label="when_multi_cat",
         model=_model_when_multiple_categories,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     ),
     # WHEN condition matches all rows — equivalent to no WHEN.
     RawCase(
@@ -378,7 +369,6 @@ CASES = [
     """,
         label="when_all_match",
         model=_model_when_all_rows_match,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     ),
     # One WHEN-filtered constraint + one unconditional constraint.
     RawCase(
@@ -403,7 +393,6 @@ CASES = [
     """,
         label="when_mixed",
         model=_model_when_mixed_conditional_and_unconditional,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     ),
     # Constant coefficient in SUM with when: when mktsegment='AUTOMOBILE': sum(x*10) <= 200.
     RawCase(
@@ -424,7 +413,6 @@ CASES = [
     """,
         label="when_const_coeff",
         model=_model_when_aggregate_constant_coeff,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("c_acctbal")])},
     ),
 ]
 

@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Final, Protocol
 
-from testkit.judge.alignment import Alignment, Placed, Placement, printed_decisions
+from testkit.judge.alignment import Alignment, Placed, Placement
 from testkit.judge.answer import Answer, Cell, Check, Finding
 from testkit.oracle import brute_force
 from testkit.oracle.evaluate import audit_fixed_copy, evaluate, fixed_copy
@@ -226,8 +226,6 @@ def _holds_whole(low: float, high: float, var_type: VarType) -> bool:
 def prefix_findings(names: Sequence[str], answer: Answer, align: Alignment) -> tuple[Finding, ...]:
     """The prefix guard: a recorded name the alignment does not own but that a decision or an answer column ``c``
     names (``c``, ``c_...`` or ``c`` and digits) is an answer's variable no row gives, not a helper."""
-    if printed_decisions(align):
-        return ()
     stems = sorted(align.decisions | set(answer.columns))
     found = []
     for name in names:

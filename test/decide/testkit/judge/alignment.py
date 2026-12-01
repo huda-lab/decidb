@@ -10,14 +10,12 @@ an owned name no cell gives are each an ``ALIGN`` finding.
   names that match its template with each placeholder read as ``[^_]+``; with ``missing``, an owned name no cell
   gives takes that value.
 - ``by_data(oracle_data, decisions)`` pairs DeciDB's rows with the rows the oracle was built from by rank: DeciDB's
-  sorted by their other columns, the oracle's by all their fields (``compare_solutions``' rule). It owns
+  sorted by their other columns, the oracle's by all their fields (each sorted the same way). It owns
   ``{d}_{i}`` for each row ``i`` of the data and checks the row count. Each data row starts with the answer's other
   columns, in the order the answer prints them; any further fields are inputs of the model the answer does not print.
   Each pair is checked over the printed columns (``FLOAT``), which also shows a tie paired wrongly. A data row with
   fewer fields than the answer's other columns cannot be paired: a finding.
-- ``unaligned(reason)`` places nothing, for an answer that prints no decision value. With
-  ``decisions_printed=True`` it says the answer prints decisions it cannot line up, which turns the recorded
-  reference's prefix guard off.
+- ``unaligned(reason)`` places nothing, for an answer that prints no decision value.
 - ``mapped(...)`` is one a test writes as a function.
 """
 
@@ -78,9 +76,9 @@ def by_data(oracle_data: Sequence[Sequence[Cell]], decisions: Sequence[str], *, 
     return _ByData(data=tuple(tuple(row) for row in oracle_data), names=tuple(decisions), template=template)
 
 
-def unaligned(reason: str, *, decisions_printed: bool = False) -> Alignment:
+def unaligned(reason: str) -> Alignment:
     """No cell is placed: the answer holds no decision value, for ``reason``."""
-    return _Unaligned(reason=reason, decisions_printed=decisions_printed)
+    return _Unaligned(reason=reason)
 
 
 def mapped(
@@ -92,11 +90,6 @@ def mapped(
 ) -> Alignment:
     """An alignment a test writes: ``place`` names each cell's variable, ``owns`` the decision namespace."""
     return _Mapped(placer=place, owner=owns, decisions=frozenset(decisions), default=missing)
-
-
-def printed_decisions(align: Alignment) -> bool:
-    """Whether the answer prints decisions the alignment does not line up: unaligned's ``decisions_printed``."""
-    return bool(getattr(align, "decisions_printed", False))
 
 
 def checked(
@@ -179,7 +172,7 @@ class _Templates:
 
 
 def _sortable(value: Cell) -> Cell:
-    """A cell as a float when it reads as one, for the rank order ``compare_solutions`` sorts by."""
+    """A cell as a float when it reads as one, for the rank order ``by_data`` sorts by."""
     try:
         return float(value)
     except (TypeError, ValueError):
@@ -252,7 +245,6 @@ def _same(shown: Cell, expected: Cell) -> bool:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _Unaligned:
     reason: str
-    decisions_printed: bool
     decisions: frozenset[str] = frozenset()
 
     def place(self, answer: Answer, variables: Mapping[Hashable, object]) -> Placement:

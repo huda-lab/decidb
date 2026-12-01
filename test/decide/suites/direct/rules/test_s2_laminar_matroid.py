@@ -34,7 +34,8 @@ import re
 
 import pytest
 
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.harness.output import DeciDBCliError
 from testkit.judge.errors import INFEASIBLE, _assert_error_location, assert_error_text
 from testkit.oracle.model import ObjSense, VarType
@@ -546,7 +547,6 @@ def _agree(decidb_cli, oracle_solver, case, wrap="plain", modes=("off", "require
     rows_data = _dataset(case)
     constraints, oracle = _solve_with_oracle(oracle_solver, case)
     by_id = {r["id"]: i for i, r in enumerate(rows_data)}
-    coefficient = _coefficient(case)
     columns_out = ["id", "div", "dept", "score", "flag", "x"]
 
     def check_assignment(rows, columns, mode):
@@ -555,13 +555,11 @@ def _agree(decidb_cli, oracle_solver, case, wrap="plain", modes=("off", "require
         assert all(type(row[5]) is int and row[5] in (0, 1) for row in rows), mode
         values = {f"x_{by_id[row[0]]}": row[5] for row in rows}
         assert not _violations(constraints, values), (mode, _violations(constraints, values))
-        compare_solutions(
+        judge_against_oracle(
             rows,
             columns,
             oracle,
-            [(r["id"], r["div"], r["dept"], float(r["score"]), r["flag"]) for r in rows_data],
-            ["x"],
-            coeff_fn=lambda row: {"x": float(coefficient(rows_data[by_id[row[0]]]))},
+            by_data([(r["id"], r["div"], r["dept"], float(r["score"]), r["flag"]) for r in rows_data], ["x"]),
         )
 
     agree_with_oracle(

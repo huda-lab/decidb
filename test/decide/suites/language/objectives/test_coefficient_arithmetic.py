@@ -91,7 +91,6 @@ CASES = [
     """,
         label="q03_complex",
         model=_model_q03_complex_coeffs,
-        coeff=lambda decidb_cols: lambda row: {"x": 1.0},
     ),
     # ===========================================================================
     # Objective constant offset + scalar multiplier: peeled in the normalizer.
@@ -118,7 +117,6 @@ CASES = [
     """,
         label="obj_const_offset",
         model=_model_objective_with_constant_offset,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("c_acctbal")])},
     ),
     # `MAXIMIZE 2 * SUM(x * cost)` — constant multiplier folded into the
     # SUM body. Doesn't change argmax (2 > 0) but must not throw.
@@ -137,7 +135,6 @@ CASES = [
     """,
         label="obj_scalar_mult",
         model=_model_objective_with_scalar_multiplier,
-        coeff=lambda decidb_cols: lambda row: {"x": 2.0 * float(row[decidb_cols.index("c_acctbal")])},
     ),
 ]
 

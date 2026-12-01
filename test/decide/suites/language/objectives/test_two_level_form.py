@@ -27,7 +27,8 @@ from collections import defaultdict
 import pytest
 
 from testkit.oracle.model import VarType, ObjSense
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.encodings import (
     group_indices,
     emit_inner_max,
@@ -52,18 +53,6 @@ def _per_group_selected(rows, cols, per_col, expr_fn, x_col="x"):
     for r in rows:
         if float(r[xi]) > 0.5:
             out[r[pi]].append(float(expr_fn(r)))
-    return out
-
-
-def _per_group_values_if_selected(rows, cols, per_col, expr_fn, x_col="x"):
-    """Like ``_per_group_selected`` but includes ``0.0`` for unselected rows,
-    so ``max(...)`` reflects ``MAX(x * expr)`` semantics (unselected ⇒ 0)."""
-    xi = cols.index(x_col)
-    pi = cols.index(per_col)
-    out: dict = defaultdict(list)
-    for r in rows:
-        v = float(expr_fn(r)) if float(r[xi]) > 0.5 else 0.0
-        out[r[pi]].append(v)
     return out
 
 
@@ -104,14 +93,7 @@ def test_sum_per_noop(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[cols.index("s_acctbal")])},
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 # ---------------------------------------------------------------------------
@@ -183,23 +165,7 @@ def test_minimize_sum_max_per(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective({z: 1.0 for z in z_names}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        gs = _per_group_values_if_selected(
-            rs,
-            cs,
-            "l_returnflag",
-            lambda r: r[cs.index("l_quantity")],
-        )
-        return sum(max(v) if v else 0.0 for v in gs.values())
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_maximize_sum_min_per(decidb_cli, duckdb_conn, oracle_solver):
@@ -240,23 +206,7 @@ def test_maximize_sum_min_per(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective({z: 1.0 for z in z_names}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        gs = _per_group_values_if_selected(
-            rs,
-            cs,
-            "l_returnflag",
-            lambda r: r[cs.index("l_quantity")],
-        )
-        return sum(min(v) if v else 0.0 for v in gs.values())
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_maximize_sum_max_per(decidb_cli, duckdb_conn, oracle_solver):
@@ -304,23 +254,7 @@ def test_maximize_sum_max_per(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective({z: 1.0 for z in z_names}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        gs = _per_group_values_if_selected(
-            rs,
-            cs,
-            "l_returnflag",
-            lambda r: r[cs.index("l_quantity")],
-        )
-        return sum(max(v) if v else 0.0 for v in gs.values())
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_minimize_sum_min_per(decidb_cli, duckdb_conn, oracle_solver):
@@ -368,23 +302,7 @@ def test_minimize_sum_min_per(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective({z: 1.0 for z in z_names}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        gs = _per_group_values_if_selected(
-            rs,
-            cs,
-            "l_returnflag",
-            lambda r: r[cs.index("l_quantity")],
-        )
-        return sum(min(v) if v else 0.0 for v in gs.values())
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 # ===========================================================================
@@ -428,23 +346,7 @@ def test_minimize_max_sum_per(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective({"w": 1.0}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        gs = _per_group_values_if_selected(
-            rs,
-            cs,
-            "l_returnflag",
-            lambda r: r[cs.index("l_quantity")],
-        )
-        return max((sum(v) for v in gs.values()), default=0.0)
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_maximize_min_sum_per(decidb_cli, duckdb_conn, oracle_solver):
@@ -482,23 +384,7 @@ def test_maximize_min_sum_per(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective({"w": 1.0}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        gs = _per_group_values_if_selected(
-            rs,
-            cs,
-            "l_returnflag",
-            lambda r: r[cs.index("l_quantity")],
-        )
-        return min((sum(v) for v in gs.values()), default=0.0)
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 # ===========================================================================
@@ -550,24 +436,7 @@ def test_sum_max_when_per(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective({z: 1.0 for z in z_names}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        qi = cs.index("l_quantity")
-        fi = cs.index("l_returnflag")
-        gs: dict = defaultdict(list)
-        for r in rs:
-            if float(r[qi]) > 10:
-                gs[r[fi]].append(float(r[qi]) if float(r[xi]) > 0.5 else 0.0)
-        return sum(max(v) if v else 0.0 for v in gs.values())
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 # ===========================================================================
@@ -609,20 +478,7 @@ def test_single_group(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective({z: 1.0}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        qi = cs.index("l_quantity")
-        vals = [float(r[qi]) if float(r[xi]) > 0.5 else 0.0 for r in rs]
-        return max(vals) if vals else 0.0
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 # ===========================================================================
@@ -672,25 +528,7 @@ def test_sum_avg_per_unequal_groups(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective(obj, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        ni = cs.index("s_nationkey")
-        ai = cs.index("s_acctbal")
-        g: dict = defaultdict(lambda: {"sum": 0.0, "n": 0})
-        for r in rs:
-            g[r[ni]]["n"] += 1
-            if float(r[xi]) > 0.5:
-                g[r[ni]]["sum"] += float(r[ai])
-        return sum(v["sum"] / v["n"] for v in g.values())
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_minimize_max_avg_per(decidb_cli, duckdb_conn, oracle_solver):
@@ -729,25 +567,7 @@ def test_minimize_max_avg_per(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective({"w": 1.0}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        qi = cs.index("l_quantity")
-        fi = cs.index("l_returnflag")
-        g: dict = defaultdict(lambda: {"sum": 0.0, "n": 0})
-        for r in rs:
-            g[r[fi]]["n"] += 1
-            if float(r[xi]) > 0.5:
-                g[r[fi]]["sum"] += float(r[qi])
-        return max((v["sum"] / v["n"] for v in g.values()), default=0.0)
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_maximize_min_avg_per(decidb_cli, duckdb_conn, oracle_solver):
@@ -786,25 +606,7 @@ def test_maximize_min_avg_per(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective({"w": 1.0}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        qi = cs.index("l_quantity")
-        fi = cs.index("l_returnflag")
-        g: dict = defaultdict(lambda: {"sum": 0.0, "n": 0})
-        for r in rs:
-            g[r[fi]]["n"] += 1
-            if float(r[xi]) > 0.5:
-                g[r[fi]]["sum"] += float(r[qi])
-        return min((v["sum"] / v["n"] for v in g.values()), default=0.0)
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_sum_avg_when_per(decidb_cli, duckdb_conn, oracle_solver):
@@ -845,26 +647,7 @@ def test_sum_avg_when_per(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective(obj, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        qi = cs.index("l_quantity")
-        fi = cs.index("l_returnflag")
-        g: dict = defaultdict(lambda: {"sum": 0.0, "n": 0})
-        for r in rs:
-            if float(r[qi]) > 10:
-                g[r[fi]]["n"] += 1
-                if float(r[xi]) > 0.5:
-                    g[r[fi]]["sum"] += float(r[qi])
-        return sum(v["sum"] / v["n"] for v in g.values() if v["n"] > 0)
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 # ===========================================================================
@@ -928,25 +711,7 @@ def test_sum_avg_per_extreme_unequal_groups(decidb_cli, duckdb_conn, oracle_solv
     oracle_solver.set_objective(obj, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj_fn(rs, cs):
-        xi = cs.index("x")
-        gi = cs.index("grp")
-        ci = cs.index("cost")
-        per_group: dict = defaultdict(lambda: {"sum": 0.0, "n": 0})
-        for r in rs:
-            per_group[r[gi]]["n"] += 1
-            if float(r[xi]) > 0.5:
-                per_group[r[gi]]["sum"] += float(r[ci])
-        return sum(v["sum"] / v["n"] for v in per_group.values())
-
-    compare_solutions(
-        rows,
-        cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj_fn,
-    )
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 # ===========================================================================
@@ -1001,8 +766,4 @@ def test_two_level_under_a_factor(decidb_cli, duckdb_conn, oracle_solver, sense,
         oracle_solver.set_objective({"w": 1.0}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    def decidb_obj(rs, cs):
-        gs = _per_group_values_if_selected(rs, cs, "l_returnflag", lambda r: r[cs.index("l_quantity")])
-        return max((sum(v) for v in gs.values()), default=0.0)
-
-    compare_solutions(rows, cols, result, data, ["x"], decidb_objective_fn=decidb_obj)
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))

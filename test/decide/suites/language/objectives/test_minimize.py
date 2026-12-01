@@ -89,7 +89,6 @@ CASES = [
     """,
         label="q09_minimize",
         model=_model_q09_minimize_cost,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("s_acctbal")])},
     ),
     # Minimize supply cost: need >= 1000 total availqty.
     RawCase(
@@ -111,7 +110,6 @@ CASES = [
     """,
         label="min_cost_supplier",
         model=_model_min_cost_supplier,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("ps_supplycost")])},
     ),
     # MINIMIZE SUM(x) — select fewest items meeting a threshold.
     RawCase(
@@ -133,7 +131,6 @@ CASES = [
     """,
         label="minimize_count",
         model=_model_minimize_count,
-        coeff=lambda decidb_cols: lambda row: {"x": 1.0},
     ),
 ]
 

@@ -55,12 +55,6 @@ def _model_when_paren_not_constraint(oracle, data):
     )
 
 
-def _total_when_paren_not_constraint(rs, cs):
-    xi = cs.index("x")
-    vi = cs.index("val")
-    return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
-
 def _model_when_paren_eq_constraint(oracle, data):
     n = len(data)
     vnames = [f"x_{i}" for i in range(n)]
@@ -74,12 +68,6 @@ def _model_when_paren_eq_constraint(oracle, data):
     )
 
 
-def _total_when_paren_eq_constraint(rs, cs):
-    xi = cs.index("x")
-    vi = cs.index("val")
-    return sum(float(r[xi]) * float(r[vi]) for r in rs)
-
-
 def _model_when_paren_arith_constraint(oracle, data):
     n = len(data)
     vnames = [f"x_{i}" for i in range(n)]
@@ -91,12 +79,6 @@ def _model_when_paren_arith_constraint(oracle, data):
         {vnames[i]: data[i][1] for i in range(n)},
         ObjSense.MAXIMIZE,
     )
-
-
-def _total_when_paren_arith_constraint(rs, cs):
-    xi = cs.index("x")
-    vi = cs.index("val")
-    return sum(float(r[xi]) * float(r[vi]) for r in rs)
 
 
 def _model_when_paren_not_objective(oracle, data):
@@ -114,13 +96,6 @@ def _model_when_paren_not_objective(oracle, data):
     oracle.set_objective(obj, ObjSense.MAXIMIZE)
 
 
-def _total_when_paren_not_objective(rs, cs):
-    xi = cs.index("x")
-    vi = cs.index("val")
-    wi = cs.index("w")
-    return sum(float(r[xi]) * float(r[vi]) for r in rs if not r[wi])
-
-
 def _model_when_paren_eq_objective(oracle, data):
     n = len(data)
     vnames = [f"x_{i}" for i in range(n)]
@@ -136,13 +111,6 @@ def _model_when_paren_eq_objective(oracle, data):
     oracle.set_objective(obj, ObjSense.MAXIMIZE)
 
 
-def _total_when_paren_eq_objective(rs, cs):
-    xi = cs.index("x")
-    vi = cs.index("val")
-    ti = cs.index("tier")
-    return sum(float(r[xi]) * float(r[vi]) for r in rs if r[ti] == "high")
-
-
 def _model_when_paren_arith_objective(oracle, data):
     n = len(data)
     vnames = [f"x_{i}" for i in range(n)]
@@ -156,14 +124,6 @@ def _model_when_paren_arith_objective(oracle, data):
     )
     obj = {vnames[i]: data[i][1] for i in range(n) if (data[i][2] + data[i][3]) > 5}
     oracle.set_objective(obj, ObjSense.MAXIMIZE)
-
-
-def _total_when_paren_arith_objective(rs, cs):
-    xi = cs.index("x")
-    vi = cs.index("val")
-    ai = cs.index("a")
-    bi = cs.index("b")
-    return sum(float(r[xi]) * float(r[vi]) for r in rs if (int(r[ai]) + int(r[bi])) > 5)
 
 
 CASES = [
@@ -195,7 +155,6 @@ CASES = [
     """,
         label="when_paren_not_constraint",
         model=_model_when_paren_not_constraint,
-        total=_total_when_paren_not_constraint,
     ),
     # `sum(when (tier = 'high'): ...)` — parenthesized comparison in a constraint.
     #
@@ -222,7 +181,6 @@ CASES = [
     """,
         label="when_paren_eq_constraint",
         model=_model_when_paren_eq_constraint,
-        total=_total_when_paren_eq_constraint,
     ),
     # `sum(when (a + b > 5): ...)` — parenthesized arithmetic+comparison in a constraint.
     #
@@ -249,7 +207,6 @@ CASES = [
     """,
         label="when_paren_arith_constraint",
         model=_model_when_paren_arith_constraint,
-        total=_total_when_paren_arith_constraint,
     ),
     # ===========================================================================
     # Positive: parenthesized WHEN conditions on OBJECTIVES
@@ -278,7 +235,6 @@ CASES = [
     """,
         label="when_paren_not_objective",
         model=_model_when_paren_not_objective,
-        total=_total_when_paren_not_objective,
     ),
     # `MAXIMIZE when (tier = 'high'): ...` — parenthesized comparison on the objective.
     #
@@ -304,7 +260,6 @@ CASES = [
     """,
         label="when_paren_eq_objective",
         model=_model_when_paren_eq_objective,
-        total=_total_when_paren_eq_objective,
     ),
     # `MAXIMIZE when (a + b > 5): ...` — parenthesized arithmetic+comparison on the objective.
     RawCase(
@@ -328,7 +283,6 @@ CASES = [
     """,
         label="when_paren_arith_objective",
         model=_model_when_paren_arith_objective,
-        total=_total_when_paren_arith_objective,
     ),
 ]
 

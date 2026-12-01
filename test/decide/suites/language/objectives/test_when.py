@@ -36,14 +36,6 @@ def _model_when_objective_maximize(oracle_solver, data):
     )
 
 
-def _coeff_when_objective_maximize(decidb_cols):
-    price_idx = decidb_cols.index("l_extendedprice")
-    flag_idx = decidb_cols.index("l_returnflag")
-    return lambda row: {
-        "x": float(row[price_idx]) if row[flag_idx] == 'R' else 0.0,
-    }
-
-
 def _model_when_objective_minimize(oracle_solver, data):
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -61,14 +53,6 @@ def _model_when_objective_minimize(oracle_solver, data):
         {vnames[i]: data[i][3] for i in range(len(data)) if data[i][4] == 'A'},
         ObjSense.MINIMIZE,
     )
-
-
-def _coeff_when_objective_minimize(decidb_cols):
-    qty_idx = decidb_cols.index("l_quantity")
-    flag_idx = decidb_cols.index("l_returnflag")
-    return lambda row: {
-        "x": float(row[qty_idx]) if row[flag_idx] == 'A' else 0.0,
-    }
 
 
 def _model_when_objective_all_match(oracle_solver, data):
@@ -107,14 +91,6 @@ def _model_when_constraint_and_objective_same_condition(oracle_solver, data):
     )
 
 
-def _coeff_when_constraint_and_objective_same_condition(decidb_cols):
-    price_idx = decidb_cols.index("l_extendedprice")
-    flag_idx = decidb_cols.index("l_returnflag")
-    return lambda row: {
-        "x": float(row[price_idx]) if row[flag_idx] == 'R' else 0.0,
-    }
-
-
 def _model_when_constraint_and_objective_different_conditions(oracle_solver, data):
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -134,14 +110,6 @@ def _model_when_constraint_and_objective_different_conditions(oracle_solver, dat
     )
 
 
-def _coeff_when_constraint_and_objective_different_conditions(decidb_cols):
-    price_idx = decidb_cols.index("l_extendedprice")
-    flag_idx = decidb_cols.index("l_returnflag")
-    return lambda row: {
-        "x": float(row[price_idx]) if row[flag_idx] == 'R' else 0.0,
-    }
-
-
 def _model_when_objective_with_unconditional_constraint(oracle_solver, data):
     vnames = [f"x_{i}" for i in range(len(data))]
     for vn in vnames:
@@ -159,14 +127,6 @@ def _model_when_objective_with_unconditional_constraint(oracle_solver, data):
         {vnames[i]: data[i][2] for i in range(len(data)) if data[i][4] == 'R'},
         ObjSense.MAXIMIZE,
     )
-
-
-def _coeff_when_objective_with_unconditional_constraint(decidb_cols):
-    price_idx = decidb_cols.index("l_extendedprice")
-    flag_idx = decidb_cols.index("l_returnflag")
-    return lambda row: {
-        "x": float(row[price_idx]) if row[flag_idx] == 'R' else 0.0,
-    }
 
 
 CASES = [
@@ -192,7 +152,6 @@ CASES = [
     """,
         label="when_obj_max",
         model=_model_when_objective_maximize,
-        coeff=_coeff_when_objective_maximize,
     ),
     # Minimize accepted-item quantity: MINIMIZE when flag='A': sum(x*qty).
     RawCase(
@@ -216,7 +175,6 @@ CASES = [
     """,
         label="when_obj_min",
         model=_model_when_objective_minimize,
-        coeff=_coeff_when_objective_minimize,
     ),
     # WHEN matches all rows on objective — equivalent to no WHEN.
     RawCase(
@@ -238,7 +196,6 @@ CASES = [
     """,
         label="when_obj_all_match",
         model=_model_when_objective_all_match,
-        coeff=lambda decidb_cols: lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
     ),
     # Same WHEN on both constraint and objective — non-R rows are invisible.
     RawCase(
@@ -262,7 +219,6 @@ CASES = [
     """,
         label="when_same_cond",
         model=_model_when_constraint_and_objective_same_condition,
-        coeff=_coeff_when_constraint_and_objective_same_condition,
     ),
     # Constraint filters 'A' rows, objective rewards 'R' rows — disjoint filters.
     RawCase(
@@ -286,7 +242,6 @@ CASES = [
     """,
         label="when_diff_cond",
         model=_model_when_constraint_and_objective_different_conditions,
-        coeff=_coeff_when_constraint_and_objective_different_conditions,
     ),
     # Unconditional constraints + WHEN on objective only.
     RawCase(
@@ -311,7 +266,6 @@ CASES = [
     """,
         label="when_obj_uncon",
         model=_model_when_objective_with_unconditional_constraint,
-        coeff=_coeff_when_objective_with_unconditional_constraint,
     ),
 ]
 

@@ -20,10 +20,10 @@ slack variable that absorbs whatever an aggregate constraint cannot meet.
 Cites: guide §2.2, guide §5.
 """
 
-from testkit.judge.answer import compare_solutions
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.oracle.tolerance import SOLVER
-from testkit.judge.alignment import by_template
+from testkit.judge.alignment import by_data, by_template
 from testkit.judge.answer import judge_against_oracle
 
 
@@ -43,11 +43,9 @@ def _judge_with_scalar(oracle_solver, name, rows, cols, data, x_bounds, s_bounds
         oracle_solver.add_constraint(row, "<=", cap[0], name=f"agg_{k}")
     if sense == ObjSense.MAXIMIZE:
         oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, sense)
-        objective = lambda answer, columns: sum(float(r[columns.index("x")]) for r in answer)  # noqa: E731
     else:
         oracle_solver.set_objective({"s_0": 1.0}, sense)
-        objective = lambda answer, columns: float(answer[0][columns.index("s")])  # noqa: E731
-    compare_solutions(rows, cols, oracle_solver.solve(), data, ["x", "s"], decidb_objective_fn=objective)
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x", "s"]))
 
 
 def test_scalar_slack_absorbs_aggregate_shortfall(decidb_cli, duckdb_conn, oracle_solver):

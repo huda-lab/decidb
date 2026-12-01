@@ -27,7 +27,7 @@ import pytest
 
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
-from testkit.judge.answer import compare_solutions
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.encodings import add_in_domain
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from testkit.oracle.language import CONSTANT, Decision
@@ -35,7 +35,7 @@ from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 from testkit.judge.errors import INFEASIBLE
-from testkit.judge.alignment import Placed, mapped
+from testkit.judge.alignment import Placed, by_data, mapped
 from testkit.judge.answer import judge_against_oracle
 
 
@@ -81,14 +81,7 @@ def test_signed_linear(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_signed_mccormick(decidb_cli, duckdb_conn, oracle_solver):
@@ -136,21 +129,7 @@ def test_signed_mccormick(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_quadratic_objective({}, quadratic, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    bi = decidb_cols.index("b")
-    xi = decidb_cols.index("x")
-    pi = decidb_cols.index("l_extendedprice")
-
-    def decidb_objective_fn(rows, cols):
-        return sum(float(r[pi]) * float(r[bi]) * float(r[xi]) for r in rows)
-
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["b", "x"],
-        decidb_objective_fn=decidb_objective_fn,
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["b", "x"]))
 
 
 def test_signed_lower_bound_only(decidb_cli, duckdb_conn, oracle_solver):
@@ -193,14 +172,7 @@ def test_signed_lower_bound_only(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_signed_integer(decidb_cli, duckdb_conn, oracle_solver):
@@ -242,14 +214,7 @@ def test_signed_integer(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["d"],
-        coeff_fn=lambda row: {"d": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["d"]))
 
 
 def test_signed_default_preserved(decidb_cli, duckdb_conn, oracle_solver):
@@ -297,17 +262,7 @@ def test_signed_default_preserved(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective(obj, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x", "y"],
-        coeff_fn=lambda row: {
-            "x": float(row[decidb_cols.index("l_extendedprice")]),
-            "y": float(row[decidb_cols.index("l_extendedprice")]),
-        },
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x", "y"]))
     # Independent invariant: every default-typed y must be non-negative.
     yi = decidb_cols.index("y")
     assert all(
@@ -356,18 +311,7 @@ def test_signed_mccormick_asymmetric(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_quadratic_objective({}, quadratic, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    bi = decidb_cols.index("b")
-    xi = decidb_cols.index("x")
-    pi = decidb_cols.index("l_extendedprice")
-
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["b", "x"],
-        decidb_objective_fn=lambda rows, cols: sum(float(r[pi]) * float(r[bi]) * float(r[xi]) for r in rows),
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["b", "x"]))
 
 
 def test_signed_abs_objective(decidb_cli, duckdb_conn, oracle_solver):
@@ -403,15 +347,7 @@ def test_signed_abs_objective(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.set_objective({aux[i]: 1.0 for i in range(n)}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
 
-    xi = decidb_cols.index("x")
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        keys,
-        ["x"],
-        decidb_objective_fn=lambda rows, cols: sum(abs(float(r[xi])) for r in rows),
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(keys, ["x"]))
 
 
 def test_signed_strict_integer(decidb_cli, duckdb_conn, oracle_solver):
@@ -456,14 +392,7 @@ def test_signed_strict_integer(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["d"],
-        coeff_fn=lambda row: {"d": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["d"]))
 
 
 def test_signed_norm_l1_parity(decidb_cli):

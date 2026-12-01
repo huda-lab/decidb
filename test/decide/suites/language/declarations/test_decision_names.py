@@ -4,7 +4,8 @@ Cites: guide §2, stage 02."""
 
 import pytest
 
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, VarType
 
 DATA = "(VALUES (1, 10), (2, 20)) t(a, v)"
@@ -130,4 +131,4 @@ def test_a_relation_named_decide_variables_answers(decidb_cli, oracle_solver):
     for i, (_, a) in enumerate(data):
         oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=float(a))
     oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
-    compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], coeff_fn=lambda row: {"x": 1.0})
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x"]))

@@ -20,7 +20,6 @@ from dataclasses import dataclass, field
 import pytest
 
 from testkit.judge.alignment import Alignment, Placed, Placement, by_data, by_template, mapped, unaligned
-from testkit.judge.alignment import printed_decisions
 from testkit.judge.answer import (
     Answer,
     Cell,
@@ -28,7 +27,6 @@ from testkit.judge.answer import (
     JudgeFailure,
     Verdict,
     assess,
-    compare_solutions,
     judge,
     judge_assignment,
     judge_language,
@@ -73,7 +71,6 @@ from testkit.oracle.model import (
     Variable,
     VarType,
 )
-from testkit.oracle.recorder import RecordingSolver
 from testkit.oracle.solvers.gurobi import GurobiBackend
 from testkit.oracle.tolerance import QUADRATIC, SOLVER, TWO_GAPS, Abs, Rel, Scaled, holds
 
@@ -725,10 +722,11 @@ def test_without_the_objective_step_5_does_not_run():
 
 def test_an_unaligned_answer_is_judged_on_its_restated_objective_only():
     reference = recorded(two_rows_result(), two_rows())
-    align = unaligned("prints only the objective", decisions_printed=True)
+    align = unaligned("prints only the objective")
     keywords = dict(origin="t", objective_tolerance=Abs(0.5))
-    assert assess(answer_of(0), reference, align, **keywords).findings == ()
-    verdict = assess(answer_of(0), reference, align, restated_objective=6.0, **keywords)
+    total = Answer.of([(6.0,)], ["total"])
+    assert assess(total, reference, align, **keywords).findings == ()
+    verdict = assess(total, reference, align, restated_objective=6.0, **keywords)
     assert checks_of(verdict) == [Check.RESTATED] and verdict.unaligned == "prints only the objective"
 
 
@@ -907,12 +905,10 @@ def test_by_data_shows_a_tie_paired_against_the_data():
     assert placed_names(placement) == [("x_0", 2), ("x_1", 1)] and placement.findings == ()
 
 
-def test_an_unaligned_answer_places_nothing_and_says_whether_it_prints_decisions():
-    for printed in (False, True):
-        align = unaligned("why", decisions_printed=printed)
-        assert align.place(answer_of(3), VARIABLES) == Placement(placed=()) and align.reason == "why"
-        assert printed_decisions(align) is printed and not align.owns("x_0") and align.missing("x_0") is None
-    assert not printed_decisions(by_template({"x": "x_{row}"}))
+def test_an_unaligned_answer_places_nothing():
+    align = unaligned("why")
+    assert align.place(answer_of(3), VARIABLES) == Placement(placed=()) and align.reason == "why"
+    assert not align.owns("x_0") and align.missing("x_0") is None
 
 
 def test_a_mapped_alignment_places_what_its_function_names():
@@ -1301,7 +1297,6 @@ def test_the_prefix_guard_takes_a_name_a_decision_or_an_answer_column_names_for_
     align = mapped(lambda answer: [], lambda n: n == "x_0", decisions=["x"])
     found = prefix_findings([name], answer_of(1), align)
     assert bool(found) is guarded
-    assert prefix_findings([name], answer_of(1), unaligned("why", decisions_printed=True)) == ()
 
 
 def test_a_recorded_reference_guards_its_namespace():
@@ -1485,45 +1480,6 @@ def test_two_backends_whose_objectives_lie_ten_solver_rooms_apart_disagree():
 
 
 # --------------------------------------------------------------------------- the adapters
-
-
-def compare(rows, *, objective=7.0, status=SolverStatus.OPTIMAL, tolerance=1e-4, **keywords):
-    """compare_solutions on rows (k, x) against an oracle whose x_0, x_1 are 3 and 1, maximizing 2 x_0 + x_1 with each x
-    in [0, 3]; the stand-in backend answers ``status`` and ``objective``."""
-    keywords.setdefault("coeff_fn", lambda row: {"x": 2.0 if row[0] == 10 else 1.0})
-    oracle = RecordingSolver(FakeBackend(SolverResult(status, objective, {"x_0": 3.0, "x_1": 1.0})))
-    oracle.create_model("compare")
-    for name in ("x_0", "x_1"):
-        oracle.add_variable(name, VarType.CONTINUOUS, lb=0.0, ub=3.0)
-    oracle.set_objective({"x_0": 2.0, "x_1": 1.0}, ObjSense.MAXIMIZE)
-    result = oracle.solve()
-    return compare_solutions(rows, ["k", "x"], result, [(10,), (20,)], ["x"], tolerance=tolerance, **keywords)
-
-
-@pytest.mark.parametrize(
-    ("objective", "raised"), [(7.0 + 1e-4, False), (math.nextafter(7.0 + 1e-4, math.inf), True)], ids=["at", "past"]
-)
-def test_compare_solutions_raises_its_text_past_its_tolerance(objective, raised):
-    rows = [(10, 3.0), (20, 1.0)]
-    if raised:
-        with pytest.raises(AssertionError) as error:
-            compare(rows, objective=objective)
-        assert type(error.value) is AssertionError
-        assert str(error.value) == (
-            f"Objective mismatch: DeciDB=7.000000, Oracle={objective:.6f}, diff={abs(7.0 - objective):.6f} "
-            "(tolerance=0.0001)"
-        )
-    else:
-        assert compare(rows, objective=objective).status == "identical"
-
-
-def test_compare_solutions_keeps_its_status_assert_and_its_value_error():
-    with pytest.raises(AssertionError, match="Oracle did not find optimal solution: SolverStatus.INFEASIBLE"):
-        compare([(10, 3.0)], status=SolverStatus.INFEASIBLE)
-    with pytest.raises(ValueError, match="pass either coeff_fn"):
-        compare([(10, 3.0)], coeff_fn=None)
-    result = compare([(10, 1.0), (20, 3.0)], objective=5.0, decidb_objective_fn=lambda rows, cols: 5.0)
-    assert result.status == "optimal" and result.decidb_vector == [1.0, 3.0] and result.oracle_vector == [3.0, 1.0]
 
 
 def test_judge_assignment_returns_the_objective_and_raises_the_brute_force_judges_texts():

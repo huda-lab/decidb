@@ -21,8 +21,8 @@ import io
 
 import pytest
 
-from testkit.judge.alignment import by_template
-from testkit.judge.answer import compare_solutions, judge_against_oracle
+from testkit.judge.alignment import by_data, by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense
 from testkit.oracle.tolerance import ORACLE_GAP, QUADRATIC
 
@@ -209,14 +209,7 @@ def test_scalar_value_repeated_on_every_row(decidb_cli, duckdb_conn, oracle_solv
         if i:
             oracle_solver.add_constraint({f"cap_{i}": 1.0, "cap_0": -1.0}, "=", 0.0, name=f"one_cap_{i}")
     oracle_solver.set_objective({"cap_0": 1.0}, ObjSense.MINIMIZE)
-    compare_solutions(
-        rows,
-        cols,
-        oracle_solver.solve(),
-        data,
-        ["cap"],
-        decidb_objective_fn=lambda answer, columns: float(answer[0][columns.index("cap")]),
-    )
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["cap"]))
 
 
 # ---------------------------------------------------------------------------

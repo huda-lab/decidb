@@ -19,7 +19,8 @@ Cites: guide §6.2.
 """
 
 from testkit.oracle.model import VarType, ObjSense
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.judge.errors import assert_error_output
 from testkit.oracle.encodings import group_indices
 from testkit.oracle.tolerance import BIG_M, SOLVER
@@ -41,14 +42,7 @@ def _judge_nation_capped(decidb_rows, decidb_cols, oracle_solver, data, name, ca
         if kept_idxs:
             oracle_solver.add_constraint({f"x_{i}": 1.0 for i in kept_idxs}, "<=", cap, name=f"per_{key}")
     oracle_solver.set_objective({f"x_{i}": data[i][1] for i in range(len(data))}, ObjSense.MAXIMIZE)
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        oracle_solver.solve(),
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("s_acctbal")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, oracle_solver.solve(), by_data(data, ["x"]))
 
 
 def test_per_single_qualified_column_in_constraint(decidb_cli, duckdb_conn, oracle_solver):
@@ -95,14 +89,7 @@ def test_per_single_qualified_column_in_constraint(decidb_cli, duckdb_conn, orac
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("s_acctbal")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_per_multi_column_all_qualified(decidb_cli, duckdb_conn, oracle_solver):
@@ -147,14 +134,7 @@ def test_per_multi_column_all_qualified(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("s_acctbal")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_per_multi_column_mixed_qualified_and_bare(decidb_cli, duckdb_conn, oracle_solver):
@@ -217,9 +197,7 @@ def test_per_multi_column_mixed_qualified_and_bare(decidb_cli, duckdb_conn, orac
     oracle_solver.set_objective({f"x_{i}": data[i][1] for i in range(n)}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     for rows, cols in ((bare_rows, bare_cols), (mixed1_rows, mixed1_cols), (mixed2_rows, mixed2_cols)):
-        compare_solutions(
-            rows, cols, result, data, ["x"], coeff_fn=lambda row, c=cols: {"x": float(row[c.index("s_acctbal")])}
-        )
+        judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_per_qualified_equivalent_to_unqualified(decidb_cli, duckdb_conn, oracle_solver):
@@ -331,16 +309,8 @@ def test_per_qualified_in_objective(decidb_cli, duckdb_conn, oracle_solver):
             oracle_solver.add_indicator_constraint(f"w_{i}", 1, {m: 1.0, f"x_{i}": -data[i][1]}, "<=", 0.0)
     oracle_solver.set_objective({f"m_{key}": 1.0 for key in nations}, ObjSense.MAXIMIZE)
 
-    def objective(decidb_rows, decidb_cols):
-        best = {}
-        for row in decidb_rows:
-            value = float(row[decidb_cols.index("x")]) * float(row[decidb_cols.index("s_acctbal")])
-            key = row[decidb_cols.index("s_nationkey")]
-            best[key] = max(best.get(key, value), value)
-        return sum(best.values())
-
     # The oracle's integrality tolerance on `x` reaches the objective through TPC-H's money: BIG_M.
-    compare_solutions(rows, cols, oracle_solver.solve(), data, ["x"], decidb_objective_fn=objective, tolerance=BIG_M)
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x"]), tolerance=BIG_M)
 
 
 def test_per_unknown_qualifier_gives_clean_error(decidb_cli):

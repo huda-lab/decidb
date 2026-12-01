@@ -176,8 +176,8 @@ def unforced_solver(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _judged_strictly():
-    """Every test runs inside ``strictly()`` (``testkit/judge/strict.py``), so ``compare_solutions`` judges each answer
-    against the whole model its oracle solved: bounds, whole values, every constraint and the optimum."""
+    """Every test runs inside ``strictly()`` (``testkit/judge/strict.py``), so ``judge_against_oracle`` judges each
+    answer against the whole model its oracle solved: bounds, whole values, every constraint and the optimum."""
     with strictly():
         yield
 

@@ -21,7 +21,7 @@ Cites: guide §1.
 
 import re
 
-from testkit.judge.answer import compare_solutions
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense
 from testkit.oracle.tolerance import ORACLE_GAP
 from testkit.judge.alignment import by_data, by_template
@@ -199,10 +199,7 @@ def test_scalar_declaration_in_split_slot(decidb_cli, duckdb_conn, oracle_solver
     objective["cap_0"] = -2.0
     oracle_solver.set_objective(objective, ObjSense.MAXIMIZE)
 
-    def decidb_objective(answer, columns):
-        return sum(float(row[columns.index("ship")]) for row in answer) - 2 * float(answer[0][columns.index("cap")])
-
-    compare_solutions(rows, cols, oracle_solver.solve(), data, ["ship", "cap"], decidb_objective_fn=decidb_objective)
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["ship", "cap"]))
 
 
 def test_keyed_declaration_in_split_slot(decidb_cli, duckdb_conn, oracle_solver):
@@ -249,11 +246,7 @@ def test_keyed_declaration_in_split_slot(decidb_cli, duckdb_conn, oracle_solver)
     oracle_solver.add_constraint({f"keep_{i}": 1.0 for i in first.values()}, "<=", 2.0, name="sum_per_n")
     oracle_solver.set_objective({f"keep_{i}": float(nkey) for nkey, i in first.items()}, ObjSense.MAXIMIZE)
 
-    def decidb_objective(answer, columns):
-        kept = {row[columns.index("n_nationkey")]: row[columns.index("keep")] for row in answer}
-        return sum(float(nkey) * float(keep) for nkey, keep in kept.items())
-
-    compare_solutions(rows, cols, oracle_solver.solve(), data, ["keep"], decidb_objective_fn=decidb_objective)
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["keep"]))
 
 
 # ---------------------------------------------------------------------------

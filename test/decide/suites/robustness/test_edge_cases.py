@@ -15,7 +15,7 @@ import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.alignment import by_data, by_template
-from testkit.judge.answer import compare_solutions, judge_against_oracle
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.tolerance import BIG_M, FLOAT, SOLVER
 from testkit.judge.errors import INFEASIBLE
 
@@ -60,14 +60,7 @@ def test_single_row(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_trivial_all_selected(decidb_cli, duckdb_conn, oracle_solver):
@@ -109,15 +102,8 @@ def test_trivial_all_selected(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-    assert all(v == 1.0 for v in cmp.decidb_vector), "Expected all x=1"
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
+    assert all(float(row[decidb_cols.index("x")]) == 1.0 for row in decidb_result), "Expected all x=1"
 
 
 def test_rhs_zero_forces_all_zero(decidb_cli, duckdb_conn, oracle_solver):
@@ -158,16 +144,8 @@ def test_rhs_zero_forces_all_zero(decidb_cli, duckdb_conn, oracle_solver):
     )
     result = oracle_solver.solve()
 
-    cmp = compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("l_extendedprice")])},
-    )
-    assert all(v == 0.0 for v in cmp.decidb_vector), "Expected all x=0"
-    assert cmp.decidb_objective == 0.0
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
+    assert all(float(row[decidb_cols.index("x")]) == 0.0 for row in decidb_result), "Expected all x=0"
 
 
 def test_negative_objective_coefficients(decidb_cli, duckdb_conn, oracle_solver):
@@ -207,14 +185,7 @@ def test_negative_objective_coefficients(decidb_cli, duckdb_conn, oracle_solver)
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_result,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("c_acctbal")])},
-    )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_zero_rows_empty_input(decidb_cli, duckdb_conn, oracle_solver):
@@ -308,28 +279,7 @@ def test_maximize_sum_max_per_with_empty_when_group(decidb_cli, duckdb_conn, ora
         f"Oracle expected OPTIMAL; got {result.status}. " f"DeciDB returned {len(decidb_rows)} rows."
     )
 
-    def decidb_obj(rs, cs):
-        xi = cs.index("x")
-        vi = cs.index("val")
-        fi = cs.index("flag")
-        gi = cs.index("grp")
-        per_grp: dict = {}
-        for r in rs:
-            if not bool(r[fi]):
-                continue
-            key = r[gi]
-            contrib = float(r[vi]) if float(r[xi]) > 0.5 else 0.0
-            per_grp.setdefault(key, []).append(contrib)
-        return sum(max(vs) for vs in per_grp.values() if vs)
-
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        decidb_objective_fn=decidb_obj,
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_avg_per_constraint_with_empty_group(decidb_cli, duckdb_conn, oracle_solver):
@@ -655,14 +605,7 @@ def test_many_terms_objective(decidb_cli, duckdb_conn, oracle_solver):
         c = [float(row[idx[f"c{k+1}"]]) for k in range(10)]
         return {"x": sum(c[k] * obj_weights[k] for k in range(10))}
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=_obj,
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_five_plus_heterogeneous_constraints(decidb_cli, duckdb_conn, oracle_solver):
@@ -750,14 +693,7 @@ def test_five_plus_heterogeneous_constraints(decidb_cli, duckdb_conn, oracle_sol
     oracle_solver.set_objective(price_coeffs, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("price")])},
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_large_coefficient_numeric_stability(decidb_cli, duckdb_conn, oracle_solver):
@@ -808,15 +744,7 @@ def test_large_coefficient_numeric_stability(decidb_cli, duckdb_conn, oracle_sol
     )
     result = oracle_solver.solve()
 
-    compare_solutions(
-        decidb_rows,
-        decidb_cols,
-        result,
-        data,
-        ["x"],
-        coeff_fn=lambda row: {"x": float(row[decidb_cols.index("val")])},
-        tolerance=BIG_M,  # 1e9 coefficients → absolute tolerance scaled accordingly
-    )
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]), tolerance=BIG_M)
 
 
 # ---------------------------------------------------------------------------
