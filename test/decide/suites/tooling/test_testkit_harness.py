@@ -5,19 +5,15 @@ fixtures return (``testkit/cases/checked_cli.py``) and the plugin that checks th
 No test starts DeciDB or reaches a query listener a run registered. A wrapper is built on a binary that is never run,
 and its arguments are read without a process; the tests of ``process.run`` run the Python interpreter. A test that
 calls ``process.run`` or ``process.check``, or registers a listener, does so under
-``monkeypatch.setattr(process, "_LISTENERS", [])``, so the suite log of a capture never hears of it; a ``SuiteLog`` is
-built on ``tmp_path`` and called directly. The switches of the matrix are unset before each test, which sets the ones it
+``monkeypatch.setattr(process, "_LISTENERS", [])``, so no listener of the run hears of it. The switches of the matrix are unset before each test, which sets the ones it
 reads with ``monkeypatch``, so every test reads the same in each mode of the matrix.
 """
 
 from __future__ import annotations
 
-import json
-import os
 import re
 import subprocess
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -29,7 +25,6 @@ from testkit.harness.config import (
     DECIDE_DEBUG_ENV,
     DIRECT_SOLVE_ENV,
     FORCE_SOLVER_ENV,
-    SUITE_LOG_ENV,
     TIME_SCALE_ENV,
     VERIFY_SERIALIZER_ENV,
     DirectSolve,
@@ -41,12 +36,11 @@ from testkit.harness.config import (
 )
 from testkit.harness.ledger import NUMBER_RANGE_WARNING, NumberRangeWarningMismatch, settle_number_range_warning
 from testkit.harness.output import DeciDBCliError, read_rows
-from testkit.harness.suite_log import SuiteLog
 from testkit.judge.errors import assert_error_output
 from testkit.plugins import run_config, skip_audit
 
 #: The switches of the matrix and the time scale: unset before every test of this module.
-SWITCHES = (FORCE_SOLVER_ENV, DIRECT_SOLVE_ENV, VERIFY_SERIALIZER_ENV, DECIDE_DEBUG_ENV, TIME_SCALE_ENV, SUITE_LOG_ENV)
+SWITCHES = (FORCE_SOLVER_ENV, DIRECT_SOLVE_ENV, VERIFY_SERIALIZER_ENV, DECIDE_DEBUG_ENV, TIME_SCALE_ENV)
 
 #: A binary and a database no test runs.
 EXE, DB = "/no/such/decidb", "/no/such/decidb.db"
@@ -128,35 +122,6 @@ def test_run_config_reads_each_accepted_value_of_a_switch_and_rejects_any_other(
     for raw in rejected:
         with pytest.raises(RunConfigError, match=f"^{re.escape(message.format(raw))}$"):
             RunConfig.from_env({name: raw})
-
-
-def test_the_mode_label_names_the_set_switches_in_one_order():
-    # Every combination of the three switches; the debug setting and the time scale are not part of the mode.
-    combinations = {
-        "none": ({DECIDE_DEBUG_ENV: "chunk=1", TIME_SCALE_ENV: "8"}, "auto"),
-        "direct": ({DIRECT_SOLVE_ENV: "off"}, "DECIDB_TEST_DIRECT_SOLVE=off"),
-        "serializer": ({VERIFY_SERIALIZER_ENV: "1"}, "DECIDB_VERIFY_SERIALIZER=1"),
-        "solver": ({FORCE_SOLVER_ENV: "highs"}, "DECIDB_FORCE_SOLVER=highs"),
-        "direct+serializer": (
-            {VERIFY_SERIALIZER_ENV: "1", DIRECT_SOLVE_ENV: "require"},
-            "DECIDB_TEST_DIRECT_SOLVE=require,DECIDB_VERIFY_SERIALIZER=1",
-        ),
-        "direct+solver": (
-            {FORCE_SOLVER_ENV: "gurobi", DIRECT_SOLVE_ENV: "auto"},
-            "DECIDB_TEST_DIRECT_SOLVE=auto,DECIDB_FORCE_SOLVER=gurobi",
-        ),
-        "serializer+solver": (
-            {FORCE_SOLVER_ENV: "highs", VERIFY_SERIALIZER_ENV: "1"},
-            "DECIDB_VERIFY_SERIALIZER=1,DECIDB_FORCE_SOLVER=highs",
-        ),
-        "all": (
-            {FORCE_SOLVER_ENV: "highs", VERIFY_SERIALIZER_ENV: "1", DIRECT_SOLVE_ENV: "off"},
-            "DECIDB_TEST_DIRECT_SOLVE=off,DECIDB_VERIFY_SERIALIZER=1,DECIDB_FORCE_SOLVER=highs",
-        ),
-    }
-    assert {case: RunConfig.from_env(environ).mode_label() for case, (environ, _) in combinations.items()} == {
-        case: label for case, (_, label) in combinations.items()
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -445,7 +410,7 @@ def test_assert_error_output_fails_on_an_error_its_output_does_not_match():
 
 
 # ---------------------------------------------------------------------------
-# Query listeners and the suite log
+# Query listeners
 # ---------------------------------------------------------------------------
 
 
@@ -492,33 +457,6 @@ def test_run_without_a_timeout_waits_for_the_process_whatever_the_scale(monkeypa
     assert (result.returncode, result.stdout) == (0, "1\n")
 
 
-def test_the_suite_log_writes_a_record_per_query_with_what_the_wrapper_added(monkeypatch, tmp_path):
-    # The overlay sets one variable as the run does, one per test, and one of its own: only the last is recorded.
-    monkeypatch.setenv("DECIDB_TESTKIT_SAME", "as the run")
-    monkeypatch.delenv("DECIDB_TESTKIT_ADDED", raising=False)
-    log = SuiteLog(
-        tmp_path / "log", mode="DECIDB_FORCE_SOLVER=highs", test_id=lambda: "tests/a.py::t (call)", worker="gw3"
-    )
-    overlay = {"DECIDB_TESTKIT_SAME": "as the run", "PYTEST_CURRENT_TEST": "tests/b.py::u", "DECIDB_TESTKIT_ADDED": "1"}
-    log(completed(stdout="out\n", stderr="Binder Error: x\n", returncode=1), "SELECT 1", overlay)
-    log(completed(), "SELECT 2", None)
-    lines = (tmp_path / "log" / "gw3.jsonl").read_text().splitlines()
-    record = {"mode": "DECIDB_FORCE_SOLVER=highs", "test": "tests/a.py::t (call)"}
-    assert [json.loads(line) for line in lines] == [
-        {
-            **record,
-            "env": {"DECIDB_TESTKIT_ADDED": "1"},
-            "sql": "SELECT 1",
-            "returncode": 1,
-            "stdout": "out\n",
-            "stderr": "Binder Error: x\n",
-        },
-        {**record, "env": {}, "sql": "SELECT 2", "returncode": 0, "stdout": "", "stderr": ""},
-    ]
-    # The keys keep today's order, so a record is written byte for byte as the old writer wrote it.
-    assert list(json.loads(lines[0])) == ["mode", "test", "env", "sql", "returncode", "stdout", "stderr"]
-
-
 # ---------------------------------------------------------------------------
 # The plugin that checks the switches
 # ---------------------------------------------------------------------------
@@ -528,29 +466,3 @@ def test_a_misspelled_switch_stops_the_run_when_pytest_configures(monkeypatch):
     monkeypatch.setenv(FORCE_SOLVER_ENV, "HiGHS")
     with pytest.raises(pytest.UsageError, match=r"^DECIDB_FORCE_SOLVER must be gurobi or highs, got 'HiGHS'$"):
         run_config.pytest_configure(SimpleNamespace(stash=pytest.Stash()))
-
-
-@pytest.mark.parametrize(("workerinput", "worker"), [({"workerid": "gw5"}, "gw5"), (None, "main")])
-def test_the_suite_log_listens_from_configure_to_unconfigure(monkeypatch, tmp_path, workerinput, worker):
-    monkeypatch.setattr(process, "_LISTENERS", [])
-    monkeypatch.setenv(SUITE_LOG_ENV, str(tmp_path))
-    monkeypatch.setenv(FORCE_SOLVER_ENV, "highs")
-    config = SimpleNamespace(stash=pytest.Stash(), workerinput=workerinput)
-    run_config.pytest_configure(config)
-    [log] = process._LISTENERS
-    assert (log.directory, log.mode, log.worker) == (Path(tmp_path), "DECIDB_FORCE_SOLVER=highs", worker)
-    assert log.test_id() == os.environ["PYTEST_CURRENT_TEST"]
-    run_config.pytest_unconfigure(config)
-    assert process._LISTENERS == []
-
-
-@pytest.mark.parametrize("directory", [None, ""], ids=["unset", "empty"])
-def test_no_suite_log_listens_when_its_directory_is_unset_or_empty(monkeypatch, directory):
-    monkeypatch.setattr(process, "_LISTENERS", [])
-    if directory is not None:
-        monkeypatch.setenv(SUITE_LOG_ENV, directory)
-    config = SimpleNamespace(stash=pytest.Stash())
-    run_config.pytest_configure(config)
-    assert process._LISTENERS == []
-    run_config.pytest_unconfigure(config)
-    assert process._LISTENERS == []

@@ -4,8 +4,8 @@ strict parse of the switches at configure time, and the mode a test names for it
 A wrapper reads a mode variable where it uses it, at the call (``mode_value``): its overlay when the overlay names the
 variable, else the environment. So a test that unsets a switch for itself (``monkeypatch.delenv``) runs the way it
 asks. ``RunConfig`` reads the run's switches once, when pytest configures (``testkit/plugins/run_config.py``): a
-misspelled switch stops the run there with one line, and the suite log's mode label comes from it. A test that runs some
-queries under a mode of its own names it with ``Mode``, whose overlay ``DeciDBCli.under`` lays on a wrapper.
+misspelled switch stops the run there with one line. A test that runs some queries under a mode of its own names it
+with ``Mode``, whose overlay ``DeciDBCli.under`` lays on a wrapper.
 """
 
 from __future__ import annotations
@@ -48,10 +48,7 @@ TIME_SCALE_ENV: Final = "DECIDB_TEST_TIME_SCALE"
 #: Set to ``0`` to start a new process for every query, as the wrapper did before sessions.
 REUSE_ENV: Final = "DECIDB_TEST_REUSE_PROCESS"
 
-#: Names a directory to turn the suite log on (``testkit/harness/suite_log.py``). Unset, nothing is written.
-SUITE_LOG_ENV: Final = "DECIDB_SUITE_LOG"
-
-#: Variables pytest changes on every test, which DeciDB never reads: left out of a session's key and of the suite log.
+#: Variables pytest changes on every test, which DeciDB never reads: left out of a session's key.
 PER_TEST_ENV: Final = ("PYTEST_CURRENT_TEST",)
 
 
@@ -123,19 +120,6 @@ class RunConfig:
             verify_serializer=_flag(environ, VERIFY_SERIALIZER_ENV),
             time_scale=_positive(environ, TIME_SCALE_ENV),
         )
-
-    def mode_label(self) -> str:
-        """The suite log's mode: the set switches among direct solve, serializer and solver, in that order, or auto.
-
-        A log compares with another log of the same mode. The label is computed once per process, because a test may
-        unset a switch for itself and the run stays the mode it was.
-        """
-        switches = (
-            (DIRECT_SOLVE_ENV, self.direct_solve),
-            (VERIFY_SERIALIZER_ENV, "1" if self.verify_serializer else None),
-            (FORCE_SOLVER_ENV, self.forced_solver),
-        )
-        return ",".join(f"{name}={value}" for name, value in switches if value) or "auto"
 
 
 def mode_value(name: str, overlay: Mapping[str, str] | None) -> str:

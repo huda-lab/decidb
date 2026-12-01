@@ -1,7 +1,7 @@
 """Start DeciDB: one-shot runs, the pool of long-lived sessions, and the pty, SIGINT and rusage runs.
 
-Every query any of them runs comes through ``check``, which tells the query listeners about it (the suite log is one,
-``testkit/harness/suite_log.py``) and then holds its output to the leak guard. ``close_sessions`` runs at exit.
+Every query any of them runs comes through ``check``, which tells the query listeners about it (the strict-test check
+is one, ``testkit/judge/strict.py``) and then holds its output to the leak guard. ``close_sessions`` runs at exit.
 """
 
 from __future__ import annotations

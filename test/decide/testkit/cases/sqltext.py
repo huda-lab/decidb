@@ -6,8 +6,7 @@ comes first. Both write the infinities and NaN as cast strings, which ``repr`` c
 
 The values are a closed set, ``SqlValue``. Any other type raises ``TypeError``: the renderers this one replaced
 disagreed on it (``str`` against ``repr``), so no one text is right. A Boolean keeps the two spellings they gave it,
-``TRUE`` without a type and ``true`` with one: the suite log pairs queries by their exact text, so one spelling would
-change queries.
+``TRUE`` without a type and ``true`` with one.
 
 ``stored`` and ``inline`` write rows, each a mapping from column name to value, with ``literal``: as a ``CREATE TABLE``
 and an ``INSERT`` statement, or as a ``VALUES`` source whose every value is cast to its column's type. ``columns`` gives

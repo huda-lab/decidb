@@ -578,13 +578,10 @@ decide-fuzz:
 decide-extended: decide-fuzz decide-test-debug
 
 # Deletes the run logs in test/decide/results/: the matrix_* folders of run_direct_matrix.sh. The oracle cache
-# (oracle_cache.v2.json) goes only with ORACLE_CACHE=1, because it spares the next run its solves. The suite_log_*
-# folders of capture_suite_log.sh go only with SUITE_LOGS=1, because a suite log can be the baseline of a comparison,
-# and making it again means building its commit and capturing four modes.
+# (oracle_cache.v2.json) goes only with ORACLE_CACHE=1, because it spares the next run its solves.
 decide-clean-results:
 	rm -rf test/decide/results/matrix_*/
 	$(if $(filter 1,$(ORACLE_CACHE)),rm -f test/decide/results/oracle_cache.v2.json)
-	$(if $(filter 1,$(SUITE_LOGS)),rm -rf test/decide/results/suite_log_*/)
 
 # Vendors HiGHS release HIGHS_VERSION into third_party/highs and reapplies its patch series (third_party/highs/README.md).
 upgrade-highs:

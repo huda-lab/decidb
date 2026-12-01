@@ -1,4 +1,4 @@
-# modes.sh -- the suite's four pytest modes, the one list run_direct_matrix.sh and capture_suite_log.sh read.
+# modes.sh -- the suite's four pytest modes, the one list run_direct_matrix.sh reads.
 #
 # Sourced, never run. It keeps to bash 3.2, macOS's, so it uses no associative array.
 #
