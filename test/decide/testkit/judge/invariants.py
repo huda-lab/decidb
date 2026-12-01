@@ -33,14 +33,6 @@ Three rules:
    `ABS(x) >= 5`, never as the rows it lowers to. Enforced by
    `assert_no_internal_names` plus rule 1's token grounding: a lowered form
    cannot be spelled without introducing names or magnitudes the query never had.
-
-Deliberately NOT consulted here: the ``subject_to_sql`` map that
-``_apply_reported_fix`` takes. That map exists so a test can *apply* a fix whose
-rendering differs from the typed SQL (a BETWEEN split in two, a reversed bound,
-a composed extremum). If these checks honored it, a future author could silence a
-fabricated clause by adding a map entry — the guard would be defeatable by the
-same edit that makes a test pass. Token grounding needs no such hatch: a
-re-spelling reuses the query's own names and numbers, so it passes on its own.
 """
 
 from __future__ import annotations
