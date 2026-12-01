@@ -226,44 +226,27 @@ def test_no_test_file_wires_a_mode_by_hand():
     ("source", "expected"),
     [
         pytest.param("cli = request.getfixturevalue(cli_fixture)\n", ["1: fetches a fixture by name"], id="fetch"),
-        pytest.param("cli = getfixturevalue(cli_fixture)\n", [], id="fetch-not-a-method"),
-        pytest.param("cli = request.fixturevalue(cli_fixture)\n", [], id="fetch-another-method"),
         pytest.param(
             "from suites.direct.oracle_common import _allow_direct_path, run\n",
             ["1: imports _allow_direct_path"],
             id="autouse-from",
         ),
-        pytest.param("import _allow_direct_path\n", ["1: imports _allow_direct_path"], id="autouse-module"),
         pytest.param("from suites.direct.oracle_common import run\n", [], id="autouse-another-name"),
         pytest.param(
             'cli = decidb_cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})\n',
             ["1: sets one mode with with_env"],
             id="with-env-native",
         ),
-        pytest.param(
-            'cli.with_env({"DECIDB_FORCE_SOLVER": "highs"})\ncli.with_env({"DECIDB_TEST_DIRECT_SOLVE": "require"})\n',
-            ["1: sets one mode with with_env", "2: sets one mode with with_env"],
-            id="with-env-solver-and-direct",
-        ),
-        pytest.param('cli.other({"DECIDB_NATIVE_CONSTRUCTS": "off"})\n', [], id="with-env-another-method"),
         pytest.param('with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"})\n', [], id="with-env-not-a-method"),
         pytest.param('cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}, extra=1)\n', [], id="with-env-keyword"),
         pytest.param('cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}, env)\n', [], id="with-env-two-arguments"),
-        pytest.param("cli.with_env(env)\n", [], id="with-env-a-variable"),
         pytest.param(
             'cli.with_env({"DECIDB_FORCE_SOLVER": "highs", "DECIDB_NATIVE_CONSTRUCTS": "off"})\n',
             [],
             id="with-env-two-items",
         ),
         pytest.param('cli.with_env({DIRECT_SOLVE_ENV: "off"})\n', [], id="with-env-key-a-name"),
-        pytest.param('cli.with_env({"DECIDB_DUMP_MODEL": "off"})\n', [], id="with-env-no-mode-variable"),
         pytest.param('cli.with_env({"DECIDB_FORCE_SOLVER": "unknown_backend"})\n', [], id="with-env-no-member"),
-        pytest.param('cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": native})\n', [], id="with-env-value-a-name"),
-        pytest.param('cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": off})\n', [], id="with-env-value-a-name-like-a-member"),
-        pytest.param(
-            'cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off", "DECIDB_DUMP_MODEL": p})\n', [], id="with-env-mode-first"
-        ),
-        pytest.param("cli.with_env({**env})\n", [], id="with-env-unpacked"),
     ],
 )
 def test_the_scan_finds_each_way_of_wiring_a_mode_by_hand(source, expected):

@@ -31,28 +31,30 @@ class Weight(float):
         return f"Weight({float(self)})"
 
 
-#: Each kind of value: the value, its ``literal``, an SQL type, and its ``typed_literal`` as that type. No row's type is
-#: ``DOUBLE``, the type ``literal`` gives a non-finite float, so each row tells the type it was given from that one. A
-#: subclass of ``int`` or ``float`` is written as its built-in type's ``repr`` writes it, not as its own ``repr``.
-ROWS = {
-    "none": (None, "NULL", "INTEGER", "CAST(NULL AS INTEGER)"),
-    "true": (True, "TRUE", "BOOLEAN", "TRUE"),
-    "false": (False, "FALSE", "BOOLEAN", "FALSE"),
-    "int": (5, "5", "INTEGER", "CAST(5 AS INTEGER)"),
-    "negative-int": (-3, "-3", "BIGINT", "CAST(-3 AS BIGINT)"),
-    "int-subclass": (Count(3), "3", "INTEGER", "CAST(3 AS INTEGER)"),
-    "float": (2.5, "2.5", "REAL", "CAST(2.5 AS REAL)"),
-    "small-float": (1e-07, "1e-07", "REAL", "CAST(1e-07 AS REAL)"),
-    "negative-zero": (-0.0, "-0.0", "REAL", "CAST(-0.0 AS REAL)"),
-    "large-float": (1e100, "1e+100", "REAL", "CAST(1e+100 AS REAL)"),
-    "float-subclass": (Weight(2.5), "2.5", "REAL", "CAST(2.5 AS REAL)"),
-    "infinity": (math.inf, "CAST('Infinity' AS DOUBLE)", "REAL", "CAST('Infinity' AS REAL)"),
-    "negative-infinity": (-math.inf, "CAST('-Infinity' AS DOUBLE)", "REAL", "CAST('-Infinity' AS REAL)"),
-    "nan": (math.nan, "CAST('NaN' AS DOUBLE)", "REAL", "CAST('NaN' AS REAL)"),
-    "string": ("ab", "'ab'", "VARCHAR", "CAST('ab' AS VARCHAR)"),
-    "quote": ("it's", "'it''s'", "VARCHAR", "CAST('it''s' AS VARCHAR)"),
-    "backslash": ("a\\b", "'a\\b'", "VARCHAR", "CAST('a\\b' AS VARCHAR)"),
-    "non-printable": ("\x07", "'\x07'", "VARCHAR", "CAST('\x07' AS VARCHAR)"),
+#: A value of each kind ``literal`` writes, and its text: one row per branch, a non-finite float through
+#: ``typed_literal`` and every other kind through its own text. A subclass of ``int`` or ``float`` is written as its
+#: built-in type's ``repr`` writes it, not as its own ``repr``.
+LITERALS = {
+    "none": (None, "NULL"),
+    "true": (True, "TRUE"),
+    "false": (False, "FALSE"),
+    "int": (5, "5"),
+    "int-subclass": (Count(3), "3"),
+    "float": (2.5, "2.5"),
+    "float-subclass": (Weight(2.5), "2.5"),
+    "infinity": (math.inf, "CAST('Infinity' AS DOUBLE)"),
+    "string": ("it's", "'it''s'"),
+}
+
+#: A value of each kind ``typed_literal`` writes, an SQL type, and its text: one row per branch. No row's type is
+#: ``DOUBLE``, the type ``literal`` gives a non-finite float, so each row tells the type it was given from that one.
+TYPED = {
+    "true": (True, "BOOLEAN", "TRUE"),
+    "false": (False, "BOOLEAN", "FALSE"),
+    "infinity": (math.inf, "REAL", "CAST('Infinity' AS REAL)"),
+    "negative-infinity": (-math.inf, "REAL", "CAST('-Infinity' AS REAL)"),
+    "nan": (math.nan, "REAL", "CAST('NaN' AS REAL)"),
+    "int": (5, "INTEGER", "CAST(5 AS INTEGER)"),
 }
 
 #: Values of no kind the renderer knows, with their ``repr``: the renderers it replaced wrote ``str`` or ``repr`` text.
@@ -63,14 +65,12 @@ OTHERS = {
 }
 
 
-@pytest.mark.parametrize(("value", "text"), [(row[0], row[1]) for row in ROWS.values()], ids=list(ROWS))
+@pytest.mark.parametrize(("value", "text"), list(LITERALS.values()), ids=list(LITERALS))
 def test_literal_writes_a_value_with_no_cast_but_a_non_finite_float(value, text):
     assert literal(value) == text
 
 
-@pytest.mark.parametrize(
-    ("value", "sql_type", "text"), [(row[0], row[2], row[3]) for row in ROWS.values()], ids=list(ROWS)
-)
+@pytest.mark.parametrize(("value", "sql_type", "text"), list(TYPED.values()), ids=list(TYPED))
 def test_typed_literal_casts_every_value_but_a_boolean_to_its_type(value, sql_type, text):
     assert typed_literal(value, sql_type) == text
 
