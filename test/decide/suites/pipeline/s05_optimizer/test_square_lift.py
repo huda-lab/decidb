@@ -15,6 +15,7 @@ import re
 
 from testkit.judge.alignment import by_template
 from testkit.judge.answer import judge_against_oracle
+from testkit.cases.sqltext import inline
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 _BOX = 100.0
@@ -24,18 +25,12 @@ _FIT = "sum(power(y - a - b * c, 2))"
 _REFUSED = "squaring an expression of more than one decision is not supported on this installation"
 
 
+_COLUMNS = (("id", "INTEGER"), ("g", "VARCHAR"), ("y", "INTEGER"), ("c", "DOUBLE"))
+
+
 def _values(rows):
-    """``rows`` of ``(id, g, y, c)`` as a VALUES table ``t``; a ``c`` of None is SQL's NULL, a NaN its NaN."""
-
-    def c_sql(c):
-        if c is None:
-            return "NULL"
-        if c != c:
-            return "'NaN'::DOUBLE"
-        return repr(float(c))
-
-    body = ", ".join(f"({i}, '{g}', {y}, {c_sql(c)})" for i, g, y, c in rows)
-    return f"(VALUES {body}) t(id, g, y, c)"
+    """``rows`` of ``(id, g, y, c)`` as a VALUES table ``t``."""
+    return inline("t", _COLUMNS, [dict(zip((name for name, _ in _COLUMNS), row)) for row in rows])
 
 
 def _fit_sql(rows, declare, objective):

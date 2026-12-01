@@ -17,6 +17,7 @@ from fractions import Fraction
 
 import pytest
 
+from testkit.cases.sqltext import inline
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import agree_with_oracle, outcome, run
@@ -42,7 +43,14 @@ ROWS = [
     (10, None, True, 4, 7, 6.0),
     (11, None, True, 5, 3, 2.0),
 ]
-COLUMNS = "id, g, flag, w, cap, p"
+COLUMNS = (
+    ("id", "INTEGER"),
+    ("g", "VARCHAR"),
+    ("flag", "BOOLEAN"),
+    ("w", "INTEGER"),
+    ("cap", "BIGINT"),
+    ("p", "DOUBLE"),
+)
 
 AGGREGATES = {
     "COUNT(*)": lambda caps: len(caps),
@@ -68,26 +76,13 @@ SCOPES = {
 
 
 def _values(rows):
-    types = ["INTEGER", "VARCHAR", "BOOLEAN", "INTEGER", "BIGINT", "DOUBLE"]
-    out = []
-    for row in rows:
-        parts = []
-        for value, sql_type in zip(row, types):
-            if value is None:
-                parts.append(f"NULL::{sql_type}")
-            elif isinstance(value, bool):
-                parts.append(str(value).lower())
-            elif isinstance(value, str):
-                parts.append(f"'{value}'")
-            else:
-                parts.append(f"{value}::{sql_type}")
-        out.append("(" + ", ".join(parts) + ")")
-    return ", ".join(out)
+    """``rows``, tuples in the order of ``COLUMNS``, as a VALUES table ``t``."""
+    return inline("t", COLUMNS, [dict(zip((name for name, _ in COLUMNS), row)) for row in rows])
 
 
 def _sql(rows, constraint):
     return (
-        f"SELECT id, x FROM (FROM (VALUES {_values(rows)}) t({COLUMNS}) "
+        f"SELECT id, x FROM (FROM {_values(rows)} "
         f"DECIDE x(BOOL) SUCH THAT {constraint} MAXIMIZE SUM(p*x)) q ORDER BY id"
     )
 
@@ -300,7 +295,7 @@ def test_rhs_subquery_that_is_null_skips_the_bound_on_both_paths(decidb_cli, ora
 
 def test_diagnose_names_the_clause_with_a_right_hand_aggregate(decidb_cli):
     """The right side is a window column inside the plan, but the clause reads as the user wrote it."""
-    sql = f"""DIAGNOSE SELECT id, x FROM (VALUES {_values(ROWS)}) t({COLUMNS})
+    sql = f"""DIAGNOSE SELECT id, x FROM {_values(ROWS)}
         DECIDE x(BOOL) SUCH THAT SUM(x * w) by (g) >= SUM(cap) by (g) + 100 MAXIMIZE SUM(p*x)"""
     rows, columns = decidb_cli.execute(sql, expect_number_range=True)
     clauses = {row[columns.index("clause")] for row in rows if row[columns.index("clause")]}
