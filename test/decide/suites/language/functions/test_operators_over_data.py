@@ -65,7 +65,7 @@ def test_modulo_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, oracle_
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
-def test_modulo_data_coefficient_in_constraint_runs(decidb_cli):
+def test_modulo_data_coefficient_in_constraint_runs(decidb_cli, duckdb_conn, oracle_solver):
     """A data-only `%` coefficient in a constraint LHS binds cleanly (no crash).
     Every coefficient `((id*7)%97)` exceeds the RHS of 3, so the constraint
     forces all rows off — a valid, checkable feasibility outcome."""
@@ -77,11 +77,15 @@ def test_modulo_data_coefficient_in_constraint_runs(decidb_cli):
         MAXIMIZE SUM(x)
     """
     )
-    x_idx = cols.index("x")
-    id_idx = cols.index("id")
-    # The returned assignment must satisfy the stated constraint.
-    lhs = sum(((int(r[id_idx]) * 7) % 97) * int(r[x_idx]) for r in rows)
-    assert lhs <= 3
+    data = duckdb_conn.execute(
+        "SELECT CAST(id AS BIGINT), CAST(((id * 7) % 97) AS DOUBLE) FROM range(1, 5) t(id)"
+    ).fetchall()
+    oracle_solver.create_model("modulo_data_coeff_constraint")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+    oracle_solver.add_constraint({f"x_{i}": row[1] for i, row in enumerate(data)}, "<=", 3.0, name="weighted")
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x"]))
 
 
 def test_mod_function_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, oracle_solver):
@@ -125,7 +129,7 @@ def test_mod_function_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, o
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
 
-def test_floor_function_data_coefficient_in_constraint(decidb_cli):
+def test_floor_function_data_coefficient_in_constraint(decidb_cli, oracle_solver):
     """`floor(v)` (data-only named function) as a constraint coefficient binds
     cleanly and the returned assignment satisfies the stated bound."""
     rows, cols = decidb_cli.execute(
@@ -136,11 +140,13 @@ def test_floor_function_data_coefficient_in_constraint(decidb_cli):
         MAXIMIZE SUM(x)
     """
     )
-    ci = {name: i for i, name in enumerate(cols)}
-    import math
-
-    lhs = sum(math.floor(float(r[ci["v"]])) * int(r[ci["x"]]) for r in rows)
-    assert lhs <= 16, f"constraint violated: floor-weighted LHS = {lhs}"
+    data = [(1, 10.7, 10.0), (2, 20.3, 20.0), (3, 5.9, 5.0)]  # (id, v, floor(v))
+    oracle_solver.create_model("floor_data_coeff_constraint")
+    for i in range(len(data)):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+    oracle_solver.add_constraint({f"x_{i}": row[2] for i, row in enumerate(data)}, "<=", 16.0, name="weighted")
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
+    judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x"]))
 
 
 class TestUnsupportedOperatorOverVariableRejection:

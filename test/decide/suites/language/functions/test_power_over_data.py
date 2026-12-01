@@ -31,7 +31,7 @@ Cites: guide §3, guide §5.
 """
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
-from testkit.oracle.tolerance import SOLVER
+from testkit.oracle.tolerance import QUADRATIC, SOLVER
 from testkit.judge.alignment import by_template
 from testkit.judge.answer import judge_against_oracle
 
@@ -73,22 +73,16 @@ def test_power_over_data_is_a_coefficient(decidb_cli, oracle_solver):
         _CAP,
     )
 
-    ci = {c: i for i, c in enumerate(cols)}
-    # The constraint as written actually holds, with POWER applied.
-    lhs = sum(int(r[ci["x"]]) * (qty**2) for r, (_, qty, _) in zip(rows, _ROWS))
-    assert lhs <= _CAP + SOLVER, f"user-written constraint violated: {lhs} > {_CAP}"
     judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
-def test_power_over_data_matches_explicit_product(decidb_cli):
-    """``POWER(qty, 2)`` and ``qty * qty`` are the same coefficient.
-
-    Needs no solver: the two spellings are algebraically identical, so a disagreement
-    is a bug whichever one is right. This is what the deleted simplifier used to
-    guarantee by rewriting the first spelling into the second.
+def test_power_over_data_matches_explicit_product(decidb_cli, oracle_solver):
+    """``POWER(qty, 2)`` and ``qty * qty`` are the same coefficient: both spellings
+    answer the model whose coefficients are qty squared. This is what the deleted
+    simplifier used to guarantee by rewriting the first spelling into the second.
     """
-
-    def solve(coeff):
+    result = _solve_oracle(oracle_solver, "power_over_data", [qty**2 for _, qty, _ in _ROWS], _CAP)
+    for coeff in ("POWER(qty, 2)", "qty * qty"):
         rows, cols = decidb_cli.execute(
             f"""
             SELECT id, x FROM {_TABLE}
@@ -97,10 +91,7 @@ def test_power_over_data_matches_explicit_product(decidb_cli):
             MAXIMIZE SUM(x * w)
         """
         )
-        ci = {c: i for i, c in enumerate(cols)}
-        return sorted(int(r[ci["id"]]) for r in rows if int(r[ci["x"]]) == 1)
-
-    assert solve("POWER(qty, 2)") == solve("qty * qty")
+        judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
 def test_power_over_data_exponent_three(decidb_cli, oracle_solver):
@@ -128,7 +119,7 @@ def test_power_over_data_exponent_three(decidb_cli, oracle_solver):
     judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
-def test_power_over_decide_variable_still_gated_in_constraint(decidb_cli_gurobi):
+def test_power_over_decide_variable_still_gated_in_constraint(decidb_cli_gurobi, oracle_solver):
     """The loosening is scoped to a data-only base — ``POWER(x, 2)`` is unaffected.
 
     A quadratic constraint term still has to go through the quadratic path, so the
@@ -147,9 +138,15 @@ def test_power_over_decide_variable_still_gated_in_constraint(decidb_cli_gurobi)
         MAXIMIZE SUM(x)
     """
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    # Four rows, each x within 2 +/- of 2 with the squared deviations summing to <= 4:
-    # the symmetric optimum is x_i = 3 for every row.
-    for r in rows:
-        # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-        assert float(r[ci["x"]]) <= 3.0 + 1e-4, f"quadratic constraint not enforced: x={r[ci['x']]}"
+    # SUM((x_i - 2)^2) = SUM(x_i^2) - 4 SUM(x_i) + 16 <= 4 over the four rows.
+    oracle_solver.create_model("power_over_decision_constraint")
+    names = [f"x_{row_id}" for row_id, _, _ in _ROWS]
+    for n in names:
+        oracle_solver.add_variable(n, VarType.CONTINUOUS, lb=0.0, ub=9.0)
+    oracle_solver.add_quadratic_constraint(
+        {n: -4.0 for n in names}, {(n, n): 1.0 for n in names}, "<=", 4.0 - 4.0 * len(names), name="squares"
+    )
+    oracle_solver.set_objective({n: 1.0 for n in names}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}), tolerance=QUADRATIC)

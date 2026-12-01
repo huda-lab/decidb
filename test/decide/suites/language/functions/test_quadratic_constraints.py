@@ -757,7 +757,6 @@ class TestQuadraticConstraintInteractions:
             MAXIMIZE SUM(x)
         """
         answer = answer_of(decidb_cli, sql)
-        rows, cols = answer.rows, answer.cols
         data = duckdb_conn.execute(
             f"""
             SELECT CAST(id AS BIGINT), CAST(grp AS VARCHAR),
@@ -798,18 +797,7 @@ class TestQuadraticConstraintInteractions:
             ObjSense.MAXIMIZE,
         )
 
-        x_col = cols.index("x")
-        if not assert_oracle_obj(oracle_solver, answer, by_data(data, ["x"])):
-            return  # a SUBOPTIMAL answer, judged; what follows is a property of the optimum
-
-        # Sanity: inactive rows should hit the upper bound (free of QP cap).
-        active_col = cols.index("active")
-        for r in rows:
-            if int(r[active_col]) == 0:
-                assert abs(float(r[x_col]) - 100.0) <= QUADRATIC, (
-                    f"Inactive row should be unconstrained at upper bound, "
-                    f"got x={r[x_col]} for id={r[cols.index('id')]}"
-                )
+        assert_oracle_obj(oracle_solver, answer, by_data(data, ["x"]))
 
     @expect_gurobi
     def test_multiple_quadratic_constraints(self, decidb_cli, duckdb_conn, oracle_solver):

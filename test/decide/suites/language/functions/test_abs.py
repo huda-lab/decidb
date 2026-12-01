@@ -288,12 +288,6 @@ def test_abs_constraint_per_row(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    # Verify per-row ABS constraint
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    for row in decidb_result:
-        deviation = abs(float(row[ci["new_qty"]]) - float(row[ci["l_quantity"]]))
-        assert deviation <= 5.0 + SOLVER, f"ABS constraint violated: deviation={deviation}"
-
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["new_qty"]), tolerance=1e-2)
 
 
@@ -357,12 +351,6 @@ def test_abs_constraint_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    # Verify aggregate ABS constraint
-    total_dev = sum(abs(float(row[ci["new_qty"]]) - float(row[ci["l_quantity"]])) for row in decidb_result)
-    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-    assert total_dev <= 50.0 + 1e-4, f"Aggregate ABS constraint violated: {total_dev}"
-
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["new_qty"]), tolerance=1e-2)
 
 
@@ -435,17 +423,6 @@ def test_abs_constraint_aggregate_with_when(decidb_cli, duckdb_conn, oracle_solv
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-
-    # Sanity check: DeciDB actually respected the WHEN-filtered ABS bound
-    r_total_dev = sum(
-        abs(float(row[ci["new_qty"]]) - float(row[ci["l_quantity"]]))
-        for row in decidb_result
-        if row[ci["l_returnflag"]] == "R"
-    )
-    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-    assert r_total_dev <= 30.0 + 1e-4, f"WHEN-filtered ABS sum exceeded 30: {r_total_dev}"
-
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["new_qty"]), tolerance=1e-2)
 
 
@@ -631,10 +608,6 @@ def test_abs_mixed_vars(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    # Check boolean constraint
-    s_sum = sum(1 for row in decidb_result if float(row[ci["s"]]) >= 0.5)
-    assert s_sum >= 5, f"Boolean constraint violated: SUM(s) = {s_sum}"
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["s", "w"]))
 
 
@@ -702,11 +675,6 @@ def test_real_abs_fractional_target_oracle(decidb_cli, duckdb_conn, oracle_solve
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    total_dev = sum(abs(float(row[ci["x"]]) - 2.5) for row in decidb_rows)
-    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-    assert total_dev <= 10.0 + 1e-4, f"ABS cap violated: {total_dev}"
-
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]), tolerance=1e-2)
 
 
@@ -857,10 +825,10 @@ def test_abs_maximize_bound_inferred_from_sum(decidb_cli, duckdb_conn, oracle_so
     judge_against_oracle(decidb_result, decidb_cols, result, by_data([(q,) for q in qtys], ["x"]))
 
 
-def test_abs_constraint_per_row_hard_ge(decidb_cli, duckdb_conn):
+def test_abs_constraint_per_row_hard_ge(decidb_cli, duckdb_conn, oracle_solver):
     """Per-row hard direction ``ABS(x - l_quantity) >= K`` (Big-M sign-indicator path).
 
-    Oracle-verified by closed form. K is chosen strictly greater than every
+    K is chosen strictly greater than every
     l_quantity, so the near branch (``x <= qty - K``) is negative and infeasible
     for every row; each row is forced onto the far branch ``x >= qty + K``.
     MINIMIZE SUM(x) then pins ``x_i = qty_i + K`` exactly. A wrong Big-M sign
@@ -881,17 +849,11 @@ def test_abs_constraint_per_row_hard_ge(decidb_cli, duckdb_conn):
         MINIMIZE SUM(x)
     """
     rows, cols = decidb_cli.execute(sql)
-    ci = {name: i for i, name in enumerate(cols)}
-    for row in rows:
-        qty = float(row[ci["l_quantity"]])
-        x = float(row[ci["x"]])
-        # DeciDB against DeciDB: no oracle side, so not ORACLE_GAP
-        assert abs(x - (qty + k)) <= 1e-4, f"expected x={qty + k:.4f}, got {x:.4f} (qty={qty})"
-        # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-        assert abs(x - qty) >= k - 1e-4, f"hard ABS constraint violated: |{x}-{qty}| < {k}"
+    result = _pinned_abs_optimum(oracle_solver, "abs_per_row_hard_ge", qtys, ub, ">=", k, ObjSense.MINIMIZE)
+    judge_against_oracle(rows, cols, result, by_data([(q,) for q in qtys], ["x"]))
 
 
-def test_abs_constraint_per_row_hard_eq(decidb_cli, duckdb_conn):
+def test_abs_constraint_per_row_hard_eq(decidb_cli, duckdb_conn, oracle_solver):
     """Per-row ``ABS(x - l_quantity) = K`` exactly (both Big-M bounds active).
 
     Equality pins ``x_i`` to one of ``qty_i +/- K``. MINIMIZE SUM(x) selects the
@@ -914,15 +876,8 @@ def test_abs_constraint_per_row_hard_eq(decidb_cli, duckdb_conn):
         MINIMIZE SUM(x)
     """
     rows, cols = decidb_cli.execute(sql)
-    ci = {name: i for i, name in enumerate(cols)}
-    for row in rows:
-        qty = float(row[ci["l_quantity"]])
-        x = float(row[ci["x"]])
-        expected = qty - k if qty - k >= 0.0 else qty + k
-        # DeciDB against DeciDB: no oracle side, so not ORACLE_GAP
-        assert abs(x - expected) <= 1e-4, f"expected x={expected:.4f}, got {x:.4f} (qty={qty})"
-        # DeciDB against a literal: no oracle side, so not ORACLE_GAP
-        assert abs(abs(x - qty) - k) <= 1e-4, f"ABS equality violated: ||{x}-{qty}| - {k}|"
+    result = _pinned_abs_optimum(oracle_solver, "abs_per_row_hard_eq", qtys, ub, "=", k, ObjSense.MINIMIZE)
+    judge_against_oracle(rows, cols, result, by_data([(q,) for q in qtys], ["x"]))
 
 
 def test_abs_constraint_aggregate_hard_ge(decidb_cli, duckdb_conn, oracle_solver):
@@ -1010,16 +965,11 @@ def test_abs_constraint_aggregate_hard_ge(decidb_cli, duckdb_conn, oracle_solver
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    # DeciDB must respect the aggregate hard bound
-    total_dev = sum(abs(float(row[ci["x"]]) - float(row[ci["l_quantity"]])) for row in decidb_rows)
-    assert total_dev >= k - QUADRATIC, f"aggregate ABS lower bound violated: {total_dev} < {k}"
-
     # the answer prints l_quantity alone: rows of equal quantity are interchangeable in the model, so rank pairs them
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]), tolerance=1e-2)
 
 
-def test_abs_min_geq_per_row_hard(decidb_cli):
+def test_abs_min_geq_per_row_hard(decidb_cli, oracle_solver):
     """``MIN(ABS(x - 5)) >= K`` — easy-MIN strip to per-row hard ABS.
 
     ``MIN(...) >= K`` means *every* row's ``|x - 5| >= K``. With ``x in [4, 20]``
@@ -1035,16 +985,11 @@ def test_abs_min_geq_per_row_hard(decidb_cli):
         MINIMIZE SUM(x)
     """
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    xs = [float(r[ci["x"]]) for r in rows]
-    assert xs, "no rows returned"
-    for xv in xs:
-        # DeciDB against a literal: no oracle side, so not ORACLE_GAP
-        assert abs(xv - 8.0) <= 1e-4, f"expected all x=8, got {xs}"
-        assert abs(xv - 5.0) >= 3.0 - 1e-4  # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
+    result = _pinned_abs_optimum(oracle_solver, "abs_min_geq", [5.0] * 3, 20.0, ">=", 3.0, ObjSense.MINIMIZE, lb=4.0)
+    judge_against_oracle(rows, cols, result, by_data([(1,), (2,), (3,)], ["x"]))
 
 
-def test_abs_max_geq_aggregate_hard(decidb_cli):
+def test_abs_max_geq_aggregate_hard(decidb_cli, oracle_solver):
     """``MAX(ABS(x - 5)) >= K`` — aggregate hard MAX layered over ABS Big-M.
 
     ``MAX(...) >= K`` means *at least one* row's ``|x - 5| >= K``. This stacks the
@@ -1061,16 +1006,14 @@ def test_abs_max_geq_aggregate_hard(decidb_cli):
         MINIMIZE SUM(x)
     """
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    xs = [float(r[ci["x"]]) for r in rows]
-    assert abs(sum(xs) - 16.0) <= QUADRATIC, f"expected SUM=16, got {xs}"
-    # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
-    satisfied = [xv for xv in xs if abs(xv - 5.0) >= 3.0 - 1e-4]
-    assert len(satisfied) == 1, f"expected exactly one row with |x-5|>=3, got {xs}"
-    assert max(abs(xv - 5.0) for xv in xs) >= 3.0 - 1e-4  # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
+    # Some row's pinned |x - 5| reaches 3: an indicator z_i per row, at least one of them on.
+    result = _pinned_abs_optimum(
+        oracle_solver, "abs_max_geq", [5.0] * 3, 20.0, "some >=", 3.0, ObjSense.MINIMIZE, lb=4.0
+    )
+    judge_against_oracle(rows, cols, result, by_data([(1,), (2,), (3,)], ["x"]))
 
 
-def test_abs_between_both_bounds(decidb_cli):
+def test_abs_between_both_bounds(decidb_cli, oracle_solver):
     """``ABS(x - 5) BETWEEN 2 AND 8`` — both bounds at once.
 
     The upper bound ``|x - 5| <= 8`` is easy (two linear rows); the lower bound
@@ -1086,17 +1029,13 @@ def test_abs_between_both_bounds(decidb_cli):
         MAXIMIZE SUM(x)
     """
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    xs = [float(r[ci["x"]]) for r in rows]
-    assert xs, "no rows returned"
-    for xv in xs:
-        # DeciDB against a literal: no oracle side, so not ORACLE_GAP
-        assert abs(xv - 13.0) <= 1e-4, f"expected x=13, got {xv}"
-        dev = abs(xv - 5.0)
-        assert 2.0 - 1e-4 <= dev <= 8.0 + 1e-4  # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
+    result = _pinned_abs_optimum(
+        oracle_solver, "abs_between", [5.0] * 2, 20.0, "between", (2.0, 8.0), ObjSense.MAXIMIZE
+    )
+    judge_against_oracle(rows, cols, result, by_data([(1,), (2,)], ["x"]))
 
 
-def test_abs_on_both_sides(decidb_cli):
+def test_abs_on_both_sides(decidb_cli, oracle_solver):
     """``ABS(x - 3) <= ABS(x - 9)`` — ABS on both sides of the comparison.
 
     Feasible where ``x`` is at least as close to 3 as to 9, i.e. ``x <= 6`` (the
@@ -1111,13 +1050,17 @@ def test_abs_on_both_sides(decidb_cli):
         MAXIMIZE SUM(x)
     """
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    xs = [float(r[ci["x"]]) for r in rows]
-    assert xs, "no rows returned"
-    for xv in xs:
-        # DeciDB against a literal: no oracle side, so not ORACLE_GAP
-        assert abs(xv - 6.0) <= 1e-4, f"expected x=6, got {xv}"
-        assert abs(xv - 3.0) <= abs(xv - 9.0) + 1e-4  # DeciDB against a literal: no oracle side, so not ORACLE_GAP
+    # a_i = |x_i - 3| and b_i = |x_i - 9|, each pinned to its exact value, and a_i <= b_i.
+    oracle_solver.create_model("abs_on_both_sides")
+    for i in range(2):
+        oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, lb=0.0, ub=20.0)
+        _pin_abs_aux(oracle_solver, f"x_{i}", f"a_{i}", f"ya_{i}", 3.0, 2.0 * 29.0, f"a{i}")
+        _pin_abs_aux(oracle_solver, f"x_{i}", f"b_{i}", f"yb_{i}", 9.0, 2.0 * 29.0, f"b{i}")
+        oracle_solver.add_constraint({f"a_{i}": 1.0, f"b_{i}": -1.0}, "<=", 0.0, name=f"closer_{i}")
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(2)}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_data([(1,), (2,)], ["x"]))
 
 
 def test_abs_data_column_coefficient_may_be_negative(decidb_cli, oracle_solver):
@@ -1211,6 +1154,32 @@ def _pin_abs_aux(oracle_solver, xname, dname, yname, target, two_m, tag):
     )
 
 
+def _pinned_abs_optimum(oracle_solver, name, targets, ub, sense, bound, objective, lb=0.0):
+    """One REAL ``x_i`` in [lb, ub] per target, ``d_i = |x_i - target_i|`` pinned exactly (``_pin_abs_aux``), and
+    ``d_i`` held by ``sense``: ``>=`` or ``=`` ``bound`` on every row, ``between`` the pair ``bound`` on every row, or
+    ``some >=``: at least one row's ``d_i`` at least ``bound``. Optimizes SUM(x) in ``objective``: the OPTIMAL result.
+    """
+    oracle_solver.create_model(name)
+    two_m = 2.0 * (ub + max(abs(t) for t in targets))
+    for i, target in enumerate(targets):
+        oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, lb=lb, ub=ub)
+        _pin_abs_aux(oracle_solver, f"x_{i}", f"d_{i}", f"y_{i}", target, two_m, str(i))
+        if sense == "some >=":
+            oracle_solver.add_variable(f"z_{i}", VarType.BINARY)
+            oracle_solver.add_indicator_constraint(f"z_{i}", 1, {f"d_{i}": 1.0}, ">=", bound, name=f"reach_{i}")
+        elif sense == "between":
+            oracle_solver.add_constraint({f"d_{i}": 1.0}, ">=", bound[0], name=f"low_{i}")
+            oracle_solver.add_constraint({f"d_{i}": 1.0}, "<=", bound[1], name=f"high_{i}")
+        else:
+            oracle_solver.add_constraint({f"d_{i}": 1.0}, sense, bound, name=f"bound_{i}")
+    if sense == "some >=":
+        oracle_solver.add_constraint({f"z_{i}": 1.0 for i in range(len(targets))}, ">=", 1.0, name="some_row")
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(targets))}, objective)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    return result
+
+
 def test_abs_constraint_aggregate_hard_ge_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """`when l_linenumber <= 2: sum(abs(x - l_quantity)) >= K`.
 
@@ -1244,7 +1213,6 @@ def test_abs_constraint_aggregate_hard_ge_with_when(decidb_cli, duckdb_conn, ora
         MINIMIZE SUM(x)
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    assert len(decidb_rows) == n, "oracle and DeciDB must see the same rows"
 
     oracle_solver.create_model("abs_agg_hard_ge_when")
     for i in range(n):
@@ -1262,17 +1230,6 @@ def test_abs_constraint_aggregate_hard_ge_with_when(decidb_cli, duckdb_conn, ora
     )
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    masked_dev = sum(
-        abs(float(row[ci["x"]]) - float(row[ci["l_quantity"]]))
-        for row in decidb_rows
-        if int(row[ci["l_linenumber"]]) <= 2
-    )
-    assert masked_dev >= k - QUADRATIC, f"masked aggregate ABS lower bound violated: {masked_dev} < {k}"
-
-    decidb_obj = sum(float(row[ci["x"]]) for row in decidb_rows)
-    assert decidb_obj > QUADRATIC, "every x stayed at 0 — the aggregate summed the unmasked auxiliaries too"
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(keyed, ["x"]), tolerance=1e-2)
 
 
@@ -1304,7 +1261,6 @@ def test_abs_constraint_aggregate_hard_ge_with_per(decidb_cli, oracle_solver):
         MINIMIZE SUM(x)
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
-    assert len(decidb_rows) == n
 
     m = ub + max(row[2] for row in data)
     oracle_solver.create_model("abs_agg_hard_ge_per")
@@ -1328,16 +1284,6 @@ def test_abs_constraint_aggregate_hard_ge_with_per(decidb_cli, oracle_solver):
     )
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    per_group = {}
-    for row in decidb_rows:
-        g = row[ci["grp"]]
-        dev = abs(float(row[ci["x"]]) - float(row[ci["target"]]))
-        per_group[g] = per_group.get(g, 0.0) + dev
-    for g, dev in per_group.items():
-        assert dev >= k - QUADRATIC, f"group {g}: dispersion {dev} below the per-group bound {k}"
-
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]), tolerance=QUADRATIC)
 
 
@@ -1880,7 +1826,6 @@ def test_abs_of_a_sum_of_group_sums_beside_a_total_minimized(mode_cli, oracle_so
     """`MINIMIZE -sum(x) + 3 * abs(S - 4)`: the optimum totals 4 and scores -4."""
     cli = mode_cli
     rows, cols = cli.execute(_group_sum_abs_sql("MINIMIZE -sum(x) + 3 * abs(sum(per k: sum(x) by (k)) - 4)"))
-    total = sum(float(r[cols.index("x")]) for r in rows)
     total_row = _group_sum_abs_model(oracle_solver, "abs_group_sums_minimized")
     # a >= |S - 4|, minimized with a positive weight
     oracle_solver.add_constraint({**{n: -1.0 for n in total_row}, "a": 1.0}, ">=", -4.0, name="a_above")
@@ -1888,7 +1833,6 @@ def test_abs_of_a_sum_of_group_sums_beside_a_total_minimized(mode_cli, oracle_so
     oracle_solver.set_objective({**{n: -1.0 for n in total_row}, "a": 3.0}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-    assert -total + 3 * abs(total - 4) == pytest.approx(result.objective_value, abs=SOLVER)
     judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
@@ -1897,7 +1841,6 @@ def test_abs_of_a_sum_of_group_sums_beside_a_total_maximized(mode_cli, oracle_so
     """`MAXIMIZE 0 * sum(x) + abs(S - 2)`: the total of 8 is farthest from 2."""
     cli = mode_cli
     rows, cols = cli.execute(_group_sum_abs_sql("MAXIMIZE 0 * sum(x) + abs(sum(per k: sum(x) by (k)) - 2)"))
-    total = sum(float(r[cols.index("x")]) for r in rows)
     total_row = _group_sum_abs_model(oracle_solver, "abs_group_sums_maximized")
     # a <= |S - 2| from either side: z = 1 holds the side S - 2, z = 0 the side 2 - S; 20 relaxes the other side
     oracle_solver.add_variable("z", VarType.BINARY)
@@ -1906,7 +1849,6 @@ def test_abs_of_a_sum_of_group_sums_beside_a_total_maximized(mode_cli, oracle_so
     oracle_solver.set_objective({"a": 1.0}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-    assert abs(total - 2) == pytest.approx(result.objective_value, abs=SOLVER)
     judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 

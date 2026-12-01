@@ -413,11 +413,16 @@ class TestBilinearConstraints:
     """Bilinear terms in SUCH THAT constraints."""
 
     @staticmethod
-    def _assert_single_xy_one(result, cols):
-        assert len(result) == 1
-        row = result[0]
-        assert int(row[cols.index("x")]) == 1
-        assert int(row[cols.index("y")]) == 1
+    def _judge_xy(oracle_solver, result, cols, product, sense, rhs, objective=None):
+        """The one row's ``x`` and ``y`` (whole, in [0, 1]) against the model ``product * x * y <sense> rhs``."""
+        oracle_solver.create_model("bilinear_constraint")
+        for name in ("x", "y"):
+            oracle_solver.add_variable(name, VarType.INTEGER, lb=0.0, ub=1.0)
+        oracle_solver.add_quadratic_constraint({}, {("x", "y"): float(product)}, sense, float(rhs), name="product")
+        oracle_solver.set_objective(objective or {}, ObjSense.MINIMIZE)
+        res = oracle_solver.solve()
+        assert res.status == SolverStatus.OPTIMAL
+        judge_against_oracle(result, cols, res, by_template({"x": "x", "y": "y"}), tolerance=SOLVER)
 
     @staticmethod
     def _run_coeff_constraint(decidb_cli_gurobi, constraint_expr, data_sql="SELECT 1 AS id", select_cols="id"):
@@ -430,35 +435,28 @@ class TestBilinearConstraints:
         """
         return decidb_cli_gurobi.execute(sql)
 
-    def test_bilinear_constraint_coeff_split_shape_matches_flat_product(self, decidb_cli_gurobi):
-        split_result, split_cols = self._run_coeff_constraint(
-            decidb_cli_gurobi,
-            "(2 * x) * (3 * y) >= 4",
-        )
-        flat_result, flat_cols = self._run_coeff_constraint(
-            decidb_cli_gurobi,
-            "6 * x * y >= 4",
-        )
+    @pytest.mark.parametrize("constraint_expr", ["(2 * x) * (3 * y) >= 4", "6 * x * y >= 4"])
+    def test_bilinear_constraint_coeff_split_shape_matches_flat_product(
+        self, decidb_cli_gurobi, oracle_solver, constraint_expr
+    ):
+        result, cols = self._run_coeff_constraint(decidb_cli_gurobi, constraint_expr)
 
-        self._assert_single_xy_one(split_result, split_cols)
-        self._assert_single_xy_one(flat_result, flat_cols)
-        assert split_result[0][split_cols.index("x")] == flat_result[0][flat_cols.index("x")]
-        assert split_result[0][split_cols.index("y")] == flat_result[0][flat_cols.index("y")]
+        self._judge_xy(oracle_solver, result, cols, 6, ">=", 4)
 
     # The coefficient sits on the left factor, then on the right one: each side is read apart.
     @pytest.mark.parametrize(
-        "constraint_expr",
+        "constraint_expr, product, rhs",
         [
-            "(2 * x) * y >= 2",
-            "x * (3 * y) >= 3",
+            ("(2 * x) * y >= 2", 2, 2),
+            ("x * (3 * y) >= 3", 3, 3),
         ],
     )
-    def test_bilinear_constraint_coeff_one_sided(self, decidb_cli_gurobi, constraint_expr):
+    def test_bilinear_constraint_coeff_one_sided(self, decidb_cli_gurobi, oracle_solver, constraint_expr, product, rhs):
         result, cols = self._run_coeff_constraint(decidb_cli_gurobi, constraint_expr)
 
-        self._assert_single_xy_one(result, cols)
+        self._judge_xy(oracle_solver, result, cols, product, ">=", rhs)
 
-    def test_bilinear_constraint_coeff_multiplies_data_columns(self, decidb_cli_gurobi):
+    def test_bilinear_constraint_coeff_multiplies_data_columns(self, decidb_cli_gurobi, oracle_solver):
         result, cols = self._run_coeff_constraint(
             decidb_cli_gurobi,
             "(a * x) * (b * y) >= 10",
@@ -466,15 +464,15 @@ class TestBilinearConstraints:
             select_cols="id, a, b",
         )
 
-        self._assert_single_xy_one(result, cols)
+        self._judge_xy(oracle_solver, result, cols, 10, ">=", 10)
 
-    def test_bilinear_constraint_coeff_preserves_negative_sign(self, decidb_cli_gurobi):
+    def test_bilinear_constraint_coeff_preserves_negative_sign(self, decidb_cli_gurobi, oracle_solver):
         result, cols = self._run_coeff_constraint(
             decidb_cli_gurobi,
             "-((2 * x) * (3 * y)) <= -4",
         )
 
-        self._assert_single_xy_one(result, cols)
+        self._judge_xy(oracle_solver, result, cols, -6, "<=", -4)
 
     @staticmethod
     def _run_grouped_product_minimize_y(decidb_cli_gurobi, constraint_expr):
@@ -490,21 +488,21 @@ class TestBilinearConstraints:
         """
         return decidb_cli_gurobi.execute(sql)
 
-    def test_bilinear_aggregate_constraint_grouped_product_forces_y(self, decidb_cli_gurobi):
+    def test_bilinear_aggregate_constraint_grouped_product_forces_y(self, decidb_cli_gurobi, oracle_solver):
         result, cols = self._run_grouped_product_minimize_y(
             decidb_cli_gurobi,
             "SUM((a * b) * (x * y)) >= 10",
         )
 
-        self._assert_single_xy_one(result, cols)
+        self._judge_xy(oracle_solver, result, cols, 10, ">=", 10, objective={"y": 1.0})
 
-    def test_bilinear_per_row_constraint_grouped_product_forces_y(self, decidb_cli_gurobi):
+    def test_bilinear_per_row_constraint_grouped_product_forces_y(self, decidb_cli_gurobi, oracle_solver):
         result, cols = self._run_grouped_product_minimize_y(
             decidb_cli_gurobi,
             "(a * b) * (x * y) >= 10",
         )
 
-        self._assert_single_xy_one(result, cols)
+        self._judge_xy(oracle_solver, result, cols, 10, ">=", 10, objective={"y": 1.0})
 
     def test_bool_bilinear_constraint(self, decidb_cli, oracle_solver):
         """SUCH THAT SUM(b1 * b2) <= 1 — bilinear constraint, linear objective.
@@ -542,11 +540,6 @@ class TestBilinearConstraints:
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
-        b1_col = cols.index("b1")
-        b2_col = cols.index("b2")
-
-        total_product = sum(int(row[b1_col]) * int(row[b2_col]) for row in result)
-        assert total_product <= 1, f"Constraint violated: SUM(b1*b2)={total_product}"
         judge_against_oracle(result, cols, res, by_data([(1,), (2,), (3,)], ["b1", "b2"]), tolerance=SOLVER)
 
     def test_bilinear_constraint_and_bilinear_objective_together(
@@ -593,11 +586,6 @@ class TestBilinearConstraints:
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
-        b1_col = cols.index("b1")
-        b2_col = cols.index("b2")
-
-        total_product = sum(int(row[b1_col]) * int(row[b2_col]) for row in result)
-        assert total_product <= 1, f"Constraint violated: SUM(b1*b2)={total_product}"
         judge_against_oracle(result, cols, res, by_data([(1,), (2,), (3,)], ["b1", "b2", "b3"]), tolerance=SOLVER)
 
 
@@ -619,11 +607,9 @@ class TestFactoredProductDegree:
     accepted in MAXIMIZE and rejected in SUCH THAT. These tests pin both the
     acceptance and the objective/constraint symmetry.
 
-    Assertions are differential — the factored spelling must agree with the
-    hand-expanded spelling — so they test the property at issue without
-    depending on a hand-computed optimum. Objective coefficients are distinct
-    powers of two so each optimum is unique and ties cannot make the
-    comparison flaky.
+    Both spellings are judged against the oracle's model of the expanded
+    product. Objective coefficients are distinct powers of two so each optimum
+    is unique.
     """
 
     OBJECTIVE = "MAXIMIZE SUM(8 * x + 4 * y + 2 * z + w)"
@@ -642,46 +628,57 @@ class TestFactoredProductDegree:
         """
         return cli.execute(sql)
 
+    @staticmethod
+    def _judge(oracle_solver, rows, cols, quadratic, rhs):
+        """The one row against ``quadratic <= rhs`` over whole x, y, z, w in [0, 1], maximizing ``OBJECTIVE``."""
+        oracle_solver.create_model("factored_product_degree")
+        for name in ("x", "y", "z", "w"):
+            oracle_solver.add_variable(name, VarType.INTEGER, lb=0.0, ub=1.0)
+        oracle_solver.add_quadratic_constraint({}, quadratic, "<=", rhs, name="product")
+        oracle_solver.set_objective({"x": 8.0, "y": 4.0, "z": 2.0, "w": 1.0}, ObjSense.MAXIMIZE)
+        res = oracle_solver.solve()
+        assert res.status == SolverStatus.OPTIMAL
+        align = by_template({"x": "x", "y": "y", "z": "z", "w": "w"})
+        judge_against_oracle(rows, cols, res, align, tolerance=SOLVER)
+
     # Each case is a different factor shape of the degree count (DecideDegreeOf: `+` takes the maximum, `*` adds): a
     # sum beside one decision, a sum beside a sum, a data coefficient, and one decision on both sides.
     @pytest.mark.parametrize(
-        "factored,expanded",
+        "factored, expanded, quadratic, rhs",
         [
             # Two-term sum times a third variable — the canonical gating shape.
-            ("SUM((x + y) * z) <= 1", "SUM(x * z + y * z) <= 1"),
+            ("SUM((x + y) * z) <= 1", "SUM(x * z + y * z) <= 1", {("x", "z"): 1.0, ("y", "z"): 1.0}, 1.0),
             # Sum times sum: 4 occurrences, still degree 2.
-            ("SUM((x + y) * (z + w)) <= 1", "SUM(x * z + x * w + y * z + y * w) <= 1"),
+            (
+                "SUM((x + y) * (z + w)) <= 1",
+                "SUM(x * z + x * w + y * z + y * w) <= 1",
+                {("x", "z"): 1.0, ("x", "w"): 1.0, ("y", "z"): 1.0, ("y", "w"): 1.0},
+                1.0,
+            ),
             # Data coefficient on a factored bilinear term.
-            ("SUM(p * (x + y) * z) <= 2", "SUM(p * x * z + p * y * z) <= 2"),
+            ("SUM(p * (x + y) * z) <= 2", "SUM(p * x * z + p * y * z) <= 2", {("x", "z"): 2.0, ("y", "z"): 2.0}, 2.0),
             # Factored quadratic: the same variable on both sides of the product.
-            ("SUM((x + y) * x) <= 1", "SUM(x * x + y * x) <= 1"),
+            ("SUM((x + y) * x) <= 1", "SUM(x * x + y * x) <= 1", {("x", "x"): 1.0, ("y", "x"): 1.0}, 1.0),
         ],
     )
     def test_factored_aggregate_constraint_matches_expanded(
         self,
         decidb_cli_gurobi,
+        oracle_solver,
         factored,
         expanded,
+        quadratic,
+        rhs,
     ):
-        factored_rows, factored_cols = self._run_constraint(decidb_cli_gurobi, factored)
-        expanded_rows, expanded_cols = self._run_constraint(decidb_cli_gurobi, expanded)
+        for constraint in (factored, expanded):
+            rows, cols = self._run_constraint(decidb_cli_gurobi, constraint)
+            self._judge(oracle_solver, rows, cols, quadratic, rhs)
 
-        assert factored_cols == expanded_cols
-        assert factored_rows == expanded_rows
-
-    def test_factored_per_row_constraint_matches_expanded(self, decidb_cli_gurobi):
+    def test_factored_per_row_constraint_matches_expanded(self, decidb_cli_gurobi, oracle_solver):
         """The per-row path (no reducer) must accept the factored form too."""
-        factored_rows, factored_cols = self._run_constraint(
-            decidb_cli_gurobi,
-            "(x + y) * z <= 1",
-        )
-        expanded_rows, expanded_cols = self._run_constraint(
-            decidb_cli_gurobi,
-            "x * z + y * z <= 1",
-        )
-
-        assert factored_cols == expanded_cols
-        assert factored_rows == expanded_rows
+        for constraint in ("(x + y) * z <= 1", "x * z + y * z <= 1"):
+            rows, cols = self._run_constraint(decidb_cli_gurobi, constraint)
+            self._judge(oracle_solver, rows, cols, {("x", "z"): 1.0, ("y", "z"): 1.0}, 1.0)
 
     @pytest.mark.parametrize(
         "constraint_expr",
@@ -863,14 +860,6 @@ def test_bilinear_per_group(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-
-    by_grp: dict[str, float] = {}
-    for row in decidb_result:
-        flag = str(row[ci["l_returnflag"]])
-        by_grp[flag] = by_grp.get(flag, 0.0) + int(row[ci["b"]]) * float(row[ci["x"]])
-    for g, total in by_grp.items():
-        assert total <= K + SOLVER, f"Group {g}: SUM(b*x)={total} > {K}"
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["b", "x"]), tolerance=BIG_M)
 
 
@@ -936,16 +925,6 @@ def test_bilinear_when_per_triple(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-
-    by_grp: dict[str, float] = {}
-    for row in decidb_result:
-        if str(row[ci["l_shipmode"]]) not in ("AIR", "RAIL"):
-            continue
-        flag = str(row[ci["l_returnflag"]])
-        by_grp[flag] = by_grp.get(flag, 0.0) + int(row[ci["b"]]) * float(row[ci["x"]])
-    for g, total in by_grp.items():
-        assert total <= K + SOLVER, f"Group {g} (AIR/RAIL only): SUM(b*x)={total} > {K}"
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["b", "x"]), tolerance=BIG_M)
 
 
@@ -1004,20 +983,6 @@ def test_bilinear_keyed(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-
-    # Sanity: same nation → same keepN
-    nation_keep: dict[int, int] = {}
-    for row in decidb_result:
-        nk = int(row[ci["n_nationkey"]])
-        kv = int(row[ci["keepN"]])
-        if nk in nation_keep:
-            assert nation_keep[nk] == kv, f"Nation {nk}: inconsistent keepN"
-        else:
-            nation_keep[nk] = kv
-
-    total_w = sum(int(row[ci["keepN"]]) * float(row[ci["x"]]) for row in decidb_result)
-    assert total_w <= K + SOLVER, f"SUM(keepN*x)={total_w} > {K}"
     judge_against_oracle(
         decidb_result,
         decidb_cols,
@@ -1079,10 +1044,6 @@ def test_bilinear_minimize_objective(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-
-    n_picked = sum(int(row[ci["b"]]) for row in decidb_result)
-    assert n_picked >= 2, f"Cardinality violated: SUM(b)={n_picked} < 2"
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["b", "x"]), tolerance=QUADRATIC)
 
 
@@ -1137,16 +1098,6 @@ def _build_split_coefficient_bilinear_oracle(oracle_solver):
     return result
 
 
-def _decidb_split_coefficient_objective(decidb_rows, decidb_cols):
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    return sum(float(row[ci["a"]]) * float(row[ci["b"]]) * int(row[ci["x"]]) * int(row[ci["y"]]) for row in decidb_rows)
-
-
-def _selected_ids_xy(decidb_rows, decidb_cols):
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    return {int(row[ci["id"]]) for row in decidb_rows if int(row[ci["x"]]) == 1 and int(row[ci["y"]]) == 1}
-
-
 def test_bilinear_objective_split_shape_matches_flat_product(decidb_cli_gurobi, oracle_solver):
     """(a*x)*(b*y) and a*b*x*y should produce the same optimal objective."""
     split_rows, split_cols = _run_split_coefficient_bilinear_query(
@@ -1159,22 +1110,11 @@ def test_bilinear_objective_split_shape_matches_flat_product(decidb_cli_gurobi, 
     )
     oracle_result = _build_split_coefficient_bilinear_oracle(oracle_solver)
 
-    split_obj = _decidb_split_coefficient_objective(split_rows, split_cols)
-    flat_obj = _decidb_split_coefficient_objective(flat_rows, flat_cols)
-    assert abs(split_obj - oracle_result.objective_value) <= SOLVER, (
-        f"Split-shape objective mismatch: DeciDB={split_obj}, " f"Oracle={oracle_result.objective_value}"
-    )
-    assert abs(flat_obj - oracle_result.objective_value) <= SOLVER, (
-        f"Flat-shape objective mismatch: DeciDB={flat_obj}, " f"Oracle={oracle_result.objective_value}"
-    )
-    assert abs(split_obj - flat_obj) <= SOLVER, f"Shape mismatch: split={split_obj}, flat={flat_obj}"
-    assert _selected_ids_xy(split_rows, split_cols) == {1}
-    assert _selected_ids_xy(flat_rows, flat_cols) == {1}
     for rows, cols in ((split_rows, split_cols), (flat_rows, flat_cols)):
         judge_against_oracle(rows, cols, oracle_result, by_data(_SPLIT_COEFFICIENT_ROWS, ["x", "y"]), tolerance=SOLVER)
 
 
-def test_bilinear_objective_grouped_data_product_matches_flat_product(decidb_cli_gurobi):
+def test_bilinear_objective_grouped_data_product_matches_flat_product(decidb_cli_gurobi, oracle_solver):
     grouped_rows, grouped_cols = _run_split_coefficient_bilinear_query(
         decidb_cli_gurobi,
         "(a * b) * (x * y)",
@@ -1183,12 +1123,10 @@ def test_bilinear_objective_grouped_data_product_matches_flat_product(decidb_cli
         decidb_cli_gurobi,
         "a * b * x * y",
     )
+    oracle_result = _build_split_coefficient_bilinear_oracle(oracle_solver)
 
-    grouped_obj = _decidb_split_coefficient_objective(grouped_rows, grouped_cols)
-    flat_obj = _decidb_split_coefficient_objective(flat_rows, flat_cols)
-    assert abs(grouped_obj - flat_obj) <= SOLVER
-    assert _selected_ids_xy(grouped_rows, grouped_cols) == {1}
-    assert _selected_ids_xy(flat_rows, flat_cols) == {1}
+    for rows, cols in ((grouped_rows, grouped_cols), (flat_rows, flat_cols)):
+        judge_against_oracle(rows, cols, oracle_result, by_data(_SPLIT_COEFFICIENT_ROWS, ["x", "y"]), tolerance=SOLVER)
 
 
 def _run_single_row_bilinear_objective(decidb_cli, objective_expr):
@@ -1206,37 +1144,31 @@ def _run_single_row_bilinear_objective(decidb_cli, objective_expr):
     return decidb_cli.execute(sql)
 
 
-def test_bilinear_objective_expands_linear_plus_constant_factor(decidb_cli_gurobi):
-    factored_rows, factored_cols = _run_single_row_bilinear_objective(
-        decidb_cli_gurobi,
-        "(x + 1) * y",
-    )
-    expanded_rows, expanded_cols = _run_single_row_bilinear_objective(
-        decidb_cli_gurobi,
-        "x * y + y",
-    )
-
-    assert factored_rows == expanded_rows
-    assert factored_cols == expanded_cols
-    assert int(factored_rows[0][factored_cols.index("x")]) == 1
-    assert int(factored_rows[0][factored_cols.index("y")]) == 1
+def _single_row_bilinear_oracle(oracle_solver, linear, quadratic):
+    """Whole x, y, z in [0, 1] with z = 1, maximizing ``linear + quadratic``: the model of
+    `_run_single_row_bilinear_objective`."""
+    oracle_solver.create_model("single_row_bilinear_objective")
+    for name in ("x", "y", "z"):
+        oracle_solver.add_variable(name, VarType.INTEGER, lb=0.0, ub=1.0)
+    oracle_solver.add_constraint({"z": 1.0}, "=", 1.0, name="z_is_one")
+    oracle_solver.set_quadratic_objective(linear, quadratic, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    return result
 
 
-def test_bilinear_objective_expands_sum_factor(decidb_cli_gurobi):
-    factored_rows, factored_cols = _run_single_row_bilinear_objective(
-        decidb_cli_gurobi,
-        "(x + y) * z",
-    )
-    expanded_rows, expanded_cols = _run_single_row_bilinear_objective(
-        decidb_cli_gurobi,
-        "x * z + y * z",
-    )
+def test_bilinear_objective_expands_linear_plus_constant_factor(decidb_cli_gurobi, oracle_solver):
+    result = _single_row_bilinear_oracle(oracle_solver, {"y": 1.0}, {("x", "y"): 1.0})
+    for objective in ("(x + 1) * y", "x * y + y"):
+        rows, cols = _run_single_row_bilinear_objective(decidb_cli_gurobi, objective)
+        judge_against_oracle(rows, cols, result, by_template({"x": "x", "y": "y", "z": "z"}), tolerance=SOLVER)
 
-    assert factored_rows == expanded_rows
-    assert factored_cols == expanded_cols
-    assert int(factored_rows[0][factored_cols.index("x")]) == 1
-    assert int(factored_rows[0][factored_cols.index("y")]) == 1
-    assert int(factored_rows[0][factored_cols.index("z")]) == 1
+
+def test_bilinear_objective_expands_sum_factor(decidb_cli_gurobi, oracle_solver):
+    result = _single_row_bilinear_oracle(oracle_solver, {}, {("x", "z"): 1.0, ("y", "z"): 1.0})
+    for objective in ("(x + y) * z", "x * z + y * z"):
+        rows, cols = _run_single_row_bilinear_objective(decidb_cli_gurobi, objective)
+        judge_against_oracle(rows, cols, result, by_template({"x": "x", "y": "y", "z": "z"}), tolerance=SOLVER)
 
 
 def test_bilinear_bool_bool_coeff_minimize(decidb_cli, oracle_solver):
@@ -1300,12 +1232,6 @@ def test_bilinear_bool_bool_coeff_minimize(decidb_cli, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-
-    n_b1 = sum(int(row[ci["b1"]]) for row in decidb_result)
-    n_b2 = sum(int(row[ci["b2"]]) for row in decidb_result)
-    assert n_b1 == 4, f"SUM(b1)={n_b1} != 4"
-    assert n_b2 == 2, f"SUM(b2)={n_b2} != 2"
     id_cost = list(zip(range(1, n + 1), costs))
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(id_cost, ["b1", "b2"]), tolerance=SOLVER)
 
@@ -1356,9 +1282,6 @@ def test_bilinear_bool_real_constraint(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_bx_sum = sum(int(row[ci["b"]]) * float(row[ci["x"]]) for row in decidb_result)
-    assert decidb_bx_sum <= K + SOLVER, f"SUM(b*x)={decidb_bx_sum} > {K}"
     judge_against_oracle(
         decidb_result, decidb_cols, result, by_data([(1,), (2,), (3,)], ["b", "x"]), tolerance=QUADRATIC
     )
@@ -1711,9 +1634,6 @@ def test_bilinear_objective_of_a_qualified_reducer_counts_each_tuple_once(decidb
     )
     result = oracle_solver.solve()
     rows, cols = decidb_cli_gurobi.execute(sql)
-    by_id = {row[0]: row[1:] for row in rows}
-    assert by_id[1] == by_id[2]
-    assert by_id[1][0] * by_id[1][1] + by_id[3][0] * by_id[3][1] == pytest.approx(result.objective_value)
     depot_of_id = {1: "a", 2: "a", 3: "b"}
 
     def on_depot(answer):
