@@ -22,12 +22,12 @@ move and the leftover bound folds into something *better* than what was written
 number). Quoting the written form there would be a regression, so it does not.
 """
 
-import csv
-import io
-
 import pytest
 
 from suites.diagnose import relation as _diagnose_relation
+from suites.diagnose.elastic import DATA, Elastic, data, edit
+from testkit.oracle.language import GLOBAL, PER_ROW, AnrModel, Col, Decision, Var, clause, ge, le, reduce
+from testkit.oracle.model import VarType
 
 _DEPOTS = "(VALUES ('D1', 12000), ('D2', 8000)) D(depotID, opening_cost)"
 _ROUTES = "(VALUES ('T1','D1',500), ('T2','D1',350), ('T3','D2',300)) T(routeID, depotID, capacity)"
@@ -39,41 +39,68 @@ _ROUTES_WITH_NEED = (
 
 
 def _diagnostics(cli, sql):
-    """Run `DIAGNOSE <sql>`. Returns {clause: {attribute: value}} plus the raw output."""
-    result = cli.execute_script(".mode csv\n" + f"DIAGNOSE {sql};\n")
-    rows = list(csv.DictReader(io.StringIO(result.stdout)))
+    """Run `DIAGNOSE <sql>`. Returns {clause: {attribute: value}}, the raw output and the findings."""
+    result = _diagnose_relation.run(cli, sql)
+    rows = _diagnose_relation.rows(result)
     out = {r["clause"]: r for r in rows}
-    return out, result.stdout + result.stderr
+    return out, result.stdout + result.stderr, rows
 
 
-def test_decision_bearing_bound_is_quoted_as_written(decidb_cli):
+_SHIP, _OPEN, _X, _O = Var("ship"), Var("open"), Var("x"), Var("o")
+
+
+def _routes(rows, floor):
+    """`ship BETWEEN 0 AND capacity * open AND <floor>` over route rows, `ship` per route and `open` per depot: the
+    elastic program. The written floor 0 makes `ship` signed (D41); the upper end reads data."""
+    model = AnrModel(
+        rows,
+        [
+            Decision("ship", key=("routeID",), lb=float("-inf")),
+            Decision("open", key=("depotID",), var_type=VarType.BINARY),
+        ],
+    )
+    between = edit(
+        "ship BETWEEN 0 AND capacity * open",
+        lambda s: clause(ge(_SHIP, 0 - s)),
+        (DATA, lambda s: clause(le(_SHIP, Col("capacity") * _OPEN + s))),
+    )
+    return Elastic(model, [between, *floor])
+
+
+def _mixed(rows, knobs, scope="query"):
+    """`_MIXED` over `rows`: an INT `x` (default floor 0) and a BOOL `o` per row."""
+    model = AnrModel(rows, [Decision("x"), Decision("o", var_type=VarType.BINARY)])
+    return Elastic(model, knobs, scope=scope)
+
+
+def test_decision_bearing_bound_is_quoted_as_written(decidb_cli, oracle_solver):
     """Figure 1's line 7. The clause and its repair both name what the user typed."""
-    attrs, message = _diagnostics(
-        decidb_cli,
-        f"""
+    sql = f"""
         SELECT routeID, ship, open
         FROM {_DEPOTS} JOIN {_ROUTES_WITH_NEED} USING (depotID)
         DECIDE per T: ship(INT), per D: open(BOOL)
         SUCH THAT ship BETWEEN 0 AND capacity * open AND SUM(ship) >= need
         MINIMIZE SUM(ship)
-    """,
-    )
+    """
+    attrs, message, findings = _diagnostics(decidb_cli, sql)
     # The clause is the BETWEEN the user wrote, not either half of it.
     assert "ship BETWEEN 0 AND capacity * open" in message, message
     # The algebra stage 04 produced must not reach the user at all.
     assert "ship - capacity * open" not in message, message
 
-    clause = attrs.get("ship BETWEEN 0 AND capacity * open")
-    assert clause is not None, attrs
-    suggestion = clause["suggested_change"]
-    assert suggestion.startswith("ship BETWEEN 0 AND capacity * open +"), suggestion
+    routes = [
+        {"routeID": r, "depotID": d, "capacity": c, "need": 5000}
+        for r, d, c in (("T1", "D1", 500), ("T2", "D1", 350), ("T3", "D2", 300))
+    ]
+    need = data("SUM(ship) >= need", lambda s: clause(ge(reduce("sum", _SHIP), Col("need") - s)))
+    _routes(routes, [need]).judge(oracle_solver, sql, findings)
     # A bound with no number in the query to retype is a virtual offset, not a literal.
-    assert clause["edit_source"] == "virtual_offset", clause
+    assert attrs["ship BETWEEN 0 AND capacity * open"]["edit_source"] == "virtual_offset", attrs
 
 
 def test_written_form_is_used_for_a_plain_comparison_too(decidb_cli):
     """Not BETWEEN-specific — the trigger is a decision in the bound."""
-    _, message = _diagnostics(
+    _, message, _ = _diagnostics(
         decidb_cli,
         f"""
         SELECT routeID, ship, open
@@ -87,21 +114,29 @@ def test_written_form_is_used_for_a_plain_comparison_too(decidb_cli):
     assert "ship - capacity * open" not in message, message
 
 
-def test_a_data_only_bound_is_untouched(decidb_cli):
+def test_a_data_only_bound_is_untouched(decidb_cli, oracle_solver):
     """Nothing moved, so there is no written form to prefer — and none is invented."""
-    attrs, message = _diagnostics(
-        decidb_cli,
-        f"""
+    sql = f"""
         SELECT routeID, ship FROM {_ROUTES}
         DECIDE per T: ship(INT)
         SUCH THAT ship BETWEEN 0 AND capacity AND SUM(ship) >= 9000
         MINIMIZE SUM(ship)
-    """,
-    )
+    """
+    _, message, findings = _diagnostics(decidb_cli, sql)
     assert "SUM(ship) >= 9000" in message, message
-    clause = attrs.get("SUM(ship) >= 9000")
-    assert clause is not None, attrs
-    assert clause["suggested_change"].startswith("SUM(ship) >= "), clause
+    model = AnrModel(
+        [{"routeID": r, "capacity": c} for r, c in (("T1", 500), ("T2", 350), ("T3", 300))],
+        [Decision("ship", key=("routeID",), lb=float("-inf"))],
+    )
+    knobs = [
+        edit(
+            "ship BETWEEN 0 AND capacity",
+            lambda s: clause(ge(_SHIP, 0 - s)),
+            (DATA, lambda s: clause(le(_SHIP, Col("capacity") + s))),
+        ),
+        edit("SUM(ship) >= 9000", lambda s: clause(ge(reduce("sum", _SHIP), 9000 - s), per=GLOBAL)),
+    ]
+    Elastic(model, knobs).judge(oracle_solver, sql, findings)
 
 
 def test_explain_leads_with_the_written_clause(decidb_cli):
@@ -146,38 +181,56 @@ _MIXED = "SELECT id, x, o FROM {} DECIDE x(INT), o(BOOL) SUCH THAT {} MINIMIZE S
         pytest.param("(SELECT MAX(r.v) FROM (VALUES (1, 60)) r(i, v) WHERE r.i = t.id) * o", id="correlated_subquery"),
     ],
 )
-def test_a_written_bound_that_reads_data_repairs_after_a_literal(decidb_cli, bound):
-    """A bound with data in it gives way to the literal floor, with or without a decision in it."""
-    attrs, _ = _diagnostics(decidb_cli, _MIXED.format(_ONE_ROW, f"x <= {bound} AND SUM(x) >= 100"))
-    assert "SUM(x) >= 100" in attrs, attrs
+def test_a_written_bound_that_reads_data_repairs_after_a_literal(decidb_cli, oracle_solver, bound):
+    """A bound with data in it gives way to the literal floor, with or without a decision in it. Both bounds read
+    60 at the one row."""
+    sql = _MIXED.format(_ONE_ROW, f"x <= {bound} AND SUM(x) >= 100")
+    attrs, _, findings = _diagnostics(decidb_cli, sql)
+    knobs = [
+        data(f"x <= {bound}", lambda s: clause(le(_X, Col("cap") * _O + s))),
+        edit("SUM(x) >= 100", lambda s: clause(ge(reduce("sum", _X), 100 - s), per=GLOBAL)),
+    ]
+    _mixed([{"id": 1, "cap": 60}], knobs).judge(oracle_solver, sql, findings)
     assert attrs["SUM(x) >= 100"]["edit_source"] == "source_literal", attrs
 
 
 @pytest.mark.parametrize(
-    "clause",
+    "written, left, bound",
     [
-        pytest.param("2 * x <= 60 * o", id="constant_and_decision"),
-        pytest.param("2 * x <= (SELECT 60) * o", id="uncorrelated_subquery"),
-        pytest.param("2 * x - cap * o <= 0", id="data_on_the_written_left"),
+        pytest.param("2 * x <= 60 * o", lambda: 2 * _X, lambda: 60 * _O, id="constant_and_decision"),
+        pytest.param("2 * x <= (SELECT 60) * o", lambda: 2 * _X, lambda: 60 * _O, id="uncorrelated_subquery"),
+        pytest.param(
+            "2 * x - cap * o <= 0", lambda: 2 * _X - Col("cap") * _O, lambda: 0, id="data_on_the_written_left"
+        ),
     ],
 )
-def test_a_written_bound_with_no_data_repairs_before_a_data_floor(decidb_cli, clause):
-    """The factor 2 makes this clause's slack cost twice the floor's, so only the tier can send the repair here."""
-    attrs, _ = _diagnostics(decidb_cli, _MIXED.format(_ONE_ROW, f"{clause} AND SUM(x) >= cap + 40"))
-    assert clause in attrs, attrs
-    assert "sum(x) >= cap + 40" not in attrs, attrs
+def test_a_written_bound_with_no_data_repairs_before_a_data_floor(decidb_cli, oracle_solver, written, left, bound):
+    """The factor 2 makes this clause's slack cost twice the floor's, so only the tier can send the repair here. The
+    written right side reads no data, so the clause is editable (done.md, "Slack-scope policy")."""
+    sql = _MIXED.format(_ONE_ROW, f"{written} AND SUM(x) >= cap + 40")
+    _, _, findings = _diagnostics(decidb_cli, sql)
+    knobs = [
+        edit(written, lambda s: clause(le(left(), bound() + s))),
+        data("SUM(x) >= cap + 40", lambda s: clause(ge(reduce("sum", _X), Col("cap") + 40 - s))),
+    ]
+    _mixed([{"id": 1, "cap": 60}], knobs).judge(oracle_solver, sql, findings)
 
 
 @pytest.mark.smoke
-def test_a_data_bound_with_a_decision_reports_per_row_when_expanded(decidb_cli):
+def test_a_data_bound_with_a_decision_reports_per_row_when_expanded(decidb_cli, oracle_solver):
     """A data bound is a profile over its rows, as `x <= cap` is, not one knob the rows share.
 
     The factor 2 makes the floor's slack cost twice the bound's, so the repair lands on the bound.
     """
     routes = "(VALUES (1, 60, 500), (2, 10, 500)) t(id, cap, need)"
-    result = _diagnose_relation.run(
-        decidb_cli, _MIXED.format(routes, "x <= cap * o AND SUM(2 * x) >= need"), scope="expanded"
-    )
+    sql = _MIXED.format(routes, "x <= cap * o AND SUM(2 * x) >= need")
+    result = _diagnose_relation.run(decidb_cli, sql, scope="expanded")
+    knobs = [
+        data("x <= cap * o", lambda s: clause(le(_X, Col("cap") * _O + s)), key=PER_ROW),
+        data("SUM(2 * x) >= need", lambda s: clause(ge(reduce("sum", 2 * _X), Col("need") - s)), key=PER_ROW),
+    ]
+    program = _mixed([{"id": 1, "cap": 60, "need": 500}, {"id": 2, "cap": 10, "need": 500}], knobs, "expanded")
+    program.judge(oracle_solver, sql, _diagnose_relation.rows(result))
     rows = [r for r in _diagnose_relation.rows(result) if r["clause"] == "x <= cap * o"]
     assert rows, result.stdout + result.stderr
     assert {r["edit_source"] for r in rows} == {"expanded_row"}, rows
@@ -185,11 +238,9 @@ def test_a_data_bound_with_a_decision_reports_per_row_when_expanded(decidb_cli):
 
 
 @pytest.mark.smoke
-def test_paper_figure_3_keeps_its_repair(decidb_cli):
-    """Capacity and demand both read data, so the tier ties and 25 on capacity beats 50 on demand."""
-    attrs, _ = _diagnostics(
-        decidb_cli,
-        """
+def test_paper_figure_3_keeps_its_repair(decidb_cli, oracle_solver):
+    """Capacity and demand both read data, so the tier ties and the least data offset is the repair."""
+    sql = """
         SELECT routeID, depotID, regionID, open, ship
         DECIDE per depotID: open(BOOL), per routeID: ship(INT)
         FROM (VALUES ('D1', 800, 12000), ('D2', 500, 8000)) Depots(depotID, stock, opening_cost)
@@ -201,8 +252,38 @@ def test_paper_figure_3_keeps_its_repair(decidb_cli):
             AND per depotID: sum(ship) by (depotID) <= stock
             AND when priority = 'critical' per regionID: sum(ship) by (regionID) >= demand
         MINIMIZE sum(unit_cost * ship) + sum(per depotID: opening_cost * open)
-    """,
-    )
-    clause = attrs["ship BETWEEN 0 AND capacity * open"]
-    assert clause["suggested_change"] == "ship BETWEEN 0 AND capacity * open + 25", attrs
-    assert clause["edit_source"] == "virtual_offset", attrs
+    """
+    attrs, _, findings = _diagnostics(decidb_cli, sql)
+    routes = [
+        {
+            "routeID": r,
+            "depotID": d,
+            "regionID": g,
+            "capacity": c,
+            "stock": stock,
+            "demand": demand,
+            "priority": "critical",
+        }
+        for r, d, g, c, stock, demand in (
+            ("T1", "D1", "R1", 500, 800, 450),
+            ("T2", "D1", "R2", 250, 800, 600),
+            ("T3", "D2", "R2", 300, 500, 600),
+        )
+    ]
+    by_depot, by_region = ("depotID",), ("regionID",)
+    floors = [
+        data(
+            "per depotID: sum(ship) by (depotID) <= stock",
+            lambda s: clause(le(reduce("sum", _SHIP, by=by_depot), Col("stock") + s), per=by_depot),
+        ),
+        data(
+            "when priority = 'critical' per regionID: sum(ship) by (regionID) >= demand",
+            lambda s: clause(
+                ge(reduce("sum", _SHIP, by=by_region), Col("demand") - s),
+                when=lambda row: row["priority"] == "critical",
+                per=by_region,
+            ),
+        ),
+    ]
+    _routes(routes, floors).judge(oracle_solver, sql, findings)
+    assert attrs["ship BETWEEN 0 AND capacity * open"]["edit_source"] == "virtual_offset", attrs
