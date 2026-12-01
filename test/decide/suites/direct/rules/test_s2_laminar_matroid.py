@@ -30,6 +30,7 @@ or to the model builder solves it again, and moving or renaming a test keeps its
 """
 
 import math
+import re
 
 import pytest
 
@@ -806,7 +807,9 @@ def test_s2_a_nan_cap_raises_the_solver_error_before_the_first_row_leaves(decidb
     )
     with pytest.raises(DeciDBCliError) as solver_error:
         _run(decidb_cli, sql, "off")
-    assert "NaN" in str(solver_error.value), solver_error.value
+    # The kind and wording; the place the message quotes is checked below, per case.
+    first_line = solver_error.value.message.splitlines()[0]
+    assert re.fullmatch(r"Invalid Input Error: the bound '[^']+' is NaN on some rows", first_line), first_line
     for outer in (sql, f"SELECT id FROM ({sql}) q LIMIT 1", f"SELECT COUNT(*) FROM ({sql}) q"):
         with pytest.raises(DeciDBCliError) as direct_error:
             _run(decidb_cli, outer, "require")
