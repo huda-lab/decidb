@@ -180,12 +180,6 @@ def test_max_leq_with_expr(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    # Count selected items in DeciDB result
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_count = sum(1 for row in decidb_result if int(row[ci["x"]]) == 1)
-    assert (
-        abs(decidb_count - result.objective_value) <= WHOLE
-    ), f"Objective mismatch: DeciDB selected {decidb_count}, Oracle={result.objective_value:.0f}"
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=WHOLE)
 
 
@@ -360,12 +354,6 @@ def test_minimize_max_objective(decidb_cli, duckdb_conn, oracle_solver):
 
     assert result.status == SolverStatus.OPTIMAL
 
-    # Compute DeciDB's MAX(x * qty)
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_max = max(int(row[ci["x"]]) * float(row[ci["l_quantity"]]) for row in decidb_result)
-    assert (
-        abs(decidb_max - result.objective_value) <= WHOLE
-    ), f"Objective mismatch: DeciDB MAX={decidb_max:.2f}, Oracle={result.objective_value:.2f}"
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=WHOLE)
 
 
@@ -417,11 +405,6 @@ def test_maximize_min_objective(decidb_cli, duckdb_conn, oracle_solver):
 
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_min = min(int(row[ci["x"]]) * float(row[ci["l_quantity"]]) for row in decidb_result)
-    assert (
-        abs(decidb_min - result.objective_value) <= WHOLE
-    ), f"Objective mismatch: DeciDB MIN={decidb_min:.2f}, Oracle={result.objective_value:.2f}"
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=WHOLE)
 
 
@@ -491,11 +474,6 @@ def test_maximize_max_objective(decidb_cli, duckdb_conn, oracle_solver):
 
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_max = max(int(row[ci["x"]]) * float(row[ci["l_extendedprice"]]) for row in decidb_result)
-    assert (
-        abs(decidb_max - result.objective_value) <= BIG_M
-    ), f"Objective mismatch: DeciDB MAX={decidb_max:.2f}, Oracle={result.objective_value:.2f}"
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=BIG_M)
 
 
@@ -910,11 +888,6 @@ def test_minimize_min_objective(decidb_cli, duckdb_conn, oracle_solver):
 
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_min_val = min(int(row[ci["x"]]) for row in decidb_result)
-    assert (
-        abs(decidb_min_val - result.objective_value) <= WHOLE
-    ), f"Objective mismatch: DeciDB MIN={decidb_min_val}, Oracle={result.objective_value:.0f}"
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=WHOLE)
 
 
@@ -1086,11 +1059,6 @@ def test_minimize_max_integer(decidb_cli, duckdb_conn, oracle_solver):
 
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_max = max(int(row[ci["x"]]) for row in decidb_result)
-    assert (
-        abs(decidb_max - result.objective_value) <= WHOLE
-    ), f"Objective mismatch: DeciDB MAX={decidb_max}, Oracle={result.objective_value:.0f}"
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=WHOLE)
 
 

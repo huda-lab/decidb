@@ -1136,11 +1136,6 @@ def test_keyed_aggregate_local_when(decidb_cli, duckdb_conn, oracle_solver):
         assert nk not in seen or seen[nk] == v, f"Inconsistent keepN for nation {nk}"
         seen[nk] = v
 
-    oracle_obj = result.objective_value
-    decidb_obj_val = sum(float(r[keep_col]) for r in rows)
-    assert (
-        abs(oracle_obj - decidb_obj_val) < ORACLE_GAP
-    ), f"Objective mismatch: oracle={oracle_obj}, decidb={decidb_obj_val}"
     judge_against_oracle(rows, cols, result, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 

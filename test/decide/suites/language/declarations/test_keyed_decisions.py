@@ -101,16 +101,7 @@ def test_keyed_nation_selection(decidb_cli, duckdb_conn, oracle_solver):
     )
 
     result = oracle_solver.solve()
-    oracle_obj = result.objective_value
 
-    # Compute DeciDB objective
-    decidb_obj = 0.0
-    for row in data:
-        nkey = int(row[1])
-        acctbal = float(row[2])
-        decidb_obj += nation_values.get(nkey, 0) * acctbal
-
-    assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
     judge_against_oracle(decidb_result, decidb_cols, result, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 
@@ -189,10 +180,6 @@ def test_keyed_consistency(decidb_cli, duckdb_conn, oracle_solver):
         ObjSense.MAXIMIZE,
     )
     oracle_result = oracle_solver.solve()
-    decidb_obj = sum(nation_values.get(nkey, 0) * nation_acctbal.get(nkey, 0.0) for nkey in nation_ids)
-    assert (
-        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
     judge_against_oracle(decidb_result, decidb_cols, oracle_result, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 
@@ -262,12 +249,7 @@ def test_keyed_integer(decidb_cli, duckdb_conn, oracle_solver):
         ObjSense.MAXIMIZE,
     )
     oracle_result = oracle_solver.solve()
-    oracle_obj = oracle_result.objective_value
 
-    decidb_obj = sum(nation_values.get(nkey, 0) * nation_acctbal.get(nkey, 0.0) for nkey in nation_ids)
-    assert (
-        abs(decidb_obj - oracle_obj) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_obj:.4f}"
     judge_against_oracle(decidb_result, decidb_cols, oracle_result, by_template({"qty": "qty_{n_nationkey}"}))
 
 
@@ -329,7 +311,6 @@ def test_keyed_mixed_with_row_scoped(decidb_cli, duckdb_conn, oracle_solver):
     """
     ).fetchall()
     customers = [(int(r[0]), int(r[1]), float(r[2])) for r in raw]
-    cust_acctbal = {ckey: acctbal for ckey, _, acctbal in customers}
     oracle_nation_ids = sorted(set(nkey for _, nkey, _ in customers))
 
     oracle_solver.create_model("keyed_mixed")
@@ -357,10 +338,6 @@ def test_keyed_mixed_with_row_scoped(decidb_cli, duckdb_conn, oracle_solver):
         ObjSense.MAXIMIZE,
     )
     oracle_result = oracle_solver.solve()
-    decidb_obj = sum(int(row[2]) * cust_acctbal.get(int(row[0]), 0.0) for row in decidb_result)
-    assert (
-        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
     judge_against_oracle(
         decidb_result, decidb_cols, oracle_result, by_template({"keepN": "keepN_{n_nationkey}", "x": "x_{c_custkey}"})
     )
@@ -428,10 +405,6 @@ def test_keyed_with_when(decidb_cli, duckdb_conn, oracle_solver):
         ObjSense.MAXIMIZE,
     )
     oracle_result = oracle_solver.solve()
-    decidb_obj = float(sum(int(row[2]) for row in decidb_result))
-    assert (
-        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
     judge_against_oracle(decidb_result, decidb_cols, oracle_result, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 
@@ -540,12 +513,7 @@ def test_keyed_with_per(decidb_cli, duckdb_conn, oracle_solver):
         ObjSense.MAXIMIZE,
     )
     oracle_result = oracle_solver.solve()
-    oracle_obj = oracle_result.objective_value
 
-    decidb_obj = sum(nation_values.get(nkey, 0) * nation_acctbal.get(nkey, 0.0) for nkey in nation_ids)
-    assert (
-        abs(decidb_obj - oracle_obj) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_obj:.4f}"
     judge_against_oracle(decidb_result, decidb_cols, oracle_result, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 
@@ -617,10 +585,6 @@ def test_keyed_with_max(decidb_cli, duckdb_conn, oracle_solver):
         ObjSense.MAXIMIZE,
     )
     oracle_result9 = oracle_solver.solve()
-    decidb_obj9 = float(sum(int(row[3]) for row in decidb_result))
-    assert (
-        abs(decidb_obj9 - oracle_result9.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj9:.4f}, Oracle={oracle_result9.objective_value:.4f}"
     judge_against_oracle(decidb_result, decidb_cols, oracle_result9, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 
@@ -699,10 +663,6 @@ def test_keyed_with_avg(decidb_cli, duckdb_conn, oracle_solver):
         ObjSense.MAXIMIZE,
     )
     oracle_result = oracle_solver.solve()
-    decidb_obj = float(sum(int(row[2]) for row in decidb_result))
-    assert (
-        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
     judge_against_oracle(decidb_result, decidb_cols, oracle_result, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 
@@ -796,12 +756,7 @@ def test_keyed_when_per_triple(decidb_cli, duckdb_conn, oracle_solver):
         ObjSense.MAXIMIZE,
     )
     oracle_result = oracle_solver.solve()
-    oracle_obj = oracle_result.objective_value
 
-    decidb_obj = sum(nation_values.get(nkey, 0) * nation_acctbal_all.get(nkey, 0.0) for nkey in nation_ids)
-    assert (
-        abs(decidb_obj - oracle_obj) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_obj:.4f}"
     judge_against_oracle(decidb_result, decidb_cols, oracle_result, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 
@@ -847,11 +802,6 @@ def test_keyed_ne_constraint(decidb_cli, duckdb_conn, oracle_solver):
     res = oracle_solver.solve()
     assert res.status == SolverStatus.OPTIMAL
 
-    keepN_idx = cols.index("keepN")
-    decidb_obj = sum(int(row[keepN_idx]) for row in result)
-    assert (
-        abs(decidb_obj - res.objective_value) <= SOLVER
-    ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
     judge_against_oracle(result, cols, res, by_template({"keepN": "keepN_{n_nationkey}"}), tolerance=SOLVER)
 
 
@@ -931,10 +881,6 @@ def test_keyed_max_hard_case(decidb_cli, duckdb_conn, oracle_solver):
         ObjSense.MAXIMIZE,
     )
     oracle_result14 = oracle_solver.solve()
-    decidb_obj14 = float(sum(int(row[keepN_idx]) for row in result))
-    assert (
-        abs(decidb_obj14 - oracle_result14.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj14:.4f}, Oracle={oracle_result14.objective_value:.4f}"
     judge_against_oracle(result, cols, oracle_result14, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 
@@ -1028,13 +974,9 @@ def test_keyed_mixed_when_per(
     res = oracle_solver.solve(time_limit=120.0)
     assert res.status == SolverStatus.OPTIMAL
 
-    decidb_obj = sum(int(row[x_idx]) * float(row[acctbal_idx]) for row in result)
     # Both solvers stop at Gurobi's default MIPGap (1e-4) from the true
     # optimum, so the two incumbents can differ by up to ~2*MIPGap of obj.
     tol = max(1e-3, 2e-4 * abs(res.objective_value))
-    assert abs(decidb_obj - res.objective_value) <= tol, (
-        f"Objective mismatch: DeciDB={decidb_obj:.4f}, " f"Oracle={res.objective_value:.4f}, tol={tol:.4f}"
-    )
 
     # Invariants: entity consistency + per-row x<=keepN + `when`+`per` group cap.
     nation_values = {}
@@ -1136,10 +1078,6 @@ def test_keyed_when_on_objective(decidb_cli, duckdb_conn, oracle_solver):
         ObjSense.MAXIMIZE,
     )
     oracle_result = oracle_solver.solve()
-    decidb_obj = sum(nation_values.get(nkey, 0) * nation_acctbal_pos.get(nkey, 0.0) for nkey in nation_ids)
-    assert (
-        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
     judge_against_oracle(result, cols, oracle_result, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 
@@ -1234,10 +1172,6 @@ def test_keyed_multi_column_per(decidb_cli, duckdb_conn, oracle_solver):
         ObjSense.MAXIMIZE,
     )
     oracle_result = oracle_solver.solve()
-    decidb_obj = sum(nation_values.get(nkey, 0) * nation_acctbal.get(nkey, 0.0) for nkey in nation_ids)
-    assert (
-        abs(decidb_obj - oracle_result.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={oracle_result.objective_value:.4f}"
     judge_against_oracle(result, cols, oracle_result, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 
@@ -1317,10 +1251,6 @@ def test_keyed_min_easy_case(decidb_cli, duckdb_conn, oracle_solver):
         ObjSense.MAXIMIZE,
     )
     oracle_result19 = oracle_solver.solve()
-    decidb_obj19 = float(sum(int(row[keepN_idx]) for row in result))
-    assert (
-        abs(decidb_obj19 - oracle_result19.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj19:.4f}, Oracle={oracle_result19.objective_value:.4f}"
     judge_against_oracle(result, cols, oracle_result19, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 
@@ -1396,10 +1326,6 @@ def test_keyed_avg_per(decidb_cli, duckdb_conn, oracle_solver):
         ObjSense.MAXIMIZE,
     )
     oracle_result20 = oracle_solver.solve()
-    decidb_obj20 = float(sum(int(row[keepN_idx]) for row in result))
-    assert (
-        abs(decidb_obj20 - oracle_result20.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj20:.4f}, Oracle={oracle_result20.objective_value:.4f}"
     judge_against_oracle(result, cols, oracle_result20, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 
@@ -1455,11 +1381,6 @@ def test_keyed_ne_per(decidb_cli, duckdb_conn, oracle_solver):
     res = oracle_solver.solve()
     assert res.status == SolverStatus.OPTIMAL
 
-    keepN_idx = cols.index("keepN")
-    decidb_obj = sum(int(row[keepN_idx]) for row in result)
-    assert (
-        abs(decidb_obj - res.objective_value) <= SOLVER
-    ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
     judge_against_oracle(result, cols, res, by_template({"keepN": "keepN_{n_nationkey}"}), tolerance=SOLVER)
 
 
@@ -1502,11 +1423,6 @@ def test_keyed_between_constraint(decidb_cli, duckdb_conn, oracle_solver):
     res = oracle_solver.solve()
     assert res.status == SolverStatus.OPTIMAL
 
-    keepN_idx = cols.index("keepN")
-    decidb_obj = sum(int(row[keepN_idx]) for row in result)
-    assert (
-        abs(decidb_obj - res.objective_value) <= SOLVER
-    ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
     judge_against_oracle(result, cols, res, by_template({"keepN": "keepN_{n_nationkey}"}), tolerance=SOLVER)
 
 
@@ -1611,10 +1527,6 @@ def test_keyed_two_tables(decidb_cli, duckdb_conn, oracle_solver):
         ObjSense.MAXIMIZE,
     )
     oracle_result22 = oracle_solver.solve()
-    decidb_obj22 = float(sum(int(row[keepN_idx]) for row in result))
-    assert (
-        abs(decidb_obj22 - oracle_result22.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj22:.4f}, Oracle={oracle_result22.objective_value:.4f}"
     judge_against_oracle(
         result, cols, oracle_result22, by_template({"keepN": "keepN_{n_nationkey}", "keepR": "keepR_{r_regionkey}"})
     )
@@ -1685,11 +1597,6 @@ def test_keyed_equality_constraint(
     res = oracle_solver.solve()
     assert res.status == SolverStatus.OPTIMAL
 
-    keepN_idx = cols.index("keepN")
-    decidb_obj = sum(int(row[keepN_idx]) for row in result)
-    assert (
-        abs(decidb_obj - res.objective_value) <= SOLVER
-    ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
     judge_against_oracle(result, cols, res, by_template({"keepN": "keepN_{n_nationkey}"}), tolerance=SOLVER)
 
 
@@ -2435,12 +2342,6 @@ def test_keyed_three_way_join_per_region(decidb_cli, duckdb_conn, oracle_solver)
     res = oracle_solver.solve()
     assert res.status == SolverStatus.OPTIMAL
 
-    # DeciDB objective from actual row values.
-    ac_idx = decidb_cols.index("c_acctbal")
-    decidb_obj = sum(int(row[keep_idx]) * float(row[ac_idx]) for row in decidb_rows)
-    assert (
-        abs(decidb_obj - res.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
     judge_against_oracle(decidb_rows, decidb_cols, res, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 

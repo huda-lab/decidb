@@ -34,7 +34,7 @@ from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- sc
 from testkit.oracle.language import CONSTANT, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
-from testkit.oracle.tolerance import BIG_M, FLOAT, ORACLE_GAP, QUADRATIC, SOLVER, WHOLE
+from testkit.oracle.tolerance import BIG_M, FLOAT, QUADRATIC, SOLVER, WHOLE
 
 
 # ============================================================================
@@ -110,10 +110,6 @@ def test_per_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     assert result.status == SolverStatus.OPTIMAL
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_obj = sum(int(row[ci["x"]]) * float(row[ci["l_extendedprice"]]) for row in decidb_result)
-    assert abs(decidb_obj - result.objective_value) <= BIG_M, (
-        f"Objective mismatch: DeciDB={decidb_obj:.2f}, " f"Oracle={result.objective_value:.2f}"
-    )
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=BIG_M)
 
     # Sanity: each group has at least one row with x=1 AND qty>=30
@@ -206,10 +202,6 @@ def test_per_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     assert result.status == SolverStatus.OPTIMAL
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_obj = sum(int(row[ci["x"]]) * float(row[ci["l_extendedprice"]]) for row in decidb_result)
-    assert abs(decidb_obj - result.objective_value) <= BIG_M, (
-        f"Objective mismatch: DeciDB={decidb_obj:.2f}, " f"Oracle={result.objective_value:.2f}"
-    )
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=BIG_M)
 
     # Sanity: each group has at least one row with x*qty <= K
@@ -310,10 +302,6 @@ def test_per_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     assert result.status == SolverStatus.OPTIMAL
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_obj = sum(int(row[ci["x"]]) * float(row[ci["l_extendedprice"]]) for row in decidb_result)
-    assert abs(decidb_obj - result.objective_value) <= BIG_M, (
-        f"Objective mismatch: DeciDB={decidb_obj:.2f}, " f"Oracle={result.objective_value:.2f}"
-    )
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=BIG_M)
 
     # Sanity: each group has MAX(x*qty) == K
@@ -408,10 +396,6 @@ def test_per_abs_aggregate(decidb_cli, oracle_solver):
     assert result.status == SolverStatus.OPTIMAL
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_obj = sum(float(row[ci["x"]]) for row in decidb_result)
-    assert abs(decidb_obj - result.objective_value) <= ORACLE_GAP, (
-        f"Objective mismatch: DeciDB={decidb_obj:.6f}, " f"Oracle={result.objective_value:.6f}"
-    )
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
     # Sanity: per-group SUM(|x - target|) <= K
@@ -501,10 +485,6 @@ def test_per_multi_variable(decidb_cli, oracle_solver):
     assert result.status == SolverStatus.OPTIMAL
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_obj = sum(int(row[ci["x"]]) * int(row[ci["w"]]) + int(row[ci["y"]]) for row in decidb_result)
-    assert abs(decidb_obj - result.objective_value) <= WHOLE, (
-        f"Objective mismatch: DeciDB={decidb_obj}, " f"Oracle={result.objective_value:.0f}"
-    )
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x", "y"]), tolerance=WHOLE)
 
     # Sanity: per-group SUM(x*w) <= 12 and global SUM(y) <= 8
@@ -595,12 +575,6 @@ def test_when_per_multi_variable(decidb_cli, oracle_solver):
     assert result.status == SolverStatus.OPTIMAL
 
     ci = {name: j for j, name in enumerate(decidb_cols)}
-    decidb_obj = sum(
-        int(row[ci["x"]]) * int(row[ci["w"]]) + int(row[ci["y"]]) * int(row[ci["v"]]) for row in decidb_result
-    )
-    assert abs(decidb_obj - result.objective_value) <= WHOLE, (
-        f"Objective mismatch: DeciDB={decidb_obj}, " f"Oracle={result.objective_value:.0f}"
-    )
     # the answer prints (id, grp, w, v) beside its decisions; `active` is an input it does not print
     printed = [(i, grp, w, v) for i, grp, _, w, v in data]
     judge_against_oracle(decidb_result, decidb_cols, result, by_data(printed, ["x", "y"]), tolerance=WHOLE)
@@ -750,12 +724,6 @@ def test_per_single_row_groups(decidb_cli, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    val_idx = decidb_cols.index("val")
-    x_idx = decidb_cols.index("x")
-    decidb_obj = sum(int(r[x_idx]) * float(r[val_idx]) for r in decidb_rows)
-    assert (
-        abs(decidb_obj - result.objective_value) <= SOLVER
-    ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]), tolerance=SOLVER)
 
 
@@ -812,11 +780,6 @@ def test_per_zero_coefficient_group(decidb_cli, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    x_idx = decidb_cols.index("x")
-    decidb_obj = sum(int(r[x_idx]) for r in decidb_rows)
-    assert (
-        abs(decidb_obj - result.objective_value) <= SOLVER
-    ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]), tolerance=SOLVER)
 
 

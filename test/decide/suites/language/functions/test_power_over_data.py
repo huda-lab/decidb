@@ -74,10 +74,6 @@ def test_power_over_data_is_a_coefficient(decidb_cli, oracle_solver):
     )
 
     ci = {c: i for i, c in enumerate(cols)}
-    decidb_obj = sum(int(r[ci["x"]]) * float(r[ci["w"]]) for r in rows)
-    assert (
-        abs(decidb_obj - result.objective_value) <= SOLVER
-    ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     # The constraint as written actually holds, with POWER applied.
     lhs = sum(int(r[ci["x"]]) * (qty**2) for r, (_, qty, _) in zip(rows, _ROWS))
     assert lhs <= _CAP + SOLVER, f"user-written constraint violated: {lhs} > {_CAP}"
@@ -129,11 +125,6 @@ def test_power_over_data_exponent_three(decidb_cli, oracle_solver):
         [qty**3 for _, qty, _ in _ROWS],
         cap,
     )
-    ci = {c: i for i, c in enumerate(cols)}
-    decidb_obj = sum(int(r[ci["x"]]) * float(r[ci["w"]]) for r in rows)
-    assert (
-        abs(decidb_obj - result.objective_value) <= SOLVER
-    ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 

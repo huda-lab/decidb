@@ -108,9 +108,4 @@ def test_per_constraint_with_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver
     )
     result = oracle_solver.solve()
 
-    x_idx = decidb_cols.index("x")
-    decidb_obj = sum(int(r[x_idx]) for r in decidb_rows)
-    assert (
-        abs(decidb_obj - result.objective_value) <= SOLVER
-    ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]), tolerance=SOLVER)

@@ -121,10 +121,6 @@ def test_nested_product_oracle(decidb_cli, oracle_solver):
     assert result.status == SolverStatus.OPTIMAL
 
     ci = {c: i for i, c in enumerate(cols)}
-    decidb_obj = sum(int(r[ci["x"]]) * float(r[ci["q"]]) for r in rows)
-    assert (
-        abs(decidb_obj - result.objective_value) <= SOLVER
-    ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     # And the constraint as the user wrote it actually holds.
     lhs = sum(float(r[ci["q"]]) * (price + int(r[ci["x"]])) for r, (_, _, price) in zip(rows, _ROWS))
     assert lhs <= _CAP + SOLVER, f"user-written constraint violated: {lhs} > {_CAP}"
@@ -165,10 +161,6 @@ def test_nested_product_subtraction(decidb_cli, oracle_solver):
     assert result.status == SolverStatus.OPTIMAL
 
     ci = {c: i for i, c in enumerate(cols)}
-    decidb_obj = sum(int(r[ci["x"]]) * float(r[ci["q"]]) for r in rows)
-    assert (
-        abs(decidb_obj - result.objective_value) <= SOLVER
-    ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     lhs = sum(float(r[ci["q"]]) * (price - int(r[ci["x"]])) for r, (_, _, price) in zip(rows, _ROWS))
     assert lhs >= bound - SOLVER, f"user-written constraint violated: {lhs} < {bound}"
     judge_against_oracle(rows, cols, result, by_data(_ROWS, ["x"]), tolerance=SOLVER)

@@ -106,9 +106,6 @@ def test_infinite_bound_survives_the_rebuilt_rhs(decidb_cli, duckdb_conn, oracle
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-    assert (
-        abs(rebuilt_obj - result.objective_value) < SOLVER
-    ), f"Objective mismatch: DeciDB={rebuilt_obj}, Oracle={result.objective_value}"
     # The oracle's x are interchangeable: each is boxed to [0, 6] and counts once in the objective.
     for answer_rows in (bare, rebuilt):
         judge_against_oracle(answer_rows, bare_cols, result, by_template({"x": "x_{row}"}), tolerance=SOLVER)
@@ -206,9 +203,6 @@ def test_vacuous_minmax_bound_drops(decidb_cli, oracle_solver):
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-    assert (
-        abs(unconstrained - result.objective_value) < SOLVER
-    ), f"Objective mismatch: DeciDB={unconstrained}, Oracle={result.objective_value}"
     # Every spelling is the model with no constraint, whose x are interchangeable.
     for rows, cols in answers:
         judge_against_oracle(rows, cols, result, by_template({"x": "x_{row}"}), tolerance=SOLVER)
@@ -381,10 +375,6 @@ def test_data_reducer_bound_is_classified_per_group(decidb_cli, oracle_solver):
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-    total = sum(sum(v) for v in mixed.values())
-    assert (
-        abs(total - result.objective_value) < SOLVER
-    ), f"Objective mismatch: DeciDB={total}, Oracle={result.objective_value}"
     # x_0, x_1 are the rows of g=0 and x_2, x_3 those of g=1; a group's rows are interchangeable.
     judge_against_oracle(mixed_rows, mixed_cols, result, by_data([(0,), (0,), (1,), (1,)], ["x"]), tolerance=SOLVER)
 

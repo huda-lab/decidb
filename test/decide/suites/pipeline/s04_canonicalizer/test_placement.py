@@ -110,9 +110,6 @@ def test_aggregate_vs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     lhs = sum(int(r[xi]) * float(r[qi]) for r in rows)
     rhs = sum(int(r[yi]) * float(r[qi]) for r in rows)
     assert lhs <= rhs + SOLVER, f"constraint violated: {lhs} > {rhs}"
-    assert (
-        abs(lhs - result.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={lhs}, Oracle={result.objective_value}"
     judge_against_oracle(rows, cols, result, by_template({"x": _LINE.format(d="x"), "y": _LINE.format(d="y")}))
 
 
@@ -198,9 +195,6 @@ def test_data_term_left_of_reducer(decidb_cli, duckdb_conn, oracle_solver):
     total_x = sum(int(r[xi]) for r in rows)
     for i in range(n):
         assert data[i][2] - total_x <= cap_value + SOLVER, f"tuple {i} violated: {data[i][2]} - {total_x} > {cap_value}"
-    assert (
-        abs(cap_value - result.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={cap_value}, Oracle={result.objective_value}"
     judge_against_oracle(rows, cols, result, by_template({"x": _LINE.format(d="x"), "cap": "cap"}))
 
 
@@ -255,9 +249,6 @@ def test_composed_reducer_as_bound(decidb_cli, duckdb_conn, oracle_solver):
     picked = [float(r[qi]) for r in rows if int(r[xi]) == 1]
     total = sum(picked)
     assert total <= (max(picked) if picked else 0.0) + 30.0 + SOLVER, f"constraint violated: SUM={total}"
-    assert (
-        abs(total - result.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={total}, Oracle={result.objective_value}"
     judge_against_oracle(rows, cols, result, by_template({"x": _LINE.format(d="x")}))
 
 

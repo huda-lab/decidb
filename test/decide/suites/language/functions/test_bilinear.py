@@ -79,12 +79,6 @@ class TestBilinearBooleanObjectives:
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
-        b1_col = cols.index("b1")
-        b2_col = cols.index("b2")
-        decidb_obj = sum(int(row[b1_col]) * int(row[b2_col]) for row in result)
-        assert (
-            abs(decidb_obj - res.objective_value) <= SOLVER
-        ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
         judge_against_oracle(result, cols, res, by_data([(1,), (2,), (3,)], ["b1", "b2"]), tolerance=SOLVER)
 
     def test_bool_times_real_objective(self, decidb_cli, oracle_solver):
@@ -122,12 +116,6 @@ class TestBilinearBooleanObjectives:
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
-        b_col = cols.index("b")
-        x_col = cols.index("x")
-        decidb_obj = sum(int(row[b_col]) * float(row[x_col]) for row in result)
-        assert (
-            abs(decidb_obj - res.objective_value) <= QUADRATIC
-        ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
         judge_against_oracle(result, cols, res, by_data([(1,), (2,), (3,)], ["b", "x"]), tolerance=QUADRATIC)
 
     def test_bool_times_integer_objective(
@@ -167,12 +155,6 @@ class TestBilinearBooleanObjectives:
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
-        b_col = cols.index("b")
-        ncol = cols.index("n")
-        decidb_obj = sum(int(row[b_col]) * int(row[ncol]) for row in result)
-        assert (
-            abs(decidb_obj - res.objective_value) <= SOLVER
-        ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
         judge_against_oracle(result, cols, res, by_data([(1,), (2,), (3,)], ["b", "n"]), tolerance=SOLVER)
 
     def test_bool_times_real_with_data_coefficient(
@@ -218,14 +200,6 @@ class TestBilinearBooleanObjectives:
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
-        b_col = cols.index("b")
-        x_col = cols.index("x")
-        id_col = cols.index("id")
-        profit_by_id = dict(data)
-        decidb_obj = sum(profit_by_id[int(row[id_col])] * int(row[b_col]) * float(row[x_col]) for row in result)
-        assert (
-            abs(decidb_obj - res.objective_value) <= QUADRATIC
-        ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
         judge_against_oracle(result, cols, res, by_data(data, ["b", "x"]), tolerance=QUADRATIC)
 
 
@@ -269,12 +243,6 @@ class TestBilinearNonConvexObjectives:
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
-        x_val = float(result[0][cols.index("x")])
-        y_val = float(result[0][cols.index("y")])
-        decidb_obj = x_val * y_val
-        assert (
-            abs(decidb_obj - res.objective_value) <= QUADRATIC
-        ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
         judge_against_oracle(result, cols, res, by_template({"x": "x", "y": "y"}), tolerance=QUADRATIC)
 
     def test_int_times_int_objective(self, decidb_cli, oracle_solver):
@@ -304,12 +272,6 @@ class TestBilinearNonConvexObjectives:
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
-        x_val = int(result[0][cols.index("x")])
-        y_val = int(result[0][cols.index("y")])
-        decidb_obj = x_val * y_val
-        assert (
-            abs(decidb_obj - res.objective_value) <= SOLVER
-        ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
         judge_against_oracle(result, cols, res, by_template({"x": "x", "y": "y"}), tolerance=SOLVER)
 
     def test_int_times_real_objective(self, decidb_cli, oracle_solver):
@@ -339,12 +301,6 @@ class TestBilinearNonConvexObjectives:
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
-        n_val = int(result[0][cols.index("n")])
-        x_val = float(result[0][cols.index("x")])
-        decidb_obj = n_val * x_val
-        assert (
-            abs(decidb_obj - res.objective_value) <= QUADRATIC
-        ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
         judge_against_oracle(result, cols, res, by_template({"n": "n", "x": "x"}), tolerance=QUADRATIC)
 
 
@@ -392,12 +348,6 @@ class TestBilinearMixedObjectives:
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
-        b_col = cols.index("b")
-        x_col = cols.index("x")
-        decidb_obj = sum(int(row[b_col]) * float(row[x_col]) for row in result)
-        assert abs(decidb_obj - res.objective_value) <= QUADRATIC, (
-            f"Objective mismatch (bilinear part): DeciDB={decidb_obj}, " f"Oracle={res.objective_value}"
-        )
         judge_against_oracle(result, cols, res, by_data([(1,), (2,)], ["b", "x"]), tolerance=QUADRATIC)
 
 
@@ -451,13 +401,6 @@ class TestBilinearFeatureInteractions:
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
-        cat_col = cols.index("category")
-        b_col = cols.index("b")
-        x_col = cols.index("x")
-        decidb_obj = sum(int(row[b_col]) * float(row[x_col]) for row in result if row[cat_col] == "A")
-        assert (
-            abs(decidb_obj - res.objective_value) <= QUADRATIC
-        ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
         judge_against_oracle(result, cols, res, by_data(data, ["b", "x"]), tolerance=QUADRATIC)
 
 
@@ -601,10 +544,6 @@ class TestBilinearConstraints:
 
         b1_col = cols.index("b1")
         b2_col = cols.index("b2")
-        decidb_sum = sum(int(row[b1_col]) + int(row[b2_col]) for row in result)
-        assert (
-            abs(decidb_sum - res.objective_value) <= SOLVER
-        ), f"Objective mismatch: DeciDB={decidb_sum}, Oracle={res.objective_value}"
 
         total_product = sum(int(row[b1_col]) * int(row[b2_col]) for row in result)
         assert total_product <= 1, f"Constraint violated: SUM(b1*b2)={total_product}"
@@ -656,11 +595,6 @@ class TestBilinearConstraints:
 
         b1_col = cols.index("b1")
         b2_col = cols.index("b2")
-        b3_col = cols.index("b3")
-        decidb_obj = sum(int(row[b2_col]) * int(row[b3_col]) for row in result)
-        assert (
-            abs(decidb_obj - res.objective_value) <= SOLVER
-        ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
 
         total_product = sum(int(row[b1_col]) * int(row[b2_col]) for row in result)
         assert total_product <= 1, f"Constraint violated: SUM(b1*b2)={total_product}"
@@ -850,12 +784,6 @@ class TestBilinearBackwardCompat:
         res = oracle_solver.solve()
         assert res.status == SolverStatus.OPTIMAL
 
-        x_col = cols.index("x")
-        profit_col = cols.index("profit")
-        decidb_obj = sum(float(row[profit_col]) * int(row[x_col]) for row in result)
-        assert (
-            abs(decidb_obj - res.objective_value) <= QUADRATIC
-        ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
         judge_against_oracle(result, cols, res, by_data(data, ["x"]), tolerance=QUADRATIC)
 
 
@@ -936,12 +864,6 @@ def test_bilinear_per_group(decidb_cli, duckdb_conn, oracle_solver):
     assert result.status == SolverStatus.OPTIMAL
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_obj = sum(
-        int(row[ci["b"]]) * float(row[ci["x"]]) * float(row[ci["l_extendedprice"]]) for row in decidb_result
-    )
-    assert (
-        abs(decidb_obj - result.objective_value) <= BIG_M
-    ), f"Objective mismatch: DeciDB={decidb_obj:.2f}, Oracle={result.objective_value:.2f}"
 
     by_grp: dict[str, float] = {}
     for row in decidb_result:
@@ -1015,14 +937,6 @@ def test_bilinear_when_per_triple(decidb_cli, duckdb_conn, oracle_solver):
     assert result.status == SolverStatus.OPTIMAL
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_obj = sum(
-        int(row[ci["b"]]) * float(row[ci["x"]]) * float(row[ci["l_extendedprice"]])
-        for row in decidb_result
-        if str(row[ci["l_shipmode"]]) in ("AIR", "RAIL")
-    )
-    assert (
-        abs(decidb_obj - result.objective_value) <= BIG_M
-    ), f"Objective mismatch: DeciDB={decidb_obj:.2f}, Oracle={result.objective_value:.2f}"
 
     by_grp: dict[str, float] = {}
     for row in decidb_result:
@@ -1102,12 +1016,8 @@ def test_bilinear_keyed(decidb_cli, duckdb_conn, oracle_solver):
         else:
             nation_keep[nk] = kv
 
-    decidb_obj = sum(int(row[ci["keepN"]]) * float(row[ci["x"]]) * float(row[ci["c_acctbal"]]) for row in decidb_result)
     total_w = sum(int(row[ci["keepN"]]) * float(row[ci["x"]]) for row in decidb_result)
     assert total_w <= K + SOLVER, f"SUM(keepN*x)={total_w} > {K}"
-    assert (
-        abs(decidb_obj - result.objective_value) <= BIG_M
-    ), f"Objective mismatch: DeciDB={decidb_obj:.2f}, Oracle={result.objective_value:.2f}"
     judge_against_oracle(
         decidb_result,
         decidb_cols,
@@ -1170,10 +1080,6 @@ def test_bilinear_minimize_objective(decidb_cli, duckdb_conn, oracle_solver):
     assert result.status == SolverStatus.OPTIMAL
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_obj = sum(float(row[ci["cost"]]) * int(row[ci["b"]]) * float(row[ci["x"]]) for row in decidb_result)
-    assert (
-        abs(decidb_obj - result.objective_value) <= QUADRATIC
-    ), f"Objective mismatch: DeciDB={decidb_obj:.4f}, Oracle={result.objective_value:.4f}"
 
     n_picked = sum(int(row[ci["b"]]) for row in decidb_result)
     assert n_picked >= 2, f"Cardinality violated: SUM(b)={n_picked} < 2"
@@ -1395,10 +1301,6 @@ def test_bilinear_bool_bool_coeff_minimize(decidb_cli, oracle_solver):
     assert result.status == SolverStatus.OPTIMAL
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_obj = sum(float(row[ci["cost"]]) * int(row[ci["b1"]]) * int(row[ci["b2"]]) for row in decidb_result)
-    assert abs(decidb_obj - result.objective_value) <= SOLVER, (
-        f"Objective mismatch: DeciDB={decidb_obj}, " f"Oracle={result.objective_value}"
-    )
 
     n_b1 = sum(int(row[ci["b1"]]) for row in decidb_result)
     n_b2 = sum(int(row[ci["b2"]]) for row in decidb_result)
@@ -1455,12 +1357,8 @@ def test_bilinear_bool_real_constraint(decidb_cli, duckdb_conn, oracle_solver):
     assert result.status == SolverStatus.OPTIMAL
 
     ci = {name: i for i, name in enumerate(decidb_cols)}
-    decidb_x_sum = sum(float(row[ci["x"]]) for row in decidb_result)
     decidb_bx_sum = sum(int(row[ci["b"]]) * float(row[ci["x"]]) for row in decidb_result)
     assert decidb_bx_sum <= K + SOLVER, f"SUM(b*x)={decidb_bx_sum} > {K}"
-    assert (
-        abs(decidb_x_sum - result.objective_value) <= QUADRATIC
-    ), f"Objective mismatch: DeciDB={decidb_x_sum:.4f}, Oracle={result.objective_value:.4f}"
     judge_against_oracle(
         decidb_result, decidb_cols, result, by_data([(1,), (2,), (3,)], ["b", "x"]), tolerance=QUADRATIC
     )

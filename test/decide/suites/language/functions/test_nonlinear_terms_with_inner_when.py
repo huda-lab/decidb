@@ -29,7 +29,7 @@ import functools
 from testkit.harness.output import DeciDBCliError
 from testkit.judge.alignment import by_data
 from testkit.judge.answer import judge_against_oracle
-from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.tolerance import QUADRATIC, SQUARE
 from testkit.judge.errors import assert_installation_gap
 
@@ -48,20 +48,6 @@ def _expect_gurobi(func):
             assert_installation_gap(kwargs["decidb_cli"].backend(), str(e))
 
     return wrapper
-
-
-def _solve_and_compare(oracle_solver, decidb_obj, tol=SQUARE):
-    """Solve the oracle, assert its objective matches DeciDB's within tol.
-    Looser tolerance than the linear suite because QP/QCQP solutions sit
-    on the solver's feasibility boundary and can drift by ~1e-6 in
-    constraint slack, which propagates into the objective."""
-    result = oracle_solver.solve()
-    assert result.status == SolverStatus.OPTIMAL, f"Oracle failed to solve: status={result.status}"
-    diff = abs(decidb_obj - result.objective_value)
-    assert diff <= tol, (
-        f"Objective mismatch: DeciDB={decidb_obj:.6f}, " f"Oracle={result.objective_value:.6f}, diff={diff:.6f}"
-    )
-    return result
 
 
 # ===========================================================================
@@ -101,14 +87,7 @@ def test_quadratic_objective_with_when(decidb_cli, oracle_solver):
             quadratic[(xnames[i], xnames[i])] = 1.0
     oracle_solver.set_quadratic_objective(linear, quadratic, ObjSense.MINIMIZE)
 
-    xi = cols.index("x")
-    ti = cols.index("t")
-    decidb_obj = sum(
-        ((float(r[xi]) - float(r[ti])) ** 2 - float(r[ti]) ** 2)
-        for r in rows
-        if r[cols.index("id")] in (1, 3)  # only w-true rows
-    )
-    result = _solve_and_compare(oracle_solver, decidb_obj)
+    result = oracle_solver.solve()
     judge_against_oracle(rows, cols, result, by_data(data, ["x"]), tolerance=SQUARE)
 
 
@@ -140,9 +119,7 @@ def test_quadratic_constraint_with_when_and_constant_offset(decidb_cli, oracle_s
     oracle_solver.add_quadratic_constraint(linear, quadratic, "<=", 47.0, name="qp_off")
     oracle_solver.set_objective({xn: 1.0 for xn in xnames}, ObjSense.MAXIMIZE)
 
-    xi = cols.index("x")
-    decidb_obj = sum(float(r[xi]) for r in rows)
-    result = _solve_and_compare(oracle_solver, decidb_obj, tol=1e-2)
+    result = oracle_solver.solve()
     judge_against_oracle(rows, cols, result, by_data(data, ["x"]), tolerance=1e-2)
 
 
@@ -200,10 +177,7 @@ def test_bilinear_constraint_with_when(decidb_cli, oracle_solver):
     # only on the constraint, not the objective).
     oracle_solver.set_objective({pn: 1.0 for pn in pnames}, ObjSense.MAXIMIZE)
 
-    xi = cols.index("x")
-    yi = cols.index("y")
-    decidb_obj = sum(float(r[xi]) * float(r[yi]) for r in rows)
-    result = _solve_and_compare(oracle_solver, decidb_obj, tol=QUADRATIC)
+    result = oracle_solver.solve()
     judge_against_oracle(rows, cols, result, by_data(data, ["x", "y"]), tolerance=QUADRATIC)
 
 
@@ -248,10 +222,7 @@ def test_bilinear_constraint_with_when_and_constant_offset(decidb_cli, oracle_so
     )
     oracle_solver.set_objective({pn: 1.0 for pn in pnames}, ObjSense.MAXIMIZE)
 
-    xi = cols.index("x")
-    yi = cols.index("y")
-    decidb_obj = sum(float(r[xi]) * float(r[yi]) for r in rows)
-    result = _solve_and_compare(oracle_solver, decidb_obj, tol=QUADRATIC)
+    result = oracle_solver.solve()
     judge_against_oracle(rows, cols, result, by_data(data, ["x", "y"]), tolerance=QUADRATIC)
 
 
@@ -318,11 +289,5 @@ def test_composed_sum_plus_min_with_when(decidb_cli, oracle_solver):
         ObjSense.MAXIMIZE,
     )
 
-    xi = cols.index("x")
-    # Reuse SUM(x*v) from decidb result rows (v is a SELECT-list column? It's
-    # not selected here — recover from data by id).
-    id_to_v = {row[0]: row[1] for row in data}
-    id_idx = cols.index("id")
-    decidb_obj = sum(float(r[xi]) * id_to_v[r[id_idx]] for r in rows)
-    result = _solve_and_compare(oracle_solver, decidb_obj, tol=QUADRATIC)
+    result = oracle_solver.solve()
     judge_against_oracle(rows, cols, result, by_data(data, ["x"]), tolerance=QUADRATIC)

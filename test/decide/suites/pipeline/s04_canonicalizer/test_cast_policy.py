@@ -30,7 +30,6 @@ import io
 import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
-from testkit.oracle.tolerance import ORACLE_GAP
 from testkit.judge.alignment import by_data
 from testkit.judge.answer import judge_against_oracle
 
@@ -137,10 +136,6 @@ def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver):
     assert result.status == SolverStatus.OPTIMAL
 
     ci = {c: i for i, c in enumerate(decidb_cols)}
-    decidb_obj = sum(float(r[ci["x"]]) for r in decidb_rows)
-    assert (
-        abs(decidb_obj - result.objective_value) <= ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
     # The bound migrated across the relation, so check it holds as written.
     filtered = sum(float(r[ci["x"]]) for r in decidb_rows if float(r[ci["l_quantity"]]) > 25.0)
     # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
@@ -189,11 +184,6 @@ def test_cast_lid_negated_reducer(decidb_cli, duckdb_conn, oracle_solver):
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
 
-    ci = {c: i for i, c in enumerate(decidb_cols)}
-    decidb_obj = sum(float(r[ci["x"]]) for r in decidb_rows)
-    assert (
-        abs(decidb_obj - result.objective_value) <= ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
     judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 

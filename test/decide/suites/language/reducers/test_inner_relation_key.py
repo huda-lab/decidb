@@ -404,10 +404,6 @@ def test_qualified_reducer_in_constraint(decidb_cli, duckdb_conn, oracle_solver)
     )
     oracle = oracle_solver.solve()
 
-    decidb_obj = sum(acctbal_total[n] * keep.get(n, 0) for n in nation_ids)
-    assert (
-        abs(decidb_obj - oracle.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle.objective_value}"
     judge_against_oracle(result, cols, oracle, _BY_NATION)
 
 
@@ -955,9 +951,5 @@ def test_qualified_reducer_as_a_bound(decidb_cli, duckdb_conn, oracle_solver):
     )
     oracle = oracle_solver.solve()
 
-    decidb_obj = sum(n * keep.get(n, 0) for n in nation_ids)
-    assert (
-        abs(decidb_obj - oracle.objective_value) < ORACLE_GAP
-    ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle.objective_value}"
     assert sum(keep.values()) == 2, f"row-weighted bound would admit all four nations, got {keep}"
     judge_against_oracle(result, cols, oracle, _BY_NATION)

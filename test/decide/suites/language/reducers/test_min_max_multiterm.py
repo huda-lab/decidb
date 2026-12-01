@@ -431,11 +431,7 @@ def test_per_outer_min_entity_scoped(decidb_cli, duckdb_conn, oracle_solver):
     for row in rows:
         seg = row[seg_i]
         group_sums[seg] = group_sums.get(seg, 0.0) + int(row[keep_i]) * float(row[acct_i])
-    decidb_obj = min(group_sums.values())
 
-    assert abs(decidb_obj - result.objective_value) < QUADRATIC, (
-        f"Objective mismatch: DeciDB={decidb_obj:.4f}, " f"Oracle={result.objective_value:.4f}"
-    )
     judge_against_oracle(rows, cols, result, by_template({"keepN": "keepN_{n_nationkey}"}), tolerance=QUADRATIC)
 
 

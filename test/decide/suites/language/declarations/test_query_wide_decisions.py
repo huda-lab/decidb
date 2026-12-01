@@ -75,14 +75,10 @@ def test_scalar_shared_bound(decidb_cli, duckdb_conn, oracle_solver):
     obj["cap"] = -20.0
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     oracle_result = oracle_solver.solve()
-    oracle_obj = oracle_result.objective_value
 
     cap_values = {int(row[2]) for row in decidb_result}
     assert len(cap_values) == 1, f"cap must be one value for the query, got {cap_values}"
-    cap_value = cap_values.pop()
 
-    decidb_obj = sum(int(row[1]) for row in decidb_result) - 20.0 * cap_value
-    assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
     judge_against_oracle(
         decidb_result, decidb_cols, oracle_result, by_template({"ship": "ship_{c_custkey}", "cap": "cap"})
     )
@@ -127,11 +123,7 @@ def test_scalar_objective_coefficient_applied_once(decidb_cli, oracle_solver):
     obj["cap"] = 2.0
     oracle_solver.set_objective(obj, ObjSense.MINIMIZE)
     oracle_result = oracle_solver.solve()
-    oracle_obj = oracle_result.objective_value
 
-    cap_value = int(decidb_result[0][2])
-    decidb_obj = 2.0 * cap_value - sum(int(row[1]) for row in decidb_result)
-    assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
     # The rows are alike: the oracle's x_i is DeciDB's row i.
     judge_against_oracle(decidb_result, decidb_cols, oracle_result, by_template({"x": "x_{row}", "cap": "cap"}))
 
@@ -453,7 +445,6 @@ def test_scalar_with_abs_per_row_constraint(decidb_cli, oracle_solver):
         obj[xi] = 1.0
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     oracle_result = oracle_solver.solve()
-    oracle_obj = oracle_result.objective_value
 
     cap_idx, x_idx = cols.index("cap"), cols.index("x")
     caps = {int(r[cap_idx]) for r in rows}
@@ -462,8 +453,6 @@ def test_scalar_with_abs_per_row_constraint(decidb_cli, oracle_solver):
     for r in rows:
         assert abs(int(r[x_idx]) - cap_value) <= 2, "ABS constraint violated"
 
-    decidb_obj = sum(int(r[x_idx]) for r in rows) - 5.0 * cap_value
-    assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
     # The rows are alike: the oracle's x_i is DeciDB's row i.
     judge_against_oracle(rows, cols, oracle_result, by_template({"x": "x_{row}", "cap": "cap"}))
 
@@ -499,14 +488,11 @@ def test_scalar_with_quadratic_constraint(decidb_cli_gurobi, oracle_solver):
         obj[xi] = 1.0
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     oracle_result = oracle_solver.solve()
-    oracle_obj = oracle_result.objective_value
 
     cap_idx, x_idx = cols.index("cap"), cols.index("x")
     cap_value = int(rows[0][cap_idx])
     for r in rows:
         assert (int(r[x_idx]) - cap_value) ** 2 <= 4, "quadratic constraint violated"
-    decidb_obj = sum(int(r[x_idx]) for r in rows) - 5.0 * cap_value
-    assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
     # The rows are alike: the oracle's x_i is DeciDB's row i.
     judge_against_oracle(rows, cols, oracle_result, by_template({"x": "x_{row}", "cap": "cap"}))
 
@@ -549,14 +535,11 @@ def test_scalar_with_bilinear_per_row_constraint(decidb_cli, oracle_solver):
     oracle_solver.add_constraint(budget, "<=", 3.0, name="b_budget")
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     oracle_result = oracle_solver.solve()
-    oracle_obj = oracle_result.objective_value
 
     cap_idx, b_idx = cols.index("cap"), cols.index("b")
     cap_value = int(rows[0][cap_idx])
     for r in rows:
         assert int(r[b_idx]) * cap_value <= 4, "bilinear constraint violated"
-    decidb_obj = sum(int(r[b_idx]) for r in rows) + cap_value
-    assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
     # The rows are alike: the oracle's b_i is DeciDB's row i.
     judge_against_oracle(rows, cols, oracle_result, by_template({"b": "b_{row}", "cap": "cap"}))
 
@@ -645,15 +628,12 @@ def test_scalar_as_aggregate_rhs(decidb_cli, oracle_solver):
     oracle_solver.add_constraint(reduced, "<=", 0.0, name="sum_le_cap")
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     oracle_result = oracle_solver.solve()
-    oracle_obj = oracle_result.objective_value
 
     cap_idx, x_idx = cols.index("cap"), cols.index("x")
     cap_value = int(rows[0][cap_idx])
     assert all(int(r[cap_idx]) == cap_value for r in rows), "cap is not query-wide"
     total_x = sum(int(r[x_idx]) for r in rows)
     assert total_x <= cap_value, f"SUM(x)={total_x} exceeds cap={cap_value}"
-    decidb_obj = 3.0 * total_x - 2.0 * cap_value
-    assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
     # The rows are alike: the oracle's x_i is DeciDB's row i.
     judge_against_oracle(rows, cols, oracle_result, by_template({"x": "x_{row}", "cap": "cap"}))
 
@@ -695,7 +675,6 @@ def test_scalar_as_aggregate_rhs_with_per(decidb_cli, duckdb_conn, oracle_solver
         oracle_solver.add_constraint(row, "<=", 0.0, name=f"sum_le_cap_{g}")
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     oracle_result = oracle_solver.solve()
-    oracle_obj = oracle_result.objective_value
 
     cap_idx, x_idx, nat_idx = cols.index("cap"), cols.index("x"), cols.index("c_nationkey")
     cap_value = int(rows[0][cap_idx])
@@ -705,8 +684,6 @@ def test_scalar_as_aggregate_rhs_with_per(decidb_cli, duckdb_conn, oracle_solver
         totals[r[nat_idx]] = totals.get(r[nat_idx], 0) + int(r[x_idx])
     for g, total in totals.items():
         assert total <= cap_value, f"group {g}: SUM(x)={total} exceeds cap={cap_value}"
-    decidb_obj = 3.0 * sum(int(r[x_idx]) for r in rows) - 2.0 * cap_value
-    assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
     judge_against_oracle(rows, cols, oracle_result, by_template({"x": "x_{c_custkey}", "cap": "cap"}))
 
 
@@ -866,8 +843,4 @@ def test_scalar_inside_quadratic_objective_is_weighted_per_row(decidb_cli, duckd
     oracle_cap = oracle_result.variable_values["cap"]
     assert abs(cap_value - oracle_cap) < ORACLE_GAP, f"cap mismatch: DeciDB={cap_value}, Oracle={oracle_cap}"
 
-    decidb_obj = sum((float(d) * cap_value - 4.0) ** 2 for d in data)
-    assert (
-        abs(decidb_obj - oracle_result.objective_value) < QUADRATIC
-    ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_result.objective_value}"
     judge_against_oracle(rows, cols, oracle_result, by_template({"cap": "cap"}), tolerance=QUADRATIC)

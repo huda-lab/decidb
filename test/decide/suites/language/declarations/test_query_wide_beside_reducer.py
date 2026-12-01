@@ -143,11 +143,6 @@ def test_scalar_slack_oracle_verified(decidb_cli, oracle_solver):
     assert result.status == SolverStatus.OPTIMAL
 
     ci = {c: i for i, c in enumerate(cols)}
-    sval = int(rows[0][ci["s"]])
-    decidb_obj = 10.0 * sval - sum(int(r[ci["x"]]) for r in rows)
-    assert (
-        abs(decidb_obj - result.objective_value) <= SOLVER
-    ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     # `s` is one decision for the whole query, so every output row repeats it.
     assert len({int(r[ci["s"]]) for r in rows}) == 1
     judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}", "s": "s"}), tolerance=SOLVER)

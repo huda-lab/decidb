@@ -849,10 +849,6 @@ def test_rounded_box_is_one_point(decidb_cli, oracle_solver, case):
     rows, cols = decidb_cli.execute(sql)
     xs = [float(r[cols.index("x")]) for r in rows]
     assert len(xs) == n
-    obj = max(xs) if "MAX(x)" in objective else sum(xs)
-    assert abs(obj - result.objective_value) <= SOLVER * max(
-        1.0, abs(result.objective_value)
-    ), f"Objective mismatch: DeciDB={obj}, Oracle={result.objective_value}"
     _judge_rounded_box(rows, cols, result)
 
 
@@ -891,7 +887,4 @@ def test_rounded_box_is_one_point_on_the_direct_plan(decidb_cli, oracle_solver, 
     rows, cols = decidb_cli.execute(query)
     xs = [float(r[cols.index("x")]) for r in rows]
     assert len(xs) == n
-    assert abs(sum(xs) - result.objective_value) <= SOLVER * max(
-        1.0, abs(result.objective_value)
-    ), f"Objective mismatch: DeciDB={sum(xs)}, Oracle={result.objective_value}"
     _judge_rounded_box(rows, cols, result)
