@@ -145,12 +145,10 @@ def test_a_number_in_a_linear_position_warns_from_its_threshold(oracle_solver, p
     decide, oracle_arguments = _POSITIONS[position]
     sql = f"SELECT id, x FROM {_TWO_ROWS} {decide.format(n=n)}"
     rows, cols = _answer(mode_cli, sql, expect_number_range=warns)
-    xs = _xs(rows, cols)
     arguments = oracle_arguments(float(n))
     result = _linear_oracle(oracle_solver, f"number_{position}_{n}", **arguments)
 
     assert result.status == SolverStatus.OPTIMAL
-    assert arguments["objective"] * sum(xs) == pytest.approx(result.objective_value, rel=SOLVER, abs=SOLVER)
     _judge(rows, cols, result, SOLVER * max(1.0, abs(result.objective_value)))
 
 
@@ -174,9 +172,21 @@ def test_a_small_quadratic_objective_coefficient_warns(decidb_cli_gurobi):
     _values(decidb_cli_gurobi, sql, expect_number_range=True)
 
 
-def test_a_small_constraint_coefficient_is_silent(decidb_cli_gurobi):
+def test_a_small_constraint_coefficient_is_silent(decidb_cli_gurobi, oracle_solver):
     sql = f"SELECT id, x FROM {_TWO_ROWS} DECIDE x(REAL) SUCH THAT x <= 100 AND SUM(0.0000001 * x) <= 1 MAXIMIZE SUM(x)"
-    assert _values(decidb_cli_gurobi, sql, expect_number_range=False) == pytest.approx([100.0, 100.0])
+    rows, cols = _answer(decidb_cli_gurobi, sql, expect_number_range=False)
+    result = _linear_oracle(
+        oracle_solver,
+        "small_constraint_coefficient",
+        lower=0.0,
+        upper=100.0,
+        rows=[(1e-7, "<=", 1.0)],
+        objective=1.0,
+        sense=ObjSense.MAXIMIZE,
+    )
+
+    assert result.status == SolverStatus.OPTIMAL
+    _judge(rows, cols, result, SOLVER)
 
 
 @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
@@ -188,7 +198,6 @@ def test_a_large_quadratic_objective_coefficient_warns(oracle_solver, mode_cli):
         MINIMIZE SUM(2000000 * POWER(x, 2) - 999999 * x)
     """
     rows, cols = _answer(mode_cli, sql, expect_number_range=True)
-    xs = _xs(rows, cols)
 
     oracle_solver.create_model("large_quadratic_objective")
     for i in range(2):
@@ -199,8 +208,6 @@ def test_a_large_quadratic_objective_coefficient_warns(oracle_solver, mode_cli):
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    value = sum(2e6 * x * x - 999999.0 * x for x in xs)
-    assert value == pytest.approx(result.objective_value, rel=ORACLE_INTEGRALITY)
     _judge(rows, cols, result, ORACLE_INTEGRALITY * max(1.0, abs(result.objective_value)))
 
 
@@ -222,7 +229,6 @@ def test_a_large_quadratic_constraint_number_warns(decidb_cli_gurobi, oracle_sol
         MAXIMIZE SUM(x)
     """
     rows, cols = _answer(decidb_cli_gurobi, sql, expect_number_range=True)
-    xs = _xs(rows, cols)
 
     oracle_solver.create_model(f"large_quadratic_row_{row}")
     for i in range(2):
@@ -234,7 +240,6 @@ def test_a_large_quadratic_constraint_number_warns(decidb_cli_gurobi, oracle_sol
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(xs) == pytest.approx(result.objective_value, rel=ORACLE_GAP, abs=SOLVER)
     _judge(rows, cols, result, ORACLE_GAP * max(1.0, abs(result.objective_value)))
 
 
@@ -256,7 +261,6 @@ def test_a_large_indicator_number_warns(decidb_cli_gurobi, oracle_solver, row):
         {sense} SUM(x)
     """
     rows, cols = _answer(decidb_cli_gurobi, sql, expect_number_range=True)
-    xs = _xs(rows, cols)
 
     oracle_solver.create_model(f"large_indicator_{row}")
     for i in range(2):
@@ -266,7 +270,6 @@ def test_a_large_indicator_number_warns(decidb_cli_gurobi, oracle_solver, row):
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(xs) == pytest.approx(result.objective_value, abs=WHOLE)
     _judge(rows, cols, result, WHOLE)
 
 
@@ -280,7 +283,6 @@ def test_a_big_m_derived_over_the_threshold_warns_where_it_exists(oracle_solver,
         MAXIMIZE SUM(x)
     """
     rows, cols = _answer(mode_cli, sql, expect_number_range={"gurobi": False, "highs": True})
-    xs = _xs(rows, cols)
 
     oracle_solver.create_model("derived_big_m")
     for i in range(2):
@@ -290,7 +292,6 @@ def test_a_big_m_derived_over_the_threshold_warns_where_it_exists(oracle_solver,
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(xs) == pytest.approx(result.objective_value, abs=WHOLE)
     _judge(rows, cols, result, WHOLE)
 
 
@@ -304,7 +305,6 @@ def test_a_number_just_under_each_threshold_is_silent(oracle_solver, mode_cli):
         MAXIMIZE SUM(999999 * x)
     """
     rows, cols = _answer(mode_cli, sql, expect_number_range=False)
-    xs = _xs(rows, cols)
     result = _linear_oracle(
         oracle_solver,
         "just_under_the_thresholds",
@@ -316,7 +316,6 @@ def test_a_number_just_under_each_threshold_is_silent(oracle_solver, mode_cli):
     )
 
     assert result.status == SolverStatus.OPTIMAL
-    assert 999999.0 * sum(xs) == pytest.approx(result.objective_value, rel=SOLVER)
     _judge(rows, cols, result, SOLVER * max(1.0, abs(result.objective_value)))
 
 
@@ -336,7 +335,6 @@ def test_open_bounds_are_silent(oracle_solver, name, mode_cli):
     bounds, lower = _OPEN_BOUNDS[name]
     sql = f"SELECT id, x FROM {_TWO_ROWS} DECIDE x(REAL) SUCH THAT {bounds} AND SUM(x) >= 1 MINIMIZE SUM(x)"
     rows, cols = _answer(mode_cli, sql, expect_number_range=False)
-    xs = _xs(rows, cols)
     result = _linear_oracle(
         oracle_solver,
         f"open_bounds_{name}",
@@ -348,7 +346,6 @@ def test_open_bounds_are_silent(oracle_solver, name, mode_cli):
     )
 
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(xs) == pytest.approx(result.objective_value, rel=SOLVER)
     _judge(rows, cols, result, SOLVER * max(1.0, abs(result.objective_value)))
 
 
@@ -381,7 +378,6 @@ def test_two_decide_nodes_that_both_warn_print_one_line(decidb_cli, oracle_solve
         MAXIMIZE SUM(x)
     """
     rows, cols = _answer(decidb_cli, sql, expect_number_range=True)
-    xs = _xs(rows, cols)
 
     oracle_solver.create_model("two_decide_nodes")
     for i in range(2):
@@ -391,7 +387,6 @@ def test_two_decide_nodes_that_both_warn_print_one_line(decidb_cli, oracle_solve
     result = oracle_solver.solve()
 
     assert result.status == SolverStatus.OPTIMAL
-    assert sum(xs) == pytest.approx(result.objective_value, abs=WHOLE)
     _judge(rows, cols, result, WHOLE)
 
 
@@ -442,39 +437,60 @@ def test_a_row_demand_past_the_double_range_does_not_open_the_repair_box(decidb_
 
 
 @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-def test_a_direct_solved_query_prints_nothing(decidb_cli, mode_cli):
+def test_a_direct_solved_query_prints_nothing(decidb_cli, oracle_solver, mode_cli):
     """The A1 rule answers `x <= 5000000000` with no solver and no model, so no solver tolerance applies. The same
     query on the solver path (`off`, which a forced backend takes anyway) holds the bound and warns."""
     sql = f"SELECT id, x FROM {_TWO_ROWS} DECIDE x(INT) SUCH THAT x >= 0 AND x <= 5000000000 MAXIMIZE SUM(x)"
-    direct, _ = decidb_cli.execute(f"SET decide_direct_solve='require'; {sql}", expect_number_range=False)
-    solver = _values(mode_cli, sql, expect_number_range=True)
+    direct, cols = decidb_cli.execute(f"SET decide_direct_solve='require'; {sql}", expect_number_range=False)
+    solver, solver_cols = _answer(mode_cli, sql, expect_number_range=True)
+    oracle_solver.create_model("capped_at_five_billion")
+    for i in range(2):
+        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=5e9)
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(2)}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
 
-    assert sorted(row[1] for row in direct) == solver == [5000000000, 5000000000]
+    _judge(direct, cols, result, WHOLE)
+    _judge(solver, solver_cols, result, WHOLE)
 
 
-def test_the_direct_key_declares_a_query_that_warns_only_on_a_solver(decidb_cli, decidb_cli_highs):
+def test_the_direct_key_declares_a_query_that_warns_only_on_a_solver(decidb_cli, decidb_cli_highs, oracle_solver):
     """`{"direct": False, "gurobi": True, "highs": True}` holds in every run. The A1 rule answers this query with no
     model when the run leaves direct solve on (silent), and the solver path warns when `DECIDB_TEST_DIRECT_SOLVE=off`
     sends it there (the backend's key) or when a backend is forced (the forced wrapper's key)."""
     sql = f"SELECT id, x FROM {_TWO_ROWS} DECIDE x(INT) SUCH THAT x >= 0 AND x <= 5000000000 MAXIMIZE SUM(x)"
     declared = {"direct": False, "gurobi": True, "highs": True}
+    oracle_solver.create_model("capped_at_five_billion")
+    for i in range(2):
+        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=5e9)
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(2)}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
     for cli in (decidb_cli, decidb_cli_highs):
-        rows, _ = cli.execute(sql, expect_number_range=declared)
-        assert sorted(row[1] for row in rows) == [5000000000, 5000000000]
+        rows, cols = cli.execute(sql, expect_number_range=declared)
+        _judge(rows, cols, result, WHOLE)
 
 
 # The tolerances DeciDB sets on both backends (DECIDE_FEASIBILITY_TOLERANCE, DECIDE_INTEGRALITY_TOLERANCE, both 1e-6)
 # are the ones the warning's thresholds are derived from. The two tests below fail if a backend stops setting them:
 # HiGHS' own `primal_feasibility_tolerance` is 1e-7, and Gurobi's `IntFeasTol` is 1e-5.
 @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-def test_a_row_is_satisfied_within_the_feasibility_tolerance(mode_cli):
+def test_a_row_is_satisfied_within_the_feasibility_tolerance(mode_cli, oracle_solver):
     """`SUM(x) >= 1.5000005` over three columns capped at 0.5 misses by 5e-7, inside 1e-6, so both backends answer
-    (HiGHS at its own 1e-7 says infeasible). A miss of 1.5e-6 is outside it."""
+    (HiGHS at its own 1e-7 says infeasible), and so does the oracle at Gurobi's default feasibility tolerance (1e-6).
+    A miss of 1.5e-6 is outside it."""
     cli = mode_cli
     query = "SELECT id, x FROM (VALUES (1), (2), (3)) t(id) DECIDE x(REAL) SUCH THAT x >= 0 AND x <= 0.5 AND SUM(x) >= {n} MINIMIZE SUM(x)"
-    xs = _values(cli, query.format(n="1.5000005"), expect_number_range=False)
-    assert sum(xs) == pytest.approx(1.5000005, abs=FLOAT)
-    assert max(xs) - 0.5 <= SOLVER
+    rows, cols = _answer(cli, query.format(n="1.5000005"), expect_number_range=False)
+    oracle_solver.create_model("within_the_feasibility_tolerance")
+    for i in range(3):
+        oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, lb=0.0, ub=0.5)
+    oracle_solver.add_constraint({f"x_{i}": 1.0 for i in range(3)}, ">=", 1.5000005)
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(3)}, ObjSense.MINIMIZE)
+    result = oracle_solver.solve()
+
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_data([(1,), (2,), (3,)], ["x"]), tolerance=FLOAT)
     cli.assert_error(query.format(n="1.5000015"), verdict=INFEASIBLE, expect_number_range=False)
 
 

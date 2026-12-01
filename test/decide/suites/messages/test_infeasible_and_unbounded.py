@@ -9,6 +9,8 @@ on a feasible problem (or vice versa).
 import pytest
 
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle, judge_rows
 from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
 
@@ -202,15 +204,18 @@ class TestInfeasibleModels:
     def test_strict_fraction_inside_domain_is_not_rejected(self, decidb_cli):
         """A strict bound against a fraction rounds to the first whole value inside it, so
         `BOOL x > 0.5` is the pin x = 1 and `INT x < 0.5` is x <= 0; neither is a domain
-        conflict."""
-        rows, _ = decidb_cli.execute(
+        conflict. Each answer is judged against every value of its domain (INT's up to 2: any
+        value past 0.5 breaks the bound)."""
+        rows, cols = decidb_cli.execute(
             "SELECT x FROM (VALUES (1)) t(id) " "DECIDE x(BOOL) SUCH THAT x > 0.5 MINIMIZE SUM(x)"
         )
-        assert [tuple(r) for r in rows] == [(1,)]
-        rows, _ = decidb_cli.execute(
+        judge_rows(
+            [dict(zip(cols, r)) for r in rows], {"x0": range(2)}, lambda a: a["x0"] > 0.5, lambda a: a["x0"], False
+        )
+        rows, cols = decidb_cli.execute(
             "SELECT x FROM (VALUES (1)) t(id) " "DECIDE x(INT) SUCH THAT x < 0.5 MAXIMIZE SUM(x)"
         )
-        assert [tuple(r) for r in rows] == [(0,)]
+        judge_rows([dict(zip(cols, r)) for r in rows], {"x0": range(3)}, lambda a: a["x0"] < 0.5, lambda a: a["x0"])
 
     def test_equal_bound_varying_per_group_is_infeasible(self, decidb_cli):
         """C2: a reduced `=` constraint whose bound varies within a group contradicts
@@ -248,14 +253,18 @@ class TestInfeasibleModels:
             at="cap",
         )
 
-    def test_user_overridden_negative_lower_is_feasible(self, decidb_cli):
+    def test_user_overridden_negative_lower_is_feasible(self, decidb_cli, oracle_solver):
         """Part C guard: `x <= -1 AND x >= -5` explicitly lowers the floor below 0, so
-        the box [-5, -1] is feasible and must NOT trip the non-negativity rejection —
-        the maximum is -1."""
-        rows, _ = decidb_cli.execute(
+        the box [-5, -1] is feasible and must NOT trip the non-negativity rejection."""
+        rows, cols = decidb_cli.execute(
             "SELECT x FROM (VALUES (1)) t(id) " "DECIDE x(REAL) SUCH THAT x <= -1 AND x >= -5 MAXIMIZE SUM(x)"
         )
-        assert rows and rows[0][0] == pytest.approx(-1.0)
+        oracle_solver.create_model("negative_box")
+        oracle_solver.add_variable("x_0", VarType.CONTINUOUS, lb=-5.0, ub=-1.0)
+        oracle_solver.set_objective({"x_0": 1.0}, ObjSense.MAXIMIZE)
+        result = oracle_solver.solve()
+        assert result.status == SolverStatus.OPTIMAL
+        judge_against_oracle(rows, cols, result, by_template({"x": "x_{row}"}))
 
 
 class TestDegenerateConstraintRows:

@@ -9,6 +9,10 @@ import csv
 import io
 import re
 
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
+
 _OFF = "SET decide_direct_solve='off'; "
 _JOIN = (
     "(VALUES (1, 'a', 20, true), (2, 'b', 25, true)) S(id, k, cap, priority) "
@@ -25,13 +29,7 @@ def _diagnosis(cli, sql):
     return list(csv.DictReader(io.StringIO(result.stdout))), result.stdout + result.stderr
 
 
-def _answer(cli, sql):
-    result = cli.execute_script(".mode csv\n" + sql + ";\n")
-    assert not result.stderr.strip(), result.stderr
-    return list(csv.DictReader(io.StringIO(result.stdout)))
-
-
-def test_two_relations_sharing_a_column_name_print_as_written(decidb_cli):
+def test_two_relations_sharing_a_column_name_print_as_written(decidb_cli, oracle_solver):
     """`cap` is in both relations; the clause echoes with the relation the user wrote on each, not `cap` twice."""
     sql = f"SELECT S.id, x FROM {_JOIN} DECIDE x(BOOL) SUCH THAT when S.cap > 12: x * D.cap >= S.cap MAXIMIZE sum(x)"
     plan = _packed(decidb_cli.execute_raw(f"{_OFF}EXPLAIN {sql}").stdout)
@@ -41,9 +39,19 @@ def test_two_relations_sharing_a_column_name_print_as_written(decidb_cli):
     edit = rows[0]
     assert edit["clause"] == "when S.cap > 12: x * D.cap >= S.cap", text
     assert edit["suggested_change"] == "when S.cap > 12: x * D.cap >= S.cap - 16", text
-    # The suggestion pasted back runs and gives the repaired answer: both rows can ship.
+    # The suggestion pasted back runs and gives the repaired query's answer: `x * D.cap >= S.cap - 16` on each row.
     repaired = sql.replace(edit["clause"].split(": ", 1)[1], edit["suggested_change"].split(": ", 1)[1])
-    assert [row["x"] for row in _answer(decidb_cli, repaired)] == ["1", "1"]
+    answer, columns = decidb_cli.execute(repaired)
+    data = [(1, 7.0, 20.0), (2, 9.0, 25.0)]  # (S.id, D.cap, S.cap)
+    oracle_solver.create_model("repaired_shared_column_name")
+    for i, (_, dcap, scap) in enumerate(data):
+        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
+        if scap > 12:
+            oracle_solver.add_constraint({f"x_{i}": dcap}, ">=", scap - 16.0)
+    oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(answer, columns, result, by_data(data, ["x"]))
 
 
 def test_a_bare_column_stays_bare_and_a_quoted_one_stays_quoted(decidb_cli):

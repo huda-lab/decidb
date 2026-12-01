@@ -137,7 +137,7 @@ def test_a_bound_that_reads_the_data_is_not_a_domain_refusal(decidb_cli):
 
 
 def _solves_as_the_oracle(cli, oracle, name, rows, clauses, bounds, mode="auto"):
-    """DeciDB's objective on `rows` ((id, g) pairs; `g` None is NULL) under `clauses`, and the oracle's over the
+    """DeciDB's answer on `rows` ((id, g) pairs; `g` None is NULL) under `clauses`, judged against the oracle over the
     interval `bounds[id]` each `x` takes, which the oracle states itself."""
     values = ", ".join(f"({i}, {'NULL::VARCHAR' if g is None else repr(g)})" for i, g in rows)
     sql = f"SELECT id, x FROM (VALUES {values}) t(id, g) DECIDE x(INT) SUCH THAT {clauses} MAXIMIZE SUM(x)"
@@ -148,8 +148,6 @@ def _solves_as_the_oracle(cli, oracle, name, rows, clauses, bounds, mode="auto")
         oracle.add_variable(f"x_{i}", VarType.INTEGER, lb=low, ub=high)
     oracle.set_objective({f"x_{i}": 1.0 for i, _ in rows}, ObjSense.MAXIMIZE)
     result = oracle.solve()
-    expected = result.objective_value
-    assert sum(row[columns.index("x")] for row in found) == pytest.approx(expected)
     judge_against_oracle(found, columns, result, by_template({"x": "x_{id}"}))
 
 

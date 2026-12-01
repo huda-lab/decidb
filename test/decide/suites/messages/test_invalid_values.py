@@ -14,6 +14,9 @@ import pytest
 
 from testkit.harness.config import Mode
 from testkit.harness.output import error_kind
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
 
@@ -793,14 +796,20 @@ def test_a_square_of_a_sum_is_refused_where_each_path_reads_it(
 
 
 @pytest.mark.parametrize("mode_cli,mode", EVERY_PATH, indirect=["mode_cli"])
-def test_the_constant_terms_of_the_objective_are_never_summed(decidb_cli_gurobi, mode_cli, mode):
+def test_the_constant_terms_of_the_objective_are_never_summed(oracle_solver, mode_cli, mode):
     # Each `b` is finite and `b + b` is not. A constant adds nothing to the answer, so every path reads each term on
-    # its own and none adds them up: the query answers as the solver path does (A1's per-term check, BUG-24).
+    # its own and none adds them up: the query answers as the oracle, which leaves the constant out, does (A1's
+    # per-term check, BUG-24).
     decide = "x(REAL) SUCH THAT x <= 5 AND x >= 0 MAXIMIZE SUM(a * x + b + b)"
     sql = _huge_query(decide).replace("SELECT id FROM", "SELECT id, x FROM", 1) + " ORDER BY id"
-    expected = decidb_cli_gurobi.execute(f"SET decide_direct_solve='off'; {sql}")[0]
-    cli = mode_cli
-    assert cli.execute(f"SET decide_direct_solve='{mode}'; {sql}")[0] == expected
+    rows, cols = mode_cli.execute(f"SET decide_direct_solve='{mode}'; {sql}")
+    oracle_solver.create_model("constant_terms_never_summed")
+    for i in range(2):
+        oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, lb=0.0, ub=5.0)
+    oracle_solver.set_objective({"x_0": 1.0, "x_1": 2.0}, ObjSense.MAXIMIZE)
+    result = oracle_solver.solve()
+    assert result.status == SolverStatus.OPTIMAL
+    judge_against_oracle(rows, cols, result, by_data([(1,), (2,)], ["x"]))
 
 
 # A model whose numbers are each finite, which the solver then reads its own way: the warning stays (the CLI wrapper

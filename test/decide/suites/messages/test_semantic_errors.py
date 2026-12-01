@@ -210,7 +210,7 @@ class TestBinderErrors:
             at="x*x*x",
         )
 
-    def test_between_non_scalar(self, decidb_cli):
+    def test_between_non_scalar(self, decidb_cli, oracle_solver):
         """SUM BETWEEN with a column bound is now supported (C1).
 
         BETWEEN desugars into paired `<=` / `>=` constraints, and a bare column is
@@ -227,8 +227,16 @@ class TestBinderErrors:
                 MINIMIZE SUM(x)
             """
         )
-        xi = cols.index("x")
-        assert sum(int(r[xi]) for r in result) == 9  # MAX(4, 9, 6)
+        # Each row's instance of the clause: cap_i <= SUM(x) <= 100.
+        data = [(1, 4.0), (2, 9.0), (3, 6.0)]
+        oracle_solver.create_model("sum_between_a_column_and_a_constant")
+        for i in range(len(data)):
+            oracle_solver.add_variable(f"x_{i}", VarType.INTEGER)
+        for _, cap in data:
+            oracle_solver.add_constraint({f"x_{i}": 1.0 for i in range(len(data))}, ">=", cap)
+            oracle_solver.add_constraint({f"x_{i}": 1.0 for i in range(len(data))}, "<=", 100.0)
+        oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MINIMIZE)
+        judge_against_oracle(result, cols, oracle_solver.solve(), by_data(data, ["x"]))
 
     def test_decide_between_decide_variable(self, decidb_cli):
         """Multi-variable per-row constraints are now supported (e.g. x BETWEEN y AND 1).
@@ -258,7 +266,7 @@ class TestBinderErrors:
             at="x IN (1,2,x)",
         )
 
-    def test_sum_rhs_non_scalar(self, decidb_cli):
+    def test_sum_rhs_non_scalar(self, decidb_cli, oracle_solver):
         """A bare column RHS is now a legal bound of a reduced constraint (C1).
 
         Without `by` there is one group, so `SUM(x) <= l_quantity` is the
@@ -274,8 +282,15 @@ class TestBinderErrors:
                 MAXIMIZE SUM(x)
             """
         )
-        xi = cols.index("x")
-        assert sum(int(r[xi]) for r in result) == 4  # MIN(4, 9, 6)
+        # Each row's instance of the clause: SUM(x) <= cap_i.
+        data = [(1, 4.0), (2, 9.0), (3, 6.0)]
+        oracle_solver.create_model("sum_under_a_column")
+        for i in range(len(data)):
+            oracle_solver.add_variable(f"x_{i}", VarType.INTEGER)
+        for _, cap in data:
+            oracle_solver.add_constraint({f"x_{i}": 1.0 for i in range(len(data))}, "<=", cap)
+        oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(data))}, ObjSense.MAXIMIZE)
+        judge_against_oracle(result, cols, oracle_solver.solve(), by_data(data, ["x"]))
 
     def test_decide_variable_rhs_with_decide(self, decidb_cli):
         """Multi-variable per-row constraints are now supported (e.g. x <= y).
@@ -387,10 +402,10 @@ class TestBinderErrors:
     # side-agnostic and the shape solves; it is now oracle-verified in
     # suites/pipeline/s04_canonicalizer/test_placement.py::test_aggregate_vs_aggregate.
 
-    def test_data_only_minmax_rhs_aggregate_now_supported(self, decidb_cli):
+    def test_data_only_minmax_rhs_aggregate_now_supported(self, decidb_cli, oracle_solver):
         """MIN/MAX on the RHS used to be refused because the left side could only
         reduce a data term by summing it. The reducer evaluator removes that limit,
-        so this now solves: MIN(val) = 10 caps SUM(x*val), giving x = (1, 0)."""
+        so this now solves: MIN(val) caps SUM(x*val)."""
         rows, cols = decidb_cli.execute(
             """
                 WITH t AS (SELECT 1 AS id, 10 AS val UNION ALL SELECT 2, 20)
@@ -400,9 +415,14 @@ class TestBinderErrors:
                 MAXIMIZE SUM(x * val)
             """
         )
-        xi, vi = cols.index("x"), cols.index("val")
-        total = sum(int(round(float(r[xi]))) * float(r[vi]) for r in rows)
-        assert total == 10.0, rows
+        data = [(1, 10.0), (2, 20.0)]
+        oracle_solver.create_model("sum_under_a_data_min")
+        for i in range(len(data)):
+            oracle_solver.add_variable(f"x_{i}", VarType.INTEGER)
+        values = {f"x_{i}": val for i, (_, val) in enumerate(data)}
+        oracle_solver.add_constraint(values, "<=", min(val for _, val in data))
+        oracle_solver.set_objective(values, ObjSense.MAXIMIZE)
+        judge_against_oracle(rows, cols, oracle_solver.solve(), by_data(data, ["x"]))
 
     # --- Unsupported aggregates rejected at DecideBinder::BindAggregate ---
 
@@ -855,10 +875,6 @@ class TestBinderErrors:
                 MAXIMIZE SUM(s * x)
             """
         )
-        assert len(rows) == 2
-        assert all(row[-1] != 3 for row in rows)
-        assert sum(row[-1] for row in rows) != 6
-
         data = duckdb_conn.execute("SELECT id, CAST(s AS DOUBLE) FROM (VALUES (1, 1.0), (2, 2.0)) t(id, s)").fetchall()
         n = len(data)
         oracle_solver.create_model("not_equal_still_accepted")
@@ -969,7 +985,6 @@ class TestRefusalsInEverySpelling:
             SELECT id, x FROM (SELECT *, random() * 0 + 4 AS r FROM t) s
             DECIDE x(INT) SUCH THAT sum(x) <= sum(r) MAXIMIZE SUM(x)"""
         )[0]
-        assert sum(int(row[1]) for row in rows) == 16
 
         data = duckdb_conn.execute(f"{TABLES} SELECT id, random() * 0 + 4 FROM t").fetchall()
         total = ([1] * len(data), "<=", sum(r for _, r in data))
