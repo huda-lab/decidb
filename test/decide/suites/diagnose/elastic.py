@@ -22,14 +22,13 @@ scope a part has one slack, shared by every row it emits; in the expanded scope 
 the default one (D41), so a case with one states the decision signed and the floor as a knob.
 
 An editable slack is weighted ``ref / rms``, ``rms`` the root-mean-square coefficient of its row and ``ref`` the
-least editable ``rms`` (the "Scale-normalized editable weights" paragraph). The docs leave three rows open. A row
-with no coefficient is weighted 1: its slack is fixed by its constant whatever the decisions do, so its weight adds
-the same cost to every repair and changes no choice. Two readings are open, and only matter beside another editable
-slack: a slack shared by rows of different ``rms``, and a quadratic row, whose quadratic coefficients may or may not
-count. ``judge`` holds the repair to every end of each open range (``vertices``), and a repair least at every end is
-least between them. A row that reads a helper the docs do not formulate (an extremum's) has no range to bracket, so
-``judge`` decides E without weights: each loosened slack must be its least with every other slack free, which makes the
-repair least under any weighting; when one is not, the weights decide, and it raises ``Undefined``.
+least editable ``rms`` (the "Scale-normalized editable weights" paragraph). A MIN or MAX row reads as the docs
+formulate it: in its easy direction one row per member, otherwise one row over the helper. The docs leave three rows
+open. A row with no coefficient is weighted 1: its slack is fixed by its constant whatever the decisions do, so its
+weight adds the same cost to every repair and changes no choice. Two readings are open, and only matter beside another
+editable slack: a slack shared by rows of different ``rms``, and a quadratic row, whose quadratic coefficients may or
+may not count. ``judge`` holds the repair to every end of each open range (``vertices``): a repair least at every end
+is least between them; one least at some ends only is ``Undefined``, the docs not saying which reading holds.
 
 ``Elastic.judge`` reads DeciDB's repair from the relation and holds it to the program's optimum: the drop count is
 |G|*, the repair applied to this model (its drops omitted, every slack fixed at the amount reported for it) is
@@ -55,6 +54,7 @@ from testkit.oracle.language import (
     Col,
     Column,
     Decision,
+    Extremum,
     Objective,
     Scope,
     Var,
@@ -244,10 +244,11 @@ class Elastic:
 
     # -- weights ---------------------------------------------------------------
 
-    def _rows_of(self, part: _Part) -> list[tuple[str, tuple[float, ...], bool]]:
-        """Each row of a part: its slack column, the readings of its rms coefficient (its slack aside) and whether it
-        reads a helper (an extremum's) the docs do not formulate. A quadratic row reads two ways, the docs leaving open
-        whether its quadratic coefficients count: without them and with them."""
+    def _rows_of(self, part: _Part) -> list[tuple[str, tuple[float, ...]]]:
+        """Each row of a part: its slack column and the readings of its rms coefficient, its slack aside. A row over a
+        MIN or MAX in its easy direction bounds each member (guide §6, done.md "per-member"), so it reads each
+        member's; any other reads the helper as a column with its factor ("one clause row over the helper"). A
+        quadratic row reads two ways, the docs leaving open whether its quadratic coefficients count."""
         slack_names = {part.slack, part.minus}
         out = []
         if isinstance(part.statement, Rows):
@@ -260,41 +261,40 @@ class Elastic:
                 readings = (_rms(rest),)
                 if method == "add_quadratic_constraint":
                     readings += (_rms(rest + list(arguments[1].values())),)
-                out.append((columns[0], readings, False))
+                out.append((columns[0], readings))
             return out
         for instance in self.model.instances(self._scope(part)):
             atoms = [a for a in instance.form if isinstance(a, Column) and a.name == part.slack]
             assert len(atoms) == 1, f"a row of {part.knob.text!r} reads no slack: {instance.form}"
-            rest = [
-                v
+            rest = {
+                a: v
                 for a, v in instance.form.items()
                 if a != CONSTANT and not (isinstance(a, Column) and a.name in slack_names)
-            ]
-            helper = any(a != CONSTANT and not isinstance(a, Column) for a in instance.form)
-            out.append((f"{part.slack}#{atoms[0].instance}", (_rms(rest),), helper))
+            }
+            ((atom, factor),) = rest.items() if len(rest) == 1 else ((None, 0.0),)
+            if isinstance(atom, Extremum) and _easy(atom.kind, factor, instance.sense):
+                members = [[factor * c for a, c in member if a != CONSTANT] for member in atom.members]
+                readings = tuple(_rms(member) for member in members)
+            else:
+                readings = (_rms(list(rest.values())),)
+            out.append((f"{part.slack}#{atoms[0].instance}", readings))
         return out
 
     def vertices(self) -> list[dict[str, float]]:
         """The editable slack columns' weights ``ref / rms`` at each end of the readings the docs leave open: one
         dict when every rms is given. A column's readings are its rows' (a slack shared by rows of different rms, a
         quadratic row's two); a repair least at every end is least between them, since the least cost is concave in
-        the weights and a repair's cost linear. ``Undefined`` when a row reads a helper beside another editable slack,
-        which has no reading to bracket."""
+        the weights and a repair's cost linear."""
         if self._vertices is not None:
             return self._vertices
-        rows: dict[str, list] = {}
+        ranges: dict[str, tuple] = {}
         for part in self.parts:
             if part.knob.tier == EDIT:
-                for column, readings, helper in self._rows_of(part):
-                    rows.setdefault(column, []).append((readings, helper))
-        ranges = {}
-        for column, entries in rows.items():
-            if len(rows) > 1 and any(helper for _, helper in entries):
-                raise Undefined(f"the rms of a row reading a helper ({column}) beside another editable slack")
-            values = [v for readings, _ in entries for v in readings]
-            ranges[column] = (min(values), max(values))
+                for column, readings in self._rows_of(part):
+                    lo, hi = ranges.get(column, (min(readings), max(readings)))
+                    ranges[column] = (min(lo, *readings), max(hi, *readings))
         # A sole editable slack weighs 1 whatever its rms.
-        open_ = [c for c, (lo, hi) in ranges.items() if hi - lo > FLOAT * hi] if len(rows) > 1 else []
+        open_ = [c for c, (lo, hi) in ranges.items() if hi - lo > FLOAT * hi] if len(ranges) > 1 else []
         self._vertices = []
         for ends in itertools.product((0, 1), repeat=len(open_)):
             norms = {column: lo for column, (lo, _) in ranges.items()}
@@ -430,10 +430,7 @@ class Elastic:
                 assert TWO_GAPS.holds(amount, prior), f"one slack of {knob.text!r} reads {prior} and {amount}"
         if self.scope == "query":
             assert len(set(named)) == len(named), f"a clause is named twice:\n{findings}"
-        try:
-            vertices = self.vertices() if edit_budget else []
-        except Undefined:
-            vertices = None
+        vertices = self.vertices() if edit_budget else []
         optimum = self.optimum(solver, edit_budget=False)
         assert len(dropped) == len(
             optimum.dropped
@@ -444,10 +441,8 @@ class Elastic:
         offsets = sum(abs(a) for c, a in pins.items() if tiers[c.split("#")[0]] == DATA)
         assert TWO_GAPS.holds(offsets, optimum.data), f"data offsets {offsets}, least {optimum.data}"
         loosened = {c: a for c, a in pins.items() if tiers[c.split("#")[0]] == EDIT and a != 0.0}
-        if vertices is None:
-            self._forced(solver, loosened, optimum.data)
         misses = []
-        for weights in vertices or []:
+        for weights in vertices:
             spent = sum(abs(a) * weights.get(c, 1.0) for c, a in loosened.items())
             least = min(
                 self._solve(solver, d, tier=EDIT, weight=lambda c: weights.get(c, 1.0), budget=optimum.data).objective
@@ -458,18 +453,6 @@ class Elastic:
         assert not vertices or len(misses) < len(vertices), "; ".join(misses)
         if misses:
             raise Undefined(f"the repair is least under one reading of an open rms, not another: {misses}")
-
-    def _forced(self, solver, loosened: dict, budget: float) -> None:
-        """E without weights: each loosened slack's least, every other slack free, under ``D <= D*`` over the least
-        drop sets. When each amount is its slack's least, every repair loosens each of these slacks at least as far,
-        so none costs less under any weighting; otherwise the weights decide, and the docs do not give them."""
-        for column, amount in loosened.items():
-            least = min(
-                self._solve(solver, dropped, tier=EDIT, weight=lambda c: float(c == column), budget=budget).objective
-                for dropped in self._layer
-            )
-            if not TWO_GAPS.holds(abs(amount), least):
-                raise Undefined(f"{column} is loosened {abs(amount)}, its least alone {least}: the weights decide")
 
     def _knob_of(self, finding: dict) -> tuple[Knob, str]:
         """The knob a finding names and the text it quotes: the clause as written, or in the expanded scope a kept
@@ -530,6 +513,13 @@ def _at(text: str, row: dict) -> str:
         return _number(float(v)) if isinstance(v, (int, float)) and not isinstance(v, bool) else match.group(0)
 
     return re.sub(r"\b[A-Za-z_]\w*\b", value, text)
+
+
+def _easy(kind: str, factor: float, sense: str) -> bool:
+    """Does ``factor * kind(...) sense 0`` face its easy direction: a MAX held down, a MIN held up (a negative factor
+    reverses the relation)?"""
+    below = sense in ("<=", "<")
+    return (kind == "max") == (below == (factor > 0))
 
 
 def _rms(values: Sequence[float]) -> float:

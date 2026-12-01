@@ -164,36 +164,24 @@ def test_a_repair_least_at_no_reading_fails(oracle_solver):
         _shared().judge(oracle_solver, SHARED_SQL, [_finding("c * x <= -10", "c * x <= 1", 11.0)])
 
 
-#: `max(2 * x) >= 20` reads its extremum's helper, which has no rms to bracket, beside `x <= hi` or `x <= 5`.
-HELPER_SQL = "SELECT x FROM (VALUES (1, 5), (2, 5)) t(id, hi) DECIDE x(REAL) SUCH THAT max(2 * x) >= 20 AND x <= hi AND x <= 5 AND x >= 0"
-
-
-def _helper(*beside):
-    model = AnrModel([{"id": 1, "hi": 5}, {"id": 2, "hi": 5}], [Decision("x", var_type=VarType.CONTINUOUS)])
-    extremum = edit("max(2 * x) >= 20", lambda s: clause(ge(reduce("max", 2 * X), 20 - s), per=GLOBAL))
-    return Elastic(model, [extremum, *beside])
-
-
-def test_a_row_reading_a_helper_beside_another_editable_slack_is_undefined():
-    """The docs do not formulate the extremum, so its row has no rms."""
-    with pytest.raises(Undefined, match="helper"):
-        _helper(edit("x <= 5", lambda s: clause(le(X, 5 + s)))).vertices()
-
-
-def test_a_forced_repair_is_judged_without_weights(oracle_solver):
-    """Beside the data cap and the floor `x >= 0`, which cannot help, only the extremum takes the 10, whatever the
-    weights."""
-    program = _helper(
-        data("x <= hi", lambda s: clause(le(X, Col("hi") + s))), edit("x >= 0", lambda s: clause(ge(X, 0 - s)))
+@pytest.mark.parametrize(
+    "text, body, weight",
+    [
+        pytest.param("max(2 * x) <= 20", lambda s: le(reduce("max", 2 * X), 20 + s), 0.5, id="easy-members"),
+        pytest.param(
+            "-2 * max(2 * x) >= -40", lambda s: ge(-2 * reduce("max", 2 * X), -40 - s), 0.25, id="easy-negated"
+        ),
+        pytest.param("max(2 * x) >= 20", lambda s: ge(reduce("max", 2 * X), 20 - s), 1.0, id="hard-helper"),
+    ],
+)
+def test_a_min_max_row_reads_as_the_docs_formulate_it(text, body, weight):
+    """Beside `x <= 5` (rms 1), the easy direction reads each member (`2 * x`, rms 2; `-4 * x` under the factor, rms
+    4) and the hard one the helper (rms 1)."""
+    model = AnrModel([{"id": 1}, {"id": 2}], [Decision("x", var_type=VarType.CONTINUOUS)])
+    program = Elastic(
+        model, [edit("x <= 5", lambda s: clause(le(X, 5 + s))), edit(text, lambda s: clause(body(s), per=GLOBAL))]
     )
-    program.judge(oracle_solver, HELPER_SQL, [_finding("max(2 * x) >= 20", "max(2 * x) >= 10", 10.0)])
-
-
-def test_a_repair_the_weights_decide_is_undefined(oracle_solver):
-    """Beside an editable `x <= 5`, which can take the whole repair, the extremum's 10 is not its least alone."""
-    program = _helper(edit("x <= 5", lambda s: clause(le(X, 5 + s))))
-    with pytest.raises(Undefined, match="the weights decide"):
-        program.judge(oracle_solver, HELPER_SQL, [_finding("max(2 * x) >= 20", "max(2 * x) >= 10", 10.0)])
+    assert sorted(program.weights().values()) == sorted([1.0, weight])
 
 
 def test_a_rows_part_is_stated(oracle_solver):
