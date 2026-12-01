@@ -13,6 +13,8 @@ Cites: guide §2.
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.oracle.tolerance import ORACLE_GAP
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 import pytest
 from testkit.cases.case import RawCase
 from testkit.cases.engine import run
@@ -69,6 +71,8 @@ def test_real_fractional_readback(decidb_cli, oracle_solver):
     # a separation margin: no oracle side, so not ORACLE_GAP
     has_fractional = any(abs(float(r[x_idx]) - round(float(r[x_idx]))) > 1e-4 for r in decidb_rows)
     assert has_fractional, f"No fractional value in readback; got x={[r[x_idx] for r in decidb_rows]}"
+    # The oracle's x are interchangeable: one box, one weight, one sum.
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_template({"x": "x_{row}"}))
 
 
 def _model_real_basic(oracle_solver, data):

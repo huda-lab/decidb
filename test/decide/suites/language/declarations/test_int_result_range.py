@@ -36,6 +36,8 @@ Cites: guide §2.
 
 import pytest
 
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 
 
@@ -79,11 +81,12 @@ def test_a_declared_bound_beyond_int32_returns_the_optimum(decidb_cli, oracle_so
     This one a bind-time range check could have caught. The two below are why one
     would not have been enough.
     """
-    rows, _ = decidb_cli.execute(_DECLARED_BOUND, expect_number_range=_WARNS_ON_A_SOLVER)
+    rows, cols = decidb_cli.execute(_DECLARED_BOUND, expect_number_range=_WARNS_ON_A_SOLVER)
     result = _single_int_oracle(oracle_solver, "declared_bound", _LIMIT)
 
     assert result.status == SolverStatus.OPTIMAL
     assert rows[0][1] == result.objective_value == _LIMIT
+    judge_against_oracle(rows, cols, result, by_template({"x": "x"}))
 
 
 def test_a_bound_read_from_data_beyond_int32_returns_the_optimum(decidb_cli, oracle_solver):
@@ -93,11 +96,12 @@ def test_a_bound_read_from_data_beyond_int32_returns_the_optimum(decidb_cli, ora
     is executed, by which point the bind-time refusal the bug report proposed is long
     past.
     """
-    rows, _ = decidb_cli.execute(_BOUND_FROM_DATA, expect_number_range=_WARNS_ON_A_SOLVER)
+    rows, cols = decidb_cli.execute(_BOUND_FROM_DATA, expect_number_range=_WARNS_ON_A_SOLVER)
     result = _single_int_oracle(oracle_solver, "bound_from_data", _LIMIT)
 
     assert result.status == SolverStatus.OPTIMAL
     assert rows[0][1] == result.objective_value == _LIMIT
+    judge_against_oracle(rows, cols, result, by_template({"x": "x"}))
 
 
 def test_an_aggregate_row_beyond_int32_returns_the_optimum(decidb_cli, oracle_solver):
@@ -108,11 +112,12 @@ def test_an_aggregate_row_beyond_int32_returns_the_optimum(decidb_cli, oracle_so
     onto one of them. There is nothing a binder could reject, so the readback is the
     only layer that can be right about this.
     """
-    rows, _ = decidb_cli.execute(_AGGREGATE_ROW, expect_number_range=True)
+    rows, cols = decidb_cli.execute(_AGGREGATE_ROW, expect_number_range=True)
     result = _single_int_oracle(oracle_solver, "aggregate_row", _LIMIT)
 
     assert result.status == SolverStatus.OPTIMAL
     assert rows[0][1] == result.objective_value == _LIMIT
+    judge_against_oracle(rows, cols, result, by_template({"x": "x"}))
 
 
 def test_a_large_bound_with_a_small_answer_still_answers(decidb_cli, oracle_solver):
@@ -122,7 +127,7 @@ def test_a_large_bound_with_a_small_answer_still_answers(decidb_cli, oracle_solv
     value, and `SUM(x) <= 10` decides that here. Rejecting `x <= 5000000000` on sight
     would refuse a query whose answer is 10.
     """
-    rows, _ = decidb_cli.execute(
+    rows, cols = decidb_cli.execute(
         f"""
         SELECT id, x FROM (VALUES (1)) t(id)
         DECIDE x(INT)
@@ -138,6 +143,7 @@ def test_a_large_bound_with_a_small_answer_still_answers(decidb_cli, oracle_solv
 
     assert result.status == SolverStatus.OPTIMAL
     assert rows[0][1] == result.objective_value == 10
+    judge_against_oracle(rows, cols, result, by_template({"x": "x"}))
 
 
 def test_the_int32_boundary_reads_back_exactly(decidb_cli, oracle_solver):
@@ -147,7 +153,7 @@ def test_the_int32_boundary_reads_back_exactly(decidb_cli, oracle_solver):
     that something was clamped.
     """
     boundary = 2147483647
-    rows, _ = decidb_cli.execute(
+    rows, cols = decidb_cli.execute(
         f"""
         SELECT id, x FROM (VALUES (1)) t(id)
         DECIDE x(INT) SUCH THAT x >= 0 AND x <= {boundary} MAXIMIZE SUM(x)
@@ -157,6 +163,7 @@ def test_the_int32_boundary_reads_back_exactly(decidb_cli, oracle_solver):
 
     assert result.status == SolverStatus.OPTIMAL
     assert rows[0][1] == result.objective_value == boundary
+    judge_against_oracle(rows, cols, result, by_template({"x": "x"}))
 
 
 @pytest.mark.smoke

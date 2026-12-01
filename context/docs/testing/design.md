@@ -97,10 +97,11 @@ reference's variables:
 backend, a reference with no model): a judgment that cannot decide never passes. `compare_solutions`, `judge_rows`,
 `judge_assignment` and `judge_language` are Adapters over it, each raising what its comparison raises.
 
-`compare_solutions` checks the objective, then judges DeciDB's rows against the whole model the oracle solved, every
-check enforced. Every test runs inside `strictly()` (`judge/strict.py`, an autouse fixture in `conftest.py`), which
-records the model of each oracle solve so the judgment can read it. The rows pair with the oracle's data by rank
-(`by_data`, `judge/alignment.py`): each data row starts with the columns the answer prints beside its decisions, in
+`judge_against_oracle` judges DeciDB's rows, lined up by the test's alignment (`judge/alignment.py`), against the
+whole model the oracle solved, every check enforced. A test that builds a gurobipy model of its query calls it, or
+`compare_solutions`, which checks the objective and then calls it with `by_data`. Every test runs inside `strictly()`
+(`judge/strict.py`, an autouse fixture in `conftest.py`), which records the model of each oracle solve so the judgment
+can read it. `by_data` pairs the rows with the oracle's data by rank: each data row starts with the columns the answer prints beside its decisions, in
 the order it prints them, and further fields are model inputs the answer does not print. A pair is checked over the
 printed columns; a data row narrower than them is a finding.
 

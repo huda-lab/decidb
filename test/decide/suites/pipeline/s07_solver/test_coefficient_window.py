@@ -48,6 +48,8 @@ import re
 
 import pytest
 
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.harness.config import DirectSolve, Mode
 from testkit.oracle.tolerance import FLOAT, SOLVER
@@ -66,6 +68,16 @@ def _weighted_sum_sql(weight, box, sense, rhs, obj):
     """
 
 
+#: The rows of both queries' `t`, by id: x_i is row i's.
+_TWO_ROWS = [(1,), (2,)]
+
+
+def _judge_relative(rows, cols, result, rel):
+    """DeciDB's whole answer against the oracle's model, with its optimum within ``rel`` of the oracle's scale."""
+    tolerance = rel * max(1.0, abs(result.objective_value))
+    judge_against_oracle(rows, cols, result, by_data(_TWO_ROWS, cols[1:]), tolerance=tolerance)
+
+
 def _weighted_sum_oracle(oracle, name, weight, box, sense, rhs, obj):
     oracle.create_model(name)
     for i in range(2):
@@ -81,11 +93,12 @@ def test_a_tiny_coefficient_is_not_dropped(decidb_cli_highs, oracle_solver):
     This is the query the bug was reported on. It crashed because HiGHS deleted both
     matrix entries and said so with a `kWarning` the loader read as fatal.
     """
-    rows, _ = decidb_cli_highs.execute(_weighted_sum_sql("0.000000001", 5, "<=", 1, "MAXIMIZE"))
+    rows, cols = decidb_cli_highs.execute(_weighted_sum_sql("0.000000001", 5, "<=", 1, "MAXIMIZE"))
     result = _weighted_sum_oracle(oracle_solver, "tiny_cap", 1e-9, 5.0, "<=", 1.0, ObjSense.MAXIMIZE)
 
     assert result.status == SolverStatus.OPTIMAL
     assert sum(r[1] for r in rows) == pytest.approx(result.objective_value, rel=FLOAT)
+    _judge_relative(rows, cols, result, FLOAT)
 
 
 def test_a_tiny_coefficient_on_a_floor_is_not_rounded_away(decidb_cli_highs, oracle_solver):
@@ -99,20 +112,26 @@ def test_a_tiny_coefficient_on_a_floor_is_not_rounded_away(decidb_cli_highs, ora
     The split between the two variables is degenerate — either can carry the whole
     total — so the objective is what the oracle pins, not the individual values.
     """
-    rows, _ = decidb_cli_highs.execute(_weighted_sum_sql("1e-9", "1e10", ">=", 1, "MINIMIZE"), expect_number_range=True)
+    rows, cols = decidb_cli_highs.execute(
+        _weighted_sum_sql("1e-9", "1e10", ">=", 1, "MINIMIZE"), expect_number_range=True
+    )
     result = _weighted_sum_oracle(oracle_solver, "tiny_floor", 1e-9, 1e10, ">=", 1.0, ObjSense.MINIMIZE)
 
     assert result.status == SolverStatus.OPTIMAL
     assert sum(r[1] for r in rows) == pytest.approx(result.objective_value, rel=SOLVER)
+    _judge_relative(rows, cols, result, SOLVER)
 
 
 def test_a_large_data_coefficient_loads(decidb_cli_highs, oracle_solver):
     """`w = 1e16` is above HiGHS's ceiling, and is still just a number in a column."""
-    rows, _ = decidb_cli_highs.execute(_weighted_sum_sql("1e16", 5, "<=", "1e20", "MAXIMIZE"), expect_number_range=True)
+    rows, cols = decidb_cli_highs.execute(
+        _weighted_sum_sql("1e16", 5, "<=", "1e20", "MAXIMIZE"), expect_number_range=True
+    )
     result = _weighted_sum_oracle(oracle_solver, "large_cap", 1e16, 5.0, "<=", 1e20, ObjSense.MAXIMIZE)
 
     assert result.status == SolverStatus.OPTIMAL
     assert sum(r[1] for r in rows) == pytest.approx(result.objective_value, rel=FLOAT)
+    _judge_relative(rows, cols, result, FLOAT)
 
 
 # `MAX(x) >= 3` closes over a Big-M taken from `x`'s own span, so the bound below puts a
@@ -366,13 +385,14 @@ def test_a_column_or_objective_outside_the_window_is_solved(decidb_cli_highs, or
     - large-cost: the linear coefficients cap the objective's scale. Costs read as infinite failed the solve.
     """
     cli = decidb_cli_highs.under(Mode(direct=DirectSolve.OFF))
-    rows, _ = cli.execute(f"SELECT * FROM (VALUES (1),(2)) t(id) DECIDE {decide}", expect_number_range=large)
+    rows, cols = cli.execute(f"SELECT * FROM (VALUES (1),(2)) t(id) DECIDE {decide}", expect_number_range=large)
     result, columns = build(oracle_solver)
 
     assert result.status == SolverStatus.OPTIMAL
     for c, names in enumerate(columns):
         expected = [result.variable_values[v] for v in names]
         assert [r[1 + c] for r in rows] == pytest.approx(expected, rel=SOLVER, abs=SOLVER), rows
+    _judge_relative(rows, cols, result, SOLVER)
 
 
 @pytest.mark.parametrize(

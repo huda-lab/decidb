@@ -18,6 +18,8 @@ from testkit.oracle.model import ObjSense, VarType
 from testkit.judge.answer import judge_rows
 from suites.language.scope_cases import answer, dump_counts
 from testkit.oracle.tolerance import L0, QUADRATIC, SOLVER
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.judge.errors import INFEASIBLE
 
 # Sole-norm objective so the achieved norm value *is* the objective (unique at
@@ -597,6 +599,8 @@ def test_norm_l0_beside_a_reducer_with_a_constant_term(decidb_cli, oracle_solver
     oracle_solver.add_constraint({f"x_{i}": 1.0 for i in range(3)}, "<=", 100.0 - 6.0, name="sum")
     oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(3)}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
-    rows, _ = decidb_cli.execute(sql)
+    rows, cols = decidb_cli.execute(sql)
     assert sum(row[1] for row in rows) == pytest.approx(result.objective_value, abs=QUADRATIC)
     assert sum(1 for row in rows if row[1] > SOLVER) <= 2
+    # The oracle's rows are interchangeable: each x with its own indicator, one box, one weight.
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{row}"}), tolerance=QUADRATIC)

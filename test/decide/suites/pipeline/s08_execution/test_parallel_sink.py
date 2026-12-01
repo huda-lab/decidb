@@ -14,6 +14,8 @@ from testkit.harness.output import RESULT_MODE as _RESULT_MODE, parse_quote_rows
 from testkit.harness.process import run as _run
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
+from testkit.judge.alignment import Placed, mapped
+from testkit.judge.answer import judge_against_oracle
 
 #: A scan hands a thread whole row groups, and DuckDB's Parquet writer writes none smaller than 2048 rows: 8400 rows
 #: are five groups, so up to four threads each buffer rows of their own.
@@ -237,9 +239,11 @@ def test_descents_merged_from_real_threads_reach_the_optimum(decidb_cli, scope_s
     # The objective's coefficient of each variable: a decision per row carries its row's weight, one per k the weights
     # of its rows.
     coefficients = {}
+    column_of = {}
     for i, row in enumerate(rows):
         name_of = f"{decision}{i}" if decision == "x" else f"z{row['k']}"
         coefficients[name_of] = coefficients.get(name_of, 0.0) + weights[i]
+        column_of[row["id"]] = name_of
     scope_solver.create_model(name)
     build(scope_solver, rows)
     scope_solver.set_objective(coefficients, ObjSense.MAXIMIZE)
@@ -249,3 +253,18 @@ def test_descents_merged_from_real_threads_reach_the_optimum(decidb_cli, scope_s
     assert [row["id"] for row in result] == [row["id"] for row in rows]
     reached = sum(weight * answered[decision] for weight, answered in zip(weights, result))
     assert reached == pytest.approx(expected.objective_value, abs=ORACLE_GAP, rel=SOLVER)
+
+    # The answer prints the id and the objective's decision: a row's x is its own column, a row's z its k's.
+    def place(found):
+        for row in range(len(found.rows)):
+            column = column_of[found.cell(row, "id")]
+            yield Placed(variable=column, value=found.cell(row, decision), row=row, column=decision)
+
+    columns = ["id", decision]
+    judge_against_oracle(
+        [[answered[c] for c in columns] for answered in result],
+        columns,
+        expected,
+        mapped(place, set(column_of.values()).__contains__, decisions=[decision]),
+        tolerance=max(ORACLE_GAP, SOLVER * abs(expected.objective_value)),
+    )

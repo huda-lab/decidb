@@ -18,6 +18,9 @@ listeners, and raises the findings whose check its caller names; ``assess`` is t
 ``compare_solutions``, ``judge_rows``, ``judge_assignment`` and ``judge_language`` are adapters: each judges with
 ``checks=frozenset()``, so the judgment is told and nothing is raised by the judge, then raises what it raised before
 the one judge, decided by the same comparison on the same numbers, in the same order and words.
+``judge_against_oracle`` is the adapter that raises what the judge finds: DeciDB's rows, lined up by the test's
+alignment, against the whole model the test's oracle solved, every check enforced; ``compare_solutions`` reaches it
+with the alignment ``by_data``.
 """
 
 from __future__ import annotations
@@ -555,28 +558,51 @@ def _judge_strictly(
     tolerance: float,
 ) -> None:
     """DeciDB's rows, paired with the oracle's data by rank, against the whole model whose solve returned
-    ``oracle_result``, every check enforced. The model comes from the ``strictly()`` context
-    (``testkit/judge/strict.py``) every test runs in (``conftest.py``)."""
-    from testkit.judge import strict
+    ``oracle_result``, every check enforced (``judge_against_oracle``)."""
     from testkit.judge.alignment import by_data
+
+    judge_against_oracle(
+        decidb_rows,
+        decidb_cols,
+        oracle_result,
+        by_data(oracle_data, decide_var_names),
+        tolerance=tolerance,
+        restated_objective=decidb_obj,
+    )
+
+
+def judge_against_oracle(
+    decidb_rows: Sequence[Sequence[Cell]],
+    decidb_cols: Sequence[str],
+    oracle_result: SolverResult,
+    align: Alignment,  # noqa: F821 (testkit/judge/alignment.py)
+    *,
+    tolerance: float = ORACLE_GAP,
+    restated_objective: float | None = None,
+) -> Verdict:
+    """DeciDB's rows, lined up by ``align``, against the whole model whose solve returned ``oracle_result``, every
+    check enforced: one value per variable, whole values, bounds, every constraint, and the optimum within
+    ``Abs(tolerance)``. The model comes from the ``strictly()`` context (``testkit/judge/strict.py``) every test runs
+    in (``conftest.py``); a column the query prints as ``ROUND(<column>, n)`` stands for its interval."""
+    from testkit.judge import strict
     from testkit.judge.reference import recorded
 
     state = strict.current()
     if state is None:
-        raise RuntimeError("compare_solutions runs inside strictly(), which records the model its oracle solved")
+        raise RuntimeError("judge_against_oracle runs inside strictly(), which records the model its oracle solved")
     solve = strict.observed_model(state, oracle_result)
     if solve is None:
         message = "the oracle's result has no recorded model: no solve of this test returned it"
         finding = Finding(check=Check.ALIGN, label="oracle", message=message)
         verdict = Verdict(origin="strict", findings=(finding,), reached=None, optimum=None, values={})
         raise JudgeFailure(verdict, (finding,))
-    judge(
+    return judge(
         Answer.of(decidb_rows, decidb_cols, rounded=strict.rounded_columns(state.sql)),
         recorded(solve.result, solve.model, solve.settings),
-        by_data(oracle_data, decide_var_names),
+        align,
         origin="strict",
         objective_tolerance=Abs(tolerance),
-        restated_objective=decidb_obj,
+        restated_objective=restated_objective,
     )
 
 

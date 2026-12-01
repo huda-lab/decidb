@@ -31,6 +31,8 @@ import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.oracle.tolerance import ORACLE_GAP
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 
 
 def _solve_cast_lid_case(decidb_cli, duckdb_conn, value_sql, limit_sql):
@@ -107,7 +109,7 @@ def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver):
 
     data = duckdb_conn.execute(
         """
-        SELECT CAST(l_quantity AS DOUBLE)
+        SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT), CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 5
     """
     ).fetchall()
@@ -119,7 +121,7 @@ def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver):
     n = len(data)
     assert n > 0
     # The shape is only meaningful if the WHEN filter actually excludes rows.
-    assert 0 < sum(1 for row in data if row[0] > 25.0) < n
+    assert 0 < sum(1 for row in data if row[2] > 25.0) < n
 
     oracle_solver.create_model("cast_lid_mixed_placement")
     agg = {}
@@ -127,7 +129,7 @@ def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver):
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=4.0)
         obj[f"x_{i}"] = 1.0
-        if data[i][0] > 25.0:
+        if data[i][2] > 25.0:
             agg[f"x_{i}"] = 1.0
     oracle_solver.add_constraint(agg, "<=", 60.0 - bound, name="agg")
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
@@ -143,6 +145,7 @@ def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver):
     filtered = sum(float(r[ci["x"]]) for r in decidb_rows if float(r[ci["l_quantity"]]) > 25.0)
     # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
     assert filtered + bound <= 60.0 + 1e-4, f"constraint violated: {filtered} + {bound} > 60"
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 def test_cast_lid_negated_reducer(decidb_cli, duckdb_conn, oracle_solver):
@@ -166,7 +169,7 @@ def test_cast_lid_negated_reducer(decidb_cli, duckdb_conn, oracle_solver):
 
     data = duckdb_conn.execute(
         """
-        SELECT CAST(l_quantity AS DOUBLE)
+        SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT), CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 5
     """
     ).fetchall()
@@ -179,8 +182,8 @@ def test_cast_lid_negated_reducer(decidb_cli, duckdb_conn, oracle_solver):
     for i in range(n):
         oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=4.0)
         obj[f"x_{i}"] = 1.0
-        if data[i][0] > 25.0:
-            agg[f"x_{i}"] = 1.0 - data[i][0]
+        if data[i][2] > 25.0:
+            agg[f"x_{i}"] = 1.0 - data[i][2]
     oracle_solver.add_constraint(agg, "<=", 6.0, name="agg")
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
@@ -191,6 +194,7 @@ def test_cast_lid_negated_reducer(decidb_cli, duckdb_conn, oracle_solver):
     assert (
         abs(decidb_obj - result.objective_value) <= ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 @pytest.mark.parametrize(

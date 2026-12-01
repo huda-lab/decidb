@@ -13,7 +13,8 @@ import pytest
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
-from testkit.judge.answer import judge_assignment as judge, judge_rows
+from testkit.judge.alignment import by_data, by_template
+from testkit.judge.answer import judge_against_oracle, judge_assignment as judge, judge_rows
 from testkit.oracle.brute_force import optimum
 from testkit.harness.config import Mode, Native
 from testkit.oracle.tolerance import FLOAT, ORACLE_GAP, SOLVER
@@ -36,6 +37,12 @@ def _native(cli):
 def _answer(cli, sql, **options):
     rows, cols = cli.execute(sql, **options)
     return [dict(zip(cols, row)) for row in rows]
+
+
+def _judge(answer, result, align, tolerance):
+    """``_answer``'s rows, lined up by ``align``, against the whole model whose solve returned ``result``."""
+    cols = list(answer[0])
+    judge_against_oracle([[row[c] for c in cols] for row in answer], cols, result, align, tolerance=tolerance)
 
 
 def _refused(cli, sql, message, at=None, kind="Invalid Input Error"):
@@ -80,6 +87,8 @@ def test_product_of_two_forms_that_each_carry_a_constant(decidb_cli_gurobi, orac
     assert result.status == SolverStatus.OPTIMAL
     actual = sum((r["x"] + 1) * (r["y"] + 2) - w * r["x"] - w * r["y"] for r, w in zip(rows, weights))
     assert actual == pytest.approx(result.objective_value, rel=ORACLE_GAP, abs=ORACLE_GAP)
+    data = [(i + 1, w) for i, w in enumerate(weights)]  # (id, w) of x_i's and y_i's row
+    _judge(rows, result, by_data(data, ["x", "y"]), ORACLE_GAP * max(1.0, abs(result.objective_value)))
 
 
 def test_strict_greater_than_over_a_quadratic_clause(decidb_cli_gurobi, decidb_cli_highs, oracle_solver):
@@ -101,6 +110,7 @@ def test_strict_greater_than_over_a_quadratic_clause(decidb_cli_gurobi, decidb_c
     assert result.status == SolverStatus.OPTIMAL
     assert sum(r["x"] ** 2 for r in rows) > 20
     assert sum(r["x"] for r in rows) == pytest.approx(result.objective_value, abs=SOLVER)
+    _judge(rows, result, by_data([(1,), (2,), (3,)], ["x"]), SOLVER)
     _refused(
         decidb_cli_highs,
         sql,
@@ -130,6 +140,7 @@ def test_quadratic_clause_whose_linear_terms_cancel_across_rows(decidb_cli_gurob
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
     assert rows[0]["z"] == pytest.approx(result.objective_value, abs=ORACLE_GAP)
+    _judge(rows, result, by_template({"z": "z"}), ORACLE_GAP)
 
 
 def test_quadratic_clause_whose_square_terms_cancel_across_rows(decidb_cli_gurobi, oracle_solver):
@@ -152,6 +163,7 @@ def test_quadratic_clause_whose_square_terms_cancel_across_rows(decidb_cli_gurob
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
     assert rows[0]["z"] == pytest.approx(result.objective_value, abs=ORACLE_GAP)
+    _judge(rows, result, by_template({"z": "z"}), ORACLE_GAP)
 
 
 def test_aggregate_over_a_query_wide_decision_and_a_data_term(decidb_cli_gurobi, decidb_cli_highs):
@@ -199,6 +211,8 @@ def test_aggregate_over_more_columns_than_the_dense_accumulator_holds(
         # The bound 999999 beside coefficients of 1 spans six orders of magnitude: the number-range warning.
         answer = _answer(cli, sql, expect_number_range=True)
         assert answer == [{"z": int(result.objective_value), "n": rows}]
+        # `max(z)` is the query-wide `z`; the oracle's `ones` is a helper the judge completes.
+        _judge(answer, result, by_template({"z": "z"}), ORACLE_GAP)
 
 
 # ---------------------------------------------------------------------------

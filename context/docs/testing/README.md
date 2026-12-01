@@ -20,8 +20,9 @@ Coverage of direct solve is in each rule's `done.md` under [../direct_solve/rule
 
 - **Oracle.** DeciDB's answer is judged against an oracle that reads no SQL (design.md § The oracle ladder): the
   language oracle, an enumeration, or a gurobipy model the test records. `judge_language`, `judge_rows` and
-  `judge_assignment` check one value per class, every constraint and the optimum. `compare_solutions` checks the
-  objective and every constraint of the oracle's model (design.md § The judge).
+  `judge_assignment` check one value per class, every constraint and the optimum. `judge_against_oracle` and
+  `compare_solutions` check every value, every constraint of the oracle's model and the optimum (design.md § The
+  judge).
 - **Two paths.** Direct solve against the solver, or one backend against the other: the paths agree, which does not
   show that either is right. A direct-solve rule's module also checks each answer against an oracle.
 - **Constraints only.** The constraints hold and the result is not empty. Acceptable only for a query with no

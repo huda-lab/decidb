@@ -26,7 +26,8 @@ import pytest
 
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
-from testkit.judge.answer import judge_rows
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle, judge_rows
 from testkit.oracle.encodings import emit_hard_inner_max, emit_hard_inner_min
 from suites.language.scope_cases import answer, dump_counts, scope_solver, table  # noqa: F401
 from testkit.oracle.language import CONSTANT, Decision
@@ -77,7 +78,7 @@ def test_abs_negated_term_needs_bigm(decidb_cli, duckdb_conn, oracle_solver):
 
     data = duckdb_conn.execute(
         """
-        SELECT CAST(l_quantity AS DOUBLE)
+        SELECT l_orderkey, l_linenumber, CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 3
     """
     ).fetchall()
@@ -85,9 +86,9 @@ def test_abs_negated_term_needs_bigm(decidb_cli, duckdb_conn, oracle_solver):
     assert n > 0
 
     oracle_solver.create_model("abs_negated_term")
-    big_m = 20.0 + max(row[0] for row in data) + 3.0
+    big_m = 20.0 + max(row[2] for row in data) + 3.0
     for i in range(n):
-        qty = data[i][0]
+        qty = data[i][2]
         oracle_solver.add_variable(f"a_{i}", VarType.CONTINUOUS, lb=0.0, ub=20.0)
         oracle_solver.add_variable(f"b_{i}", VarType.CONTINUOUS, lb=0.0, ub=20.0)
         _add_exact_abs(oracle_solver, f"da_{i}", f"a_{i}", 3.0, big_m, f"da{i}")
@@ -117,6 +118,7 @@ def test_abs_negated_term_needs_bigm(decidb_cli, duckdb_conn, oracle_solver):
         av, bv, qv = float(r[ci["a"]]), float(r[ci["b"]]), float(r[ci["l_quantity"]])
         # DeciDB against a literal: no oracle side, so not ORACLE_GAP
         assert abs(av - 3.0) <= abs(bv - qv) + 1e-4, f"constraint violated: |{av}-3| > |{bv}-{qv}|"
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["a", "b"]))
 
 
 def test_composed_minmax_negated_reducer(decidb_cli, duckdb_conn, oracle_solver):
@@ -138,6 +140,8 @@ def test_composed_minmax_negated_reducer(decidb_cli, duckdb_conn, oracle_solver)
 
     n = duckdb_conn.execute("SELECT COUNT(*) FROM lineitem WHERE l_orderkey <= 3").fetchone()[0]
     assert n > 0
+    # The rows the model's variables stand for, in the answer's printed key columns: x_i and y_i are row i's.
+    keys = duckdb_conn.execute("SELECT l_orderkey, l_linenumber FROM lineitem WHERE l_orderkey <= 3").fetchall()
 
     oracle_solver.create_model("composed_minmax_negated")
     for i in range(n):
@@ -167,6 +171,7 @@ def test_composed_minmax_negated_reducer(decidb_cli, duckdb_conn, oracle_solver)
     ), f"Objective mismatch: DeciDB={sum_x:.6f}, Oracle={result.objective_value:.6f}"
     # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
     assert sum_x <= max_y + 1e-4, f"constraint violated: SUM(x)={sum_x} > MAX(y)={max_y}"
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(keys, ["x", "y"]))
 
 
 def test_leading_negative_reducer(decidb_cli, duckdb_conn, oracle_solver):
@@ -188,6 +193,8 @@ def test_leading_negative_reducer(decidb_cli, duckdb_conn, oracle_solver):
 
     n = duckdb_conn.execute("SELECT COUNT(*) FROM lineitem WHERE l_orderkey <= 3").fetchone()[0]
     assert n > 0
+    # The rows the model's variables stand for, in the answer's printed key columns: x_i is row i's.
+    keys = duckdb_conn.execute("SELECT l_orderkey, l_linenumber FROM lineitem WHERE l_orderkey <= 3").fetchall()
 
     oracle_solver.create_model("leading_negative_reducer")
     for i in range(n):
@@ -214,6 +221,7 @@ def test_leading_negative_reducer(decidb_cli, duckdb_conn, oracle_solver):
     ), f"Objective mismatch: DeciDB={sum_x:.6f}, Oracle={result.objective_value:.6f}"
     # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
     assert max_x >= 3.0 - 1e-4, f"constraint violated: MAX(x)={max_x} < 3"
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(keys, ["x"]))
 
 
 def test_composed_minmax_objective_subtraction(decidb_cli, oracle_solver):
@@ -261,6 +269,8 @@ def test_composed_minmax_objective_subtraction(decidb_cli, oracle_solver):
     assert (
         abs(decidb_obj - result.objective_value) <= ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj:.6f}, Oracle={result.objective_value:.6f}"
+    data = [(i + 1, v) for i, v in enumerate(vals)]  # (id, v) of x_i's row
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]))
 
 
 # ---------------------------------------------------------------------------

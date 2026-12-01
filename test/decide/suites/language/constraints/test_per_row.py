@@ -15,6 +15,8 @@ from testkit.oracle.language import CONSTANT, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 
 
 def test_q07_row_wise_bounds(decidb_cli, duckdb_conn, oracle_solver):
@@ -149,6 +151,8 @@ def test_reversed_bound_comparisons_are_normalized(decidb_cli, oracle_solver):
     assert (
         abs(sum(xs) - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={sum(xs)}, Oracle={result.objective_value}"
+    # The oracle's x are interchangeable: one box, one total, one weight.
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{row}"}), tolerance=SOLVER)
 
 
 # --- Per-row LHS with linear transforms (regression tests) ---

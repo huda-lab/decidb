@@ -14,6 +14,8 @@ import pytest
 
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 
 from suites.direct.differential import error_class
 from testkit.oracle.number_range import writes_number_out_of_range
@@ -286,7 +288,7 @@ def test_aggregate_bounds_that_apply_agree_with_the_oracle(decidb_cli, oracle_so
     oracle = oracle_solver.solve()
     assert oracle.status == SolverStatus.OPTIMAL
     for mode in ("off", "require"):
-        rows, _ = _run(decidb_cli, sql, mode)
+        rows, cols = _run(decidb_cli, sql, mode)
         chosen = {row[0]: row[1] for row in rows}
         assert sum(chosen.values()) <= limit, (mode, rows)
         assert sum(scores[i] * chosen[i] for i in scores) == oracle.objective_value, (
@@ -294,3 +296,4 @@ def test_aggregate_bounds_that_apply_agree_with_the_oracle(decidb_cli, oracle_so
             rows,
             oracle.objective_value,
         )
+        judge_against_oracle(rows, cols, oracle, by_template({"x": "x_{id}"}))

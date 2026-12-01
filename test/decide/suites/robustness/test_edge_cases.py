@@ -14,7 +14,8 @@ Covers boundary conditions that other test files don't exercise:
 import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data, by_template
+from testkit.judge.answer import compare_solutions, judge_against_oracle
 from testkit.oracle.tolerance import BIG_M, FLOAT, SOLVER
 from testkit.judge.errors import INFEASIBLE
 
@@ -486,6 +487,7 @@ def test_feasibility_per(decidb_cli, duckdb_conn, oracle_solver):
     weighted = sum(int(r[x_idx]) * float(r[val_idx]) for r in rows)
     # a slack on DeciDB's rows: no oracle side, so not ORACLE_GAP
     assert weighted <= 35 + 1e-4, f"DeciDB violates global budget: SUM(x*val)={weighted} > 35"
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]))
 
 
 def test_null_coefficients(decidb_cli, oracle_solver):
@@ -528,6 +530,7 @@ def test_null_coefficients(decidb_cli, oracle_solver):
     assert sum(weights[i] * x for i, x in picked.items() if weights[i] is not None) <= 15.0
     decidb_obj = sum(values[i] * x for i, x in picked.items() if values[i] is not None)
     assert abs(decidb_obj - result.objective_value) <= SOLVER, (decidb_obj, result.objective_value)
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
 def test_all_zero_objective(decidb_cli, oracle_solver):
@@ -578,6 +581,8 @@ def test_all_zero_objective(decidb_cli, oracle_solver):
     # Feasibility: at least one row picked (per SUM(x) >= 1).
     total_x = sum(int(r[x_idx]) for r in decidb_rows)
     assert total_x >= 1, f"SUM(x)={total_x} violates feasibility constraint"
+    data = [(1, 0.0), (2, 0.0), (3, 0.0)]  # (id, val) of x_i's row
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]), tolerance=FLOAT)
 
 
 # ---------------------------------------------------------------------------
@@ -866,6 +871,12 @@ _ROUNDED_BOX = {
 }
 
 
+def _judge_rounded_box(rows, cols, result):
+    """The answer's two rows, ids 1 and 2, as the oracle's x_0 and x_1, against its model."""
+    tolerance = SOLVER * max(1.0, abs(result.objective_value))
+    judge_against_oracle(rows, cols, result, by_data([(1,), (2,)], ["x"]), tolerance=tolerance)
+
+
 @pytest.mark.parametrize("case", list(_ROUNDED_BOX))
 def test_rounded_box_is_one_point(decidb_cli, oracle_solver, case):
     """A bound divided by its coefficient can land one ulp below the floor beside it.
@@ -914,6 +925,7 @@ def test_rounded_box_is_one_point(decidb_cli, oracle_solver, case):
     assert abs(obj - result.objective_value) <= SOLVER * max(
         1.0, abs(result.objective_value)
     ), f"Objective mismatch: DeciDB={obj}, Oracle={result.objective_value}"
+    _judge_rounded_box(rows, cols, result)
 
 
 @pytest.mark.parametrize("case", [name for name, spec in _ROUNDED_BOX.items() if "MAX(x)" not in spec[3]])
@@ -954,3 +966,4 @@ def test_rounded_box_is_one_point_on_the_direct_plan(decidb_cli, oracle_solver, 
     assert abs(sum(xs) - result.objective_value) <= SOLVER * max(
         1.0, abs(result.objective_value)
     ), f"Objective mismatch: DeciDB={sum(xs)}, Oracle={result.objective_value}"
+    _judge_rounded_box(rows, cols, result)

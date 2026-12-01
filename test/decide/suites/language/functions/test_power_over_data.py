@@ -32,6 +32,8 @@ Cites: guide §3, guide §5.
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.oracle.tolerance import SOLVER
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 
 
 # qty^2 = 1, 4, 9, 16 -- with a budget of 10 the best subset is {1, 9}, worth 1+5 = 6.
@@ -43,7 +45,7 @@ _CAP = 10.0
 
 def _solve_oracle(oracle_solver, name, coeffs, cap):
     oracle_solver.create_model(name)
-    names = [f"x_{i}" for i in range(len(_ROWS))]
+    names = [f"x_{row_id}" for row_id, _, _ in _ROWS]
     for n in names:
         oracle_solver.add_variable(n, VarType.BINARY, lb=0.0, ub=1.0)
     oracle_solver.add_constraint({names[i]: c for i, c in enumerate(coeffs)}, "<=", cap, name="budget")
@@ -79,6 +81,7 @@ def test_power_over_data_is_a_coefficient(decidb_cli, oracle_solver):
     # The constraint as written actually holds, with POWER applied.
     lhs = sum(int(r[ci["x"]]) * (qty**2) for r, (_, qty, _) in zip(rows, _ROWS))
     assert lhs <= _CAP + SOLVER, f"user-written constraint violated: {lhs} > {_CAP}"
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
 def test_power_over_data_matches_explicit_product(decidb_cli):
@@ -131,6 +134,7 @@ def test_power_over_data_exponent_three(decidb_cli, oracle_solver):
     assert (
         abs(decidb_obj - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
 def test_power_over_decide_variable_still_gated_in_constraint(decidb_cli_gurobi):

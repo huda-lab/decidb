@@ -9,6 +9,8 @@ Cites: guide §3.
 from testkit.oracle.model import VarType, ObjSense
 from testkit.judge.answer import compare_solutions
 from testkit.oracle.tolerance import SOLVER
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 
 
 def test_q04_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver):
@@ -118,3 +120,4 @@ def test_per_constraint_with_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver
     assert (
         abs(decidb_obj - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]), tolerance=SOLVER)

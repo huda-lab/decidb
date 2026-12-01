@@ -24,6 +24,8 @@ import re
 from testkit.judge.answer import compare_solutions
 from testkit.oracle.model import VarType, ObjSense
 from testkit.oracle.tolerance import ORACLE_GAP
+from testkit.judge.alignment import by_data, by_template
+from testkit.judge.answer import judge_against_oracle
 
 
 # ---------------------------------------------------------------------------
@@ -63,7 +65,7 @@ def test_split_order_oracle(decidb_cli, duckdb_conn, oracle_solver):
         SUCH THAT SUM(keep) <= 20
         MAXIMIZE SUM(c.c_acctbal * keep)
     """
-    decidb_result, _ = decidb_cli.execute(sql)
+    decidb_result, decidb_cols = decidb_cli.execute(sql)
 
     data = duckdb_conn.execute(
         """
@@ -85,11 +87,13 @@ def test_split_order_oracle(decidb_cli, duckdb_conn, oracle_solver):
         budget[name] = 1.0
     oracle_solver.add_constraint(budget, "<=", 20.0, name="count_cap")
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    oracle_obj = oracle_solver.solve().objective_value
+    oracle_result = oracle_solver.solve()
+    oracle_obj = oracle_result.objective_value
 
     acctbal_by_key = {int(k): float(v) for k, v in data}
     decidb_obj = sum(acctbal_by_key[int(row[0])] * int(row[1]) for row in decidb_result)
     assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
+    judge_against_oracle(decidb_result, decidb_cols, oracle_result, by_template({"keep": "keep_{c_custkey}"}))
 
 
 # ---------------------------------------------------------------------------
@@ -435,12 +439,14 @@ def test_split_order_three_table_fanout_join(decidb_cli, duckdb_conn, oracle_sol
         budget[name] = qty
     oracle_solver.add_constraint(budget, "<=", 100.0, name="qty_budget")
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-    oracle_obj = oracle_solver.solve().objective_value
+    oracle_result = oracle_solver.solve()
+    oracle_obj = oracle_result.objective_value
 
     price_by_key = {(int(o), int(ln)): p for o, ln, _, p in data}
     ok, ln_i, x_i = cols.index("o_orderkey"), cols.index("l_linenumber"), cols.index("x")
     decidb_obj = sum(price_by_key[(int(r[ok]), int(r[ln_i]))] * int(r[x_i]) for r in rows)
     assert abs(decidb_obj - oracle_obj) < ORACLE_GAP, f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle_obj}"
+    judge_against_oracle(rows, cols, oracle_result, by_data(data, ["x"]))
 
 
 # ---------------------------------------------------------------------------

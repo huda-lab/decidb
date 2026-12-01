@@ -27,6 +27,8 @@ import tempfile
 import pytest
 
 from testkit.harness.output import DeciDBCliError
+from testkit.judge.alignment import by_data, by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.judge.errors import assert_error_text
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
@@ -46,7 +48,10 @@ def _solve_and_compare(
     decidb_rows,
     decidb_cols,
     decidb_obj_fn,
+    align,
 ):
+    """The oracle's optimum against the objective DeciDB's rows reach, then DeciDB's whole answer, lined up by
+    ``align``, against the oracle's model."""
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL, f"Oracle failed to solve: status={result.status}"
     decidb_obj = decidb_obj_fn(decidb_rows, decidb_cols)
@@ -54,6 +59,7 @@ def _solve_and_compare(
     assert diff <= QUADRATIC, (
         f"QP objective mismatch: DeciDB={decidb_obj:.6f}, " f"Oracle={result.objective_value:.6f}, diff={diff:.6f}"
     )
+    judge_against_oracle(decidb_rows, decidb_cols, result, align, tolerance=QUADRATIC)
 
 
 def _qp_target_obj(
@@ -121,6 +127,7 @@ class TestQuadraticBasic:
             rows,
             cols,
             lambda rs, cs: _qp_target_obj(rs, cs),
+            by_data(data, ["x"]),
         )
 
     def test_starstar_operator(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -151,6 +158,7 @@ class TestQuadraticBasic:
             rows,
             cols,
             lambda rs, cs: _qp_target_obj(rs, cs),
+            by_data(data, ["x"]),
         )
 
     def test_multiplication_form(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -181,6 +189,7 @@ class TestQuadraticBasic:
             rows,
             cols,
             lambda rs, cs: _qp_target_obj(rs, cs),
+            by_data(data, ["x"]),
         )
 
     def test_qp_with_binding_constraint(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -211,6 +220,7 @@ class TestQuadraticBasic:
             rows,
             cols,
             lambda rs, cs: _qp_target_obj(rs, cs),
+            by_data(data, ["x"]),
         )
 
     def test_qp_with_aggregate_constraint(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -251,6 +261,7 @@ class TestQuadraticBasic:
             rows,
             cols,
             lambda rs, cs: _qp_target_obj(rs, cs),
+            by_data(data, ["x"]),
         )
 
     def test_qp_simple_squared_variable(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -281,6 +292,7 @@ class TestQuadraticBasic:
             rows,
             cols,
             lambda rs, cs: _qp_simple_obj(rs, cs),
+            by_data(data, ["x"]),
         )
 
     def test_qp_with_when(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -325,6 +337,7 @@ class TestQuadraticBasic:
                 cs,
                 mask_fn=lambda r: r[grp_idx] == "A",
             ),
+            by_data(data, ["x"]),
         )
 
     def test_qp_multiple_variables(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -361,6 +374,7 @@ class TestQuadraticBasic:
             rows,
             cols,
             lambda rs, cs: _qp_target_obj(rs, cs),
+            by_data(data, ["x", "y"]),
         )
 
     def test_qp_power_with_constant_division(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -395,7 +409,7 @@ class TestQuadraticBasic:
             # set_quadratic_objective ignores the additive constant).
             return sum(0.25 * float(r[xi]) ** 2 - float(r[xi]) for r in rs)
 
-        _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
+        _solve_and_compare(oracle_solver, rows, cols, decidb_obj, by_data(data, ["x"]))
 
     def test_qp_power_with_column_division(self, decidb_cli, duckdb_conn, oracle_solver):
         """MINIMIZE SUM(POWER(x/w - 1, 2)) with per-row data divisor w.
@@ -433,7 +447,7 @@ class TestQuadraticBasic:
             wi = cs.index("w")
             return sum((float(r[xi]) ** 2) / (float(r[wi]) ** 2) - 2.0 * float(r[xi]) / float(r[wi]) for r in rs)
 
-        _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
+        _solve_and_compare(oracle_solver, rows, cols, decidb_obj, by_data(data, ["x"]))
 
 
 # ===========================================================================
@@ -492,6 +506,7 @@ class TestQuadraticMaximize:
             rows,
             cols,
             lambda rs, cs: _qp_target_obj(rs, cs, scale=-1.0),
+            by_data(data, ["x"]),
         )
 
     def test_maximize_negated_power_with_binding_constraint(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -513,6 +528,7 @@ class TestQuadraticMaximize:
             rows,
             cols,
             lambda rs, cs: _qp_target_obj(rs, cs, scale=-1.0),
+            by_data(data, ["x"]),
         )
 
     def test_maximize_convex_power_case_b(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -547,6 +563,7 @@ class TestQuadraticMaximize:
             rows,
             cols,
             lambda rs, cs: _qp_simple_obj(rs, cs),
+            by_data(data, ["x"]),
         )
 
     def test_maximize_convex_power_integer_case_b(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -582,7 +599,7 @@ class TestQuadraticMaximize:
             xi = cs.index("x")
             return sum((float(row[xi]) - 5.0) ** 2 - 25.0 for row in rs)
 
-        _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
+        _solve_and_compare(oracle_solver, rows, cols, decidb_obj, by_data(data, ["x"]))
 
     def test_maximize_negated_coefficient_not_one(self, decidb_cli, duckdb_conn, oracle_solver):
         """Coefficient -2 on POWER(x - t, 2) must be preserved."""
@@ -608,6 +625,7 @@ class TestQuadraticMaximize:
             rows,
             cols,
             lambda rs, cs: _qp_target_obj(rs, cs, scale=-2.0),
+            by_data(data, ["x"]),
         )
 
     def test_maximize_half_negated_coefficient(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -644,6 +662,7 @@ class TestQuadraticMaximize:
             rows,
             cols,
             lambda rs, cs: _qp_target_obj(rs, cs, scale=-0.5),
+            by_data(data, ["x"]),
         )
 
     def test_maximize_power_times_neg_one_rhs(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -666,6 +685,7 @@ class TestQuadraticMaximize:
             rows,
             cols,
             lambda rs, cs: _qp_target_obj(rs, cs, scale=-1.0),
+            by_data(data, ["x"]),
         )
 
     def test_maximize_negated_power_integer_case_a(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -705,6 +725,7 @@ class TestQuadraticMaximize:
             rows,
             cols,
             lambda rs, cs: _qp_target_obj(rs, cs, scale=-1.0),
+            by_data(data, ["x"]),
         )
 
     def test_maximize_negated_power_with_sum_constraint(self, decidb_cli, duckdb_conn, oracle_solver):
@@ -735,6 +756,7 @@ class TestQuadraticMaximize:
             rows,
             cols,
             lambda rs, cs: _qp_target_obj(rs, cs, scale=-1.0),
+            by_data(data, ["x"]),
         )
 
 
@@ -790,7 +812,7 @@ class TestQuadraticErrors:
             yi = cs.index("y")
             return float(rs[0][xi]) * float(rs[0][yi])
 
-        _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
+        _solve_and_compare(oracle_solver, rows, cols, decidb_obj, by_template({"x": "x", "y": "y"}))
 
     def test_minimize_negated_power_nonconvex(self, decidb_cli, duckdb_conn, oracle_solver):
         """MINIMIZE -POWER(x, 2) is non-convex; Gurobi pushes x to boundary."""
@@ -824,7 +846,8 @@ class TestQuadraticErrors:
             xi = cs.index("x")
             return sum(-float(row[xi]) ** 2 for row in rs)
 
-        _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
+        # The rows are alike: the oracle's x_i is DeciDB's row i.
+        _solve_and_compare(oracle_solver, rows, cols, decidb_obj, by_template({"x": "x_{row}"}))
 
     def test_power_with_variable_exponent_rejected(self, decidb_cli):
         decidb_cli.assert_error_at(
@@ -855,10 +878,10 @@ class TestQuadraticErrors:
             MINIMIZE SUM(POWER(x - a, 2)) + SUM(POWER(y - b, 2))
         """
         )
-        data = [(1.0, 2.0), (3.0, 4.0)]
+        data = [(1, 1.0, 2.0), (2, 3.0, 4.0)]
         oracle_solver.create_model("qp_two_groups")
         linear, quadratic = {}, {}
-        for i, (a, b) in enumerate(data):
+        for i, (_, a, b) in enumerate(data):
             for name, target in ((f"x_{i}", a), (f"y_{i}", b)):
                 oracle_solver.add_variable(name, VarType.CONTINUOUS, lb=0.0, ub=100.0)
                 linear[name] = -2.0 * target
@@ -876,6 +899,7 @@ class TestQuadraticErrors:
             for r in rows
         )
         assert actual == pytest.approx(result.objective_value, abs=QUADRATIC)
+        judge_against_oracle(rows, cols, result, by_data(data, ["x", "y"]), tolerance=QUADRATIC)
 
     def test_qp_self_product_of_power_rejected(self, decidb_cli):
         # POWER(x, 2) * POWER(x, 2) = x^4 — identical-children self-product with
@@ -933,7 +957,7 @@ def test_qp_minimize_squared_deviation_tpch(decidb_cli, duckdb_conn, oracle_solv
     def decidb_obj(rs, cs):
         return sum((float(r[x_col]) - float(r[cost_col])) ** 2 - float(r[cost_col]) ** 2 for r in rs)
 
-    _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
+    _solve_and_compare(oracle_solver, rows, cols, decidb_obj, by_data(data, ["x"]))
 
 
 def test_qp_with_sum_constraint_tpch(decidb_cli, duckdb_conn, oracle_solver):
@@ -984,7 +1008,7 @@ def test_qp_with_sum_constraint_tpch(decidb_cli, duckdb_conn, oracle_solver):
     def decidb_obj(rs, cs):
         return sum((float(r[x_col]) - float(r[cost_col])) ** 2 - float(r[cost_col]) ** 2 for r in rs)
 
-    _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
+    _solve_and_compare(oracle_solver, rows, cols, decidb_obj, by_data(data, ["x"]))
 
 
 # ===========================================================================
@@ -1040,7 +1064,7 @@ def test_qp_mixed_linear_quadratic(decidb_cli, duckdb_conn, oracle_solver):
             linear_coeff=lambda r: float(r[pen_col]),
         )
 
-    _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
+    _solve_and_compare(oracle_solver, rows, cols, decidb_obj, by_data(data, ["x"]))
 
 
 def test_qp_mixed_separate_sums(decidb_cli, duckdb_conn, oracle_solver):
@@ -1087,7 +1111,7 @@ def test_qp_mixed_separate_sums(decidb_cli, duckdb_conn, oracle_solver):
             linear_coeff=lambda r: float(r[pen_col]),
         )
 
-    _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
+    _solve_and_compare(oracle_solver, rows, cols, decidb_obj, by_data(data, ["x"]))
 
 
 def test_qp_mixed_negated_quadratic(decidb_cli, duckdb_conn, oracle_solver):
@@ -1135,7 +1159,7 @@ def test_qp_mixed_negated_quadratic(decidb_cli, duckdb_conn, oracle_solver):
             linear_coeff=lambda r: float(r[pen_col]),
         )
 
-    _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
+    _solve_and_compare(oracle_solver, rows, cols, decidb_obj, by_data(data, ["x"]))
 
 
 # ===========================================================================
@@ -1209,6 +1233,7 @@ def test_qp_nested_sum_sum_per_binding(decidb_cli, duckdb_conn, oracle_solver):
         rows,
         cols,
         lambda rs, cs: _qp_target_obj(rs, cs),
+        by_data(data, ["x"]),
     )
 
 
@@ -1252,6 +1277,7 @@ def test_qp_nested_sum_sum_per_unconstrained(decidb_cli, duckdb_conn, oracle_sol
         rows,
         cols,
         lambda rs, cs: _qp_target_obj(rs, cs),
+        by_data(data, ["x"]),
     )
 
 
@@ -1326,7 +1352,7 @@ def test_qp_nested_sum_avg_per_binding(decidb_cli, duckdb_conn, oracle_solver):
             total += w * ((x - t) ** 2 - t**2)
         return total
 
-    _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
+    _solve_and_compare(oracle_solver, rows, cols, decidb_obj, by_data(data, ["x"]))
 
 
 def test_qp_nested_sum_sum_per_constant_free_regression(decidb_cli, duckdb_conn, oracle_solver):
@@ -1382,6 +1408,7 @@ def test_qp_nested_sum_sum_per_constant_free_regression(decidb_cli, duckdb_conn,
         rows,
         cols,
         lambda rs, cs: _qp_simple_obj(rs, cs),
+        by_data(data, ["x"]),
     )
 
 
@@ -1472,6 +1499,7 @@ def test_qp_entity_scoped_objective(decidb_cli, duckdb_conn, oracle_solver):
         rows,
         cols,
         lambda rs, cs: _qp_target_obj(rs, cs, x_col="x", target_col="target"),
+        by_template({"x": "x_{item}"}),
     )
 
 
@@ -1516,6 +1544,7 @@ def test_qp_objective_over_a_data_reducer(decidb_cli, duckdb_conn, oracle_solver
         rows,
         cols,
         lambda rs, cs: sum((float(r[x_idx]) - target[r[id_idx]]) ** 2 - target[r[id_idx]] ** 2 for r in rs),
+        by_template({"x": "x_{id}"}),
     )
 
 
@@ -1816,7 +1845,7 @@ class TestHighsRejection:
                 total += x * x + 4.0 * y * y + 4.0 * x * y - 15.0 * x - 24.0 * y
             return total
 
-        _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
+        _solve_and_compare(oracle_solver, rows, cols, decidb_obj, by_template({"x": "x", "y": "y"}))
 
     # A MIN/MAX held by indicator rows adds its binaries during execution, so the gate reads
     # the mark each MIN/MAX rewrite leaves: a hard clause, and a value helper's link.
@@ -1872,7 +1901,7 @@ class TestHighsRejection:
         def decidb_obj(rs, cs):
             return sum(abs(float(r[yi]) - float(r[qi])) + 0.25 * (float(r[yi]) - float(r[qi])) ** 2 for r in rs)
 
-        _solve_and_compare(oracle_solver, rows, cols, decidb_obj)
+        _solve_and_compare(oracle_solver, rows, cols, decidb_obj, by_data(data, ["y"]))
 
 
 def test_highs_qp_it_cannot_finish_is_an_ordinary_error(decidb_cli_highs):
@@ -1962,6 +1991,7 @@ class TestHighsQuadratic:
             rows,
             cols,
             lambda rs, cs: _qp_target_obj(rs, cs),
+            by_data(data, ["x"]),
         )
 
     def test_highs_qp_mixed_linear_matches_oracle(self, decidb_cli_highs, duckdb_conn, oracle_solver):
@@ -2001,6 +2031,7 @@ class TestHighsQuadratic:
             rows,
             cols,
             lambda rs, cs: _qp_target_obj(rs, cs, linear_coeff=lambda row: -4.0),
+            by_data(data, ["x"]),
         )
 
 
@@ -2020,18 +2051,22 @@ def test_highs_square_of_opposite_forms_matches_oracle(decidb_cli_highs, duckdb_
         MAXIMIZE SUM({_OPPOSITE_FORMS})
     """
     rows, cols = decidb_cli_highs.execute(sql)
-    data = duckdb_conn.execute(f"SELECT CAST(score AS DOUBLE) FROM ({data_sql}) ORDER BY id").fetchall()
+    data = duckdb_conn.execute(
+        f"SELECT CAST(id AS BIGINT), CAST(score AS DOUBLE) FROM ({data_sql}) ORDER BY id"
+    ).fetchall()
     oracle_solver.create_model("highs_square_of_opposite_forms")
     names = [f"x_{i}" for i in range(len(data))]
     for name in names:
         oracle_solver.add_variable(name, VarType.CONTINUOUS, lb=0.0, ub=10.0)
     oracle_solver.add_constraint({name: 1.0 for name in names}, "<=", 8.0, name="cap")
     oracle_solver.set_quadratic_objective(
-        {names[i]: -2.0 * data[i][0] for i in range(len(data))},
+        {names[i]: -2.0 * data[i][1] for i in range(len(data))},
         {(name, name): 1.0 for name in names},
         ObjSense.MINIMIZE,
     )
-    _solve_and_compare(oracle_solver, rows, cols, lambda rs, cs: _qp_target_obj(rs, cs, target_col="score"))
+    _solve_and_compare(
+        oracle_solver, rows, cols, lambda rs, cs: _qp_target_obj(rs, cs, target_col="score"), by_data(data, ["x"])
+    )
 
 
 def test_highs_square_of_opposite_forms_over_integers_is_a_miqp_refusal(decidb_cli_highs):
@@ -2084,7 +2119,14 @@ def test_a_square_of_a_reducer_in_the_objective_matches_oracle(oracle_solver, mo
         9.0,
     )
     xi = cols.index("x")
-    _solve_and_compare(oracle_solver, rows, cols, lambda rs, cs: (sum(float(r[xi]) for r in rs) - 3.0) ** 2)
+    # The rows are alike: the oracle's x_i is DeciDB's row i.
+    _solve_and_compare(
+        oracle_solver,
+        rows,
+        cols,
+        lambda rs, cs: (sum(float(r[xi]) for r in rs) - 3.0) ** 2,
+        by_template({"x": "x_{row}"}),
+    )
 
 
 @pytest.mark.parametrize("mode_cli", _SOLVERS, indirect=["mode_cli"])
@@ -2104,7 +2146,7 @@ def test_a_square_of_a_query_wide_decision_in_the_objective_matches_oracle(oracl
     oracle_solver.add_variable("y", VarType.CONTINUOUS, lb=0.0, ub=2.0)
     oracle_solver.set_quadratic_objective({"y": -6.0}, {("y", "y"): 1.0}, ObjSense.MINIMIZE, 9.0)
     yi = cols.index("y")
-    _solve_and_compare(oracle_solver, rows, cols, lambda rs, cs: (float(rs[0][yi]) - 3.0) ** 2)
+    _solve_and_compare(oracle_solver, rows, cols, lambda rs, cs: (float(rs[0][yi]) - 3.0) ** 2, by_template({"y": "y"}))
 
 
 @pytest.mark.parametrize(

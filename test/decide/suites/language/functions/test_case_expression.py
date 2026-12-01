@@ -15,7 +15,8 @@ import pytest
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 from testkit.harness.output import assert_no_internal_leak
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import compare_solutions, judge_against_oracle
 from testkit.oracle.encodings import group_indices
 
 # (id, nat, bal): `nat` picks the CASE's branch, `bal` is a weight.
@@ -34,7 +35,8 @@ def _names():
 
 
 def _solve(oracle_solver, name, var_type, constraints, objective, sense, ub=None, extra=()):
-    """`constraints` and `objective` are over x_0..x_n (and `extra` variables, given as (name, type, lb, ub))."""
+    """`constraints` and `objective` are over x_0..x_n (and `extra` variables, given as (name, type, lb, ub)): the
+    OPTIMAL result."""
     oracle_solver.create_model(name)
     for n in _names():
         oracle_solver.add_variable(n, var_type, lb=0.0, ub=ub)
@@ -45,7 +47,10 @@ def _solve(oracle_solver, name, var_type, constraints, objective, sense, ub=None
     oracle_solver.set_objective(objective, sense)
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-    return result.objective_value
+    return result
+
+
+_BY_ROW = by_data(_ROWS, ["x"])  # x_i is the decision of _ROWS[i]; the answer prints its id
 
 
 def _x(rows, cols):
@@ -73,7 +78,7 @@ class TestCaseOverDataIsACoefficient:
             MAXIMIZE SUM(x * bal)
         """
         )
-        expected = _solve(
+        result = _solve(
             oracle_solver,
             "case_such_that",
             VarType.BINARY,
@@ -81,7 +86,8 @@ class TestCaseOverDataIsACoefficient:
             _all(lambda r: r[2]),
             ObjSense.MAXIMIZE,
         )
-        assert _dot([r[2] for r in _ROWS], _x(rows, cols)) == pytest.approx(expected)
+        assert _dot([r[2] for r in _ROWS], _x(rows, cols)) == pytest.approx(result.objective_value)
+        judge_against_oracle(rows, cols, result, _BY_ROW)
 
     def test_simple_case_form_answers(self, decidb_cli, oracle_solver):
         """`CASE expr WHEN val THEN ... END` binds to the same class as the searched form."""
@@ -92,7 +98,7 @@ class TestCaseOverDataIsACoefficient:
             MAXIMIZE SUM(x * bal)
         """
         )
-        expected = _solve(
+        result = _solve(
             oracle_solver,
             "case_simple",
             VarType.BINARY,
@@ -100,7 +106,8 @@ class TestCaseOverDataIsACoefficient:
             _all(lambda r: r[2]),
             ObjSense.MAXIMIZE,
         )
-        assert _dot([r[2] for r in _ROWS], _x(rows, cols)) == pytest.approx(expected)
+        assert _dot([r[2] for r in _ROWS], _x(rows, cols)) == pytest.approx(result.objective_value)
+        judge_against_oracle(rows, cols, result, _BY_ROW)
 
     # The objective's sense is the branch: it picks the direction the model is built in.
     @pytest.mark.parametrize("sense", [ObjSense.MAXIMIZE, ObjSense.MINIMIZE])
@@ -114,8 +121,9 @@ class TestCaseOverDataIsACoefficient:
         """
         )
         weight = lambda r: 100 if r[1] == 1 else 1
-        expected = _solve(oracle_solver, f"case_obj_{word}", VarType.BINARY, [(_all(), cmp, 3)], _all(weight), sense)
-        assert _dot([weight(r) for r in _ROWS], _x(rows, cols)) == pytest.approx(expected)
+        result = _solve(oracle_solver, f"case_obj_{word}", VarType.BINARY, [(_all(), cmp, 3)], _all(weight), sense)
+        assert _dot([weight(r) for r in _ROWS], _x(rows, cols)) == pytest.approx(result.objective_value)
+        judge_against_oracle(rows, cols, result, _BY_ROW)
 
     def test_case_inside_avg_answers(self, decidb_cli, oracle_solver):
         rows, cols = decidb_cli.execute(
@@ -126,7 +134,7 @@ class TestCaseOverDataIsACoefficient:
         """
         )
         n = len(_ROWS)
-        expected = _solve(
+        result = _solve(
             oracle_solver,
             "case_avg",
             VarType.BINARY,
@@ -134,7 +142,8 @@ class TestCaseOverDataIsACoefficient:
             _all(lambda r: _case(r[1]) / n),
             ObjSense.MAXIMIZE,
         )
-        assert _dot([_case(r[1]) / n for r in _ROWS], _x(rows, cols)) == pytest.approx(expected)
+        assert _dot([_case(r[1]) / n for r in _ROWS], _x(rows, cols)) == pytest.approx(result.objective_value)
+        judge_against_oracle(rows, cols, result, _BY_ROW)
 
     # MIN and MAX are linearized by different encodings (the oracle model below differs for each).
     @pytest.mark.parametrize("agg", ["MIN", "MAX"])
@@ -159,10 +168,11 @@ class TestCaseOverDataIsACoefficient:
             ]
             constraints.append(({f"z_{i}": 1.0 for i in range(len(_ROWS))}, "=", 1))
         constraints.append((_all(), "<=", 3))
-        expected = _solve(
+        result = _solve(
             oracle_solver, f"case_{agg}", VarType.BINARY, constraints, {"t": 1.0}, ObjSense.MAXIMIZE, extra=extra
         )
-        assert (min(values) if agg == "MIN" else max(values)) == pytest.approx(expected)
+        assert (min(values) if agg == "MIN" else max(values)) == pytest.approx(result.objective_value)
+        judge_against_oracle(rows, cols, result, _BY_ROW)
 
     def test_case_inside_per_grouped_constraint_answers(self, decidb_cli, oracle_solver):
         rows, cols = decidb_cli.execute(
@@ -175,10 +185,9 @@ class TestCaseOverDataIsACoefficient:
         constraints = []
         for nat in sorted({r[1] for r in _ROWS}):
             constraints.append(({n: float(_case(r[1])) for n, r in zip(_names(), _ROWS) if r[1] == nat}, "<=", 2))
-        expected = _solve(
-            oracle_solver, "case_per", VarType.BINARY, constraints, _all(lambda r: r[2]), ObjSense.MAXIMIZE
-        )
-        assert _dot([r[2] for r in _ROWS], _x(rows, cols)) == pytest.approx(expected)
+        result = _solve(oracle_solver, "case_per", VarType.BINARY, constraints, _all(lambda r: r[2]), ObjSense.MAXIMIZE)
+        assert _dot([r[2] for r in _ROWS], _x(rows, cols)) == pytest.approx(result.objective_value)
+        judge_against_oracle(rows, cols, result, _BY_ROW)
 
     def test_case_outside_a_reducer_answers(self, decidb_cli, oracle_solver):
         rows, cols = decidb_cli.execute(
@@ -189,8 +198,9 @@ class TestCaseOverDataIsACoefficient:
         """
         )
         constraints = [({n: 1.0}, "<=", 5 - _case(r[1])) for n, r in zip(_names(), _ROWS)]
-        expected = _solve(oracle_solver, "case_per_row", VarType.INTEGER, constraints, _all(), ObjSense.MAXIMIZE)
-        assert sum(_x(rows, cols)) == pytest.approx(expected)
+        result = _solve(oracle_solver, "case_per_row", VarType.INTEGER, constraints, _all(), ObjSense.MAXIMIZE)
+        assert sum(_x(rows, cols)) == pytest.approx(result.objective_value)
+        judge_against_oracle(rows, cols, result, _BY_ROW)
 
     def test_a_query_wide_case_is_an_objective_constant(self, decidb_cli, oracle_solver):
         """A CASE over no row at all is a constant added to the objective, which moves no decision."""
@@ -201,10 +211,11 @@ class TestCaseOverDataIsACoefficient:
             MAXIMIZE SUM(x * bal) + CASE WHEN 1 = 1 THEN 1 ELSE 2 END
         """
         )
-        expected = _solve(
+        result = _solve(
             oracle_solver, "case_constant", VarType.BINARY, [(_all(), "<=", 3)], _all(lambda r: r[2]), ObjSense.MAXIMIZE
         )
-        assert _dot([r[2] for r in _ROWS], _x(rows, cols)) == pytest.approx(expected)
+        assert _dot([r[2] for r in _ROWS], _x(rows, cols)) == pytest.approx(result.objective_value)
+        judge_against_oracle(rows, cols, result, _BY_ROW)
 
 
 class TestCaseOverADecisionIsRefused:
@@ -309,10 +320,11 @@ class TestCaseAnswersEverywhere:
             MAXIMIZE SUM(x)
         """
         )
-        expected = _solve(
+        result = _solve(
             oracle_solver, f"case_{position}", VarType.INTEGER, oracle_constraints, _all(), ObjSense.MAXIMIZE
         )
-        assert sum(_x(rows, cols)) == pytest.approx(expected), position
+        assert sum(_x(rows, cols)) == pytest.approx(result.objective_value), position
+        judge_against_oracle(rows, cols, result, _BY_ROW)
 
     def test_case_in_the_objective_answers(self, decidb_cli, oracle_solver):
         rows, cols = decidb_cli.execute(
@@ -322,7 +334,7 @@ class TestCaseAnswersEverywhere:
             MAXIMIZE SUM(x * {_CASE})
         """
         )
-        expected = _solve(
+        result = _solve(
             oracle_solver,
             "case_objective_coefficient",
             VarType.INTEGER,
@@ -330,7 +342,8 @@ class TestCaseAnswersEverywhere:
             _all(lambda r: _case(r[1])),
             ObjSense.MAXIMIZE,
         )
-        assert _dot([_case(r[1]) for r in _ROWS], _x(rows, cols)) == pytest.approx(expected)
+        assert _dot([_case(r[1]) for r in _ROWS], _x(rows, cols)) == pytest.approx(result.objective_value)
+        judge_against_oracle(rows, cols, result, _BY_ROW)
 
     # Positions a refusal that has nothing to do with CASE reaches first: a reducer's FILTER is not supported yet,
     # and a per-row value outside a reducer is a term of the objective that takes more than one value.

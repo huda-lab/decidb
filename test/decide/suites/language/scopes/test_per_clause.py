@@ -26,6 +26,8 @@ from testkit.oracle.language import CONSTANT, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import ORACLE_GAP
+from testkit.judge.alignment import Placed, by_template, mapped
+from testkit.judge.answer import judge_against_oracle
 
 
 def test_per_basic(decidb_cli, duckdb_conn, oracle_solver):
@@ -281,6 +283,7 @@ def test_per_not_equal_varying_bound_keeps_every_exclusion(decidb_cli, oracle_so
 
     assert actual_sum == pytest.approx(result.objective_value)
     assert actual_sum == 6, f"expected the optimum strictly between 3 and 7, got {actual_sum}"
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}))
 
 
 @pytest.mark.smoke
@@ -485,6 +488,13 @@ def test_a_when_leaves_rows_out_of_the_one_row_per_class(decidb_cli, oracle_solv
     # Each depot's r is read on both of its rows by the objective.
     oracle_solver.set_objective({"r_D1": 2.0, "r_D2": 2.0}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
-    rows, _ = decidb_cli.execute(sql)
+    rows, cols = decidb_cli.execute(sql)
     depot_of = {1: "r_D1", 2: "r_D1", 3: "r_D2", 4: "r_D2"}
     assert rows == [(i, round(result.variable_values[depot_of[i]])) for i in (1, 2, 3, 4)]
+
+    # The answer prints the id, not the depot: each row's r is its depot's.
+    def place(found):
+        for row in range(len(found.rows)):
+            yield Placed(variable=depot_of[found.cell(row, "id")], value=found.cell(row, "r"), row=row, column="r")
+
+    judge_against_oracle(rows, cols, result, mapped(place, set(depot_of.values()).__contains__, decisions=["r"]))

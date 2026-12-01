@@ -43,6 +43,8 @@ Covers:
 
 import pytest
 
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.oracle.encodings import emit_hard_inner_max
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
@@ -50,6 +52,10 @@ from testkit.oracle.language import CONSTANT, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
+
+
+#: The oracle's name of decision ``d`` on a lineitem row: its key, as the answer prints it.
+_LINE = "{d}_{{l_orderkey}}_{{l_linenumber}}"
 
 
 def test_aggregate_vs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
@@ -78,7 +84,7 @@ def test_aggregate_vs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
 
     data = duckdb_conn.execute(
         """
-        SELECT CAST(l_quantity AS DOUBLE) FROM lineitem WHERE l_orderkey <= 3
+        SELECT l_orderkey, l_linenumber, CAST(l_quantity AS DOUBLE) FROM lineitem WHERE l_orderkey <= 3
     """
     ).fetchall()
     n = len(data)
@@ -86,14 +92,14 @@ def test_aggregate_vs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
 
     oracle_solver.create_model("aggregate_vs_aggregate")
     budget, obj, y_budget = {}, {}, {}
-    for i in range(n):
-        qty = data[i][0]
-        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=8.0)
-        oracle_solver.add_variable(f"y_{i}", VarType.INTEGER, lb=0.0, ub=8.0)
-        budget[f"x_{i}"] = qty
-        budget[f"y_{i}"] = -qty
-        y_budget[f"y_{i}"] = 1.0
-        obj[f"x_{i}"] = qty
+    for orderkey, linenumber, qty in data:
+        x, y = f"x_{orderkey}_{linenumber}", f"y_{orderkey}_{linenumber}"
+        oracle_solver.add_variable(x, VarType.INTEGER, lb=0.0, ub=8.0)
+        oracle_solver.add_variable(y, VarType.INTEGER, lb=0.0, ub=8.0)
+        budget[x] = qty
+        budget[y] = -qty
+        y_budget[y] = 1.0
+        obj[x] = qty
     oracle_solver.add_constraint(budget, "<=", 0.0, name="x_le_y")
     oracle_solver.add_constraint(y_budget, "<=", 5.0, name="y_budget")
     oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
@@ -107,6 +113,7 @@ def test_aggregate_vs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     assert (
         abs(lhs - result.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={lhs}, Oracle={result.objective_value}"
+    judge_against_oracle(rows, cols, result, by_template({"x": _LINE.format(d="x"), "y": _LINE.format(d="y")}))
 
 
 def test_scalar_decision_as_reversed_bound(decidb_cli):
@@ -164,22 +171,23 @@ def test_data_term_left_of_reducer(decidb_cli, duckdb_conn, oracle_solver):
 
     data = duckdb_conn.execute(
         """
-        SELECT CAST(l_quantity AS DOUBLE) FROM lineitem WHERE l_orderkey <= 3
+        SELECT l_orderkey, l_linenumber, CAST(l_quantity AS DOUBLE) FROM lineitem WHERE l_orderkey <= 3
     """
     ).fetchall()
     n = len(data)
     assert n > 1
-    assert len({row[0] for row in data}) > 1, "needs varying demand to discriminate"
+    assert len({row[2] for row in data}) > 1, "needs varying demand to discriminate"
 
     oracle_solver.create_model("data_term_left_of_reducer")
     oracle_solver.add_variable("cap", VarType.CONTINUOUS, lb=0.0, ub=1000.0)
-    for i in range(n):
-        oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=4.0)
+    xs = [f"x_{orderkey}_{linenumber}" for orderkey, linenumber, _ in data]
+    for x in xs:
+        oracle_solver.add_variable(x, VarType.INTEGER, lb=0.0, ub=4.0)
     # One instance per tuple, exactly as paper 3.2.1 generates them.
     for i in range(n):
-        row = {f"x_{j}": -1.0 for j in range(n)}
+        row = {x: -1.0 for x in xs}
         row["cap"] = -1.0
-        oracle_solver.add_constraint(row, "<=", -data[i][0], name=f"tuple_{i}")
+        oracle_solver.add_constraint(row, "<=", -data[i][2], name=f"tuple_{i}")
     oracle_solver.set_objective({"cap": 1.0}, ObjSense.MINIMIZE)
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
@@ -189,10 +197,11 @@ def test_data_term_left_of_reducer(decidb_cli, duckdb_conn, oracle_solver):
     assert all(abs(float(r[ci]) - cap_value) < SOLVER for r in rows), "cap is not query-wide"
     total_x = sum(int(r[xi]) for r in rows)
     for i in range(n):
-        assert data[i][0] - total_x <= cap_value + SOLVER, f"tuple {i} violated: {data[i][0]} - {total_x} > {cap_value}"
+        assert data[i][2] - total_x <= cap_value + SOLVER, f"tuple {i} violated: {data[i][2]} - {total_x} > {cap_value}"
     assert (
         abs(cap_value - result.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={cap_value}, Oracle={result.objective_value}"
+    judge_against_oracle(rows, cols, result, by_template({"x": _LINE.format(d="x"), "cap": "cap"}))
 
 
 def test_composed_reducer_as_bound(decidb_cli, duckdb_conn, oracle_solver):
@@ -215,7 +224,7 @@ def test_composed_reducer_as_bound(decidb_cli, duckdb_conn, oracle_solver):
 
     data = duckdb_conn.execute(
         """
-        SELECT CAST(l_quantity AS DOUBLE) FROM lineitem WHERE l_orderkey <= 3
+        SELECT l_orderkey, l_linenumber, CAST(l_quantity AS DOUBLE) FROM lineitem WHERE l_orderkey <= 3
     """
     ).fetchall()
     n = len(data)
@@ -224,17 +233,17 @@ def test_composed_reducer_as_bound(decidb_cli, duckdb_conn, oracle_solver):
     oracle_solver.create_model("composed_reducer_as_bound")
     obj, budget = {}, {}
     row_coeffs = []
-    for i in range(n):
-        qty = data[i][0]
-        oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
-        obj[f"x_{i}"] = qty
-        budget[f"x_{i}"] = qty
-        row_coeffs.append({f"x_{i}": qty})
+    for orderkey, linenumber, qty in data:
+        x = f"x_{orderkey}_{linenumber}"
+        oracle_solver.add_variable(x, VarType.BINARY)
+        obj[x] = qty
+        budget[x] = qty
+        row_coeffs.append({x: qty})
     z = emit_hard_inner_max(
         oracle_solver,
         "cmax",
         row_coeffs,
-        max(r[0] for r in data),
+        max(r[2] for r in data),
     )
     budget[z] = -1.0
     oracle_solver.add_constraint(budget, "<=", 30.0, name="sum_le_max")
@@ -249,6 +258,7 @@ def test_composed_reducer_as_bound(decidb_cli, duckdb_conn, oracle_solver):
     assert (
         abs(total - result.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={total}, Oracle={result.objective_value}"
+    judge_against_oracle(rows, cols, result, by_template({"x": _LINE.format(d="x")}))
 
 
 def test_reversed_per_row_bound(decidb_cli):
@@ -330,6 +340,7 @@ def test_row_varying_bound_collapses_to_tightest_on_either_side(decidb_cli, orac
         result = oracle_solver.solve()
         assert result.status == SolverStatus.OPTIMAL
         assert actual_sum == pytest.approx(result.objective_value)
+        judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}))
 
 
 def test_row_scoped_decision_as_aggregate_bound_answers(decidb_cli, scope_solver):

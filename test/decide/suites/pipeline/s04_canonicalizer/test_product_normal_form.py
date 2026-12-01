@@ -11,7 +11,8 @@ import re
 import pytest
 
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
-from testkit.judge.answer import judge_rows
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle, judge_rows
 from suites.language.scope_cases import answer
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 from testkit.judge.errors import INFEASIBLE
@@ -26,6 +27,13 @@ def _values(rows, cols, name):
     ci = {c: i for i, c in enumerate(cols)}
     by_id = {int(r[ci["id"]]): float(r[ci[name]]) for r in rows}
     return [by_id[i] for i, _, _ in _ROWS]
+
+
+def _judge(rows, cols, result, names, rel):
+    """DeciDB's whole answer over ``_TABLE``, each decision of ``names`` on row i as the oracle's ``{name}_{i}``,
+    against the oracle's model, with the optimum within ``rel`` of its scale."""
+    tolerance = rel * max(1.0, abs(result.objective_value))
+    judge_against_oracle(rows, cols, result, by_data(_ROWS, names), tolerance=tolerance)
 
 
 def _variables(oracle_solver, names, var_type=VarType.CONTINUOUS):
@@ -94,6 +102,7 @@ class TestEverySpellingIsOnePolynomial:
         ys = _values(rows, cols, "y") if "y" in names else [0.0] * len(_ROWS)
         actual = sum(value(w, x, y) - c * x for (_, w, c), x, y in zip(_ROWS, xs, ys))
         assert actual == pytest.approx(result.objective_value, rel=ORACLE_GAP, abs=ORACLE_GAP)
+        _judge(rows, cols, result, names, ORACLE_GAP)
 
     # The limit is the other place a square is read: a constant coefficient, and a data weight (a row-varying Q). The
     # spelling is already read in the objective above, and both clauses read it through the same splitter
@@ -121,6 +130,7 @@ class TestEverySpellingIsOnePolynomial:
         xs = _values(rows, cols, "x")
         assert sum(c * x for (_, _, c), x in zip(_ROWS, xs)) == pytest.approx(result.objective_value, rel=ORACLE_GAP)
         assert sum(value(w, x, 0.0) for (_, w, _), x in zip(_ROWS, xs)) <= 10 + SOLVER
+        _judge(rows, cols, result, ["x"], ORACLE_GAP)
 
     # The two ways a Q weight reaches HiGHS: a constant coefficient on a product, and a POWER of a data-weighted
     # decision.
@@ -148,6 +158,7 @@ class TestEverySpellingIsOnePolynomial:
         xs = _values(rows, cols, "x")
         actual = sum(weight(w) * x * x - c * x for (_, w, c), x in zip(_ROWS, xs))
         assert actual == pytest.approx(result.objective_value, rel=ORACLE_GAP, abs=ORACLE_GAP)
+        _judge(rows, cols, result, ["x"], ORACLE_GAP)
 
     def test_square_under_a_query_wide_factor(self, decidb_cli_gurobi, oracle_solver):
         """A factor on the reducer known only when the query runs is multiplied into the square's weight. Its sign is
@@ -171,6 +182,7 @@ class TestEverySpellingIsOnePolynomial:
         xs = _values(rows, cols, "x")
         actual = sum(0.5 * x * x - c * x for (_, _, c), x in zip(_ROWS, xs))
         assert actual == pytest.approx(result.objective_value, rel=ORACLE_GAP, abs=ORACLE_GAP)
+        _judge(rows, cols, result, ["x"], ORACLE_GAP)
 
     def test_power_one_is_the_decision(self, decidb_cli, oracle_solver):
         """POWER(x, 1) is x, as SQL evaluates it."""
@@ -189,6 +201,7 @@ class TestEverySpellingIsOnePolynomial:
         assert result.status == SolverStatus.OPTIMAL
         xs = _values(rows, cols, "x")
         assert sum(c * x for (_, _, c), x in zip(_ROWS, xs)) == pytest.approx(result.objective_value, rel=SOLVER)
+        _judge(rows, cols, result, ["x"], SOLVER)
 
     # POWER(x, 0) is a per-row constant in a clause and in the objective: two places the 1 is read.
     @pytest.mark.parametrize(
@@ -217,6 +230,7 @@ class TestEverySpellingIsOnePolynomial:
         assert result.status == SolverStatus.OPTIMAL
         xs = _values(rows, cols, "x")
         assert sum(c * x for (_, _, c), x in zip(_ROWS, xs)) == pytest.approx(result.objective_value, rel=SOLVER)
+        _judge(rows, cols, result, ["x"], SOLVER)
 
     # The count is held below the limit, at it, and above it (the row is infeasible).
     @pytest.mark.parametrize("rows", [3, 5, 6], ids=["fewer rows", "as many rows", "more rows"])
@@ -244,6 +258,10 @@ class TestEverySpellingIsOnePolynomial:
         out, cols = decidb_cli.execute(sql)
         xi = cols.index("x")
         assert sum(float(r[xi]) for r in out) == pytest.approx(result.objective_value, rel=SOLVER)
+        ids = [(i + 1,) for i in range(rows)]  # the id of x_i's row
+        judge_against_oracle(
+            out, cols, result, by_data(ids, ["x"]), tolerance=SOLVER * max(1.0, result.objective_value)
+        )
 
 
 def _canonical(decidb_cli, constraint):
@@ -310,6 +328,7 @@ class TestBooleanProducts:
         square = (lambda b, d: b * b) if term == "b*b" else (lambda b, d: (b + d) ** 2)
         actual = sum(c * b + w * d - square(b, d) for (_, w, c), b, d in zip(_ROWS, bs, ds))
         assert actual == pytest.approx(result.objective_value, abs=SOLVER)
+        judge_against_oracle(rows, cols, result, by_data(_ROWS, ["b", "d"]), tolerance=SOLVER)
 
 
 class TestShapeCheckRefusals:

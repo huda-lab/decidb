@@ -25,9 +25,14 @@ Cites: guide §5.3, D71.
 
 import pytest
 from testkit.harness.output import DeciDBCliError
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 
+# A nation-scoped keepN is the oracle's keepN_<nation key>; a customer-scoped keepC is keepC_<customer key>.
+_BY_NATION = by_template({"keepN": "keepN_{n_nationkey}"})
+_BY_CUSTOMER = by_template({"keepC": "keepC_{c_custkey}"})
 
 # ---------------------------------------------------------------------------
 # Shared data helper
@@ -153,10 +158,10 @@ def test_qualified_and_unqualified_diverge(decidb_cli, duckdb_conn, oracle_solve
             {names[n]: weight(n) for n in nation_ids},
             ObjSense.MINIMIZE,
         )
-        return oracle_solver.solve().objective_value
+        return oracle_solver.solve()
 
-    qualified, _ = decidb_cli.execute(template.format(reducer="per n: (n.n_nationkey + 1) * keepN"))
-    unqualified, _ = decidb_cli.execute(template.format(reducer="(n.n_nationkey + 1) * keepN"))
+    qualified, q_cols = decidb_cli.execute(template.format(reducer="per n: (n.n_nationkey + 1) * keepN"))
+    unqualified, u_cols = decidb_cli.execute(template.format(reducer="(n.n_nationkey + 1) * keepN"))
 
     q_keep = _keep_by_nation(qualified, 1, 2)
     u_keep = _keep_by_nation(unqualified, 1, 2)
@@ -164,8 +169,12 @@ def test_qualified_and_unqualified_diverge(decidb_cli, duckdb_conn, oracle_solve
     q_obj = sum((n + 1) * q_keep.get(n, 0) for n in nation_ids)
     u_obj = sum((n + 1) * row_count[n] * u_keep.get(n, 0) for n in nation_ids)
 
-    assert abs(q_obj - solve_oracle(lambda n: float(n + 1), "q")) < ORACLE_GAP
-    assert abs(u_obj - solve_oracle(lambda n: float((n + 1) * row_count[n]), "u")) < ORACLE_GAP
+    q_oracle = solve_oracle(lambda n: float(n + 1), "q")
+    assert abs(q_obj - q_oracle.objective_value) < ORACLE_GAP
+    u_oracle = solve_oracle(lambda n: float((n + 1) * row_count[n]), "u")
+    assert abs(u_obj - u_oracle.objective_value) < ORACLE_GAP
+    judge_against_oracle(qualified, q_cols, q_oracle, _BY_NATION)
+    judge_against_oracle(unqualified, u_cols, u_oracle, _BY_NATION)
 
     # The two forms are different optimization problems: scoring the unqualified
     # solution under the qualified objective must not beat the qualified optimum.
@@ -214,19 +223,19 @@ def test_three_relation_composite_qualifier_differs_from_single_and_unqualified(
             oracle_solver.add_variable(names[ck], VarType.BINARY)
         oracle_solver.add_constraint({names[ck]: 1.0 for ck in custkeys}, ">=", 10.0, name="keep_floor")
         oracle_solver.set_objective({names[ck]: weight(ck) for ck in custkeys}, ObjSense.MINIMIZE)
-        return oracle_solver.solve().objective_value
+        return oracle_solver.solve()
 
     # A customer's objective weight of 1e6 or more is a number of the model the solver is handed.
     large = lambda weight: any(abs(weight(ck)) >= 1e6 for ck in custkeys)  # noqa: E731
-    single, _ = decidb_cli.execute(
+    single, single_cols = decidb_cli.execute(
         template.format(nation_key=nation_key, reducer="per c: c.c_acctbal * keepC"),
         expect_number_range=large(lambda ck: acctbal[ck]),
     )
-    composite, _ = decidb_cli.execute(
+    composite, composite_cols = decidb_cli.execute(
         template.format(nation_key=nation_key, reducer="per c,o: c.c_acctbal * keepC"),
         expect_number_range=large(lambda ck: acctbal[ck] * order_count[ck]),
     )
-    unqualified, _ = decidb_cli.execute(
+    unqualified, unqualified_cols = decidb_cli.execute(
         template.format(nation_key=nation_key, reducer="c.c_acctbal * keepC"),
         expect_number_range=large(lambda ck: acctbal[ck] * row_count[ck]),
     )
@@ -239,9 +248,15 @@ def test_three_relation_composite_qualifier_differs_from_single_and_unqualified(
     composite_obj = sum(acctbal[ck] * order_count[ck] * composite_keep.get(ck, 0) for ck in custkeys)
     unqualified_obj = sum(acctbal[ck] * row_count[ck] * unqualified_keep.get(ck, 0) for ck in custkeys)
 
-    assert abs(single_obj - solve_oracle(lambda ck: acctbal[ck], "single")) < ORACLE_GAP
-    assert abs(composite_obj - solve_oracle(lambda ck: acctbal[ck] * order_count[ck], "composite")) < ORACLE_GAP
-    assert abs(unqualified_obj - solve_oracle(lambda ck: acctbal[ck] * row_count[ck], "unqualified")) < ORACLE_GAP
+    single_oracle = solve_oracle(lambda ck: acctbal[ck], "single")
+    assert abs(single_obj - single_oracle.objective_value) < ORACLE_GAP
+    composite_oracle = solve_oracle(lambda ck: acctbal[ck] * order_count[ck], "composite")
+    assert abs(composite_obj - composite_oracle.objective_value) < ORACLE_GAP
+    unqualified_oracle = solve_oracle(lambda ck: acctbal[ck] * row_count[ck], "unqualified")
+    assert abs(unqualified_obj - unqualified_oracle.objective_value) < ORACLE_GAP
+    judge_against_oracle(single, single_cols, single_oracle, _BY_CUSTOMER)
+    judge_against_oracle(composite, composite_cols, composite_oracle, _BY_CUSTOMER)
+    judge_against_oracle(unqualified, unqualified_cols, unqualified_oracle, _BY_CUSTOMER)
 
     # Genuinely three different optimization problems, not just three spellings of
     # the same one. Composite vs. single-relation lands on a different 10-customer
@@ -273,7 +288,7 @@ def test_qualified_avg_denominator_is_distinct_entities(decidb_cli, duckdb_conn,
         SUCH THAT SUM(keepN * c.c_acctbal) >= 700000
         MINIMIZE AVG(per n: (n.n_nationkey + 1) * keepN)
     """
-    result, _ = decidb_cli.execute(sql)
+    result, cols = decidb_cli.execute(sql)
     keep = _keep_by_nation(result, 1, 2)
 
     nation_ids, _, acctbal_total = _nation_data(duckdb_conn)
@@ -299,6 +314,7 @@ def test_qualified_avg_denominator_is_distinct_entities(decidb_cli, duckdb_conn,
     assert (
         abs(decidb_obj - oracle.objective_value) < ORACLE_GAP
     ), f"AVG objective mismatch: DeciDB={decidb_obj}, Oracle={oracle.objective_value}"
+    judge_against_oracle(result, cols, oracle, _BY_NATION)
 
 
 # ---------------------------------------------------------------------------
@@ -364,7 +380,7 @@ def test_qualified_reducer_in_constraint(decidb_cli, duckdb_conn, oracle_solver)
         SUCH THAT SUM(per n: (n.n_nationkey + 1) * keepN) <= 20
         MAXIMIZE SUM(keepN * c.c_acctbal)
     """
-    result, _ = decidb_cli.execute(sql)
+    result, cols = decidb_cli.execute(sql)
     keep = _keep_by_nation(result, 1, 2)
 
     nation_ids, _, acctbal_total = _nation_data(duckdb_conn)
@@ -393,6 +409,7 @@ def test_qualified_reducer_in_constraint(decidb_cli, duckdb_conn, oracle_solver)
     assert (
         abs(decidb_obj - oracle.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle.objective_value}"
+    judge_against_oracle(result, cols, oracle, _BY_NATION)
 
 
 # ---------------------------------------------------------------------------
@@ -440,7 +457,7 @@ def test_mixed_qualified_and_unqualified_objective(decidb_cli, duckdb_conn, orac
         SUCH THAT SUM(keepN) >= 3
         MINIMIZE SUM(per n: 1000 * keepN) + SUM(keepN * c.c_acctbal)
     """
-    result, _ = decidb_cli.execute(sql)
+    result, cols = decidb_cli.execute(sql)
     keep = _keep_by_nation(result, 1, 2)
 
     nation_ids, row_count, acctbal_total = _nation_data(duckdb_conn)
@@ -465,6 +482,7 @@ def test_mixed_qualified_and_unqualified_objective(decidb_cli, duckdb_conn, orac
     assert (
         abs(decidb_obj - oracle.objective_value) < ORACLE_GAP
     ), f"Mixed objective mismatch: DeciDB={decidb_obj}, Oracle={oracle.objective_value}"
+    judge_against_oracle(result, cols, oracle, _BY_NATION)
 
 
 # ---------------------------------------------------------------------------
@@ -490,7 +508,7 @@ def test_qualified_reducer_scalar_times_entity_data_is_weighted_and_deduplicated
         SUCH THAT SUM(per n: (n.n_nationkey + 1) * cap) <= 300
         MAXIMIZE cap
     """
-    result, _ = decidb_cli.execute(sql)
+    result, cols = decidb_cli.execute(sql)
     cap_values = {int(row[2]) for row in result}
     assert len(cap_values) == 1, f"cap must be one value for the query, got {cap_values}"
     cap_value = cap_values.pop()
@@ -503,9 +521,11 @@ def test_qualified_reducer_scalar_times_entity_data_is_weighted_and_deduplicated
     oracle_solver.add_variable("cap", VarType.INTEGER, lb=0.0)
     oracle_solver.add_constraint({"cap": float(weight_sum)}, "<=", 300.0, name="cap_bound")
     oracle_solver.set_objective({"cap": 1.0}, ObjSense.MAXIMIZE)
-    oracle_cap = oracle_solver.solve().objective_value
+    oracle = oracle_solver.solve()
+    oracle_cap = oracle.objective_value
 
     assert abs(cap_value - oracle_cap) < ORACLE_GAP, f"cap mismatch: DeciDB={cap_value}, Oracle={oracle_cap}"
+    judge_against_oracle(result, cols, oracle, by_template({"cap": "cap"}))
 
 
 # ---------------------------------------------------------------------------
@@ -890,7 +910,7 @@ def test_qualified_reducer_as_a_bound(decidb_cli, duckdb_conn, oracle_solver):
     is 2; the join repeats each nation once per customer, and the row-weighted sum is
     3057, which would make the bound 122 and let every nation be kept.
     """
-    result, _ = decidb_cli.execute(
+    result, cols = decidb_cli.execute(
         """
         SELECT c.c_custkey, n.n_nationkey, keepN
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
@@ -939,3 +959,4 @@ def test_qualified_reducer_as_a_bound(decidb_cli, duckdb_conn, oracle_solver):
         abs(decidb_obj - oracle.objective_value) < ORACLE_GAP
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={oracle.objective_value}"
     assert sum(keep.values()) == 2, f"row-weighted bound would admit all four nations, got {keep}"
+    judge_against_oracle(result, cols, oracle, _BY_NATION)

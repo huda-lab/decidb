@@ -50,6 +50,8 @@ from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.harness.config import DirectSolve, Mode
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 
 
 def _agrees_with_oracle(cli, solver, sql, rows, clauses, objective=None):
@@ -177,6 +179,7 @@ def test_scaled_max_constraint(decidb_cli, oracle_solver):
     # And the constraint the user wrote actually holds.
     for r in rows:
         assert 2.0 * int(r[ci["x"]]) * float(r[ci["v"]]) <= 10.0 + SOLVER
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]), tolerance=SOLVER)
 
 
 def test_scaled_max_in_composed_constraint(decidb_cli, oracle_solver):
@@ -221,6 +224,7 @@ def test_scaled_max_in_composed_constraint(decidb_cli, oracle_solver):
     vs = dict(data)
     lhs = sum(xs.values()) + 2.0 * max(xs[i] * vs[i] for i in xs)
     assert lhs <= 12.0 + SOLVER, f"constraint violated: {lhs} > 12"
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]), tolerance=SOLVER)
 
 
 def test_negative_scale_on_max_constraint(decidb_cli, scope_solver):

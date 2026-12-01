@@ -304,8 +304,11 @@ statement: `x0`, `x1`, ... for a per-row `x`); `judge_language(model, answer, cl
 `language`, in the language oracle's order and words.
 
 **The strict judgment (`testkit/judge/strict.py`).** Every test runs inside `strictly()`, an autouse fixture of
-`conftest.py`. There `compare_solutions`, after its own checks, judges DeciDB's rows against the whole model the oracle
-solved, every check enforced: `by_data(oracle_data, decide_var_names)`, `recorded` with the model of the observed
+`conftest.py`. There `judge_against_oracle(rows, cols, oracle_result, align, tolerance=...)` judges DeciDB's rows,
+lined up by the test's alignment, against the whole model the oracle solved, every check enforced; a test that
+compares more than the objective calls it. `compare_solutions`, after its own checks, calls it with
+`by_data(oracle_data, decide_var_names)`. A keyed decision lines up with `by_template({"x": "x_{key}"})`, a
+query-wide one with `by_template({"cap": "cap"})`. The judgment uses `recorded` with the model of the observed
 solve that returned `oracle_result` (`observe_solves()` in `testkit/oracle/recorder.py`, which changes no key and no
 cache entry), the restated objective at the call's `Abs(tolerance)`, and each `ROUND(<column>, n)` of the test's
 DECIDE SQL as the column's rounding. `by_data` pairs by rank: each row of `oracle_data` starts with the columns the

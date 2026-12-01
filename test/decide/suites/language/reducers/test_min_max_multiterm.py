@@ -43,6 +43,8 @@ from testkit.oracle.encodings import (
     group_indices,
 )
 from testkit.oracle.tolerance import QUADRATIC
+from testkit.judge.alignment import Placed, by_template, mapped
+from testkit.judge.answer import judge_against_oracle
 
 
 LINEITEM_FILTER = "l_orderkey <= 10"
@@ -539,6 +541,7 @@ def test_per_outer_min_entity_scoped(decidb_cli, duckdb_conn, oracle_solver):
     assert abs(decidb_obj - result.objective_value) < QUADRATIC, (
         f"Objective mismatch: DeciDB={decidb_obj:.4f}, " f"Oracle={result.objective_value:.4f}"
     )
+    judge_against_oracle(rows, cols, result, by_template({"keepN": "keepN_{n_nationkey}"}), tolerance=QUADRATIC)
 
 
 # ===========================================================================
@@ -744,10 +747,18 @@ def test_a_composed_clause_reads_each_tuple_of_a_qualified_reducer_once(decidb_c
     oracle_solver.add_constraint({"x_a": 1.0, "x_b": 1.0, "m": 1.0}, "<=", 25.0, name="composed")
     oracle_solver.set_objective({"x_a": 1.0, "x_b": 1.0}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
-    rows, _ = decidb_cli.execute(sql)
+    rows, cols = decidb_cli.execute(sql)
     by_id = {row[0]: row[1] for row in rows}
     assert by_id[1] == pytest.approx(by_id[2])
     assert by_id[1] + by_id[3] == pytest.approx(result.objective_value)
+    # The answer prints the id, not the depot: rows 1 and 2 read depot a's x, row 3 depot b's.
+    depot_of = {1: "x_a", 2: "x_a", 3: "x_b"}
+
+    def place(found):
+        for row in range(len(found.rows)):
+            yield Placed(variable=depot_of[found.cell(row, "id")], value=found.cell(row, "x"), row=row, column="x")
+
+    judge_against_oracle(rows, cols, result, mapped(place, set(depot_of.values()).__contains__, decisions=["x"]))
 
 
 @pytest.mark.parametrize(

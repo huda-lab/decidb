@@ -18,6 +18,8 @@ import io
 
 import pytest
 
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 from suites.diagnose import relation as _diagnose_relation
@@ -43,6 +45,21 @@ def _remedy(rows, variable):
     }
     assert len(changes) == 1, f"remedy for {variable} is not single-valued: {changes}"
     return changes.pop()
+
+
+def _csv_answer(stdout):
+    """A `.mode csv` answer as its rows and columns, each cell a number where it reads as one."""
+
+    def cell(text):
+        for kind in (int, float):
+            try:
+                return kind(text)
+            except ValueError:
+                pass
+        return None if text == "NULL" else text
+
+    columns, *body = csv.reader(io.StringIO(stdout))
+    return [[cell(text) for text in row] for row in body], columns
 
 
 def _escape(rows, variable):
@@ -557,7 +574,7 @@ class TestScopedRemedy:
         assert remedy.startswith("when "), remedy
 
         fixed = (
-            "SELECT region, buy FROM items DECIDE buy(REAL) "
+            "SELECT id, region, buy FROM items DECIDE buy(REAL) "
             f"SUCH THAT when id <= 3: buy <= 100 AND {remedy.replace('<cap>', '7')} "
             "MAXIMIZE SUM(buy * w)"
         )
@@ -580,6 +597,7 @@ class TestScopedRemedy:
 
         values = sorted(float(r["buy"]) for r in csv.DictReader(io.StringIO(result.stdout)))
         assert values == sorted(expected.variable_values[f"buy_{i}"] for i in range(1, 7))
+        judge_against_oracle(*_csv_answer(result.stdout), expected, by_template({"buy": "buy_{id}"}))
 
 
 def _sliced_query(source, clause_condition):
@@ -618,6 +636,7 @@ def _assert_pasted_remedy_caps_rows_1_2(cli, oracle_solver, model_name, query, r
 
     values = sorted(float(r["x"]) for r in csv.DictReader(io.StringIO(result.stdout)))
     assert values == sorted(expected.variable_values[f"x_{i}"] for i in range(1, 7))
+    judge_against_oracle(*_csv_answer(result.stdout), expected, by_template({"x": "x_{id}"}))
 
 
 _NULL_SLICE_ROWS = "(VALUES (1,NULL),(2,NULL),(3,'a'),(4,'a'),(5,'b'),(6,'b')) t(id,g)"

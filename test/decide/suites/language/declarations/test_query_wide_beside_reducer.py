@@ -23,6 +23,8 @@ Cites: guide §2.2, guide §5.
 from testkit.judge.answer import compare_solutions
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.oracle.tolerance import SOLVER
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 
 
 def _judge_with_scalar(oracle_solver, name, rows, cols, data, x_bounds, s_bounds, groups, cap, sense):
@@ -129,7 +131,7 @@ def test_scalar_slack_oracle_verified(decidb_cli, oracle_solver):
     )
 
     oracle_solver.create_model("scalar_slack")
-    names = [f"x_{i}" for i in range(len(data))]
+    names = [f"x_{row_id}" for row_id, _ in data]
     for n in names:
         oracle_solver.add_variable(n, VarType.INTEGER, lb=0.0, ub=4.0)
     oracle_solver.add_variable("s", VarType.INTEGER, lb=0.0, ub=100.0)
@@ -150,6 +152,7 @@ def test_scalar_slack_oracle_verified(decidb_cli, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     # `s` is one decision for the whole query, so every output row repeats it.
     assert len({int(r[ci["s"]]) for r in rows}) == 1
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}", "s": "s"}), tolerance=SOLVER)
 
 
 def test_scalar_var_in_per_aggregate(decidb_cli, duckdb_conn, oracle_solver):

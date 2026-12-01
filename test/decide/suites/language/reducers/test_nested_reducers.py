@@ -427,10 +427,13 @@ def test_a_data_reducer_scaling_a_decision_inside_a_reducer(
     objective = Objective(ObjSense.MAXIMIZE, reduce("sum", Col("p") * X))
     clauses = [clause(body, per=per)]
     expected_value = sum(p * x for (_, p), x in zip(SCALE_ROWS, expected))
-    assert model.solve(scope_solver, clauses, objective).objective == pytest.approx(expected_value)
+    optimum = model.solve(scope_solver, clauses, objective).objective
+    assert optimum == pytest.approx(expected_value)
     result = decidb_cli.execute_raw(sql)
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
-    assert [row["x"] for row in answer(decidb_cli, sql)] == expected
+    found = answer(decidb_cli, sql)
+    assert [row["x"] for row in found] == expected
+    assert judge_language(model, found, clauses, objective) == pytest.approx(optimum, abs=SOLVER)
 
 
 FACTOR_COLUMNS = ("id", "g", "h", "v", "w")

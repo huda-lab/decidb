@@ -15,6 +15,8 @@ import pytest
 from testkit.judge.answer import compare_solutions
 from testkit.oracle.model import VarType, ObjSense
 from testkit.oracle.tolerance import SOLVER
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.cases.case import RawCase
 from testkit.cases.engine import run
 
@@ -200,6 +202,7 @@ def test_when_is_not_null_predicate(decidb_cli, oracle_solver):
     assert (
         abs(decidb_obj - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]), tolerance=SOLVER)
 
 
 def _model_when_aggregate_string_equality(oracle_solver, data):

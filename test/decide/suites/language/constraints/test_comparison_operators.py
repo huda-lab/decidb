@@ -11,12 +11,12 @@ the remaining operators:
 Cites: guide §3.
 """
 
-
 import pytest
 
 from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import compare_solutions, judge_against_oracle
 
 from testkit.oracle.encodings import add_ne_indicator
 from testkit.oracle.tolerance import L0, QUADRATIC, SOLVER
@@ -368,6 +368,7 @@ def test_sum_not_equal_with_when_binding(decidb_cli, oracle_solver):
     assert (
         abs(decidb_obj - res.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
+    judge_against_oracle(rows, cols, res, by_data(data, ["x"]), tolerance=SOLVER)
 
 
 def test_sum_not_equal_no_when_binding(decidb_cli, oracle_solver):
@@ -416,6 +417,7 @@ def test_sum_not_equal_no_when_binding(decidb_cli, oracle_solver):
     assert (
         abs(decidb_obj - res.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
+    judge_against_oracle(rows, cols, res, by_data(data, ["x"]), tolerance=SOLVER)
 
 
 # ---------------------------------------------------------------------------
@@ -770,6 +772,8 @@ def test_bilinear_bool_int_strict_oracle(decidb_cli, oracle_solver):
     assert (
         abs(decidb_obj - res.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
+    ids = [(i + 1,) for i in range(n_rows)]  # row i of the oracle is id i + 1
+    judge_against_oracle(rows, cols, res, by_data(ids, ["b", "n"]), tolerance=SOLVER)
 
 
 def test_bilinear_int_int_strict_oracle(decidb_cli, oracle_solver):
@@ -825,6 +829,8 @@ def test_bilinear_int_int_strict_oracle(decidb_cli, oracle_solver):
     assert (
         abs(decidb_obj - res.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
+    ids = [(i + 1,) for i in range(n_rows)]  # row i of the oracle is id i + 1
+    judge_against_oracle(rows, cols, res, by_data(ids, ["x", "y"]), tolerance=SOLVER)
 
 
 def test_integer_sum_strict_lt_oracle(decidb_cli, duckdb_conn, oracle_solver):
@@ -874,6 +880,7 @@ def test_integer_sum_strict_lt_oracle(decidb_cli, duckdb_conn, oracle_solver):
     assert (
         abs(decidb_obj - res.objective_value) <= QUADRATIC
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
+    judge_against_oracle(rows, cols, res, by_data(data, ["x"]), tolerance=QUADRATIC)
 
 
 def test_abs_integer_strict_oracle(decidb_cli, oracle_solver):
@@ -918,6 +925,8 @@ def test_abs_integer_strict_oracle(decidb_cli, oracle_solver):
     assert (
         abs(decidb_obj - res.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
+    ids = [(i + 1,) for i in range(n)]  # row i of the oracle is id i + 1
+    judge_against_oracle(rows, cols, res, by_data(ids, ["x"]), tolerance=SOLVER)
 
 
 def test_integer_perrow_strict_oracle(decidb_cli, duckdb_conn, oracle_solver):
@@ -968,6 +977,7 @@ def test_integer_perrow_strict_oracle(decidb_cli, duckdb_conn, oracle_solver):
     assert (
         abs(decidb_obj - res.objective_value) <= QUADRATIC
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
+    judge_against_oracle(rows, cols, res, by_data(data, ["x"]), tolerance=QUADRATIC)
 
 
 # ---------------------------------------------------------------------------
@@ -1138,6 +1148,7 @@ def test_sum_not_equal_mixed_sign_coeffs(decidb_cli, oracle_solver):
     assert (
         abs(decidb_obj - res.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={res.objective_value}"
+    judge_against_oracle(rows, cols, res, by_data(data, ["x"]), tolerance=SOLVER)
 
 
 # --- The integer-step gate on declared types (DecideSideIsWholeNumbered) ---------------------------------------
@@ -1147,7 +1158,7 @@ _GATE_TABLE = "(VALUES (1, 2, 10.0), (2, 3, 20.0), (3, 1, 5.0), (4, 4, 8.0)) t(i
 
 
 def _gate_optimum(oracle_solver, name, vtype, ub, coeffs, limit):
-    """max sum(w * x) s.t. sum(coeffs * x) <= limit, 0 <= x <= ub."""
+    """max sum(w * x) s.t. sum(coeffs * x) <= limit, 0 <= x <= ub: the OPTIMAL result."""
     oracle_solver.create_model(name)
     names = [f"x_{i}" for i in range(len(_GATE_ROWS))]
     for n in names:
@@ -1156,7 +1167,7 @@ def _gate_optimum(oracle_solver, name, vtype, ub, coeffs, limit):
     oracle_solver.set_objective({n: w for n, (_, _, w) in zip(names, _GATE_ROWS)}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
     assert result.status == SolverStatus.OPTIMAL
-    return result.objective_value
+    return result
 
 
 def _gate_objective(rows, cols):
@@ -1176,8 +1187,9 @@ def test_strict_over_a_widened_whole_type(decidb_cli, oracle_solver, narrow):
         MAXIMIZE SUM(x * w)
     """
     )
-    expected = _gate_optimum(oracle_solver, f"strict_{narrow}", VarType.INTEGER, 5, [c for _, c, _ in _GATE_ROWS], 29)
-    assert _gate_objective(rows, cols) == pytest.approx(expected)
+    result = _gate_optimum(oracle_solver, f"strict_{narrow}", VarType.INTEGER, 5, [c for _, c, _ in _GATE_ROWS], 29)
+    assert _gate_objective(rows, cols) == pytest.approx(result.objective_value)
+    judge_against_oracle(rows, cols, result, by_data(_GATE_ROWS, ["x"]))
 
 
 def test_strict_over_a_power(decidb_cli, oracle_solver):
@@ -1190,8 +1202,9 @@ def test_strict_over_a_power(decidb_cli, oracle_solver):
         MAXIMIZE SUM(x * w)
     """
     )
-    expected = _gate_optimum(oracle_solver, "strict_power", VarType.BINARY, 1, [1] * len(_GATE_ROWS), 2)
-    assert _gate_objective(rows, cols) == pytest.approx(expected)
+    result = _gate_optimum(oracle_solver, "strict_power", VarType.BINARY, 1, [1] * len(_GATE_ROWS), 2)
+    assert _gate_objective(rows, cols) == pytest.approx(result.objective_value)
+    judge_against_oracle(rows, cols, result, by_data(_GATE_ROWS, ["x"]))
 
 
 @pytest.mark.parametrize(

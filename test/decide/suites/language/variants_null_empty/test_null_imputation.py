@@ -10,6 +10,8 @@ Cites: guide §3, D67.
 import pytest
 
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 
 
 _CONSTRAINT_ROWS = [
@@ -55,6 +57,7 @@ def test_coalesce_inside_constraint_reducer_matches_oracle(decidb_cli, oracle_so
     actual = {int(row[ci["id"]]): int(row[ci["keep"]]) for row in rows}
     expected = {row_id: round(oracle.variable_values[f"keep_{row_id}"]) for row_id, _, _ in _CONSTRAINT_ROWS}
     assert actual == expected == {1: 1, 2: 1, 3: 0}
+    judge_against_oracle(rows, cols, oracle, by_template({"keep": "keep_{id}"}))
 
 
 @pytest.mark.parametrize("imputer", ["COALESCE", "IFNULL"])
@@ -95,6 +98,7 @@ def test_imputation_inside_objective_reducer_matches_oracle(decidb_cli, oracle_s
     actual = {int(row[ci["id"]]): int(row[ci["keep"]]) for row in rows}
     expected = {row_id: round(oracle.variable_values[f"keep_{row_id}"]) for row_id, _ in source_rows}
     assert actual == expected == {1: 0, 2: 0, 3: 1}
+    judge_against_oracle(rows, cols, oracle, by_template({"keep": "keep_{id}"}))
 
 
 # The objective reads the same refusal through the same check as a constraint (DecideShapeCheck::CheckSide), so the

@@ -19,6 +19,8 @@ from testkit.oracle.model import VarType, ObjSense
 from testkit.judge.answer import compare_solutions
 from testkit.oracle.encodings import add_bool_and, add_ne_indicator, group_indices
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 
 
 _VALUES_4 = "VALUES ('a', 10), ('b', 5), ('c', 8), ('d', 3)"
@@ -601,13 +603,14 @@ def test_an_avg_that_reads_no_row_is_dropped_from_the_objective(decidb_cli, orac
         ORDER BY name
     """
     oracle_solver.create_model("avg_reads_no_row")
-    names = [f"x_{i}" for i in range(4)]
+    names = [f"x_{name}" for name in "abcd"]
     for name in names:
         oracle_solver.add_variable(name, VarType.CONTINUOUS, lb=0.0, ub=5.0)
     oracle_solver.set_objective({name: 1.0 for name in names}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
-    rows, _ = decidb_cli.execute(sql)
+    rows, cols = decidb_cli.execute(sql)
     assert [row[1] for row in rows] == pytest.approx([result.variable_values[name] for name in names])
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{name}"}))
 
 
 def test_avg_of_squares_in_a_constraint_divides_by_the_row_count(decidb_cli_gurobi, oracle_solver):
@@ -622,7 +625,7 @@ def test_avg_of_squares_in_a_constraint_divides_by_the_row_count(decidb_cli_guro
     """
     values = [10.0, 5.0, 8.0, 3.0]
     oracle_solver.create_model("avg_square_constraint")
-    names = [f"x_{i}" for i in range(4)]
+    names = [f"x_{name}" for name in "abcd"]
     for name in names:
         oracle_solver.add_variable(name, VarType.CONTINUOUS, lb=0.0, ub=20.0)
     oracle_solver.add_quadratic_constraint(
@@ -634,8 +637,9 @@ def test_avg_of_squares_in_a_constraint_divides_by_the_row_count(decidb_cli_guro
     )
     oracle_solver.set_objective({name: 1.0 for name in names}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
-    rows, _ = decidb_cli_gurobi.execute(sql)
+    rows, cols = decidb_cli_gurobi.execute(sql)
     assert [row[1] for row in rows] == pytest.approx([result.variable_values[name] for name in names], abs=ORACLE_GAP)
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{name}"}))
 
 
 @pytest.mark.smoke
@@ -651,7 +655,7 @@ def test_avg_of_squares_in_the_objective_divides_by_the_row_count(decidb_cli, or
     """
     values = [10.0, 5.0, 8.0, 3.0]
     oracle_solver.create_model("avg_square_objective")
-    names = [f"x_{i}" for i in range(4)]
+    names = [f"x_{name}" for name in "abcd"]
     for name in names:
         oracle_solver.add_variable(name, VarType.CONTINUOUS, lb=0.0, ub=6.0)
     oracle_solver.set_quadratic_objective(
@@ -661,5 +665,6 @@ def test_avg_of_squares_in_the_objective_divides_by_the_row_count(decidb_cli, or
         constant=sum(value * value for value in values) / 4,
     )
     result = oracle_solver.solve()
-    rows, _ = decidb_cli.execute(sql)
+    rows, cols = decidb_cli.execute(sql)
     assert [row[1] for row in rows] == pytest.approx([result.variable_values[name] for name in names], abs=ORACLE_GAP)
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{name}"}))

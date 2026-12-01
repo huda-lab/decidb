@@ -17,6 +17,8 @@ Cites: guide §5, guide §5.2, D52, D70, S3.
 import pytest
 
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 
 
 def test_column_bound_reduces_to_tightest_per_group(decidb_cli, oracle_solver):
@@ -56,6 +58,7 @@ def test_column_bound_reduces_to_tightest_per_group(decidb_cli, oracle_solver):
 
     assert by_group == {"a": 10, "b": 7}
     assert sum(by_group.values()) == pytest.approx(result.objective_value)
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}))
 
 
 def test_column_bound_varying_within_a_per_class_is_one_instance_per_cap(decidb_cli):
@@ -162,3 +165,4 @@ def test_figure1_paper_query_matches_published_output(decidb_cli, oracle_solver)
     assert result.variable_values["ship_T3"] == pytest.approx(0.0)
     assert result.variable_values["open_D1"] == pytest.approx(1.0)
     assert result.variable_values["open_D2"] == pytest.approx(0.0)
+    judge_against_oracle(rows, cols, result, by_template({"open": "open_{depotID}", "ship": "ship_{routeID}"}))

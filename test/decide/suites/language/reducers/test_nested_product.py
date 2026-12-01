@@ -48,6 +48,8 @@ import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.oracle.tolerance import SOLVER
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 
 
 # The columns are deliberately DECIMAL(2,1): `price + x` widens to DECIMAL(3,1),
@@ -126,6 +128,7 @@ def test_nested_product_oracle(decidb_cli, oracle_solver):
     # And the constraint as the user wrote it actually holds.
     lhs = sum(float(r[ci["q"]]) * (price + int(r[ci["x"]])) for r, (_, _, price) in zip(rows, _ROWS))
     assert lhs <= _CAP + SOLVER, f"user-written constraint violated: {lhs} > {_CAP}"
+    judge_against_oracle(rows, cols, result, by_data(_ROWS, ["x"]), tolerance=SOLVER)
 
 
 def test_nested_product_subtraction(decidb_cli, oracle_solver):
@@ -168,6 +171,7 @@ def test_nested_product_subtraction(decidb_cli, oracle_solver):
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
     lhs = sum(float(r[ci["q"]]) * (price - int(r[ci["x"]])) for r, (_, _, price) in zip(rows, _ROWS))
     assert lhs >= bound - SOLVER, f"user-written constraint violated: {lhs} < {bound}"
+    judge_against_oracle(rows, cols, result, by_data(_ROWS, ["x"]), tolerance=SOLVER)
 
 
 def test_nested_product_scaled_reducer(decidb_cli):

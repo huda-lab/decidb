@@ -24,6 +24,8 @@ from testkit.harness.output import DeciDBCliError
 
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.judge.errors import INFEASIBLE
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 
 _ROWS = [(0, 1), (1, 2), (2, 3)]
 _SOURCE = "(VALUES (0, 1), (1, 2), (2, 3)) t(id, v)"
@@ -118,12 +120,13 @@ def test_bool_bound_outside_domain_matches_oracle(decidb_cli, oracle_solver, bou
             decidb_cli.assert_error(sql, match=INFEASIBLE)
         return
     assert result.status == SolverStatus.OPTIMAL
-    rows, _ = decidb_cli.execute(sql)
+    rows, cols = decidb_cli.execute(sql)
     assert [row[0] for row in rows] == [row[0] for row in _ROWS]
     values = [row[1] for row in rows]
     assert all(value in (0, 1) for value in values), values
     assert values == [round(result.variable_values[name]) for name in names], (values, result.variable_values)
     assert sum(_ROWS[i][1] * values[i] for i in range(len(_ROWS))) == pytest.approx(result.objective_value)
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}))
 
 
 @pytest.mark.parametrize("bound", _BOUNDS, ids=[b[0] for b in _BOUNDS])
@@ -146,9 +149,10 @@ def test_bool_bound_outside_domain_with_when_matches_oracle(decidb_cli, oracle_s
             decidb_cli.assert_error(sql, match=INFEASIBLE)
         return
     assert result.status == SolverStatus.OPTIMAL
-    rows, _ = decidb_cli.execute(sql)
+    rows, cols = decidb_cli.execute(sql)
     values = [row[1] for row in rows]
     assert values == [round(result.variable_values[name]) for name in names], (values, result.variable_values)
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}))
 
 
 def test_bool_bound_outside_domain_diagnose_raises_the_same_error(decidb_cli):

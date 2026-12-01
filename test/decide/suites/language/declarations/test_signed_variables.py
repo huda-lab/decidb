@@ -35,6 +35,8 @@ from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import ORACLE_GAP, SOLVER
 from testkit.judge.errors import INFEASIBLE
+from testkit.judge.alignment import Placed, mapped
+from testkit.judge.answer import judge_against_oracle
 
 
 def test_signed_linear(decidb_cli, duckdb_conn, oracle_solver):
@@ -592,6 +594,7 @@ class _Lift:
     def solve(self, solver):
         solver.create_model("lifted_floor")
         name = {instance: f"x{index}" for index, instance in enumerate(self.instances())}
+        self.names = name
         cost = {}
         for instance, column in name.items():
             rows = [r for r in self.rows if self.instance(r) == instance]
@@ -619,6 +622,17 @@ class _Lift:
         total = sum(seen.values()) if self.once else sum(shown[r["id"]] for r in self.rows)
         assert total == pytest.approx(result.objective_value, abs=ORACLE_GAP), shown
 
+    def alignment(self):
+        """Each row's x on the oracle's column of the instance the row reads: the answer prints the id, not the key."""
+        column_of = {row["id"]: self.names[self.instance(row)] for row in self.rows}
+
+        def place(answer):
+            for row in range(len(answer.rows)):
+                column = column_of[answer.cell(row, "id")]
+                yield Placed(variable=column, value=answer.cell(row, "x"), row=row, column="x")
+
+        return mapped(place, set(self.names.values()).__contains__, decisions=["x"])
+
 
 def _lift_check(cli, scope_solver, case):
     result = case.solve(scope_solver)
@@ -630,6 +644,7 @@ def _lift_check(cli, scope_solver, case):
         assert result.status == SolverStatus.OPTIMAL, result.status
         rows, columns = cli.execute(sql)
         case.judge(rows, columns, result)
+        judge_against_oracle(rows, columns, result, case.alignment())
 
 
 def _lift_query(rows, decide, columns=_LIFT_COLUMNS, objective="MINIMIZE SUM(x)"):

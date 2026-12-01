@@ -30,7 +30,8 @@ Cites: guide §3.
 
 import pytest
 
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import compare_solutions, judge_against_oracle
 from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.tolerance import SOLVER
 
@@ -61,9 +62,10 @@ def _objective(rows) -> int:
     return sum(int(row[1]) for row in rows)
 
 
-def _oracle_objective(oracle_solver, trailing_when: bool) -> float:
+def _oracle_outer(oracle_solver, trailing_when: bool):
     """Solve the same two problems independently, inner first, exactly as the
-    nesting does: the inner optimum is the outer's budget."""
+    nesting does: the inner optimum is the outer's budget. The outer solve's result,
+    whose ``x_{id}`` is the answer's ``x`` on row ``id``."""
     oracle_solver.create_model("nested_inner")
     inner_obj = {}
     for i in (1, 2):
@@ -82,7 +84,7 @@ def _oracle_objective(oracle_solver, trailing_when: bool) -> float:
         # WHEN grp = 'a' selects row 1 only, so the gated SUM covers x_1 alone.
         oracle_solver.add_constraint({"x_1": 1.0}, "<=", 5.0, name="when_gated_cap")
     oracle_solver.set_objective(outer_obj, ObjSense.MAXIMIZE)
-    return oracle_solver.solve().objective_value
+    return oracle_solver.solve()
 
 
 def test_nested_decide_then_outer_when_oracle(decidb_cli, oracle_solver):
@@ -91,10 +93,12 @@ def test_nested_decide_then_outer_when_oracle(decidb_cli, oracle_solver):
     This is the shape that used to raise `syntax error at or near "WHEN"`, because
     the inner clause's reduction disarmed the outer clause's lexer state.
     """
-    rows, _ = decidb_cli.execute(_outer(_INNER, trailing_when=True))
+    rows, cols = decidb_cli.execute(_outer(_INNER, trailing_when=True))
     assert len(rows) == 2
-    expected = _oracle_objective(oracle_solver, trailing_when=True)
+    result = _oracle_outer(oracle_solver, trailing_when=True)
+    expected = result.objective_value
     assert abs(_objective(rows) - expected) < SOLVER, f"DeciDB={_objective(rows)}, Oracle={expected}"
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
 def test_nested_split_order_inner_then_outer_when(decidb_cli, oracle_solver):
@@ -103,18 +107,22 @@ def test_nested_split_order_inner_then_outer_when(decidb_cli, oracle_solver):
     The split order routes through ``decide_declaration`` rather than
     ``decide_clause``, a different pop site, so it is worth pinning separately.
     """
-    rows, _ = decidb_cli.execute(_outer(_INNER_SPLIT_ORDER, trailing_when=True))
+    rows, cols = decidb_cli.execute(_outer(_INNER_SPLIT_ORDER, trailing_when=True))
     assert len(rows) == 2
-    expected = _oracle_objective(oracle_solver, trailing_when=True)
+    result = _oracle_outer(oracle_solver, trailing_when=True)
+    expected = result.objective_value
     assert abs(_objective(rows) - expected) < SOLVER, f"DeciDB={_objective(rows)}, Oracle={expected}"
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
 def test_nested_decide_without_outer_when(decidb_cli, oracle_solver):
     """Nesting with no trailing ``WHEN`` worked before the fix and still does."""
-    rows, _ = decidb_cli.execute(_outer(_INNER, trailing_when=False))
+    rows, cols = decidb_cli.execute(_outer(_INNER, trailing_when=False))
     assert len(rows) == 2
-    expected = _oracle_objective(oracle_solver, trailing_when=False)
+    result = _oracle_outer(oracle_solver, trailing_when=False)
+    expected = result.objective_value
     assert abs(_objective(rows) - expected) < SOLVER, f"DeciDB={_objective(rows)}, Oracle={expected}"
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
 def test_case_when_after_a_nested_clause_lexes_as_sql(decidb_cli):
@@ -181,7 +189,7 @@ _LEVEL_2 = (
 )
 
 
-def _oracle_chain(oracle_solver, levels) -> float:
+def _oracle_chain(oracle_solver, levels):
     """Solve a chain of two-variable maximizations independently, outermost last.
 
     ``levels`` is one ``(upper_bound, cap, adjust)`` triple per level from the
@@ -189,7 +197,8 @@ def _oracle_chain(oracle_solver, levels) -> float:
     ``upper_bound``; ``cap`` is ``None`` for no sum constraint, the string
     ``"budget"`` to reuse the previous level's result, or an explicit number. The
     level then passes ``result + adjust`` outward, mirroring what its SELECT list
-    reports.
+    reports. The outermost level's result, and the alignment of the outer answer's
+    ``x`` with that level's ``v{level}_{id}``, come back beside it.
     """
     carried = None
     for level, (ub, cap, adjust) in enumerate(levels):
@@ -202,22 +211,24 @@ def _oracle_chain(oracle_solver, levels) -> float:
             bound = carried if cap == "budget" else cap
             oracle_solver.add_constraint(obj, "<=", bound, name=f"cap_{level}")
         oracle_solver.set_objective(obj, ObjSense.MAXIMIZE)
-        carried = oracle_solver.solve().objective_value + adjust
-    return carried
+        result = oracle_solver.solve()
+        carried = result.objective_value + adjust
+    return carried, result, by_template({"x": f"v{len(levels) - 1}_{{id}}"})
 
 
 def test_three_levels_of_decide_nesting(decidb_cli, oracle_solver):
     """A DECIDE subquery inside a DECIDE subquery. Two levels always planned; the
     third is the level whose subquery was still unplanned at canonicalization."""
-    rows, _ = decidb_cli.execute(_outer(_LEVEL_2, trailing_when=False))
+    rows, cols = decidb_cli.execute(_outer(_LEVEL_2, trailing_when=False))
     assert len(rows) == 2
     # Level 3 caps at 4 each (8), level 2 carries 8 - 3 = 5, level 1 is budgeted
     # by that with a slack cap of 9 each.
-    expected = _oracle_chain(
+    expected, result, align = _oracle_chain(
         oracle_solver,
         [(4.0, None, -3.0), (1e6, "budget", 0.0), (9.0, "budget", 0.0)],
     )
     assert abs(_objective(rows) - expected) < SOLVER, f"DeciDB={_objective(rows)}, Oracle={expected}"
+    judge_against_oracle(rows, cols, result, align, tolerance=SOLVER)
 
 
 def test_plain_subquery_inside_a_nested_decide_constraint(decidb_cli, oracle_solver):
@@ -227,10 +238,11 @@ def test_plain_subquery_inside_a_nested_decide_constraint(decidb_cli, oracle_sol
         f"SELECT SUM(y) FROM {_TWO_ROWS} DECIDE y(INT) SUCH THAT y >= 0 "
         "AND SUM(y) <= (SELECT MAX(cap) FROM (VALUES (7)) c(cap)) MAXIMIZE SUM(y)"
     )
-    rows, _ = decidb_cli.execute(_outer(inner, trailing_when=False))
+    rows, cols = decidb_cli.execute(_outer(inner, trailing_when=False))
     assert len(rows) == 2
-    expected = _oracle_chain(oracle_solver, [(1e6, 7.0, 0.0), (9.0, "budget", 0.0)])
+    expected, result, align = _oracle_chain(oracle_solver, [(1e6, 7.0, 0.0), (9.0, "budget", 0.0)])
     assert abs(_objective(rows) - expected) < SOLVER, f"DeciDB={_objective(rows)}, Oracle={expected}"
+    judge_against_oracle(rows, cols, result, align, tolerance=SOLVER)
 
 
 def test_plain_subquery_inside_a_nested_decide_objective(decidb_cli, oracle_solver):
@@ -240,12 +252,13 @@ def test_plain_subquery_inside_a_nested_decide_objective(decidb_cli, oracle_solv
         f"SELECT SUM(y) FROM {_TWO_ROWS} DECIDE y(INT) SUCH THAT y >= 0 AND y <= 3 "
         "MAXIMIZE SUM(y) * (SELECT MAX(k) FROM (VALUES (2)) s(k))"
     )
-    rows, _ = decidb_cli.execute(_outer(inner, trailing_when=False))
+    rows, cols = decidb_cli.execute(_outer(inner, trailing_when=False))
     assert len(rows) == 2
     # Scaling a maximization by a positive constant does not move its argmax, so
     # the inner clause still reports 6 and budgets the outer one at 6.
-    expected = _oracle_chain(oracle_solver, [(3.0, None, 0.0), (9.0, "budget", 0.0)])
+    expected, result, align = _oracle_chain(oracle_solver, [(3.0, None, 0.0), (9.0, "budget", 0.0)])
     assert abs(_objective(rows) - expected) < SOLVER, f"DeciDB={_objective(rows)}, Oracle={expected}"
+    judge_against_oracle(rows, cols, result, align, tolerance=SOLVER)
 
 
 # A refusal of the inner clause used to reach the user as the outer query's error: DuckDB
@@ -411,11 +424,13 @@ def test_a_decide_over_a_decide_in_from(decidb_cli, oracle_solver, sql):
         oracle_solver.add_variable(f"x{i}", VarType.INTEGER, lb=0.0, ub=round(stage_1[f"y{i}"]) + 1.0)
     oracle_solver.add_constraint({f"x{i}": 1.0 for i, _ in _STAGE_ROWS}, "<=", 6.0, name="budget")
     oracle_solver.set_objective({f"x{i}": float(i) for i, _ in _STAGE_ROWS}, ObjSense.MAXIMIZE)
-    expected = oracle_solver.solve().objective_value
+    result = oracle_solver.solve()
+    expected = result.objective_value
 
     rows, cols = decidb_cli.execute(sql)
     ci = {c: i for i, c in enumerate(cols)}
     assert sum(int(r[ci["x"]]) * int(r[ci["id"]]) for r in rows) == pytest.approx(expected)
+    judge_against_oracle(rows, cols, result, by_template({"x": "x{id}"}))
 
 
 # A filter written above a DECIDE query is applied to its answer, not to its input. The join-order

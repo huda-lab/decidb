@@ -33,6 +33,8 @@ from testkit.oracle.language import CONSTANT, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import ORACLE_GAP
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 
 
 # ---------------------------------------------------------------------------
@@ -1304,6 +1306,7 @@ def test_keyed_aggregate_local_when(decidb_cli, duckdb_conn, oracle_solver):
     assert (
         abs(oracle_obj - decidb_obj_val) < ORACLE_GAP
     ), f"Objective mismatch: oracle={oracle_obj}, decidb={decidb_obj_val}"
+    judge_against_oracle(rows, cols, result, by_template({"keepN": "keepN_{n_nationkey}"}))
 
 
 def test_aggregate_local_when_objective_atomic_comparison(decidb_cli, duckdb_conn, oracle_solver):
@@ -1889,7 +1892,7 @@ def test_a_reducers_when_known_before_the_rows_are_read(decidb_cli, oracle_solve
         MAXIMIZE sum(x)
         ORDER BY id"""
     oracle_solver.create_model("when_known_before_rows")
-    names = [f"x_{i}" for i in range(3)]
+    names = [f"x_{i}" for i in (1, 2, 3)]
     for name in names:
         oracle_solver.add_variable(name, VarType.INTEGER, lb=0.0, ub=10.0)
     oracle_solver.add_constraint({name: 1.0 for name in names}, "<=", 20.0, name="when_true")
@@ -1897,9 +1900,10 @@ def test_a_reducers_when_known_before_the_rows_are_read(decidb_cli, oracle_solve
     result = oracle_solver.solve()
     # The two clauses with no instance constrain nothing, which DeciDB warns of.
     skipped = ["'sum(when false: x) <= 12' constrains nothing", "'sum(when NULL: x) <= 3' constrains nothing"]
-    rows, _ = decidb_cli.execute(sql, expect_warnings=skipped)
+    rows, cols = decidb_cli.execute(sql, expect_warnings=skipped)
     assert sum(row[1] for row in rows) == pytest.approx(result.objective_value)
     assert all(0 <= row[1] <= 10 for row in rows)
+    judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}))
 
 
 def test_a_when_that_cannot_be_folded_raises_when_it_is_read(decidb_cli):

@@ -27,6 +27,8 @@ Cites: guide §3.1, guide §4, guide §5.3.
 import functools
 
 from testkit.harness.output import DeciDBCliError
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.oracle.tolerance import QUADRATIC, SQUARE
 from testkit.judge.errors import assert_installation_gap
@@ -106,7 +108,8 @@ def test_quadratic_objective_with_when(decidb_cli, oracle_solver):
         for r in rows
         if r[cols.index("id")] in (1, 3)  # only w-true rows
     )
-    _solve_and_compare(oracle_solver, decidb_obj)
+    result = _solve_and_compare(oracle_solver, decidb_obj)
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]), tolerance=SQUARE)
 
 
 @_expect_gurobi
@@ -139,7 +142,8 @@ def test_quadratic_constraint_with_when_and_constant_offset(decidb_cli, oracle_s
 
     xi = cols.index("x")
     decidb_obj = sum(float(r[xi]) for r in rows)
-    _solve_and_compare(oracle_solver, decidb_obj, tol=1e-2)
+    result = _solve_and_compare(oracle_solver, decidb_obj, tol=1e-2)
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]), tolerance=1e-2)
 
 
 # ===========================================================================
@@ -199,7 +203,8 @@ def test_bilinear_constraint_with_when(decidb_cli, oracle_solver):
     xi = cols.index("x")
     yi = cols.index("y")
     decidb_obj = sum(float(r[xi]) * float(r[yi]) for r in rows)
-    _solve_and_compare(oracle_solver, decidb_obj, tol=QUADRATIC)
+    result = _solve_and_compare(oracle_solver, decidb_obj, tol=QUADRATIC)
+    judge_against_oracle(rows, cols, result, by_data(data, ["x", "y"]), tolerance=QUADRATIC)
 
 
 def test_bilinear_constraint_with_when_and_constant_offset(decidb_cli, oracle_solver):
@@ -246,7 +251,8 @@ def test_bilinear_constraint_with_when_and_constant_offset(decidb_cli, oracle_so
     xi = cols.index("x")
     yi = cols.index("y")
     decidb_obj = sum(float(r[xi]) * float(r[yi]) for r in rows)
-    _solve_and_compare(oracle_solver, decidb_obj, tol=QUADRATIC)
+    result = _solve_and_compare(oracle_solver, decidb_obj, tol=QUADRATIC)
+    judge_against_oracle(rows, cols, result, by_data(data, ["x", "y"]), tolerance=QUADRATIC)
 
 
 # ===========================================================================
@@ -318,4 +324,5 @@ def test_composed_sum_plus_min_with_when(decidb_cli, oracle_solver):
     id_to_v = {row[0]: row[1] for row in data}
     id_idx = cols.index("id")
     decidb_obj = sum(float(r[xi]) * id_to_v[r[id_idx]] for r in rows)
-    _solve_and_compare(oracle_solver, decidb_obj, tol=QUADRATIC)
+    result = _solve_and_compare(oracle_solver, decidb_obj, tol=QUADRATIC)
+    judge_against_oracle(rows, cols, result, by_data(data, ["x"]), tolerance=QUADRATIC)

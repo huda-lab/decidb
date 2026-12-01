@@ -18,6 +18,8 @@ import subprocess
 
 import pytest
 
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.tolerance import ORACLE_INTEGRALITY, SOLVER
 
@@ -29,22 +31,29 @@ TOLERANCE = SOLVER
 
 
 def _answer(cli, select, decide, warnings=()):
+    """Each row's decisions by id, and the printed rows and columns the judge reads."""
     rows, columns = cli.execute(f"SELECT id, {select} FROM ({SOURCE} {decide}) q ORDER BY id", expect_warnings=warnings)
     assert [row[0] for row in rows] == [row[0] for row in ROWS]
-    return {row[0]: dict(zip(columns[1:], row[1:])) for row in rows}
+    return {row[0]: dict(zip(columns[1:], row[1:])) for row in rows}, (rows, columns)
 
 
 def _optimum(oracle_solver, name, variables, build):
+    """The oracle's result for the model ``build`` writes over ``variables``."""
     oracle_solver.create_model(name)
     for var, kind, lower, upper in variables:
         oracle_solver.add_variable(var, kind, lower, upper)
     build(oracle_solver)
-    return oracle_solver.solve().objective_value
+    return oracle_solver.solve()
+
+
+def _by_id(*decisions):
+    """Each decision ``d`` of the row with id ``i`` is the oracle's ``d_i``."""
+    return by_template({d: f"{d}_{{id}}" for d in decisions})
 
 
 def test_a_null_factor_on_an_aggregate_skips_that_rows_instance(decidb_cli, oracle_solver):
     """`c * SUM(x) <= 4` is one constraint per row; row 2's is NULL and skipped."""
-    answer = _answer(decidb_cli, "x", "DECIDE x(INT) SUCH THAT x <= 3 AND c * SUM(x) <= 4 MAXIMIZE SUM(p*x)")
+    answer, printed = _answer(decidb_cli, "x", "DECIDE x(INT) SUCH THAT x <= 3 AND c * SUM(x) <= 4 MAXIMIZE SUM(p*x)")
     xs = {i: f"x_{i}" for i, _, _ in ROWS}
 
     def build(oracle):
@@ -52,17 +61,20 @@ def test_a_null_factor_on_an_aggregate_skips_that_rows_instance(decidb_cli, orac
             oracle.add_constraint({x: c for x in xs.values()}, "<=", 4.0)
         oracle.set_objective({xs[i]: p for i, _, p in ROWS}, ObjSense.MAXIMIZE)
 
-    optimum = _optimum(
+    result = _optimum(
         oracle_solver, "null_factor_on_aggregate", [(x, VarType.INTEGER, 0, 3) for x in xs.values()], build
     )
     total = sum(answer[i]["x"] for i in xs)
     assert all(c * total <= 4.0 + TOLERANCE for _, c, _ in KEPT)
-    assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(optimum)
+    assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(result.objective_value)
+    judge_against_oracle(*printed, result, _by_id("x"))
 
 
 def test_a_null_coefficient_of_a_product_of_decisions_skips_its_instance(decidb_cli, oracle_solver):
     """`c * x * y <= 0.5` on row 2 is NULL and skipped, so row 2 takes both."""
-    answer = _answer(decidb_cli, "x, y", "DECIDE x(BOOL), y(BOOL) SUCH THAT c * x * y <= 0.5 MAXIMIZE SUM(p*x + p*y)")
+    answer, printed = _answer(
+        decidb_cli, "x, y", "DECIDE x(BOOL), y(BOOL) SUCH THAT c * x * y <= 0.5 MAXIMIZE SUM(p*x + p*y)"
+    )
     variables = [(f"{d}_{i}", VarType.BINARY, 0, 1) for i, _, _ in ROWS for d in "xy"]
 
     def build(oracle):
@@ -70,31 +82,35 @@ def test_a_null_coefficient_of_a_product_of_decisions_skips_its_instance(decidb_
             oracle.add_quadratic_constraint({}, {(f"x_{i}", f"y_{i}"): c}, "<=", 0.5)
         oracle.set_objective({f"{d}_{i}": p for i, _, p in ROWS for d in "xy"}, ObjSense.MAXIMIZE)
 
-    optimum = _optimum(oracle_solver, "null_bilinear_coefficient", variables, build)
+    result = _optimum(oracle_solver, "null_bilinear_coefficient", variables, build)
     assert all(c * answer[i]["x"] * answer[i]["y"] <= 0.5 for i, c, _ in KEPT)
-    assert sum(p * (answer[i]["x"] + answer[i]["y"]) for i, _, p in ROWS) == pytest.approx(optimum)
+    assert sum(p * (answer[i]["x"] + answer[i]["y"]) for i, _, p in ROWS) == pytest.approx(result.objective_value)
+    judge_against_oracle(*printed, result, _by_id("x", "y"))
 
 
 def test_a_null_coefficient_in_a_square_skips_its_instance(decidb_cli_gurobi, oracle_solver):
     """`POWER(c*x, 2) <= 4` on row 2 is NULL and skipped, so row 2 takes its cap. A quadratic row needs Gurobi."""
-    answer = _answer(decidb_cli_gurobi, "x", "DECIDE x(REAL) SUCH THAT x <= 5 AND POWER(c*x, 2) <= 4 MAXIMIZE SUM(p*x)")
+    answer, printed = _answer(
+        decidb_cli_gurobi, "x", "DECIDE x(REAL) SUCH THAT x <= 5 AND POWER(c*x, 2) <= 4 MAXIMIZE SUM(p*x)"
+    )
 
     def build(oracle):
         for i, c, _ in KEPT:
             oracle.add_quadratic_constraint({}, {(f"x_{i}", f"x_{i}"): c * c}, "<=", 4.0)
         oracle.set_objective({f"x_{i}": p for i, _, p in ROWS}, ObjSense.MAXIMIZE)
 
-    optimum = _optimum(
+    result = _optimum(
         oracle_solver, "null_square_coefficient", [(f"x_{i}", VarType.CONTINUOUS, 0, 5) for i, _, _ in ROWS], build
     )
     assert all((c * answer[i]["x"]) ** 2 <= 4.0 + TOLERANCE for i, c, _ in KEPT)
-    assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(optimum, rel=ORACLE_INTEGRALITY)
+    assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(result.objective_value, rel=ORACLE_INTEGRALITY)
+    judge_against_oracle(*printed, result, _by_id("x"))
 
 
 def test_a_null_factor_on_a_squared_sum_skips_the_clause(decidb_cli_gurobi, oracle_solver):
     """The clause's one instance is NULL, so only the boxes hold, and the clause constrains
     nothing, which stderr says. A quadratic row needs Gurobi."""
-    answer = _answer(
+    answer, printed = _answer(
         decidb_cli_gurobi,
         "x",
         "DECIDE x(REAL) SUCH THAT x <= 5 AND (SELECT NULL::DOUBLE) * SUM(POWER(x, 2)) <= 4 MAXIMIZE SUM(p*x)",
@@ -104,26 +120,28 @@ def test_a_null_factor_on_a_squared_sum_skips_the_clause(decidb_cli_gurobi, orac
     def build(oracle):
         oracle.set_objective({f"x_{i}": p for i, _, p in ROWS}, ObjSense.MAXIMIZE)
 
-    optimum = _optimum(
+    result = _optimum(
         oracle_solver, "null_squared_sum_factor", [(f"x_{i}", VarType.CONTINUOUS, 0, 5) for i, _, _ in ROWS], build
     )
-    assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(optimum)
+    assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(result.objective_value)
+    judge_against_oracle(*printed, result, _by_id("x"))
 
 
 @pytest.mark.smoke
 def test_avg_divides_by_the_rows_it_keeps(decidb_cli, oracle_solver):
     """Row 2's `c*x` is NULL, so AVG reads rows 1 and 3 and divides by 2."""
-    answer = _answer(decidb_cli, "x", "DECIDE x(REAL) SUCH THAT x <= 5 AND AVG(c*x) <= 1.5 MAXIMIZE SUM(p*x)")
+    answer, printed = _answer(decidb_cli, "x", "DECIDE x(REAL) SUCH THAT x <= 5 AND AVG(c*x) <= 1.5 MAXIMIZE SUM(p*x)")
 
     def build(oracle):
         oracle.add_constraint({f"x_{i}": c / len(KEPT) for i, c, _ in KEPT}, "<=", 1.5)
         oracle.set_objective({f"x_{i}": p for i, _, p in ROWS}, ObjSense.MAXIMIZE)
 
-    optimum = _optimum(
+    result = _optimum(
         oracle_solver, "null_avg_denominator", [(f"x_{i}", VarType.CONTINUOUS, 0, 5) for i, _, _ in ROWS], build
     )
     assert sum(c * answer[i]["x"] for i, c, _ in KEPT) / len(KEPT) <= 1.5 + TOLERANCE
-    assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(optimum)
+    assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(result.objective_value)
+    judge_against_oracle(*printed, result, _by_id("x"))
 
 
 # The two shapes of objective term a NULL factor can sit on: linear and bilinear.
@@ -136,7 +154,7 @@ def test_avg_divides_by_the_rows_it_keeps(decidb_cli, oracle_solver):
 )
 def test_a_null_factor_on_an_objective_term_drops_the_term(decidb_cli, oracle_solver, term):
     """The NULL term is dropped, and the other term is what the query maximizes."""
-    answer = _answer(
+    answer, printed = _answer(
         decidb_cli,
         "x, y",
         f"DECIDE x(BOOL), y(BOOL) SUCH THAT SUM(x) <= 1 AND SUM(y) <= 1 MAXIMIZE {term} + SUM(p*x)",
@@ -148,15 +166,16 @@ def test_a_null_factor_on_an_objective_term_drops_the_term(decidb_cli, oracle_so
             oracle.add_constraint({f"{d}_{i}": 1.0 for i, _, _ in ROWS}, "<=", 1.0)
         oracle.set_objective({f"x_{i}": p for i, _, p in ROWS}, ObjSense.MAXIMIZE)
 
-    optimum = _optimum(oracle_solver, f"null_objective_factor", variables, build)
+    result = _optimum(oracle_solver, f"null_objective_factor", variables, build)
     assert sum(answer[i]["x"] for i, _, _ in ROWS) <= 1 and sum(answer[i]["y"] for i, _, _ in ROWS) <= 1
-    assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(optimum)
+    assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(result.objective_value)
+    judge_against_oracle(*printed, result, _by_id("x", "y"))
 
 
 def test_a_null_factor_on_a_composed_extremum_skips_the_clause(decidb_cli, oracle_solver):
     """`NULL * MAX(x) + MIN(x) <= 3` is NULL, so only the boxes hold, and the clause constrains
     nothing, which stderr says."""
-    answer = _answer(
+    answer, printed = _answer(
         decidb_cli,
         "x",
         "DECIDE x(INT) SUCH THAT x <= 5 AND (SELECT NULL::DOUBLE) * MAX(x) + MIN(x) <= 3 MAXIMIZE SUM(p*x)",
@@ -166,28 +185,32 @@ def test_a_null_factor_on_a_composed_extremum_skips_the_clause(decidb_cli, oracl
     def build(oracle):
         oracle.set_objective({f"x_{i}": p for i, _, p in ROWS}, ObjSense.MAXIMIZE)
 
-    optimum = _optimum(
+    result = _optimum(
         oracle_solver, "null_composed_factor", [(f"x_{i}", VarType.INTEGER, 0, 5) for i, _, _ in ROWS], build
     )
-    assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(optimum)
+    assert sum(p * answer[i]["x"] for i, _, p in ROWS) == pytest.approx(result.objective_value)
+    judge_against_oracle(*printed, result, _by_id("x"))
 
 
 def test_a_null_factor_on_a_composed_objective_term_drops_the_term(decidb_cli, oracle_solver):
     """`MINIMIZE NULL * MAX(x) - SUM(x)` minimizes `-SUM(x)` alone."""
-    answer = _answer(decidb_cli, "x", "DECIDE x(INT) SUCH THAT x <= 5 MINIMIZE (SELECT NULL::DOUBLE) * MAX(x) - SUM(x)")
+    answer, printed = _answer(
+        decidb_cli, "x", "DECIDE x(INT) SUCH THAT x <= 5 MINIMIZE (SELECT NULL::DOUBLE) * MAX(x) - SUM(x)"
+    )
 
     def build(oracle):
         oracle.set_objective({f"x_{i}": -1.0 for i, _, _ in ROWS}, ObjSense.MINIMIZE)
 
-    optimum = _optimum(
+    result = _optimum(
         oracle_solver, "null_composed_objective", [(f"x_{i}", VarType.INTEGER, 0, 5) for i, _, _ in ROWS], build
     )
-    assert -sum(answer[i]["x"] for i, _, _ in ROWS) == pytest.approx(optimum)
+    assert -sum(answer[i]["x"] for i, _, _ in ROWS) == pytest.approx(result.objective_value)
+    judge_against_oracle(*printed, result, _by_id("x"))
 
 
 def test_a_null_factor_on_an_unreduced_objective_term_drops_only_that_term(decidb_cli, oracle_solver):
     """`NULL*u + 2*u` keeps `2*u`: the NULL term is dropped before like terms merge."""
-    rows, _ = decidb_cli.execute(
+    rows, cols = decidb_cli.execute(
         f"SELECT id, u FROM ({SOURCE} DECIDE per (): u(INT) SUCH THAT u <= 3 "
         "MAXIMIZE (SELECT NULL::DOUBLE)*u + 2*u) q ORDER BY id"
     )
@@ -195,9 +218,10 @@ def test_a_null_factor_on_an_unreduced_objective_term_drops_only_that_term(decid
     def build(oracle):
         oracle.set_objective({"u": 2.0}, ObjSense.MAXIMIZE)
 
-    optimum = _optimum(oracle_solver, "null_unreduced_objective", [("u", VarType.INTEGER, 0, 3)], build)
+    result = _optimum(oracle_solver, "null_unreduced_objective", [("u", VarType.INTEGER, 0, 3)], build)
     assert len({row[1] for row in rows}) == 1
-    assert 2.0 * rows[0][1] == pytest.approx(optimum)
+    assert 2.0 * rows[0][1] == pytest.approx(result.objective_value)
+    judge_against_oracle(rows, cols, result, by_template({"u": "u"}))
 
 
 def test_a_null_bound_in_a_later_window_skips_only_its_own_row(decidb_cli, oracle_solver):
@@ -205,14 +229,12 @@ def test_a_null_bound_in_a_later_window_skips_only_its_own_row(decidb_cli, oracl
     node, not in the window: row 2,500 has no bound of its own and takes 9, and row 452 (2,500 less 2,048) keeps its 5.
     The weights `id + 1` tell the two rows apart, which a swapped mark would leave at the same sum."""
     rows = 3000
-    answer = {
-        row[0]: row[1]
-        for row in decidb_cli.execute(
-            f"""SET decide_direct_solve='off';
-            SELECT id, x FROM (SELECT i AS id, CASE WHEN i = 2500 THEN NULL ELSE 5.0 END AS c FROM range({rows}) r(i)) t
-            DECIDE x(INT) SUCH THAT x <= 9 AND x <= t.c MAXIMIZE SUM((t.id + 1) * x)"""
-        )[0]
-    }
+    printed = decidb_cli.execute(
+        f"""SET decide_direct_solve='off';
+        SELECT id, x FROM (SELECT i AS id, CASE WHEN i = 2500 THEN NULL ELSE 5.0 END AS c FROM range({rows}) r(i)) t
+        DECIDE x(INT) SUCH THAT x <= 9 AND x <= t.c MAXIMIZE SUM((t.id + 1) * x)"""
+    )
+    answer = {row[0]: row[1] for row in printed[0]}
     assert len(answer) == rows
 
     def build(oracle):
@@ -222,9 +244,10 @@ def test_a_null_bound_in_a_later_window_skips_only_its_own_row(decidb_cli, oracl
         oracle.set_objective({f"x_{i}": i + 1 for i in range(rows)}, ObjSense.MAXIMIZE)
 
     variables = [(f"x_{i}", VarType.INTEGER, 0, 9) for i in range(rows)]
-    optimum = _optimum(oracle_solver, "null_bound_in_a_later_window", variables, build)
+    result = _optimum(oracle_solver, "null_bound_in_a_later_window", variables, build)
     assert all(answer[i] <= 5 for i in range(rows) if i != 2500)
-    assert sum((i + 1) * answer[i] for i in range(rows)) == pytest.approx(optimum)
+    assert sum((i + 1) * answer[i] for i in range(rows)) == pytest.approx(result.objective_value)
+    judge_against_oracle(*printed, result, _by_id("x"))
 
 
 # The two sides of one decision: statistics prove `c` never NULL (the test is not read), or a NULL is there (it is).
@@ -253,13 +276,15 @@ def test_a_null_test_the_statistics_decide_is_not_read(decidb_cli, oracle_solver
     reads = [line for line in dumped.stderr.splitlines() if " TEST " in line]
     assert bool(reads) == reads_the_test, dumped.stderr
     assert all("written=(c IS NOT NULL)" in line for line in reads), dumped.stderr
-    answer = {row[0]: row[1] for row in cli.execute(sql)[0]}
+    printed = cli.execute(sql)
+    answer = {row[0]: row[1] for row in printed[0]}
 
     def build(oracle):
         oracle.add_constraint({f"x_{i}": c for i, c, _ in rows if c is not None}, "<=", 4.0)
         oracle.set_objective({f"x_{i}": p for i, _, p in rows}, ObjSense.MAXIMIZE)
 
     variables = [(f"x_{i}", VarType.INTEGER, 0, 3) for i, _, _ in rows]
-    optimum = _optimum(oracle_solver, f"null_test_decided_{reads_the_test}", variables, build)
+    result = _optimum(oracle_solver, f"null_test_decided_{reads_the_test}", variables, build)
     assert sum(c * answer[i] for i, c, _ in rows if c is not None) <= 4.0 + TOLERANCE
-    assert sum(p * answer[i] for i, _, p in rows) == pytest.approx(optimum)
+    assert sum(p * answer[i] for i, _, p in rows) == pytest.approx(result.objective_value)
+    judge_against_oracle(*printed, result, _by_id("x"))

@@ -45,7 +45,8 @@ import re
 import pytest
 
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
-from testkit.judge.answer import compare_solutions
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import compare_solutions, judge_against_oracle
 from testkit.oracle.encodings import emit_inner_max, emit_inner_min
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401
 from testkit.oracle.language import CONSTANT, Decision
@@ -55,12 +56,31 @@ from testkit.oracle.tolerance import BIG_M, ORACLE_GAP, SOLVER, WHOLE
 from testkit.judge.errors import INFEASIBLE
 
 
+def _judge_by_line(decidb_rows, decidb_cols, duckdb_conn, scope_solver, where, decision, clauses, objective):
+    """DeciDB's answer over the lineitem rows ``where`` selects, judged against the language oracle's model of
+    ``clauses`` and ``objective``: both sides in (l_orderkey, l_linenumber) order, every row's value checked, and
+    the objective it reaches the oracle's optimum."""
+    cursor = duckdb_conn.execute(
+        "SELECT CAST(l_orderkey AS BIGINT) AS l_orderkey, CAST(l_linenumber AS BIGINT) AS l_linenumber, "
+        "CAST(l_quantity AS DOUBLE) AS l_quantity, CAST(l_extendedprice AS DOUBLE) AS l_extendedprice "
+        f"FROM lineitem WHERE {where} ORDER BY l_orderkey, l_linenumber"
+    )
+    names = [column[0] for column in cursor.description]
+    model = ScopedModel([dict(zip(names, row)) for row in cursor.fetchall()], [decision])
+    result = sorted(
+        (dict(zip(decidb_cols, row)) for row in decidb_rows), key=lambda r: (r["l_orderkey"], r["l_linenumber"])
+    )
+    assert model.judge_scoped(result, clauses, objective) == pytest.approx(
+        model.solve_scoped(scope_solver, clauses, objective), abs=ORACLE_GAP
+    )
+
+
 # ============================================================================
 # Easy Constraint Cases
 # ============================================================================
 
 
-def test_max_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
+def test_max_leq_constraint(decidb_cli, duckdb_conn, scope_solver):
     """MAX(x) <= 0 forces all x=0; MAX(x) <= 1 is trivially satisfied for BOOLEAN."""
     # MAX(x) <= 0 → each row: x <= 0 → all x = 0
     sql = """
@@ -77,9 +97,19 @@ def test_max_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     ci = {name: i for i, name in enumerate(decidb_cols)}
     for row in decidb_result:
         assert int(row[ci["x"]]) == 0, f"Expected x=0, got {row[ci['x']]}"
+    _judge_by_line(
+        decidb_result,
+        decidb_cols,
+        duckdb_conn,
+        scope_solver,
+        "l_orderkey <= 5",
+        Decision("x", var_type=VarType.BINARY),
+        [Scoped((Reduce("max", lambda r: {"x": 1.0}),), "<=", (lambda r: {CONSTANT: 0},))],
+        ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 1.0}),)),
+    )
 
 
-def test_min_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
+def test_min_geq_constraint(decidb_cli, duckdb_conn, scope_solver):
     """MIN(x) >= 1 forces all x=1 for BOOLEAN."""
     sql = """
         SELECT l_orderkey, l_linenumber, x
@@ -94,6 +124,16 @@ def test_min_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     ci = {name: i for i, name in enumerate(decidb_cols)}
     for row in decidb_result:
         assert int(row[ci["x"]]) == 1, f"Expected x=1, got {row[ci['x']]}"
+    _judge_by_line(
+        decidb_result,
+        decidb_cols,
+        duckdb_conn,
+        scope_solver,
+        "l_orderkey <= 5",
+        Decision("x", var_type=VarType.BINARY),
+        [Scoped((Reduce("min", lambda r: {"x": 1.0}),), ">=", (lambda r: {CONSTANT: 1},))],
+        ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 1.0}),)),
+    )
 
 
 def test_max_leq_with_expr(decidb_cli, duckdb_conn, oracle_solver):
@@ -146,6 +186,7 @@ def test_max_leq_with_expr(decidb_cli, duckdb_conn, oracle_solver):
     assert (
         abs(decidb_count - result.objective_value) <= WHOLE
     ), f"Objective mismatch: DeciDB selected {decidb_count}, Oracle={result.objective_value:.0f}"
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=WHOLE)
 
 
 # ============================================================================
@@ -153,7 +194,7 @@ def test_max_leq_with_expr(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-def test_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
+def test_max_geq_constraint(decidb_cli, duckdb_conn, scope_solver):
     """MAX(x) >= 1 means at least one x must be 1. MINIMIZE SUM(x)."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, x
@@ -169,9 +210,19 @@ def test_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     ci = {name: i for i, name in enumerate(decidb_cols)}
     decidb_count = sum(1 for row in decidb_result if int(row[ci["x"]]) == 1)
     assert decidb_count == 1, f"Expected exactly 1 selected, got {decidb_count}"
+    _judge_by_line(
+        decidb_result,
+        decidb_cols,
+        duckdb_conn,
+        scope_solver,
+        "l_orderkey <= 5",
+        Decision("x", var_type=VarType.BINARY),
+        [Scoped((Reduce("max", lambda r: {"x": 1.0}),), ">=", (lambda r: {CONSTANT: 1},))],
+        ScopedObjective(ObjSense.MINIMIZE, (Reduce("sum", lambda r: {"x": 1.0}),)),
+    )
 
 
-def test_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
+def test_min_leq_constraint(decidb_cli, duckdb_conn, scope_solver):
     """MIN(x) <= 0 means at least one x must be 0. MAXIMIZE SUM(x)."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, x
@@ -186,9 +237,19 @@ def test_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     ci = {name: i for i, name in enumerate(decidb_cols)}
     zero_count = sum(1 for row in decidb_result if int(row[ci["x"]]) == 0)
     assert zero_count >= 1, "MIN(x) <= 0 requires at least one x=0"
+    _judge_by_line(
+        decidb_result,
+        decidb_cols,
+        duckdb_conn,
+        scope_solver,
+        "l_orderkey <= 5",
+        Decision("x", var_type=VarType.BINARY),
+        [Scoped((Reduce("min", lambda r: {"x": 1.0}),), "<=", (lambda r: {CONSTANT: 0},))],
+        ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": r["l_extendedprice"]}),)),
+    )
 
 
-def test_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
+def test_max_eq_constraint(decidb_cli, duckdb_conn, scope_solver):
     """MAX(x) = 1 means at least one x=1 AND all x<=1 (trivial for BOOLEAN)."""
     sql = """
         SELECT l_orderkey, l_linenumber, x
@@ -205,9 +266,19 @@ def test_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     assert selected >= 1, "MAX(x) = 1 requires at least one x=1"
     # MAX(x) = 1 with MINIMIZE SUM(x) → exactly one selected
     assert selected == 1, f"Expected 1 selected (minimize), got {selected}"
+    _judge_by_line(
+        decidb_result,
+        decidb_cols,
+        duckdb_conn,
+        scope_solver,
+        "l_orderkey <= 5",
+        Decision("x", var_type=VarType.BINARY),
+        [Scoped((Reduce("max", lambda r: {"x": 1.0}),), "=", (lambda r: {CONSTANT: 1},))],
+        ScopedObjective(ObjSense.MINIMIZE, (Reduce("sum", lambda r: {"x": 1.0}),)),
+    )
 
 
-def test_min_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
+def test_min_eq_constraint(decidb_cli, duckdb_conn, scope_solver):
     """MIN(x) = 0 means at least one x=0 AND all x>=0 (trivial for BOOLEAN)."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, x
@@ -222,6 +293,16 @@ def test_min_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     ci = {name: i for i, name in enumerate(decidb_cols)}
     zeros = sum(1 for row in decidb_result if int(row[ci["x"]]) == 0)
     assert zeros >= 1, "MIN(x) = 0 requires at least one x=0"
+    _judge_by_line(
+        decidb_result,
+        decidb_cols,
+        duckdb_conn,
+        scope_solver,
+        "l_orderkey <= 5",
+        Decision("x", var_type=VarType.BINARY),
+        [Scoped((Reduce("min", lambda r: {"x": 1.0}),), "=", (lambda r: {CONSTANT: 0},))],
+        ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": r["l_extendedprice"]}),)),
+    )
 
 
 # ============================================================================
@@ -285,6 +366,7 @@ def test_minimize_max_objective(decidb_cli, duckdb_conn, oracle_solver):
     assert (
         abs(decidb_max - result.objective_value) <= WHOLE
     ), f"Objective mismatch: DeciDB MAX={decidb_max:.2f}, Oracle={result.objective_value:.2f}"
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=WHOLE)
 
 
 def test_maximize_min_objective(decidb_cli, duckdb_conn, oracle_solver):
@@ -340,6 +422,7 @@ def test_maximize_min_objective(decidb_cli, duckdb_conn, oracle_solver):
     assert (
         abs(decidb_min - result.objective_value) <= WHOLE
     ), f"Objective mismatch: DeciDB MIN={decidb_min:.2f}, Oracle={result.objective_value:.2f}"
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=WHOLE)
 
 
 # ============================================================================
@@ -413,6 +496,7 @@ def test_maximize_max_objective(decidb_cli, duckdb_conn, oracle_solver):
     assert (
         abs(decidb_max - result.objective_value) <= BIG_M
     ), f"Objective mismatch: DeciDB MAX={decidb_max:.2f}, Oracle={result.objective_value:.2f}"
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=BIG_M)
 
 
 # ============================================================================
@@ -420,7 +504,7 @@ def test_maximize_max_objective(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-def test_max_constraint_with_when(decidb_cli, duckdb_conn, oracle_solver):
+def test_max_constraint_with_when(decidb_cli, duckdb_conn, scope_solver):
     """`when l_quantity > 30: max(x) <= 0` -- only rows with qty>30 must have x=0."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_quantity, x
@@ -438,6 +522,23 @@ def test_max_constraint_with_when(decidb_cli, duckdb_conn, oracle_solver):
         x_val = int(row[ci["x"]])
         if qty > 30:
             assert x_val == 0, f"Row with qty={qty} should have x=0, got {x_val}"
+    _judge_by_line(
+        decidb_result,
+        decidb_cols,
+        duckdb_conn,
+        scope_solver,
+        "l_orderkey <= 5",
+        Decision("x", var_type=VarType.BINARY),
+        [
+            Scoped(
+                (Reduce("max", lambda r: {"x": 1.0}),),
+                "<=",
+                (lambda r: {CONSTANT: 0},),
+                when=lambda r: r["l_quantity"] > 30,
+            )
+        ],
+        ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 1.0}),)),
+    )
 
 
 # ============================================================================
@@ -564,6 +665,7 @@ def test_maximize_max_row_varying_constant(decidb_cli, oracle_solver):
     assert (
         abs(obj - expected.objective_value) <= SOLVER
     ), f"objective mismatch: DeciDB MAX(x+c)={obj}, oracle={expected.objective_value}"
+    judge_against_oracle(rows, cols, expected, by_data(_ROW_CONSTANT_DATA, ["x"]), tolerance=SOLVER)
 
 
 def test_maximize_composed_max_row_varying_constant(decidb_cli, oracle_solver):
@@ -581,6 +683,7 @@ def test_maximize_composed_max_row_varying_constant(decidb_cli, oracle_solver):
     assert (
         abs(obj - expected.objective_value) <= SOLVER
     ), f"objective mismatch: DeciDB={obj}, oracle={expected.objective_value}"
+    judge_against_oracle(rows, cols, expected, by_data(_ROW_CONSTANT_DATA, ["x"]), tolerance=SOLVER)
 
 
 def test_maximize_max_max_per_mixed_sign(decidb_cli):
@@ -828,6 +931,7 @@ def test_minimize_min_objective(decidb_cli, duckdb_conn, oracle_solver):
     assert (
         abs(decidb_min_val - result.objective_value) <= WHOLE
     ), f"Objective mismatch: DeciDB MIN={decidb_min_val}, Oracle={result.objective_value:.0f}"
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=WHOLE)
 
 
 # ============================================================================
@@ -835,7 +939,7 @@ def test_minimize_min_objective(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-def test_max_constraint_with_per(decidb_cli, duckdb_conn, oracle_solver):
+def test_max_constraint_with_per(decidb_cli, duckdb_conn, scope_solver):
     """`per l_orderkey: max(x) by (l_orderkey) <= 0`: within each order, no item selected.
     Easy case with a per scope (redundant since the easy MAX is per-row already)."""
     sql = """
@@ -852,6 +956,23 @@ def test_max_constraint_with_per(decidb_cli, duckdb_conn, oracle_solver):
     ci = {name: i for i, name in enumerate(decidb_cols)}
     for row in decidb_result:
         assert int(row[ci["x"]]) == 0, f"Expected x=0, got {row[ci['x']]}"
+    _judge_by_line(
+        decidb_result,
+        decidb_cols,
+        duckdb_conn,
+        scope_solver,
+        "l_orderkey <= 5",
+        Decision("x", var_type=VarType.BINARY),
+        [
+            Scoped(
+                (Reduce("max", lambda r: {"x": 1.0}, by=("l_orderkey",)),),
+                "<=",
+                (lambda r: {CONSTANT: 0},),
+                per=("l_orderkey",),
+            )
+        ],
+        ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 1.0}),)),
+    )
 
 
 # ============================================================================
@@ -859,7 +980,7 @@ def test_max_constraint_with_per(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-def test_min_max_when_per_composition(decidb_cli, duckdb_conn, oracle_solver):
+def test_min_max_when_per_composition(decidb_cli, duckdb_conn, scope_solver):
     """`when l_quantity > 40 per l_orderkey: max(x) by (l_orderkey) <= 0`: zero out high-qty
     items per order."""
     sql = """
@@ -878,6 +999,24 @@ def test_min_max_when_per_composition(decidb_cli, duckdb_conn, oracle_solver):
         x_val = int(row[ci["x"]])
         if qty > 40:
             assert x_val == 0, f"Row with qty={qty} should have x=0 (WHEN filter), got {x_val}"
+    _judge_by_line(
+        decidb_result,
+        decidb_cols,
+        duckdb_conn,
+        scope_solver,
+        "l_orderkey <= 10",
+        Decision("x", var_type=VarType.BINARY),
+        [
+            Scoped(
+                (Reduce("max", lambda r: {"x": 1.0}, by=("l_orderkey",)),),
+                "<=",
+                (lambda r: {CONSTANT: 0},),
+                when=lambda r: r["l_quantity"] > 40,
+                per=("l_orderkey",),
+            )
+        ],
+        ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 1.0}),)),
+    )
 
 
 # ============================================================================
@@ -885,7 +1024,7 @@ def test_min_max_when_per_composition(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-def test_max_leq_integer(decidb_cli, duckdb_conn, oracle_solver):
+def test_max_leq_integer(decidb_cli, duckdb_conn, scope_solver):
     """MAX(x) <= 3 with INTEGER variables: each x is bounded to [0, 3]."""
     sql = """
         SELECT l_orderkey, l_linenumber, x
@@ -903,6 +1042,16 @@ def test_max_leq_integer(decidb_cli, duckdb_conn, oracle_solver):
         assert x_val <= 3, f"Expected x<=3, got {x_val}"
         # With MAXIMIZE SUM(x) and MAX(x) <= 3, each x should be 3
         assert x_val == 3, f"Expected x=3 (maximize), got {x_val}"
+    _judge_by_line(
+        decidb_result,
+        decidb_cols,
+        duckdb_conn,
+        scope_solver,
+        "l_orderkey <= 3",
+        Decision("x"),
+        [Scoped((Reduce("max", lambda r: {"x": 1.0}),), "<=", (lambda r: {CONSTANT: 3},))],
+        ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 1.0}),)),
+    )
 
 
 def test_minimize_max_integer(decidb_cli, duckdb_conn, oracle_solver):
@@ -958,6 +1107,7 @@ def test_minimize_max_integer(decidb_cli, duckdb_conn, oracle_solver):
     assert (
         abs(decidb_max - result.objective_value) <= WHOLE
     ), f"Objective mismatch: DeciDB MAX={decidb_max}, Oracle={result.objective_value:.0f}"
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=WHOLE)
 
 
 # ============================================================================
@@ -965,7 +1115,7 @@ def test_minimize_max_integer(decidb_cli, duckdb_conn, oracle_solver):
 # ============================================================================
 
 
-def test_multiple_minmax_constraints(decidb_cli, duckdb_conn, oracle_solver):
+def test_multiple_minmax_constraints(decidb_cli, duckdb_conn, scope_solver):
     """Multiple MIN/MAX constraints in same query: when ...: max(x) <= 0 AND when ...: min(x) >= 1"""
     sql = """
         SELECT l_orderkey, l_linenumber, l_quantity, x
@@ -986,9 +1136,32 @@ def test_multiple_minmax_constraints(decidb_cli, duckdb_conn, oracle_solver):
             assert x_val == 0, f"qty={qty}>40 should force x=0, got {x_val}"
         if qty < 5:
             assert x_val == 1, f"qty={qty}<5 should force x=1, got {x_val}"
+    _judge_by_line(
+        decidb_result,
+        decidb_cols,
+        duckdb_conn,
+        scope_solver,
+        "l_orderkey <= 5",
+        Decision("x", var_type=VarType.BINARY),
+        [
+            Scoped(
+                (Reduce("max", lambda r: {"x": 1.0}),),
+                "<=",
+                (lambda r: {CONSTANT: 0},),
+                when=lambda r: r["l_quantity"] > 40,
+            ),
+            Scoped(
+                (Reduce("min", lambda r: {"x": 1.0}),),
+                ">=",
+                (lambda r: {CONSTANT: 1},),
+                when=lambda r: r["l_quantity"] < 5,
+            ),
+        ],
+        ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 1.0}),)),
+    )
 
 
-def test_minmax_constraint_and_objective(decidb_cli, duckdb_conn, oracle_solver):
+def test_minmax_constraint_and_objective(decidb_cli, duckdb_conn, scope_solver):
     """MIN/MAX in both constraint and objective: MAX(x) >= 1 with MINIMIZE MAX(x * price)."""
     sql = """
         SELECT l_orderkey, l_linenumber, l_extendedprice, x
@@ -1010,6 +1183,16 @@ def test_minmax_constraint_and_objective(decidb_cli, duckdb_conn, oracle_solver)
         all_prices = [float(row[ci["l_extendedprice"]]) for row in decidb_result]
         min_price = min(all_prices)
         assert abs(sel_price - min_price) <= 0.01, f"Should select cheapest item: got {sel_price}, min is {min_price}"
+    _judge_by_line(
+        decidb_result,
+        decidb_cols,
+        duckdb_conn,
+        scope_solver,
+        "l_orderkey <= 5",
+        Decision("x", var_type=VarType.BINARY),
+        [Scoped((Reduce("max", lambda r: {"x": 1.0}),), ">=", (lambda r: {CONSTANT: 1},))],
+        ScopedObjective(ObjSense.MINIMIZE, (Reduce("max", lambda r: {"x": r["l_extendedprice"]}),)),
+    )
 
 
 # ============================================================================

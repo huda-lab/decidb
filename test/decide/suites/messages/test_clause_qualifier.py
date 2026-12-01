@@ -13,6 +13,8 @@ import io
 import pytest
 from testkit.oracle.model import ObjSense, VarType
 from testkit.judge.errors import INFEASIBLE
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle
 
 _DATA = "(VALUES (1, true, 'a', 5), (2, true, 'a', 5)) t(id, p, g, cap)"
 #: The four shapes of `ScopeQualifier` (`decide_source_provenance.cpp`): a `when` alone, a `per` alone, both and
@@ -145,8 +147,10 @@ def _solves_as_the_oracle(cli, oracle, name, rows, clauses, bounds, mode="auto")
         low, high = bounds[i]
         oracle.add_variable(f"x_{i}", VarType.INTEGER, lb=low, ub=high)
     oracle.set_objective({f"x_{i}": 1.0 for i, _ in rows}, ObjSense.MAXIMIZE)
-    expected = oracle.solve().objective_value
+    result = oracle.solve()
+    expected = result.objective_value
     assert sum(row[columns.index("x")] for row in found) == pytest.approx(expected)
+    judge_against_oracle(found, columns, result, by_template({"x": "x_{id}"}))
 
 
 def test_a_per_bound_no_row_reaches_is_not_checked(decidb_cli, oracle_solver):

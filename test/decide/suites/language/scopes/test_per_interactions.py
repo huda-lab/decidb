@@ -27,6 +27,8 @@ Cites: guide §6.2, D5.
 
 import pytest
 
+from testkit.judge.alignment import by_data
+from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from testkit.oracle.language import CONSTANT, Decision
@@ -112,6 +114,7 @@ def test_per_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     assert abs(decidb_obj - result.objective_value) <= BIG_M, (
         f"Objective mismatch: DeciDB={decidb_obj:.2f}, " f"Oracle={result.objective_value:.2f}"
     )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=BIG_M)
 
     # Sanity: each group has at least one row with x=1 AND qty>=30
     by_grp: dict[str, list[tuple[int, float]]] = {}
@@ -207,6 +210,7 @@ def test_per_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     assert abs(decidb_obj - result.objective_value) <= BIG_M, (
         f"Objective mismatch: DeciDB={decidb_obj:.2f}, " f"Oracle={result.objective_value:.2f}"
     )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=BIG_M)
 
     # Sanity: each group has at least one row with x*qty <= K
     by_grp: dict[str, list[float]] = {}
@@ -310,6 +314,7 @@ def test_per_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     assert abs(decidb_obj - result.objective_value) <= BIG_M, (
         f"Objective mismatch: DeciDB={decidb_obj:.2f}, " f"Oracle={result.objective_value:.2f}"
     )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=BIG_M)
 
     # Sanity: each group has MAX(x*qty) == K
     by_grp: dict[str, list[float]] = {}
@@ -407,6 +412,7 @@ def test_per_abs_aggregate(decidb_cli, oracle_solver):
     assert abs(decidb_obj - result.objective_value) <= ORACLE_GAP, (
         f"Objective mismatch: DeciDB={decidb_obj:.6f}, " f"Oracle={result.objective_value:.6f}"
     )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]))
 
     # Sanity: per-group SUM(|x - target|) <= K
     by_grp: dict[str, float] = {}
@@ -499,6 +505,7 @@ def test_per_multi_variable(decidb_cli, oracle_solver):
     assert abs(decidb_obj - result.objective_value) <= WHOLE, (
         f"Objective mismatch: DeciDB={decidb_obj}, " f"Oracle={result.objective_value:.0f}"
     )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x", "y"]), tolerance=WHOLE)
 
     # Sanity: per-group SUM(x*w) <= 12 and global SUM(y) <= 8
     by_grp: dict[str, float] = {}
@@ -594,6 +601,9 @@ def test_when_per_multi_variable(decidb_cli, oracle_solver):
     assert abs(decidb_obj - result.objective_value) <= WHOLE, (
         f"Objective mismatch: DeciDB={decidb_obj}, " f"Oracle={result.objective_value:.0f}"
     )
+    # the answer prints (id, grp, w, v) beside its decisions; `active` is an input it does not print
+    printed = [(i, grp, w, v) for i, grp, _, w, v in data]
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(printed, ["x", "y"]), tolerance=WHOLE)
 
     # Sanity: per-group WHEN-filtered sum <= 18
     row_by_id = {int(row[ci["id"]]): row for row in decidb_result}
@@ -681,6 +691,7 @@ def test_qp_objective_per_constraint(
     assert abs(decidb_obj - result.objective_value) <= QUADRATIC, (
         f"QP+PER objective mismatch: DeciDB={decidb_obj:.6f}, " f"Oracle={result.objective_value:.6f}"
     )
+    judge_against_oracle(decidb_result, decidb_cols, result, by_data(data, ["x"]), tolerance=QUADRATIC)
 
     # Invariant: `per` constraint must hold per group.
     by_grp: dict[str, float] = {}
@@ -745,6 +756,7 @@ def test_per_single_row_groups(decidb_cli, oracle_solver):
     assert (
         abs(decidb_obj - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]), tolerance=SOLVER)
 
 
 def test_per_zero_coefficient_group(decidb_cli, oracle_solver):
@@ -805,6 +817,7 @@ def test_per_zero_coefficient_group(decidb_cli, oracle_solver):
     assert (
         abs(decidb_obj - result.objective_value) <= SOLVER
     ), f"Objective mismatch: DeciDB={decidb_obj}, Oracle={result.objective_value}"
+    judge_against_oracle(decidb_rows, decidb_cols, result, by_data(data, ["x"]), tolerance=SOLVER)
 
 
 def test_per_null_group_with_when(decidb_cli, scope_solver):
