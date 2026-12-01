@@ -688,6 +688,12 @@ S2_ERROR_CASES = {
         _QUOTAS + " AND x <= cap",
     ),
 }
+# The error each case raises on both paths: the place the message points at, and its wording.
+S2_ERRORS = {
+    "a_nan_score": ("score*x", "'score' is NaN or infinite on some rows"),
+    "an_infinite_score": ("score*x", "'score' is NaN or infinite on some rows"),
+    "a_nan_fixed_value": ("cap", "the bound 'cap' is NaN on some rows"),
+}
 
 
 @pytest.mark.parametrize("name", sorted(S2_ERROR_CASES))
@@ -698,6 +704,8 @@ def test_s2_error_cases_fail_on_both_paths(decidb_cli, name):
         with pytest.raises(DeciDBCliError) as raised:
             _run(decidb_cli, sql, mode)
         classes[mode] = error_class(str(raised.value))
+        at, word = S2_ERRORS[name]
+        assert_error_text(raised.value.message, kind="Invalid Input Error", at=at, word=word)
     assert classes["off"] == classes["require"], (name, classes)
 
 

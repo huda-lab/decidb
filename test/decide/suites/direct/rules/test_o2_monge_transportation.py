@@ -17,7 +17,6 @@ from collections import Counter
 
 import pytest
 
-from testkit.harness.output import DeciDBCliError
 from testkit.oracle.tolerance import FLOAT, SOLVER
 from testkit.oracle.model import ObjSense, VarType
 

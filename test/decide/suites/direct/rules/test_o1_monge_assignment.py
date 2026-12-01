@@ -23,7 +23,6 @@ from collections import Counter
 
 import pytest
 
-from testkit.harness.output import DeciDBCliError
 from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import agree_with_oracle, outcome, run, sql_literal
