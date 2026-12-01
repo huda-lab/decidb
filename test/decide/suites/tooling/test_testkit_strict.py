@@ -140,7 +140,7 @@ def test_judge_against_oracle_judges_an_answer_not_proven_optimal_on_every_const
             assert judging(objective=objective).reached == 0.0
         else:
             with pytest.raises(JudgeFailure, match=f"^{check}: ") as failure:
-                judging(objective=objective, restated_objective=0.0 if objective else None)
+                judging(objective=objective)
             assert failure.value.enforced[0].check is check
 
 

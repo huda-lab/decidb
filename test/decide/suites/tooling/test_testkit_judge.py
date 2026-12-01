@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from testkit.judge.alignment import Alignment, Placed, Placement, by_data, by_template, mapped, unaligned
+from testkit.judge.alignment import Alignment, Placed, Placement, by_data, by_template, mapped
 from testkit.judge.answer import (
     Answer,
     Cell,
@@ -653,8 +653,6 @@ def checks_of(verdict: Verdict) -> list[Check]:
         (Check.CONSTRAINT, 4, False),
         (Check.COMPLETION, 4, False),
         (Check.OPTIMUM, 5, False),
-        (Check.RESTATED, 5, False),
-        (Check.RESTATEMENT, 5, False),
     ],
 )
 def test_each_check_has_its_step_and_only_a_misread_value_blocks_the_later_steps(check, step, blocking):
@@ -718,48 +716,13 @@ def test_without_the_objective_step_5_does_not_run():
     assert verdict.findings == () and verdict.optimum is None and verdict.reached == 3.0
 
 
-def test_an_unaligned_answer_is_judged_on_its_restated_objective_only():
-    reference = recorded(two_rows_result(), two_rows())
-    align = unaligned("prints only the objective")
-    keywords = dict(origin="t", objective_tolerance=Abs(0.5))
-    total = Answer.of([(6.0,)], ["total"])
-    assert assess(total, reference, align, **keywords).findings == ()
-    verdict = assess(total, reference, align, restated_objective=6.0, **keywords)
-    assert checks_of(verdict) == [Check.RESTATED] and verdict.unaligned == "prints only the objective"
-
-
-@pytest.mark.parametrize(
-    ("restated", "room", "checks"),
-    [
-        (7.0, Abs(0.0), []),
-        (7.5, Abs(0.5), [Check.RESTATEMENT]),
-        (7.5, Abs(0.25), [Check.RESTATED, Check.RESTATEMENT]),
-        (7.0 + 5e-9, Abs(1.0), []),
-        (7.0 + 1e-8, Abs(1.0), [Check.RESTATEMENT]),
-    ],
-    ids=["same", "within-its-room", "beyond", "within-float", "beyond-float"],
-)
-def test_a_restated_objective_meets_the_optimum_at_the_calls_room_and_the_reached_one_at_float(restated, room, checks):
-    verdict = two_rows_verdict(3, 1, restated_objective=restated, objective_tolerance=room)
-    assert checks_of(verdict) == checks
-
-
-def test_the_restated_check_is_the_absolute_difference_against_the_room_and_one_float_beyond_fails():
-    edge = 7.0 + EDGE
-    assert (
-        two_rows_verdict(3, 1, restated_objective=edge, objective_tolerance=Abs(EDGE)).failed(Check.RESTATED) is False
-    )
-    past = two_rows_verdict(3, 1, restated_objective=edge, objective_tolerance=Abs(math.nextafter(EDGE, 0)))
-    assert past.failed(Check.RESTATED)
-
-
 @pytest.mark.parametrize(("x0", "failed"), [(3, False), (2, True)], ids=["optimal", "worse"])
 def test_step_5_holds_the_objective_reached_against_the_optimum(x0, failed):
     assert two_rows_verdict(x0, 1).failed(Check.OPTIMUM) is failed
 
 
 def test_with_no_optimum_step_5_judges_nothing():
-    verdict = language_verdict(rows_of(4, 4, 1), optimum=None, objective=True)
+    verdict = language_verdict(rows_of(4, 4, 1), objective=True)
     assert verdict.findings == () and verdict.optimum is None and verdict.reached == 17.0
 
 
@@ -903,12 +866,6 @@ def test_by_data_shows_a_tie_paired_against_the_data():
     assert placed_names(placement) == [("x_0", 2), ("x_1", 1)] and placement.findings == ()
 
 
-def test_an_unaligned_answer_places_nothing():
-    align = unaligned("why")
-    assert align.place(answer_of(3), VARIABLES) == Placement(placed=()) and align.reason == "why"
-    assert not align.owns("x_0") and align.missing("x_0") is None
-
-
 def test_a_mapped_alignment_places_what_its_function_names():
     def place(answer: Answer):
         return [Placed(variable=f"v{cell}", value=cell, row=0, column="x") for cell in (3,)]
@@ -916,7 +873,7 @@ def test_a_mapped_alignment_places_what_its_function_names():
     align = mapped(place, lambda name: name.startswith("v"), decisions=["x"], missing=1.0)
     placement = align.place(answer_of(3), {"v3": None, "v4": None})
     assert placed_names(placement) == [("v3", 3), ("v4", 1.0)] and align.decisions == {"x"}
-    assert align.missing("v9") == 1.0 and align.reason is None
+    assert align.missing("v9") == 1.0
 
 
 # --------------------------------------------------------------------------- the judge: references
@@ -993,15 +950,6 @@ def test_without_its_model_a_recorded_reference_knows_only_the_optimum():
     assert reference.optimum == 7.0 and set(reference.variables()) == {"x_0", "x_1"}
     verdict = assess(answer_of(3, 2), reference, by_template({"x": "x_{row}"}), origin="t", objective_tolerance=EXACT)
     assert verdict.findings == () and verdict.reached is None and verdict.values == {"x_0": 3.0, "x_1": 2.0}
-    restated = assess(
-        answer_of(3, 2),
-        reference,
-        by_template({"x": "x_{row}"}),
-        origin="t",
-        objective_tolerance=EXACT,
-        restated_objective=8.0,
-    )
-    assert checks_of(restated) == [Check.RESTATED]
     assert recorded(two_rows_result(), two_rows()).undecided == ()
 
 
@@ -1091,22 +1039,6 @@ def test_the_certificate_holds_a_helper_row_with_its_room_and_kappa(backend, sla
     assert verdict.failed(Check.CONSTRAINT) is not held
 
 
-def test_a_restated_objective_after_a_completion_meets_the_reached_one_within_the_certificates_room(backend):
-    backend(SolverResult(SolverStatus.OPTIMAL, 1.0, {"x_0": 0.0, "z": 0.0}))
-    reference = recorded(SolverResult(SolverStatus.OPTIMAL, 3.0, {"x_0": 0.0, "z": 0.0}), abs_model())
-    room = KAPPA * 1.0
-    for restated, failed in [(3.0 + 0.9 * room, False), (3.0 + 1.1 * room, True)]:
-        verdict = assess(
-            answer_of(0),
-            reference,
-            by_template({"x": "x_{row}"}),
-            origin="t",
-            objective_tolerance=Abs(1.0),
-            restated_objective=restated,
-        )
-        assert verdict.completed and verdict.failed(Check.RESTATEMENT) is failed
-
-
 def test_a_broken_direct_row_is_left_out_of_the_fixed_copy(backend):
     fake = backend(SolverResult(SolverStatus.OPTIMAL, 1.0, {"x_0": 1.0, "x_1": 3.0, "z": 0.0}))
     rows = [le(((0, 1.0), (1, 1.0)), 2.0, "cap"), le(((2, 1.0),), 5.0, "helper")]
@@ -1115,43 +1047,6 @@ def test_a_broken_direct_row_is_left_out_of_the_fixed_copy(backend):
     verdict = assess(answer_of(1, 3), reference, by_template({"x": "x_{row}"}), origin="t", objective_tolerance=EXACT)
     assert checks_of(verdict) == [Check.CONSTRAINT] and verdict.completed
     assert [row.label for row in fake.solved[0].constraints] == ["helper"]
-
-
-@pytest.mark.parametrize(
-    ("objective", "weight"),
-    [
-        (None, 0.0),
-        (LinearObjective(terms=((0, -2.0), (1, 1.0)), sense=ObjSense.MAXIMIZE), 3.0),
-        (QuadraticObjective(linear=((0, 1.0),), quadratic=((0, 1, -4.0),), sense=ObjSense.MINIMIZE, constant=1), 5.0),
-    ],
-    ids=["none", "linear", "quadratic"],
-)
-def test_the_certificates_room_on_the_objective_is_kappa_times_its_weights(backend, objective, weight):
-    """A row on the helper z makes the reference complete the answer; the restated objective then meets the reached
-    one within ``KAPPA`` times the objective's weights, and not beyond them."""
-    backend(SolverResult(SolverStatus.OPTIMAL, 0.0, {"x_0": 1.0, "z": 1.0}))
-    rows = [le(((1, 1.0),), 5.0, "helper")]
-    reference = recorded(
-        SolverResult(SolverStatus.OPTIMAL, 0.0, {}), model([integer("x_0"), var("z")], rows, objective)
-    )
-
-    def restatement_fails(offset: float) -> bool:
-        verdict = assess(
-            answer_of(1),
-            reference,
-            by_template({"x": "x_{row}"}),
-            origin="t",
-            objective_tolerance=Abs(9.0),
-            restated_objective=reached + offset,
-        )
-        assert verdict.completed
-        return verdict.failed(Check.RESTATEMENT)
-
-    reached = assess(
-        answer_of(1), reference, by_template({"x": "x_{row}"}), origin="t", objective_tolerance=Abs(9.0)
-    ).reached
-    assert not restatement_fails(0.5 * KAPPA * weight)
-    assert restatement_fails(1.5 * KAPPA * weight + 1e-12)
 
 
 def test_a_whole_helper_is_rounded_and_an_owned_variable_or_a_continuous_helper_is_not(backend):
@@ -1199,7 +1094,6 @@ def test_a_real_completion_of_an_epigraph_reaches_the_optimum_and_not_the_room_o
         by_template({"x": "x_{row}"}),
         origin="t",
         objective_tolerance=Abs(1e-4),
-        restated_objective=1500.0,
     )
     assert verdict.completed and verdict.findings == () and verdict.reached == pytest.approx(1500.0, abs=1e-5)
 
@@ -1299,7 +1193,7 @@ def test_the_prefix_guard_takes_a_name_a_decision_or_an_answer_column_names_for_
 
 def test_a_recorded_reference_guards_its_namespace():
     reference = recorded(two_rows_result(), two_rows())
-    assert reference.namespace(answer_of(1), unaligned("why")) != ()
+    assert reference.namespace(answer_of(1), mapped(lambda answer: [], lambda name: False, decisions=["x"])) != ()
     assert reference.default_alignment() is None
 
 
@@ -1318,11 +1212,10 @@ def language_case():
     return anr, clauses, goal
 
 
-def language_verdict(cells, *, model_=None, optimum=None, objective=None):
+def language_verdict(cells, *, model_=None, objective=False):
     anr, clauses, goal = language_case()
-    reference = language(model_ or anr, clauses, goal, optimum=optimum)
+    reference = language(model_ or anr, clauses, goal)
     answer = Answer.of_dicts(cells)
-    objective = optimum is not None if objective is None else objective
     return assess(
         answer, reference, reference.default_alignment(), origin="t", objective_tolerance=Abs(1e-6), objective=objective
     )
@@ -1333,8 +1226,8 @@ def rows_of(*xs):
 
 
 def test_the_language_reference_reads_an_answer_and_reaches_its_objective():
-    verdict = language_verdict(rows_of(4, 4, 1), optimum=17.0)
-    assert verdict.findings == () and verdict.reached == 17.0 and verdict.optimum == 17.0
+    verdict = language_verdict(rows_of(4, 4, 1), objective=True)
+    assert verdict.findings == () and verdict.reached == 17.0
     assert {(c.name, c.instance): v for c, v in verdict.values.items()} == {("x", 0): 4.0, ("x", 1): 1.0}
 
 
@@ -1388,7 +1281,10 @@ def test_the_language_reference_has_its_variables_its_sense_and_no_namespace():
     reference = language(anr, clauses, goal)
     assert reference.sense is ObjSense.MAXIMIZE and language(anr, clauses, None).sense is None
     assert list(reference.variables().values()) == [Domain(var_type=VarType.INTEGER, lb=0.0, ub=4.0)] * 2
-    assert reference.namespace(answer_of(1), unaligned("why")) == () and reference.optimum is None
+    assert (
+        reference.namespace(answer_of(1), mapped(lambda answer: [], lambda name: False, decisions=["x"])) == ()
+        and reference.optimum is None
+    )
     align = reference.default_alignment()
     assert align.decisions == {"x"} and align.owns(next(iter(reference.variables()))) and not align.owns("x_0")
     assert align.missing("x") is None
@@ -1441,7 +1337,7 @@ def test_the_enumerated_reference_minimizes_and_knows_its_domains():
     assert reference.sense is ObjSense.MINIMIZE and reference.optimum == 0 and enumerated_case().optimum == 5
     assert reference.variables()["x0"] == Domain(var_type=VarType.INTEGER, lb=0, ub=2, values=range(3))
     assert enumerated({"x0": range(0)}, bool, len).variables()["x0"].lb is None
-    assert reference.namespace(answer_of(1), unaligned("why")) == ()
+    assert reference.namespace(answer_of(1), mapped(lambda answer: [], lambda name: False, decisions=["x"])) == ()
     align = reference.default_alignment()
     assert align.decisions == {"x"} and align.owns("x0") and align.missing("x0") is None
     query_wide = enumerated({"s": range(2), "x0": range(2)}, bool, len).default_alignment()

@@ -38,9 +38,7 @@ from testkit.oracle import brute_force
 from testkit.oracle.evaluate import audit_fixed_copy, evaluate, fixed_copy
 from testkit.oracle.language import AnrModel, Column, Objective, Scope
 from testkit.oracle.model import (
-    LinearObjective,
     ObjSense,
-    QuadraticObjective,
     RecordedModel,
     SolverResult,
     SolverStatus,
@@ -87,7 +85,6 @@ class Evaluation:
     findings: tuple[Finding, ...]
     reached: float | None
     objective_room: float = 0.0  # interval room from declared rounding
-    certificate_room: float = 0.0  # the certificate's room on the objective, for a restated objective
     undecided: tuple[Check, ...] = ()
     completed: bool = False
     point: Mapping[Hashable, float] = field(default_factory=dict)  # where the rows were evaluated
@@ -159,11 +156,9 @@ def recorded(
     return RecordedReference(result=result, model=model, settings=settings or _DEFAULT_SETTINGS)
 
 
-def language(
-    model: AnrModel, clauses: Sequence[Scope], objective: Objective | None, *, optimum: float | None = None
-) -> Reference:
-    """The language oracle's model of ``clauses`` and ``objective`` over ``model``'s rows; ``optimum`` for step 5."""
-    return LanguageReference(model=model, clauses=tuple(clauses), objective=objective, known=optimum)
+def language(model: AnrModel, clauses: Sequence[Scope], objective: Objective | None) -> Reference:
+    """The language oracle's model of ``clauses`` and ``objective`` over ``model``'s rows; it knows no optimum."""
+    return LanguageReference(model=model, clauses=tuple(clauses), objective=objective)
 
 
 def enumerated(
@@ -339,7 +334,6 @@ class RecordedReference:
             findings=findings,
             reached=at.objective,
             objective_room=at.objective_room,
-            certificate_room=KAPPA * _objective_weight(self.model),
             completed=True,
             point=point,
         )
@@ -359,16 +353,6 @@ def _row_finding(row, *, completed: bool = False) -> Finding:
     return Finding(check=Check.CONSTRAINT, label=row.label, message=message, data=data)
 
 
-def _objective_weight(model: RecordedModel) -> float:
-    """``Σ|c|`` over the objective's terms."""
-    match model.objective:
-        case LinearObjective(terms=terms):
-            return sum(abs(c) for _, c in terms)
-        case QuadraticObjective(linear=linear, quadratic=quadratic):
-            return sum(abs(c) for _, c in linear) + sum(abs(c) for _, _, c in quadratic)
-    return 0.0
-
-
 # ---------------------------------------------------------------------------
 # The language oracle's model
 # ---------------------------------------------------------------------------
@@ -381,7 +365,6 @@ class _LanguageCells:
     decision and within its bounds; the first thing wrong ends the reading."""
 
     model: AnrModel
-    reason: None = None
 
     @property
     def decisions(self) -> frozenset[str]:
@@ -438,7 +421,6 @@ class LanguageReference:
     model: AnrModel
     clauses: tuple[Scope, ...]
     objective: Objective | None
-    known: float | None
     undecided: tuple[Check, ...] = ()
 
     @property
@@ -447,7 +429,7 @@ class LanguageReference:
 
     @property
     def optimum(self) -> float | None:
-        return self.known
+        return None
 
     def variables(self) -> Mapping[Hashable, Domain]:
         decisions = self.model.decisions
@@ -493,7 +475,6 @@ class _EnumeratedCells:
     row; any other ``x`` is per row, its cells ``x0``, ``x1``, ..."""
 
     domains: tuple[str, ...]
-    reason: None = None
 
     @property
     def decisions(self) -> frozenset[str]:

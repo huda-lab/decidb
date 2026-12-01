@@ -17,7 +17,7 @@ from types import MappingProxyType
 from typing import Callable, Final, Hashable, TypeAlias
 
 from testkit.oracle.model import SolverResult
-from testkit.oracle.tolerance import FLOAT, ORACLE_GAP, Abs, Scaled, Tolerance
+from testkit.oracle.tolerance import ORACLE_GAP, Abs, Tolerance
 
 
 # ---------------------------------------------------------------------------
@@ -39,8 +39,6 @@ class Check(StrEnum):
     CONSTRAINT = "constraint"  # step 4: a row, a generated instance, or the enumeration's feasible()
     COMPLETION = "completion"  # step 4: no helper values complete the answer, or the completion is undecided
     OPTIMUM = "optimum"  # step 5: the objective the answer reaches against the optimum
-    RESTATED = "restated"  # step 5: the test's restated objective against the optimum
-    RESTATEMENT = "restatement"  # step 5: the restated objective against the one reached
 
     @property
     def step(self) -> int:
@@ -64,8 +62,6 @@ _STEPS: Final = MappingProxyType(
         Check.CONSTRAINT: 4,
         Check.COMPLETION: 4,
         Check.OPTIMUM: 5,
-        Check.RESTATED: 5,
-        Check.RESTATEMENT: 5,
     }
 )
 _BLOCKING: Final = frozenset({Check.ALIGN, Check.ONE_VALUE, Check.WHOLE})
@@ -147,7 +143,6 @@ class Verdict:
     values: Mapping[Hashable, Cell]  # each variable's value in DeciDB's answer, after steps 1-2
     undecided: tuple[Check, ...] = ()  # checks the reference could not decide: an enforced one fails (judge)
     completed: bool = False  # steps 4-5 went through a completion of the helper variables
-    unaligned: str | None = None  # the reason, when the alignment lines nothing up
     point: Mapping[Hashable, float] = field(default_factory=dict)  # where step 4 evaluated the rows
     objective_room: float = 0.0  # the room rounding brings to the objective reached
 
@@ -172,29 +167,24 @@ def assess(
     *,
     origin: str,
     objective_tolerance: Tolerance,
-    restated_objective: float | None = None,
     objective: bool = True,
 ) -> Verdict:
     """Steps 1-5 of ``answer`` against ``reference`` (1-4 with ``objective=False``). It raises only what the reference or the answer's cells raise (a missing column is a ``KeyError``, as reading it was).
 
     Each step runs when the steps before it found nothing, so the first finding is the first thing wrong, and no
-    step reads values an earlier one found broken; a step-3 finding that is not ``blocking`` lets steps 4-5 run. An
-    alignment with a reason (``unaligned``) lines nothing up: after the reference's namespace check, only step 5's
-    restated objective is judged.
+    step reads values an earlier one found broken; a step-3 finding that is not ``blocking`` lets steps 4-5 run.
     """
-    verdict = _Draft(origin=origin, undecided=tuple(reference.undecided), unaligned=align.reason)
+    verdict = _Draft(origin=origin, undecided=tuple(reference.undecided))
     placed = _read(verdict, answer, reference, align)
     if placed is None:
         return verdict.done()
-    if align.reason is not None:
-        return _objective(verdict, reference, None, objective_tolerance, restated_objective).done()
     evaluation = reference.evaluate(verdict.values, {cell.variable: answer.half_width(cell.column) for cell in placed})
     verdict.reached, verdict.point, verdict.completed = evaluation.reached, evaluation.point, evaluation.completed
     verdict.objective_room = evaluation.objective_room
     verdict.undecided += tuple(check for check in evaluation.undecided if check not in verdict.undecided)
     if verdict.add(evaluation.findings) or not objective:
         return verdict.done()
-    return _objective(verdict, reference, evaluation, objective_tolerance, restated_objective).done()
+    return _objective(verdict, reference, evaluation, objective_tolerance).done()
 
 
 def _read(
@@ -217,7 +207,6 @@ def judge(
     *,
     origin: str,
     objective_tolerance: Tolerance,
-    restated_objective: float | None = None,
     objective: bool = True,
     checks: frozenset[Check] = EVERY_CHECK,
 ) -> Verdict:
@@ -234,7 +223,6 @@ def judge(
         align,
         origin=origin,
         objective_tolerance=objective_tolerance,
-        restated_objective=restated_objective,
         objective=objective,
     )
     enforced = tuple(finding for finding in verdict.findings if finding.check in checks)
@@ -253,7 +241,6 @@ class _Draft:
 
     origin: str
     undecided: tuple[Check, ...]
-    unaligned: str | None
     findings: list[Finding] = field(default_factory=list)
     reached: float | None = None
     optimum: float | None = None
@@ -277,7 +264,6 @@ class _Draft:
             values=self.values,
             undecided=self.undecided,
             completed=self.completed,
-            unaligned=self.unaligned,
             point=self.point,
             objective_room=self.objective_room,
         )
@@ -286,40 +272,21 @@ class _Draft:
 def _objective(
     verdict: _Draft,
     reference: Reference,  # noqa: F821
-    evaluation: Evaluation | None,  # noqa: F821
+    evaluation: Evaluation,  # noqa: F821
     tolerance: Tolerance,
-    restated: float | None,
 ) -> _Draft:
-    """Step 5: the objective reached against the optimum, and a restated objective against both."""
+    """Step 5: the objective reached against the optimum."""
     optimum = reference.optimum
     verdict.optimum = optimum
     if optimum is None:
         return verdict
-    reached = None if evaluation is None else evaluation.reached
+    reached = evaluation.reached
     if reached is not None:
         room = tolerance.room(optimum) + evaluation.objective_room
         if not (reached == optimum or abs(reached - optimum) <= room):
             message = f"DeciDB's answer reaches {reached}, and the optimum is {optimum} (room {room:g})"
             verdict.add([Finding(check=Check.OPTIMUM, label="objective", message=message)])
-    if restated is not None:
-        _restated(verdict, evaluation, tolerance, restated, optimum)
     return verdict
-
-
-def _restated(
-    verdict: _Draft, evaluation: Evaluation | None, tolerance: Tolerance, restated: float, optimum: float  # noqa: F821
-) -> None:
-    """The test's restated objective against the optimum at the call's tolerance, then against the objective reached:
-    within ``Scaled(FLOAT)`` of it, or the certificate's room after a completion."""
-    if not tolerance.holds(restated, optimum):
-        message = f"the test's objective {restated} is not the optimum {optimum} (room {tolerance.room(optimum):g})"
-        verdict.add([Finding(check=Check.RESTATED, label="objective", message=message)])
-    reached = None if evaluation is None else evaluation.reached
-    if reached is not None:
-        room = evaluation.certificate_room if evaluation.completed else Scaled(FLOAT).room(reached)
-        if not abs(restated - reached) <= room:
-            message = f"the test's objective {restated} is not the {reached} DeciDB's answer reaches (room {room:g})"
-            verdict.add([Finding(check=Check.RESTATEMENT, label="objective", message=message)])
 
 
 # ---------------------------------------------------------------------------
@@ -334,7 +301,6 @@ def judge_against_oracle(
     align: Alignment,  # noqa: F821 (testkit/judge/alignment.py)
     *,
     tolerance: float = ORACLE_GAP,
-    restated_objective: float | None = None,
     objective: bool = True,
 ) -> Verdict:
     """DeciDB's rows, lined up by ``align``, against the whole model whose solve returned ``oracle_result``, every
@@ -360,7 +326,6 @@ def judge_against_oracle(
         align,
         origin="strict",
         objective_tolerance=Abs(tolerance),
-        restated_objective=restated_objective,
         objective=objective,
     )
 

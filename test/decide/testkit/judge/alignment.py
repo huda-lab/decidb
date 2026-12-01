@@ -15,7 +15,6 @@ an owned name no cell gives are each an ``ALIGN`` finding.
   columns, in the order the answer prints them; any further fields are inputs of the model the answer does not print.
   Each pair is checked over the printed columns (``FLOAT``), which also shows a tie paired wrongly. A data row with
   fewer fields than the answer's other columns cannot be paired: a finding.
-- ``unaligned(reason)`` places nothing, for an answer that prints no decision value.
 - ``mapped(...)`` is one a test writes as a function.
 """
 
@@ -54,7 +53,6 @@ class Alignment(Protocol):
     """A test's statement of how the answer's cells name the reference's variables."""
 
     decisions: frozenset[str]  # the answer columns it places
-    reason: str | None  # why the answer cannot be lined up: unaligned's reason, else None
 
     def place(self, answer: Answer, variables: Mapping[Hashable, object]) -> Placement:
         """The cells of ``decisions`` on the names of ``variables``, with step 1's findings."""
@@ -74,11 +72,6 @@ def by_template(templates: Mapping[str, str], *, missing: float | None = None) -
 def by_data(oracle_data: Sequence[Sequence[Cell]], decisions: Sequence[str], *, template: str = "{d}_{i}") -> Alignment:
     """DeciDB's rows paired with ``oracle_data``'s by rank, each decision ``d`` of partner ``i`` named ``template``."""
     return _ByData(data=tuple(tuple(row) for row in oracle_data), names=tuple(decisions), template=template)
-
-
-def unaligned(reason: str) -> Alignment:
-    """No cell is placed: the answer holds no decision value, for ``reason``."""
-    return _Unaligned(reason=reason)
 
 
 def mapped(
@@ -144,7 +137,6 @@ def _owned_pattern(template: str) -> re.Pattern[str]:
 class _Templates:
     templates: dict[str, str]
     default: float | None
-    reason: None = None
     patterns: tuple[re.Pattern[str], ...] = field(init=False, default=())
 
     def __post_init__(self) -> None:
@@ -184,7 +176,6 @@ class _ByData:
     data: tuple[tuple[Cell, ...], ...]
     names: tuple[str, ...]
     template: str
-    reason: None = None
     owned: frozenset[str] = field(init=False, default=frozenset())
 
     def __post_init__(self) -> None:
@@ -243,27 +234,11 @@ def _same(shown: Cell, expected: Cell) -> bool:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class _Unaligned:
-    reason: str
-    decisions: frozenset[str] = frozenset()
-
-    def place(self, answer: Answer, variables: Mapping[Hashable, object]) -> Placement:
-        return Placement(placed=())
-
-    def owns(self, name: Hashable) -> bool:
-        return False
-
-    def missing(self, name: Hashable) -> float | None:
-        return None
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class _Mapped:
     placer: Callable[[Answer], Iterable[Placed]]
     owner: Callable[[Hashable], bool]
     decisions: frozenset[str]
     default: float | None
-    reason: None = None
 
     def place(self, answer: Answer, variables: Mapping[Hashable, object]) -> Placement:
         return checked(list(self.placer(answer)), variables, self)
