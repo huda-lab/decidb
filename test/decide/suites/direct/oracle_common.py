@@ -12,7 +12,6 @@ The oracle cache keys each result by the model the test builds (`testkit/oracle/
 keeps its entries, and a change to its model solves it again.
 """
 
-import contextlib
 import os
 import re
 import subprocess

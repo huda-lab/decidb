@@ -5,8 +5,8 @@ judge of an answer (``testkit/judge/answer.py``), its alignments (``alignment.py
 
 No test reads the suite's oracle cache: each builds a small ``RecordedModel``, a language model or a domain and checks
 what a function returns. A completion solves through a fake backend each test installs, but for one test that solves
-in gurobipy and skips without it. One test runs the binary on an in-memory database, in a process of its own that
-writes no suite-log record, to read the DeciDB setting that ``L0`` mirrors.
+in gurobipy and skips without it. One test runs the binary on an in-memory database, in a process of its own, to read
+the DeciDB setting that ``L0`` mirrors.
 """
 
 from __future__ import annotations
