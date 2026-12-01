@@ -33,9 +33,8 @@ class RuleFixture:
     near_miss_source: str
     #: A column of `near_miss_source` the near-miss queries select.
     near_miss_column: str
-    #: (DECIDE subquery text, error substring or `At`): a problem whose last of 5,000 rows is invalid. The error must
-    #: raise however little of the result a parent reads; `LIMIT 0` may skip it. An `At` is the value the caret of a
-    #: NaN or infinite value stands under.
+    #: (DECIDE subquery text, verdict, `At` or the text of an error with no place): a problem whose last of 5,000 rows
+    #: is invalid. The error must raise however little of the result a parent reads; `LIMIT 0` may skip it.
     late_errors: tuple
     #: The source column the late-error subqueries expose.
     late_column: str
@@ -44,7 +43,7 @@ class RuleFixture:
 
 
 class At(str):
-    """A NaN or infinite value a late error points at: the text of the query the caret stands inside."""
+    """Where a late Invalid Input Error points: the text of the query its caret stands inside."""
 
 
 _S1_NAN_LAST = "CASE WHEN i=4999 THEN 'NaN'::DOUBLE ELSE 1.0 END"
@@ -312,7 +311,7 @@ A1 = RuleFixture(
             _a1_late_error(
                 "x(INT) SUCH THAT x <= cap MAXIMIZE SUM(score*x)", cap_sql="CASE WHEN i=4999 THEN 1e17 ELSE 10.0 END"
             ),
-            "past 2^53",
+            At("x(INT)"),
         ),
     ),
     late_column="i",
@@ -525,7 +524,7 @@ N1 = RuleFixture(
                 s_sql="CASE WHEN i=4999 THEN 1e200 ELSE 1.0 END",
                 k_sql="i::VARCHAR",
             ),
-            "too large for a DOUBLE",
+            At("SUM(s*x)"),
         ),
         # A weight inside the square on the last row: a negative one under SQRT, a NaN one, and one whose square is past a
         # DOUBLE.
@@ -549,7 +548,7 @@ N1 = RuleFixture(
                 w_sql="CASE WHEN i=4999 THEN 1e200 ELSE 1.0 END",
                 k_sql="i::VARCHAR",
             ),
-            "too large for a DOUBLE",
+            At("<= 9"),
         ),
     ),
     late_column="i",
@@ -662,7 +661,7 @@ A2 = RuleFixture(
                 "per (): c(REAL) SUCH THAT c BETWEEN 0 AND 10 MINIMIZE SUM(POWER(c - v, 2))",
                 v_sql="CASE WHEN i=4999 THEN 1e308 ELSE 1.0 END",
             ),
-            "too large for a DOUBLE",
+            At("SUM(POWER(c - v, 2))"),
         ),
         # A NaN bound on the last row, for a query-wide and for a keyed decision.
         (
@@ -1207,7 +1206,7 @@ R2 = RuleFixture(
                 t_sql="CASE WHEN i=4999 THEN 1e17 ELSE 4.2 END",
                 hi_sql="CASE WHEN i=4999 THEN 1e30 ELSE 10.0 END",
             ),
-            "past 2^53",
+            At("x(INT)"),
         ),
     ),
     late_column="i",

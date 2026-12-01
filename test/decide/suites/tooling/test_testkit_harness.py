@@ -37,7 +37,7 @@ from testkit.harness.config import (
 )
 from testkit.harness.ledger import NUMBER_RANGE_WARNING, NumberRangeWarningMismatch, settle_number_range_warning
 from testkit.harness.output import DeciDBCliError, read_rows
-from testkit.judge.errors import assert_error_output
+from testkit.judge.errors import INFEASIBLE, assert_verdict
 from testkit.plugins import run_config, skip_audit
 
 #: The switches of the matrix and the time scale: unset before every test of this module.
@@ -390,24 +390,23 @@ def test_skip_audit_lists_each_xfail_beside_the_skips_and_counts_it(capsys, reas
 
 
 # ---------------------------------------------------------------------------
-# The error check of assert_error
+# The verdict check of assert_error
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("match", [None, "Binder Error"])
-def test_assert_error_output_fails_on_an_empty_stderr(match):
-    with pytest.raises(AssertionError, match=r"^Expected error but stderr was empty\.\nstdout: 1 row$"):
-        assert_error_output(completed(stdout="1 row", stderr=" \n"), match=match)
+def test_assert_verdict_refuses_a_pattern_that_is_not_a_verdict():
+    with pytest.raises(AssertionError, match=r"^'Binder Error' is not a verdict"):
+        assert_verdict(completed(stderr="Binder Error: 'x' reads no decision\n"), "Binder Error")
 
 
-@pytest.mark.parametrize("match", [None, r"reads no \w+", r"\(rows\)"], ids=["no-match", "in-stderr", "in-stdout"])
-def test_assert_error_output_passes_on_an_error_its_output_matches(match):
-    assert_error_output(completed(stdout="(rows)", stderr="Binder Error: 'x' reads no decision\n"), match=match)
+def test_assert_verdict_passes_on_the_verdict_line():
+    assert_verdict(completed(stderr="Invalid Input Error: the DECIDE query is infeasible\n"), INFEASIBLE)
 
 
-def test_assert_error_output_fails_on_an_error_its_output_does_not_match():
-    with pytest.raises(AssertionError, match=r"^Error output did not match 'Parser Error'\.\n"):
-        assert_error_output(completed(stderr="Binder Error: 'x' reads no decision\n"), match="Parser Error")
+def test_assert_verdict_fails_on_a_line_that_only_starts_like_the_verdict():
+    stderr = "Invalid Input Error: the DECIDE query is infeasible or unbounded\n"
+    with pytest.raises(AssertionError, match=r"^Expected the verdict line"):
+        assert_verdict(completed(stderr=stderr), INFEASIBLE)
 
 
 # ---------------------------------------------------------------------------

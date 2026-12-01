@@ -27,7 +27,7 @@ from suites.diagnose import relation as _diagnose_relation
 from testkit.judge.invariants import assert_backends_agree, assert_edits_are_users_text
 from testkit.harness.config import Mode, Native
 from testkit.oracle.tolerance import QUADRATIC, SOLVER
-from testkit.judge.errors import INFEASIBLE, UNBOUNDED
+from testkit.judge.errors import INFEASIBLE, UNBOUNDED, assert_error_text
 
 
 _BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
@@ -237,7 +237,7 @@ class TestDiagnoseRelationShape:
     def test_diagnose_needs_a_decide_clause(self, mode_cli):
         cli = mode_cli
         result = cli.execute_script(".mode csv\nDIAGNOSE SELECT 1 AS a;\n")
-        assert "decide clause" in result.stderr.lower()
+        assert_error_text(result.stderr, kind="Binder Error", at="SELECT 1")
 
     @pytest.mark.smoke
     @pytest.mark.parametrize(
@@ -1716,7 +1716,7 @@ class TestDiagnosticsRelation:
         """Exact grouped omission has no diagnostic Big-M to tune."""
         cli = mode_cli
         out = cli.execute_script("PRAGMA diagnose_decide_removal_bigm=1e7;\nSELECT 1;\n")
-        assert "unrecognized configuration parameter" in out.stderr.lower()
+        assert_error_text(out.stderr, kind="Catalog Error", at="diagnose_decide_removal_bigm")
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_slack_scope_pragma_validation(self, mode_cli):
@@ -1732,7 +1732,7 @@ class TestDiagnosticsRelation:
         assert "expanded" in ok.stdout
         # An unknown value is rejected at SET time.
         bad = cli.execute_script("PRAGMA diagnose_decide_infeasible_slack_scope='bogus';\nSELECT 1;\n")
-        assert "slack_scope" in bad.stderr.lower()
+        assert_error_text(bad.stderr, kind="Invalid Input Error", at="bogus")
 
     @pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi"], indirect=["mode_cli"])
     def test_infeasible_mccormick_rows_stay_rigid(self, mode_cli):
@@ -2866,7 +2866,7 @@ class TestPrintedRepairIsTrue:
         assert reach.status == SolverStatus.OPTIMAL
         assert flat[0]["suggested_change"] == f"SUM(x) >= {round(reach.objective_value)}"
 
-        cli.assert_error(sql.replace("SUM(x) >= 50", flat[0]["suggested_change"]), match=UNBOUNDED)
+        cli.assert_error(sql.replace("SUM(x) >= 50", flat[0]["suggested_change"]), verdict=UNBOUNDED)
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(

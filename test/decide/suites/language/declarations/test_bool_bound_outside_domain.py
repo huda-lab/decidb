@@ -117,7 +117,7 @@ def test_bool_bound_outside_domain_matches_oracle(decidb_cli, oracle_solver, bou
         if bound[0] in _CANNOT_HOLD:
             decidb_cli.assert_error_at(sql, kind=_KIND, at=bound[0], word=_BOOL_WORD)
         else:
-            decidb_cli.assert_error(sql, match=INFEASIBLE)
+            decidb_cli.assert_error(sql, verdict=INFEASIBLE)
         return
     assert result.status == SolverStatus.OPTIMAL
     rows, cols = decidb_cli.execute(sql)
@@ -146,7 +146,7 @@ def test_bool_bound_outside_domain_with_when_matches_oracle(decidb_cli, oracle_s
         if bound[0] in _CANNOT_HOLD:
             decidb_cli.assert_error_at(sql, kind=_KIND, at=bound[0], word=_BOOL_WORD)
         else:
-            decidb_cli.assert_error(sql, match=INFEASIBLE)
+            decidb_cli.assert_error(sql, verdict=INFEASIBLE)
         return
     assert result.status == SolverStatus.OPTIMAL
     rows, cols = decidb_cli.execute(sql)

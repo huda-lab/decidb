@@ -8,6 +8,7 @@ import subprocess
 import pytest
 
 from suites.language.scope_cases import answer
+from testkit.judge.errors import assert_error_text
 
 
 SUM_QUERY = """SELECT id,x FROM (VALUES (1,2),(2,3)) t(id,d)
@@ -40,31 +41,31 @@ def test_changing_a_data_child_changes_the_answer(decidb_cli):
     # A node that computes no data value, the clause's root, takes no stand-in, so the change above reached the G.
     root = re.search(r"(?m)^\s*(\d+) E root .*", original.stderr)
     refused = debugged(decidb_cli, f"inject={root[1]}:data:8", SUM_QUERY, "-json")
-    assert f"decide_debug: inject node {root[1]} computes no data value" in refused.stderr, refused.stderr
+    assert_error_text(refused.stderr, kind="Invalid Input Error", word="computes no data value")
 
 
 def test_an_injection_names_a_node_of_the_tree(decidb_cli):
     """The tree has four nodes: `inject` of a fifth is refused where the tree is read."""
     refused = debugged(decidb_cli, "inject=99:data:8")
-    assert "decide_debug: inject node is outside this tree" in refused.stderr, refused.stderr
+    assert_error_text(refused.stderr, kind="Invalid Input Error", word="outside this tree")
 
 
 @pytest.mark.parametrize(
-    "items, message",
+    "items, at, word",
     [
-        pytest.param("bogus", "unknown item 'bogus'", id="an-item-no-one-knows"),
-        pytest.param("bogus=1", "unknown item 'bogus=1'", id="a-setting-no-one-knows"),
-        pytest.param("chunk=x", "chunk must be between 1 and 2048", id="a-chunk-that-is-no-number"),
-        pytest.param("chunk=", "chunk must be between 1 and 2048", id="a-chunk-with-no-digits"),
-        pytest.param("chunk=-1", "chunk must be between 1 and 2048", id="a-chunk-with-a-sign"),
-        pytest.param("chunk=0", "chunk must be between 1 and 2048", id="a-chunk-of-no-rows"),
-        pytest.param("chunk=2049", "chunk must be between 1 and 2048", id="a-chunk-past-a-vector"),
-        pytest.param("inject=1:data", "inject must be node:data:value", id="an-injection-without-a-value"),
-        pytest.param("inject=1:text:5", "inject must be node:data:value", id="an-injection-of-no-data"),
-        pytest.param("inject=x:data:5", "inject must be node:data:value", id="an-injection-at-no-node"),
+        pytest.param("bogus", "bogus", "unknown item", id="an-item-no-one-knows"),
+        pytest.param("bogus=1", "bogus=1", "unknown item", id="a-setting-no-one-knows"),
+        pytest.param("chunk=x", None, "chunk must be", id="a-chunk-that-is-no-number"),
+        pytest.param("chunk=", None, "chunk must be", id="a-chunk-with-no-digits"),
+        pytest.param("chunk=-1", None, "chunk must be", id="a-chunk-with-a-sign"),
+        pytest.param("chunk=0", None, "chunk must be", id="a-chunk-of-no-rows"),
+        pytest.param("chunk=2049", None, "chunk must be", id="a-chunk-past-a-vector"),
+        pytest.param("inject=1:data", None, "inject must be", id="an-injection-without-a-value"),
+        pytest.param("inject=1:text:5", None, "inject must be", id="an-injection-of-no-data"),
+        pytest.param("inject=x:data:5", None, "inject must be", id="an-injection-at-no-node"),
     ],
 )
-def test_a_bad_debug_item_is_refused_when_the_option_is_set(decidb_cli, items, message):
+def test_a_bad_debug_item_is_refused_when_the_option_is_set(decidb_cli, items, at, word):
     """Like `decide_direct_solve`, `decide_debug` refuses what it cannot read at SET, not when a query reads it."""
     refused = subprocess.run(
         [decidb_cli.exe, "-c", f"SET decide_debug = '{items}'"],
@@ -73,7 +74,7 @@ def test_a_bad_debug_item_is_refused_when_the_option_is_set(decidb_cli, items, m
         text=True,
         timeout=120,
     )
-    assert f"decide_debug: {message}" in refused.stderr, refused.stderr
+    assert_error_text(refused.stderr, kind="Invalid Input Error", at=at, word=word)
 
 
 def test_the_debug_items_are_a_comma_list_read_as_written(decidb_cli):

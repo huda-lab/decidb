@@ -26,7 +26,6 @@ from testkit.oracle.language import (
     Col,
     Decision,
     Objective,
-    ScopeError,
     Var,
     clause,
     eq,
@@ -283,8 +282,8 @@ def _cells():
 
 @pytest.mark.parametrize("declaration, nest", list(_cells()))
 def test_grid_cell(decidb_cli, scope_solver, declaration, nest):
-    """`per t.g: <nest> <= t.cap`: the oracle's optimum, or the error the data raises, with
-    the same phrase -- never a refusal, never a wrong answer, never an internal error."""
+    """`per t.g: <nest> <= t.cap`: the oracle's optimum -- never a refusal, never a wrong answer, never an internal
+    error. The data raises no error in any cell."""
     nest_sql, nest_oracle = nest
     sql = f"""
         SELECT id, x {table('t', COLUMNS, ROWS)}
@@ -294,15 +293,9 @@ def test_grid_cell(decidb_cli, scope_solver, declaration, nest):
         ORDER BY id"""
     clauses = [clause(le(X, Col("v"))), clause(le(nest_oracle, Col("cap")), per=("g",))]
     model = AnrModel(table_rows(COLUMNS, ROWS), [DECISIONS[declaration]])
-    try:
-        expected = model.solve(scope_solver, clauses, MAXIMIZE_X)
-    except ScopeError as error:
-        expected = error
+    expected = model.solve(scope_solver, clauses, MAXIMIZE_X)
     result = decidb_cli.execute_raw(sql)
     assert_no_internal_leak(result, f"grid cell {nest_sql}")
-    if isinstance(expected, ScopeError):
-        assert expected.phrase in result.stderr, f"the language refuses this data ({expected}); got:\n{result.stderr}"
-        return
     assert result.returncode == 0 and not result.stderr.strip(), result.stderr
     assert judge_language(model, answer(decidb_cli, sql), clauses, MAXIMIZE_X) == pytest.approx(
         expected.objective, abs=ORACLE_GAP
@@ -657,7 +650,7 @@ def test_a_nest_no_value_can_meet_is_infeasible(mode_cli, native, nest_sql, sens
         MAXIMIZE SUM(x)"""
     result = cli.execute_raw(sql)
     assert_no_internal_leak(result, nest_sql)
-    cli.assert_error(sql, match=INFEASIBLE)
+    cli.assert_error(sql, verdict=INFEASIBLE)
     diagnosis = cli.execute_raw("DIAGNOSE " + sql)
     assert_no_internal_leak(diagnosis, "DIAGNOSE " + nest_sql)
     assert diagnosis.returncode == 0 and "infeasible" in diagnosis.stdout, diagnosis.stderr

@@ -233,7 +233,7 @@ def test_native_path_reports_unbounded_rather_than_the_integer_ceiling(decidb_cl
         SUCH THAT x >= 0 AND SUM(x) <> 500
         MAXIMIZE SUM(x)
     """
-    native.assert_error(sql, match=UNBOUNDED)
+    native.assert_error(sql, verdict=UNBOUNDED)
     # The answer is no integer ceiling.
     assert "2147483647" not in native.execute_raw(sql).stderr
 

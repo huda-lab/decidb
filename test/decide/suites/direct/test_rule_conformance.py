@@ -128,7 +128,8 @@ def test_every_input_row_is_read_before_any_row_is_released(decidb_cli, fixture,
             stderr = _raw(decidb_cli, outer).stderr
             assert re.search(_VERDICTS[message], stderr), (outer, stderr)
         else:
-            assert message in _raw(decidb_cli, outer).stderr, outer
+            # A DuckDB function's own error on the row's data: it gives no place, so its wording is all there is.
+            assert_error_text(_raw(decidb_cli, outer).stderr, kind="Out of Range Error", word=message)
     rows, _ = _run(decidb_cli, f"SELECT {fixture.late_column} FROM ({decide}) q LIMIT 0")
     assert rows == []
 

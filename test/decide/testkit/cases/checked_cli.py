@@ -8,7 +8,7 @@ is this layer's job (plan §5.7).
 from __future__ import annotations
 
 from testkit.harness.cli import DeciDBCli
-from testkit.judge.errors import assert_error_output, assert_error_text
+from testkit.judge.errors import assert_error_text, assert_verdict
 
 
 class CheckedCli(DeciDBCli):
@@ -19,18 +19,16 @@ class CheckedCli(DeciDBCli):
         self,
         sql: str,
         *,
-        match: str | None = None,
+        verdict: str,
         timeout: float = 120,
         expect_number_range: bool | dict[str, bool] = False,
     ) -> None:
-        """Assert that *sql* produces an error on stderr.
-
-        Both stdout and stderr are searched for the *match* pattern so that
-        the test works regardless of where the CLI prints diagnostics. The number-range warning is not the
-        error: the test declares it with ``expect_number_range`` (see ``execute``).
+        """Assert that solving *sql* ends in *verdict* (``INFEASIBLE`` or ``UNBOUNDED`` from ``judge/errors.py``),
+        whose whole line is the query's answer. The number-range warning is not the error: the test declares it with
+        ``expect_number_range`` (see ``execute``).
         """
         result = self.execute_raw(sql, timeout=timeout, expect_number_range=expect_number_range)
-        assert_error_output(result, match=match)
+        assert_verdict(result, verdict)
 
     def assert_error_at(
         self,

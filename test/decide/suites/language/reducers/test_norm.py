@@ -230,7 +230,7 @@ def test_norm_l0_lower_bound_infeasible_explicit_m(decidb_cli):
         SUCH THAT x = 0 AND norm(x, 0, 100) >= 2
         MINIMIZE SUM(x)
     """,
-        match=INFEASIBLE,
+        verdict=INFEASIBLE,
     )
 
 
@@ -243,7 +243,7 @@ def test_norm_l0_lower_bound_infeasible_auto_m(decidb_cli):
         SUCH THAT x = 0 AND norm(x, 0) >= 2
         MINIMIZE SUM(x)
     """,
-        match=INFEASIBLE,
+        verdict=INFEASIBLE,
     )
 
 
@@ -255,7 +255,7 @@ def test_norm_l0_equality_infeasible(decidb_cli):
         SUCH THAT x = 0 AND norm(x, 0, 100) = 2
         MINIMIZE SUM(x)
     """,
-        match=INFEASIBLE,
+        verdict=INFEASIBLE,
     )
 
 
@@ -268,7 +268,7 @@ def test_norm_l0_lower_bound_infeasible_highs(decidb_cli_highs):
         SUCH THAT x = 0 AND norm(x, 0, 100) >= 2
         MINIMIZE SUM(x)
     """,
-        match=INFEASIBLE,
+        verdict=INFEASIBLE,
     )
 
 
@@ -293,7 +293,7 @@ def test_norm_l0_maximize_not_inflated(decidb_cli):
         SUCH THAT x = 0 AND norm(x, 0, 100) >= 1
         MAXIMIZE norm(x, 0, 100)
     """,
-        match=INFEASIBLE,
+        verdict=INFEASIBLE,
     )
 
 
@@ -326,7 +326,7 @@ def test_norm_l0_tolerance_pragma(decidb_cli):
     rows, _ = decidb_cli.execute(sql)
     assert rows  # default tolerance: x=1 is nonzero -> feasible
 
-    decidb_cli.assert_error("SET decide_l0_tolerance=2.0;\n" + sql, match=INFEASIBLE)
+    decidb_cli.assert_error("SET decide_l0_tolerance=2.0;\n" + sql, verdict=INFEASIBLE)
 
     # Below the floor is rejected up front.
     decidb_cli.assert_error_at(

@@ -842,7 +842,7 @@ def test_rounded_box_is_one_point(decidb_cli, oracle_solver, case):
 
     if not feasible:
         assert result.status == SolverStatus.INFEASIBLE
-        decidb_cli.assert_error(sql, match=INFEASIBLE)
+        decidb_cli.assert_error(sql, verdict=INFEASIBLE)
         return
 
     assert result.status == SolverStatus.OPTIMAL
@@ -880,7 +880,7 @@ def test_rounded_box_is_one_point_on_the_direct_plan(decidb_cli, oracle_solver, 
 
     if not feasible:
         assert result.status == SolverStatus.INFEASIBLE
-        decidb_cli.assert_error(query, match=INFEASIBLE)
+        decidb_cli.assert_error(query, verdict=INFEASIBLE)
         return
 
     assert result.status == SolverStatus.OPTIMAL

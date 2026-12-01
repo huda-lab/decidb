@@ -1912,7 +1912,7 @@ def test_an_extremum_past_every_row_bound_is_infeasible(mode_cli, native, clause
         "SELECT t.id, x FROM (VALUES (1, 'p', 4), (2, 'p', 3), (3, 'q', 5)) t(id, h, v) "
         f"DECIDE x(INT) SUCH THAT x <= t.v AND {clause} MAXIMIZE sum(x)"
     )
-    cli.assert_error(sql, match=INFEASIBLE)
+    cli.assert_error(sql, verdict=INFEASIBLE)
     diagnosis = cli.execute_raw("DIAGNOSE " + sql)
     assert diagnosis.returncode == 0 and "infeasible" in diagnosis.stdout, diagnosis.stderr
 

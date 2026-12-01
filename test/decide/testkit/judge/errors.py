@@ -12,25 +12,20 @@ import subprocess
 from testkit.harness.output import error_message
 
 
-def assert_error_output(result: subprocess.CompletedProcess[str], *, match: str | None = None) -> None:
-    """The check of ``CheckedCli.assert_error``: ``result``'s stderr holds something, and with ``match``, its stderr
-    and stdout together match that pattern."""
-    stderr = result.stderr.strip()
-    assert stderr, f"Expected error but stderr was empty.\n" f"stdout: {result.stdout[:500]}"
-    if match:
-        combined = result.stderr + result.stdout
-        assert re.search(match, combined), (
-            f"Error output did not match '{match}'.\n"
-            f"stdout: {result.stdout[:500]}\n"
-            f"stderr: {result.stderr[:500]}"
-        )
-
-
 #: The whole line of the error a solve's verdict raises (``language/errors.md`` rule 7: a verdict is the query's answer,
-#: so a test pins its line). Patterns, for ``assert_error(match=)``, ``pytest.raises(match=)`` and ``re.search``; each
+#: so a test pins its line). Patterns, for ``assert_error(verdict=)``, ``pytest.raises(match=)`` and ``re.search``; each
 #: ends at the line's end, so ``the DECIDE query is infeasible or unbounded`` matches neither.
 INFEASIBLE = r"(?m)Invalid Input Error: the DECIDE query is infeasible$"
 UNBOUNDED = r"(?m)Invalid Input Error: the DECIDE query is unbounded$"
+
+
+def assert_verdict(result: subprocess.CompletedProcess[str], verdict: str) -> None:
+    """The check of ``CheckedCli.assert_error``: ``result``'s stderr holds the whole line of ``verdict``, which is
+    ``INFEASIBLE`` or ``UNBOUNDED``. Any other error is checked by kind and place, with ``assert_error_text``."""
+    assert verdict in (INFEASIBLE, UNBOUNDED), f"{verdict!r} is not a verdict; check an error with assert_error_at"
+    assert re.search(
+        verdict, result.stderr
+    ), f"Expected the verdict line {verdict!r}.\nstdout: {result.stdout[:500]}\nstderr: {result.stderr[:500]}"
 
 
 #: The end of every refusal of a model class the installation cannot solve (``language/errors.md``).

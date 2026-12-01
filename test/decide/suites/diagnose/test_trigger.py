@@ -37,7 +37,7 @@ class TestDiagnoseIsTheOnlyTrigger:
     )
     def test_a_bare_failure_reports_its_state_and_stops(self, mode_cli, sql, state):
         cli = mode_cli
-        cli.assert_error(sql, match={"unbounded": UNBOUNDED, "infeasible": INFEASIBLE}[state])
+        cli.assert_error(sql, verdict={"unbounded": UNBOUNDED, "infeasible": INFEASIBLE}[state])
         out = _combined(cli.execute_raw(sql))
         # No clause, no repair, no second statement to run, and no pointer to the prefix.
         assert "suggested_change" not in out

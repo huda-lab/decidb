@@ -421,7 +421,7 @@ def test_diagnose_prints_once_for_a_number_only_the_repair_model_holds(mode_cli)
         DECIDE x(INT) SUCH THAT x <> 5 AND x >= lo AND 10000000 * x <= 50000000
         MINIMIZE SUM(x)
     """
-    cli.assert_error(sql, match=INFEASIBLE, expect_number_range=False)
+    cli.assert_error(sql, verdict=INFEASIBLE, expect_number_range=False)
     rows, columns = cli.execute("DIAGNOSE " + sql, expect_number_range=True)
 
     assert {row[columns.index("state")] for row in rows} == {"infeasible"}
@@ -475,7 +475,7 @@ def test_a_row_is_satisfied_within_the_feasibility_tolerance(mode_cli):
     xs = _values(cli, query.format(n="1.5000005"), expect_number_range=False)
     assert sum(xs) == pytest.approx(1.5000005, abs=FLOAT)
     assert max(xs) - 0.5 <= SOLVER
-    cli.assert_error(query.format(n="1.5000015"), match=INFEASIBLE, expect_number_range=False)
+    cli.assert_error(query.format(n="1.5000015"), verdict=INFEASIBLE, expect_number_range=False)
 
 
 @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])

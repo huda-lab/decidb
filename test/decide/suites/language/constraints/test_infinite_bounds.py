@@ -129,7 +129,7 @@ def test_infinite_bound_wrong_direction_is_infeasible(decidb_cli):
             SUCH THAT x <= 6 AND {bound}
             MAXIMIZE SUM(x)
         """,
-            match=INFEASIBLE,
+            verdict=INFEASIBLE,
         )
 
 
@@ -226,7 +226,7 @@ def test_unreachable_minmax_bound_is_infeasible(decidb_cli):
             SUCH THAT x >= 0 AND x <= 6 AND {constraint}
             MAXIMIZE SUM(x)
         """,
-            match=INFEASIBLE,
+            verdict=INFEASIBLE,
         )
 
 
@@ -427,7 +427,7 @@ def test_data_reducer_unreachable_bound_is_infeasible(decidb_cli):
         SUCH THAT x >= 0 AND x <= 6 AND per g: min(x) by (g) <= max(cap) by (g)
         MAXIMIZE SUM(x)
     """,
-        match=INFEASIBLE,
+        verdict=INFEASIBLE,
     )
 
 
@@ -483,7 +483,7 @@ def test_highs_answers_an_unreachable_bound_as_infeasible(decidb_cli_highs, cons
         SUCH THAT x >= 0 AND x <= 6 AND {constraint}
         MAXIMIZE SUM(x)
     """,
-        match=INFEASIBLE,
+        verdict=INFEASIBLE,
     )
 
 
@@ -524,4 +524,4 @@ def test_an_unreachable_floor_is_infeasible_wherever_it_is_written(
     sql = f"SELECT id FROM (VALUES (1, 'a'), (2, 'b')) t(id, g) DECIDE {declare} SUCH THAT {clause} {objective}"
     for cli in (decidb_cli_gurobi, decidb_cli_highs):
         for mode in ("off", "auto"):
-            cli.assert_error(f"SET decide_direct_solve='{mode}'; {sql}", match=INFEASIBLE)
+            cli.assert_error(f"SET decide_direct_solve='{mode}'; {sql}", verdict=INFEASIBLE)

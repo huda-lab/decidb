@@ -1867,7 +1867,7 @@ class TestRangeErrors:
               AND t.w * at(3 next: x - y) over (t.period desc within t.g) + x
                   = count(from previous to last every 2: t.w) over (t.period within t.g)
             MINIMIZE sum(abs(x - at(next: x - y) over (t.period desc cyclic within t.g))) ORDER BY t.id"""
-        cli.assert_error(sql, match=INFEASIBLE)
+        cli.assert_error(sql, verdict=INFEASIBLE)
 
 
 class TestRangeReview:

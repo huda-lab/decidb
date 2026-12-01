@@ -1179,7 +1179,7 @@ class TestQuadraticConstraintEdgeCases:
                 AND POWER(x, 2) <= -1
             MAXIMIZE SUM(x)
         """
-        decidb_cli_gurobi.assert_error(sql, match=INFEASIBLE)
+        decidb_cli_gurobi.assert_error(sql, verdict=INFEASIBLE)
 
         oracle_solver.create_model("qcp_infeasible")
         oracle_solver.add_variable("x", VarType.CONTINUOUS, lb=0.0, ub=10.0)

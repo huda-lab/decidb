@@ -448,7 +448,7 @@ def test_integer_bounds_without_a_whole_number(mode_cli):
     cli = mode_cli
     query = """SELECT id, x FROM (VALUES (1), (2)) t(id)
         DECIDE x(INT) SUCH THAT x >= 2.3 AND x <= 2.7 MINIMIZE SUM(x)"""
-    cli.assert_error(query, match=INFEASIBLE)
+    cli.assert_error(query, verdict=INFEASIBLE)
     diagnosis = cli.execute_raw(f"DIAGNOSE {query}")
     assert diagnosis.stdout.count("infeasible") >= 1, diagnosis.stdout + diagnosis.stderr
 
@@ -568,7 +568,7 @@ def _lift_check(cli, scope_solver, case):
     for mode in _LIFT_MODES:
         sql = f"SET decide_direct_solve='{mode}'; {case.sql}"
         if result.status == SolverStatus.INFEASIBLE:
-            cli.assert_error(sql, match=INFEASIBLE)
+            cli.assert_error(sql, verdict=INFEASIBLE)
             continue
         assert result.status == SolverStatus.OPTIMAL, result.status
         rows, columns = cli.execute(sql)
@@ -750,7 +750,7 @@ def test_upper_bound_below_zero_with_an_unkept_row_is_left_to_the_solve(mode_cli
     lowering it, so it leaves the query to the solve and the message is the solve's."""
     cli = mode_cli
     sql = _LIFT_CASES["upper_below_zero_some_row_unkept"]().sql
-    cli.assert_error(sql, match=INFEASIBLE)
+    cli.assert_error(sql, verdict=INFEASIBLE)
     assert "never negative" not in cli.execute_raw(sql).stderr
 
 

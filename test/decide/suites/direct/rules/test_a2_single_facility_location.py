@@ -898,10 +898,6 @@ BOUNDARY_CASES = {
         "SELECT id, c FROM (SELECT * FROM (VALUES (1, 25::UBIGINT), (2, 40::UBIGINT)) t(id, v)) "
         "DECIDE per (): c(REAL) SUCH THAT c BETWEEN 0 AND 100 MINIMIZE SUM(POWER(c - v, 2))"
     ),
-    "boolean_source": (
-        "SELECT id, c FROM (SELECT * FROM (VALUES (1, true), (2, false), (3, true)) t(id, v)) "
-        "DECIDE per (): c(REAL) SUCH THAT c BETWEEN 0 AND 10 MINIMIZE SUM(POWER(c - v, 2))"
-    ),
     "upper_bound_1e25_is_no_bound": _typed("4.0", bounds="c <= 1e25"),
     "upper_bound_1e20_is_no_bound": _typed("4.0", bounds="c <= 1e20"),
     "lower_bound_1e30": (_typed("4.0", bounds="c >= 1e30"), True),

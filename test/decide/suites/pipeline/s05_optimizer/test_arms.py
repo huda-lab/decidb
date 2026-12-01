@@ -427,7 +427,7 @@ def test_a_bound_below_every_value_is_infeasible_not_a_box(mode_cli):
         DECIDE x(INT)
         SUCH THAT x <= 5 AND x <= -'inf'::DOUBLE
         MAXIMIZE SUM(x)"""
-    cli.assert_error(sql, match=INFEASIBLE)
+    cli.assert_error(sql, verdict=INFEASIBLE)
 
 
 def test_an_objective_adds_a_positive_term_after_the_first_term_beside_its_max(decidb_cli_gurobi, decidb_cli_highs):

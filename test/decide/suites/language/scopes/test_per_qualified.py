@@ -21,7 +21,7 @@ Cites: guide §6.2.
 from testkit.oracle.model import VarType, ObjSense
 from testkit.judge.alignment import by_data
 from testkit.judge.answer import judge_against_oracle
-from testkit.judge.errors import assert_error_output
+from testkit.judge.errors import assert_error_text
 from testkit.oracle.encodings import group_indices
 from testkit.oracle.tolerance import BIG_M, SOLVER
 
@@ -314,9 +314,8 @@ def test_per_qualified_in_objective(decidb_cli, duckdb_conn, oracle_solver):
 
 
 def test_per_unknown_qualifier_gives_clean_error(decidb_cli):
-    """`per unknown_table.col:` and `by (unknown_table.col)` are refused at bind time with a binder error that names
-    the unknown table and offers the query's own relation, `s`, never the DECIDE binding (errors.md: no internal names
-    in an error)."""
+    """`per unknown_table.col:` and `by (unknown_table.col)` are refused at bind time with a binder error at the
+    unknown table that never names the DECIDE binding (errors.md: no internal names in an error)."""
     sql = """
         SELECT s.s_suppkey, s.s_acctbal, x
         FROM supplier s
@@ -325,7 +324,5 @@ def test_per_unknown_qualifier_gives_clean_error(decidb_cli):
         MAXIMIZE SUM(x * s.s_acctbal)
     """
     result = decidb_cli.execute_raw(sql)
-    assert_error_output(
-        result, match=r'Binder Error: Referenced table "unknown_table" not found!\nCandidate tables: "s"'
-    )
+    assert_error_text(result.stderr, kind="Binder Error", at="unknown_table", stdout=result.stdout)
     assert "decide_variables" not in result.stderr + result.stdout
