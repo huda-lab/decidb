@@ -63,7 +63,8 @@ DecideTreeInjection ReadDecideTreeInjection(const DecideTree &tree, const Decide
 class DecideTreeColumns {
 public:
 	DecideTreeColumns(const DecideTree &tree, const DecideDescent &descent, ClientContext &context,
-	                  const DecideSourceNames &names, const DecideDebug &debug);
+	                  const DecideSourceNames &names, const vector<ConstraintSourceInfo> &sources,
+	                  const DecideDebug &debug);
 	~DecideTreeColumns();
 
 	//! `program` on each of `node`'s entries `reads` marks, as stage 08 reads a coefficient or a bound
@@ -122,10 +123,16 @@ private:
 	struct ProgramColumn;
 	struct NodeColumns;
 
+	//! The clause, or the objective, program `program` of `node` belongs to: its owner's (DecideProgram::owner), else
+	//! the node's own; none for a node that holds neither, nor a definition's value.
+	DecideClauseRef ClauseOf(idx_t node, const DecideProgram &program) const;
+
 	const DecideTree &tree;
 	const DecideDescent &descent;
 	ClientContext &context;
 	const DecideSourceNames &names;
+	//! The clauses as written (LogicalDecide::constraint_sources), which a message about a value names (ClauseOf).
+	const vector<ConstraintSourceInfo> &sources;
 	vector<unique_ptr<NodeColumns>> nodes;
 	DecideAbsence absence;
 	const vector<DecideFrameMap> *frame_maps = nullptr;

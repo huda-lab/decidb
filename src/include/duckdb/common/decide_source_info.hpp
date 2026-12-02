@@ -231,6 +231,26 @@ struct DecideRowOrigin {
 DecideClauseRef DecideClauseRefOf(const vector<ConstraintSourceInfo> &sources, const DecideSourceText &text,
                                   idx_t source_clause_id);
 
+//! A piece of the query as a message about a number quotes it: its text, and where it stands (invalid where the query
+//! text holds no span for it, so no caret).
+struct DecideQuoted {
+	string text;
+	optional_idx place;
+};
+
+//! `clause` as the query writes it, at its place: a SUCH THAT clause's comparison, or the objective. Its text is empty
+//! where the query text holds none (a clause a table macro's tail expanded, a statement built without the text).
+DecideQuoted DecideQuoteClause(const DecideSourceText &text, const DecideClauseRef &clause);
+
+//! What a message about a number quotes: `own`, the number's expression, where the query holds its text (its place is
+//! valid); else `whole`, the written expression the number was split from (an ABS's argument, the clause), where the
+//! query holds that; else `own` as rendered, with no place. A number DeciDB built from the user's values (terms added,
+//! moved across the comparison, a factor distributed) has no text of its own, so its message quotes what the user wrote
+//! around it, as Clang underlines the source rather than reprinting its tree.
+inline DecideQuoted DecideQuoteNumber(const DecideQuoted &own, const DecideQuoted &whole) {
+	return own.place.IsValid() || whole.text.empty() ? own : whole;
+}
+
 //! The extra info of an exception about the clause `source_clause_id`, so DuckDB prints the caret under its span
 //! (`Exception::InitializeExtraInfo`; `ClientContext::ProcessError` adds the `LINE n:` block). Empty where the clause
 //! has no span.

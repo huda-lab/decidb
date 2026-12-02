@@ -604,20 +604,21 @@ def test_a_composed_clause_reads_each_tuple_of_a_qualified_reducer_once(decidb_c
     [
         (
             "SUCH THAT x <= 5 AND sum(x) + max(x) / (SELECT count(*) - 3 FROM range(3)) <= 7 MAXIMIZE sum(x)",
-            "(SELECT count(*) - 3 FROM range(3))",
-            "'1 / (SELECT count(*) - 3 FROM range(3))' is NaN or infinite on some rows",
+            "sum(x) + max(x) / (SELECT count(*) - 3 FROM range(3)) <= 7",
+            "is NaN or infinite on some rows",
         ),
         (
             "SUCH THAT x <= 5 MAXIMIZE sum(x) + max(x) / (SELECT count(*) - 3 FROM range(3))",
-            "(SELECT count(*) - 3 FROM range(3))",
-            "'1 / (SELECT count(*) - 3 FROM range(3))' is NaN or infinite on some rows",
+            "sum(x) + max(x) / (SELECT count(*) - 3 FROM range(3))",
+            "is NaN or infinite on some rows",
         ),
     ],
     ids=["constraint", "objective"],
 )
 def test_a_factor_that_divides_by_a_query_wide_zero_is_refused(decidb_cli, decide, at, word):
     """`max(x) / (SELECT count(*) - 3 ...)` divides the extremum by a value known only when the query runs: 0 here. The
-    coefficient is the reciprocal, as for any reducer."""
+    coefficient is the reciprocal, as for any reducer, which the query never writes: the error names the clause or the
+    objective it was split from."""
     decidb_cli.assert_error_at(
         f"SELECT id, x FROM (VALUES (1), (2), (3)) t(id) DECIDE x(REAL) {decide}",
         kind="Invalid Input Error",

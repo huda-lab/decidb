@@ -599,10 +599,11 @@ def test_r1_a_non_finite_literal_under_a_guard_raises_what_the_solver_raises(dec
     [
         ("s * 'NaN'::DOUBLE - p", "'NaN'::DOUBLE", "'NaN'::DOUBLE"),
         # The solver path reads each constant of a square's form on its own and names the literal; the direct plan reads
-        # the form's constants as one number, which DeciDB made and which has no place of its own.
-        ("s - p + 'NaN'::DOUBLE", "'NaN'::DOUBLE", None),
-        # The direct plan folds the factors into one constant DeciDB made, past a DOUBLE: it names the objective.
-        ("s * 1e308 * 10 - p", "1e308 * 10", TooLarge("SUM(POWER(s * 1e308 * 10 - p, 2))")),
+        # the form's constants as one number, which DeciDB made: it names the objective they were split from.
+        ("s - p + 'NaN'::DOUBLE", "'NaN'::DOUBLE", "SUM(POWER(s - p + 'NaN'::DOUBLE, 2))"),
+        # Both paths fold the factors into one constant DeciDB made. Past a DOUBLE, the direct plan names the objective
+        # as too large; the solver path names the objective it was split from.
+        ("s * 1e308 * 10 - p", "SUM(POWER(s * 1e308 * 10 - p, 2))", TooLarge("SUM(POWER(s * 1e308 * 10 - p, 2))")),
     ],
 )
 def test_a1_a_non_finite_literal_raises_what_the_solver_raises(decidb_cli, coefficient, literal, direct_at):
@@ -614,7 +615,8 @@ def test_a1_a_non_finite_literal_raises_what_the_solver_raises(decidb_cli, coeff
     direct = _raw(decidb_cli, sql, mode="require").stderr
     _points_at(decidb_cli, sql, direct_at)
     _points_at(decidb_cli, sql, literal, mode="off")
-    if direct_at == literal:
+    # Both paths name the one literal: they raise one message.
+    if not isinstance(direct_at, TooLarge) and direct_at == literal:
         assert "on some rows" not in direct, direct
         assert direct == _raw(decidb_cli, sql, mode="off").stderr
 

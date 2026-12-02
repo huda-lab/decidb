@@ -900,10 +900,11 @@ def test_s3_a_fixed_value_that_raises_on_a_kept_row_raises_the_solvers_error(dec
 
 
 def test_s3_constant_weights_that_add_up_past_a_double_raise_the_solvers_error(decidb_cli):
-    # Each weight is finite and the like terms make one that is not. DeciDB made the sum, which has no place of its own:
-    # the solver path quotes it, and both paths raise an Invalid Input Error.
-    sql = _problem(_SOURCE.format(w="3.0", cap="9.0"), "SUM(w*x + 1e308*x + 1e308*x) <= 9")
-    same_error_on_both_paths(decidb_cli, sql, ("Invalid Input Error", "1e308"), word="is NaN or infinite")
+    # Each weight is finite and the like terms make one that is not. DeciDB made the sum, which the query never writes:
+    # the error names the clause it was split from, and both paths raise an Invalid Input Error.
+    clause = "SUM(w*x + 1e308*x + 1e308*x) <= 9"
+    sql = _problem(_SOURCE.format(w="3.0", cap="9.0"), clause)
+    same_error_on_both_paths(decidb_cli, sql, ("Invalid Input Error", clause), word="is NaN or infinite")
 
 
 def test_s3_a_running_total_past_a_double_raises_where_the_solver_answers(decidb_cli):

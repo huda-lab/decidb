@@ -219,8 +219,9 @@ static DecideClauseRef AbsWrittenClause(const LogicalDecide &decide, const Decid
 //! Refuses an argument of an ABS whose data is NaN or infinite where the ABS is read, on the rows it is read on, before
 //! the lowering turns the data into a bound on the auxiliary. The data is the sum of the argument's terms that hold no
 //! decision (`-v` in `ABS(x - v)`). A row where it is not finite raises the error every other number the model reads
-//! raises (DecideNumberCheck, as the direct-solve plans): the data, as the user wrote it, where it stands. A
-//! coefficient of a decision is a coefficient of the lowered row, which the solver path refuses by name already.
+//! raises (DecideNumberCheck, as the direct-solve plans): the data, as the user wrote it, where it stands; data made of
+//! several terms, the argument they were split from. A coefficient of a decision is a coefficient of the lowered row,
+//! which the solver path refuses by name already.
 static void AddAbsValueCheck(ClientContext &context, LogicalDecide &decide, const Expression &argument,
                              const Expression *rows, const DecideClauseRef &clause) {
 	vector<DecideSplitTerm> terms;
@@ -229,6 +230,7 @@ static void AddAbsValueCheck(ClientContext &context, LogicalDecide &decide, cons
 	// The tree evaluates the check, so the value keeps the definitions its kept calls name (`Of` forgets them).
 	DecideNumberNames names;
 	names.clause = clause;
+	names.whole = DecideQuoteValue(decide, argument, clause);
 	ExprPtr total;
 	for (auto &term : terms) {
 		if (!term.IsConstant()) {

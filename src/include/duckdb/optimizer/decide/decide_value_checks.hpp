@@ -16,6 +16,8 @@
 
 namespace duckdb {
 
+class LogicalDecide;
+
 //! Whether a clause's `when` holds on a row: true without one, and false when it is false or NULL.
 unique_ptr<Expression> DecideActiveWhen(const ExpressionBuilder &calc, const Expression *when);
 
@@ -29,24 +31,31 @@ ExprPtr DecideOnKeptRows(const ExpressionBuilder &calc, const ExprPtr &kept, con
 //! below it.
 ExprPtr DecideCheckOnKeptRows(const ExpressionBuilder &calc, const ExprPtr &kept, const ExprPtr &check);
 
-//! What a message names for a number a check reads: the values it is made of as the user wrote them,
-//! and the place of the one value when it is one and has a place of its own. It is a constant when no value reads a
-//! column (DecideValueRole::CONSTANT). `clause` is the clause (or the objective) it belongs to, which a number with no
-//! value of the user's names when it is past a DOUBLE (TOO_LARGE).
+//! What a message names for a number a check reads: the one value it is made of, as the user wrote it and where, or,
+//! for a number made of several (or of one with no place of its own), `whole`, the written expression they were split
+//! from (DecideQuoteNumber). It is a constant when no value reads a column (DecideValueRole::CONSTANT). `clause` is the
+//! clause (or the objective) it belongs to, which a number with no value of the user's names when it is past a DOUBLE
+//! (TOO_LARGE).
 struct DecideNumberNames {
 	//! How many values of the user's the number is made of; none names the clause.
 	idx_t values = 0;
 	bool constant = true;
 	//! The first value's sign, written in front of the text once a second value joins it.
 	int first_sign = 1;
+	//! The number as rendered: the one value's text and place, or the values' texts with their signs and no place,
+	//! which a message quotes only where the query holds no text for `whole`.
 	string text;
 	optional_idx place;
+	DecideQuoted whole;
 	DecideClauseRef clause;
 };
 
+//! An expression of the query as a message about its number quotes it (DecideQuoteNumber): as the user wrote it, where
+//! it stands, or, for one DeciDB built, `clause` as written.
+DecideQuoted DecideQuoteValue(const LogicalDecide &decide, const Expression &value, const DecideClauseRef &clause);
+
 //! Adds `value`, written as `text` and standing at `place` in the query, to what `names` calls the number, with its
-//! `sign`. A constant the engine made for itself (no place in the query) is no value of the user's. A number made of
-//! several values is named by their texts and has no place.
+//! `sign`. A constant the engine made for itself (no place in the query) is no value of the user's.
 void DecideNameValue(DecideNumberNames &names, const Expression &value, int sign, const string &text,
                      optional_idx place);
 

@@ -111,16 +111,19 @@ void DecideEvaluateWindow(ClientContext &context, unique_ptr<ExpressionExecutor>
                           ErrorData *raised = nullptr);
 
 //! A number read from the source, and what the message that refuses it calls it: `value` is the expression the number
-//! comes from, printed as the user wrote it and pointed at where it stands (DecideInvalidValueError).
+//! comes from, printed as the user wrote it and pointed at where it stands (DecideInvalidValueError). `clause` is the
+//! clause, or the objective, it was split from, which the message quotes for a value DeciDB built (DecideQuoteNumber).
 struct ValueSource {
 	DecideValueRole role;
 	const Expression &value;
 	const DecideSourceNames &names;
+	DecideClauseRef clause;
 };
 
 //! Refuses a number the model cannot read (NaN, or infinite where a bound is not allowed to be), naming `source` at
-//! the place it stands: the value's own location, where the location rule gave it one (DecideReplaces). A coefficient
-//! names itself, as a constant when it reads no column and as a value of some rows when it does.
+//! the place it stands: the value's own location, where the location rule gave it one (DecideReplaces), else its
+//! clause (DecideQuoteNumber). A coefficient names itself, as a constant when it reads no column and as a value of
+//! some rows when it does.
 [[noreturn]] void ThrowInvalidValue(const ValueSource &source);
 
 //! The entries among the first `count` of `values` that hold a NaN: none for a NULL, and none for a type that holds no

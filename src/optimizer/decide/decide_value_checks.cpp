@@ -2,6 +2,7 @@
 
 #include "duckdb/common/decide_value_messages.hpp"
 #include "duckdb/planner/decide/decide_source_provenance.hpp"
+#include "duckdb/planner/operator/decide/logical_decide.hpp"
 
 namespace duckdb {
 
@@ -15,6 +16,13 @@ ExprPtr DecideOnKeptRows(const ExpressionBuilder &calc, const ExprPtr &kept, con
 
 ExprPtr DecideCheckOnKeptRows(const ExpressionBuilder &calc, const ExprPtr &kept, const ExprPtr &check) {
 	return kept ? calc.If(kept, check, calc.Bool(true)) : check;
+}
+
+DecideQuoted DecideQuoteValue(const LogicalDecide &decide, const Expression &value, const DecideClauseRef &clause) {
+	auto &text = decide.bound.source_text;
+	return DecideQuoteNumber({RenderDecideSource(value, text, decide.bound.keyed_scopes, &decide.bound.keys),
+	                          DecideSpanLocation(text, DecideUnguarded(value).GetQueryLocation())},
+	                         DecideQuoteClause(text, clause));
 }
 
 void DecideNameValue(DecideNumberNames &names, const Expression &value, int sign, const string &text,
@@ -40,8 +48,9 @@ void DecideNameValue(DecideNumberNames &names, const Expression &value, int sign
 //! and carries its place, and for a number the plan computes it names the clause (TOO_LARGE), at the clause's place.
 static ExprPtr NotFiniteRaise(const ExpressionBuilder &calc, const DecideNumberNames &names) {
 	if (names.values > 0) {
+		auto quoted = DecideQuoteNumber({names.text, names.place}, names.whole);
 		return calc.RaiseInvalidValue(names.constant ? DecideValueRole::CONSTANT : DecideValueRole::COEFFICIENT,
-		                              names.text, names.place);
+		                              quoted.text, quoted.place);
 	}
 	return calc.RaiseInvalidValue(DecideValueRole::TOO_LARGE, names.clause.Noun(), names.clause.place);
 }

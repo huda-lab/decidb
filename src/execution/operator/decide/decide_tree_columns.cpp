@@ -124,9 +124,10 @@ struct DecideTreeColumns::NodeColumns {
 };
 
 DecideTreeColumns::DecideTreeColumns(const DecideTree &tree, const DecideDescent &descent, ClientContext &context,
-                                     const DecideSourceNames &names, const DecideDebug &debug)
-    : tree(tree), descent(descent), context(context), names(names), nodes(tree.nodes.size()), absence(tree),
-      injection(ReadDecideTreeInjection(tree, debug)) {
+                                     const DecideSourceNames &names, const vector<ConstraintSourceInfo> &sources,
+                                     const DecideDebug &debug)
+    : tree(tree), descent(descent), context(context), names(names), sources(sources), nodes(tree.nodes.size()),
+      absence(tree), injection(ReadDecideTreeInjection(tree, debug)) {
 }
 
 DecideTreeColumns::~DecideTreeColumns() {
@@ -346,6 +347,21 @@ const vector<bool> &DecideTreeColumns::ReadEntries(idx_t node, const DecideTerm 
 	return present;
 }
 
+DecideClauseRef DecideTreeColumns::ClauseOf(idx_t node, const DecideProgram &program) const {
+	auto &holder = *tree.nodes[program.owner == DConstants::INVALID_INDEX ? node : program.owner];
+	if (holder.compiled.clause) {
+		return DecideClauseRefOf(sources, names.text, holder.compiled.clause->origin.source_clause_id);
+	}
+	if (holder.compiled.objective) {
+		return DecideClauseRefOf(sources, names.text, DConstants::INVALID_INDEX);
+	}
+	auto definition = tree.Definition(holder);
+	if (definition) {
+		return DecideClauseRefOf(sources, names.text, definition->origin.source_clause_id);
+	}
+	return DecideClauseRef();
+}
+
 vector<double> DecideTreeColumns::Numbers(idx_t node, idx_t p, const vector<bool> &reads, vector<bool> *nulls) {
 	auto &program = tree.nodes[node]->programs[p];
 	Report(node, p, reads);
@@ -354,7 +370,7 @@ vector<double> DecideTreeColumns::Numbers(idx_t node, idx_t p, const vector<bool
 	D_ASSERT(reads.size() == count && (!nulls || nulls->size() == count));
 	const ValueSource source {program.role == DecideProgramRole::COEFFICIENT ? DecideValueRole::COEFFICIENT
 	                                                                         : DecideValueRole::BOUND,
-	                          *program.written, names};
+	                          *program.written, names, ClauseOf(node, program)};
 	vector<double> out;
 	out.reserve(count);
 	for (idx_t start = 0; start < count; start += STANDARD_VECTOR_SIZE) {

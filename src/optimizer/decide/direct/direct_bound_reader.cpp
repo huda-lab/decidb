@@ -116,8 +116,9 @@ bool DirectReadBounds(const LogicalDecide &decide, const vector<DirectClause> &c
 		}
 		clause.rhs = ir_node.Rhs().Copy();
 		clause.coefficient_names = DirectNamesOf(decide, clause.coefficient, ir_node.written);
-		clause.rhs_text = DirectRender(decide, *clause.rhs);
-		clause.rhs_place = DirectPlace(decide, *clause.rhs);
+		auto rhs = DecideQuoteValue(decide, *clause.rhs, ir_node.written);
+		clause.rhs_text = rhs.text;
+		clause.rhs_place = rhs.place;
 		clause.lower = bound.RowLower();
 		clause.upper = bound.RowUpper();
 		if (ir_node.When()) {
@@ -270,6 +271,7 @@ DecideNumberNames DirectNamesOf(const LogicalDecide &decide, const vector<Direct
                                 const DecideClauseRef &clause) {
 	DecideNumberNames names;
 	names.clause = clause;
+	names.whole = DecideQuoteClause(decide.bound.source_text, clause);
 	for (auto &value : values) {
 		DecideNameValue(names, *value.expr, value.sign, DirectRender(decide, *value.expr),
 		                DirectPlace(decide, *value.expr));
@@ -415,8 +417,15 @@ bool DirectReadAbsTerm(const LogicalDecide &decide, const DecideSplitTerm &term,
 	if (!term.IsAbs()) {
 		throw InternalException("DECIDE: an absolute value is expected here; the A2 rule promises an ABS term");
 	}
-	return DirectReadWeight(decide, term, clause, out.weight, out.weight_names) &&
-	       DirectReadLinearForm(decide, term.inner, clause, out.inner);
+	if (!DirectReadWeight(decide, term, clause, out.weight, out.weight_names) ||
+	    !DirectReadLinearForm(decide, term.inner, clause, out.inner)) {
+		return false;
+	}
+	// The data of the argument is named by the argument it was split from, as the solver path's check names it
+	// (AddAbsValueCheck).
+	out.inner.constant_names.whole =
+	    DecideQuoteValue(decide, *term.opaque->Cast<BoundFunctionExpression>().children[0], clause);
+	return true;
 }
 
 bool DirectReadProductTerm(const LogicalDecide &decide, const DecideSplitTerm &term, const DecideClauseRef &clause,
@@ -677,15 +686,16 @@ static bool FixFromAllowedValues(const LogicalDecide &decide, ClientContext &con
 	fixed.zero_conditions.push_back(OnKeptRows(calc, when, disallows(1.0)));
 	for (auto &term : *DirectFixedTerms(factor)) {
 		if (!term.coefficient->IsFoldable()) {
-			fixed.source_values.push_back({term.coefficient->Copy(), true, when ? when->Copy() : nullptr, true,
-			                               DirectRender(decide, *term.coefficient),
-			                               DirectPlace(decide, *term.coefficient)});
+			auto quoted = DecideQuoteValue(decide, *term.coefficient, factor.written);
+			fixed.source_values.push_back(
+			    {term.coefficient->Copy(), true, when ? when->Copy() : nullptr, true, quoted.text, quoted.place});
 		}
 	}
 	if (!constant_value) {
 		auto reject_nan = value.return_type == LogicalType::FLOAT || value.return_type == LogicalType::DOUBLE;
-		fixed.source_values.push_back({value.Copy(), reject_nan, when ? when->Copy() : nullptr, false,
-		                               DirectRender(decide, value), DirectPlace(decide, value)});
+		auto quoted = DecideQuoteValue(decide, value, factor.written);
+		fixed.source_values.push_back(
+		    {value.Copy(), reject_nan, when ? when->Copy() : nullptr, false, quoted.text, quoted.place});
 	}
 	return true;
 }

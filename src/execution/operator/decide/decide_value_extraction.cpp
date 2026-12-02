@@ -168,8 +168,10 @@ void ThrowInvalidValue(const ValueSource &source) {
 	if (role == DecideValueRole::COEFFICIENT && value.IsFoldable()) {
 		role = DecideValueRole::CONSTANT;
 	}
-	throw DecideInvalidValueError(role, RenderDecideSource(source.value, source.names),
-	                              DecideSpanLocation(source.names.text, value.GetQueryLocation()));
+	const DecideQuoted own {RenderDecideSource(source.value, source.names),
+	                        DecideSpanLocation(source.names.text, value.GetQueryLocation())};
+	auto quoted = DecideQuoteNumber(own, DecideQuoteClause(source.names.text, source.clause));
+	throw DecideInvalidValueError(role, quoted.text, quoted.place);
 }
 
 void ExtractDoubleColumn(Vector &result_vec, idx_t count, double sign, vector<double> &out, const ValueSource &source,

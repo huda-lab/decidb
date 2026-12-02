@@ -115,6 +115,18 @@ DecideClauseRef DecideClauseRefOf(const vector<ConstraintSourceInfo> &sources, c
 	return result;
 }
 
+DecideQuoted DecideQuoteClause(const DecideSourceText &text, const DecideClauseRef &clause) {
+	DecideQuoted quoted;
+	quoted.place = clause.place;
+	int ignored;
+	if (clause.objective) {
+		text.Cut(text.tail_start, DecideSpanRole::OBJECTIVE, quoted.text);
+	} else {
+		text.CutExpr(clause.place, quoted.text, ignored);
+	}
+	return quoted;
+}
+
 unordered_map<string, string> DecideClauseErrorInfo(const vector<ConstraintSourceInfo> &sources,
                                                     idx_t source_clause_id) {
 	auto location = DecideClauseLocation(sources, source_clause_id);

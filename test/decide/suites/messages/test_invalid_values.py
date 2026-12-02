@@ -3,12 +3,15 @@ path and the direct-solve plans alike.
 
 A coefficient must be finite; a bound may be infinite and must not be NaN; a constant SQL computes as NaN or infinite
 (`1 / 0`) is refused whole. A value the user wrote is pointed at where it stands (the caret). A number DeciDB made
-from the user's text (like terms added into one coefficient, a coefficient under a factor, a quotient's reciprocal) has
-no place of its own, so its error has no caret (`errors.md` rule 3), and a test of one checks the kind alone. A test
-checks the kind and the place (`assert_error_at`), not the wording. Two paths are held to the same kind (rule 5). A
+from the user's text (like terms added into one coefficient, a coefficient under a factor, a quotient's reciprocal, a
+bound of terms moved across the comparison) has no text of its own, so its error quotes the written expression it was
+split from: an ABS's argument, else its clause or the objective, at its place. Most tests of one check the kind alone.
+A test checks the kind and the place (`assert_error_at`), not the wording. Two paths are held to the same kind (rule 5). A
 NULL value is skipped, not refused. A number the model computes across rows (a sum over rows, a square) that is too
 large for a DOUBLE points at its clause or the objective.
 """
+
+import re
 
 import pytest
 
@@ -955,3 +958,60 @@ def test_a_difference_of_finite_literals_past_a_double_is_refused(decidb_cli):
     sql = f"SELECT id, x FROM (VALUES (1), (2), (3)) t(id) DECIDE x(BOOL) SUCH THAT SUM(x) <= 1 MAXIMIZE {objective}"
     _fails(decidb_cli, sql, "off")
     _fails(decidb_cli, sql, "require")
+
+
+def _quotes(cli, sql, mode, written):
+    """`sql` under `mode` fails with an Invalid Input Error that quotes `written`, text the query holds, and points
+    inside it."""
+    cli.assert_error_at(f"SET decide_direct_solve='{mode}'; {sql}", kind=INVALID_INPUT, at=written)
+    stderr = _stderr(cli, sql, mode)
+    quoted = re.search(r"'(.+)' is NaN", stderr)
+    assert quoted and quoted.group(1) == written, stderr
+
+
+# (name, DECIDE clauses, the expression the number was split from). Each number is one DeciDB built from several values
+# of `b` and `a`, so the message quotes the clause or the objective as written: a bound moved across an aggregate
+# comparison (the bound rewrite's check) and onto a BOOL decision a plan fixes; a coefficient of like terms in a clause
+# and in the objective. A bound moved across a row's comparison is the test after.
+BUILT_NUMBERS = [
+    (
+        "aggregate_bound",
+        "x(REAL) SUCH THAT x <= 5 AND SUM(x) - SUM(b) + SUM(b) <= 4 MAXIMIZE SUM(a * x)",
+        "SUM(x) - SUM(b) + SUM(b) <= 4",
+    ),
+    ("fixed_bool_bound", "x(BOOL) SUCH THAT x + b - b <= 1 MAXIMIZE SUM(a * x)", "x + b - b <= 1"),
+    (
+        "clause_coefficient",
+        "x(REAL) SUCH THAT x <= 4 AND SUM(a * x + b * x) <= 9 MAXIMIZE SUM(c * x)",
+        "SUM(a * x + b * x) <= 9",
+    ),
+    # The objective is cut whole, from its start: its first token, `1`, is an expression of its own.
+    (
+        "objective_coefficient",
+        "x(REAL) SUCH THAT x <= 5 MAXIMIZE 1 + SUM(a * x - b * x)",
+        "1 + SUM(a * x - b * x)",
+    ),
+]
+
+
+@pytest.mark.parametrize("mode", ["off", "require"])
+@pytest.mark.parametrize("name,decide,written", BUILT_NUMBERS, ids=[case[0] for case in BUILT_NUMBERS])
+def test_a_built_number_is_named_by_the_expression_it_was_split_from(decidb_cli, mode, name, decide, written):
+    # An infinity in `b` makes `-b + b` NaN, and an infinite coefficient on its own.
+    _quotes(decidb_cli, _query(decide, INFINITY), mode, written)
+
+
+@pytest.mark.parametrize("mode", ["off", "require"])
+def test_a_bound_of_terms_moved_across_the_comparison_is_named_by_its_clause(decidb_cli, mode):
+    sql = (
+        "SELECT id, c FROM (VALUES (1, 2.0::DOUBLE), (2, 'Infinity'::DOUBLE)) t(id, v) DECIDE c(REAL) "
+        "SUCH THAT c BETWEEN 0 AND 10 AND c - v + v <= 5 MINIMIZE SUM(c)"
+    )
+    _quotes(decidb_cli, sql, mode, "c - v + v <= 5")
+
+
+def test_a_coefficient_of_a_reducer_helper_is_named_by_the_clause_that_reads_it(decidb_cli):
+    # A reducer over decisions on the bound side is a helper of its own: the solver path reads its coefficient on the
+    # helper's rows, which name the clause that reads it.
+    clause = "x <= SUM(b * x - a * x) by (g) + 10"
+    _quotes(decidb_cli, _query(f"x(REAL) SUCH THAT x <= 5 AND {clause} MAXIMIZE SUM(a * x)", NAN), "off", clause)

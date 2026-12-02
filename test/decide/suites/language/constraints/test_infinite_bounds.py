@@ -221,6 +221,8 @@ def test_nan_bound_is_still_rejected(decidb_cli):
 
     Relaxing the guard to admit infinities must not admit NaN with them: the
     solver has no reading for it, and it usually means the arithmetic went wrong.
+    The bound is ``big`` moved across the comparison, which the query never
+    writes: the error names the clause.
     """
     decidb_cli.assert_error_at(
         """
@@ -234,7 +236,7 @@ def test_nan_bound_is_still_rejected(decidb_cli):
         MAXIMIZE SUM(x)
     """,
         kind="Invalid Input Error",
-        at="big",
+        at="x + big <= big",
         word="NaN",
     )
 

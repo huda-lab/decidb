@@ -161,6 +161,13 @@ private:
 		}
 		auto text = Written(*comparison.right);
 		auto location = comparison.right->GetQueryLocation();
+		// What a message about the bound's value quotes: the bound as written, or, for one canonicalization built from
+		// the clause's terms, the clause.
+		auto quoted = DecideQuoteNumber(
+		    {text, SpanOf(location)},
+		    DecideQuoteClause(decide.bound.source_text,
+		                      DecideClauseRefOf(decide.bound.constraint_sources, decide.bound.source_text,
+		                                        clause.origin.source_clause_id)));
 		auto frame = FrameText(*comparison.right);
 		ReplaceReducers(comparison.right);
 		if (!aggregate_data_bound) {
@@ -182,7 +189,7 @@ private:
 			InClassOnly(comparison.right);
 		}
 		if (can_be_nan) {
-			AddValueCheck(InvalidValueCheck(*comparison.right, text, SpanOf(location), Kept()));
+			AddValueCheck(InvalidValueCheck(*comparison.right, quoted.text, quoted.place, Kept()));
 		}
 		if (!reduces) {
 			return;
@@ -190,7 +197,7 @@ private:
 		// An `=` bound takes one value in each group, which its check states ahead of the value read; the NaN check
 		// stands before it, so it reads valid values.
 		if (comparison.type == ExpressionType::COMPARE_EQUAL) {
-			AddDisagreementCheck(clause.group_key, *comparison.right, text, SpanOf(location),
+			AddDisagreementCheck(clause.group_key, *comparison.right, quoted.text, quoted.place,
 			                     OwnWhens(*comparison.left));
 		}
 		auto tightest = DecideIsUpperBound(comparison.type) ? DecideReducerKind::MIN : DecideReducerKind::MAX;

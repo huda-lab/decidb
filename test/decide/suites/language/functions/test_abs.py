@@ -2239,7 +2239,6 @@ def test_abs_over_a_bool_product_still_answers(decidb_cli, mode, operand, value,
     )
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-57: the error quotes the constant DeciDB split from ABS's argument")
 def test_an_infinite_constant_in_abs_is_named_by_the_query_text(decidb_cli):
     """`v - v` overflows on the row where v is 1e308: the message quotes text the query holds, not a sum DeciDB made."""
     sql = (

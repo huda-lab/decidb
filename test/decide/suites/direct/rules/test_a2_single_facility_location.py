@@ -1545,10 +1545,12 @@ def test_a2_a_class_weight_past_a_double_raises_too_large(decidb_cli):
 @pytest.mark.parametrize("objective", ["MINIMIZE SUM(ABS(c - v - v))", "MINIMIZE MAX(ABS(c - v - v))"])
 def test_a2_values_that_sum_past_a_double_raise_too_large_on_both_paths(decidb_cli, objective):
     # Each v is finite; the negated constant of the argument, -v - v, is not. Neither path names a bound: both quote
-    # the sum, which DeciDB made and which has no place of its own.
+    # the argument the sum was split from, which the query writes.
     sql = _problem(_with(1, v=1e308), obj=objective)
     for mode in ("off", "require"):
-        decidb_cli.assert_error_at(f"SET decide_direct_solve='{mode}'; {sql}", kind="Invalid Input Error", at="v - v")
+        decidb_cli.assert_error_at(
+            f"SET decide_direct_solve='{mode}'; {sql}", kind="Invalid Input Error", at="c - v - v"
+        )
 
 
 @pytest.mark.parametrize(
