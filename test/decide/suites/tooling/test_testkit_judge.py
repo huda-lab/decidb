@@ -1310,13 +1310,13 @@ def test_the_enumerated_reference_minimizes_and_knows_its_domains():
 
 
 def test_two_backends_whose_objectives_lie_ten_solver_rooms_apart_disagree():
-    edits = [{"subject": "x <= 4"}]
+    edits = [{"clause": "x <= 4"}]
     far = 7.0 + 10 * Scaled(tolerance.SOLVER).room(7.0)
     near = 7.0 + 0.5 * Scaled(tolerance.SOLVER).room(7.0)
-    results = {"gurobi": {"edits": edits, "achievable_objective": "7.0"}, "highs": {"edits": edits}}
-    results["highs"]["achievable_objective"] = str(near)
+    results = {"gurobi": {"edits": edits, "objective": "7.0"}, "highs": {"edits": edits}}
+    results["highs"]["objective"] = str(near)
     assert_backends_agree(results, "near")
-    results["highs"]["achievable_objective"] = str(far)
+    results["highs"]["objective"] = str(far)
     with pytest.raises(AssertionError, match="promise a different payoff"):
         assert_backends_agree(results, "far")
 

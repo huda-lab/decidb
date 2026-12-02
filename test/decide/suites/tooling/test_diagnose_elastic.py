@@ -7,7 +7,7 @@ them; none comes from DeciDB.
 
 import pytest
 
-from suites.diagnose.elastic import DATA, Elastic, Rows, Undefined, _reads_as, data, drop, edit, render
+from suites.diagnose.elastic import DATA, Elastic, Rows, _reads_as, data, drop, edit, render
 from testkit.oracle.language import GLOBAL, PER_ROW, AnrModel, Col, Decision, Var, clause, eq, ge, le, lt, ne, reduce
 from testkit.oracle.model import VarType
 from testkit.oracle.tolerance import QUADRATIC
@@ -18,15 +18,14 @@ ONE = AnrModel([{"id": 1}], [Decision("x", var_type=VarType.CONTINUOUS)])
 SQL = "SELECT x FROM (VALUES (1)) t(id) DECIDE x(REAL) SUCH THAT x <= 5 AND x >= 15 AND x = 9 AND x <> 15"
 
 
-def _finding(clause_text, change, amount, source="source_literal", group="NULL", row="NULL"):
+def _finding(clause_text, repair, kind="change literal", applies_to="all"):
     return {
-        "state": "infeasible",
+        "outcome": "infeasible",
         "clause": clause_text,
-        "suggested_change": change,
-        "amount": str(amount),
-        "edit_source": source,
-        "group": group,
-        "row": row,
+        "repair": repair,
+        "kind": kind,
+        "applies_to": applies_to,
+        "objective": "NULL",
     }
 
 
@@ -97,7 +96,7 @@ def test_an_equality_moves_by_its_signed_slack(oracle_solver):
     """`x = 9` over an `x` held at 15 or more: the equality's raising slack takes 6, reported as +6."""
     program = Elastic(AT_LEAST_15, [edit("x = 9", lambda s: clause(eq(X, 9 + s)))])
     assert program.optimum(oracle_solver).edit == pytest.approx(6.0)
-    program.judge(oracle_solver, SQL, [_finding("x = 9", "x = 15", 6.0)])
+    program.judge(oracle_solver, SQL, [_finding("x = 9", "x = 15")])
 
 
 def test_weights_divide_the_least_rms_by_each_rows():
@@ -116,24 +115,22 @@ def test_a_row_with_no_coefficient_weighs_one():
     assert sorted(program.weights().values()) == [1.0, 1.0]
 
 
-def test_a_shared_slack_over_rows_of_different_rms_is_undefined():
-    """`max(c * x) <= -10` shares one slack over rows of rms 1 and 3; beside another editable slack its weight is
-    undefined."""
+def test_a_shared_slack_takes_its_first_instances_rms():
+    """`c * x <= -10` shares one slack over rows of rms 1 and 3: it reads its first row's, 1, beside `x <= 5`'s."""
     model = AnrModel([{"id": 1, "c": 1}, {"id": 2, "c": 3}], [Decision("x", var_type=VarType.CONTINUOUS)])
     program = Elastic(
         model,
         [
             edit("x <= 5", lambda s: clause(le(X, 5 + s))),
-            edit("max(c * x) <= -10", lambda s: clause(le(Col("c") * X, -10 + s))),
+            edit("c * x <= -10", lambda s: clause(le(Col("c") * X, -10 + s))),
         ],
     )
-    with pytest.raises(Undefined, match="shared"):
-        program.weights()
+    assert sorted(program.weights().values()) == [1.0, 1.0]
 
 
-def test_a_quadratic_row_beside_another_editable_slack_is_undefined():
-    """`POWER(x - 1, 2) <= 4` (`x * x - 2 * x <= 3 + s`) beside `x >= 15 - s`: its rms reads 2 without its quadratic
-    coefficient and about 1.58 with it, so its weight is undefined."""
+def test_a_quadratic_row_counts_its_linear_coefficients_only():
+    """`POWER(x - 1, 2) <= 4` (`x * x - 2 * x <= 3 + s`) beside `x >= 15 - s`: its rms is 2, its quadratic
+    coefficient left out, so it weighs 0.5."""
     square = Rows(
         lambda column, slack: [
             (
@@ -146,17 +143,16 @@ def test_a_quadratic_row_beside_another_editable_slack_is_undefined():
         ]
     )
     program = Elastic(ONE, [edit("POWER(x - 1, 2) <= 4", square), edit("x >= 15", lambda s: clause(ge(X, 15 - s)))])
-    with pytest.raises(Undefined, match="quadratic"):
-        program.weights()
+    assert sorted(program.weights().values()) == [0.5, 1.0]
 
 
-def test_readings_that_weigh_alike_are_one():
-    """`x * x <= 4 + s` reads rms 0 or 1, and either weighs 1 beside `x >= 15`: one weighting."""
+def test_a_quadratic_row_with_no_linear_coefficient_weighs_one():
+    """`x * x <= 4 + s` has no linear coefficient: it weighs 1 beside `x >= 15`."""
     square = Rows(
         lambda column, slack: [("add_quadratic_constraint", {slack(0): -1.0}, {(column("x", 0),) * 2: 1.0}, "<=", 4.0)]
     )
     program = Elastic(ONE, [edit("POWER(x, 2) <= 4", square), edit("x >= 15", lambda s: clause(ge(X, 15 - s)))])
-    assert program.vertices() == [program.weights()]
+    assert sorted(program.weights().values()) == [1.0, 1.0]
 
 
 #: `c * x <= -10` shares one slack over rows of rms 1 and 3; beside `x >= 0` over a signed x, either takes the 10.
@@ -174,26 +170,22 @@ def _shared():
     return Elastic(model, knobs)
 
 
-def test_the_open_readings_are_bracketed():
-    """The shared slack's rms reads 1 or 3: two weightings."""
-    assert len(_shared().vertices()) == 2
+@pytest.mark.parametrize(
+    "finding",
+    [
+        pytest.param(_finding("c * x <= -10", "c * x <= 0"), id="shared-clause"),
+        pytest.param(_finding("x >= 0", "x >= -10"), id="floor"),
+    ],
+)
+def test_either_least_repair_of_a_shared_slack_passes(oracle_solver, finding):
+    """At the first instance's rms, 1, moving the shared clause and moving the floor each cost 10: a tie."""
+    _shared().judge(oracle_solver, SHARED_SQL, [finding])
 
 
-def test_a_repair_least_at_every_reading_passes(oracle_solver):
-    """Moving the shared clause costs 10 at rms 1 (a tie) and 10/3 at rms 3: least at both ends."""
-    _shared().judge(oracle_solver, SHARED_SQL, [_finding("c * x <= -10", "c * x <= 0", 10.0)])
-
-
-def test_a_repair_least_at_one_reading_only_is_undefined(oracle_solver):
-    """Moving the floor ties at rms 1 and loses at rms 3: the reading decides."""
-    with pytest.raises(Undefined, match="one reading"):
-        _shared().judge(oracle_solver, SHARED_SQL, [_finding("x >= 0", "x >= -10", 10.0)])
-
-
-def test_a_repair_least_at_no_reading_fails(oracle_solver):
-    """Moving the shared clause 11 is more than either reading needs."""
+def test_a_repair_that_is_not_least_fails(oracle_solver):
+    """Moving the shared clause 11 is more than the repair needs."""
     with pytest.raises(AssertionError, match="under the weights"):
-        _shared().judge(oracle_solver, SHARED_SQL, [_finding("c * x <= -10", "c * x <= 1", 11.0)])
+        _shared().judge(oracle_solver, SHARED_SQL, [_finding("c * x <= -10", "c * x <= 1")])
 
 
 @pytest.mark.parametrize(
@@ -248,7 +240,7 @@ def test_the_data_tier_is_spent_before_the_editable_one(oracle_solver):
     optimum = program.optimum(oracle_solver)
     assert (optimum.data, optimum.edit) == (pytest.approx(0.0), pytest.approx(10000.0))
     # The least repair reads as the relation's edits: the moved cap, by its amount.
-    assert optimum.edits == [{"subject": "10000*x <= 0", "edit_kind": "loosen", "amount": pytest.approx(10000.0)}]
+    assert optimum.edits == [("10000*x <= 0", pytest.approx(10000.0))]
 
 
 def test_an_end_that_reads_data_is_of_the_data_tier(oracle_solver):
@@ -260,9 +252,25 @@ def test_an_end_that_reads_data_is_of_the_data_tier(oracle_solver):
         [edit("x BETWEEN 10 AND hi", lambda s: clause(ge(X, 10 - s)), (DATA, lambda s: clause(le(X, Col("hi") + s))))],
     )
     sql = "SELECT x FROM (VALUES (1, 5)) t(id, hi) DECIDE x(REAL) SUCH THAT x BETWEEN 10 AND hi"
-    program.judge(oracle_solver, sql, [_finding("x BETWEEN 10 AND hi", "x BETWEEN 5 AND hi", 5.0)])
+    program.judge(oracle_solver, sql, [_finding("x BETWEEN 10 AND hi", "x BETWEEN 5 AND hi")])
     with pytest.raises(AssertionError, match="data offsets"):
-        program.judge(oracle_solver, sql, [_finding("x BETWEEN 10 AND hi", "x BETWEEN 10 AND hi + 5", 5.0)])
+        program.judge(oracle_solver, sql, [_finding("x BETWEEN 10 AND hi", "x BETWEEN 10 AND hi + 5", "add offset")])
+
+
+def test_a_range_edit_is_an_offset_when_a_moved_end_reads_data(oracle_solver):
+    """Moving the data end of `x BETWEEN 10 AND hi` makes the edit an `add offset`: as a `change literal` it fails."""
+    model = AnrModel([{"id": 1, "hi": 5}], [Decision("x", var_type=VarType.CONTINUOUS, lb=float("-inf"))])
+    program = Elastic(
+        model,
+        [
+            data(
+                "x BETWEEN 10 AND hi", (DATA, lambda s: clause(ge(X, 10 - s))), lambda s: clause(le(X, Col("hi") + s))
+            ),
+        ],
+    )
+    sql = "SELECT x FROM (VALUES (1, 5)) t(id, hi) DECIDE x(REAL) SUCH THAT x BETWEEN 10 AND hi"
+    with pytest.raises(AssertionError, match="change literal"):
+        program.judge(oracle_solver, sql, [_finding("x BETWEEN 10 AND hi", "x BETWEEN 10 AND hi + 5")])
 
 
 def test_a_drop_layer_is_entered_only_when_loosening_cannot_repair(oracle_solver):
@@ -271,7 +279,7 @@ def test_a_drop_layer_is_entered_only_when_loosening_cannot_repair(oracle_solver
     program = Elastic(model, [drop(f"x <> {v}", lambda s, v=v: clause(ne(X, v))) for v in (0, 1)])
     optimum = program.optimum(oracle_solver)
     assert len(optimum.dropped) == 1
-    assert optimum.edits == [{"subject": optimum.dropped[0], "edit_kind": "drop"}]
+    assert optimum.edits == [(optimum.dropped[0], None)]
 
 
 def test_a_program_no_drop_repairs_fails(oracle_solver):
@@ -282,11 +290,6 @@ def test_a_program_no_drop_repairs_fails(oracle_solver):
         program.optimum(oracle_solver)
 
 
-def test_the_edit_budget_can_be_left_out(oracle_solver):
-    """`edit_budget=False` stops at D*."""
-    assert _cap_and_floor().optimum(oracle_solver, edit_budget=False).edit is None
-
-
 # ---------------------------------------------------------------------------
 # judge
 # ---------------------------------------------------------------------------
@@ -294,24 +297,29 @@ def test_the_edit_budget_can_be_left_out(oracle_solver):
 
 def test_either_least_repair_passes(oracle_solver):
     """A tie: the cap raised by 10 and the floor lowered by 10 are both least."""
-    for finding in (_finding("x <= 5", "x <= 15", 10.0), _finding("x >= 15", "x >= 5", 10.0)):
+    for finding in (_finding("x <= 5", "x <= 15"), _finding("x >= 15", "x >= 5")):
         _cap_and_floor().judge(oracle_solver, SQL, [finding])
 
 
 @pytest.mark.parametrize(
     "rows, message",
     [
-        pytest.param([{**_finding("x <= 5", "x <= 15", 10.0), "state": "feasible"}], "not an infeasible", id="state"),
-        pytest.param([_finding("NULL", "NULL", 15.0, source="achievable_objective")], "no repair", id="no-repair"),
-        pytest.param([_finding("NULL", "could not", "NULL", source="undiagnosed")], "not a repair", id="not-a-repair"),
-        pytest.param([_finding("x <= 9", "x <= 19", 10.0)], "has not", id="unknown-clause"),
-        pytest.param([_finding("x <= 5", "x <= 14", 10.0)], "reads", id="wrong-text"),
-        pytest.param([_finding("x <= 5", "x <= 13", 8.0)], "infeasible", id="short"),
-        pytest.param([_finding("x <= 5", "x <= 16", 11.0)], "loosening", id="not-least"),
-        pytest.param([_finding("x <= 5", "x <= 15", 10.0)] * 2, "twice", id="named-twice"),
+        pytest.param([{**_finding("x <= 5", "x <= 15"), "outcome": "feasible"}], "not an infeasible", id="outcome"),
+        pytest.param([{**_finding("NULL", "NULL", "NULL", "NULL"), "objective": "15.0"}], "no repair", id="no-repair"),
+        pytest.param([_finding("x <= 5", "x <= 15", "add bound")], "not a repair", id="not-a-repair"),
         pytest.param(
-            [_finding("x <= 5", "remove this clause", "NULL", source="remove_only")], "not a drop", id="removed-knob"
+            [{**_finding("NULL", "NULL", "NULL", "NULL"), "objective": "15.0"}] * 2 + [_finding("x <= 5", "x <= 15")],
+            "final row",
+            id="two-final-rows",
         ),
+        pytest.param([_finding("x <= 9", "x <= 19")], "has not", id="unknown-clause"),
+        pytest.param([_finding("x <= 5", "x < 15")], "moved", id="wrong-text"),
+        pytest.param([_finding("x <= 5", "x <= 15", "add offset")], "kind", id="wrong-kind"),
+        pytest.param([_finding("x <= 5", "x <= 13")], "infeasible", id="short"),
+        pytest.param([_finding("x <= 5", "x <= 16")], "loosening", id="not-least"),
+        pytest.param([_finding("x <= 5", "x <= 15")] * 2, "twice", id="named-twice"),
+        pytest.param([_finding("x <= 5", "x <= 15", applies_to="1")], "applies_to", id="query-scope-names-a-row"),
+        pytest.param([_finding("x <= 5", "NULL", "remove rule")], "not a drop", id="removed-knob"),
     ],
 )
 def test_a_wrong_repair_fails(oracle_solver, rows, message):
@@ -326,7 +334,7 @@ def test_a_drop_only_clause_is_not_loosened(oracle_solver):
         model, [drop("x <> 15", lambda s: clause(ne(X, 15))), edit("x >= 15", lambda s: clause(ge(X, 15 - s)))]
     )
     with pytest.raises(AssertionError, match="only be removed"):
-        program.judge(oracle_solver, SQL, [_finding("x <> 15", "x <> 16", 1.0)])
+        program.judge(oracle_solver, SQL, [_finding("x <> 15", "x <> 16")])
 
 
 def test_a_drop_count_above_the_least_fails(oracle_solver):
@@ -340,9 +348,9 @@ def test_a_drop_count_above_the_least_fails(oracle_solver):
             edit("x <= 5", lambda s: clause(le(X, 5 + s))),
         ],
     )
-    removal = _finding("x <> 15", "remove this clause", "NULL", source="remove_only")
+    removal = _finding("x <> 15", "NULL", "remove rule")
     with pytest.raises(AssertionError, match="drops"):
-        program.judge(oracle_solver, SQL, [removal, _finding("x <= 5", "x <= 15", 10.0)])
+        program.judge(oracle_solver, SQL, [removal, _finding("x <= 5", "x <= 15")])
 
 
 def test_a_data_offset_above_the_least_fails(oracle_solver):
@@ -353,7 +361,7 @@ def test_a_data_offset_above_the_least_fails(oracle_solver):
     )
     sql = "SELECT x FROM (VALUES (1, 15)) t(id, lo) DECIDE x(REAL) SUCH THAT x <= 5 AND x >= lo MAXIMIZE SUM(x)"
     with pytest.raises(AssertionError, match="data offsets"):
-        program.judge(oracle_solver, sql, [_finding("x >= lo", "x >= lo - 10", 10.0, source="virtual_offset")])
+        program.judge(oracle_solver, sql, [_finding("x >= lo", "x >= lo - 10", "add offset")])
 
 
 def test_a_two_ended_clause_names_the_end_it_moved(oracle_solver):
@@ -362,7 +370,7 @@ def test_a_two_ended_clause_names_the_end_it_moved(oracle_solver):
         AT_LEAST_15, [edit("x BETWEEN 0 AND 5", lambda s: clause(ge(X, 0 - s)), lambda s: clause(le(X, 5 + s)))]
     )
     sql = "SELECT x FROM (VALUES (1)) t(id) DECIDE x(REAL) SUCH THAT x BETWEEN 0 AND 5 AND x >= 15 MAXIMIZE SUM(x)"
-    program.judge(oracle_solver, sql, [_finding("x BETWEEN 0 AND 5", "x BETWEEN 0 AND 15", 10.0)])
+    program.judge(oracle_solver, sql, [_finding("x BETWEEN 0 AND 5", "x BETWEEN 0 AND 15")])
 
 
 # The expanded scope: `x(BOOL) SUCH THAT x >= hi` per row, and `sum(x) by (g) >= 3` per group.
@@ -383,7 +391,7 @@ def _expanded():
                 "per g: sum(x) by (g) >= 3",
                 lambda s: clause(ge(reduce("sum", X, by=("g",)), 3 - s), per=("g",)),
                 key=("g",),
-                label=lambda row: f"g = '{row['g']}'",
+                label=lambda row: row["g"],
             ),
         ],
         scope="expanded",
@@ -393,57 +401,33 @@ def _expanded():
 def test_an_expanded_repair_names_its_rows_and_groups(oracle_solver):
     """Rows 1 and 2 are 4 and 6 over a BOOLEAN; group a is 1 short, b 2."""
     rows = [
-        _finding("x >= 5", "x >= 1", 4.0, source="expanded_row", row="1"),
-        _finding("x >= 7", "x >= 1", 6.0, source="expanded_row", row="2"),
-        _finding(
-            "per g: sum(x) by (g) >= 3", "per g: sum(x) by (g) >= 2", 1.0, source="expanded_group", group="g = 'a'"
-        ),
-        _finding(
-            "per g: sum(x) by (g) >= 3", "per g: sum(x) by (g) >= 1", 2.0, source="expanded_group", group="g = 'b'"
-        ),
+        _finding("x >= hi", "x >= hi - 4", "add offset", applies_to="1"),
+        _finding("x >= hi", "x >= hi - 6", "add offset", applies_to="2"),
+        _finding("per g: sum(x) by (g) >= 3", "per g: sum(x) by (g) >= 2", applies_to="a"),
+        _finding("per g: sum(x) by (g) >= 3", "per g: sum(x) by (g) >= 1", applies_to="b"),
     ]
     _expanded().judge(oracle_solver, _EXPANDED_SQL, rows)
 
 
-def test_an_expanded_row_quote_past_the_kept_rows_names_no_clause(oracle_solver):
-    """`x >= hi` keeps three rows; a finding at row 4 names none of them."""
-    finding = _finding("x >= 5", "x >= 1", 4.0, source="expanded_row", row="4")
-    with pytest.raises(AssertionError, match="has not"):
+def test_an_expanded_row_past_the_kept_rows_fails(oracle_solver):
+    """`x >= hi` keeps three rows; a finding at row 4 applies to none of them."""
+    finding = _finding("x >= hi", "x >= hi - 4", "add offset", applies_to="4")
+    with pytest.raises(IndexError):
         _expanded().judge(oracle_solver, _EXPANDED_SQL, [finding])
-
-
-def test_an_expanded_row_quote_two_clauses_share_is_ambiguous(oracle_solver):
-    """At a row where `hi` and `lo` are both 2, `x >= 2` quotes `x >= hi` and `x >= lo` alike."""
-    model = AnrModel([{"id": 1, "hi": 2, "lo": 2}], [Decision("x", var_type=VarType.BINARY)])
-    program = Elastic(
-        model,
-        [
-            data("x >= hi", lambda s: clause(ge(X, Col("hi") - s)), key=PER_ROW),
-            data("x >= lo", lambda s: clause(ge(X, Col("lo") - s)), key=PER_ROW),
-        ],
-        scope="expanded",
-    )
-    sql = "SELECT x FROM (VALUES (1, 2, 2)) t(id, hi, lo) DECIDE x(BOOL) SUCH THAT x >= hi AND x >= lo"
-    with pytest.raises(AssertionError, match="2 clauses"):
-        program.judge(oracle_solver, sql, [_finding("x >= 2", "x >= 1", 1.0, source="expanded_row", row="1")])
 
 
 def test_one_expanded_slack_read_two_ways_fails(oracle_solver):
     """Two findings of group a with different amounts name one slack."""
     rows = [
-        _finding(
-            "per g: sum(x) by (g) >= 3", "per g: sum(x) by (g) >= 2", 1.0, source="expanded_group", group="g = 'a'"
-        ),
-        _finding(
-            "per g: sum(x) by (g) >= 3", "per g: sum(x) by (g) >= 1", 2.0, source="expanded_group", group="g = 'a'"
-        ),
+        _finding("per g: sum(x) by (g) >= 3", "per g: sum(x) by (g) >= 2", applies_to="a"),
+        _finding("per g: sum(x) by (g) >= 3", "per g: sum(x) by (g) >= 1", applies_to="a"),
     ]
     with pytest.raises(AssertionError, match="reads"):
         _expanded().judge(oracle_solver, _EXPANDED_SQL, rows)
 
 
-def test_an_expanded_finding_with_no_group_or_row_names_a_one_slack_part(oracle_solver):
-    """A finding naming neither a group nor a row is the part's only slack; a per-group part has two."""
-    finding = _finding("per g: sum(x) by (g) >= 3", "per g: sum(x) by (g) >= 2", 1.0, source="source_literal")
+def test_an_expanded_finding_that_applies_to_all_names_a_one_slack_part(oracle_solver):
+    """A finding that applies to `all` is the part's only slack; a per-group part has two."""
+    finding = _finding("per g: sum(x) by (g) >= 3", "per g: sum(x) by (g) >= 2")
     with pytest.raises(AssertionError, match="names 2 slacks"):
         _expanded().judge(oracle_solver, _EXPANDED_SQL, [finding])

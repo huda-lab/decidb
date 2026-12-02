@@ -654,9 +654,8 @@ def test_scalar_as_aggregate_rhs_with_per(decidb_cli, duckdb_conn, oracle_solver
 
 @pytest.mark.smoke
 def test_unbounded_scalar_reports_a_single_instance(decidb_cli):
-    """An unbounded scalar has one instance, so the finding names the decision and its
-    direction and stops — no count and no categorical slice, because there is no subset
-    of rows to describe.
+    """An unbounded scalar has one instance, so the finding names the decision and the
+    bound it lacks, applying to all — there is no subset of rows to describe.
     """
     script = (
         ".mode csv\n"
@@ -668,11 +667,10 @@ def test_unbounded_scalar_reports_a_single_instance(decidb_cli):
     result = decidb_cli.execute_script(script)
     rows = list(csv.DictReader(io.StringIO(result.stdout)))
 
-    assert rows and {r["state"] for r in rows} == {"unbounded"}
-    assert [r["clause"] for r in rows] == ["cap"]
-    assert rows[0]["edit_source"] == "runaway_+inf"
-    assert rows[0]["amount"] == "NULL", "a query-wide decision has no row subset to count"
-    assert rows[0]["group"] == "NULL", "a query-wide decision has no slice to name"
+    assert rows and {r["outcome"] for r in rows} == {"unbounded"}
+    assert [(r["clause"], r["repair"], r["kind"], r["applies_to"]) for r in rows] == [
+        ("per (): cap(INT)", "per (): cap <= <cap>", "add bound", "all")
+    ]
 
 
 # ---------------------------------------------------------------------------

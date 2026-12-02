@@ -198,11 +198,9 @@ def test_collapsed_ne_is_still_removable_in_diagnosis(decidb_cli):
     proc = decidb_cli.execute_script(script)
     text = proc.stdout + proc.stderr
 
-    assert "remove_only" in text, f"a collapsed `<>` should still be droppable:\n{text}"
+    assert "remove rule" in text, f"a collapsed `<>` should still be droppable:\n{text}"
     assert "x <> 0" in text, f"expected the reachable repair to be named:\n{text}"
-    assert "achievable_objective" in text and ",0.0," in text.replace(
-        " ", ""
-    ), f"dropping `x <> 0` reaches objective 0, not 2:\n{text}"
+    assert "infeasible,NULL,NULL,NULL,NULL,0.0" in text, f"dropping `x <> 0` reaches objective 0, not 2:\n{text}"
 
 
 def test_bool_domain_reaches_the_bigm_derivation(decidb_cli, tmp_path):

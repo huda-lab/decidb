@@ -210,8 +210,8 @@ def test_diagnose_names_the_variant_it_loosens(decidb_cli):
     rows = ((1, "a", "p", 2, 0), (2, "a", "q", 3, 0), (3, "b", "p", 1, 0))
     result = run_diagnose(decidb_cli, _query("per t.g: x(INT)", "per t.g: x = t.b", rows), scope="expanded")
     assert_no_internal_leak(result, "a diagnosed variant")
-    findings = [row for row in diagnose_rows(result) if row["edit_source"] == "expanded_group"]
-    assert [row["group"] for row in findings] == ["t.g = 'a', t.b = 2"], result.stdout
+    findings = [row for row in diagnose_rows(result) if row["clause"] != "NULL"]
+    assert [row["applies_to"] for row in findings] == ["(a, 2)"], result.stdout
 
 
 def test_diagnose_tells_variants_of_one_value_apart(decidb_cli):
@@ -220,27 +220,24 @@ def test_diagnose_tells_variants_of_one_value_apart(decidb_cli):
     rows = ((1, "a", "p", -2, 0), (2, "a", "q", -2, 0), (3, "b", "p", 9, 0))
     result = run_diagnose(decidb_cli, _query("x(INT)", "per t.g: x <= t.b", rows), scope="expanded")
     assert_no_internal_leak(result, "two variants of one value")
-    findings = [row for row in diagnose_rows(result) if row["edit_source"] == "expanded_group"]
-    assert sorted(row["group"] for row in findings) == [
-        "t.g = 'a', t.b = -2, row = 1",
-        "t.g = 'a', t.b = -2, row = 2",
-    ], result.stdout
+    findings = [row for row in diagnose_rows(result) if row["clause"] != "NULL"]
+    assert sorted(row["applies_to"] for row in findings) == ["(a, -2, 1)", "(a, -2, 2)"], result.stdout
 
 
 def test_diagnose_names_a_variant_by_the_by_group_it_reads(decidb_cli):
     """`per t.g: x = sum(t.b) by (t.h)` with class 'a' reading the `h` groups 'p' (3) and 'q' (6): two variants that
-    differ only by their `by` key, which the group names as written, `t.h = 'q'`, after the class's key."""
+    differ only by their `by` key, whose value (`q`) the finding names after the class's."""
     rows = ((1, "a", "p", 3, 0), (2, "a", "q", 3, 0), (3, "a", "q", 3, 0), (4, "b", "p", 9, 0))
     sql = _query("per t.g: x(INT)", "per t.g: x = sum(t.b) by (t.h) AND x >= 10", rows)
     result = run_diagnose(decidb_cli, sql, scope="expanded")
     assert_no_internal_leak(result, "a variant of a by group")
-    findings = [row for row in diagnose_rows(result) if row["edit_source"] == "expanded_group"]
-    assert [row["group"] for row in findings] == ["t.g = 'a', t.h = 'q'"], result.stdout
+    findings = [row for row in diagnose_rows(result) if row["clause"] != "NULL"]
+    assert [row["applies_to"] for row in findings] == ["(a, q)"], result.stdout
 
 
 def test_diagnose_names_a_variant_by_its_frame_timeline_and_position(decidb_cli):
     """`at(previous else 5: t.v) over (t.k within t.p)` per class: each position of the class's one timeline is a
-    variant, named by the class, the timeline key (`t.p = 'X'`) and the position's order key (`t.k = 3`), as written."""
+    variant, named by the class's value, the timeline's (`X`) and the position's order key (`3`)."""
     rows = ((1, "g", "X", 1, 5.0), (2, "g", "X", 2, 6.0), (3, "g", "X", 3, 7.0))
     sql = f"""
         SELECT id, y FROM (VALUES {", ".join(str(r) for r in rows)}) t(id, g, p, k, v)
@@ -249,5 +246,5 @@ def test_diagnose_names_a_variant_by_its_frame_timeline_and_position(decidb_cli)
         MAXIMIZE sum(y)"""
     result = run_diagnose(decidb_cli, sql, scope="expanded")
     assert_no_internal_leak(result, "a variant of a frame")
-    findings = [row for row in diagnose_rows(result) if row["edit_source"] == "expanded_group"]
-    assert [row["group"] for row in findings] == ["t.g = 'g', t.p = 'X', t.k = 3"], result.stdout
+    findings = [row for row in diagnose_rows(result) if row["clause"] != "NULL"]
+    assert [row["applies_to"] for row in findings] == ["(g, X, 3)"], result.stdout

@@ -1080,7 +1080,7 @@ def test_diagnose_relaxes_one_of_two_clauses_sharing_a_helper(decidb_cli):
         SUCH THAT x <= 10 AND sum(x) >= 30 AND x <= 0.5 * sum(x) AND x >= 0.4 * sum(x)
         MAXIMIZE sum(x)"""
     result = run_diagnose(decidb_cli, sql)
-    assert "infeasible,x >= 0.4 * sum(x),x >= 0.4 * sum(x) - 2,2.0," in result.stdout, result.stdout
+    assert "infeasible,x >= 0.4 * sum(x),x >= 0.4 * sum(x) - 2,add offset,all,NULL" in result.stdout, result.stdout
     assert "__value_" not in result.stdout + result.stderr
     assert_no_internal_leak(result, "DIAGNOSE over a shared value helper")
 
@@ -1101,13 +1101,13 @@ def test_a_shared_helper_row_joins_no_removal_group(decidb_cli_gurobi):
         SUCH THAT x >= 0 AND x <= 10 AND {" AND ".join(clauses)}
         MAXIMIZE SUM(x)"""
     result = run_diagnose(decidb_cli_gurobi, sql)
-    removal = 'infeasible,"x IN (4, 5, 6, 7)",remove this clause,NULL,NULL,NULL,remove_only,'
+    removal = 'infeasible,"x IN (4, 5, 6, 7)",NULL,remove rule,all,NULL'
     assert removal in result.stdout, result.stdout
     # The query without the IN, over every x from 0 to 10: SUM(x * x) of the one row is x * x.
     best = max(
         x for x in range(11) if x != x * x and all(x != x * x - k and x + 1 != x * x - (k - 1) for k in excluded)
     )
-    assert f"infeasible,NULL,NULL,{float(best)},NULL,NULL,achievable_objective," in result.stdout, result.stdout
+    assert f"infeasible,NULL,NULL,NULL,NULL,{float(best)}" in result.stdout, result.stdout
 
 
 _DROP_CLAUSES = [
@@ -1145,8 +1145,8 @@ def test_dropping_one_reader_keeps_the_shared_definition(decidb_cli, sense):
         {sense} sum(x)"""
     dropped, objective = _best_single_drop(sense == "MAXIMIZE")
     result = run_diagnose(decidb_cli, sql)
-    assert f"infeasible,{dropped},remove this clause," in result.stdout, result.stdout
-    assert f"infeasible,NULL,NULL,{float(objective)},NULL,NULL,achievable_objective," in result.stdout, result.stdout
+    assert f"infeasible,{dropped},NULL,remove rule,all,NULL" in result.stdout, result.stdout
+    assert f"infeasible,NULL,NULL,NULL,NULL,{float(objective)}" in result.stdout, result.stdout
     assert_no_internal_leak(result, "DIAGNOSE dropping a reader of a shared helper")
 
 

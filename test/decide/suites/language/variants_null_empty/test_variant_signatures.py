@@ -203,7 +203,7 @@ def test_per_and_no_per_give_the_tightest_bound_alike(decidb_cli, scope_solver):
 def test_empty_sets_under_diagnose_are_no_instance(decidb_cli, clause):
     """A `when` that keeps no row, or a group a reducer reads no row of, has no instance: the query is feasible."""
     rows, columns = decidb_cli.execute("DIAGNOSE " + _query(clause))
-    assert [row[columns.index("state")] for row in rows] == ["feasible"], rows
+    assert [row[columns.index("outcome")] for row in rows] == ["feasible"], rows
 
 
 # ---------------------------------------------------------------------------

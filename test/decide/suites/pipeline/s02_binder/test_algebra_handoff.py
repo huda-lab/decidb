@@ -9,6 +9,8 @@ language oracle (`testkit/cases/scoped.py`); a refusal names its kind and where 
 import pytest
 
 from testkit.judge.answer import judge_rows
+from suites.diagnose.relation import amount as repair_amount
+from suites.diagnose.relation import final as final_row
 from suites.diagnose.relation import rows as diagnose_rows
 from suites.diagnose.relation import run as run_diagnose
 from suites.language.scope_cases import (  # noqa: F401 -- scope_solver is a fixture
@@ -115,8 +117,8 @@ def test_a_data_term_beside_the_decisions_is_in_the_objectives_value(
     assert result.returncode == 0, result.stderr
     findings = diagnose_rows(result)
     repair = next(row for row in findings if row["clause"] == "sum(x) >= 100")
-    achieved = float(next(row["amount"] for row in findings if row["edit_source"] == "achievable_objective"))
-    clauses = [CAP_BOUND, Scoped((Reduce("sum", X),), ">=", (const(100 - float(repair["amount"])),))]
+    achieved = float(final_row(findings)["objective"])
+    clauses = [CAP_BOUND, Scoped((Reduce("sum", X),), ">=", (const(100 - repair_amount(repair)),))]
     model = ScopedModel(table_rows(COLUMNS, ROWS), [Decision("x")])
     assert achieved == pytest.approx(model.solve(scope_solver, clauses, objective), abs=ORACLE_GAP)
 

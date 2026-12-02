@@ -706,7 +706,7 @@ def test_diagnose_quotes_a_strict_min_or_max_bound_as_written(decidb_cli, clause
         MINIMIZE SUM(x)""",
         )
     )
-    assert any(row["clause"] == written and row["suggested_change"] == suggested for row in findings), findings
+    assert any(row["clause"] == written and row["repair"] == suggested for row in findings), findings
 
 
 @pytest.mark.parametrize(

@@ -468,5 +468,5 @@ def test_native_not_equal_is_still_diagnosable(decidb_cli_gurobi):
 
     native = diagnosis(decidb_cli_gurobi)
     lowered = diagnosis(decidb_cli_gurobi.under(Mode(native=Native.OFF)))
-    assert "remove_only" in native, f"a native `<>` must stay droppable:\n{native}"
+    assert "remove rule" in native, f"a native `<>` must stay droppable:\n{native}"
     assert native == lowered, f"native diagnosis differs:\n{native}\n---\n{lowered}"

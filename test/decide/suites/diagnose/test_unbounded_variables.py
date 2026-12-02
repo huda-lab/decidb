@@ -3,8 +3,8 @@
 Every solver column maps back to the user-facing thing it represents: user
 variable name, or (for an auxiliary linearization column) the user's original
 source expression. Folded into the unbounded diagnosis, the DIAGNOSE
-relation reports each escaping variable by NAME with the DIRECTION it escapes
-(+inf, or -inf for a variable whose floor the query removed).
+relation reports each escaping variable by its declaration, with the bound it lacks:
+a cap (`x <= <cap>`) when it grows, a floor (`x >= <floor>`) when it falls.
 
 These tests run `DIAGNOSE <query>`, which is the only thing that starts the engine,
 reading the relation as CSV so single-letter variable names assert unambiguously. Run
@@ -36,11 +36,20 @@ _BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
 _diagnose = _diagnose_relation.run
 
 
-_rows = _diagnose_relation.eav_rows
+_rows = _diagnose_relation.rows
 
 
-def _attrs(rows, subject):
-    return {r["attribute"]: r["value"] for r in rows if r["subject_kind"] == "variable" and r["subject"] == subject}
+def _finding(rows, name):
+    """The one row that names decision `name` by its declaration."""
+    found = [r for r in rows if r["clause"].startswith(f"{name}(")]
+    assert len(found) == 1, rows
+    return found[0]
+
+
+def _undiagnosed(flat):
+    """An unbounded query whose runaway cannot be named reports its outcome alone."""
+    columns = ("outcome", "clause", "repair", "kind", "applies_to", "objective")
+    return [tuple(f[c] for c in columns) for f in flat] == [("unbounded",) + ("NULL",) * 5]
 
 
 class TestUnboundedVariableDiagnostics:
@@ -54,39 +63,25 @@ class TestUnboundedVariableDiagnostics:
         # DIAGNOSE returns the finding; it does not raise.
         assert not result.stderr.strip(), result.stderr
         rows = _rows(result)
-        assert _attrs(rows, "x")["grows_toward"] == "+inf"
-        assert {r["state"] for r in rows} == {"unbounded"}
+        assert {r["outcome"] for r in rows} == {"unbounded"}
         # A4: it prescribes the forced remedy (add a bound) without inventing the cap.
-        flat = _diagnose_relation.rows(result)
-        assert [f["suggested_change"] for f in flat] == ["x <= <cap>"]
+        assert [(f["clause"], f["repair"], f["kind"], f["applies_to"]) for f in rows] == [
+            ("x(REAL)", "x <= <cap>", "add bound", "all")
+        ]
 
     _SLICE_ROWS = "(VALUES (11, 'b'), (12, 'b'), (2, 'a'), (5, 'a')) t(id, g)"
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_a_slice_names_its_column_as_the_clause_writes_it(self, mode_cli):
-        """UNB-2, quoted branch: a column the DECIDE tail reads is named by the text written there (`t.id`, not the
-        bound `id`), and an integer value prints bare. Rows 11 and 12 escape the `when`."""
+    def test_a_partial_escape_with_no_key_lists_its_rows(self, mode_cli):
+        """A decision with no key whose rows escape only in part names the escaping rows, counted from 1: rows 11
+        and 12 escape the `when`, rows 2 and 5 keep their cap."""
         cli = mode_cli
         sql = (
             f"SELECT t.id, t.g, x FROM {self._SLICE_ROWS} "
             "DECIDE x(REAL) SUCH THAT x >= 0 AND when t.id < 11 AND t.g = 'a': x <= 5 MAXIMIZE SUM(x)"
         )
         flat = _diagnose_relation.rows(_diagnose(cli, sql))
-        assert sorted(f["group"] for f in flat) == ["t.g = 'b'", "t.id = 11", "t.id = 12"], flat
-        assert {f["suggested_change"] for f in flat} == {"when t.g = 'b': x <= <cap>"}, flat
-
-    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_a_slice_over_a_select_only_column_keeps_the_name_written_there(self, mode_cli):
-        """UNB-2, fallback branch: the tail never reads `g`, so no span of it holds the column and the slice keeps
-        the bare name its SELECT list gave it, though the query wrote `t.g` there."""
-        cli = mode_cli
-        sql = (
-            f"SELECT t.id, t.g, x FROM {self._SLICE_ROWS} "
-            "DECIDE x(REAL) SUCH THAT x >= 0 AND when t.id < 11: x <= 5 MAXIMIZE SUM(x)"
-        )
-        flat = _diagnose_relation.rows(_diagnose(cli, sql))
-        assert sorted(f["group"] for f in flat) == ["g = 'b'", "t.id = 11", "t.id = 12"], flat
-        assert {f["suggested_change"] for f in flat} == {"when g = 'b': x <= <cap>"}, flat
+        assert [(f["clause"], f["repair"], f["applies_to"]) for f in flat] == [("x(REAL)", "x <= <cap>", "1, 2")], flat
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_unbounded_integer_var_named(self, mode_cli):
@@ -97,8 +92,8 @@ class TestUnboundedVariableDiagnostics:
         sql = "SELECT id, n FROM (VALUES (1), (2)) t(id) " "DECIDE n(INT) SUCH THAT n >= 0 MAXIMIZE SUM(n)"
         result = _diagnose(cli, sql)
         rows = _rows(result)
-        assert _attrs(rows, "n")["grows_toward"] == "+inf"
-        assert {r["state"] for r in rows} == {"unbounded"}
+        assert _finding(rows, "n")["repair"] == "n <= <cap>"
+        assert {r["outcome"] for r in rows} == {"unbounded"}
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_multiple_escaping_vars_each_named_once(self, mode_cli):
@@ -110,17 +105,13 @@ class TestUnboundedVariableDiagnostics:
             "MAXIMIZE SUM(x + y)"
         )
         rows = _rows(_diagnose(cli, sql))
-        assert _attrs(rows, "x")["grows_toward"] == "+inf"
-        assert _attrs(rows, "y")["grows_toward"] == "+inf"
-        # Every instance of each escapes, so the count covers the whole variable and no
-        # categorical slice is named.
-        assert _attrs(rows, "x")["escaping_instances"] == "2"
-        assert _attrs(rows, "y")["escaping_instances"] == "2"
-        assert {r["subject"] for r in rows if r["subject_kind"] == "variable" and r["attribute"] == "grows_toward"} == {
-            "x",
-            "y",
-        }
-        assert {r["state"] for r in rows} == {"unbounded"}
+        assert _finding(rows, "x")["repair"] == "x <= <cap>"
+        assert _finding(rows, "y")["repair"] == "y <= <cap>"
+        # Every instance of each escapes, so each applies to all of its rows.
+        assert _finding(rows, "x")["applies_to"] == "all"
+        assert _finding(rows, "y")["applies_to"] == "all"
+        assert sorted(r["clause"] for r in rows) == ["x(REAL)", "y(REAL)"]
+        assert {r["outcome"] for r in rows} == {"unbounded"}
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_minimize_unbounded_var_named_from_improving_direction(self, mode_cli):
@@ -129,7 +120,7 @@ class TestUnboundedVariableDiagnostics:
         sql = "SELECT id, x FROM (VALUES (1), (2)) t(id) " "DECIDE x(REAL) SUCH THAT x >= 0 MINIMIZE SUM(x * -1)"
         result = _diagnose(cli, sql)
         rows = _rows(result)
-        assert _attrs(rows, "x")["grows_toward"] == "+inf"
+        assert _finding(rows, "x")["repair"] == "x <= <cap>"
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_a_decision_falling_without_bound_is_named_with_a_floor(self, mode_cli):
@@ -143,11 +134,10 @@ class TestUnboundedVariableDiagnostics:
         )
         result = _diagnose(cli, sql)
         rows = _rows(result)
-        assert _attrs(rows, "buy")["grows_toward"] == "-inf"
-        assert _attrs(rows, "buy")["escaping_instances"] == "2"
-        assert {r["state"] for r in rows} == {"unbounded"}
-        flat = _diagnose_relation.rows(result)
-        assert [f["suggested_change"] for f in flat] == ["buy >= <floor>"]
+        assert {r["outcome"] for r in rows} == {"unbounded"}
+        assert [(f["clause"], f["repair"], f["kind"], f["applies_to"]) for f in rows] == [
+            ("buy(REAL)", "buy >= <floor>", "add bound", "all")
+        ]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_without_the_prefix_no_variable_is_named(self, mode_cli):
@@ -171,7 +161,7 @@ def _dump_of(cli, sql):
 
 
 def _named(flat):
-    return [(f["state"], f["clause"], f["edit_source"]) for f in flat]
+    return [(f["outcome"], f["clause"], f["repair"]) for f in flat]
 
 
 def _build(oracle_solver, name, variables, *, quadratic_rows=(), rows=(), indicators=(), objective):
@@ -191,6 +181,53 @@ def _build(oracle_solver, name, variables, *, quadratic_rows=(), rows=(), indica
 
 _REAL = VarType.CONTINUOUS
 _FREE = float("-inf")
+
+# The paper's routes and regions: T1 serves R1 (demand 450), T2 and T3 serve R2 (demand 600).
+_ROUTES = (
+    "SELECT routeID, regionID, ship DECIDE per routeID: ship(INT) "
+    "FROM (VALUES ('T1', 'D1', 'R1', 500, 4), ('T2', 'D1', 'R2', 250, 6), ('T3', 'D2', 'R2', 300, 3)) "
+    "Routes(routeID, depotID, regionID, capacity, unit_cost) "
+    "JOIN (VALUES ('R1', 450, 'critical'), ('R2', 600, 'critical')) Regions(regionID, demand, priority) "
+    "USING (regionID) "
+    "SUCH THAT WHEN priority = 'critical' per regionID: sum(ship) BY (regionID) >= demand {extra}MAXIMIZE sum(ship)"
+)
+
+
+def _routes_status(oracle_solver, name, caps):
+    """The routes program stated independently of DeciDB, each route capped at `caps.get(route)`; its status."""
+    variables = {f"ship_{r}": (VarType.INTEGER, 0.0, caps.get(r)) for r in ("T1", "T2", "T3")}
+    rows = [({"ship_T1": 1.0}, ">=", 450.0), ({"ship_T2": 1.0, "ship_T3": 1.0}, ">=", 600.0)]
+    return _build(oracle_solver, name, variables, rows=rows, objective=dict.fromkeys(variables, 1.0))
+
+
+class TestUnboundedKeyedDecision:
+    """A keyed decision is named by its declaration, and the classes that escape by their key values."""
+
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_paper_figure_8_reads_as_printed(self, mode_cli, oracle_solver):
+        """Figure 8: nothing caps `ship`, so every route escapes and the one row applies to all. The oracle finds the
+        program unbounded, and bounded once every route has a cap."""
+        assert _routes_status(oracle_solver, "figure_8", {}) == SolverStatus.UNBOUNDED
+        assert _routes_status(oracle_solver, "figure_8_capped", dict.fromkeys(("T1", "T2", "T3"), 1000.0)) == (
+            SolverStatus.OPTIMAL
+        )
+        rows = _rows(_diagnose(mode_cli, _ROUTES.format(extra="")))
+        assert [tuple(r.values()) for r in rows] == [
+            ("unbounded", "per routeID: ship(INT)", "per routeID: ship <= <cap>", "add bound", "all", "NULL")
+        ], rows
+
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    def test_a_keyed_partial_escape_lists_the_key_values_that_escape(self, mode_cli, oracle_solver):
+        """T2 has a cap, so only T1 and T3 escape: the row applies to those two key values, not to all. The oracle
+        finds the program unbounded with T2 capped alone, and bounded once T1 and T3 have caps too."""
+        assert _routes_status(oracle_solver, "t2_capped", {"T2": 5.0}) == SolverStatus.UNBOUNDED
+        assert _routes_status(oracle_solver, "all_capped", {"T1": 1000.0, "T2": 5.0, "T3": 1000.0}) == (
+            SolverStatus.OPTIMAL
+        )
+        rows = _rows(_diagnose(mode_cli, _ROUTES.format(extra="AND when routeID = 'T2': ship <= 5 ")))
+        assert [(r["clause"], r["repair"], r["applies_to"]) for r in rows] == [
+            ("per routeID: ship(INT)", "per routeID: ship <= <cap>", "T1, T3")
+        ], rows
 
 
 class TestUnboundedWithNonLinearParts:
@@ -223,9 +260,8 @@ class TestUnboundedWithNonLinearParts:
             "DECIDE x(REAL) SUCH THAT SUM(POWER(x, 2)) BY (k) <= 25 MAXIMIZE SUM(s * x)"
         )
         flat = _flat(_diagnose(decidb_cli_gurobi, sql))
-        assert _named(flat) == [("unbounded", "x", "runaway_+inf")]
-        assert flat[0]["suggested_change"] == "when k IS NULL: x <= <cap>"
-        assert (flat[0]["amount"], flat[0]["total"]) == ("1.0", "1")
+        assert _named(flat) == [("unbounded", "x(REAL)", "x <= <cap>")]
+        assert flat[0]["applies_to"] == "3"
 
     def test_the_linear_part_of_a_square_row_limits_the_ray(self, decidb_cli_gurobi, oracle_solver):
         """Branch: the linear part of a quadratic row joins the ray LP with a right-hand side of 0.
@@ -254,12 +290,12 @@ class TestUnboundedWithNonLinearParts:
             "DECIDE x(REAL), y(REAL), z(REAL) SUCH THAT POWER(x, 2) + y <= 25 "
             "AND x >= 0 AND y >= 0 AND z >= 0 MAXIMIZE SUM(y + z)"
         )
-        assert _named(_flat(_diagnose(decidb_cli_gurobi, sql))) == [("unbounded", "z", "runaway_+inf")]
+        assert _named(_flat(_diagnose(decidb_cli_gurobi, sql))) == [("unbounded", "z(REAL)", "z <= <cap>")]
 
     def test_a_runaway_inside_a_square_stays_undiagnosed(self, decidb_cli_gurobi, oracle_solver):
         """Branch: a column of the objective's quadratic part is held still, so a runaway that sits only there finds
-        no ray and keeps the non-linear reason. The linear `+ x` would name it if the square did not hold it still.
-        The oracle finds the model unbounded."""
+        no ray and the query reports its outcome alone. The linear `+ x` would name it if the square did not hold it
+        still. The oracle finds the model unbounded."""
         oracle_solver.create_model("open_square_objective")
         oracle_solver.add_variable("x", _REAL, lb=-10.0)
         oracle_solver.set_quadratic_objective({"x": 1.0}, {("x", "x"): 1.0}, ObjSense.MAXIMIZE)
@@ -270,12 +306,11 @@ class TestUnboundedWithNonLinearParts:
             "DECIDE x(REAL) SUCH THAT x >= -10 MAXIMIZE SUM(POWER(x, 2) + x)"
         )
         flat = _flat(_diagnose(decidb_cli_gurobi, sql))
-        assert [(f["state"], f["edit_source"]) for f in flat] == [("unbounded", "undiagnosed")]
-        assert flat[0]["suggested_change"] == "a non-linear term prevents naming the variable."
+        assert _undiagnosed(flat), flat
 
     def test_a_runaway_inside_a_quadratic_constraint_stays_undiagnosed(self, decidb_cli_gurobi, oracle_solver):
         """Branch: a column of a quadratic constraint is held still, so a runaway `x` there finds no ray and the model
-        keeps the non-linear reason (it holds a quadratic constraint, not a quadratic objective). The oracle finds
+        reports its outcome alone (it holds a quadratic constraint, not a quadratic objective). The oracle finds
         `x1^2 + x2^2 >= 1` with `MAXIMIZE x1 + x2` unbounded."""
         oracle_solver.create_model("open_square_constraint")
         oracle_solver.add_variable("x1", _REAL, lb=0.0)
@@ -289,8 +324,7 @@ class TestUnboundedWithNonLinearParts:
             "DECIDE x(REAL) SUCH THAT SUM(POWER(x, 2)) >= 1 MAXIMIZE SUM(x)"
         )
         flat = _flat(_diagnose(decidb_cli_gurobi, sql))
-        assert [(f["state"], f["edit_source"]) for f in flat] == [("unbounded", "undiagnosed")]
-        assert flat[0]["suggested_change"] == "a non-linear term prevents naming the variable."
+        assert _undiagnosed(flat), flat
 
     def test_a_runaway_outside_a_native_max_is_named(self, decidb_cli_gurobi, oracle_solver):
         """Branch: a general constraint's result and argument columns are held still.
@@ -326,19 +360,18 @@ class TestUnboundedWithNonLinearParts:
         assert status("native_max_free_y", None) == SolverStatus.UNBOUNDED
         assert status("native_max_capped_y", 10.0) == SolverStatus.OPTIMAL
 
-        assert _named(_flat(_diagnose(decidb_cli_gurobi, sql))) == [("unbounded", "y", "runaway_+inf")]
+        assert _named(_flat(_diagnose(decidb_cli_gurobi, sql))) == [("unbounded", "y(REAL)", "y <= <cap>")]
 
     def test_a_runaway_inside_a_native_max_stays_undiagnosed(self, decidb_cli_gurobi):
-        """Branch: the argument column of a native MAX is held still, so a runaway `x` there finds no ray and keeps
-        the non-linear reason."""
+        """Branch: the argument column of a native MAX is held still, so a runaway `x` there finds no ray and the
+        query reports its outcome alone."""
         sql = (
             "SELECT id, x FROM (VALUES (1), (2)) t(id) "
             "DECIDE x(REAL) SUCH THAT x >= 0 AND MAX(x) >= 5 MAXIMIZE SUM(x)"
         )
         assert "num_genconstrs: 1" in _dump_of(decidb_cli_gurobi, sql)
         flat = _flat(_diagnose(decidb_cli_gurobi, sql))
-        assert [(f["state"], f["edit_source"]) for f in flat] == [("unbounded", "undiagnosed")]
-        assert flat[0]["suggested_change"] == "a non-linear term prevents naming the variable."
+        assert _undiagnosed(flat), flat
 
     def test_a_runaway_outside_an_indicator_constraint_is_named(self, decidb_cli_gurobi, oracle_solver):
         """Branch: an indicator constraint's binary and row columns are held still.
@@ -367,11 +400,11 @@ class TestUnboundedWithNonLinearParts:
         assert status("indicator_free_y", None) == SolverStatus.UNBOUNDED
         assert status("indicator_capped_y", 10.0) == SolverStatus.OPTIMAL
 
-        assert _named(_flat(_diagnose(decidb_cli_gurobi, sql))) == [("unbounded", "y", "runaway_+inf")]
+        assert _named(_flat(_diagnose(decidb_cli_gurobi, sql))) == [("unbounded", "y(REAL)", "y <= <cap>")]
 
     def test_a_runaway_through_an_indicator_column_stays_undiagnosed(self, decidb_cli_gurobi, oracle_solver):
         """Branch: the columns of an indicator row stay still, so a ray that needs `x` (here `y <= x`, with `x`
-        in the `x <> 5` indicator rows) finds none and keeps the non-linear reason. If `x` moved, the ray would
+        in the `x <> 5` indicator rows) finds none and reports its outcome alone. If `x` moved, the ray would
         name both. The oracle finds the model unbounded."""
         sql = (
             "SELECT id, x, y FROM (VALUES (1), (2)) t(id) "
@@ -396,8 +429,7 @@ class TestUnboundedWithNonLinearParts:
         assert status == SolverStatus.UNBOUNDED
 
         flat = _flat(_diagnose(decidb_cli_gurobi, sql))
-        assert [(f["state"], f["edit_source"]) for f in flat] == [("unbounded", "undiagnosed")]
-        assert flat[0]["suggested_change"] == "a non-linear term prevents naming the variable."
+        assert _undiagnosed(flat), flat
 
 
 # The NULL-key row is in no `by (k)` ball, so its `x` has no limit and the squares in the objective grow without bound.
@@ -441,11 +473,10 @@ class TestNonConvexInfOrUnbd:
     def test_diagnose_names_unbounded_when_the_retry_is_skipped(self, decidb_cli_gurobi, oracle_solver):
         """Branch: a non-convex model that reaches INF_OR_UNBD keeps that status past the adapter, the zero-objective
         probe finds it feasible, and DIAGNOSE answers `unbounded`, not `feasible`. A runaway inside a square has no
-        ray, so the finding is `undiagnosed` with the non-linear reason."""
+        ray, so the query reports its outcome alone."""
         self._assert_model_is_unbounded_unless_capped(oracle_solver)
         flat = _flat(_diagnose(decidb_cli_gurobi, _NONCONVEX_UNBOUNDED_SQL))
-        assert [(f["state"], f["edit_source"]) for f in flat] == [("unbounded", "undiagnosed")]
-        assert flat[0]["suggested_change"] == "a non-linear term prevents naming the variable."
+        assert _undiagnosed(flat), flat
 
     def test_without_the_prefix_the_query_raises_unbounded(self, decidb_cli_gurobi, oracle_solver):
         """Branch: the same query without DIAGNOSE raises the unbounded error and returns no rows, not an arbitrary

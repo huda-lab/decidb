@@ -12,6 +12,8 @@ import pytest
 
 from suites.language.cases import F1_COLUMNS, F1_DATA, F1_MAX, F17
 from testkit.oracle.language import AnrModel, Col, Var, clause, ge, le
+from suites.diagnose.relation import amount as repair_amount
+from suites.diagnose.relation import final as final_row
 from suites.diagnose.relation import rows as diagnose_rows
 from suites.diagnose.relation import run as run_diagnose
 from testkit.harness.output import assert_no_internal_leak
@@ -46,7 +48,7 @@ def _findings(result, written):
 
 
 def _achievable(findings) -> float:
-    return float(next(row["amount"] for row in findings if row["edit_source"] == "achievable_objective"))
+    return float(final_row(findings)["objective"])
 
 
 @BOTH_SOLVERS
@@ -60,7 +62,7 @@ def test_f17_diagnoses_a_variant_that_cannot_hold(scope_solver, mode_cli):
     assert model.solve(scope_solver, F17.clauses, F17.objective).status == SolverStatus.INFEASIBLE
     findings = _findings(run_diagnose(mode_cli, F17.sql[len("DIAGNOSE ") :]), F17.sql)
     repairs = [row for row in findings if row["clause"] not in ("", "NULL")]
-    assert [(row["clause"], row["suggested_change"]) for row in repairs] == [("ship >= 1", "ship >= 0")], findings
+    assert [(row["clause"], row["repair"]) for row in repairs] == [("ship >= 1", "ship >= 0")], findings
     repaired = [clause(ge(SHIP, 0)), F17.clauses[1]]
     assert _achievable(findings) == pytest.approx(model.solve(scope_solver, repaired, F17.objective).objective)
 
@@ -101,39 +103,31 @@ def test_an_expanded_diagnosis_names_the_groups_a_frame_leaves(decidb_cli):
     row, so no group to loosen: A and B are named, each by the amount it needs."""
     sql = _edge(f"x >= 5 AND per t.product: sum(at(previous: x) {TL}) by (t.product) <= 4")
     findings = _findings(run_diagnose(decidb_cli, sql, scope="expanded"), sql)
-    groups = {row["group"]: float(row["amount"]) for row in findings if row["edit_source"] == "expanded_group"}
-    assert groups == {"t.product = 'A'": 6.0, "t.product = 'B'": 1.0}, findings
+    groups = {row["applies_to"]: repair_amount(row) for row in findings if row["clause"] != "NULL"}
+    assert groups == {"A": 6.0, "B": 1.0}, findings
 
 
 @pytest.mark.parametrize(
-    "clause_sql, objective_sql, named",
+    "clause_sql, objective_sql",
     [
-        pytest.param("", f"MAXIMIZE sum(at(previous: x) {TL})", set(), id="a-dropped-member"),
-        pytest.param("", f"MAXIMIZE sum(sum(from previous to next: x) {TL})", set(), id="an-inlined-range-helper"),
+        pytest.param("", f"MAXIMIZE sum(at(previous: x) {TL})", id="a-dropped-member"),
+        pytest.param("", f"MAXIMIZE sum(sum(from previous to next: x) {TL})", id="an-inlined-range-helper"),
+        pytest.param(f"AND x <= sum(at(previous: x) {TL}) + 1", "MAXIMIZE sum(x)", id="a-helper-every-row-reads"),
         pytest.param(
-            f"AND x <= sum(at(previous: x) {TL}) + 1",
-            "MAXIMIZE sum(x)",
-            {f"sum(at(previous: x) {TL})"},
-            id="a-helper-every-row-reads",
-        ),
-        pytest.param(
-            f"AND x <= sum(sum(from previous to next: x) {TL}) + 1",
-            "MAXIMIZE sum(x)",
-            {f"sum(sum(from previous to next: x) {TL})"},
-            id="a-range-inside-it",
+            f"AND x <= sum(sum(from previous to next: x) {TL}) + 1", "MAXIMIZE sum(x)", id="a-range-inside-it"
         ),
     ],
 )
-def test_the_unbounded_remedy_names_decisions_and_reducers(decidb_cli, clause_sql, objective_sql, named):
-    """A model that rises without end through a frame: the remedy bounds `x` where a member
-    reads it, or the reducer as written -- never a helper by an internal name. A range the
-    objective alone reads is written into it (D89) and has no column to name; a helper
-    every row reads keeps its column, the range inside it written into its members."""
+def test_the_unbounded_remedy_names_decisions_and_reducers(decidb_cli, clause_sql, objective_sql):
+    """A model that rises without end through a frame: the remedy bounds `x` by its declaration -- never a helper,
+    by an internal name or otherwise, since a helper is no decision the user declared. A range the objective alone
+    reads is written into it (D89) and has no column; a helper every row reads keeps its column, the range inside it
+    written into its members."""
     sql = f"""SELECT id, x {table('t', EDGE, EDGE_ROWS)} DECIDE x(INT) SUCH THAT x >= 0 {clause_sql}
         {objective_sql}"""
     findings = _findings(run_diagnose(decidb_cli, sql), sql)
-    assert {row["state"] for row in findings} == {"unbounded"}, findings
-    assert {row["clause"] for row in findings} == {"x"} | named, findings
+    assert {row["outcome"] for row in findings} == {"unbounded"}, findings
+    assert [(row["clause"], row["repair"]) for row in findings] == [("x(INT)", "x <= <cap>")], findings
 
 
 def test_f1_with_its_limits_lowered(decidb_cli, scope_solver):
@@ -150,7 +144,7 @@ def test_f1_with_its_limits_lowered(decidb_cli, scope_solver):
         for row in repairs
     ), findings
     # Loosened by the amount it names, the clause is the oracle's with `c` raised by it.
-    amount = float(repairs[0]["amount"])
+    amount = repair_amount(repairs[0])
     nested = F1_MAX.clauses[1]
     loosened = clause(le(nested.body.lhs, Col("c") + amount), per=nested.per)
     expected = model.solve(scope_solver, [F1_MAX.clauses[0], loosened], F1_MAX.objective)
@@ -173,7 +167,7 @@ def test_dropping_a_clause_drops_its_helpers_alone(mode_cli):
         MAXIMIZE y - sum(x)"""
     cli = mode_cli
     findings = _findings(run_diagnose(cli, sql), sql)
-    drops = [row for row in findings if row["edit_source"] == "remove_only"]
+    drops = [row for row in findings if row["kind"] == "remove rule"]
     assert len(drops) == 1 and drops[0]["clause"] in clauses, findings
     kept = [k for k in range(4) if clauses[k] != drops[0]["clause"]]
     domains = {"x0": range(2), "x1": range(2), "x2": range(2), "y": range(11)}
@@ -221,4 +215,4 @@ def test_an_objective_with_no_member_is_feasible(decidb_cli):
     sql = f"""SELECT id, x FROM (VALUES (1, 'A', 1), (2, 'B', 1)) t(id, product, period)
         DECIDE x(INT) SUCH THAT x <= 3 MAXIMIZE sum(at(previous: x) {TL})"""
     findings = _findings(run_diagnose(decidb_cli, sql), sql)
-    assert {row["state"] for row in findings} == {"feasible"}, findings
+    assert {row["outcome"] for row in findings} == {"feasible"}, findings

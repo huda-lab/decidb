@@ -3,25 +3,29 @@
 `DIAGNOSE` is the only thing that starts the diagnostics engine, and it returns its
 findings directly as a flat relation:
 
-    state | clause | suggested_change | amount | total | scope | edit_source | group | row
+    outcome | clause | repair | kind | applies_to | objective
 
-`run` drives it through the CLI and hands back the parsed rows. `as_eav` re-expresses
-those rows in the long-form (subject, attribute, value) vocabulary the behaviour tests
-were written against — those tests are about *what* the engine finds (which clause, how
-far to move it, loosen vs remove), not about how the columns are laid out. The flat
-shape itself is asserted directly, once, in `TestDiagnoseRelationShape`.
+`run` drives it through the CLI and `rows` hands back the parsed rows. An edit's number
+lives in its repair text: `amounts` reads it back against the clause as written, the
+way a user reads `x <= 5` -> `x <= 12` as a loosening by 7.
 """
 
 import csv
 import io
+import re
+
+#: A literal bound, as a repair spells a moved constant.
+_LITERAL = re.compile(r"-?\d+(\.\d+)?(e[+-]?\d+)?")
+#: The comparison a clause is read at: the last spaced operator, after any `when`/`per` in front.
+_OPERATOR = re.compile(r" (<=|>=|<>|<|>|=) ")
 
 
 def run(cli, decide_sql, *, setup="", pragmas="", scope=None, timeout=120, expect_number_range=False):
     """Run `DIAGNOSE <decide_sql>` and return the CompletedProcess.
 
-    A single statement now: the prefix runs the query and returns the diagnosis, so
-    there is no failing statement to recover from and no second read-back. `scope` sets
-    the infeasible slack-scope tuning pragma (query | expanded) when given. `expect_number_range`
+    A single statement: the prefix runs the query and returns the diagnosis, so there is
+    no failing statement to recover from and no second read-back. `scope` sets the
+    infeasible slack-scope tuning pragma (query | expanded) when given. `expect_number_range`
     declares the number-range warning, as `DeciDBCli.execute` takes it.
     """
     scope_pragma = f"PRAGMA diagnose_decide_infeasible_slack_scope='{scope}';\n" if scope else ""
@@ -30,84 +34,70 @@ def run(cli, decide_sql, *, setup="", pragmas="", scope=None, timeout=120, expec
 
 
 def rows(result):
-    """The findings, as one dict per row of the flat relation."""
+    """The findings, as one dict per row of the flat relation. `.mode csv` renders a SQL NULL
+    as the literal `NULL`."""
     return list(csv.DictReader(io.StringIO(result.stdout)))
 
 
-def amount_text(raw):
-    """The relation's `amount` is a DOUBLE, so CSV renders 5 as `5.0`. These tests read
-    it as the user's own magnitude, so print it back the way the query wrote it."""
-    if raw in (None, "", "NULL"):
-        return ""
-    value = float(raw)
-    return str(int(value)) if value == int(value) else repr(value)
+def edits(flat_rows):
+    """The rows that name a clause or a decision: every row but an infeasible diagnosis's final one."""
+    return [r for r in flat_rows if r["clause"] != "NULL"]
 
 
-def as_eav(flat_rows):
-    """Re-express flat findings as long-form (subject_kind, subject, attribute, value)
-    rows. One finding fans back out into the attributes it carries."""
-    out = []
-
-    def text(value):
-        """`.mode csv` renders a SQL NULL as the literal `NULL`; read it as absent."""
-        return "" if value in (None, "", "NULL") else value
-
-    for r in flat_rows:
-        state = text(r.get("state"))
-
-        def emit(kind, subject, attribute, value):
-            out.append(
-                {
-                    "state": state,
-                    "subject_kind": kind,
-                    "subject": subject,
-                    "attribute": attribute,
-                    "value": value,
-                }
-            )
-
-        clause = text(r.get("clause"))
-        change = text(r.get("suggested_change"))
-        amount = amount_text(r.get("amount"))
-        source = r.get("edit_source") or ""
-        group = text(r.get("group"))
-        if source == "achievable_objective":
-            emit("model", "NULL", "achievable_objective", amount)
-        elif source == "unbounded_after_fix":
-            emit("model", "NULL", "achievable_objective", "unbounded")
-        elif source == "rigid_conflict":
-            emit("model", "NULL", "elastic_infeasible", "true")
-        elif source == "undiagnosed":
-            emit("model", "NULL", "undiagnosed", change)
-        elif source == "unreachable_bound":
-            emit("clause", clause, "unreachable_bound", "true")
-            if group:
-                emit("clause", clause, "group", group)
-        elif source == "remove_only":
-            emit("clause", clause, "edit_kind", "drop")
-        elif source.startswith("runaway_"):
-            emit("variable", clause, "grows_toward", source.split("_", 1)[1])
-            if amount:
-                emit("variable", clause, "escaping_instances", amount)
-            if group:
-                emit("variable", clause, "escaping_group", group)
-        elif change:
-            emit("clause", clause, "edit_kind", "loosen")
-            emit("clause", clause, "suggested_change", change)
-            emit("clause", clause, "amount", amount)
-            if group:
-                emit("clause", clause, "group", group)
-            if source:
-                emit("clause", clause, "edit_source", source)
-                emit(
-                    "clause",
-                    clause,
-                    "offset_scope",
-                    {"expanded_row": "row", "expanded_group": "group"}.get(source, "clause"),
-                )
-    return out
+def final(flat_rows):
+    """The final row of an infeasible diagnosis, which holds only the objective once every edit applies; None when
+    there is none."""
+    finals = [r for r in flat_rows if r["clause"] == "NULL" and r["objective"] != "NULL"]
+    assert len(finals) <= 1, flat_rows
+    return finals[0] if finals else None
 
 
-def eav_rows(result):
-    """`rows` then `as_eav`, the shape most behaviour tests want."""
-    return as_eav(rows(result))
+def _delta(written, moved):
+    """How far a bound moved: a literal to its new value, any other bound by the offset written after it."""
+    if moved == written:
+        return 0.0
+    if _LITERAL.fullmatch(written) and _LITERAL.fullmatch(moved):
+        return float(moved) - float(written)
+    for sign, op in ((1.0, " + "), (-1.0, " - ")):
+        if moved.startswith(written + op) and _LITERAL.fullmatch(moved[len(written) + len(op) :]):
+            return sign * float(moved[len(written) + len(op) :])
+    raise AssertionError(f"{moved!r} is not {written!r} moved by a number")
+
+
+def amounts(clause, repair):
+    """How far `repair` loosens `clause`, one signed amount per end it reads: outward is positive (`x <= 5` ->
+    `x <= 12` is 7, `x >= 5` -> `x >= 3` is 2), an `=` signed by the way it moves. A range (`BETWEEN`, or an `=`
+    spelled back as a `BETWEEN`) reads its lower end, then its upper. None for a repair that leaves its number to the
+    user (`<bound>`)."""
+    if repair in (None, "", "NULL") or "<bound>" in repair:
+        return None
+    if " BETWEEN " in repair:
+        lhs, ends = repair.rsplit(" BETWEEN ", 1)
+        low, high = ends.split(" AND ", 1)
+        if " BETWEEN " in clause:
+            written_lhs, written_ends = clause.rsplit(" BETWEEN ", 1)
+            written_low, written_high = written_ends.split(" AND ", 1)
+        else:
+            written_lhs, operator, written_low = _split(clause)
+            assert operator == "=", (clause, repair)
+            written_high = written_low
+        assert lhs == written_lhs, (clause, repair)
+        return [-_delta(written_low, low), _delta(written_high, high)]
+    prefix, operator, bound = _split(clause)
+    head = f"{prefix} {operator} "
+    assert repair.startswith(head), f"{repair!r} is not {clause!r} with its bound moved"
+    delta = _delta(bound, repair[len(head) :])
+    return [-delta if operator in (">=", ">") else delta]
+
+
+def amount(row):
+    """The total loosening a finding's repair makes (`amounts` summed), None when it states no number."""
+    moved = amounts(row["clause"], row["repair"])
+    return None if moved is None else sum(moved)
+
+
+def _split(text):
+    matches = list(_OPERATOR.finditer(text))
+    assert matches, f"no comparison in {text!r}"
+    last = matches[-1]
+    return text[: last.start()], last.group(1), text[last.end() :]

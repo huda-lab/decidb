@@ -40,7 +40,7 @@ class TestDiagnoseIsTheOnlyTrigger:
         cli.assert_error(sql, verdict={"unbounded": UNBOUNDED, "infeasible": INFEASIBLE}[state])
         out = _combined(cli.execute_raw(sql))
         # No clause, no repair, no second statement to run, and no pointer to the prefix.
-        assert "suggested_change" not in out
+        assert "applies_to" not in out
         assert "decide_diagnostics" not in out
         assert "diagnose" not in out
 
@@ -58,12 +58,16 @@ class TestDiagnoseIsTheOnlyTrigger:
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_the_trigger_pragmas_are_gone(self, mode_cli):
         """`diagnose_decide` and `decide_on_timeout` decided *whether* the engine ran.
-        The prefix does that now, so both are unknown settings."""
+        The prefix does that now, so both are unknown settings. The escape-rate settings tuned
+        a slicing of escaping rows that `applies_to` replaced, so they are gone too."""
         cli = mode_cli
         for pragma in (
             "diagnose_decide='auto'",
             "decide_on_timeout='error'",
             "diagnose_decide_removal_bigm=1e7",
+            "diagnose_decide_escape_rate=0.5",
+            "diagnose_decide_categorical_ratio=0.25",
+            "diagnose_decide_min_categories=10",
         ):
             out = _combined(cli.execute_raw(f"PRAGMA {pragma};"))
             assert "unrecognized configuration parameter" in out, pragma
@@ -75,9 +79,6 @@ class TestDiagnoseIsTheOnlyTrigger:
         for pragma in (
             "diagnose_decide_infeasible_slack_scope='expanded'",
             "diagnose_decide_infeasible_slack_scope='query'",
-            "diagnose_decide_escape_rate=0.5",
-            "diagnose_decide_categorical_ratio=0.25",
-            "diagnose_decide_min_categories=10",
             "decide_l0_tolerance=1e-3",
         ):
             out = _combined(cli.execute_raw(f"PRAGMA {pragma}; SELECT 1 AS ok;"))

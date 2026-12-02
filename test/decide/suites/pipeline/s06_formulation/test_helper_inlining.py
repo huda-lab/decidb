@@ -38,6 +38,8 @@ from testkit.oracle.language import (
     previous,
     reduce,
 )
+from suites.diagnose.relation import amount as repair_amount
+from suites.diagnose.relation import final as final_row
 from suites.diagnose.relation import rows as diagnose_rows
 from suites.diagnose.relation import run as run_diagnose
 from testkit.harness.output import assert_no_internal_leak
@@ -482,7 +484,7 @@ def test_a_diagnosis_reads_the_rows_as_written(decidb_cli, scope):
         return [{key: value.replace(point, ranged) for key, value in row.items()} for row in diagnose_rows(result)]
 
     written = findings(ranged)
-    assert written and {row["state"] for row in written} == {"infeasible"}, written
+    assert written and {row["outcome"] for row in written} == {"infeasible"}, written
     assert written == findings(point)
 
 
@@ -505,14 +507,14 @@ def test_the_achievable_objective_counts_an_inlined_helpers_constants(mode_cli, 
     findings = diagnose_rows(result)
     repairs = [row for row in findings if row["clause"] == "x >= 3"]
     assert len(repairs) == 1, findings
-    loosened = 3 - float(repairs[0]["amount"])
+    loosened = 3 - repair_amount(repairs[0])
     model = AnrModel(ROWS, [Decision("x", var_type=VarType.CONTINUOUS)])
     expected = model.solve(
         scope_solver,
         [CAP, clause(ge(X, loosened)), clause(le(reduce("sum", X), 10))],
         Objective(ObjSense.MINIMIZE, reduce("sum", window)),
     )
-    achieved = float(next(row["amount"] for row in findings if row["edit_source"] == "achievable_objective"))
+    achieved = float(final_row(findings)["objective"])
     # The repair's amount is read as displayed (1.33333), so the oracle's optimum is too.
     assert expected.status == SolverStatus.OPTIMAL
     assert achieved == pytest.approx(expected.objective, abs=QUADRATIC)

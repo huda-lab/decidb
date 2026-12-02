@@ -38,9 +38,9 @@ def test_two_relations_sharing_a_column_name_print_as_written(decidb_cli, oracle
     rows, text = _diagnosis(decidb_cli, sql)
     edit = rows[0]
     assert edit["clause"] == "when S.cap > 12: x * D.cap >= S.cap", text
-    assert edit["suggested_change"] == "when S.cap > 12: x * D.cap >= S.cap - 16", text
+    assert edit["repair"] == "when S.cap > 12: x * D.cap >= S.cap - 16", text
     # The suggestion pasted back runs and gives the repaired query's answer: `x * D.cap >= S.cap - 16` on each row.
-    repaired = sql.replace(edit["clause"].split(": ", 1)[1], edit["suggested_change"].split(": ", 1)[1])
+    repaired = sql.replace(edit["clause"].split(": ", 1)[1], edit["repair"].split(": ", 1)[1])
     answer, columns = decidb_cli.execute(repaired)
     data = [(1, 7.0, 20.0), (2, 9.0, 25.0)]  # (S.id, D.cap, S.cap)
     oracle_solver.create_model("repaired_shared_column_name")

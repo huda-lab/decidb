@@ -203,8 +203,7 @@ def test_a_heavy_row_diagnosis_names_a_repair(decidb_cli_highs):
     )
 
     clause = cols.index("clause")
-    change = cols.index("suggested_change")
-    assert not any("could not analyse" in str(r[change]) for r in rows)
+    change = cols.index("repair")
     assert any(r[clause] == "x <= 5000" and r[change] == "x <= 10000" for r in rows), rows
 
 
@@ -467,17 +466,16 @@ def test_a_repair_model_outside_the_window_names_the_repair(decidb_cli_highs):
         expect_number_range=True,
     )
     clause = cols.index("clause")
-    change = cols.index("suggested_change")
+    change = cols.index("repair")
     assert any(r[clause] == "x >= 8" and r[change] == "x >= 5" for r in rows), rows
 
 
 def test_a_repair_model_highs_refuses_is_reported_as_such(decidb_cli_highs):
-    """A repair model HiGHS refuses is no answer about the repair: the diagnosis says the solver could not analyse it.
+    """A repair model HiGHS refuses is no answer about the repair: the diagnosis reports its outcome alone.
 
     The repair is found with the objective cleared; the objective spanning the window is refused only when the repair
     model is solved again with it, and a candidate without its objective cannot be compared with another. Read as an
-    answer, that refusal would report "no loosening of the clauses you wrote restores feasibility", which `x >= 5`
-    refutes.
+    answer, that refusal would name a repair it never compared.
     """
     cli = decidb_cli_highs.under(Mode(direct=DirectSolve.OFF))
     rows, cols = cli.execute(
@@ -489,9 +487,8 @@ def test_a_repair_model_highs_refuses_is_reported_as_such(decidb_cli_highs):
     """,
         expect_number_range=True,
     )
-    change = cols.index("suggested_change")
-    assert any("could not analyse the repair model" in str(r[change]) for r in rows), rows
-    assert not any("no loosening" in str(r[change]) for r in rows), rows
+    assert cols == ["outcome", "clause", "repair", "kind", "applies_to", "objective"], cols
+    assert [tuple(r) for r in rows] == [("infeasible", None, None, None, None, None)], rows
 
 
 # A column scaled for a limit past `infinite_bound` multiplies its entries, so a row or objective that fits the window

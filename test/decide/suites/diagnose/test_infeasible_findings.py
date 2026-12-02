@@ -3,17 +3,15 @@
 `DIAGNOSE` is the only thing that starts the diagnostics engine. It runs the query and
 returns its findings directly, one row per finding:
 
-    state | clause | suggested_change | amount | total | scope | edit_source | group | row
+    outcome | clause | repair | kind | applies_to | objective
 
 A feasible query returns one row saying so; an infeasible or unbounded one returns the
 findings and does NOT raise. The same query without the prefix reports its state and
 stops.
 
-These tests read the relation as CSV so its rows parse unambiguously, and most of them
-read it through `_rows`, which re-expresses each finding as the (subject, attribute,
-value) facts it carries — they are about *what* the engine finds, not about the column
-layout. The layout itself is asserted directly in `TestDiagnoseRelationShape`. Runs under
-both backends.
+These tests read the relation as CSV so its rows parse unambiguously. An edit's number is
+read back from its repair text (`relation.amounts`). The layout itself is asserted directly
+in `TestDiagnoseRelationShape`. Runs under both backends.
 """
 
 import csv
@@ -56,27 +54,20 @@ _BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
 
 _UNBOUNDED_SQL = "SELECT id, x FROM (VALUES (1), (2)) t(id) " "DECIDE x(REAL) SUCH THAT x >= 0 MAXIMIZE SUM(x)"
 
-_EXPECTED_SCHEMA = [
-    "state",
-    "clause",
-    "suggested_change",
-    "amount",
-    "total",
-    "scope",
-    "edit_source",
-    "group",
-    "row",
-]
+_EXPECTED_SCHEMA = ["outcome", "clause", "repair", "kind", "applies_to", "objective"]
 
 
 #: Run `DIAGNOSE <decide_sql>` on one stdin session and return the result.
 _diagnose = _diagnose_relation.run
 
 
-#: The findings, expressed as long-form (subject, attribute, value) facts.
-_rows = _diagnose_relation.eav_rows
-#: The findings as the relation actually returns them, one dict per row.
+#: The findings as the relation returns them, one dict per row.
+_rows = _diagnose_relation.rows
 _flat = _diagnose_relation.rows
+#: The rows that name a clause, in the relation's order.
+_clause_edits = _diagnose_relation.edits
+#: How far a finding's repair loosens its clause, read from the repair text.
+_amount = _diagnose_relation.amount
 
 
 def _errors(result):
@@ -84,8 +75,30 @@ def _errors(result):
     return [line for line in result.stderr.strip().splitlines() if line and not line.startswith("Warning:")]
 
 
-def _attrs(rows, subject_kind, subject):
-    return {r["attribute"]: r["value"] for r in rows if r["subject_kind"] == subject_kind and r["subject"] == subject}
+def _finding(rows, text):
+    """The one finding that names clause `text`, or an empty dict when none does."""
+    found = [r for r in rows if r["clause"] == text]
+    assert len(found) <= 1, rows
+    return found[0] if found else {}
+
+
+def _objective(rows):
+    """The final row's objective: the optimum once every edit applies. None when there is no final row."""
+    final = _diagnose_relation.final(rows)
+    return None if final is None else final["objective"]
+
+
+def _pairs(edits):
+    """Edits as `_repaired` takes them: each clause with how far it moves, None when removed. A finding of the
+    relation is read through its repair text; an oracle's `(clause, amount)` pair passes as it is."""
+    return [
+        (e["clause"], None if e["kind"] == "remove rule" else _amount(e)) if isinstance(e, dict) else e for e in edits
+    ]
+
+
+def _repairs(rows):
+    """The relation's edits as `_repaired` takes them."""
+    return _pairs(_clause_edits(rows))
 
 
 def _enumerated_optimum(domains, holds, value, maximize):
@@ -99,17 +112,19 @@ def _enumerated_optimum(domains, holds, value, maximize):
 
 def _repaired(written, edits):
     """The clauses of `written` with the reported `edits` applied, as statements for an oracle. `written` maps each
-    clause's text to its statement as a function of how far the clause is loosened: a dropped clause leaves, and a
-    loosened one moves outward by the edit's amount. Subjects echo function names in lower case (D32)."""
+    clause's text to its statement as a function of how far the clause is loosened; `edits` are `(clause, amount)`
+    pairs (`_repairs`, or the oracle's own), a removed clause's amount None: a dropped clause leaves, and a loosened
+    one moves outward by the edit's amount. Clauses echo function names in lower case (D32)."""
     key = lambda text: re.sub(r"\s", "", text.lower())
-    by_subject = {key(e["subject"]): e for e in edits}
-    assert len(by_subject) == len(edits), edits
-    assert set(by_subject) <= {key(text) for text in written}, (edits, list(written))
+    edits = _pairs(edits)
+    by_clause = {key(text): amount for text, amount in edits}
+    assert len(by_clause) == len(edits), edits
+    assert set(by_clause) <= {key(text) for text in written}, (edits, list(written))
     statements = []
     for text, state in written.items():
-        edit = by_subject.get(key(text), {"edit_kind": "loosen", "amount": 0.0})
-        if edit["edit_kind"] != "drop":
-            statements.append(state(float(edit["amount"])))
+        amount = by_clause.get(key(text), 0.0)
+        if amount is not None:
+            statements.append(state(float(amount)))
     return statements
 
 
@@ -159,7 +174,7 @@ def _per_group_floor(groups, floor, scope="query", name="x"):
         text,
         lambda s: clause(ge(reduce("sum", x, by=("grp",)), floor - s), per=("grp",)),
         key=("grp",),
-        label=lambda row: f"grp = '{row['grp']}'",
+        label=lambda row: row["grp"],
     )
     return Elastic(model, [knob], scope=scope)
 
@@ -237,32 +252,14 @@ def _not_equal_pair_drops(names):
     return Elastic(model, knobs)
 
 
-def _clause_edits(rows):
-    """Group the EAV clause rows into one dict per edit. Each edit's rows are emitted as
-    a contiguous run starting at `edit_kind`, so a new `edit_kind` row opens a new edit.
-    Lets two `per`-group edits that share the same folded `subject` be told apart by their
-    separate `group` attribute."""
-    edits = []
-    cur = None
-    for r in rows:
-        if r["subject_kind"] != "clause":
-            continue
-        if r["attribute"] == "edit_kind":
-            cur = {"subject": r["subject"], "edit_kind": r["value"]}
-            edits.append(cur)
-        elif cur is not None:
-            cur[r["attribute"]] = r["value"]
-    return edits
-
-
 def _edited_sql(sql, rows):
     """`sql` with the reported edits pasted in: a loosened clause replaced by its suggested change, a dropped one
     removed. The echo spells function names in lower case (D32); SQL reads them in any case."""
     edits = _clause_edits(rows)
     assert edits, f"diagnosis reported no edit:\n{rows}"
     for edit in edits:
-        text = edit["subject"]
-        if edit["edit_kind"] == "drop":
+        text = edit["clause"]
+        if edit["kind"] == "remove rule":
             found = re.search(re.escape(text) + " AND ", sql, re.IGNORECASE) or re.search(
                 " AND " + re.escape(text), sql, re.IGNORECASE
             )
@@ -271,7 +268,7 @@ def _edited_sql(sql, rows):
         else:
             found = re.search(re.escape(text), sql, re.IGNORECASE)
             assert found, f"cannot locate {text!r} in:\n{sql}"
-            sql = sql[: found.start()] + edit["suggested_change"] + sql[found.end() :]
+            sql = sql[: found.start()] + edit["repair"] + sql[found.end() :]
     return sql
 
 
@@ -286,11 +283,8 @@ class TestDiagnoseRelationShape:
         names = [str(r[0]).lower() for r in desc_rows]
         assert names == _EXPECTED_SCHEMA
         types = [str(r[1]).upper() for r in desc_rows]
-        # Real types, not the all-VARCHAR EAV shape this replaced: `amount` is a
-        # number you can compare against, `total` and `row` integer identities/counts.
-        assert types[3] == "DOUBLE"
-        assert types[4] == "BIGINT"
-        assert types[8] == "BIGINT"
+        # Real types: `objective` is a number you can compare against.
+        assert types == ["VARCHAR"] * 5 + ["DOUBLE"]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_unbounded_names_the_runaway_and_does_not_raise(self, mode_cli):
@@ -301,16 +295,13 @@ class TestDiagnoseRelationShape:
         assert not _errors(result), result.stderr
         flat = _flat(result)
         assert len(flat) == 1
-        assert flat[0]["state"] == "unbounded"
-        assert flat[0]["clause"] == "x"
-        assert flat[0]["suggested_change"] == "x <= <cap>"
-        assert flat[0]["edit_source"] == "runaway_+inf"
-        # Both instances of x escape, so the count covers the whole variable and no
-        # categorical slice is named.
-        assert float(flat[0]["amount"]) == 2
-        assert int(flat[0]["total"]) == 2
-        assert flat[0]["scope"] == "row"
-        assert flat[0]["group"] in ("", "NULL")
+        assert flat[0]["outcome"] == "unbounded"
+        assert flat[0]["clause"] == "x(REAL)"
+        assert flat[0]["repair"] == "x <= <cap>"
+        assert flat[0]["kind"] == "add bound"
+        # Both instances of x escape, so the bound applies to all of them.
+        assert flat[0]["applies_to"] == "all"
+        assert flat[0]["objective"] == "NULL"
 
     @pytest.mark.smoke
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
@@ -324,7 +315,7 @@ class TestDiagnoseRelationShape:
         assert not _errors(result), result.stderr
         flat = _flat(result)
         assert len(flat) == 1
-        assert flat[0]["state"] == "feasible"
+        assert flat[0]["outcome"] == "feasible"
         assert all(flat[0][c] in ("", "NULL") for c in _EXPECTED_SCHEMA[1:])
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
@@ -333,10 +324,12 @@ class TestDiagnoseRelationShape:
         cli = mode_cli
         sql = "SELECT x FROM (VALUES (1)) t(id) " "DECIDE x(REAL) SUCH THAT x <= 5 AND 2 * x >= 30 MAXIMIZE SUM(x)"
         result = cli.execute_script(
-            ".mode csv\n" f"SELECT clause, amount FROM (DIAGNOSE {sql}) " "WHERE clause IS NOT NULL AND amount > 1;\n"
+            ".mode csv\n"
+            f"SELECT clause, repair FROM (DIAGNOSE {sql}) "
+            "WHERE clause IS NOT NULL AND kind = 'change literal';\n"
         )
         rows = list(csv.DictReader(io.StringIO(result.stdout)))
-        assert rows == [{"clause": "x <= 5", "amount": "10.0"}], result.stdout
+        assert rows == [{"clause": "x <= 5", "repair": "x <= 15"}], result.stdout
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_a_bare_failure_reports_its_state_and_stops(self, mode_cli):
@@ -374,12 +367,10 @@ class TestDiagnoseRelationShape:
     @pytest.mark.parametrize(
         "cli_fixture, mode_cli", [(fixture, fixture) for fixture in _BACKENDS], ids=_BACKENDS, indirect=["mode_cli"]
     )
-    def test_qp_unbounded_says_why_it_cannot_name_a_variable(self, cli_fixture, mode_cli):
-        """A5/C8: an unbounded solve that names no variable must not report a
-        content-free row. The runaway sits inside the square, which holds it still, so
-        no ray is found and the diagnosis says plainly that it is unavailable and why
-        (Gurobi reaches UNBOUNDED here; HiGHS
-        rejects the non-convex QP in pre-solve)."""
+    def test_qp_unbounded_reports_its_outcome_alone(self, cli_fixture, mode_cli):
+        """A5/C8: an unbounded solve that names no variable reports its outcome and nothing
+        else. The runaway sits inside the square, which holds it still, so no ray is found
+        (Gurobi reaches UNBOUNDED here; HiGHS rejects the non-convex QP in pre-solve)."""
         cli = mode_cli
         qp_sql = (
             "SELECT id, x FROM (VALUES (1), (2)) t(id) " "DECIDE x(REAL) SUCH THAT x >= 0 MAXIMIZE SUM(POWER(x, 2))"
@@ -388,10 +379,8 @@ class TestDiagnoseRelationShape:
         if "gurobi" in cli_fixture:
             flat = _flat(result)
             assert len(flat) == 1
-            assert flat[0]["state"] == "unbounded"
-            assert flat[0]["edit_source"] == "undiagnosed"
-            assert "non-linear" in flat[0]["suggested_change"]
-            assert flat[0]["clause"] in ("", "NULL")
+            assert flat[0]["outcome"] == "unbounded"
+            assert all(flat[0][c] == "NULL" for c in _EXPECTED_SCHEMA[1:]), flat
         else:
             # HiGHS refuses the model class outright, before any solve.
             assert _errors(result)
@@ -432,7 +421,7 @@ class TestDiagnosticsRelation:
 
         assert not _errors(result), result.stderr
         rows = _rows(result)
-        assert {r["state"] for r in rows} == {"infeasible"}
+        assert {r["outcome"] for r in rows} == {"infeasible"}
         x = Var("x")
         model = AnrModel([{"id": 1}], [Decision("x", var_type=VarType.CONTINUOUS)])
         knobs = [
@@ -440,7 +429,7 @@ class TestDiagnosticsRelation:
             edit("2 * x >= 30", lambda s: clause(ge(2 * x, 30 - s))),
         ]
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
-        assert [e["subject"] for e in _clause_edits(rows)] == ["x <= 5"], rows
+        assert [e["clause"] for e in _clause_edits(rows)] == ["x <= 5"], rows
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_entity_scoped_label_drops_accumulated_coefficient(self, mode_cli, oracle_solver, duckdb_conn):
@@ -561,7 +550,7 @@ class TestDiagnosticsRelation:
         result = _diagnose(cli, sql)
 
         rows = _rows(result)
-        assert {r["state"] for r in rows} == {"infeasible"}
+        assert {r["outcome"] for r in rows} == {"infeasible"}
         x, y = Var("x"), Var("y")
         model = AnrModel([{"id": 1}], [Decision(n, var_type=VarType.CONTINUOUS) for n in ("x", "y")])
         knobs = [
@@ -571,16 +560,16 @@ class TestDiagnosticsRelation:
         ]
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
         # Stage 2 loosens x's cap (raises the objective), never y's.
-        x_cap = _attrs(rows, "clause", "x <= 0")
-        # I5: every edit row carries a uniform edit_kind so the relation self-describes.
-        assert x_cap["edit_kind"] == "loosen"
-        assert "suggested_change" not in _attrs(rows, "clause", "y <= 0")
-        # The achievable objective is surfaced as a model-level fact (NULL subject).
+        x_cap = _finding(rows, "x <= 0")
+        # I5: every edit row says what kind of edit it is, so the relation self-describes.
+        assert x_cap["kind"] == "change literal"
+        assert _finding(rows, "y <= 0") == {}
+        # The achievable objective is the final row's, which names no clause.
         written = {knob.text: knob.parts[0] for knob in knobs}
         expected = model.solve(
-            oracle_solver, _repaired(written, _clause_edits(rows)), Objective(ObjSense.MAXIMIZE, reduce("sum", x))
+            oracle_solver, _repaired(written, _repairs(rows)), Objective(ObjSense.MAXIMIZE, reduce("sum", x))
         )
-        _assert_is_optimum(_attrs(rows, "model", "NULL")["achievable_objective"], expected)
+        _assert_is_optimum(_objective(rows), expected)
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_no_objective_loosen_tie_is_solver_agnostic(self, mode_cli, oracle_solver):
@@ -601,11 +590,11 @@ class TestDiagnosticsRelation:
         result = _diagnose(cli, sql)
 
         rows = _rows(result)
-        assert {r["state"] for r in rows} == {"infeasible"}
+        assert {r["outcome"] for r in rows} == {"infeasible"}
         edits = _clause_edits(rows)
         # One clause carries the whole repair — never a fractional split across two.
         assert len(edits) == 1, rows
-        assert edits[0]["subject"] == "x + y >= 10", rows  # same clause on both backends
+        assert edits[0]["clause"] == "x + y >= 10", rows  # same clause on both backends
         x, y = Var("x"), Var("y")
         model = AnrModel([{"id": 1}], [Decision(n, var_type=VarType.CONTINUOUS) for n in ("x", "y")])
         knobs = [
@@ -636,7 +625,7 @@ class TestDiagnosticsRelation:
             edit("2 * x >= 30", lambda s: clause(ge(2 * x, 30 - s))),
         ]
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
-        assert [e["subject"] for e in _clause_edits(_rows(result))] == ["x BETWEEN 0 AND 5"], result.stdout
+        assert [e["clause"] for e in _clause_edits(_rows(result))] == ["x BETWEEN 0 AND 5"], result.stdout
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_between_keeps_its_upper_end_when_its_lower_end_moves(self, mode_cli, oracle_solver):
@@ -683,7 +672,7 @@ class TestDiagnosticsRelation:
             edit("when id = 1: 2 * x >= 30", lambda s: clause(ge(2 * x, 30 - s), when=first)),
         ]
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
-        assert [e["subject"] for e in _clause_edits(_rows(result))] == ["when id = 1: x BETWEEN 0 AND 5"]
+        assert [e["clause"] for e in _clause_edits(_rows(result))] == ["when id = 1: x BETWEEN 0 AND 5"]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_between_with_a_removable_half_is_dropped_as_one_clause(self, mode_cli, oracle_solver):
@@ -852,8 +841,8 @@ class TestDiagnosticsRelation:
 
         rows = _rows(result)
         clause = "when active per grp: sum(x) by (grp) >= 5"
-        edit = _attrs(rows, "clause", clause)
-        assert edit["edit_kind"] == "loosen"
+        edit = _finding(rows, clause)
+        assert edit["kind"] == "change literal"
         assert "per grp when" not in result.stdout
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
@@ -874,16 +863,15 @@ class TestDiagnosticsRelation:
         _per_group_floor(["a", "a", "b", "b", "b"], 5).judge(oracle_solver, sql, _flat(result))
         rows = _rows(result)
         (folded,) = _clause_edits(rows)
-        assert folded["edit_source"] == "source_literal"
-        assert folded["offset_scope"] == "clause"
-        # No per-group `group` row in query mode (the clause is one folded edit).
-        assert not [r for r in rows if r["attribute"] == "group"]
+        assert folded["kind"] == "change literal"
+        # No per-group breakdown in query mode: the clause is one folded edit that applies to all.
+        assert folded["applies_to"] == "all"
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_per_group_expanded_mode_reports_per_group(self, mode_cli, oracle_solver):
         """T3 expanded mode: the same per aggregate breaks out per group — group 'a' loosens
-        to >= 2 (amount 3), group 'b' to >= 3 (amount 2) — each tagged expanded_group/group
-        with a `group` key. This is the per-group profile the query fold summarizes."""
+        to >= 2 (amount 3), group 'b' to >= 3 (amount 2) — each applying to its group's
+        key value. This is the per-group profile the query fold summarizes."""
         cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,'a'),(2,'a'),(3,'b'),(4,'b'),(5,'b')) t(id, grp) "
@@ -892,18 +880,17 @@ class TestDiagnosticsRelation:
         result = _diagnose(cli, sql, scope="expanded")
 
         rows = _rows(result)
-        assert {r["state"] for r in rows} == {"infeasible"}
+        assert {r["outcome"] for r in rows} == {"infeasible"}
         edits = _clause_edits(rows)
         # The clause reads as written; the group is its own column, not a suffix on the
         # label the user has to parse back out.
-        assert [e["subject"] for e in edits] == [
+        assert [e["clause"] for e in edits] == [
             "per grp: sum(x) by (grp) >= 5",
             "per grp: sum(x) by (grp) >= 5",
         ]
-        by_group = {e["group"]: e for e in edits}
-        assert set(by_group) == {"grp = 'a'", "grp = 'b'"}
-        assert by_group["grp = 'a'"]["edit_source"] == "expanded_group"
-        assert by_group["grp = 'a'"]["offset_scope"] == "group"
+        by_group = {e["applies_to"]: e for e in edits}
+        assert set(by_group) == {"a", "b"}
+        assert by_group["a"]["kind"] == "change literal"
         _per_group_floor(["a", "a", "b", "b", "b"], 5, "expanded").judge(oracle_solver, sql, _flat(result))
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
@@ -918,17 +905,16 @@ class TestDiagnosticsRelation:
 
         rows = _rows(result)
         edits = _clause_edits(rows)
-        by_group = {e["group"]: e for e in edits}
-        assert set(by_group) == {"grp = ''", "grp = 'a'"}
-        assert by_group["grp = ''"]["edit_source"] == "expanded_group"
-        assert by_group["grp = ''"]["offset_scope"] == "group"
+        by_group = {e["applies_to"]: e for e in edits}
+        assert set(by_group) == {"", "a"}
+        assert by_group[""]["kind"] == "change literal"
         _per_group_floor(["", "a"], 2, "expanded").judge(oracle_solver, sql, _flat(result))
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_infeasible_relation_key_labels_a_null_and_the_string_null_apart(self, mode_cli):
+    def test_infeasible_relation_key_names_a_null_and_the_string_null_as_two_classes(self, mode_cli):
         """INF-2: a `per D` key compares NULL as a value, so a class whose column is NULL and one whose
-        column is the string 'NULL' are two classes. A label names the column as the query writes it and
-        the value as a SQL literal, as a determination message writes them: `'NULL'` quoted, NULL as `IS NULL`."""
+        column is the string 'NULL' are two classes, two findings. `applies_to` prints a key value with its
+        text, a NULL as `NULL`, so the two read alike."""
         cli = mode_cli
         sql = (
             "SELECT tag, x FROM (VALUES (NULL), ('NULL')) D(tag) "
@@ -936,14 +922,13 @@ class TestDiagnosticsRelation:
         )
         result = _diagnose(cli, sql, scope="expanded")
 
-        groups = sorted(r["group"] for r in _flat(result) if r["edit_source"] == "expanded_group")
-        # `.mode csv` renders the label NULL and an SQL NULL alike; the quotes tell the string apart.
-        assert groups == ["D.tag = 'NULL'", "D.tag IS NULL"], groups
+        groups = [r["applies_to"] for r in _clause_edits(_flat(result))]
+        assert groups == ["NULL", "NULL"], groups
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_written_key_labels_keep_their_plain_form(self, mode_cli):
-        """INF-2: a key the user wrote names its column as written. A NULL value is in no class there, so
-        the one class the string 'NULL' makes reads `tag = 'NULL'`."""
+        """INF-2: a NULL value of a key the user wrote is in no class, so the one class the string 'NULL'
+        makes is the one finding."""
         cli = mode_cli
         sql = (
             "SELECT tag, x FROM (VALUES (NULL), ('NULL')) D(tag) "
@@ -951,7 +936,7 @@ class TestDiagnosticsRelation:
         )
         result = _diagnose(cli, sql, scope="expanded")
 
-        assert [r["group"] for r in _flat(result) if r["edit_source"] == "expanded_group"] == ["tag = 'NULL'"]
+        assert [r["applies_to"] for r in _clause_edits(_flat(result))] == ["NULL"]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_single_row_when_group_keeps_sum_wrapper(self, mode_cli, oracle_solver):
@@ -1035,12 +1020,12 @@ class TestDiagnosticsRelation:
             "SUM(x) + SUM(y) >= 9": lambda d: clause(ge(reduce("sum", x) + reduce("sum", y), 9 - d), per=GLOBAL),
         }
         Elastic(model, [edit(text, state) for text, state in written.items()]).judge(oracle_solver, sql, _flat(result))
-        clauses = _repaired(written, _clause_edits(rows))
+        clauses = _repaired(written, _repairs(rows))
         maximize = Objective(ObjSense.MAXIMIZE, reduce("sum", y))
         _assert_repair_reaches(
             cli,
             _edited_sql(sql, rows),
-            _attrs(rows, "model", "NULL")["achievable_objective"],
+            _objective(rows),
             model.solve(oracle_solver, clauses, maximize),
             lambda answer: judge_language(model, answer, clauses, maximize),
         )
@@ -1116,8 +1101,8 @@ class TestDiagnosticsRelation:
         `test_infeasible_boolean_loosens_constraint_not_domain`: construct the case so
         widening the 0/1 box is the ONLY numeric change that would make `SUM(x) >= 5` over
         3 BOOLEAN rows satisfiable in isolation (max achievable is 3) — checking that even
-        under that pressure, no reported edit ever names a bare variable subject (`x`) or a
-        suggested_change that widens past 1, since the domain was never emitted as a
+        under that pressure, no reported edit ever names a bare variable (`x`) or a
+        repair that widens past 1, since the domain was never emitted as a
         slackable row to begin with. The only honest edit loosens the SUM floor itself."""
         cli = mode_cli
         sql = "SELECT id, x FROM (VALUES (1), (2), (3)) t(id) " "DECIDE x(BOOL) SUCH THAT SUM(x) >= 5 MAXIMIZE SUM(x)"
@@ -1129,18 +1114,17 @@ class TestDiagnosticsRelation:
     def test_infeasible_data_rhs_query_mode_virtual_offset(self, mode_cli, oracle_solver):
         """T3 query mode (default): a per-row data RHS (`x >= hi`) has no literal to loosen,
         so the clause reports ONE virtual query offset `x >= hi - delta` (delta = max
-        overshoot) tagged edit_source='virtual_offset', not a dead-end conflict. The RHS
+        overshoot) of kind `add offset`, not a dead-end conflict. The RHS
         column name `hi` is carried through so the suggestion names it."""
         cli = mode_cli
         sql = "SELECT id, x FROM (VALUES (1,5),(2,5)) t(id, hi) " "DECIDE x(BOOL) SUCH THAT x >= hi MAXIMIZE SUM(x)"
         result = _diagnose(cli, sql)
 
         rows = _rows(result)
-        assert {r["state"] for r in rows} == {"infeasible"}
-        floor = _attrs(rows, "clause", "x >= hi")
-        assert floor["edit_kind"] == "loosen"
-        assert floor["edit_source"] == "virtual_offset"
-        assert floor["offset_scope"] == "clause"
+        assert {r["outcome"] for r in rows} == {"infeasible"}
+        floor = _finding(rows, "x >= hi")
+        assert floor["kind"] == "add offset"
+        assert floor["applies_to"] == "all"
         x = Var("x")
         model = AnrModel([{"id": 1, "hi": 5}, {"id": 2, "hi": 5}], [Decision("x", var_type=VarType.BINARY)])
         Elastic(model, [data("x >= hi", lambda s: clause(ge(x, Col("hi") - s)))]).judge(
@@ -1150,19 +1134,18 @@ class TestDiagnosticsRelation:
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_data_rhs_expanded_mode_per_row_profile(self, mode_cli, oracle_solver):
         """T3 expanded mode: the same data RHS stays per-row, so each conflicting row is a
-        separate expanded_row profile entry (a debug view of which generated rows are tight),
+        separate profile entry applying to its row (a debug view of which generated rows are tight),
         not a single virtual offset. Here two rows with distinct caps (5, 7) each surface."""
         cli = mode_cli
         sql = "SELECT id, x FROM (VALUES (1,5),(2,7)) t(id, hi) " "DECIDE x(BOOL) SUCH THAT x >= hi MAXIMIZE SUM(x)"
         result = _diagnose(cli, sql, scope="expanded")
 
         rows = _rows(result)
-        assert {r["state"] for r in rows} == {"infeasible"}
-        # Each per-row floor is exposed independently, tagged expanded_row/row.
-        sources = {r["value"] for r in rows if r["attribute"] == "edit_source"}
-        assert sources == {"expanded_row"}
-        scopes = {r["value"] for r in rows if r["attribute"] == "offset_scope"}
-        assert scopes == {"row"}
+        assert {r["outcome"] for r in rows} == {"infeasible"}
+        # Each per-row floor is exposed independently, as an offset applying to its row.
+        edits = _clause_edits(rows)
+        assert {e["kind"] for e in edits} == {"add offset"}
+        assert sorted(e["applies_to"] for e in edits) == ["1", "2"]
         x = Var("x")
         model = AnrModel([{"id": 1, "hi": 5}, {"id": 2, "hi": 7}], [Decision("x", var_type=VarType.BINARY)])
         knob = data("x >= hi", lambda s: clause(ge(x, Col("hi") - s)), key=PER_ROW)
@@ -1180,7 +1163,6 @@ class TestDiagnosticsRelation:
         result = _diagnose(cli, sql)
 
         _cap_over_data_floor("x <= 5", 5, 12).judge(oracle_solver, sql, _flat(result))
-        assert not [r for r in _rows(result) if r["attribute"] == "conflict"]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_lexicographic_data_vs_large_editable_slack(self, mode_cli, oracle_solver):
@@ -1201,7 +1183,7 @@ class TestDiagnosticsRelation:
             data("x >= demand", lambda s: clause(ge(x, Col("demand") - s))),
         ]
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
-        assert _attrs(_rows(result), "clause", "10000*x <= 0")["edit_source"] == "source_literal"
+        assert _finding(_rows(result), "10000*x <= 0")["kind"] == "change literal"
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_foldable_rhs_cap_is_editable(self, mode_cli, oracle_solver):
@@ -1219,7 +1201,6 @@ class TestDiagnosticsRelation:
         result = _diagnose(cli, sql)
 
         _cap_over_data_floor("x <= 5", 5, 10).judge(oracle_solver, sql, _flat(result))
-        assert not [r for r in _rows(result) if r["attribute"] == "conflict"]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_uncorrelated_subquery_cap_is_editable(self, mode_cli, oracle_solver):
@@ -1237,7 +1218,6 @@ class TestDiagnosticsRelation:
         result = _diagnose(cli, sql)
 
         _cap_over_data_floor("x <= 5", 5, 10).judge(oracle_solver, sql, _flat(result))
-        assert not [r for r in _rows(result) if r["attribute"] == "conflict"]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_reversed_uncorrelated_subquery_cap_is_editable(self, mode_cli, oracle_solver):
@@ -1257,7 +1237,6 @@ class TestDiagnosticsRelation:
 
         _cap_over_data_floor("x <= 5", 5, 10).judge(oracle_solver, sql, _flat(result))
         assert "SUBQUERY" not in result.stdout
-        assert not [r for r in _rows(result) if r["attribute"] == "conflict"]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
@@ -1356,7 +1335,7 @@ class TestDiagnosticsRelation:
             edit("2 * x >= 30", lambda s: clause(ge(2 * x, 30 - s))),
         ]
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
-        assert [e["subject"] for e in _clause_edits(_rows(result))] == ["x <= 4"], result.stdout
+        assert [e["clause"] for e in _clause_edits(_rows(result))] == ["x <= 4"], result.stdout
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_avg_reports_raw_slack_and_avg_label(self, mode_cli, oracle_solver):
@@ -1399,7 +1378,7 @@ class TestDiagnosticsRelation:
         rows = _rows(result)
         # The clause and its suggested edit both name AVG, never SUM.
         assert not any(
-            str(r["subject"]).startswith("SUM(") for r in rows
+            str(r["clause"]).startswith("SUM(") for r in rows
         ), "data-varying AVG was mislabeled as SUM in the diagnosis"
         x = Var("x")
         model = AnrModel([{"id": i, "w": 10 * i} for i in (1, 2, 3)], [Decision("x", var_type=VarType.BINARY)])
@@ -1469,7 +1448,7 @@ class TestDiagnosticsRelation:
         knobs = [edit("POWER(x,2) <= 4", square), data("x >= lo", lambda s: clause(ge(x, Col("lo") - s)))]
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
         assert "CAST(lo AS DOUBLE)" not in result.stdout
-        assert not [r for r in _flat(result) if r["amount"] not in ("NULL", "") and float(r["amount"]) == 0.0]
+        assert not [r for r in _clause_edits(_flat(result)) if _amount(r) == 0.0]
 
     @pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi"], indirect=["mode_cli"])
     def test_infeasible_quadratic_clause_over_rows_is_one_finding_in_the_query_scope(self, mode_cli, oracle_solver):
@@ -1497,9 +1476,9 @@ class TestDiagnosticsRelation:
         knobs = [edit("power(x - 20, 2) <= 4", square), edit("x >= 25", lambda s: clause(ge(x, 25 - s)))]
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(_diagnose(cli, sql)))
 
-        expanded = [r for r in _flat(_diagnose(cli, sql, scope="expanded")) if r["edit_source"] == "expanded_row"]
         quoted = "power(x - 20, 2) <= 4"
-        assert [(r["clause"], r["row"]) for r in expanded] == [(quoted, "1"), (quoted, "2")]
+        expanded = [r for r in _flat(_diagnose(cli, sql, scope="expanded")) if r["clause"] == quoted]
+        assert [(r["clause"], r["applies_to"]) for r in expanded] == [(quoted, "1"), (quoted, "2")]
 
     @pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi"], indirect=["mode_cli"])
     def test_infeasible_strict_quadratic_requotes_typed_literal(self, mode_cli, oracle_solver):
@@ -1541,8 +1520,8 @@ class TestDiagnosticsRelation:
         is built with that constant moved into its bound. The echo and the suggested change
         quote the bound the user typed, not the moved one, so pasting the suggestion back
         repairs the query. The `<` case covers the typed literal a strict bound re-quotes. `norm(e, 2)` is
-        `SUM(POWER(e, 2))` (guide §6). Beside the editable floor `x >= 12` the least repair depends on whether the
-        quadratic row's rms counts its quadratic coefficients, which the docs leave open, so E is not judged."""
+        `SUM(POWER(e, 2))` (guide §6). Beside the editable floor `x >= 12` the quadratic row weighs by its linear
+        coefficients only."""
         cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1), (2), (3)) t(id) "
@@ -1566,7 +1545,7 @@ class TestDiagnosticsRelation:
             ]
         )
         knobs = [edit("x >= 12", lambda s: clause(ge(x, 12 - s))), edit(written_op, squares)]
-        Elastic(model, knobs).judge(oracle_solver, sql, _flat(result), edit_budget=False)
+        Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
@@ -1661,26 +1640,25 @@ class TestDiagnosticsRelation:
         """T4: `x <> 0 AND x <> 1` on a BOOLEAN must drop exactly one `<>`, and stage 2
         chooses the objective-best minimum-cardinality DROP set rather than freezing the
         stage-1 arbitrary choice: `x <> 0` under MINIMIZE (pins x=0), `x <> 1` under
-        MAXIMIZE (pins x=1). The reported objective is the enumerated optimum of the fixed query, printed as a
-        whole number."""
+        MAXIMIZE (pins x=1). The reported objective is the enumerated optimum of the fixed query."""
         cli = mode_cli
         sql = "SELECT x FROM (VALUES (1)) t(id) " f"DECIDE x(BOOL) SUCH THAT x <> 0 AND x <> 1 {objective}"
         result = _diagnose(cli, sql)
 
         rows = _rows(result)
-        assert {r["state"] for r in rows} == {"infeasible"}
+        assert {r["outcome"] for r in rows} == {"infeasible"}
         _not_equal_pair_drops(("x",)).judge(oracle_solver, sql, _flat(result))
-        drops = [r for r in rows if r["attribute"] == "edit_kind" and r["value"] == "drop"]
-        dropped = drops[0]["subject"]
+        drops = [r for r in rows if r["kind"] == "remove rule"]
+        dropped = drops[0]["clause"]
         assert dropped == expected_drop
-        reported = _attrs(rows, "model", "NULL")["achievable_objective"]
+        reported = _objective(rows)
         expected = _enumerated_optimum(
             {"x": range(2)},
             lambda a: all(a["x"] != v for v in (0, 1) if f"x <> {v}" != dropped),
             lambda a: a["x"],
             objective.startswith("MAXIMIZE"),
         )
-        assert reported == f"{expected:g}"
+        assert float(reported) == expected
 
     @pytest.mark.parametrize(
         "objective, expected_drop",
@@ -1705,9 +1683,9 @@ class TestDiagnosticsRelation:
         knobs = [drop(f"SUM(x) <> {v}", lambda s, v=v: clause(ne(reduce("sum", x), v), per=GLOBAL)) for v in (0, 1)]
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
         rows = _rows(result)
-        (dropped,) = [r["subject"] for r in rows if r["attribute"] == "edit_kind" and r["value"] == "drop"]
+        (dropped,) = [r["clause"] for r in rows if r["kind"] == "remove rule"]
         assert dropped == expected_drop
-        reported = _attrs(rows, "model", "NULL")["achievable_objective"]
+        reported = _objective(rows)
         # One row: SUM(x) is x.
         expected = _enumerated_optimum(
             {"x": range(2)},
@@ -1715,7 +1693,7 @@ class TestDiagnosticsRelation:
             lambda a: a["x"],
             objective.startswith("MAXIMIZE"),
         )
-        assert reported == f"{expected:g}"
+        assert float(reported) == expected
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_objective_indifferent_drop_tie_is_solver_agnostic(self, mode_cli, oracle_solver):
@@ -1747,14 +1725,14 @@ class TestDiagnosticsRelation:
         ]
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
         rows = _rows(result)
-        drops = [r for r in rows if r["attribute"] == "edit_kind" and r["value"] == "drop"]
-        assert drops[0]["subject"] == "x <> 0", rows  # earliest-declared, both backends
-        reported = _attrs(rows, "model", "NULL")["achievable_objective"]
+        drops = [r for r in rows if r["kind"] == "remove rule"]
+        assert drops[0]["clause"] == "x <> 0", rows  # earliest-declared, both backends
+        reported = _objective(rows)
         # The fixed query keeps `x <> 1 AND y <= 5`; y is an INT, 0 at least.
         expected = _enumerated_optimum(
             {"x": range(2), "y": range(6)}, lambda a: a["x"] != 1 and a["y"] <= 5, lambda a: a["y"], True
         )
-        assert reported == f"{expected:g}"
+        assert float(reported) == expected
 
     @pytest.mark.parametrize(
         "objective, expected_drops",
@@ -1782,16 +1760,16 @@ class TestDiagnosticsRelation:
 
         _not_equal_pair_drops(("x", "y")).judge(oracle_solver, sql, _flat(result))
         rows = _rows(result)
-        drops = sorted(r["subject"] for r in rows if r["attribute"] == "edit_kind" and r["value"] == "drop")
+        drops = sorted(r["clause"] for r in rows if r["kind"] == "remove rule")
         assert drops == sorted(expected_drops), rows  # objective-best per var
-        reported = _attrs(rows, "model", "NULL")["achievable_objective"]
+        reported = _objective(rows)
         expected = _enumerated_optimum(
             {"x": range(2), "y": range(2)},
             lambda a: all(a[n] != v for n in ("x", "y") for v in (0, 1) if f"{n} <> {v}" not in drops),
             lambda a: a["x"] + a["y"],
             objective.startswith("MAXIMIZE"),
         )
-        assert reported == f"{expected:g}"
+        assert float(reported) == expected
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize("domain", ["(2)", "(2, 3)"])
@@ -1818,7 +1796,7 @@ class TestDiagnosticsRelation:
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
         # The fixed query keeps `SUM(b) >= 0` over one BOOL b.
         expected = _enumerated_optimum({"b": range(2)}, lambda a: a["b"] >= 0, lambda a: a["b"], True)
-        assert float(_attrs(rows, "model", "NULL")["achievable_objective"]) == pytest.approx(expected)
+        assert float(_objective(rows)) == pytest.approx(expected)
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_negative_in_group_participates_in_atomic_choice(self, mode_cli, oracle_solver):
@@ -1833,7 +1811,9 @@ class TestDiagnosticsRelation:
         model = AnrModel([{"id": 1}], [Decision("x", lb=float("-inf"))])
         knobs = [drop(negative, _member("x", [-2, -3])), drop("x IN (1, 2)", _member("x", [1, 2]))]
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
-        assert _clause_edits(_rows(result)) == [{"subject": negative, "edit_kind": "drop"}], result.stdout
+        assert [(e["clause"], e["kind"], e["repair"]) for e in _clause_edits(_rows(result))] == [
+            (negative, "remove rule", "NULL")
+        ], result.stdout
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
@@ -1902,7 +1882,7 @@ class TestDiagnosticsRelation:
             ".mode csv\n" f"PREPARE atomic_drop AS DIAGNOSE {sql};\n" "EXECUTE atomic_drop;\n" "EXECUTE atomic_drop;\n"
         )
         assert not _errors(out), out.stderr
-        assert out.stdout.count("remove this clause") == 2, out.stdout
+        assert out.stdout.count(",remove rule,") == 2, out.stdout
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_removal_bigm_pragma_is_gone(self, mode_cli):
@@ -2022,7 +2002,7 @@ class TestInfeasibleHeadlineAndRendering:
         model = AnrModel([{"id": i} for i in (1, 2, 3)], [Decision("x", lb=float("-inf"))])
         knobs = [edit("x >= 10", lambda s: clause(ge(x, 10 - s))), edit("x <= 5", lambda s: clause(le(x, 5 + s)))]
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
-        assert [e["subject"] for e in _clause_edits(_rows(result))] == ["x <= 5"], result.stdout
+        assert [e["clause"] for e in _clause_edits(_rows(result))] == ["x <= 5"], result.stdout
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_ungrouped_sum_folds_in_clause_and_change(self, mode_cli, oracle_solver):
@@ -2061,11 +2041,11 @@ class TestInfeasibleHeadlineAndRendering:
         }
         Elastic(model, [edit(text, state) for text, state in written.items()]).judge(oracle_solver, sql, _flat(result))
         maximize = Objective(ObjSense.MAXIMIZE, reduce("sum", x))
-        repaired = model.solve(oracle_solver, _repaired(written, _clause_edits(rows)), maximize)
-        _assert_is_optimum(_attrs(rows, "model", "NULL")["achievable_objective"], repaired)
+        repaired = model.solve(oracle_solver, _repaired(written, _repairs(rows)), maximize)
+        _assert_is_optimum(_objective(rows), repaired)
         assert "x + x" not in result.stdout
         # The single objective-preserving fix loosens only the budget clause.
-        assert [e["subject"] for e in _clause_edits(rows)] == ["SUM(x * w) <= -1"], rows
+        assert [e["clause"] for e in _clause_edits(rows)] == ["SUM(x * w) <= -1"], rows
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_data_weighted_sum_renders_symbolic_column(self, mode_cli, oracle_solver):
@@ -2122,7 +2102,7 @@ class TestInfeasibleHeadlineAndRendering:
         ]
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
         # All three problem clauses are named, none implied sufficient on its own.
-        assert sorted(e["subject"] for e in _clause_edits(_rows(result))) == ["x <= 1", "y <= 1", "z <= 1"]
+        assert sorted(e["clause"] for e in _clause_edits(_rows(result))) == ["x <= 1", "y <= 1", "z <= 1"]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_large_magnitude_suggestion_is_exact(self, mode_cli, oracle_solver):
@@ -2141,7 +2121,7 @@ class TestInfeasibleHeadlineAndRendering:
             edit("x >= 1234567890", lambda s: clause(ge(x, 1234567890 - s))),
         ]
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
-        assert [e["subject"] for e in _clause_edits(_rows(result))] == ["x <= 1"], result.stdout
+        assert [e["clause"] for e in _clause_edits(_rows(result))] == ["x <= 1"], result.stdout
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_repair_amount_is_never_rounded_below_the_gap(self, mode_cli, oracle_solver):
@@ -2215,7 +2195,7 @@ class TestInfeasibleHeadlineAndRendering:
         the outer row is the user's clause; the closing rows encode `z = MIN(...)`, carry
         the Big-M, and used to be marked loosenable, so the engine blamed one and printed
         `MIN((x + c)) - x - 110*MIN((x + c)) >= -110` — a string appearing nowhere in the
-        query, with `edit_source=source_literal` asserting the user had typed it."""
+        query, as a changed literal the user had typed."""
         cli = mode_cli
         sql = self._COMPOSED_DATA_SQL
         result = _diagnose(cli, sql)
@@ -2224,8 +2204,8 @@ class TestInfeasibleHeadlineAndRendering:
         model, written, maximize = self._composed_oracle("MIN(x + c)", 1.0)
         Elastic(model, [edit(text, state) for text, state in written.items()]).judge(oracle_solver, sql, _flat(result))
 
-        reported = _attrs(rows, "model", "NULL")["achievable_objective"]
-        clauses = _repaired(written, _clause_edits(rows))
+        reported = _objective(rows)
+        clauses = _repaired(written, _repairs(rows))
         _assert_repair_reaches(
             cli,
             _edited_sql(sql, rows),
@@ -2256,8 +2236,8 @@ class TestInfeasibleHeadlineAndRendering:
         model, written, maximize = self._composed_oracle("3*MIN(x + c)", 3.0)
         Elastic(model, [edit(text, state) for text, state in written.items()]).judge(oracle_solver, sql, _flat(result))
 
-        reported = _attrs(rows, "model", "NULL")["achievable_objective"]
-        clauses = _repaired(written, _clause_edits(rows))
+        reported = _objective(rows)
+        clauses = _repaired(written, _repairs(rows))
         _assert_repair_reaches(
             cli,
             _edited_sql(sql, rows),
@@ -2279,12 +2259,12 @@ class TestInfeasibleHeadlineAndRendering:
             rows = _rows(_diagnose(cli, sql))
             by_backend[name] = {
                 "edits": _clause_edits(rows),
-                "achievable_objective": _attrs(rows, "model", "NULL").get("achievable_objective"),
+                "objective": _objective(rows),
             }
         assert_backends_agree(by_backend, "composed MIN/MAX over a data column")
         model, written, maximize = self._composed_oracle("MIN(x + c)", 1.0)
         repaired = model.solve(oracle_solver, _repaired(written, by_backend["gurobi"]["edits"]), maximize)
-        _assert_is_optimum(by_backend["gurobi"]["achievable_objective"], repaired)
+        _assert_is_optimum(by_backend["gurobi"]["objective"], repaired)
 
 
 class TestEqualityBoundConflict:
@@ -2380,8 +2360,8 @@ class TestUnreachableBound:
     to the solve it either saturated the slack at the internal 1e30 sentinel and
     handed back the user's own text as the "fix", or returned elastic-infeasible
     and named nothing at all. The verdict is now reached before the elastic model
-    exists, so every shape names its clause and reports `unreachable_bound`
-    instead of a suggested change.
+    exists, so every shape names its clause and leaves the new bound to the user
+    (`<bound>`) instead of suggesting one.
 
     No backend reads such a model: it is answered infeasible before any solve
     (SolverModel::ProvesInfeasible), so every case runs on both backends.
@@ -2392,38 +2372,32 @@ class TestUnreachableBound:
 
     @pytest.mark.parametrize("mode_cli", _INF_BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize(
-        "clause,subject,verb",
+        "clause,subject,repair",
         [
             # A bare per-row bound: the shape that used to quote 1e+30 back as the amount.
-            ("x >= 1e1000::DOUBLE", "x >= inf", "lower"),
+            ("x >= 1e1000::DOUBLE", "x >= inf", "x >= <bound>"),
             # An aggregate bound: the shape that used to name nothing at all.
-            ("SUM(x) >= 1e1000::DOUBLE", "SUM(x) >= inf", "lower"),
+            ("SUM(x) >= 1e1000::DOUBLE", "SUM(x) >= inf", "SUM(x) >= <bound>"),
             # Hard MIN/MAX, both directions. These rows are stamped USER_MECHANISM (the
             # clause fans into Big-M rows), so they are found by tracing the row to a user
-            # clause rather than by asking whether it is elastically editable. A bound at
-            # minus infinity is out of reach from below, so it is raised.
-            ("MIN(x) <= -1e1000::DOUBLE", "MIN(x) <= -inf", "raise"),
-            ("MAX(x) >= 1e1000::DOUBLE", "MAX(x) >= inf", "lower"),
+            # clause rather than by asking whether it is elastically editable.
+            ("MIN(x) <= -1e1000::DOUBLE", "MIN(x) <= -inf", "MIN(x) <= <bound>"),
+            ("MAX(x) >= 1e1000::DOUBLE", "MAX(x) >= inf", "MAX(x) >= <bound>"),
         ],
     )
-    def test_unreachable_bound_names_its_clause_and_offers_no_edit(self, mode_cli, clause, subject, verb):
+    def test_unreachable_bound_names_its_clause_and_offers_no_edit(self, mode_cli, clause, subject, repair):
         cli = mode_cli
         sql = self._ROWS + f"DECIDE x(INT) SUCH THAT x >= 0 AND x <= 6 AND {clause} MAXIMIZE SUM(x)"
         result = _diagnose(cli, sql)
 
         rows = _rows(result)
-        assert {r["state"] for r in rows} == {"infeasible"}
-        # The clause is named, and named as the user wrote it.
-        assert _attrs(rows, "clause", subject) == {"unreachable_bound": "true"}
-        # The direction follows the bound: a bound too high is lowered, one too low raised.
-        advice = [r["suggested_change"] for r in _flat(result) if r["clause"] == subject]
-        assert advice == [f"{verb} this bound — no assignment can reach it"], advice
-        # No edit is offered: there is no finite bound to suggest, and the old behavior
-        # (suggesting the user's own text back) is what made this misleading.
-        assert not [r for r in rows if r["attribute"] in ("edit_kind", "suggested_change", "amount")], rows
-        # The generic "a fixed part of the query" fallback is wrong here — the conflict
-        # is in a SUCH THAT clause — and must no longer be reached.
-        assert not [r for r in rows if r["attribute"] == "elastic_infeasible"], rows
+        assert {r["outcome"] for r in rows} == {"infeasible"}
+        # The clause is named, and named as the user wrote it. No number is offered: there is
+        # no finite bound to suggest, and the old behavior (suggesting the user's own text
+        # back) is what made this misleading. Nothing else is reported, not even an objective.
+        assert [(r["clause"], r["repair"], r["kind"], r["applies_to"]) for r in rows] == [
+            (subject, repair, "change literal", "all")
+        ], rows
 
     @pytest.mark.parametrize("mode_cli", _INF_BACKENDS, indirect=["mode_cli"])
     def test_grouped_unreachable_bound_names_the_failing_group(self, mode_cli):
@@ -2446,15 +2420,14 @@ class TestUnreachableBound:
             "MAXIMIZE SUM(x)"
         )
         rows = _rows(_diagnose(cli, sql))
-        assert {r["state"] for r in rows} == {"infeasible"}
-        # The clause reads as the user wrote it, and the group is its own attribute
-        # rather than a suffix baked into the clause text.
-        assert _attrs(rows, "clause", "per g: min(x) by (g) <= -inf") == {
-            "unreachable_bound": "true",
-            "group": "g = 0",
-        }
-        # Group 1 is satisfiable and must not be implicated.
-        assert not [r for r in rows if r["value"] == "g = 1" and r["attribute"] == "group"], rows
+        assert {r["outcome"] for r in rows} == {"infeasible"}
+        # In the query scope the clause is one finding, as the user wrote it.
+        clause = "per g: min(x) by (g) <= -inf"
+        assert [(r["clause"], r["applies_to"]) for r in rows] == [(clause, "all")], rows
+        # The expanded scope names the group that fails, as its own column rather than a
+        # suffix baked into the clause text; group 1 is satisfiable and is not implicated.
+        rows = _rows(_diagnose(cli, sql, scope="expanded"))
+        assert [(r["clause"], r["applies_to"]) for r in rows] == [(clause, "0")], rows
 
     @pytest.mark.parametrize("mode_cli", _INF_BACKENDS, indirect=["mode_cli"])
     def test_one_clause_over_many_rows_is_reported_once(self, mode_cli):
@@ -2463,7 +2436,7 @@ class TestUnreachableBound:
         cli = mode_cli
         sql = self._ROWS + "DECIDE x(INT) SUCH THAT x <= 6 AND x >= 1e1000::DOUBLE MAXIMIZE SUM(x)"
         rows = _rows(_diagnose(cli, sql))
-        assert [r["attribute"] for r in rows].count("unreachable_bound") == 1
+        assert [r["clause"] for r in rows] == ["x >= inf"], rows
 
     @pytest.mark.parametrize("mode_cli", _INF_BACKENDS, indirect=["mode_cli"])
     def test_every_unreachable_clause_is_named(self, mode_cli):
@@ -2474,7 +2447,7 @@ class TestUnreachableBound:
             "DECIDE x(INT) SUCH THAT x <= 6 AND x >= 1e1000::DOUBLE " "AND SUM(x) >= 1e1000::DOUBLE MAXIMIZE SUM(x)"
         )
         rows = _rows(_diagnose(cli, sql))
-        named = {r["subject"] for r in rows if r["attribute"] == "unreachable_bound"}
+        named = {r["clause"] for r in rows if "<bound>" in r["repair"]}
         assert named == {"x >= inf", "SUM(x) >= inf"}
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
@@ -2488,9 +2461,9 @@ class TestUnreachableBound:
             "AND SUM(x) >= 100 AND SUM(x) <= 5 MAXIMIZE SUM(x)"
         )
         rows = _rows(_diagnose(cli, sql))
-        assert not [r for r in rows if r["attribute"] == "unreachable_bound"], rows
+        assert not [r for r in rows if "<bound>" in r["repair"]], rows
         # The real conflict is still diagnosed as an ordinary loosen edit.
-        assert [r for r in rows if r["attribute"] == "edit_kind"], rows
+        assert [r for r in rows if r["kind"] == "change literal"], rows
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_a_finite_unreachable_bound_still_gets_an_edit(self, mode_cli):
@@ -2500,12 +2473,12 @@ class TestUnreachableBound:
         cli = mode_cli
         sql = self._ROWS + ("DECIDE x(INT) SUCH THAT x >= 0 AND x <= 6 AND SUM(x) >= 1000000000 " "MAXIMIZE SUM(x)")
         rows = _rows(_diagnose(cli, sql))
-        assert not [r for r in rows if r["attribute"] == "unreachable_bound"], rows
+        assert not [r for r in rows if "<bound>" in r["repair"]], rows
         # Which clause the engine picks to loosen is its own policy; what matters here
         # is that a repairable conflict still produces a repair.
         edits = _clause_edits(rows)
-        assert edits and all(e["edit_kind"] == "loosen" for e in edits), rows
-        assert all(e.get("suggested_change") for e in edits), rows
+        assert edits and all(e["kind"] == "change literal" for e in edits), rows
+        assert all(_amount(e) for e in edits), rows
 
 
 class TestNativeConstructDiagnosis:
@@ -2596,12 +2569,12 @@ class TestNativeConstructDiagnosis:
         # Loosening the bound is the least repair; billing the aggregate was the defect.
         knobs = [(drop if text == "x <> 3" else edit)(text, state) for text, state in written.items()]
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
-        clauses = _repaired(written, _clause_edits(rows))
+        clauses = _repaired(written, _repairs(rows))
         minimize = Objective(ObjSense.MINIMIZE, reduce("sum", y))
         _assert_repair_reaches(
             cli,
             _edited_sql(sql, rows),
-            _attrs(rows, "model", "NULL")["achievable_objective"],
+            _objective(rows),
             model.solve(oracle_solver, clauses, minimize),
             lambda answer: judge_language(model, answer, clauses, minimize),
         )
@@ -2646,13 +2619,13 @@ class TestNativeConstructDiagnosis:
         Elastic(model, [edit(text, state) for text, state in written.items()]).judge(oracle_solver, sql, _flat(result))
         edits = _clause_edits(rows)
         # A shared literal, not a per-row data offset — the user has a number to retype.
-        assert [e["edit_source"] for e in edits] == ["source_literal"], rows
+        assert [e["kind"] for e in edits] == ["change literal"], rows
 
         clauses = _repaired(written, edits)
         _assert_repair_reaches(
             cli,
             _edited_sql(sql, rows),
-            _attrs(rows, "model", "NULL")["achievable_objective"],
+            _objective(rows),
             model.solve(oracle_solver, clauses, maximize),
             lambda answer: judge_language(model, answer, clauses, maximize),
         )
@@ -2762,7 +2735,7 @@ class TestComposedClauseRepairIdentity:
             edit("SUM(z) >= 10", lambda s: clause(ge(reduce("sum", z), 10 - s), per=GLOBAL)),
         ]
         Elastic(model, knobs).judge(oracle_solver, self._SQL, _flat(result))
-        assert [e["subject"] for e in _clause_edits(_rows(result))] == ["MAX(y) + SUM(z) <= 4"], result.stdout
+        assert [e["clause"] for e in _clause_edits(_rows(result))] == ["MAX(y) + SUM(z) <= 4"], result.stdout
 
 
 class TestRepairsTheModelCanReach:
@@ -2822,13 +2795,13 @@ class TestRepairsTheModelCanReach:
             rows = _rows(_diagnose(runner, self._ABS_SQL))
             by_backend[label] = {
                 "edits": _clause_edits(rows),
-                "achievable_objective": _attrs(rows, "model", "NULL").get("achievable_objective"),
+                "objective": _objective(rows),
             }
         assert_backends_agree(by_backend, "ABS over a boxed decision")
         model, written, maximize = self._abs_oracle()
         native = by_backend["gurobi (native)"]
         _assert_is_optimum(
-            native["achievable_objective"], model.solve(oracle_solver, _repaired(written, native["edits"]), maximize)
+            native["objective"], model.solve(oracle_solver, _repaired(written, native["edits"]), maximize)
         )
 
     #: The five cases of the retained-constants table. Three rows, `x` boxed to [0, 5],
@@ -2988,11 +2961,11 @@ class TestRepairsTheModelCanReach:
             rows = _rows(_diagnose(runner, sql))
             by_backend[label] = {
                 "edits": _clause_edits(rows),
-                "achievable_objective": _attrs(rows, "model", "NULL").get("achievable_objective"),
+                "objective": _objective(rows),
             }
         assert_backends_agree(by_backend, f"a repair that widens the box — {case}")
         native = by_backend["gurobi (native)"]
-        _assert_is_optimum(native["achievable_objective"], self._widening_optimum(oracle_solver, case, native["edits"]))
+        _assert_is_optimum(native["objective"], self._widening_optimum(oracle_solver, case, native["edits"]))
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     @pytest.mark.parametrize("case", sorted(_WIDENING_CASES))
@@ -3009,7 +2982,7 @@ class TestRepairsTheModelCanReach:
         result = _diagnose(cli, sql)
         self._widening_program(case).judge(oracle_solver, sql, _flat(result))
         rows = _rows(result)
-        reported = _attrs(rows, "model", "NULL")["achievable_objective"]
+        reported = _objective(rows)
         expected = self._widening_optimum(oracle_solver, case, _clause_edits(rows))
         _assert_repair_reaches(cli, _edited_sql(sql, rows), reported, expected, _contrib)
 
@@ -3033,7 +3006,7 @@ class TestRepairsTheModelCanReach:
         witness_objective = witness.objective
 
         rows = _rows(_diagnose(cli, sql))
-        reported = float(_attrs(rows, "model", "NULL")["achievable_objective"])
+        reported = float(_objective(rows))
         assert reported >= witness_objective - SOLVER * max(1.0, abs(witness_objective)), (
             f"the diagnosis promises {reported}, but the least repair {edits} reaches "
             f"{witness_objective}:\n{sql}\n{rows}"
@@ -3059,7 +3032,7 @@ class TestRepairsTheModelCanReach:
         result = _diagnose(cli, self._SMALL_EDIT_SQL, expect_number_range=True)
         rows = _rows(result)
         edits = _clause_edits(rows)
-        reported = float(_attrs(rows, "model", "NULL")["achievable_objective"])
+        reported = float(_objective(rows))
         x = Var("x")
         model = AnrModel([{"id": i, "big": 1000000.0} for i in (1, 2, 3)], [Decision("x", lb=float("-inf"))])
         written = {
@@ -3101,7 +3074,7 @@ class TestRepairsTheModelCanReach:
             edit("y >= 20000", lambda s: clause(ge(Var("y"), 20000 - s))),
         ]
         Elastic(model, knobs).judge(oracle_solver, self._MIXED_SCALE_SQL, _flat(result))
-        assert sorted(e["subject"] for e in _clause_edits(_rows(result))) == ["x <= 0.001", "y <= 1"]
+        assert sorted(e["clause"] for e in _clause_edits(_rows(result))) == ["x <= 0.001", "y <= 1"]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_the_reported_repair_is_the_one_worth_more(self, mode_cli, oracle_solver):
@@ -3115,9 +3088,9 @@ class TestRepairsTheModelCanReach:
             oracle_solver, self._ABS_SQL, _flat(result)
         )
         edits = _clause_edits(rows)
-        assert [e["subject"] for e in edits] == ["x <= 1"], rows
+        assert [e["clause"] for e in edits] == ["x <= 1"], rows
 
-        reported = _attrs(rows, "model", "NULL")["achievable_objective"]
+        reported = _objective(rows)
         expected = model.solve(oracle_solver, _repaired(written, edits), maximize)
         _assert_repair_reaches(cli, _edited_sql(self._ABS_SQL, rows), reported, expected, _contrib)
 
@@ -3176,9 +3149,9 @@ class TestRepairsTheModelCanReach:
             rows = _rows(result)
             edits = _clause_edits(rows)
             # The cap and the clause tie; stage 2 picks the cap, the repair worth more.
-            assert [e["subject"] for e in edits] == ["x <= 9"], f"{label}:\n{rows}"
+            assert [e["clause"] for e in edits] == ["x <= 9"], f"{label}:\n{rows}"
 
-            reported = _attrs(rows, "model", "NULL")["achievable_objective"]
+            reported = _objective(rows)
             clauses = _repaired(written, edits)
             _assert_repair_reaches(
                 runner,
@@ -3217,7 +3190,10 @@ class TestPrintedRepairIsTrue:
             f"SUCH THAT x BETWEEN 0 AND 10 AND SUM(x) >= 30 MINIMIZE {objective}"
         )
         flat = _flat(_diagnose(cli, sql))
-        assert [r["edit_source"] for r in flat] == ["source_literal", "achievable_objective"], flat
+        assert [(r["kind"], r["objective"] != "NULL") for r in flat] == [
+            ("change literal", False),
+            ("NULL", True),
+        ], flat
         x = Var("x")
         model = AnrModel([{"id": 1}, {"id": 2}], [Decision("x", var_type=VarType.CONTINUOUS, lb=float("-inf"))])
         knobs = [
@@ -3225,7 +3201,7 @@ class TestPrintedRepairIsTrue:
             edit("SUM(x) >= 30", lambda s: clause(ge(reduce("sum", x), 30 - s), per=GLOBAL)),
         ]
         Elastic(model, knobs).judge(oracle_solver, sql, flat)
-        widened = re.fullmatch(r"x BETWEEN 0 AND (\S+)", flat[0]["suggested_change"])
+        widened = re.fullmatch(r"x BETWEEN 0 AND (\S+)", flat[0]["repair"])
         assert widened, flat
 
         oracle_solver.create_model("repaired_objective_with_constant")
@@ -3241,7 +3217,7 @@ class TestPrintedRepairIsTrue:
         )
         expected = oracle_solver.solve()
         assert expected.status == SolverStatus.OPTIMAL
-        assert float(flat[1]["amount"]) == pytest.approx(expected.objective_value, rel=SOLVER)
+        assert float(flat[1]["objective"]) == pytest.approx(expected.objective_value, rel=SOLVER)
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_an_objective_constant_past_a_double_reports_an_infinite_objective(self, mode_cli, oracle_solver):
@@ -3254,11 +3230,8 @@ class TestPrintedRepairIsTrue:
             "DECIDE x(REAL) SUCH THAT x <= 5 AND x >= 10 MAXIMIZE SUM(a * x + b + b)) q"
         )
         flat = _flat(_diagnose(cli, sql))
-        assert [(r["clause"], r["edit_source"]) for r in flat] == [
-            ("x <= 5", "source_literal"),
-            ("NULL", "achievable_objective"),
-        ], flat
-        assert float(flat[1]["amount"]) == float("inf"), flat
+        assert [(r["clause"], r["kind"]) for r in flat] == [("x <= 5", "change literal"), ("NULL", "NULL")], flat
+        assert float(flat[1]["objective"]) == float("inf"), flat
         x = Var("x")
         model = AnrModel(
             [{"id": i, "a": a, "b": 1e308} for i, a in ((1, 1.0), (2, 2.0))],
@@ -3273,7 +3246,7 @@ class TestPrintedRepairIsTrue:
         """BUG-31: once the floor on the BOOL `x` is loosened, the uncapped `y` lets the
         objective grow without limit. HiGHS states its repaired MIP only as
         infeasible-or-unbounded; that status is settled as the query's own solve settles it,
-        so both backends report the repair and `unbounded_after_fix`. The loosened floor is
+        so both backends report the repair and an objective of `inf`. The loosened floor is
         the least loosening (oracle), and the query with it applied is unbounded (oracle)."""
         cli = mode_cli
         sql = (
@@ -3282,9 +3255,9 @@ class TestPrintedRepairIsTrue:
         )
         result = _diagnose(cli, sql)
         flat = _flat(result)
-        assert [(r["clause"], r["edit_source"]) for r in flat] == [
-            ("SUM(x) >= 50", "source_literal"),
-            ("NULL", "unbounded_after_fix"),
+        assert [(r["clause"], r["kind"], r["objective"]) for r in flat] == [
+            ("SUM(x) >= 50", "change literal", "NULL"),
+            ("NULL", "NULL", "inf"),
         ], flat
 
         x, y = Var("x"), Var("y")
@@ -3295,7 +3268,7 @@ class TestPrintedRepairIsTrue:
         written = {"SUM(x) >= 50": lambda s: clause(ge(reduce("sum", x), 50 - s), per=GLOBAL)}
         Elastic(model, [edit(text, state) for text, state in written.items()]).judge(oracle_solver, sql, flat)
         maximize = Objective(ObjSense.MAXIMIZE, reduce("sum", x + y))
-        repaired = model.solve(oracle_solver, _repaired(written, _clause_edits(_rows(result))), maximize)
+        repaired = model.solve(oracle_solver, _repaired(written, _repairs(_rows(result))), maximize)
         assert repaired.status in (SolverStatus.UNBOUNDED, SolverStatus.INF_OR_UNBD), repaired
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
@@ -3373,7 +3346,7 @@ class TestPrintedRepairIsTrue:
         )
         flat = _flat(_diagnose(cli, sql))
         _shipping(4, 10, 20, lambda i: 100 + (i * 13) % 9000, 2400).judge(oracle_solver, sql, flat)
-        edits = [r for r in flat if r["edit_source"] == "source_literal"]
+        edits = [r for r in flat if r["kind"] == "change literal"]
 
         oracle_solver.create_model("highest_common_floor")
         oracle_solver.add_variable("floor", VarType.CONTINUOUS, lb=0.0, ub=10.0)
@@ -3387,7 +3360,7 @@ class TestPrintedRepairIsTrue:
         oracle_solver.set_objective({"floor": 1.0}, ObjSense.MAXIMIZE)
         expected = oracle_solver.solve()
         assert expected.status == SolverStatus.OPTIMAL
-        assert float(edits[0]["amount"]) == float(f"{10.0 - expected.objective_value:.6g}"), edits
+        assert _amount(edits[0]) == pytest.approx(float(f"{10.0 - expected.objective_value:.6g}"), abs=1e-9), edits
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_a_needed_amount_below_the_noise_floor_prints(self, mode_cli, oracle_solver):
@@ -3404,7 +3377,7 @@ class TestPrintedRepairIsTrue:
             edit("SUM(x) >= 6.00003", lambda s: clause(ge(reduce("sum", Var("x")), 6.00003 - s), per=GLOBAL)),
         ]
         Elastic(model, knobs).judge(oracle_solver, sql, flat)
-        edits = [r for r in flat if r["edit_source"] == "source_literal"]
+        edits = [r for r in flat if r["kind"] == "change literal"]
 
         oracle_solver.create_model("least_loosening_of_a_common_cap")
         oracle_solver.add_variable("loosen", VarType.CONTINUOUS)
@@ -3416,7 +3389,7 @@ class TestPrintedRepairIsTrue:
         oracle_solver.set_objective({"loosen": 1.0}, ObjSense.MINIMIZE)
         expected = oracle_solver.solve()
         assert expected.status == SolverStatus.OPTIMAL
-        assert float(edits[0]["amount"]) == float(f"{expected.objective_value:.6g}"), edits
+        assert _amount(edits[0]) == pytest.approx(float(f"{expected.objective_value:.6g}"), abs=1e-9), edits
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_a_large_amount_prints_as_a_whole_number(self, mode_cli, oracle_solver):
@@ -3434,7 +3407,7 @@ class TestPrintedRepairIsTrue:
         )
         flat = _flat(_diagnose(cli, sql))
         _shipping(3, 10000000, 20000000, lambda i: 100000000 + (i * 13) % 9000, 240).judge(oracle_solver, sql, flat)
-        edits = [r for r in flat if r["edit_source"] == "source_literal"]
+        edits = [r for r in flat if r["kind"] == "change literal"]
 
         oracle_solver.create_model("least_whole_loosening_of_a_common_floor")
         oracle_solver.add_variable("loosen", VarType.INTEGER)
@@ -3448,4 +3421,4 @@ class TestPrintedRepairIsTrue:
         oracle_solver.set_objective({"loosen": 1.0}, ObjSense.MINIMIZE)
         expected = oracle_solver.solve()
         assert expected.status == SolverStatus.OPTIMAL
-        assert float(edits[0]["amount"]) == round(expected.objective_value), edits
+        assert _amount(edits[0]) == round(expected.objective_value), edits

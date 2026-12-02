@@ -119,16 +119,16 @@ def assert_no_internal_names(text: str, context: str) -> None:
 def assert_edits_are_users_text(sql: str, edits: list[dict], context: str) -> None:
     """Rule 1: every clause a diagnosis blames is spelled from the user's own query.
 
-    ``edits`` is the output of the caller's ``_clause_edits(rows)``. For each edit
-    the blamed ``subject`` is grounded whole — names and magnitudes both. Its
-    ``suggested_change`` is grounded on names only, because introducing a new
-    magnitude is precisely what a repair does: telling the user to change
-    ``SUM(x) <= 22`` into ``SUM(x) <= 28`` has to be able to say 28.
+    ``edits`` are the relation's findings, one dict per row. For each edit the
+    blamed ``clause`` is grounded whole — names and magnitudes both. Its
+    ``repair`` is grounded on names only, because introducing a new magnitude is
+    precisely what a repair does: telling the user to change ``SUM(x) <= 22``
+    into ``SUM(x) <= 28`` has to be able to say 28.
     """
     query_names, query_numbers = _query_vocabulary(sql)
 
     for edit in edits:
-        subject = edit.get("subject", "")
+        subject = edit.get("clause", "")
         assert_no_internal_names(subject, f"{context} (blamed clause)")
 
         for name in _identifiers(subject):
@@ -151,8 +151,8 @@ def assert_edits_are_users_text(sql: str, edits: list[dict], context: str) -> No
                 f"  query:   {sql}"
             )
 
-        suggested = edit.get("suggested_change")
-        if not suggested:
+        suggested = edit.get("repair")
+        if not suggested or suggested == "NULL":
             continue
         assert_no_internal_names(suggested, f"{context} (suggested change)")
         for name in _identifiers(suggested):
@@ -170,7 +170,7 @@ def assert_backends_agree(results_by_backend: dict[str, dict], context: str) -> 
     """Rule 2, in its observable form: the same query gets the same advice everywhere.
 
     ``results_by_backend`` maps a backend name to
-    ``{"edits": <_clause_edits output>, "achievable_objective": <str|None>}``.
+    ``{"edits": <the relation's findings>, "objective": <str|None>}``: the final row's objective.
 
     Gurobi and HiGHS do not state every construct the same way — ABS is native on
     one and lowered on the other — so they hand the elastic engine different row
@@ -183,11 +183,11 @@ def assert_backends_agree(results_by_backend: dict[str, dict], context: str) -> 
 
     reference = backends[0]
     ref = results_by_backend[reference]
-    ref_subjects = sorted(e.get("subject", "") for e in ref["edits"])
+    ref_subjects = sorted(e.get("clause", "") for e in ref["edits"])
 
     for other in backends[1:]:
         cur = results_by_backend[other]
-        cur_subjects = sorted(e.get("subject", "") for e in cur["edits"])
+        cur_subjects = sorted(e.get("clause", "") for e in cur["edits"])
         assert cur_subjects == ref_subjects, (
             f"{reference} and {other} blame different clauses of the same query — "
             f"{context}. Both edits may be valid, but the user is told to change a "
@@ -195,7 +195,7 @@ def assert_backends_agree(results_by_backend: dict[str, dict], context: str) -> 
             f"  {reference}: {ref_subjects}\n"
             f"  {other}: {cur_subjects}"
         )
-        ref_obj, cur_obj = ref["achievable_objective"], cur["achievable_objective"]
+        ref_obj, cur_obj = ref["objective"], cur["objective"]
         if ref_obj is None and cur_obj is None:
             continue
         assert (

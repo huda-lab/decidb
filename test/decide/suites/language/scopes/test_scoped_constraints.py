@@ -740,7 +740,7 @@ def test_a_key_or_condition_ending_in_a_colon_is_quoted_in_the_echo(decidb_cli):
             MAXIMIZE SUM(x)""",
             )
         )
-        assert any(row["clause"] == clause and row["suggested_change"] == suggested for row in findings), findings
+        assert any(row["clause"] == clause and row["repair"] == suggested for row in findings), findings
 
 
 def test_scoped_plan_survives_a_serialization_round_trip(decidb_cli, scope_solver, tmp_path):

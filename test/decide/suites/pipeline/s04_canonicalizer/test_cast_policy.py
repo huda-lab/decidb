@@ -372,8 +372,8 @@ def test_mixed_numeric_equality_keeps_one_diagnostic_clause(mode_cli):
         "MAXIMIZE SUM(x);\n"
     )
     rows = list(csv.DictReader(io.StringIO(result.stdout)))
-    assert rows and {row["state"] for row in rows} == {"infeasible"}
-    edits = [row for row in rows if row["suggested_change"] not in ("", "NULL")]
+    assert rows and {row["outcome"] for row in rows} == {"infeasible"}
+    edits = [row for row in rows if row["repair"] not in ("", "NULL")]
     assert len(edits) == 1, rows
     # Rigid cast-defined-domain rows must never become diagnostic edit subjects.
     assert all("structural" not in row["clause"].lower() for row in rows)

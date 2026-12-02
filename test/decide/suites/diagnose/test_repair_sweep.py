@@ -336,6 +336,6 @@ def test_both_backends_blame_the_same_clauses(request, name, decidb_cli_gurobi, 
     reported = {}
     for label, cli in (("gurobi", decidb_cli_gurobi), ("highs", decidb_cli_highs)):
         rows = _rows(_diagnose(cli, sql, expect_number_range=_warns_on(name, label)(sql)))
-        reported[label] = sorted(e["subject"] for e in _clause_edits(rows))
+        reported[label] = sorted(e["clause"] for e in _clause_edits(rows))
     assert reported["gurobi"] and reported["highs"], f"{name}: {reported}"
     assert reported["gurobi"] == reported["highs"], f"{name}: {reported}"

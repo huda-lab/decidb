@@ -520,6 +520,4 @@ def test_in_per_class_keeps_the_diagnosis_of_the_clause_beside_it(decidb_cli):
         f"""DIAGNOSE SELECT id, x FROM {_IN_ROWS}
         DECIDE per g: x(INT) SUCH THAT per g: x IN (1, 2) AND per g: x >= 3 MAXIMIZE SUM(w * x) ORDER BY id""",
     )
-    assert [(row["clause"], row["suggested_change"]) for row in rows if row["clause"]] == [
-        ("per g: x >= 3", "per g: x >= 2")
-    ]
+    assert [(row["clause"], row["repair"]) for row in rows if row["clause"]] == [("per g: x >= 3", "per g: x >= 2")]

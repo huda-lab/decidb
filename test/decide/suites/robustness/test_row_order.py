@@ -300,6 +300,6 @@ def test_a_diagnosis_finds_one_repair_in_every_order(solver_path, scope_solver, 
     sql = _reordered(F17.sql, order)
     findings = _findings(run_diagnose(solver_path, sql[len("DIAGNOSE ") :]), sql)
     repairs = [row for row in findings if row["clause"] not in ("", "NULL")]
-    assert [(row["clause"], row["suggested_change"]) for row in repairs] == [("ship >= 1", "ship >= 0")], findings
+    assert [(row["clause"], row["repair"]) for row in repairs] == [("ship >= 1", "ship >= 0")], findings
     repaired = [clause(ge(SHIP, 0)), F17.clauses[1]]
     assert _achievable(findings) == pytest.approx(F17.model().solve(scope_solver, repaired, F17.objective).objective)

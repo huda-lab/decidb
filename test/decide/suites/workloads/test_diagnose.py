@@ -11,10 +11,10 @@ Data-dependent expectations (row counts, the failing-group set, the binding
 literal) are **computed from the same database** rather than hard-coded, so the
 assertions stay valid if the fixture data changes.
 
-Eight branches are asserted directly (A row escape, B entity-scoped join-column
-escape, C total escape, D per-group loosen, F per-row conflict, D2 many failing groups,
-G deduplicated `drop` edit, and E — scale-normalized slack weights (T1) loosen the tight
-budget instead of gutting the count floor to a degenerate "require nothing").
+Seven branches are asserted directly (A row escape, C total escape, D per-group loosen,
+F per-row conflict, D2 many failing groups, G deduplicated `drop` edit, and E —
+scale-normalized slack weights (T1) loosen the tight budget instead of gutting the count
+floor to a degenerate "require nothing").
 
 Runs under both backends.
 """
@@ -43,19 +43,15 @@ def _diagnose(cli, decide_sql, extra_pragmas=""):
 
 #: The findings as the relation returns them, one dict per row.
 _flat = _diagnose_relation.rows
-#: The findings, expressed as long-form (subject, attribute, value) facts.
-_rows = _diagnose_relation.eav_rows
+#: The rows that name a clause or a decision.
+_edits = _diagnose_relation.edits
+#: How far a finding's repair loosens its clause, read from the repair text.
+_amount = _diagnose_relation.amount
 
 
-def _attr(rows, subject_kind, attribute, subject=None):
-    for row in rows:
-        if (
-            row["subject_kind"] == subject_kind
-            and row["attribute"] == attribute
-            and (subject is None or row["subject"] == subject)
-        ):
-            return row["value"]
-    raise AssertionError(f"missing {subject_kind}/{attribute} ({subject}): {rows}")
+def _objective(flat):
+    """The final row's objective: the optimum once every edit applies."""
+    return float(_diagnose_relation.final(flat)["objective"])
 
 
 def _csv_query(cli, sql):
@@ -75,24 +71,19 @@ def _scalar(cli, sql):
 # --------------------------------------------------------------------------- #
 class TestSolidBranches:
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_A_unbounded_partial_row_escape_names_real_column(self, mode_cli):
-        """Only l_shipmode='AIR' rows are uncapped -> they escape, and the
-        characterization names the real column and the exact slice."""
+    def test_A_unbounded_partial_row_escape_lists_its_rows(self, mode_cli):
+        """Only l_shipmode='AIR' rows are uncapped -> they escape, and the finding lists
+        exactly those rows, counted from 1 in the query's row order."""
         cli = mode_cli
-        n_air = _scalar(
-            cli,
-            "SELECT count(*) FROM lineitem WHERE l_orderkey <= 300 AND l_shipmode = 'AIR'",
-        )
+        modes = _csv_query(cli, "SELECT row_number() OVER () AS i, l_shipmode FROM lineitem WHERE l_orderkey <= 300")
+        air = ", ".join(r["i"] for r in modes if r["l_shipmode"] == "AIR")
         sql = (
             "SELECT l_orderkey, l_linenumber, buy FROM lineitem WHERE l_orderkey <= 300 "
             "DECIDE buy(REAL) SUCH THAT when l_shipmode <> 'AIR': buy <= 100 "
             "MAXIMIZE SUM(buy * l_extendedprice)"
         )
-        rows = _rows(_diagnose(cli, sql))
-        assert _attr(rows, "variable", "grows_toward") == "+inf"
-        # The slice is named by its real column, and counted.
-        assert _attr(rows, "variable", "escaping_group") == "l_shipmode = 'AIR'"
-        assert _attr(rows, "variable", "escaping_instances") == n_air
+        flat = _flat(_diagnose(cli, sql))
+        assert [(f["clause"], f["repair"], f["applies_to"]) for f in flat] == [("buy(REAL)", "buy <= <cap>", air)]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_C_unbounded_total_escape_at_scale(self, mode_cli):
@@ -104,18 +95,18 @@ class TestSolidBranches:
             "SELECT l_orderkey, l_linenumber, buy FROM lineitem WHERE l_orderkey <= 1000 "
             "DECIDE buy(REAL) SUCH THAT buy >= 0 MAXIMIZE SUM(buy * l_extendedprice)"
         )
-        rows = _rows(_diagnose(cli, sql))
-        # Every row escapes, so one finding covers them all with no slice to name.
-        assert _attr(rows, "variable", "escaping_instances") == n
-        assert not [r for r in rows if r["attribute"] == "escaping_group"]
+        assert int(n) > 1000
+        flat = _flat(_diagnose(cli, sql))
+        # Every row escapes, so one finding applies to all of them.
+        assert [(f["clause"], f["applies_to"]) for f in flat] == [("buy(REAL)", "all")]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_D_per_group_query_folds_expanded_breaks_out(self, mode_cli, duckdb_conn, oracle_solver):
         """`per l_orderkey: sum(x) by (l_orderkey) >= 5`: exactly the orders with < 5 line
         items are infeasible. T3 query mode (default): the per clause is ONE SQL literal, so
         it folds to a single clause-level edit whose amount is the max shortfall across
-        failing groups. Expanded mode breaks it out: one expanded_group edit per failing
-        order, amount = 5 - size."""
+        failing groups. Expanded mode breaks it out: one edit per failing order, applying
+        to its key, amount = 5 - size."""
         cli = mode_cli
         # group_key -> line count, for the orders that cannot reach 5
         sizes = {
@@ -133,31 +124,26 @@ class TestSolidBranches:
         )
 
         # --- query mode: one folded clause edit, amount = worst shortfall ---
-        q = _rows(_diagnose(cli, sql))
-        q_edits = [r for r in q if r["attribute"] == "edit_kind" and r["value"] == "loosen"]
-        assert len(q_edits) == 1
-        subj = "per l_orderkey: sum(x) by (l_orderkey) >= 5"
-        assert _attr(q, "clause", "edit_source", subject=subj) == "source_literal"
-        assert _attr(q, "clause", "offset_scope", subject=subj) == "clause"
-        assert int(float(_attr(q, "clause", "amount", subject=subj))) == max(5 - s for s in sizes.values())
-        assert not [r for r in q if r["attribute"] == "group"]
+        (q_edit,) = _edits(_flat(_diagnose(cli, sql)))
+        assert q_edit["clause"] == "per l_orderkey: sum(x) by (l_orderkey) >= 5"
+        assert (q_edit["kind"], q_edit["applies_to"]) == ("change literal", "all")
+        assert _amount(q_edit) == max(5 - s for s in sizes.values())
 
-        # --- expanded mode: one expanded_group edit per failing order ---
+        # --- expanded mode: one edit per failing order ---
         e_result = _diagnose(
             cli,
             sql,
             extra_pragmas="PRAGMA diagnose_decide_infeasible_slack_scope='expanded';\n",
         )
-        e = _rows(e_result)
-        reported = {r["value"] for r in e if r["attribute"] == "group"}
-        assert reported == {f"l_orderkey = {key}" for key in sizes}
-        # The clause reads as written; the group is its own column.
-        by_group = {f["group"]: f for f in _flat(e_result) if f["edit_source"] == "expanded_group"}
+        e = _flat(e_result)
+        # The clause reads as written; the order it applies to is its own column.
+        by_group = {f["applies_to"]: f for f in _edits(e)}
+        assert set(by_group) == set(sizes)
         for gkey, size in sizes.items():
-            edit = by_group[f"l_orderkey = {gkey}"]
+            edit = by_group[gkey]
             assert edit["clause"] == "per l_orderkey: sum(x) by (l_orderkey) >= 5"
-            assert int(float(edit["amount"])) == 5 - size
-            assert edit["suggested_change"] == (f"per l_orderkey: sum(x) by (l_orderkey) >= {size}")
+            assert _amount(edit) == 5 - size
+            assert edit["repair"] == (f"per l_orderkey: sum(x) by (l_orderkey) >= {size}")
         # The objective DIAGNOSE reaches is the optimum of the query with each group's floor as it repaired it.
         keys = [
             str(key)
@@ -167,19 +153,19 @@ class TestSolidBranches:
         for i in range(len(keys)):
             oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
         for key in dict.fromkeys(keys):
-            edit = by_group.get(f"l_orderkey = {key}")
-            floor = 5.0 - (float(edit["amount"]) if edit else 0.0)
+            edit = by_group.get(key)
+            floor = 5.0 - (_amount(edit) if edit else 0.0)
             oracle_solver.add_constraint({f"x_{i}": 1.0 for i, k in enumerate(keys) if k == key}, ">=", floor)
         oracle_solver.set_objective({f"x_{i}": 1.0 for i in range(len(keys))}, ObjSense.MAXIMIZE)
         expected = oracle_solver.solve()
         assert expected.status == SolverStatus.OPTIMAL
-        assert float(_attr(e, "model", "achievable_objective")) == pytest.approx(expected.objective_value, abs=SOLVER)
+        assert _objective(e) == pytest.approx(expected.objective_value, abs=SOLVER)
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_F_per_row_data_query_mode_virtual_offset(self, mode_cli):
         """T3 query mode (default): x BOOLEAN but x >= l_quantity is a per-row data RHS with
-        no single literal to loosen -> ONE virtual query offset `x >= l_quantity - delta`
-        (delta = max overshoot), tagged edit_source='virtual_offset'. The finding names the
+        no single literal to loosen -> ONE query offset `x >= l_quantity - delta`
+        (delta = max overshoot), of kind `add offset`. The finding names the
         data-backed clause by its column name and carries the offset."""
         cli = mode_cli
         # A BOOLEAN can reach at most 1, so the tightest row (max l_quantity) needs a
@@ -190,21 +176,16 @@ class TestSolidBranches:
             "SELECT l_orderkey, x FROM lineitem WHERE l_orderkey <= 20 "
             "DECIDE x(BOOL) SUCH THAT x >= l_quantity MAXIMIZE SUM(x)"
         )
-        result = _diagnose(cli, sql)
-        rows = _rows(result)
-
-        subj = "x >= l_quantity"
-        assert _attr(rows, "clause", "edit_kind", subject=subj) == "loosen"
-        assert _attr(rows, "clause", "edit_source", subject=subj) == "virtual_offset"
-        amount = _attr(rows, "clause", "amount", subject=subj)
-        assert float(amount) == pytest.approx(float(expected_delta))
-        # the suggestion names the column and subtracts exactly that offset (>= loosens down)
-        assert _attr(rows, "clause", "suggested_change", subject=subj) == f"x >= l_quantity - {amount}"
+        (edit,) = _edits(_flat(_diagnose(cli, sql)))
+        assert (edit["clause"], edit["kind"], edit["applies_to"]) == ("x >= l_quantity", "add offset", "all")
+        # the repair names the column and subtracts exactly that offset (>= loosens down)
+        assert edit["repair"].startswith("x >= l_quantity - "), edit
+        assert _amount(edit) == pytest.approx(float(expected_delta))
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_F_per_row_data_expanded_mode_row_profile(self, mode_cli):
-        """T3 expanded mode: the same data RHS stays per-row, so every conflicting row is an
-        `expanded_row` profile entry rather than one folded virtual offset — a debug view of
+        """T3 expanded mode: the same data RHS stays per-row, so every conflicting row is its
+        own offset, applying to that row, rather than one folded offset — a debug view of
         which generated rows are tight."""
         cli = mode_cli
         sql = (
@@ -216,11 +197,9 @@ class TestSolidBranches:
             sql,
             extra_pragmas="PRAGMA diagnose_decide_infeasible_slack_scope='expanded';\n",
         )
-        rows = _rows(result)
-
-        sources = {r["value"] for r in rows if r["attribute"] == "edit_source"}
-        assert sources == {"expanded_row"}
-        assert all(r["value"] == "row" for r in rows if r["attribute"] == "offset_scope")
+        edits = _edits(_flat(result))
+        assert edits and {r["kind"] for r in edits} == {"add offset"}, edits
+        assert all(r["applies_to"].isdigit() for r in edits), edits
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_D2_many_groups_each_get_their_own_row(self, mode_cli):
@@ -243,7 +222,7 @@ class TestSolidBranches:
         )
         # Every failing group gets its own row — a relation does not truncate, and the
         # user filters or aggregates it themselves.
-        groups = {f["group"] for f in flat if f["edit_source"] == "expanded_group"}
+        groups = {f["applies_to"] for f in _edits(flat)}
         assert len(groups) > 3, flat
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
@@ -255,29 +234,8 @@ class TestSolidBranches:
             "SELECT l_orderkey, x FROM lineitem WHERE l_orderkey = 1 "
             "DECIDE x(BOOL) SUCH THAT x <> 0 AND x <> 1 MINIMIZE SUM(x)"
         )
-        rows = _rows(_diagnose(cli, sql))
-        drops = [r for r in rows if r["attribute"] == "edit_kind" and r["value"] == "drop"]
+        drops = [r for r in _flat(_diagnose(cli, sql)) if r["kind"] == "remove rule"]
         assert len(drops) == 1
-
-    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_B_entity_escape_names_join_column(self, mode_cli):
-        """GERMANY suppliers escape; the characterization names n_name even
-        though it comes from the joined `nation` table."""
-        cli = mode_cli
-        sql = (
-            "SELECT s.s_suppkey, keep FROM supplier s "
-            "JOIN nation n ON s.s_nationkey = n.n_nationkey "
-            "DECIDE per s: keep(REAL) SUCH THAT when n.n_name <> 'GERMANY': keep <= 50 "
-            "MAXIMIZE SUM(keep)"
-        )
-        rows = _rows(
-            _diagnose(
-                cli,
-                sql,
-                extra_pragmas="PRAGMA diagnose_decide_categorical_ratio=0.5;\n",
-            )
-        )
-        assert _attr(rows, "variable", "escaping_group") == "n.n_name = 'GERMANY'"
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_E_loosen_should_not_be_degenerate(self, mode_cli, duckdb_conn, oracle_solver):
@@ -293,9 +251,9 @@ class TestSolidBranches:
             "MAXIMIZE SUM(buy)"
         )
         result = _diagnose(cli, sql)
-        edits = [f for f in _flat(result) if f["edit_source"] == "source_literal"]
-        assert [f["clause"] for f in edits] == ["SUM(buy * l_extendedprice) <= 100"], edits
-        budget = re.fullmatch(r"SUM\(buy \* l_extendedprice\) <= (\S+)", edits[0]["suggested_change"])
+        edits = _edits(_flat(result))
+        assert [(f["clause"], f["kind"]) for f in edits] == [("SUM(buy * l_extendedprice) <= 100", "change literal")]
+        budget = re.fullmatch(r"SUM\(buy \* l_extendedprice\) <= (\S+)", edits[0]["repair"])
         assert budget, edits
 
         prices = [
@@ -312,5 +270,5 @@ class TestSolidBranches:
         oracle_solver.set_objective({f"buy_{i}": 1.0 for i in range(len(prices))}, ObjSense.MAXIMIZE)
         expected = oracle_solver.solve()
         assert expected.status == SolverStatus.OPTIMAL
-        achieved = float(_attr(_rows(result), "model", "achievable_objective"))
+        achieved = _objective(_flat(result))
         assert achieved == pytest.approx(expected.objective_value, abs=SOLVER)

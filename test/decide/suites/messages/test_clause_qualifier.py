@@ -51,20 +51,20 @@ def test_drop_label_quotes_the_scope(decidb_cli):
         DECIDE x(BOOL) SUCH THAT when p per g: sum(x) <> 1 AND when p per g: sum(x) <> 0 AND
         when p per g: sum(x) <> 2 MINIMIZE SUM(x)"""
     findings, text = _diagnosis(decidb_cli, sql)
-    assert findings["when p per g: sum(x) <> 0"]["edit_source"] == "remove_only", text
+    assert findings["when p per g: sum(x) <> 0"]["kind"] == "remove rule", text
 
 
 def test_loosen_label_and_suggestion_quote_the_scope(decidb_cli):
     """`MakeLoosenEdit`: both the clause and the suggested change carry the scope."""
     findings, text = _diagnosis(decidb_cli, _select("when p per g: sum(x) >= 5", var="x(BOOL)"))
-    assert findings["when p per g: sum(x) >= 5"]["suggested_change"] == "when p per g: sum(x) >= 2", text
+    assert findings["when p per g: sum(x) >= 5"]["repair"] == "when p per g: sum(x) >= 2", text
 
 
 def test_virtual_offset_label_and_suggestion_quote_the_scope(decidb_cli):
     """`MakeVirtualOffsetEdit`: a data-backed bound's offset keeps the scope, in the label and the change."""
     sql = f"SELECT id, x FROM {_DATA} DECIDE x(BOOL) SUCH THAT when p: x >= cap MAXIMIZE SUM(x)"
     findings, text = _diagnosis(decidb_cli, sql)
-    assert findings["when p: x >= cap"]["suggested_change"] == "when p: x >= cap - 4", text
+    assert findings["when p: x >= cap"]["repair"] == "when p: x >= cap - 4", text
 
 
 @pytest.mark.smoke
@@ -75,7 +75,7 @@ def test_unreachable_bound_label_quotes_the_scope(decidb_cli):
         SELECT g, x FROM data DECIDE x(INT)
         SUCH THAT x >= 0 AND x <= 6 AND when p per g: min(x) by (g) <= max(cap) by (g) MAXIMIZE SUM(x)"""
     findings, text = _diagnosis(decidb_cli, sql)
-    assert findings["when p per g: min(x) by (g) <= -inf"]["edit_source"] == "unreachable_bound", text
+    assert findings["when p per g: min(x) by (g) <= -inf"]["repair"] == "when p per g: min(x) by (g) <= <bound>", text
 
 
 def test_bool_bound_refusal_quotes_the_scope(decidb_cli):

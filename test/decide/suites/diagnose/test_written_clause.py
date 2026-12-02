@@ -26,8 +26,8 @@ import pytest
 
 from suites.diagnose import relation as _diagnose_relation
 from suites.diagnose.elastic import DATA, Elastic, data, edit
-from testkit.oracle.language import GLOBAL, PER_ROW, AnrModel, Col, Decision, Var, clause, ge, le, reduce
-from testkit.oracle.model import VarType
+from testkit.oracle.language import GLOBAL, PER_ROW, AnrModel, Col, Decision, Objective, Var, clause, ge, le, reduce
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
 _DEPOTS = "(VALUES ('D1', 12000), ('D2', 8000)) D(depotID, opening_cost)"
 _ROUTES = "(VALUES ('T1','D1',500), ('T2','D1',350), ('T3','D2',300)) T(routeID, depotID, capacity)"
@@ -94,8 +94,8 @@ def test_decision_bearing_bound_is_quoted_as_written(decidb_cli, oracle_solver):
     ]
     need = data("SUM(ship) >= need", lambda s: clause(ge(reduce("sum", _SHIP), Col("need") - s)))
     _routes(routes, [need]).judge(oracle_solver, sql, findings)
-    # A bound with no number in the query to retype is a virtual offset, not a literal.
-    assert attrs["ship BETWEEN 0 AND capacity * open"]["edit_source"] == "virtual_offset", attrs
+    # A bound with no number in the query to retype takes an offset, not a new literal.
+    assert attrs["ship BETWEEN 0 AND capacity * open"]["kind"] == "add offset", attrs
 
 
 def test_written_form_is_used_for_a_plain_comparison_too(decidb_cli):
@@ -191,7 +191,7 @@ def test_a_written_bound_that_reads_data_repairs_after_a_literal(decidb_cli, ora
         edit("SUM(x) >= 100", lambda s: clause(ge(reduce("sum", _X), 100 - s), per=GLOBAL)),
     ]
     _mixed([{"id": 1, "cap": 60}], knobs).judge(oracle_solver, sql, findings)
-    assert attrs["SUM(x) >= 100"]["edit_source"] == "source_literal", attrs
+    assert attrs["SUM(x) >= 100"]["kind"] == "change literal", attrs
 
 
 @pytest.mark.parametrize(
@@ -233,13 +233,15 @@ def test_a_data_bound_with_a_decision_reports_per_row_when_expanded(decidb_cli, 
     program.judge(oracle_solver, sql, _diagnose_relation.rows(result))
     rows = [r for r in _diagnose_relation.rows(result) if r["clause"] == "x <= cap * o"]
     assert rows, result.stdout + result.stderr
-    assert {r["edit_source"] for r in rows} == {"expanded_row"}, rows
-    assert all(r["row"] != "NULL" for r in rows), rows
+    assert {r["kind"] for r in rows} == {"add offset"}, rows
+    assert all(r["applies_to"].isdigit() for r in rows), rows
 
 
 @pytest.mark.smoke
 def test_paper_figure_3_keeps_its_repair(decidb_cli, oracle_solver):
-    """Capacity and demand both read data, so the tier ties and the least data offset is the repair."""
+    """Capacity and demand both read data, so the tier ties and the least data offset is the repair. This is the
+    revised paper's Figure 7, and it reads as printed: one offset that applies to all, then the objective the repaired
+    query reaches, which is the oracle's optimum of that query."""
     sql = """
         SELECT routeID, depotID, regionID, open, ship
         DECIDE per depotID: open(BOOL), per routeID: ship(INT)
@@ -286,4 +288,29 @@ def test_paper_figure_3_keeps_its_repair(decidb_cli, oracle_solver):
         ),
     ]
     _routes(routes, floors).judge(oracle_solver, sql, findings)
-    assert attrs["ship BETWEEN 0 AND capacity * open"]["edit_source"] == "virtual_offset", attrs
+    between = "ship BETWEEN 0 AND capacity * open"
+    assert [tuple(r.values())[:5] for r in findings] == [
+        ("infeasible", between, f"{between} + 25", "add offset", "all"),
+        ("infeasible", "NULL", "NULL", "NULL", "NULL"),
+    ], findings
+    assert findings[0]["objective"] == "NULL", findings
+    costs = {"T1": 4, "T2": 6, "T3": 3}
+    model = AnrModel(
+        [
+            {**route, "unit_cost": costs[route["routeID"]], "opening_cost": 12000 if route["depotID"] == "D1" else 8000}
+            for route in routes
+        ],
+        [
+            Decision("ship", key=("routeID",), lb=float("-inf")),
+            Decision("open", key=("depotID",), var_type=VarType.BINARY),
+        ],
+    )
+    repaired = [
+        clause(ge(_SHIP, 0)),
+        clause(le(_SHIP, Col("capacity") * _OPEN + 25)),
+        *(floor.parts[0](0.0) for floor in floors),
+    ]
+    cost = reduce("sum", Col("unit_cost") * _SHIP) + reduce("sum", Col("opening_cost") * _OPEN, per=by_depot)
+    expected = model.solve(oracle_solver, repaired, Objective(ObjSense.MINIMIZE, cost))
+    assert expected.status == SolverStatus.OPTIMAL, expected
+    assert float(findings[1]["objective"]) == pytest.approx(expected.objective), (findings, expected.objective)

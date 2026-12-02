@@ -99,30 +99,3 @@ def test_a_join_source_keeps_its_rows(decidb_cli, oracle_solver):
     """The rule reads the join through its reader; it solves as the solver path does."""
     data = [(1, 9.0, 5, ()), (1, 9.0, 5, ()), (2, 8.0, 5, ()), (2, 8.0, 5, ()), (3, 7.0, 5, ()), (3, 7.0, 5, ())]
     _agree(decidb_cli, oracle_solver, STORED.format(cap=5) + STORED_JOIN, data)
-
-
-def test_diagnose_names_a_join_source_column_by_the_users_name(decidb_cli):
-    """The user's names of the source's columns follow it into the materialized read."""
-    result = decidb_cli.execute_raw(
-        "CREATE OR REPLACE TEMP TABLE cp_items(id INTEGER, w INTEGER, zone VARCHAR, region VARCHAR); "
-        "INSERT INTO cp_items VALUES (1, 1, 'P', 'A'), (2, 2, 'P', 'A'), (3, 3, 'P', 'A'), "
-        "(4, 4, 'Q', 'A'), (5, 5, 'Q', 'A'), (6, 6, 'Q', 'A'); "
-        "CREATE OR REPLACE TEMP TABLE cp_caps(region VARCHAR, cap INTEGER); INSERT INTO cp_caps VALUES ('A', 1); "
-        "SET decide_direct_solve='off'; "
-        "DIAGNOSE SELECT i.zone, buy FROM cp_items i JOIN cp_caps c ON i.region = c.region DECIDE buy(REAL) "
-        "SUCH THAT when i.id <= 3: buy <= 100 AND per i.region: sum(buy) by (i.region) >= c.cap "
-        "MAXIMIZE SUM(buy * i.w);"
-    )
-    assert "when zone = 'Q': buy <= <cap>" in result.stdout, result.stdout
-
-
-def test_diagnose_names_a_distinct_source_column_by_the_users_name(decidb_cli):
-    """The names follow a source the optimizer holds compressed and reads back through a decompressing projection."""
-    result = decidb_cli.execute_raw(
-        "CREATE OR REPLACE TEMP TABLE cp_items(id INTEGER, w INTEGER, zone VARCHAR); "
-        "INSERT INTO cp_items VALUES (1, 1, 'P'), (2, 2, 'P'), (3, 3, 'P'), (4, 4, 'Q'), (5, 5, 'Q'), (6, 6, 'Q'); "
-        "SET decide_direct_solve='off'; "
-        "DIAGNOSE SELECT * FROM (SELECT DISTINCT id, w, zone FROM cp_items) s DECIDE buy(REAL) "
-        "SUCH THAT when id <= 3: buy <= 100 MAXIMIZE SUM(buy * w);"
-    )
-    assert "when zone = 'Q': buy <= <cap>" in result.stdout, result.stdout

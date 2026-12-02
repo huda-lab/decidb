@@ -695,7 +695,7 @@ def test_a_cast_under_a_reducer_prints_as_written(decidb_cli):
     too. The bound is 2.5, so the tightest repair adds 997.5 to reach row 2's 1000."""
     bound = "sum(CAST(CAST(t.w AS DOUBLE) AS DOUBLE))"
     rows, columns = decidb_cli.execute(
-        f"""SELECT clause, suggested_change FROM (DIAGNOSE SELECT id, x
+        f"""SELECT clause, repair FROM (DIAGNOSE SELECT id, x
             FROM (VALUES (1, 1.0::DOUBLE, 0), (2, 1.5::DOUBLE, 1)) t(id, w, v) DECIDE x(REAL)
             SUCH THAT x <= {bound} AND x >= t.v * 1000 MAXIMIZE sum(x)) LIMIT 1"""
     )

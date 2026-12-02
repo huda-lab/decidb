@@ -430,13 +430,19 @@ def _diagnose(cli, clause: str, scope: str = "expanded", rows=T_ROWS):
     result = _diagnose_relation.run(cli, _sql(clause, rows), scope=scope)
     assert_no_internal_leak(result, clause)
     found = _diagnose_relation.rows(result)
-    assert found and all(row["state"] == "infeasible" for row in found), result.stdout
-    return [row for row in found if row["edit_source"] not in ("achievable_objective",)]
+    assert found and all(row["outcome"] == "infeasible" for row in found), result.stdout
+    return _diagnose_relation.edits(found)
 
 
 def _findings(rows):
-    """(group, row, edit_source) per finding: the classes a repair names. Its amounts are the elastic oracle's."""
-    return sorted((row["group"], row["row"], row["edit_source"]) for row in rows)
+    """(applies_to, kind) per finding: the classes a repair names. Its amounts are the elastic oracle's."""
+    return sorted((row["applies_to"], row["kind"]) for row in rows)
+
+
+def _key_text(values):
+    """Key values as `applies_to` lists a class: one value as its text, several in parentheses, NULL as `NULL`."""
+    texts = ["NULL" if v is None else str(v) for v in values]
+    return texts[0] if len(texts) == 1 else f"({', '.join(texts)})"
 
 
 _X, _Y = Var("x"), Var("y")
@@ -447,8 +453,8 @@ _SIGNED = Decision("x", lb=float("-inf"))
 
 
 def _knob(text, statement, key=GLOBAL, tier=edit):
-    """`text` as a knob whose classes are `key`'s values, each named `t.<column> = '<value>'` (D28)."""
-    label = (lambda row, column=key[0]: f"t.{column} = '{row[column]}'") if key else None
+    """`text` as a knob whose classes are `key`'s values, each named by its values (D28)."""
+    label = (lambda row: _key_text([row[column] for column in key])) if key else None
     return tier(text, statement, key=key, label=label)
 
 
@@ -476,9 +482,9 @@ def test_a_per_key_finer_than_the_by_key_reports_once_per_class(decidb_cli, orac
     text = "per t.depot: sum(x) by (t.region) >= 100"
     findings = _findings(_judged(decidb_cli, oracle_solver, text, [_region_floor(text)]))
     assert findings == [
-        ("t.depot = 'D1'", "NULL", "expanded_group"),
-        ("t.depot = 'D2'", "NULL", "expanded_group"),
-        ("t.depot = 'D3'", "NULL", "expanded_group"),
+        ("D1", "change literal"),
+        ("D2", "change literal"),
+        ("D3", "change literal"),
     ]
 
 
@@ -488,9 +494,9 @@ def test_a_hard_min_or_max_reports_once_per_class_too(decidb_cli, oracle_solver)
     text = "per t.depot: max(x) by (t.region) >= 50"
     findings = _findings(_judged(decidb_cli, oracle_solver, text, [_region_floor(text, "max", 50)]))
     assert findings == [
-        ("t.depot = 'D1'", "NULL", "expanded_group"),
-        ("t.depot = 'D2'", "NULL", "expanded_group"),
-        ("t.depot = 'D3'", "NULL", "expanded_group"),
+        ("D1", "change literal"),
+        ("D2", "change literal"),
+        ("D3", "change literal"),
     ]
 
 
@@ -535,34 +541,34 @@ _GROUPED_KINDS = {
         pytest.param(
             "per t.depot: max(t.cap * x) by (t.region) <= -10",
             [
-                ("t.depot = 'D1'", "NULL", "expanded_group"),
-                ("t.depot = 'D2'", "NULL", "expanded_group"),
-                ("t.depot = 'D3'", "NULL", "expanded_group"),
+                ("D1", "change literal"),
+                ("D2", "change literal"),
+                ("D3", "change literal"),
             ],
             id="easy-max-per-key",
         ),
         pytest.param(
             "max(t.cap * x) by (t.region) <= -10",
-            [("t.region = 'E'", "NULL", "expanded_group"), ("t.region = 'W'", "NULL", "expanded_group")],
+            [("E", "change literal"), ("W", "change literal")],
             id="easy-max-no-per",
         ),
         pytest.param(
             "per t.region: max(x) by (t.region) <= min(t.cap) by (t.region) - 30",
-            [("t.region = 'E'", "NULL", "expanded_group"), ("t.region = 'W'", "NULL", "expanded_group")],
+            [("E", "add offset"), ("W", "add offset")],
             id="easy-max-group-bound",
         ),
         pytest.param(
             "per t.depot: sum(x) + max(x) <= -5",
             [
-                ("t.depot = 'D1'", "NULL", "expanded_group"),
-                ("t.depot = 'D2'", "NULL", "expanded_group"),
-                ("t.depot = 'D3'", "NULL", "expanded_group"),
+                ("D1", "change literal"),
+                ("D2", "change literal"),
+                ("D3", "change literal"),
             ],
             id="composed-per-key",
         ),
         pytest.param(
             "when t.id > 0: sum(x) + max(x) <= -5",
-            [("NULL", "NULL", "source_literal")],
+            [("all", "change literal")],
             id="composed-no-per",
         ),
     ],
@@ -577,7 +583,7 @@ def test_every_grouped_clause_kind_reports_once_per_class(decidb_cli, oracle_sol
     assert _findings(_judged(decidb_cli, oracle_solver, clause_text, knobs)) == sorted(expected)
     # The query scope still folds each clause into one edit.
     folded = _findings(_judged(decidb_cli, oracle_solver, clause_text, knobs, scope="query"))
-    assert len(folded) == 1 and folded[0][0] == "NULL" and folded[0][1] == "NULL", folded
+    assert len(folded) == 1 and folded[0][0] == "all", folded
 
 
 def test_an_infinity_norm_echo_pastes_back(decidb_cli, oracle_solver):
@@ -594,7 +600,7 @@ def test_an_infinity_norm_echo_pastes_back(decidb_cli, oracle_solver):
     )
     knobs = [edit("x >= 12", lambda s: clause(ge(_X, 12 - s))), edit(text, norm)]
     rows = _judged(decidb_cli, oracle_solver, f"x >= 12 AND {text}", knobs, "query", decisions=[_SIGNED])
-    change = {row["clause"]: row["suggested_change"] for row in rows}[text]
+    change = {row["clause"]: row["repair"] for row in rows}[text]
     _plan(decidb_cli, _sql(change))
 
 
@@ -603,7 +609,7 @@ def test_a_per_key_equal_to_the_by_key_reports_once_per_group(decidb_cli, oracle
     """`per t.region: ... by (t.region)`: the class is the group."""
     text = "per t.region: sum(x) by (t.region) >= 100"
     findings = _findings(_judged(decidb_cli, oracle_solver, text, [_region_floor(text, key=_REGION)]))
-    assert findings == [("t.region = 'E'", "NULL", "expanded_group"), ("t.region = 'W'", "NULL", "expanded_group")]
+    assert findings == [("E", "change literal"), ("W", "change literal")]
 
 
 def test_no_per_key_reports_once_per_group(decidb_cli, oracle_solver):
@@ -612,7 +618,7 @@ def test_no_per_key_reports_once_per_group(decidb_cli, oracle_solver):
     text = "sum(x) by (t.region) >= 100"
     knob = _knob(text, lambda s: clause(ge(reduce("sum", _X, by=_REGION), 100 - s)), _REGION)
     findings = _findings(_judged(decidb_cli, oracle_solver, text, [knob]))
-    assert findings == [("t.region = 'E'", "NULL", "expanded_group"), ("t.region = 'W'", "NULL", "expanded_group")]
+    assert findings == [("E", "change literal"), ("W", "change literal")]
 
 
 def test_a_when_in_front_limits_the_classes_to_the_kept_rows(decidb_cli, oracle_solver):
@@ -622,9 +628,9 @@ def test_a_when_in_front_limits_the_classes_to_the_kept_rows(decidb_cli, oracle_
     knob = _region_floor(text, when=lambda row: row["id"] != 2)
     findings = _findings(_judged(decidb_cli, oracle_solver, text, [knob]))
     assert findings == [
-        ("t.depot = 'D1'", "NULL", "expanded_group"),
-        ("t.depot = 'D2'", "NULL", "expanded_group"),
-        ("t.depot = 'D3'", "NULL", "expanded_group"),
+        ("D1", "change literal"),
+        ("D2", "change literal"),
+        ("D3", "change literal"),
     ]
 
 
@@ -634,10 +640,10 @@ def test_a_row_with_a_null_class_key_stands_for_no_class(decidb_cli, oracle_solv
     rows = (T_ROWS[0], (2, None, "E", 20), T_ROWS[2], T_ROWS[3])
     text = "per t.depot: sum(x) by (t.region) >= 100"
     found = _judged(decidb_cli, oracle_solver, text, [_region_floor(text)], rows=rows)
-    assert _findings([row for row in found if row["edit_source"] == "expanded_group"]) == [
-        ("t.depot = 'D1'", "NULL", "expanded_group"),
-        ("t.depot = 'D2'", "NULL", "expanded_group"),
-        ("t.depot = 'D3'", "NULL", "expanded_group"),
+    assert _findings([row for row in found if row["clause"] == text]) == [
+        ("D1", "change literal"),
+        ("D2", "change literal"),
+        ("D3", "change literal"),
     ]
 
 
@@ -648,7 +654,7 @@ def test_a_per_key_that_is_null_on_every_kept_row_has_no_instance_to_diagnose(de
         decidb_cli, _sql("per t.depot: sum(x) by (t.region) >= 100", rows), scope="expanded"
     )
     found = _diagnose_relation.rows(result)
-    assert [row["state"] for row in found] == ["feasible"], found
+    assert [row["outcome"] for row in found] == ["feasible"], found
 
 
 def test_a_group_keeps_its_name_when_a_later_clause_reads_its_key_on_more_rows(decidb_cli, oracle_solver):
@@ -662,30 +668,28 @@ def test_a_group_keeps_its_name_when_a_later_clause_reads_its_key_on_more_rows(d
         _knob(cap, lambda s: clause(le(reduce("sum", _X, by=_REGION), 1000 + s), per=_REGION), _REGION),
     ]
     findings = _findings(_judged(decidb_cli, oracle_solver, f"{floor} AND {cap}", knobs))
-    assert findings == [("t.region = 'W'", "NULL", "expanded_group")]
+    assert findings == [("W", "change literal")]
 
 
 @pytest.mark.smoke
 def test_the_query_scope_still_folds_a_clause_into_one_edit(decidb_cli):
-    """The default scope reports one clause-level edit with no group, as before."""
+    """The default scope reports one clause-level edit that applies to all, as before."""
     findings = _findings(_diagnose(decidb_cli, "per t.depot: sum(x) by (t.region) >= 100", scope="query"))
-    assert findings == [("NULL", "NULL", "source_literal")], findings
+    assert findings == [("all", "change literal")], findings
 
 
 def test_per_global_is_one_class(decidb_cli, oracle_solver):
-    """`per (): sum(x) by () >= 100` has one class and no key value: one finding, no group.
+    """`per (): sum(x) by () >= 100` has one class and no key value: one finding, applying to all.
     The echo is the clause as written, `by ()` included."""
     text = "per (): sum(x) by () >= 100"
     knob = edit(text, lambda s: clause(ge(reduce("sum", _X), 100 - s), per=GLOBAL))
     findings = _judged(decidb_cli, oracle_solver, text, [knob])
-    assert [(row["clause"], row["group"], row["row"], row["edit_source"]) for row in findings] == [
-        (text, "NULL", "NULL", "source_literal")
-    ]
+    assert [(row["clause"], row["applies_to"], row["kind"]) for row in findings] == [(text, "all", "change literal")]
 
 
 def test_per_global_equality_reports_once(decidb_cli, oracle_solver):
     """`per (): max(t.cap * x) = -10`: its `<=` half bounds every member, and `per ()` is one
-    class with no key value, so it reports once with no group or row, as `<= -10` alone
+    class with no key value, so it reports once applying to all, as `<= -10` alone
     does. An `=` on a MAX is a range, its ends moving apart (done.md)."""
     text = "per (): max(t.cap * x) = -10"
     peak = lambda: reduce("max", Col("cap") * _X)
@@ -695,7 +699,7 @@ def test_per_global_equality_reports_once(decidb_cli, oracle_solver):
         lambda s: clause(le(peak(), -10 + s), per=GLOBAL),
     )
     findings = _judged(decidb_cli, oracle_solver, text, [knob])
-    assert _findings(findings) == [("NULL", "NULL", "source_literal")], findings
+    assert _findings(findings) == [("all", "change literal")], findings
 
 
 @pytest.mark.parametrize(
@@ -703,12 +707,12 @@ def test_per_global_equality_reports_once(decidb_cli, oracle_solver):
     [
         pytest.param(
             "per t.region: abs(sum(x) by (t.region) - 100) <= 5",
-            [("t.region = 'E'", "NULL", "expanded_group"), ("t.region = 'W'", "NULL", "expanded_group")],
+            [("E", "change literal"), ("W", "change literal")],
             id="per-key",
         ),
         pytest.param(
             "per row: x >= 18",
-            [("NULL", "1", "expanded_row"), ("NULL", "4", "expanded_row")],
+            [("1", "change literal"), ("4", "change literal")],
             id="per-row",
         ),
     ],
@@ -727,7 +731,7 @@ def test_a_bound_folded_into_a_column_box_reports_per_class(decidb_cli, oracle_s
     found = _judged(decidb_cli, oracle_solver, clause_text, [knob], decisions=decisions)
     assert _findings(found) == sorted(expected)
     folded = _findings(_judged(decidb_cli, oracle_solver, clause_text, [knob], "query", decisions=decisions))
-    assert len(folded) == 1 and folded[0][0] == "NULL" and folded[0][1] == "NULL", folded
+    assert len(folded) == 1 and folded[0][0] == "all", folded
 
 
 def _region_caps(row):
@@ -748,7 +752,7 @@ def test_a_keyed_decision_bound_reports_per_class(decidb_cli, oracle_solver):
         MAXIMIZE SUM(x)"""
     result = _diagnose_relation.run(decidb_cli, sql, scope="expanded")
     assert_no_internal_leak(result, "keyed y")
-    rows = [row for row in _diagnose_relation.rows(result) if row["edit_source"] != "achievable_objective"]
+    rows = _diagnose_relation.edits(_diagnose_relation.rows(result))
     model = AnrModel(table_rows(T_COLUMNS, T_ROWS), [Decision("x"), Decision("y", key=_REGION, lb=float("-inf"))])
     knobs = [
         _CAP,
@@ -762,8 +766,8 @@ def test_a_keyed_decision_bound_reports_per_class(decidb_cli, oracle_solver):
     ]
     Elastic(model, knobs, scope="expanded").judge(oracle_solver, sql, rows)
     assert _findings(rows) == [
-        ("t.region = 'E'", "NULL", "expanded_group"),
-        ("t.region = 'W'", "NULL", "expanded_group"),
+        ("E", "change literal"),
+        ("W", "change literal"),
     ]
 
 
@@ -774,12 +778,10 @@ def test_a_keyed_decision_bound_reports_per_class(decidb_cli, oracle_solver):
         pytest.param(True, id="declared_before_from"),
     ],
 )
-def test_a_declaration_key_is_quoted_as_written_in_a_group(decidb_cli, decide_first):
+def test_a_declaration_keys_classes_are_named_by_their_values(decidb_cli, decide_first):
     """`per "D"."region": y(INT)` is the only place the query writes the key (the clauses write
-    `region`), and a key is named where it is first written, so the group quotes the
-    declaration's text. Without the declaration's span the key reprints as `D.region`. The
-    split clause order (`DECIDE` before `FROM`) keeps the FROM text between the declaration
-    and SUCH THAT out of every cut."""
+    `region`); each finding applies to one class, named by its value, whichever order the
+    `DECIDE` and `FROM` come in."""
     declaration = 'DECIDE ship(INT), per "D"."region": y(INT)'
     tail = "SUCH THAT ship <= S.demand AND per region: y >= 8 AND per region: y <= 5 MAXIMIZE SUM(ship)"
     select = "SELECT shipmentID, ship, y"
@@ -787,10 +789,8 @@ def test_a_declaration_key_is_quoted_as_written_in_a_group(decidb_cli, decide_fi
     sql = f"{select} {order[0]} {order[1]} {tail}"
     result = _diagnose_relation.run(decidb_cli, sql, scope="expanded")
     assert_no_internal_leak(result, "declaration key")
-    rows = [row for row in _diagnose_relation.rows(result) if row["edit_source"] != "achievable_objective"]
-    assert sorted(row["group"] for row in rows) == [
-        f'"D"."region" = {region}' for region in ("'East'", "'West'")
-    ], result.stdout
+    rows = _diagnose_relation.edits(_diagnose_relation.rows(result))
+    assert sorted(row["applies_to"] for row in rows) == ["East", "West"], result.stdout
 
 
 def test_a_kept_row_finding_offsets_the_bound_as_written(decidb_cli, oracle_solver):
@@ -800,8 +800,8 @@ def test_a_kept_row_finding_offsets_the_bound_as_written(decidb_cli, oracle_solv
     text = "x >= 0.5 * sum(x) by (t.region) + 20"
     knob = data(text, lambda s: clause(ge(_X, 0.5 * reduce("sum", _X, by=_REGION) + 20 - s)), key=PER_ROW)
     rows = _judged(decidb_cli, oracle_solver, text, [knob])
-    assert sorted((row["row"], row["clause"], row["edit_source"]) for row in rows) == [
-        (str(i), text, "expanded_row") for i in range(1, 5)
+    assert sorted((row["applies_to"], row["clause"], row["kind"]) for row in rows) == [
+        (str(i), text, "add offset") for i in range(1, 5)
     ]
 
 
@@ -810,28 +810,23 @@ def test_a_kept_row_finding_offsets_the_bound_as_written(decidb_cli, oracle_solv
     [
         pytest.param(
             "per t.depot: sum(x) by (t.region) >= 'inf'::DOUBLE",
-            [("t.depot = 'D1'", "NULL"), ("t.depot = 'D2'", "NULL"), ("t.depot = 'D3'", "NULL")],
-            [("t.depot = 'D1'", "NULL"), ("t.depot = 'D2'", "NULL"), ("t.depot = 'D3'", "NULL")],
+            ["all"],
+            ["D1", "D2", "D3"],
             id="per-key",
         ),
-        pytest.param(
-            "sum(x) by (t.region) >= 'inf'::DOUBLE",
-            [("NULL", "NULL")],
-            [("t.region = 'E'", "NULL"), ("t.region = 'W'", "NULL")],
-            id="no-per",
-        ),
-        pytest.param("per (): sum(x) >= 'inf'::DOUBLE", [("NULL", "NULL")], [("NULL", "NULL")], id="per-global"),
+        pytest.param("sum(x) by (t.region) >= 'inf'::DOUBLE", ["all"], ["E", "W"], id="no-per"),
+        pytest.param("per (): sum(x) >= 'inf'::DOUBLE", ["all"], ["all"], id="per-global"),
     ],
 )
 def test_an_unreachable_bound_names_its_classes(decidb_cli_gurobi, decidb_cli_highs, clause, query, expanded):
-    """An unreachable bound names the values of its `per` key in either scope -- never the
-    `by` groups (E, W) -- and the kept rows of a clause with no `per` key in the expanded
-    scope only. The model is answered before any backend, so both give the same names."""
+    """In the expanded scope an unreachable bound names the values of its `per` key -- never the
+    `by` groups (E, W) -- and the groups of a clause with no `per` key; the query scope reports the
+    clause once. The model is answered before any backend, so both give the same names."""
     for cli in (decidb_cli_gurobi, decidb_cli_highs):
         for scope, expected in (("query", query), ("expanded", expanded)):
             rows = _diagnose(cli, clause, scope=scope)
-            assert all(row["edit_source"] == "unreachable_bound" for row in rows), rows
-            assert sorted((row["group"], row["row"]) for row in rows) == expected, (scope, rows)
+            assert all("<bound>" in row["repair"] and row["kind"] == "change literal" for row in rows), rows
+            assert sorted(row["applies_to"] for row in rows) == expected, (scope, rows)
 
 
 def test_an_absorbed_bound_shares_no_slack_with_a_composed_clause(decidb_cli, oracle_solver):
@@ -847,7 +842,7 @@ def test_an_absorbed_bound_shares_no_slack_with_a_composed_clause(decidb_cli, or
         MAXIMIZE SUM(x)"""
     result = _diagnose_relation.run(decidb_cli, sql)
     assert_no_internal_leak(result, "composed and absorbed")
-    rows = [row for row in _diagnose_relation.rows(result) if row["edit_source"] != "achievable_objective"]
+    rows = _diagnose_relation.edits(_diagnose_relation.rows(result))
     x, y, z, w = (Var(name) for name in "xyzw")
     model = AnrModel([{"k": 1}, {"k": 2}], [Decision(name) for name in "xyzw"])
     knobs = [
@@ -873,7 +868,7 @@ def test_a_min_bound_over_a_keyed_decision_is_diagnosed(decidb_cli, oracle_solve
         MAXIMIZE SUM(x)"""
     result = _diagnose_relation.run(decidb_cli, sql)
     assert_no_internal_leak(result, clause_text)
-    rows = [row for row in _diagnose_relation.rows(result) if row["edit_source"] != "achievable_objective"]
+    rows = _diagnose_relation.edits(_diagnose_relation.rows(result))
     model = AnrModel(table_rows(T_COLUMNS, T_ROWS), [Decision("x", key=_DEPOT, lb=float("-inf"))])
     per = GLOBAL if clause_text.startswith("per ()") else PER_ROW
     knobs = [
@@ -915,7 +910,7 @@ def test_a_slack_a_hair_above_a_whole_number_reads_as_it(decidb_cli, oracle_solv
     text = f"{_NOT_NEGATIVE} AND {_COMPOSED} AND per row: x >= 18"
     rows = _judged(decidb_cli, oracle_solver, text, _composed_knobs(), decisions=[_SIGNED])
     composed = [row for row in rows if row["clause"] == _COMPOSED]
-    assert len(composed) == 1 and float(composed[0]["amount"]).is_integer(), rows
+    assert len(composed) == 1 and _diagnose_relation.amount(composed[0]).is_integer(), rows
 
 
 #: A written bound that is neither a constant nor a query-wide value is a virtual offset (done.md, "Slack-scope
@@ -930,14 +925,7 @@ _OFFSET_BOUNDS = {
     "clause_text",
     [
         pytest.param("x > sum(x) by (t.region) + 3", id="strict"),
-        pytest.param(
-            "x = 0.5 * sum(x) by (t.region) + 20",
-            id="equal",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="BUG-58: an `=` repair's amount is unsigned where its text moves the bound down",
-            ),
-        ),
+        pytest.param("x = 0.5 * sum(x) by (t.region) + 20", id="equal"),
     ],
 )
 def test_an_offset_bound_keeps_its_operator_and_moves_the_right_way(decidb_cli, oracle_solver, clause_text):
@@ -950,32 +938,7 @@ def test_an_offset_bound_keeps_its_operator_and_moves_the_right_way(decidb_cli, 
     assert [row["clause"] for row in rows] == [clause_text] * len(T_ROWS), rows
     folded = _judged(decidb_cli, oracle_solver, clause_text, [knob], "query")
     assert [row["clause"] for row in folded] == [clause_text], folded
-    _plan(decidb_cli, _sql(folded[0]["suggested_change"]))
-
-
-def test_the_unbounded_remedy_names_a_key_column_as_written(decidb_cli, oracle_solver):
-    """The cap DIAGNOSE prescribes for an unbounded slice names the column as the clause
-    does -- `t.depot`, a key column, already SQL -- so it pastes back and binds, and with any cap in its place the
-    query is bounded (the language oracle)."""
-    sql = f"""
-        SELECT id, x {table('t', T_COLUMNS, T_ROWS)}
-        DECIDE x(INT)
-        SUCH THAT when t.region = 'E': x <= t.cap AND per t.depot: sum(x) by (t.depot) >= 1
-        MAXIMIZE SUM(x)"""
-    result = _diagnose_relation.run(decidb_cli, sql)
-    assert_no_internal_leak(result, "unbounded remedy")
-    assert [(row["state"], row["suggested_change"]) for row in _diagnose_relation.rows(result)] == [
-        ("unbounded", "when t.depot = 'D3': x <= <cap>")
-    ], result.stdout
-    _plan(decidb_cli, sql.replace("MAXIMIZE", "AND when t.depot = 'D3': x <= 7 MAXIMIZE"))
-    model = AnrModel(table_rows(T_COLUMNS, T_ROWS), [Decision("x")])
-    clauses = [
-        clause(le(_X, Col("cap")), when=lambda row: row["region"] == "E"),
-        clause(ge(reduce("sum", _X, by=_DEPOT), 1), per=_DEPOT),
-        clause(le(_X, 7), when=lambda row: row["depot"] == "D3"),
-    ]
-    capped = model.solve(oracle_solver, clauses, Objective(ObjSense.MAXIMIZE, reduce("sum", _X)))
-    assert capped.status == SolverStatus.OPTIMAL, capped
+    _plan(decidb_cli, _sql(folded[0]["repair"]))
 
 
 def _squares(instances):
@@ -1024,20 +987,20 @@ def _quadratic(text):
         pytest.param(
             "per t.depot: sum(power(x - 20, 2)) by (t.region) <= 4",
             [
-                ("t.depot = 'D1'", "NULL", "expanded_group"),
-                ("t.depot = 'D2'", "NULL", "expanded_group"),
-                ("t.depot = 'D3'", "NULL", "expanded_group"),
+                ("D1", "change literal"),
+                ("D2", "change literal"),
+                ("D3", "change literal"),
             ],
             id="per-key",
         ),
         pytest.param(
             "sum(power(x - 20, 2)) by (t.region) <= 4",
-            [("t.region = 'E'", "NULL", "expanded_group"), ("t.region = 'W'", "NULL", "expanded_group")],
+            [("E", "change literal"), ("W", "change literal")],
             id="no-per",
         ),
         pytest.param(
             "per row: power(x - 20, 2) <= 4",
-            [("NULL", "1", "expanded_row"), ("NULL", "4", "expanded_row")],
+            [("1", "change literal"), ("4", "change literal")],
             id="per-row",
         ),
     ],
@@ -1055,7 +1018,7 @@ def test_a_quadratic_edit_over_every_group_names_none(decidb_cli_gurobi, oracle_
     group, as a linear clause's edit does (ReadElasticEdits, the quadratic query-scope branch)."""
     text = "sum(power(x - 20, 2)) by (t.region) <= 4"
     findings = _findings(_judged(decidb_cli_gurobi, oracle_solver, text, [_quadratic(text)], "query"))
-    assert findings == [("NULL", "NULL", "source_literal")], findings
+    assert findings == [("all", "change literal")], findings
 
 
 def test_a_per_row_quadratic_clause_names_each_class(decidb_cli_gurobi):
@@ -1068,8 +1031,8 @@ def test_a_per_row_quadratic_clause_names_each_class(decidb_cli_gurobi):
         SUCH THAT y <= t.cap AND per t.depot: power(y - 20, 2) <= 4
         MAXIMIZE SUM(y)"""
     rows = _diagnose_relation.rows(_diagnose_relation.run(decidb_cli_gurobi, sql, scope="expanded"))
-    groups = sorted((row["group"], row["edit_source"]) for row in rows if row["clause"] != "NULL")
-    assert groups == [("t.depot = 'D1'", "expanded_group"), ("t.depot = 'D3'", "expanded_group")], rows
+    groups = sorted((row["applies_to"], row["kind"]) for row in _diagnose_relation.edits(rows))
+    assert groups == [("D1", "change literal"), ("D3", "change literal")], rows
 
 
 def test_diagnose_echo_of_a_decision_beside_its_reducer_pastes_back(decidb_cli, oracle_solver):
@@ -1079,7 +1042,7 @@ def test_diagnose_echo_of_a_decision_beside_its_reducer_pastes_back(decidb_cli, 
     knob = data(echo, lambda s: clause(ge(_X, 0.5 * reduce("sum", _X) + 1 - s)), key=PER_ROW)
     rows = _judged(decidb_cli, oracle_solver, "per row: x >= 0.5 * sum(x) by () + 1", [knob], "query")
     assert [row["clause"] for row in rows] == [echo], rows
-    _plan(decidb_cli, _sql(rows[0]["suggested_change"]))
+    _plan(decidb_cli, _sql(rows[0]["repair"]))
 
 
 def test_diagnose_names_functions_as_the_scope_spellings_write_them(decidb_cli, oracle_solver):
@@ -1102,7 +1065,8 @@ def test_an_unreachable_bound_quotes_the_scope_in_front(decidb_cli_highs, clause
     trailing after it with its colon. HiGHS cannot load such a row, so this is the
     verdict reached before any backend reads the model."""
     rows = _diagnose(decidb_cli_highs, clause, scope="query")
-    assert [(row["clause"], row["edit_source"]) for row in rows] == [(quoted, "unreachable_bound")], rows
+    assert [(row["clause"], row["kind"]) for row in rows] == [(quoted, "change literal")], rows
+    assert "<bound>" in rows[0]["repair"], rows
 
 
 def test_a_finding_names_a_class_by_its_value_wherever_its_row_lies(decidb_cli):
@@ -1112,5 +1076,5 @@ def test_a_finding_names_a_class_by_its_value_wherever_its_row_lies(decidb_cli):
         SELECT id, x FROM (SELECT id, id // 2 AS k FROM range(5000) r(id)) t
         DECIDE x(BOOL) SUCH THAT per t.k: sum(x) by (t.k) >= 3 MAXIMIZE SUM(x)"""
     rows = _diagnose_relation.rows(_diagnose_relation.run(decidb_cli, sql, scope="expanded"))
-    named = sorted(row["group"] for row in rows if row["edit_source"] == "expanded_group")
-    assert named == sorted(f"t.k = {k}" for k in range(2500)), named[:20]
+    named = sorted(row["applies_to"] for row in _diagnose_relation.edits(rows))
+    assert named == sorted(str(k) for k in range(2500)), named[:20]
