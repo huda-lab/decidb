@@ -42,7 +42,7 @@ The facade's `DisambiguateInfOrUnbd` (`ilp_solver.cpp`) runs a zero-objective fe
 treats residual `INF_OR_UNBD` as:
 
 - **ray present** → the unbounded terminal, with the standard unbounded findings. When the engine cannot name a
-  variable, the `undiagnosed` finding keeps `state = 'infeasible or unbounded'` so the ambiguity is not hidden.
+  decision, the relation's one row keeps `outcome = 'infeasible or unbounded'` so the ambiguity is not hidden.
 - **no ray** → the infeasible terminal: no improving direction exists, so the failure resolves toward infeasible.
 
 An unprefixed query suppresses both branches and returns the plain `INF_OR_UNBD` error.
@@ -50,7 +50,7 @@ An unprefixed query suppresses both branches and returns the plain `INF_OR_UNBD`
 **Why a ray decides.** The ray check uses no Gurobi-only status API. A found ray is a sound witness that an improving
 direction exists; no ray means the openness presolve feared is not there. A found ray means unbounded only if a
 feasible point exists, and the router does not pay for a separate feasibility check: when the engine cannot name a
-variable, the finding keeps the ambiguous state.
+decision, the one row keeps the ambiguous outcome.
 
 ## The operator switch (engine selection)
 
@@ -61,27 +61,20 @@ operator keeps the switch, the hand-off and the readback:
 
 - `SOLVED` → store the solution and indexer (and `ClearDecideDiagnostic`, so a `DIAGNOSE` above this operator reports
   `feasible`). A `SUBOPTIMAL` result adds the "not proven best" caveat on stderr.
-- `UNBOUNDED` → build the per-variable labels; `UnboundedTerminal` builds the categorical-candidate provider over the
-  buffered rows and runs `DiagnoseUnbounded`; and
-  `report(...)` the findings; when the engine names no variable, report an `undiagnosed` finding carrying the reason
-  (`../unbounded/done.md`).
+- `UNBOUNDED` → build the per-variable labels and each decision's declaration (`BuildVarDeclarations`);
+  `UnboundedTerminal` runs `DiagnoseUnbounded` and `report(...)`s the findings; when the engine names no decision, it
+  reports the outcome alone (`../unbounded/done.md`).
 - `INFEASIBLE` → build the per-variable labels; `InfeasibleTerminal` formulates the repair model
   (`FormulateElasticModel`), builds the `InfeasibleDiagnosisInput` (that model, its indexer, labels and an injected
-  solve callback) and runs `DiagnoseInfeasible`; the operator `report(...)`s the findings; when the engine declines,
-  report an `undiagnosed` finding saying whether diagnosis ran out of time or found no loosening that helps. The engine
-  is documented in `../infeasible/done.md`.
+  solve callback) and runs `DiagnoseInfeasible`; the operator `report(...)`s the findings; when the engine declines
+  (no loosening helps, or the repair model does not solve), it reports the outcome alone. The engine is documented in
+  `../infeasible/done.md`.
 - `UNDIAGNOSED` → the plain static solver error (`ThrowDecideSolveError`).
 
 `report(...)` is the operator-local lambda that writes a diagnosis to the statement-scoped handoff and sets
 `gstate.diagnosis_only`, so the operator emits no rows and the `DIAGNOSE` operator above consumes the findings as the
 statement's answer. It is only reached under the prefix; an unprefixed failure always lands on `UNDIAGNOSED` and
 raises. No call site checks inline whether an engine exists.
-
-**Candidate provider.** The unbounded engine needs categorical groupings to characterize *which* instances escape.
-Assembling them reads the input's named columns, the keyed decisions' key scopes (`KeyedScopeInfo`) and `GroupColumn`,
-so it cannot live in the pure router. It is a stateful functor, `UnboundedCandidateProvider` (`physical_decide.cpp`),
-constructed in the `UNBOUNDED` arm as the engine's `get_candidates`. It caches its per-row candidates and each key
-scope's class candidates across the engine's per-variable calls.
 
 ## Tests
 

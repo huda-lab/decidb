@@ -1,4 +1,4 @@
--- An exclusion that leaves a BOOL no value: an `<>` clause cannot be loosened, only removed (remove_only).
+-- An exclusion that leaves a BOOL no value: an `<>` clause cannot be loosened, only removed (kind `remove rule`).
 SELECT l_orderkey, l_linenumber, x
 DECIDE x(BOOL)
 FROM lineitem

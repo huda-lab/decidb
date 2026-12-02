@@ -1,4 +1,5 @@
--- An unbounded query: every row's `buy` grows without bound (runaway_+inf, counted per row).
+-- An unbounded query: every row's `buy` grows without bound. The repair caps the declaration (`buy <= <cap>`,
+-- kind `add bound`).
 SELECT l_orderkey, l_linenumber, buy
 DECIDE buy(REAL)
 FROM lineitem

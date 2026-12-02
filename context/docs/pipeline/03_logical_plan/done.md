@@ -18,7 +18,7 @@ It contains no solver-specific structures and no execution mechanics.
 `is_boolean_var`, `variable_scopes`), `keys`, `keyed_scopes`, `frames`, `clauses` with their
 `constraint_sources`, `objective`, `sense`, `objective_constant_offset`, `source_text`, `signatures`,
 `computed_values`, the objective's texts (`written_objective`, `canonical_objective`,
-`objective_canonical_differs`), `source_columns` and the reducer records (`bound_aggregates`).
+`objective_canonical_differs`) and the reducer records (`bound_aggregates`).
 
 `clauses` is a `vector<BoundDecideClause>` (`decide_tree_terms.hpp`), one record per row of SUCH THAT, in written
 order with the rows a rewrite adds after them; `objective` is one more record, with a null `body` when the query
@@ -387,9 +387,8 @@ otherwise silently opts them out, and the operator then reads a logical index as
 chunk position. A single-table source hides the bug entirely, because the two
 indexings coincide there; it surfaces only once a join reorders columns.
 
-Arms kept as guards (BLOAT-28): `DecideSourceColumnKey`'s `slot >= column_ids.size()` (a scan with no column ids
-answers the binding `(table_index, 0)`, which names no column) and `EnumerateExpressions`' null `constraints`
-check (the rewrites detach the clause and reinstall it). No query reaches them.
+Arm kept as a guard (BLOAT-28): `EnumerateExpressions`' null `constraints` check (the rewrites detach the clause and
+reinstall it). No query reaches it.
 
 ---
 
@@ -433,7 +432,7 @@ binding fact, and the parser cannot see it (the clause may sit inside a subquery
 `LogicalDecide` and `LogicalDecideDiagnose` are serialized by DuckDB's generator.
 The field list lives in `storage/serialization/logical_operator.json`; the structs
 it names — `DecideKey`, `DecideKeyElement`, `KeyedScopeInfo`, `DecideVarScopeInfo`,
-`ConstraintSourceInfo`, `DecideSourceColumnName`, `DecideSourceText` — have their own entries
+`ConstraintSourceInfo`, `DecideSourceText` — have their own entries
 in `nodes.json`, and both
 directions are generated into `src/storage/serialization/serialize_*.cpp`. There is
 no hand-written copy. Adding a field means adding one JSON entry, not two mirrored
@@ -442,9 +441,7 @@ with no arguments rewrites the generated files in place (`--target` alone is ign
 
 Nothing is flattened into parallel vectors. A key is serialized whole -- its text and
 its elements, each with its expression, name and NULL mode -- and a scope or a check
-holds the key's index. Source-column display metadata is likewise a `vector<DecideSourceColumnName>`:
-each record keeps a `ColumnBinding` and its user-written name together from binding,
-through serialization, to physical planning.
+holds the key's index.
 
 ### The wire carries bound plans only
 

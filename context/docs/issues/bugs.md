@@ -2,25 +2,7 @@
 
 ## Open
 
-- **BUG-56. An `=` bound's two values can print alike.** `SELECT id, x FROM (VALUES (1, 'a', 9007199254740992::DOUBLE),
-  (2, 'a', 9007199254740994::DOUBLE)) t(id, g, cap) DECIDE x(REAL) SUCH THAT x <= 9 AND sum(x) by (g) = t.cap
-  MAXIMIZE sum(x)` raises `the = bound 't.cap' takes two values (9.0072e+15 and 9.0072e+15)`.
-  `DecideBoundDisagreementMessage` (`decide_value_messages.hpp`) prints each value with `%g`, six significant digits.
-  Test: `test_an_equal_bound_names_two_close_values_as_two_numbers`
-  (`suites/pipeline/s05_optimizer/test_bound_side_tables.py`), a strict xfail.
-- **BUG-57. An error quotes a constant DeciDB split from the query.** `... MINIMIZE SUM(ABS(c - v - v))` over a row
-  with `v = 1e308` raises `'-v - v' is NaN or infinite on some rows` on both paths; the query never writes `-v - v`.
-  The `ABS` rewrite (`decide_rewrite_abs.cpp`) checks the constant part of the argument and quotes that part. Where the
-  part is one column, the message quotes it with a caret. Test:
-  `test_an_infinite_constant_in_abs_is_named_by_the_query_text` (`suites/language/functions/test_abs.py`), a strict
-  xfail.
-
-- **BUG-58. An `=` repair's amount has no sign.** With `SET diagnose_decide_infeasible_slack_scope = 'expanded'`,
-  `DIAGNOSE SELECT id, x FROM (VALUES (1, 'D1', 'E', 10), (2, 'D1', 'E', 20), (3, 'D2', 'E', 30), (4, 'D3', 'W', 15))
-  t(id, depot, region, cap) DECIDE x(INT) SUCH THAT x <= t.cap AND x = 0.5 * sum(x) by (t.region) + 20 MAXIMIZE
-  SUM(x)` suggests `x = 0.5 * sum(x) by (t.region) + 20 - 20` with `amount` 20: the text moves the bound down, the
-  amount reads as a move up. Test: `test_an_offset_bound_keeps_its_operator_and_moves_the_right_way[equal]`
-  (`suites/diagnose/test_scoped_clauses.py`), a strict xfail.
+None.
 
 ## Limitations (not bugs)
 

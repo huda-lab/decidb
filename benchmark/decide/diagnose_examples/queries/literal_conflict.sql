@@ -1,5 +1,5 @@
--- Two literals on one decision contradict: the smaller one is loosened in place (source_literal), and the objective
--- after the edit is reported (achievable_objective).
+-- Two literals on one decision contradict: the smaller one is loosened in place (kind `change literal`), and the
+-- last row holds the objective after the edit.
 SELECT l_orderkey, l_linenumber, x
 DECIDE x(INT)
 FROM lineitem

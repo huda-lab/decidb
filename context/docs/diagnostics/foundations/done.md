@@ -10,12 +10,9 @@ so callers branch on the outcome. This gates the whole area.
 - **`SolverResult` + `SolverStatus`** (`src/include/duckdb/decidb/solver/solver_result.hpp`).
   `SolverStatus = {OPTIMAL, INFEASIBLE, UNBOUNDED, INF_OR_UNBD, TIME_LIMIT,
   SUBOPTIMAL, ITERATION_LIMIT, OTHER}`; `SolverResult { status, solution, objective_value, ray,
-  diagnostic_timed_out, status_text, has_solution, best_bound, gap, user_interrupted, model_constraint_rows }`.
+  status_text, has_solution, best_bound, gap, user_interrupted, model_constraint_rows }`.
   `ray` is populated only on the unbounded ray-extraction path; `status_text` carries
-  the backend's own words for the `OTHER` message. `diagnostic_timed_out` is set only
-  when an internal diagnostic helper solve (the `INF_OR_UNBD` probe or ray fallback)
-  hits its helper budget before producing a usable result, so the operator can say
-  diagnosis ran out of time instead of silently falling to the static error.
+  the backend's own words for the `OTHER` message.
   - **`SUBOPTIMAL` (feasible-but-unproven).** Gurobi's `GRB_SUBOPTIMAL` (status 13): a
     feasible solution exists but the solver stopped without proving optimality — in
     practice a numerically hard barrier on a QCP/SOC reformulation that stalls before
@@ -50,9 +47,10 @@ so callers branch on the outcome. This gates the whole area.
   same interrupt poll as the primary solve. It is used by the zero-objective
   `INF_OR_UNBD` probe, the portable box-LP ray fallback, and the infeasible engine's
   elastic re-solves (tier passes, stage 2, and tie-break), so diagnosis cannot add
-  several full 300s chunks after an already-slow failed solve. A helper `TIME_LIMIT`
-  is reported as "diagnosis ran out of time" rather than being hidden behind the
-  generic static error.
+  several full 300s chunks after an already-slow failed solve. A helper that stops at
+  its budget (`DidDiagnosticSolveStopEarly`) leaves what it would have found unfound: the
+  probe leaves the status `INF_OR_UNBD`, the ray fallback attaches no ray, and a repair
+  solve leaves no repair. Under `DIAGNOSE` such a failure returns its outcome alone.
 - **`INF_OR_UNBD` first goes through a feasibility probe.** A ray (improving
   recession direction) is *necessary but not sufficient* for unboundedness — the
   region must also be feasible (an infeasible problem can still admit an improving
@@ -76,7 +74,7 @@ so callers branch on the outcome. This gates the whole area.
   infeasibility, and diagnosis runs normally and names the clause.
 - **The status policy lives in the operator.** `PhysicalDecide::Finalize` routes the
   status once through the router (`../router/done.md`). An unprefixed query gets the
-  concise state-only error plus the instruction to rerun with `DIAGNOSE`; it pays for no
+  concise state-only error, with no pointer to `DIAGNOSE`; it pays for no
   model retention, ray extraction, or elastic solve.
 
 ## Solver behavior (backend reference)
@@ -224,10 +222,9 @@ it represents, so the unbounded diagnosis names escaping variables.
   pure (caller pre-extracts per-decide-var labels + an is-aux flag) and walks every
   decision's instances that hold a column (`VarIndexer::InstanceColumn`) to produce a `flat column →
   ColumnProvenance` map. The provenance retains the variable's **instance**
-  identity (the class id for a keyed decision, the row for a decision per row) — the
-  hook the unbounded escape characterization resolves to categorical slice findings
-  (`../unbounded/done.md`). Global-block columns default to GLOBAL_AUX (unnamed)
-  unless named through `SolverInput::global_variable_labels` (aggregate `<>`
+  identity (the class id for a keyed decision, the row for a decision per row), which
+  the unbounded diagnosis lists in `applies_to` (`../unbounded/done.md`). Global-block columns default to
+  GLOBAL_AUX (unnamed) unless named through `SolverInput::global_variable_labels` (aggregate `<>`
   indicators, an extremum link's binaries and member columns — see `../infeasible/done.md`).
 
 Tested in `test/common/test_decidb_variable_provenance.cpp`.
@@ -275,16 +272,15 @@ inline branches in `PhysicalDecide::Finalize`.
 - **Unbounded engine:** `DiagnoseUnbounded(const UnboundedDiagnosisInput&)`
   (`src/include/duckdb/decidb/diagnostics/decide_diagnostic_engines.hpp`,
   `src/decidb/diagnostics/decide_diagnostic_engines.cpp`). The input carries the
-  `SolverResult`, `VarIndexer`, user labels, aux flags, diagnostic params, and an
-  injected `get_candidates(decide_var_idx)` callback for categorical groupings.
+  `SolverResult`, `VarIndexer`, user labels, aux flags, and each decision's declaration and bound left side as
+  `PhysicalDecide::BuildVarDeclarations` spells them.
 - **Boundary:** the engine is free of DuckDB execution/operator types. It reads the
   ray, maps columns through variable provenance, groups escaping instances by
-  DECIDE variable, asks the callback for row or keyed-class categorical candidates, and
-  returns a `DecideDiagnostic` only when it produced named variable content.
+  DECIDE variable, and returns a `DecideDiagnostic` only when the ray names a user decision.
 - **`Finalize` owns orchestration:** read the statement's armed flag, call the matching
-  engine for the routed status, and write its findings to the statement-scoped handoff.
-  If an engine cannot produce named/actionable content, the operator writes one
-  `undiagnosed` finding instead. Only an unprefixed failure falls through to
+  terminal for the routed status, and write its findings to the statement-scoped handoff.
+  If an engine names nothing, the terminal (`decide_diagnostic_terminals.cpp`) writes one row holding only the
+  outcome (`BuildOutcomeDiagnostic`). Only an unprefixed failure falls through to
   `ThrowDecideSolveError`; success clears the handoff before the operator above emits
   its `feasible` finding.
 - **Infeasible engine:** `DiagnoseInfeasible(const InfeasibleDiagnosisInput&)`
@@ -327,7 +323,7 @@ bilinear), and a hand-written assertion only ever guards the one its author had 
    query the user typed. The two sides are held to different standards on purpose: a left-side
    number multiplies a term and is structure no lowering may invent, while the right-side bound
    is one canonicalization legitimately *computes* (`x + 2 <= 7` folds to `x <= 5`, and 5 was
-   never typed). A `suggested_change` is grounded on names only — proposing a new bound value is
+   never typed). A `repair` is grounded on names only — proposing a bound value is
    what a repair *is*.
 2. **Ties break on achievable objective** (`assert_backends_agree`), in its observable form.
    Gurobi and HiGHS state some constructs differently (native vs lowered), so they hand the
@@ -337,29 +333,28 @@ bilinear), and a hand-written assertion only ever guards the one its author had 
    reports as `ABS(x) >= 5`, never as the rows it lowers to. An internal column (`col3`) or a
    pipeline tag (`__…__`) in a blamed clause means the user is reading our bookkeeping.
 
-The helper deliberately does **not** consult the `subject_to_sql` map that `_apply_reported_fix`
-takes. That map exists so a test can *apply* a fix whose rendering differs from the typed SQL (a
-`BETWEEN` split in two, a reversed bound). Honoring it would let a future
-author silence a fabricated clause by adding a map entry — the guard would be defeatable by the
-same edit that makes a test pass. Token grounding needs no such hatch, because a legitimate
-re-spelling reuses the query's own names and numbers.
+The helper takes the query text and the findings and nothing else: no map from a clause to the SQL that states it.
+A test could silence a fabricated clause by adding a map entry, so the guard would be defeatable by the same edit that
+makes a test pass. Token grounding needs no such hatch, because a legitimate re-spelling reuses the query's own names
+and numbers.
 
-Rule 1 is wired into `_apply_reported_fix`, so every clause-edit test in
-`suites/diagnose/test_infeasible_findings.py` checks it without opting in. It is the release-build
+Rule 1 is wired into `Elastic.judge` (`suites/diagnose/elastic.py`), which every infeasible repair test that judges
+against the elastic oracle calls, so each checks it without opting in. It is the release-build
 counterpart to `assert_blamable_row`, whose `D_ASSERT` does not run in a release binary.
 
 ## The reporting relation — what `DIAGNOSE` returns
 
 A structured diagnosis a state engine populates, handed to the operator above it, and
-rendered as a flat, fixed-schema relation. The schema and its `edit_source` vocabulary
+rendered as a flat, fixed-schema relation. The schema and its `kind` and `applies_to` vocabulary
 are the user-facing contract and live in `../../language/guide.md` §8;
 this section is the mechanics.
 
 - **`DecideDiagnostic` / `DiagnosticFinding` / `DecideDiagnosticState`**
   (`src/include/duckdb/decidb/diagnostics/decide_diagnostic.hpp`). A `DecideDiagnostic` is one
-  `state` plus a vector of findings; a `DiagnosticFinding` is one row of the relation,
-  with real columns and real types (`amount` DOUBLE, `row` BIGINT, `has_amount` /
-  `has_row` for NULL).
+  `outcome` plus a vector of findings; a `DiagnosticFinding` is one row of the relation
+  (`clause`, `repair`, `kind`, `applies_to`, and `objective` DOUBLE with `has_objective` for NULL). An empty string
+  renders as NULL, except `applies_to`, which is NULL only on a row that names no clause: a key value may be the empty
+  string (`RenderDecideDiagnostic`).
 - **A statement-scoped handoff, not a stash to read later.** `DecideDiagnosticState` is
   a `ClientContextState` under key `decide_diagnostics`.
   `PhysicalDecide` writes it during its `Finalize`, and `PhysicalDecideDiagnose` — the
@@ -383,13 +378,12 @@ this section is the mechanics.
   is bind-time-blocked. The prefix declares the schema at bind time instead, which is
   exactly what makes it a different statement rather than a different outcome of the same
   one.
-- **The engines populate the findings.** `BuildUnboundedDiagnostic` writes one runaway
-  finding per escaping variable or slice (`../unbounded/done.md`); `BuildInfeasibleDiagnostic`
-  writes loosen/drop edits and achievable-objective rows (`../infeasible/done.md`). Their
-  sticky tuning options (`diagnose_decide_escape_rate`, `diagnose_decide_categorical_ratio`,
-  `diagnose_decide_min_categories`, `diagnose_decide_infeasible_slack_scope`) are registered
-  in `RegisterDecideDiagnosticOptions` and read into `DecideDiagParams`; each engine's doc
-  says what its options do.
+- **The engines populate the findings.** `BuildUnboundedDiagnostic` writes one `add bound`
+  row per escaping decision (`../unbounded/done.md`); `BuildInfeasibleDiagnostic`
+  writes one row per edit and, when the query has an objective, the final row holding it (`../infeasible/done.md`);
+  `BuildOutcomeDiagnostic` writes the one row that holds only an outcome. The infeasible engine's one sticky tuning
+  option, `diagnose_decide_infeasible_slack_scope`, is registered in `RegisterDecideDiagnosticOptions` and read into
+  `DecideDiagParams` (`../infeasible/done.md`, "Slack-scope policy").
 
 Tested in `test/decide/suites/diagnose/test_infeasible_findings.py` (both backends) and
 `test/common/test_decidb_diagnostic_engines.cpp` (a clause-shaped stub row).

@@ -38,7 +38,7 @@ caller must branch on `status` / `has_solution`, never on emptiness alone**, to
 know whether a value is proven optimal.
 
 The trailing fields carry what a report needs: `objective_value`, `best_bound`,
-`gap`, `user_interrupted`, `status_text`, `diagnostic_timed_out`, `ray`, and
+`gap`, `user_interrupted`, `status_text`, `ray`, and
 `model_constraint_rows` (the post-expansion row count actually handed to the
 backend — the only figure comparable across queries).
 
@@ -408,9 +408,8 @@ Gurobi's `GRB_INF_OR_UNBD` and HiGHS's `kUnboundedOrInfeasible` (status 9) both
 normalize to `INF_OR_UNBD`. `DisambiguateInfOrUnbd` re-solves a zero-objective
 probe model on a diagnostic budget: `OPTIMAL` means the feasible region is
 non-empty, so the original was `UNBOUNDED`; `INFEASIBLE` means it was
-`INFEASIBLE`. If the probe hits its own budget, `diagnostic_timed_out` is set and
-the ambiguous status stands — so the operator can say diagnosis ran out of time
-rather than fall back to a misleading static error.
+`INFEASIBLE`. If the probe hits its own budget, the ambiguous status stands, and
+under `DIAGNOSE` the relation's one row reads `infeasible or unbounded`.
 
 The probe is the only place the status is settled. No backend re-solves on its own:
 Gurobi's recipe (`DualReductions=0`, then re-optimize) switches a non-convex model to

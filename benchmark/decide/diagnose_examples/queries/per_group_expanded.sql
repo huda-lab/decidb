@@ -1,4 +1,4 @@
--- per_group in the expanded slack scope: one edit per order that falls short, named by its key (expanded_group).
+-- per_group in the expanded slack scope: one edit per order that falls short, `applies_to` naming its key.
 SET diagnose_decide_infeasible_slack_scope = 'expanded';
 SELECT l_orderkey, l_linenumber, x
 DECIDE x(BOOL)

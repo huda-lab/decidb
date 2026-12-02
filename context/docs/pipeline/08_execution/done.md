@@ -38,8 +38,8 @@ formulation pass runs twice against two boxes from one input.
 
 The operator holds the child plan, the tree, the run's settings (`debug`, `solver_backend_name`, the native-construct
 policy) and `display`, a `DecideDisplay`: what `EXPLAIN` and the messages print (the clauses and the objective as
-bound, the source text, `constraint_sources`, the auxiliary decisions' expressions, the plan-time rewrite accounts)
-and, under `DIAGNOSE`, the input column names. `run_time_accounts` adds what a run counts for `EXPLAIN ANALYZE`.
+bound, the source text, `constraint_sources`, the auxiliary decisions' expressions, the plan-time rewrite accounts).
+`run_time_accounts` adds what a run counts for `EXPLAIN ANALYZE`.
 Every fact execution reads (the decisions, keys, frames, signatures, singleton-row boxes, domains, the `diagnose`
 flag) is the tree's: `plan_decide.cpp` moves it there from `LogicalDecide`, so the operator holds no second copy.
 
@@ -1390,7 +1390,7 @@ copied from `LogicalDecide::diagnose`):
    not ask for.
 
 A successful solve clears the stash, so a `DIAGNOSE` over a query that worked finds
-nothing and reports one `feasible` finding. The handoff is statement-scoped by
+nothing and reports one row whose outcome is `feasible` (`BuildOutcomeDiagnostic`). The handoff is statement-scoped by
 construction: `TakeDecideDiagnostic` consumes it, and nothing outside the statement reads
 it.
 
@@ -1433,7 +1433,7 @@ Each is a guard the type system or a stage boundary needs, or a path only a nond
 | `DecideTerm`, `DecideConstraint`, `DecideObjective` | `src/include/duckdb/planner/decide/decide_tree_terms.hpp` |
 | The pass that fills them | `src/optimizer/decide/decide_linear_form.cpp` |
 | `SolverInput`, `EvaluatedConstraint`, `CoefficientColumn` | `src/include/duckdb/decidb/formulation/solver_input.hpp` |
-| Logical → physical, key indices, input column names | `src/execution/physical_plan/plan_decide.cpp` |
+| Logical → physical, key indices | `src/execution/physical_plan/plan_decide.cpp` |
 | Binding resolution shielding | `src/execution/column_binding_resolver.cpp` |
 | The `DIAGNOSE` operator (sink the rows, emit the findings) | `src/execution/operator/decide/physical_decide_diagnose.cpp` |
 | `per`, `when` and `by` semantics; the scope test suites | [`../../language/scopes.md`](../../language/scopes.md), [`../../testing/scope_suite.md`](../../testing/scope_suite.md) |

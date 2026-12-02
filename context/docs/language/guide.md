@@ -295,7 +295,7 @@ MINIMIZE max(per D.depotID: sum(ship) by (D.depotID))      -- a nested reducer (
     One known before the query runs joins the objective's constant. Any other (a column, a data reducer, a subquery)
     is added once at its one value over the kept rows; a column that differs between kept rows stops the query
     (*"'w' takes more than one value over the kept rows (1, 4), so the objective would be produced more than once"*,
-    §7.3). `DIAGNOSE`'s achievable objective includes it.
+    §7.3). The objective `DIAGNOSE` reports includes it.
   - `ABS` and `POWER` of a reducer expression solve (`MINIMIZE abs(sum(x) - 2)`, `MINIMIZE power(sum(x) - 3, 2)`). Any
     other function (`sqrt(sum(x))`) or a division by a reducer over decisions (`sum(x) / sum(x)`) is refused.
   - A decision outside the reducers is legal when it has one instance over the kept rows, and counts once: any
@@ -851,43 +851,68 @@ As with the large-number warning (§3), a query answered by direct solve (§10) 
 
 `DIAGNOSE` prefixes a `SELECT` that carries a `DECIDE` clause. It runs the query and reports on the run instead of
 returning rows, as `EXPLAIN ANALYZE` does for an ordinary query. **It is the only thing that starts the diagnostics
-engine**, so a query without it never pays for a diagnostic solve. Without the prefix a failed query states its state
+engine**, so a query without it never pays for a diagnostic solve. Without the prefix a failed query states its outcome
 and stops: *"the DECIDE query is infeasible"*. Where no solver on the installation can run the model (a quadratic limit
 with no Gurobi licence), `DIAGNOSE` is refused as the plain query is (*"... is not supported on this installation"*).
 
 ```sql
 DIAGNOSE SELECT id, x FROM t DECIDE x(INT) SUCH THAT x <= 5 AND x >= 8 MAXIMIZE SUM(x);
-SELECT clause, suggested_change FROM (DIAGNOSE SELECT ...) WHERE amount > 1000;
+SELECT clause, repair FROM (DIAGNOSE SELECT ...) WHERE kind = 'change literal';
 ```
 
 ### 8.1 What it returns
 
-A relation, one row per finding; a query that solves returns one row, `state = 'feasible'`, everything else NULL.
+A relation, one row per finding.
 
 | column | type | holds |
 |---|---|---|
-| `state` | VARCHAR | `infeasible`, `unbounded` or `feasible` |
-| `clause` | VARCHAR | the clause as written (echo style, §9), or the runaway decision's name |
-| `suggested_change` | VARCHAR | the smallest edit that addresses this finding |
-| `amount` | DOUBLE | how far a bound moves, escaping instances, or the achievable objective |
-| `total` | BIGINT | denominator of an unbounded escape count |
-| `scope` | VARCHAR | `row`, or `keyed` for a keyed decision, on an escape count |
-| `edit_source` | VARCHAR | the finding's kind (below) |
-| `group` | VARCHAR | the class's `per` key as the query writes it (expanded scope; `t.g = 'a', t.b = -2`, an integer bare, a NULL as `t.g IS NULL`), or the slice a decision escapes on |
-| `row` | BIGINT | the kept row this finding covers, counted from 1 (expanded scope) |
+| `outcome` | VARCHAR | `feasible`, `infeasible`, `unbounded`, or `infeasible or unbounded` when the solver could not tell which |
+| `clause` | VARCHAR | the rule to change, as written (echo style, §9), or the declaration of a decision nothing bounds |
+| `repair` | VARCHAR | the rule after the edit, or the rule to add; NULL for a rule to remove |
+| `kind` | VARCHAR | what the edit is (below) |
+| `applies_to` | VARCHAR | the instances the edit changes (below) |
+| `objective` | DOUBLE | on the last row of an infeasible diagnosis: the objective once every edit applies |
 
-| `edit_source` | meaning |
+An edit's number is in its repair: `x <= 5` repaired to `x <= 12` is a loosening by 7, and `x >= hi` repaired to
+`x >= hi - 4` lowers every row's bound by 4.
+
+| `kind` | the edit |
 |---|---|
-| `source_literal` | a literal you wrote, loosened in place |
-| `virtual_offset` | an offset over a data-backed bound (`x <= col + delta`) |
-| `expanded_row` / `expanded_group` | one kept row's / one class's own overshoot |
-| `remove_only` | a clause that can only be deleted (`<>`, `IN`, L0) |
-| `unreachable_bound` | a bound no assignment can reach |
-| `rigid_conflict` | loosening the written clauses cannot restore feasibility |
-| `runaway_+inf` / `runaway_-inf` | a decision growing without bound |
-| `achievable_objective` | the objective once the edits are applied |
-| `unbounded_after_fix` | the fix works, but the objective then grows without limit |
-| `undiagnosed` | the state is known but no engine named a cause |
+| `change literal` | retype a number the query writes: `x <= 5` becomes `x <= 15` |
+| `add offset` | add an offset to a bound that is not a plain number, because it reads data or holds a decision: `x >= hi` becomes `x >= hi - 4`, `ship <= capacity * open` becomes `ship <= capacity * open + 25` |
+| `remove rule` | delete the rule: a `<>`, an `IN` or a constraint holding `norm(e, 0)` can only be removed, so `repair` is NULL |
+| `add bound` | bound a decision that grows (or falls) without limit: `repair` is `x <= <cap>` (`x >= <floor>`), and the value is yours to choose |
+
+A range (`x BETWEEN lo AND hi`, or an `=` the repair spells as one) is one edit that moves one end or both. It is an
+`add offset` when any end it moves is not a plain number, and a `change literal` when every end it moves is. A bound
+no value can reach (`SUM(x) >= inf`) is a `change literal` whose repair leaves the number to you:
+`SUM(x) >= <bound>`.
+
+**`applies_to`.** The default scope edits a rule as a whole, so `applies_to` is `all`. Under
+`SET diagnose_decide_infeasible_slack_scope = 'expanded'` a rule reports once per instance that needs the edit, each
+with its own amount:
+
+- a `per K:` rule once per class of `K`, named by its key value: `D1`; a composite key's values in parentheses,
+  `(D1, R2)`; a NULL value as `NULL`; an empty string as the empty string, not NULL;
+- a reducer rule with no `per` key once per `by` group, named by the group's key value (`all` with no `by`);
+- a row-wise rule once per kept row, counted from 1 as `row_number()` counts: `2`. A bound read from data is quoted as
+  written with that row's offset (`x >= hi` becomes `x >= hi - 4` with `applies_to` `1`);
+- a `per ()` rule once, `all`.
+
+A variant (§7.1) is named by its class's value, then its own values (`(a, 2)`), then the row it reads where two
+variants of a class differ only by that (`(a, -2, 1)`).
+
+An unbounded decision's `applies_to` lists the instances that run away: `all` when every one does, else a keyed
+decision's key values (`T1, T3`) or a decision per row's rows counted from 1 (`1, 2`).
+
+**The last row.** An infeasible diagnosis of a query with an objective ends with one row that holds only `outcome`
+and `objective`: the optimum once every edit applies. It is `inf` (or `-inf`) when the edited query is unbounded. A
+query with no objective, and a bound no value can reach, have no last row. An unbounded diagnosis has none.
+
+**One row, `outcome` only.** A query that solves returns one row, `outcome = 'feasible'`, everything else NULL. So does
+a failure `DIAGNOSE` cannot trace to a rule you wrote: a conflict no loosening of the written rules resolves, a repair
+the solver cannot finish working out, and an unbounded query whose runaway sits inside a non-linear term (a square, a
+product) or only in DeciDB's own helper decisions. That row carries the failure's outcome.
 
 ### 8.2 Restrictions and settings
 
@@ -897,10 +922,7 @@ A relation, one row per finding; a query that solves returns one row, `state = '
 
 | setting | effect |
 |---|---|
-| `diagnose_decide_infeasible_slack_scope` | `query` (default): one edit per SQL-level knob; `expanded`: one per `per` class, `by` group of a clause with no `per`, or kept row of a row-wise clause |
-| `diagnose_decide_escape_rate` | report a categorical slice at this escape rate or above (0.8) |
-| `diagnose_decide_categorical_ratio` | a column is categorical when distinct values ≤ ratio × rows (0.1) |
-| `diagnose_decide_min_categories` | floor on that cap (20) |
+| `diagnose_decide_infeasible_slack_scope` | `query` (default): one edit per rule, applying to `all`; `expanded`: one per `per` class, `by` group of a rule with no `per`, or kept row of a row-wise rule (§8.1) |
 
 ### 8.3 A slow solve is not a diagnosis
 
@@ -910,6 +932,64 @@ after Ctrl-C it returns the best solution found, marked not proven best.
 
 A query answers with the proven optimum by default. `SET decide_mip_gap = 1e-4` accepts an answer within 0.01% of
 it, which can finish a hard integer model sooner; the value must be 0 or more.
+
+### 8.4 A worked example
+
+The paper's Figures 7 and 8. Depots open at a cost, routes ship from them, and each critical region needs its demand
+met:
+
+```sql
+DIAGNOSE
+SELECT routeID, depotID, regionID, open, ship
+DECIDE per depotID: open(BOOL), per routeID: ship(INT)
+FROM (VALUES ('D1', 800, 12000), ('D2', 500, 8000)) Depots(depotID, stock, opening_cost)
+JOIN (VALUES ('T1', 'D1', 'R1', 500, 4), ('T2', 'D1', 'R2', 250, 6), ('T3', 'D2', 'R2', 300, 3))
+    Routes(routeID, depotID, regionID, capacity, unit_cost) USING (depotID)
+JOIN (VALUES ('R1', 450, 'critical'), ('R2', 600, 'critical')) Regions(regionID, demand, priority) USING (regionID)
+SUCH THAT ship BETWEEN 0 AND capacity * open
+    AND per depotID: sum(ship) by (depotID) <= stock
+    AND when priority = 'critical' per regionID: sum(ship) by (regionID) >= demand
+MINIMIZE sum(unit_cost * ship) + sum(per depotID: opening_cost * open);
+```
+
+R2 needs 600, and its routes T2 and T3 carry at most 250 + 300. Raising each route's capacity by 25 is the least
+change. The bound reads data and a decision, so the edit is an offset, and it applies to every route. The last row is
+the cost once the edit applies:
+
+```
+┌────────────┬────────────────────────────────────┬─────────────────────────────────────────┬────────────┬────────────┬───────────┐
+│  outcome   │               clause               │                  repair                 │    kind    │ applies_to │ objective │
+├────────────┼────────────────────────────────────┼─────────────────────────────────────────┼────────────┼────────────┼───────────┤
+│ infeasible │ ship BETWEEN 0 AND capacity * open │ ship BETWEEN 0 AND capacity * open + 25 │ add offset │ all        │ NULL      │
+│ infeasible │ NULL                               │ NULL                                    │ NULL       │ NULL       │ 24425.0   │
+└────────────┴────────────────────────────────────┴─────────────────────────────────────────┴────────────┴────────────┴───────────┘
+```
+
+Figure 8 drops every limit on `ship`, keeps the regions' demands and maximizes what is shipped:
+
+```sql
+DIAGNOSE
+SELECT routeID, regionID, ship DECIDE per routeID: ship(INT)
+FROM (VALUES ('T1', 'D1', 'R1', 500, 4), ('T2', 'D1', 'R2', 250, 6), ('T3', 'D2', 'R2', 300, 3))
+    Routes(routeID, depotID, regionID, capacity, unit_cost)
+JOIN (VALUES ('R1', 450, 'critical'), ('R2', 600, 'critical')) Regions(regionID, demand, priority) USING (regionID)
+SUCH THAT when priority = 'critical' per regionID: sum(ship) by (regionID) >= demand
+MAXIMIZE sum(ship);
+```
+
+Nothing caps `ship` on any route, so one row asks for a cap on all of them:
+
+```
+┌───────────┬────────────────────────┬────────────────────────────┬───────────┬────────────┬───────────┐
+│  outcome  │         clause         │           repair           │    kind   │ applies_to │ objective │
+├───────────┼────────────────────────┼────────────────────────────┼───────────┼────────────┼───────────┤
+│ unbounded │ per routeID: ship(INT) │ per routeID: ship <= <cap> │ add bound │ all        │ NULL      │
+└───────────┴────────────────────────┴────────────────────────────┴───────────┴────────────┴───────────┘
+```
+
+With `AND when routeID = 'T2': ship <= 5` in the query, T2 has a cap and the row applies to `T1, T3`. Tests:
+`suites/diagnose/test_written_clause.py::test_paper_figure_3_keeps_its_repair`,
+`suites/diagnose/test_unbounded_variables.py::TestUnboundedKeyedDecision`.
 
 How the engine works: [diagnose.md](diagnose.md) and `../diagnostics/`.
 

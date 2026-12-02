@@ -40,7 +40,7 @@ routes to exactly one terminal. The states below are its leaves.
   variable via the ray and prescribes a bound (**tighten** a too-open region).
 - `[infeasible/](infeasible/)` ★ — terminal `failed → infeasible`: elastic
   relaxation (**loosen** a too-small region). Its slack-scope policy has two modes:
-  `query` folds each knob to one SQL edit and turns data conflicts into virtual offsets;
+  `query` folds each knob to one SQL edit and turns a data conflict into an offset over the bound as written;
   `expanded` exposes the profile per `per` class, per `by` group, or per kept row of a row-wise clause.
 - `[foundations/](foundations/)` — the **substrate** every terminal sits on (not
   a terminal): structured solver result, constraint + variable provenance, the
@@ -54,7 +54,7 @@ too-open one.
 - **Least-change** — propose the smallest edit, not a rewrite.
 - **Opt-in, by name** — `DIAGNOSE <query>` is the only thing that starts the engine.
   There is no automatic path and no setting: a query that is never prefixed never pays
-  for a diagnostic solve, and a bare failure reports its state and stops. Naming the
+  for a diagnostic solve, and a bare failure reports its outcome and stops. Naming the
   clause *is* the elastic solve, so it happens only when asked. We never edit the user's
   query; a diagnosis only ever *describes* the failure and prescribes a remedy.
 - **Solver-agnostic** — everything works on Gurobi and HiGHS. We build the
@@ -87,16 +87,16 @@ too-open one.
   what was typed. One shape does not survive it. When **both sides carry
   decisions** the canonicalizer must merge them, and the paper's own Figure 1 line 7 —
   `ship BETWEEN 0 AND capacity * open` — becomes `ship - capacity * open <= 0`: a clause
-  the query does not contain, against a literal bound that is not in it either. The
-  repair offered against it, `ship - capacity * open <= 25`, named nothing the user
-  could edit.
+  the query does not contain, against a literal bound that is not in it either. A
+  repair against it, `ship - capacity * open <= 25`, would name nothing the user
+  can edit.
 
   `ConstraintSourceInfo` carries the written spelling, captured before
   canonicalization runs, and the diagnosis quotes that. The offset is valid against
   either form — moving a term across a comparison does not change what adding a constant
-  to the bound means — so the repair reads `ship <= capacity * open + 25` off the same
-  `virtual_offset` machinery column bounds use. `EXPLAIN` reads the same
-  registry.
+  to the bound means — so the repair reads `ship BETWEEN 0 AND capacity * open + 25`, an
+  `add offset` built by the same `MakeVirtualOffsetEdit` a column bound uses. `EXPLAIN`
+  reads the same registry.
 
   A term canonicalization only respells, such as the product `x * w` into `w * x`
   (`../pipeline/04_canonicalizer/done.md` §3.3b), is quoted as written too: the canonical clause a repair edits keeps
@@ -135,18 +135,14 @@ The first three are what `DIAGNOSE` reports on: it names the offending part of *
 query and states the smallest edit that fixes it, one row per finding. The fourth is
 execution behaviour and prints its own report, prefix or no prefix.
 
-All outputs below are real captured runs against the TPC-H sample database
-(`decidb.db`, scale 0.01 — `part` 2000 rows, `lineitem` 60k, `supplier` 100), Gurobi
-backend, default settings unless a `PRAGMA`/`SET` line is shown. The slow examples set
-the time limit to 1 second (`DECIDB_TIME_LIMIT=1`) so they reproduce in seconds.
-For readability, finding tables project the columns relevant to that state; the
-authoritative fixed schema is in the syntax reference linked above.
+The plain query in "When it just works" runs against the TPC-H sample database (`decidb.db`, scale 0.01). Every
+`DIAGNOSE` example is a query the test suite pins, named under it; the columns and their values are defined in
+`../language/guide.md` §8.1. The paper's worked example (Figures 7 and 8) is in guide §8.4.
 
 ## When it just works
 
 A successful solve returns the decided rows like any SQL query. No diagnosis runs, and
-none is paid for. (Under `DIAGNOSE` the same query returns exactly one row saying
-`feasible`.)
+none is paid for.
 
 ```sql
 SELECT p_partkey, p_retailprice, buy
@@ -172,112 +168,111 @@ MAXIMIZE SUM(buy * p_retailprice);
 └───────────┴───────────────┴─────┘
 ```
 
+Under `DIAGNOSE` a query that solves returns one row saying so:
+
+```
+┌──────────┬────────┬────────┬──────┬────────────┬───────────┐
+│ outcome  │ clause │ repair │ kind │ applies_to │ objective │
+├──────────┼────────┼────────┼──────┼────────────┼───────────┤
+│ feasible │ NULL   │ NULL   │ NULL │ NULL       │ NULL      │
+└──────────┴────────┴────────┴──────┴────────────┴───────────┘
+```
+
 ---
 
 ## Unbounded — something can grow forever
 
-The objective can improve without limit because nothing caps a variable. The fix is
-always the same shape — add a bound — so the diagnosis focuses on telling you **which
-variable** escapes and **which rows** it happens in. DeciDB never invents the cap
-value; that number is yours to choose.
+The objective can improve without limit because nothing caps a decision. The fix is
+always the same shape — add a bound — so the diagnosis tells you **which decision**
+runs away and **which instances** of it do. DeciDB never invents the cap value; that
+number is yours to choose (`<cap>`).
 
-### U1 — a variable with no upper bound
-
-Nothing stops `buy` from growing, so revenue grows with it.
+### U1 — a decision with no upper bound
 
 ```sql
-SELECT p_partkey, buy
-FROM part
-WHERE p_partkey <= 8
-DECIDE buy(REAL)
-SUCH THAT buy >= 0
-MAXIMIZE SUM(buy * p_retailprice);
+DIAGNOSE SELECT id, x FROM (VALUES (1), (2)) t(id)
+DECIDE x(REAL) SUCH THAT x >= 0 MAXIMIZE SUM(x);
 ```
 
 ```
-┌───────────┬────────┬──────────────────┬────────┬───────┬───────┬──────────────┬───────┬──────┐
-│   state   │ clause │ suggested_change │ amount │ total │ scope │ edit_source  │ group │ row  │
-├───────────┼────────┼──────────────────┼────────┼───────┼───────┼──────────────┼───────┼──────┤
-│ unbounded │ buy    │ buy <= <cap>     │ 8.0    │ 8     │ row   │ runaway_+inf │ NULL  │ NULL │
-└───────────┴────────┴──────────────────┴────────┴───────┴───────┴──────────────┴───────┴──────┘
+┌───────────┬─────────┬────────────┬───────────┬────────────┬───────────┐
+│  outcome  │  clause │   repair   │    kind   │ applies_to │ objective │
+├───────────┼─────────┼────────────┼───────────┼────────────┼───────────┤
+│ unbounded │ x(REAL) │ x <= <cap> │ add bound │ all        │ NULL      │
+└───────────┴─────────┴────────────┴───────────┴────────────┴───────────┘
 ```
 
-When several variables escape, each gets its own rows in the relation. An INTEGER
-variable reports identically.
+`clause` is the decision's declaration and `repair` the rule to add. Every row's `x`
+runs away, so the rule applies to `all`. When several decisions run away, each gets its
+own row. One falling without limit (`buy >= -1e30` is no floor, and `MINIMIZE SUM(buy)`
+drives it down) asks for a floor instead:
 
-### U2 — a cap that skipped a slice of the data
+```
+┌───────────┬───────────┬────────────────┬───────────┬────────────┬───────────┐
+│  outcome  │   clause  │     repair     │    kind   │ applies_to │ objective │
+├───────────┼───────────┼────────────────┼───────────┼────────────┼───────────┤
+│ unbounded │ buy(REAL) │ buy >= <floor> │ add bound │ all        │ NULL      │
+└───────────┴───────────┴────────────────┴───────────┴────────────┴───────────┘
+```
 
-Here a budget cap exists — but its `when` exempts one manufacturer, and exactly that
-slice escapes. The relation pinpoints it, turning "something is unbounded" into
-"your cap misses Manufacturer#1". Because the slice accounts for every escaping row,
-the suggested cap is scoped to it, ready to paste into `SUCH THAT`.
+Tests: `suites/diagnose/test_unbounded_variables.py::TestUnboundedVariableDiagnostics`.
+
+### U2 — a cap that skipped some rows
+
+Here a cap exists, but its `when` leaves out rows 1 and 2 (ids 11 and 12), and exactly
+those run away. `applies_to` lists them, counted from 1 in the query's row order:
 
 ```sql
-SELECT p_partkey, p_mfgr, buy
-FROM part
-WHERE p_size <= 5
-DECIDE buy(REAL)
-SUCH THAT buy >= 0
-     AND when p_mfgr <> 'Manufacturer#1': SUM(buy * p_retailprice) <= 100000
-MAXIMIZE SUM(buy * p_retailprice * 0.10);
+DIAGNOSE SELECT t.id, t.g, x FROM (VALUES (11, 'b'), (12, 'b'), (2, 'a'), (5, 'a')) t(id, g)
+DECIDE x(REAL) SUCH THAT x >= 0 AND when t.id < 11 AND t.g = 'a': x <= 5 MAXIMIZE SUM(x);
 ```
 
 ```
-┌───────────┬────────┬──────────────────────────────────────────────┬────────┬───────┬───────┬──────────────┬───────────────────────────┬──────┐
-│   state   │ clause │               suggested_change               │ amount │ total │ scope │ edit_source  │           group           │ row  │
-├───────────┼────────┼──────────────────────────────────────────────┼────────┼───────┼───────┼──────────────┼───────────────────────────┼──────┤
-│ unbounded │ buy    │ when p_mfgr = 'Manufacturer#1': buy <= <cap> │ 29.0   │ 29    │ row   │ runaway_+inf │ p_mfgr = 'Manufacturer#1' │ NULL │
-└───────────┴────────┴──────────────────────────────────────────────┴────────┴───────┴───────┴──────────────┴───────────────────────────┴──────┘
+┌───────────┬─────────┬────────────┬───────────┬────────────┬───────────┐
+│  outcome  │  clause │   repair   │    kind   │ applies_to │ objective │
+├───────────┼─────────┼────────────┼───────────┼────────────┼───────────┤
+│ unbounded │ x(REAL) │ x <= <cap> │ add bound │ 1, 2       │ NULL      │
+└───────────┴─────────┴────────────┴───────────┴────────────┴───────────┘
 ```
 
-### U3 — a keyed decision, characterized by a joined column
+On TPC-H, `when l_shipmode <> 'AIR': buy <= 100` lists exactly the AIR rows
+(`suites/workloads/test_diagnose.py::test_A_unbounded_partial_row_escape_lists_its_rows`).
 
-A per-supplier decision (`per s: capacity`, one `capacity` per supplier) escapes only
-for European suppliers — the exempted region. The description works even though
-`r_name` arrives through two joins. `scope` names the counted unit: `keyed` for a keyed
-decision's classes (here, suppliers), `row` for a decision per result row.
+### U3 — a keyed decision
 
-```sql
-SELECT s.s_suppkey, r_name, capacity
-FROM partsupp ps
-JOIN supplier s ON ps.ps_suppkey = s.s_suppkey
-JOIN nation n ON s.s_nationkey = n.n_nationkey
-JOIN region r ON n.n_regionkey = r.r_regionkey
-DECIDE per s: capacity(REAL)
-SUCH THAT when r_name <> 'EUROPE': capacity <= 1000
-MAXIMIZE SUM(capacity * ps_supplycost);
-```
+A keyed decision is named by its declaration, and the classes that run away by their
+key values. Figure 8 of guide §8.4 with a cap on route T2 alone:
 
 ```
-┌───────────┬──────────┬───────────────────────────────────────────┬────────┬───────┬────────┬──────────────┬───────────────────┬──────┐
-│   state   │  clause  │             suggested_change              │ amount │ total │ scope  │ edit_source  │       group       │ row  │
-├───────────┼──────────┼───────────────────────────────────────────┼────────┼───────┼────────┼──────────────┼───────────────────┼──────┤
-│ unbounded │ capacity │ when r_name = 'EUROPE': capacity <= <cap> │ 20.0   │ 20    │ keyed  │ runaway_+inf │ r_name = 'EUROPE' │ NULL │
-└───────────┴──────────┴───────────────────────────────────────────┴────────┴───────┴────────┴──────────────┴───────────────────┴──────┘
+┌───────────┬────────────────────────┬────────────────────────────┬───────────┬────────────┬───────────┐
+│  outcome  │         clause         │           repair           │    kind   │ applies_to │ objective │
+├───────────┼────────────────────────┼────────────────────────────┼───────────┼────────────┼───────────┤
+│ unbounded │ per routeID: ship(INT) │ per routeID: ship <= <cap> │ add bound │ T1, T3     │ NULL      │
+└───────────┴────────────────────────┴────────────────────────────┴───────────┴────────────┴───────────┘
 ```
 
-### U4 — when the variable can't be named
+Tests: `suites/diagnose/test_unbounded_variables.py::TestUnboundedKeyedDecision`.
 
-A non-linear objective (here a `POWER` term) prevents identifying the runaway
-variable. `DIAGNOSE` says so honestly in one `undiagnosed` finding rather than
-returning an empty relation or raising another error.
+### U4 — when the decision can't be named
+
+A runaway that sits inside a square cannot be traced to a decision. `DIAGNOSE`
+returns its outcome alone rather than an empty relation or another error:
 
 ```sql
-SELECT p_partkey, buy
-FROM part
-WHERE p_partkey <= 8
-DECIDE buy(REAL)
-SUCH THAT buy >= 0
-MAXIMIZE SUM(buy * p_retailprice) + SUM(POWER(buy, 2));
+DIAGNOSE SELECT id, x FROM (VALUES (1), (2)) t(id)
+DECIDE x(REAL) SUCH THAT x >= -10 MAXIMIZE SUM(POWER(x, 2) + x);
 ```
 
 ```
-┌───────────┬────────┬─────────────────────────────────────────────────┬────────┬───────┬───────┬─────────────┬───────┬──────┐
-│   state   │ clause │                suggested_change                 │ amount │ total │ scope │ edit_source │ group │ row  │
-├───────────┼────────┼─────────────────────────────────────────────────┼────────┼───────┼───────┼─────────────┼───────┼──────┤
-│ unbounded │ NULL   │ a non-linear term prevents naming the variable. │ NULL   │ NULL  │ NULL  │ undiagnosed │ NULL  │ NULL │
-└───────────┴────────┴─────────────────────────────────────────────────┴────────┴───────┴───────┴─────────────┴───────┴──────┘
+┌───────────┬────────┬────────┬──────┬────────────┬───────────┐
+│  outcome  │ clause │ repair │ kind │ applies_to │ objective │
+├───────────┼────────┼────────┼──────┼────────────┼───────────┤
+│ unbounded │ NULL   │ NULL   │ NULL │ NULL       │ NULL      │
+└───────────┴────────┴────────┴──────┴────────────┴───────────┘
 ```
+
+Tests: `suites/diagnose/test_unbounded_variables.py::TestUnboundedWithNonLinearParts` (Gurobi; HiGHS refuses the
+model before solving).
 
 ---
 
@@ -285,219 +280,177 @@ MAXIMIZE SUM(buy * p_retailprice) + SUM(POWER(buy, 2));
 
 There is no assignment that satisfies every constraint. DeciDB finds the **smallest
 edit** that restores a solution and quotes it back in your own syntax: which clause,
-loosened to what, by how much — plus one `achievable_objective` row, the objective value
-you would get after the edit. When more than one clause must give, each gets its own
-row.
+and what it reads after the edit. When more than one clause must give, each gets its
+own row. A query with an objective ends with one row holding the objective you would
+get after the edits.
 
 ### I1 — two bounds that contradict
 
-`make` must be at least 10 but at most 5. The diagnosis picks one side and states the
-exact loosening.
+`x` must be at most 5, and `2 * x` at least 30. The diagnosis loosens the cap, the edit
+that raises the objective:
 
 ```sql
-SELECT p_partkey, make
-FROM part
-WHERE p_partkey <= 8
-DECIDE make(INT)
-SUCH THAT make >= 10 AND make <= 5
-MAXIMIZE SUM(make);
+DIAGNOSE SELECT x FROM (VALUES (1)) t(id)
+DECIDE x(REAL) SUCH THAT x <= 5 AND 2 * x >= 30 MAXIMIZE SUM(x);
 ```
 
 ```
-┌────────────┬───────────┬──────────────────┬────────┬──────────────────────┬───────┬──────┐
-│   state    │  clause   │ suggested_change │ amount │     edit_source      │ group │ row  │
-├────────────┼───────────┼──────────────────┼────────┼──────────────────────┼───────┼──────┤
-│ infeasible │ make <= 5 │ make <= 10       │ 5.0    │ source_literal       │ NULL  │ NULL │
-│ infeasible │ NULL      │ NULL             │ 80.0   │ achievable_objective │ NULL  │ NULL │
-└────────────┴───────────┴──────────────────┴────────┴──────────────────────┴───────┴──────┘
+┌────────────┬────────┬─────────┬────────────────┬────────────┬───────────┐
+│  outcome   │ clause │  repair │      kind      │ applies_to │ objective │
+├────────────┼────────┼─────────┼────────────────┼────────────┼───────────┤
+│ infeasible │ x <= 5 │ x <= 15 │ change literal │ all        │ NULL      │
+│ infeasible │ NULL   │ NULL    │ NULL           │ NULL       │ 15.0      │
+└────────────┴────────┴─────────┴────────────────┴────────────┴───────────┘
 ```
 
-### I2 — an impossible average target, suggested in your own units
+Tests: `suites/diagnose/test_infeasible_findings.py::TestDiagnosticsRelation::test_infeasible_absorbed_bound_is_loosened`,
+`TestDiagnoseRelationShape::test_the_relation_composes`.
 
-Even buying every part, the average spend tops out at 904.5 — the target 5000 is out
-of reach. The suggestion is quoted as an `avg` bound, in the same units you wrote.
+### I2 — when the conflict is in your data
 
-```sql
-SELECT p_partkey, buy
-FROM part
-WHERE p_partkey <= 8
-DECIDE buy(BOOL)
-SUCH THAT AVG(buy * p_retailprice) >= 5000
-MAXIMIZE SUM(buy);
-```
-
-```
-┌────────────┬──────────────────────────────────┬───────────────────────────────────┬────────┬──────────────────────┬───────┬──────┐
-│   state    │              clause              │         suggested_change          │ amount │     edit_source      │ group │ row  │
-├────────────┼──────────────────────────────────┼───────────────────────────────────┼────────┼──────────────────────┼───────┼──────┤
-│ infeasible │ avg(buy * p_retailprice) >= 5000 │ avg(buy * p_retailprice) >= 904.5 │ 4095.5 │ source_literal       │ NULL  │ NULL │
-│ infeasible │ NULL                             │ NULL                              │ 8.0    │ achievable_objective │ NULL  │ NULL │
-└────────────┴──────────────────────────────────┴───────────────────────────────────┴────────┴──────────────────────┴───────┴──────┘
-```
-
-### I3 — when two constraints must both give
-
-Buy at least 20 parts (only 8 exist) on a 900 budget (the cheapest part costs 901).
-Neither edit alone restores a solution, so the diagnosis proposes a balanced pair.
+A BOOL cannot reach a floor of 5. There is no number in the query to retype, so the
+repair is an offset over the column (`add offset`), one for the clause:
 
 ```sql
-SELECT p_partkey, buy
-FROM part
-WHERE p_partkey <= 8
-DECIDE buy(BOOL)
-SUCH THAT SUM(buy) >= 20 AND SUM(buy * p_retailprice) <= 900
-MAXIMIZE SUM(buy);
+DIAGNOSE SELECT id, x FROM (VALUES (1, 5), (2, 5)) t(id, hi)
+DECIDE x(BOOL) SUCH THAT x >= hi MAXIMIZE SUM(x);
 ```
 
 ```
-┌────────────┬─────────────────────────────────┬──────────────────────────────────┬────────┬──────────────────────┬───────┬──────┐
-│   state    │             clause              │         suggested_change         │ amount │     edit_source      │ group │ row  │
-├────────────┼─────────────────────────────────┼──────────────────────────────────┼────────┼──────────────────────┼───────┼──────┤
-│ infeasible │ sum(buy) >= 20                  │ sum(buy) >= 4                    │ 16.0   │ source_literal       │ NULL  │ NULL │
-│ infeasible │ sum(buy * p_retailprice) <= 900 │ sum(buy * p_retailprice) <= 3610 │ 2710.0 │ source_literal       │ NULL  │ NULL │
-│ infeasible │ NULL                            │ NULL                             │ 4.0    │ achievable_objective │ NULL  │ NULL │
-└────────────┴─────────────────────────────────┴──────────────────────────────────┴────────┴──────────────────────┴───────┴──────┘
+┌────────────┬─────────┬─────────────┬────────────┬────────────┬───────────┐
+│  outcome   │  clause │    repair   │    kind    │ applies_to │ objective │
+├────────────┼─────────┼─────────────┼────────────┼────────────┼───────────┤
+│ infeasible │ x >= hi │ x >= hi - 4 │ add offset │ all        │ NULL      │
+│ infeasible │ NULL    │ NULL        │ NULL       │ NULL       │ 2.0       │
+└────────────┴─────────┴─────────────┴────────────┴────────────┴───────────┘
 ```
+
+To see which rows conflict and by how much, set
+`PRAGMA diagnose_decide_infeasible_slack_scope='expanded'`. Each conflicting row gets its
+own offset, its kept row (counted from 1) in `applies_to`. With `hi` 5 and 7:
+
+```
+┌────────────┬─────────┬─────────────┬────────────┬────────────┬───────────┐
+│  outcome   │  clause │    repair   │    kind    │ applies_to │ objective │
+├────────────┼─────────┼─────────────┼────────────┼────────────┼───────────┤
+│ infeasible │ x >= hi │ x >= hi - 4 │ add offset │ 1          │ NULL      │
+│ infeasible │ x >= hi │ x >= hi - 6 │ add offset │ 2          │ NULL      │
+│ infeasible │ NULL    │ NULL        │ NULL       │ NULL       │ 2.0       │
+└────────────┴─────────┴─────────────┴────────────┴────────────┴───────────┘
+```
+
+Tests: `test_infeasible_data_rhs_query_mode_virtual_offset`, `test_infeasible_data_rhs_expanded_mode_per_row_profile`
+in `suites/diagnose/test_infeasible_findings.py`.
+
+### I3 — a `per` class that can't keep up
+
+"At least 5 per group", but group `a` has two rows and `b` three. `per grp:` makes one
+constraint per group, and `by (grp)` makes each one's `SUM` read only its own rows. The
+clause is one number in the query, so the default scope moves it once, as far as the
+worst group needs:
+
+```sql
+DIAGNOSE SELECT id, x FROM (VALUES (1, 'a'), (2, 'a'), (3, 'b'), (4, 'b'), (5, 'b')) t(id, grp)
+DECIDE x(BOOL) SUCH THAT per grp: sum(x) by (grp) >= 5 MAXIMIZE SUM(x);
+```
+
+```
+┌────────────┬───────────────────────────────┬───────────────────────────────┬────────────────┬────────────┬───────────┐
+│  outcome   │             clause            │             repair            │      kind      │ applies_to │ objective │
+├────────────┼───────────────────────────────┼───────────────────────────────┼────────────────┼────────────┼───────────┤
+│ infeasible │ per grp: sum(x) by (grp) >= 5 │ per grp: sum(x) by (grp) >= 2 │ change literal │ all        │ NULL      │
+│ infeasible │ NULL                          │ NULL                          │ NULL           │ NULL       │ 5.0       │
+└────────────┴───────────────────────────────┴───────────────────────────────┴────────────────┴────────────┴───────────┘
+```
+
+In the `expanded` scope each failing class gets its own edit, sized to its own
+shortfall, named by its key value:
+
+```
+┌────────────┬───────────────────────────────┬───────────────────────────────┬────────────────┬────────────┬───────────┐
+│  outcome   │             clause            │             repair            │      kind      │ applies_to │ objective │
+├────────────┼───────────────────────────────┼───────────────────────────────┼────────────────┼────────────┼───────────┤
+│ infeasible │ per grp: sum(x) by (grp) >= 5 │ per grp: sum(x) by (grp) >= 2 │ change literal │ a          │ NULL      │
+│ infeasible │ per grp: sum(x) by (grp) >= 5 │ per grp: sum(x) by (grp) >= 3 │ change literal │ b          │ NULL      │
+│ infeasible │ NULL                          │ NULL                          │ NULL           │ NULL       │ 5.0       │
+└────────────┴───────────────────────────────┴───────────────────────────────┴────────────────┴────────────┴───────────┘
+```
+
+A clause with no `per` key reports once per `by` group in the `expanded` scope, and a
+row-wise clause once per kept row, as I2 does. Tests:
+`test_infeasible_per_group_query_mode_folds_to_one_edit`, `test_infeasible_per_group_expanded_mode_reports_per_group`;
+on TPC-H, `suites/workloads/test_diagnose.py::test_D_per_group_query_folds_expanded_breaks_out`.
 
 ### I4 — when only removing a clause helps
 
-A BOOLEAN forbidden from being 0 *and* from being 1 has no legal value left. No
-loosening fixes that; the diagnosis says which clause to drop (`edit_kind = drop`).
+A BOOL forbidden from being 0 *and* from being 1 has no value left. No loosening fixes
+that, so the diagnosis names the clause to remove (`remove rule`, `repair` NULL), the
+one that leaves the better objective:
 
 ```sql
-SELECT promo FROM part WHERE p_partkey = 1
-DECIDE promo(BOOL)
-SUCH THAT promo <> 0 AND promo <> 1
-MINIMIZE SUM(promo);
+DIAGNOSE SELECT x FROM (VALUES (1)) t(id)
+DECIDE x(BOOL) SUCH THAT x <> 0 AND x <> 1 MINIMIZE SUM(x);
 ```
 
 ```
-┌────────────┬────────────┬────────────────────┬────────┬──────────────────────┬───────┬──────┐
-│   state    │   clause   │  suggested_change  │ amount │     edit_source      │ group │ row  │
-├────────────┼────────────┼────────────────────┼────────┼──────────────────────┼───────┼──────┤
-│ infeasible │ promo <> 0 │ remove this clause │ NULL   │ remove_only          │ NULL  │ NULL │
-│ infeasible │ NULL       │ NULL               │ 0.0    │ achievable_objective │ NULL  │ NULL │
-└────────────┴────────────┴────────────────────┴────────┴──────────────────────┴───────┴──────┘
+┌────────────┬────────┬────────┬─────────────┬────────────┬───────────┐
+│  outcome   │ clause │ repair │     kind    │ applies_to │ objective │
+├────────────┼────────┼────────┼─────────────┼────────────┼───────────┤
+│ infeasible │ x <> 0 │ NULL   │ remove rule │ all        │ NULL      │
+│ infeasible │ NULL   │ NULL   │ NULL        │ NULL       │ 0.0       │
+└────────────┴────────┴────────┴─────────────┴────────────┴───────────┘
 ```
 
-### I5 — when the conflict is in your data
+Tests: `test_ne_drop_label_is_clean`, `test_infeasible_ne_must_drop_reports_objective_best_drop`.
 
-Ship at least the ordered quantity, but no more than the supplier has available — and
-for two order lines, availability falls short of the order. There is no literal in the
-query to edit, so the default (`query`) mode reports one **virtual offset** on the
-clause — `+ 18` covers the worst shortfall (`edit_source = virtual_offset`).
+### I5 — a repair that leaves the objective unbounded
+
+Three BOOLs cannot sum to 50, and once the floor is lowered nothing caps `y`. The edit
+still stands; the last row says the objective then has no limit:
 
 ```sql
-SELECT l_orderkey, l_linenumber, ship
-FROM lineitem
-JOIN partsupp ON l_partkey = ps_partkey AND l_suppkey = ps_suppkey
-WHERE l_orderkey IN (33, 295)
-DECIDE ship(INT)
-SUCH THAT ship >= l_quantity AND ship <= ps_availqty
-MAXIMIZE SUM(ship);
+DIAGNOSE SELECT id, x, y FROM (VALUES (1), (2), (3)) t(id)
+DECIDE x(BOOL), y(REAL) SUCH THAT SUM(x) >= 50 MAXIMIZE SUM(x + y);
 ```
 
 ```
-┌────────────┬─────────────────────┬──────────────────────────┬─────────┬──────────────────────┬───────┬──────┐
-│   state    │       clause        │     suggested_change     │ amount  │     edit_source      │ group │ row  │
-├────────────┼─────────────────────┼──────────────────────────┼─────────┼──────────────────────┼───────┼──────┤
-│ infeasible │ ship <= ps_availqty │ ship <= ps_availqty + 18 │ 18.0    │ virtual_offset       │ NULL  │ NULL │
-│ infeasible │ NULL                │ NULL                     │ 35064.0 │ achievable_objective │ NULL  │ NULL │
-└────────────┴─────────────────────┴──────────────────────────┴─────────┴──────────────────────┴───────┴──────┘
+┌────────────┬──────────────┬─────────────┬────────────────┬────────────┬───────────┐
+│  outcome   │    clause    │    repair   │      kind      │ applies_to │ objective │
+├────────────┼──────────────┼─────────────┼────────────────┼────────────┼───────────┤
+│ infeasible │ SUM(x) >= 50 │ SUM(x) >= 3 │ change literal │ all        │ NULL      │
+│ infeasible │ NULL         │ NULL        │ NULL           │ NULL       │ inf       │
+└────────────┴──────────────┴─────────────┴────────────────┴────────────┴───────────┘
 ```
 
-To see exactly which rows conflict instead, set
-`PRAGMA diagnose_decide_infeasible_slack_scope='expanded'` — one edit per conflicting
-row, at its own row's values, with the row's position in the query's rows (counting
-from 0) in `row`:
+Tests: `test_a_repair_whose_objective_is_unbounded_says_so_on_both_backends`.
 
-```
-┌────────────┬────────────┬──────────────────┬─────────┬──────────────────────┬───────┬──────┐
-│   state    │   clause   │ suggested_change │ amount  │     edit_source      │ group │ row  │
-├────────────┼────────────┼──────────────────┼─────────┼──────────────────────┼───────┼──────┤
-│ infeasible │ ship <= 27 │ ship <= 32       │ 5.0     │ expanded_row         │ NULL  │ 1    │
-│ infeasible │ ship <= 11 │ ship <= 29       │ 18.0    │ expanded_row         │ NULL  │ 4    │
-│ infeasible │ NULL       │ NULL             │ 34943.0 │ achievable_objective │ NULL  │ NULL │
-└────────────┴────────────┴──────────────────┴─────────┴──────────────────────┴───────┴──────┘
-```
+### I6 — a bound nothing can reach
 
-### I6 — a `per` class that can't keep up
-
-"Pick at least 3 parts per manufacturer" — but in this subset Manufacturer#2 has only
-2 parts and Manufacturer#5 only 1. `per p_mfgr:` makes one constraint per manufacturer,
-and `by (p_mfgr)` makes each one's `SUM` read only that manufacturer's rows. The clause
-is one SQL literal, so the default (`query`) mode folds all classes into the one edit
-that fixes the worst of them:
+A bound of `inf` is not a large number, it is a target no value reaches, so there is no
+smaller number to suggest. DeciDB names the clause and leaves the bound to you
+(`<bound>`), and reports no objective:
 
 ```sql
-SELECT p_partkey, p_mfgr, buy
-FROM part
-WHERE p_partkey <= 12
-DECIDE buy(BOOL)
-SUCH THAT per p_mfgr: SUM(buy) by (p_mfgr) >= 3
-MAXIMIZE SUM(buy);
+DIAGNOSE SELECT id, x FROM (VALUES (1), (2), (3)) t(id)
+DECIDE x(INT) SUCH THAT x >= 0 AND x <= 6 AND SUM(x) >= 1e1000::DOUBLE MAXIMIZE SUM(x);
 ```
 
 ```
-┌────────────┬───────────────────────────────────────┬───────────────────────────────────────┬────────┬──────────────────────┬───────┬──────┐
-│   state    │                clause                 │           suggested_change            │ amount │     edit_source      │ group │ row  │
-├────────────┼───────────────────────────────────────┼───────────────────────────────────────┼────────┼──────────────────────┼───────┼──────┤
-│ infeasible │ per p_mfgr: sum(buy) by (p_mfgr) >= 3 │ per p_mfgr: sum(buy) by (p_mfgr) >= 1 │ 2.0    │ source_literal       │ NULL  │ NULL │
-│ infeasible │ NULL                                  │ NULL                                  │ 12.0   │ achievable_objective │ NULL  │ NULL │
-└────────────┴───────────────────────────────────────┴───────────────────────────────────────┴────────┴──────────────────────┴───────┴──────┘
+┌────────────┬───────────────┬───────────────────┬────────────────┬────────────┬───────────┐
+│  outcome   │     clause    │       repair      │      kind      │ applies_to │ objective │
+├────────────┼───────────────┼───────────────────┼────────────────┼────────────┼───────────┤
+│ infeasible │ SUM(x) >= inf │ SUM(x) >= <bound> │ change literal │ all        │ NULL      │
+└────────────┴───────────────┴───────────────────┴────────────────┴────────────┴───────────┘
 ```
 
-In `expanded` mode each failing class gets its own edit, sized to its own shortfall,
-with its `per` key value in `group`:
+The direction matters: `SUM(x) <= inf` points the other way, constrains nothing, and is
+never reported. Tests: `TestUnreachableBound` in `suites/diagnose/test_infeasible_findings.py`.
 
-```
-┌────────────┬───────────────────────────────────────┬───────────────────────────────────────┬────────┬──────────────────────┬────────────────┬──────┐
-│   state    │                clause                 │           suggested_change            │ amount │     edit_source      │     group      │ row  │
-├────────────┼───────────────────────────────────────┼───────────────────────────────────────┼────────┼──────────────────────┼────────────────┼──────┤
-│ infeasible │ per p_mfgr: sum(buy) by (p_mfgr) >= 3 │ per p_mfgr: sum(buy) by (p_mfgr) >= 2 │ 1.0    │ expanded_group       │ Manufacturer#2 │ NULL │
-│ infeasible │ per p_mfgr: sum(buy) by (p_mfgr) >= 3 │ per p_mfgr: sum(buy) by (p_mfgr) >= 1 │ 2.0    │ expanded_group       │ Manufacturer#5 │ NULL │
-│ infeasible │ NULL                                  │ NULL                                  │ 12.0   │ achievable_objective │ NULL           │ NULL │
-└────────────┴───────────────────────────────────────┴───────────────────────────────────────┴────────┴──────────────────────┴────────────────┴──────┘
-```
+### When no loosening helps
 
-A clause with no `per` key states one constraint on all the kept rows of its `by` group, so in
-`expanded` mode it reports once per group, the `by` key's value in `group`; a row-wise clause
-reports once per kept row, with the row in `row`, as I5 does. A NULL in a
-written key column is no class, so no finding names it; a relation key's NULL is a value and prints as the
-text `NULL` in `group`.
-
-Two edge behaviors worth knowing: if the proposed repair would leave the objective
-able to grow forever, a separate `unbounded_after_fix` finding says so instead of
-inventing a number; and if working out the diagnosis itself runs out of time, one
-`undiagnosed` finding says so rather than guessing.
-
-### I7 — a bound nothing can reach
-
-Every diagnosis above ends in an edit, because every conflict above can be loosened
-into feasibility. Some cannot. A bound of `inf` is not a large number, it is a target
-no value reaches, so there is no smaller number to suggest and no amount to quote.
-DeciDB says that instead of inventing an edit:
-
-```sql
-SELECT id, x
-FROM (VALUES (1), (2), (3)) t(id)
-DECIDE x(INT)
-SUCH THAT x >= 0 AND x <= 6 AND SUM(x) >= 1e1000::DOUBLE
-MAXIMIZE SUM(x);
-```
-
-```
-┌────────────┬───────────────┬───────────────────────────────────────────────┬────────┬───────────────────┬───────┬──────┐
-│   state    │    clause     │               suggested_change                │ amount │    edit_source    │ group │ row  │
-├────────────┼───────────────┼───────────────────────────────────────────────┼────────┼───────────────────┼───────┼──────┤
-│ infeasible │ sum(x) >= inf │ lower this bound — no assignment can reach it │ NULL   │ unreachable_bound │ NULL  │ NULL │
-└────────────┴───────────────┴───────────────────────────────────────────────┴────────┴───────────────────┴───────┴──────┘
-```
-
-`unreachable_bound` is the finding kind in `edit_source`; it carries an explanation in
-`suggested_change` but no numeric `amount`. The fix is yours to choose: write a finite
-bound, or drop the clause. The direction matters — `SUM(x) <= inf` points the other way,
-constrains nothing, and is never reported.
+If the conflict reaches a part of the query no edit of a written clause can change, or
+the solver cannot finish working out a repair, `DIAGNOSE` returns one row with
+`outcome = 'infeasible'` and everything else NULL.
 
 ---
 
@@ -507,7 +460,7 @@ Occasionally a solver's first answer is the ambiguous "infeasible *or* unbounded
 DeciDB settles it with a quick internal check before reporting, so in practice you
 see one of the two definitive diagnoses above. In the rare case the evidence stays
 ambiguous, the ray still chooses the engine. If the unbounded engine cannot name a
-variable, its `undiagnosed` finding keeps `state='infeasible or unbounded'` rather than
+decision, its one row keeps `outcome = 'infeasible or unbounded'` rather than
 pretending the status was resolved; no ray routes to the infeasible diagnosis.
 
 ---
@@ -522,8 +475,8 @@ the layer that owns it: `../pipeline/08_execution/slow_solves.md`.
 ## Without the prefix
 
 Nothing starts the diagnostics engine except `DIAGNOSE`. The same query unprefixed
-reports its state and stops — no clause, no repair, no second statement — and points at
-the prefix that would answer the question.
+reports its outcome and stops: no clause, no repair, no second statement and no pointer
+to the prefix (`suites/diagnose/test_trigger.py`).
 
 ```sql
 SELECT p_partkey, buy
@@ -544,9 +497,9 @@ Invalid Input Error: the DECIDE query is unbounded
 `benchmark/decide/diagnose_examples/queries/`: the plain run's rows or message and the DIAGNOSE relation, on Gurobi
 and on HiGHS, in one Markdown report under `benchmark/decide/results/diagnose_examples/` (gitignored), with a manifest
 of the commit and versions. The report lists the examples whose relations differ between backends. The corpus reaches
-every `edit_source` in `language/guide.md` § 8.1 that SQL can reach, both slack scopes, a feasible query and an
-infeasible variant of each direct-solve rule. `rigid_conflict` has no example: every query tried was repaired. Open
-defects the corpus shows are in `issues/bugs.md`.
+every `kind` in `language/guide.md` § 8.1, an outcome-only row, both slack scopes, a feasible query and an
+infeasible variant of each direct-solve rule. A conflict no loosening resolves has no example: every query tried has a
+repair. Open defects the corpus shows are in `issues/bugs.md`.
 
 ```bash
 python3 benchmark/decide/diagnose_examples/run.py

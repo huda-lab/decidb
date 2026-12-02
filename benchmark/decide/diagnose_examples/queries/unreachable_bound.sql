@@ -1,4 +1,5 @@
--- A bound no assignment can reach: the clause is named, with no finite edit to offer (unreachable_bound).
+-- A bound no assignment can reach: the clause is named, its repair leaving the bound to the user
+-- (`SUM(x) >= <bound>`, kind `change literal`), and no objective row follows.
 SELECT l_orderkey, l_linenumber, x
 DECIDE x(INT)
 FROM lineitem

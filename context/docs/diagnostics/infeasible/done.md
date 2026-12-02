@@ -18,8 +18,8 @@ The seam feeds the elastic engine only under `DIAGNOSE`.
 `PhysicalDecide::Finalize`'s `DiagnosisTerminal::INFEASIBLE` arm calls
 `DiagnoseInfeasible` (`decide_diagnostic_engines.cpp`), mirroring the unbounded arm. A
 valid diagnosis is handed to the `PhysicalDecideDiagnose` operator above it; when the
-engine cannot name an actionable relaxation, the same statement returns one
-`edit_source='undiagnosed'` finding instead of an empty relation. An unprefixed failure
+engine cannot name an actionable relaxation, `InfeasibleTerminal` returns one row holding
+only the outcome instead of an empty relation. An unprefixed failure
 never enters the arm and raises the state-only `ThrowDecideSolveError`. A residual
 `INF_OR_UNBD` (empty ray) is normalized to `INFEASIBLE` before the engine runs.
 
@@ -33,7 +33,7 @@ elastic re-solve without depending on the operator or the solver facade — `Fin
 it to `SolvePreparedModel` on the backend the primary solve ran on (`PlannedSolverBackend`;
 see "Diagnosed on the solver that failed" in [`../README.md`](../README.md)), under the
 diagnostic helper budget (`../foundations/done.md`). This keeps the engine solver-agnostic
-and unit-testable, the same boundary as the unbounded engine's `get_candidates` injection.
+and unit-testable.
 No clause→row index is carried in the input — the engine reads each row's `provenance`
 directly off the model.
 
@@ -47,7 +47,7 @@ below). `SolveModel` also takes an optional out-param **`SolverModel *retained_m
 whether an empty ray comes from a non-linear model.
 
 **Labels.** Per-decide-variable labels and is-aux flags (for column provenance) are built by
-one `build_var_labels` lambda in `Finalize`, shared by the UNBOUNDED and INFEASIBLE arms.
+`PhysicalDecide::BuildVarLabels`, shared by the UNBOUNDED and INFEASIBLE arms.
 
 ## Pre-solve verdict: a bound no assignment can reach
 
@@ -55,19 +55,17 @@ one `build_var_labels` lambda in `Finalize`, shared by the UNBOUNDED and INFEASI
 row demand `Ax >= +inf`, `Ax <= -inf`, or `Ax = ±inf`? A finite left-hand side never
 reaches such a bound, so the row is infeasible on its own — no other clause is implicated
 and no finite loosening closes the gap. `CollectUnreachableClauses` names every such
-clause and `BuildUnreachableBoundDiagnostic` reports them; the elastic model is never
-built.
+clause and `BuildInfeasibleDiagnostic` reports them with no final row (there is no edited
+query to solve); the elastic model is never built.
 
 **Why it cannot be left to the elastic solve.** The elastic transform wires slack into the
 *left* side (`wire()`: `Ax − s ≤ b`, `Ax + s ≥ b`), so `b` is never touched. With `b = ±inf`
 there is no finite `s` that repairs the row, and the slack column is capped at the `1e30`
 sentinel. The solver then does one of two things, neither of them true: it saturates the
 slack at `1e30` and reports it as a repair — rendering the offset back as `inf`, so the
-"suggested change" is the text the user already wrote and the "amount" is an internal
-sentinel — or it finds the elastic program infeasible and falls to
-`BuildElasticInfeasibleDiagnostic`, which names no clause and blames "a fixed part of the
-query" when the conflict is in a `SUCH THAT` clause. The verdict is structural, so it is
-taken structurally.
+repair is the text the user already wrote, shifted by an internal sentinel — or it finds the
+elastic program infeasible, and the diagnosis names no clause when the conflict is in a
+`SUCH THAT` clause. The verdict is structural, so it is taken structurally.
 
 **Direction decides.** Only the out-of-reach spellings are findings. `Ax <= +inf` and
 `Ax >= -inf` are vacuous — they constrain nothing and can never be why a solve failed — so
@@ -90,18 +88,17 @@ INFEASIBLE before any backend loads it (`SolverModel::ProvesInfeasible`, which r
 reports the ordinary infeasible error on Gurobi and HiGHS alike; a vacuous infinity pairs
 cleanly with the sentinel and solves on both.
 
-**Output shape.** One finding per clause with `edit_source='unreachable_bound'`;
-`clause` names the clause and `suggested_change` explains that no assignment can reach the
-bound, and which way it moves: a bound at `+inf` is lowered, one at `-inf` raised
-(`UnreachableClause::too_low`). `amount` is NULL because there is no finite repair
-magnitude. A clause with a `per` key reports once per class it names, the key value in
-`group`, in either scope; one with no `per` key reports once in the `query` scope and
-once per `by` group in the `expanded` one (`FanOutByClass`, below). A clause fans
-into one model row per relation row, all rendering the same text, so findings are
-de-duplicated on `(label, group, row)` — the user wrote one clause and reads one
-finding, or one per class. Clause text comes from the same `MakeClauseLabel` the elastic
-edits use, so a pre-solve finding and a post-solve
-edit name a clause identically, its `when c per K:` qualifier included.
+**Output shape.** One `change literal` finding per clause: `clause` names the clause and
+`repair` is the clause with its bound left to the user as a `<bound>` placeholder
+(`SUM(x) >= <bound>`), as an unbounded decision's cap is. There is no finite repair magnitude
+to state, and no objective follows. In the `query` scope a clause reports once, applying to
+`all`; in the `expanded` scope a clause with a `per` key reports once per class it names, one
+with no `per` key once per `by` group (`FanOutByClass`, below), and a `per ()` clause once. A
+clause fans into one model row per relation row, all rendering the same text, so findings are
+de-duplicated on `(label, applies_to, sense)` — the user wrote one clause and reads one
+finding, or one per class. A range clause's ends are spelled as one `BETWEEN` (`SpellRangeEdits`).
+Clause text comes from the same `MakeClauseLabel` the elastic edits use, so a pre-solve finding
+and a post-solve edit name a clause identically, its `when c per K:` qualifier included.
 
 ## Elastic engine: the stage-1 core and the elastic-infeasible signal
 
@@ -120,7 +117,7 @@ stage 1E:  E* = min Σ αᵢ s_edit    subject to D ≤ D*, fixed G
 
            Aᵢ x ≤ bᵢ + sᵢ ,  sᵢ ≥ 0              (relaxable rows + bounds)
            structural / mechanism rows rigid unless their whole group is omitted
-           →  final support names LOOSEN edits; G names amount-less DROP edits
+           →  final support names the loosening edits; G names the removals
 ```
 
 **Operator / engine split.** The engine is solver-agnostic and free of DuckDB
@@ -177,18 +174,21 @@ from the source registry when the clause has an entry there (`SourceAwareLhs`: t
 spelling when canonicalization moved a term across the comparison, else the canonical one,
 both in the plan-style echo), and otherwise by reconstructing its algebra from the
 **original** row's coefficients over user-facing column names (`BuildColumnProvenance`) —
-`x <= 5` → suggestion `x <= 10`. `BuildInfeasibleDiagnostic` emits one finding per edit:
-`clause` = the clause as written, plus `suggested_change`, `amount`, `edit_source`, `group`
-and `row`. How a fanout clause (data RHS, `per` aggregate) reads back
-is governed by the slack-scope pragma — see "Slack-scope policy: query vs expanded" below.
+`x <= 5` → repair `x <= 10`. `BuildInfeasibleDiagnostic` emits one finding per edit:
+`clause` = the clause as written, `repair` = the clause with its bound shifted by the amount,
+`kind` and `applies_to`; then, when the query has an objective, one final row holding only the
+objective. The amount itself is no column: it lives in the repair text. Which kind an edit is,
+and which instances it applies to, are below ("Slack-scope policy: query vs expanded").
 
-**Elastic-infeasible signal.** If the elastic program is *itself* infeasible, the conflict
-reaches rigid rows → `BuildElasticInfeasibleDiagnostic` renders a distinct outcome: one
-finding, `edit_source='rigid_conflict'`, naming no clause and saying that loosening your
-SUCH THAT limits cannot fix it. The verdict is honest because every user constraint is
-relaxable in the repair model, folded bounds included (their clause rows, above). When
-there are no relaxable rows at all, the engine returns invalid and the operator reports
-`undiagnosed`.
+**Elastic-infeasible signal.** If no set of removals and loosenings makes the elastic
+program feasible, the conflict reaches rigid rows: `DiagnoseInfeasible` returns an invalid
+diagnosis and `InfeasibleTerminal` reports one row holding only the outcome `infeasible`.
+That row is honest because every user constraint is relaxable in the repair model, folded
+bounds included (their clause rows, above), and every `<>`, `IN (...)` and constraint-side L0
+`norm` is removable (exact atomic DROP, below). The same row stands when the model has neither a
+relaxable row nor a removal group (the empty-block guard: a conflict among McCormick or other
+mechanism rows only), when the repair model cannot be formulated against the widened box, and
+when a repair solve fails or stops at its budget. It carries no reason text.
 
 The achievable-objective re-solve, atomic grouped removal, per-shape slack placement and
 unit conversion are below.
@@ -206,10 +206,10 @@ answers two different user questions with the same engine:
   **virtual offset**.
 - **`expanded`** — *"Which generated rows/classes are actually tight?"* Every clause
   reports once per class it stands for (D28): a clause with a `per K:` key once per value
-  of K (`edit_source='expanded_group'`, the value in `group`), a clause with no `per` key
+  of K (the value in `applies_to`), a clause with no `per` key
   once per `by` group (its kept rows state one constraint), and a `per ()`
   clause once; a row-wise clause, a data RHS among them, stays per-row, each conflicting row exposing its exact
-  overshoot. A debug/profile view, not necessarily a pasteable SQL edit.
+  overshoot at its kept row. A debug/profile view: each row is an edit of the one instance it names.
 
 **Mechanism (one folding rule, two block keys).** The policy lives entirely in
 `BuildElasticModel` + `ReadElasticEdits` (`decide_diagnostic_engines.cpp`); the operator and
@@ -228,47 +228,46 @@ the rest of the engine are unchanged. `BuildElasticModel(base, slack_scope)`:
 
 **Readback (`ReadElasticEdits`, threaded with `slack_scope`).** Per block:
 
-- **query** — one clause-level edit with `group` and `row` NULL. A data RHS → a
-  `virtual_offset` LOOSEN (`MakeVirtualOffsetEdit`:
-  `x <= col + delta` / `>=` → `col - delta`, `=` by its signed slack, a strict `<` / `>`
-  keeping its operator, where `col` is `ConstraintProvenance::rhs_label`,
-  the RHS column name carried from the binder — fall back to the numeric representative RHS
-  when absent). Any other literal knob → `source_literal`.
+- **The edit is the same in both scopes.** A bound the query holds as a constant is re-quoted at the value it needs
+  (`MakeLoosenEdit`, kind `change literal`). A bound that reads data, or one canonicalization shifts a term across (the
+  written bound holds a decision, as `x <= cap * o` does), takes one offset over the bound as written
+  (`MakeVirtualOffsetEdit`, kind `add offset`: `x <= col + delta` / `>=` → `col - delta`, `=` by its signed slack, a
+  strict `<` / `>` keeping its operator). The written bound is `ConstraintSourceInfo::source_rhs` when canonicalization
+  shifts a term, else `ConstraintProvenance::rhs_label`, the RHS column name carried from the binder, falling back to
+  the numeric representative RHS when absent. A quadratic clause's bound is always a constant.
+- **query** — one clause-level edit, `applies_to` `all`.
 - **expanded** — a group's row reports once per class it stands for
   (`ConstraintProvenance::class_set` → `SolverModel::class_sets`, D28; `FanOutByClass` in
   `decide_diagnostic_render.cpp`, which the elastic readback and the unreachable-bound
-  collector both read): per value of its `per` key (`expanded_group`, the value in
-  `group`), or once per group when it has no `per` key (a `WHOLE_GROUP` class set: `expanded_group` with the `by`
-  key's value in `group`, `source_literal` or `virtual_offset` with no `by`);
-  `per ()` (a `WHOLE_CLAUSE` class set) is one finding (`source_literal` or
-  `virtual_offset`). The aggregate row of a `by` group (one that reads a MIN/MAX helper included) and the
-  easy MIN/MAX's member rows carry their group's classes.
+  collector both read): per value of its `per` key (a `KEY_VALUES` class set, each class's key values in
+  `applies_to`), or once per group when it has no `per` key (a `WHOLE_GROUP` class set: the `by` key's value, `all`
+  with no `by`); `per ()` (a `WHOLE_CLAUSE` class set) is one finding applying to `all`. The aggregate row of a `by`
+  group (one that reads a MIN/MAX helper included) and the easy MIN/MAX's member rows carry their group's classes.
   A row that carries classes folds within its group in both scopes (`folds()`), so an
   easy MIN/MAX's members, bound by their group's tightest value, share one slack and the
   group's bound moves once. A per-row row of a clause with no `per` key keeps its own
-  slack in the expanded scope whatever its shape (`per_kept_row`) and reports at its data
-  row (`data_row`, `expanded_row`), a data RHS included; when canonicalization moved a
-  term across its comparison, the finding offsets the bound as written. A bound the
+  slack in the expanded scope whatever its shape (`per_kept_row`) and applies to its kept
+  row (`data_row`, counted from 1 as `row_number()` counts), a data RHS included: `x >= hi`
+  reads `x >= hi - 4` at row `1`, the bound quoted as written with that row's offset. A bound the
   optimizer folded into a column box reports the same way through its own clause's rows.
-  An unreachable bound names its `per` key's values in both scopes
-  and its kept rows in the expanded scope only. A quadratic row folds as a linear one does,
+  An unreachable bound fans out by the same rule. A quadratic row folds as a linear one does,
   its slack on the linear RHS only, and in the expanded scope reports the classes it stands
   for through the same `FanOutByClass`.
 
-  A `group` reads as the query writes its key (`DescribeKeyValues`, `common/decide_value_messages.hpp`, which the
-  unbounded slice and execution's messages share): every position named, `<as written> = <literal>` joined by `, `
-  (`t.g = 'a', t.b = -2`), an integer bare and a NULL as `t.g IS NULL`. A `by` field names its key's columns, and a
-  frame's its timeline and order key. A column's text is cut from `DecideSourceText` at its query location. `row`
-  counts a clause's kept rows from 1, as `row_number()` does, and a variant's label names its row the same way
-  (`t.g = 'a', t.b = -2, row = 1`).
+  `applies_to` names a class by its key values (`KeyValuesText`, `decide_diagnostic_render.cpp`, which the unbounded
+  diagnosis shares): one value as its text (`D1`), several in parentheses joined by `, ` (`(D1, R2)`), a NULL as
+  `NULL`. A variant's class holds its own values after the class's, and the row it reads where two variants differ only
+  by their decision instance (`(a, 2)`, `(a, -2, 1)`); a `by` field adds its key's values (`(a, q)`), and a frame its
+  timeline and order key (`(g, X, 3)`).
 
-**Reporting contract.** Every LOOSEN finding carries
-`edit_source ∈ {source_literal, virtual_offset, expanded_row, expanded_group}`. The
-`group` and `row` columns encode the expanded scope directly. A data conflict is always
-actionable: a `virtual_offset` (query) or an `expanded_row` profile (expanded), never a bare
-"conflicts in M of N rows". In query mode the clause reads as the folded clause
-(`per grp: sum(x) by (grp) >= 5`) with `group` NULL; expanded mode emits one finding per
-failing class, same clause text, with the key value in `group`.
+**Reporting contract.** Every loosening finding carries `kind ∈ {change literal, add offset}`;
+`applies_to` encodes the expanded scope directly. A data conflict is always actionable: an
+offset over the bound as written, never a bare "conflicts in M of N rows". In query mode the
+clause reads as the folded clause (`per grp: sum(x) by (grp) >= 5`) applying to `all`;
+expanded mode emits one finding per failing class, same clause text, with the key value in
+`applies_to`. A range clause (`BETWEEN`, or an `=` spelled as a range) is one edit per
+instance (`SpellRangeEdits`): `add offset` when any end it moves reads data or holds a decision,
+`change literal` when every end it moves is a constant.
 
 **An easy MIN/MAX over one decision is a column bound.** `max(x) <= K` (and
 `min(x) >= K`) with no `when` and no reducer filter means `x <= K` on every row it reads
@@ -287,11 +286,11 @@ each group.
 grouped `SHARED_SCALAR` clause into one block in query mode and one per group in expanded; a
 data RHS folds to one block in query and stays independent per-row in expanded. Python
 differential (`suites/diagnose/test_infeasible_findings.py`, both backends): data-RHS query virtual
-offset (named column) + expanded per-row profile; `per` aggregate query fold (one clause
+offset (named column) + one offset per kept row in expanded; `per` aggregate query fold (one clause
 edit) + expanded per class; option validation for the pragma. TPC-H
 (`suites/workloads/test_diagnose.py`): `per l_orderkey: sum(x) by (l_orderkey) >= 5` folds in
-query and breaks out per failing order in expanded; `x >= l_quantity` reports the named
-virtual offset in query and per-row in expanded. The per-class readback — a `per` key finer
+query and breaks out per failing order in expanded; `x >= l_quantity` reports one `add offset`
+over `l_quantity` in query and one per kept row in expanded. The per-class readback — a `per` key finer
 or equal to the `by` key, no `per` key (once per group), `per ()` (once), a `when` in front, a
 bound folded into a column box, a keyed decision's bound, an unreachable bound, a
 quadratic clause — is pinned in `suites/diagnose/test_scoped_clauses.py`
@@ -367,8 +366,8 @@ quotes the clause as written and suggests `max(e) BETWEEN lo AND hi` with the en
 
 **A `BETWEEN` is one written clause.** The binder splits `x BETWEEN lo AND hi` into two comparisons, each with its own
 source id; each half links to its partner and both carry the whole clause as written text (a many-to-one source map).
-A finding quotes the whole clause, and its edit spells the `BETWEEN` with the moved end, or both ends in one edit with
-the summed amount. EXPLAIN lists the halves under the clause; a removable half makes the clause one removal group.
+A finding quotes the whole clause, and its edit spells the `BETWEEN` with the shifted end, or both ends in one edit
+(`SpellRangeEdits`). EXPLAIN lists the halves under the clause; a removable half makes the clause one removal group.
 
 **What the reader is quoted: `DisplayRhs`.** A row's own RHS is often not the number the
 user typed. Three things shift it and they are resolved in one place
@@ -384,15 +383,18 @@ linearizer and the folded constant added by the builder site that folded it.
 **Edit conversion (the D3 helper).** Reading the slack support is centralized in `MakeLoosenEdit` (a literal knob) and
 `MakeVirtualOffsetEdit` (a query-mode data offset, `x <= col + delta`) in `decide_diagnostic_render.cpp` — the one place
 per-shape rendering lives: they render the sense, re-quote a strict `<`/`>` against the typed literal, and format the
-suggestion. The LHS is quoted from the query text (`SourceAwareLhs`, `SourceAwareQuadraticLhs`) when the row's source
-clause has one, and otherwise listed from the row's terms (`FormatTerms`, `FormatQuadraticLhs`). A `ClauseEdit` carries
-a `ClauseEditKind` (`LOOSEN` vs `DROP`, `decide_diagnostic.hpp`), `edit_source`, and optional `group` / `row` identity.
+repair. The LHS is quoted from the query text (`SourceAwareLhs`, `SourceAwareQuadraticLhs`) when the row's source
+clause has one, and otherwise listed from the row's terms (`FormatTerms`, `FormatQuadraticLhs`). A `ClauseEdit`
+(`decide_diagnostic.hpp`) carries its `kind` (`add offset`, `change literal` or `remove rule`), the clause as written
+(`label`), the repair (`suggestion`, empty for a removal), `applies_to`, and the end it shifts (`moved`), which
+`SpellRangeEdits` reads to join a range clause's ends into one edit.
 
 ### Data bounds and the editable-knob preference
 
 A `PER_ROW_DATA` clause (`x <= col`) has a per-row data RHS with no single literal to
 "loosen to K". Under the slack-scope policy it reports a **virtual offset** in query mode
-(`x <= col + delta`) or a **per-row profile** in expanded mode (see "Slack-scope policy"), and
+(`x <= col + delta`, kind `add offset`) or the same offset per kept row in expanded mode (see
+"Slack-scope policy"), and
 the data offset lives in a separate lexicographic tier, so an editable literal is always
 preferred when it can restore feasibility.
 
@@ -406,7 +408,7 @@ preferred when it can restore feasibility.
   slacks across constraints in *incomparable units* — e.g. `SUM(buy) >= 30` (count) vs
   `SUM(buy*l_extendedprice) <= 100` (dollars). With a uniform weight of 1 the raw sum makes the
   small-magnitude row look cheapest, so the solver would gut the count floor to `>= 0` (select
-  nothing, `achievable_objective = 0`) instead of loosening the genuinely-tight budget — a
+  nothing, objective 0) instead of loosening the genuinely-tight budget — a
   degenerate "require nothing" edit. Each **editable** slack is weighted `ref / rms(Aᵢ)`
   (`BuildElasticModel`, `decide_diagnostic_engines.cpp`), where `rms(Aᵢ) = √(Σcⱼ²/nnz)` is the
   row's **root-mean-square coefficient** — its *typical* magnitude. Dividing by it makes the
@@ -449,10 +451,9 @@ preferred when it can restore feasibility.
   per-row fan-out of one decision across solver columns, or a keyed decision folded onto one column with an accumulated
   coefficient. Rebuilding the text from the matrix would quote arithmetic the user never wrote (`0.5*x + 0.5*x`,
   `SUM(2*keepS)`). A row with no source clause lists its terms (`FormatTerms`). A grouped clause renders as that one
-  clause for every group, kept distinguishable by the `group` column (see "Group identity" below). An AVG row's slack is
-  already in AVG units, because an AVG's row coefficients are scaled by `1/N_g` (coefficient evaluation
-  divides the terms of an AVG reducer by the rows it reads in its group), so it is reported raw,
-  with no `/N_g`.
+  clause for every group, kept distinguishable by the `applies_to` column (see "Group identity" below). An AVG row's
+  slack is already in AVG units, because an AVG's row coefficients are scaled by `1/N_g` (coefficient evaluation divides
+  the terms of an AVG reducer by the rows it reads in its group), so it is reported raw, with no `/N_g`.
 - **Strict `<` / `>`.** The δ offset (`< K → <= ceil(K)-1`, `> K → >= floor(K)+1`) is baked into
   `rhs` at the δ site (`ApplyComparison`, `ilp_model_builder.cpp`), which also sets
   `provenance.strict` + `provenance.typed_k` (the user's literal: a constant moved off the body,
@@ -462,10 +463,10 @@ preferred when it can restore feasibility.
   Q matrix): `e(x) + xᵀQx ≤ K` loosens to `… ≤ K + s`. The `BlockSlackRef` carries a `quadratic` flag (its `rows` then
   index `quadratic_constraints`); a quadratic row is quoted as written (`SourceAwareQuadraticLhs`), and a row with no
   source clause lists its terms (`FormatQuadraticLhs`: `POWER(x, 2)` / `x*y`). Quadratic slacks are always
-  editable-weighted (a quadratic is always a LOOSEN edit, never a data conflict). QCQP is Gurobi-only. A constant in the
-  quadratic body (`SUM(POWER(x - 5, 2)) <= 3`) is folded into the bound as on the linear path, and stamped as
-  `lhs_offset` the same way, so the echo and the suggestion quote the written `3`, not the folded `-72`; a strict `<` /
-  `>` keeps the typed literal as `typed_k`.
+  editable-weighted (a quadratic is always a `change literal` edit, never a data conflict). QCQP is Gurobi-only. A
+  constant in the quadratic body (`SUM(POWER(x - 5, 2)) <= 3`) is folded into the bound as on the linear path, and
+  stamped as `lhs_offset` the same way, so the echo and the suggestion quote the written `3`, not the folded `-72`; a
+  strict `<` / `>` keeps the typed literal as `typed_k`.
 
 ### Group identity (group label + scope)
 
@@ -487,21 +488,21 @@ channels, read off `ConstraintProvenance` and the source registry (no change to 
   finding of a query, its least spelling over every row any clause read the key on (D69),
   whichever clause names it and in whatever order, and no row a `when` drops is evaluated to spell
   it. `Build` moves them onto `SolverModel::key_values`; every finding is written while the
-  execution that holds the source runs, so a reader never outlives the data it reads. `FormatPerGroupKey`
-  (`decide_diagnostic_render.cpp`) is the one formatter: it joins composite columns with `, `; a
-  relation key (`per D`, which compares NULL as a value) writes each value as an SQL literal, as
-  DeciDB's messages do (`DecideSqlLiteral`: `'NULL'` quoted, NULL bare); a written key
-  keeps its spelling, where an empty-string key renders `''` so it is not confused with
-  "ungrouped". `StampConstraintProvenance` derives the name from the group key it stamps, so no
+  execution that holds the source runs, so a reader never outlives the data it reads. `KeyValuesText`
+  (`decide_diagnostic_render.cpp`) is the one formatter: one value as its text, a composite key in
+  parentheses joined by `, `, a NULL as `NULL`. A relation key (`per D`) compares NULL as a value, so a
+  NULL class and a `'NULL'` class are two findings that read alike; an empty-string key keeps its
+  empty text, distinct from `all`, the text of a group of no key (`GroupText`).
+  `StampConstraintProvenance` derives the name from the group key it stamps, so no
   emission site stamps a group without its name. A grouped MIN/MAX
-  clause is an aggregate row, so a failure names the group it sits in (`per g: min(x) by (g) <= -inf`, group
-  `0`) rather than sending the user through every group. In the expanded scope the classes a row
-  stands for (`class_set`, read by `FanOutByClass`) supply the `group` values; `group_name` names
-  the group of a row that carries none. In the query scope one edit folded across a clause's
-  groups, linear or quadratic, is clause-level and names no group. Whether a row is grouped is
-  read from the name's group number, not its text. The `clause` stays in the user's spelling, so a
-  finding never relies on relation row order to tie `suggested_change`/`amount` to a group and
-  never appends implementation-only `[group: ...]` text to the clause.
+  clause is an aggregate row, so in the expanded scope a failure names the group it sits in
+  (`per g: min(x) by (g) <= -inf` applies to `0`) rather than sending the user through every group.
+  In the expanded scope the classes a row stands for (`class_set`, read by `FanOutByClass`) supply
+  the `applies_to` values; `group_name` names the group of a row that carries none. In the query
+  scope one edit folded across a clause's groups, linear or quadratic, is clause-level and applies
+  to `all`. Whether a row is grouped is read from the name's group number, not its text. The
+  `clause` stays in the user's spelling, so a finding never relies on relation row order to tie a
+  repair to a group and never appends implementation-only `[group: ...]` text to the clause.
 - **`is_aggregate`** — set from `eval_const.lhs_is_aggregate` at the aggregate emission sites; the expanded
   scope reads it to tell a data-bound row that stands for one data row from a row that stands for a group.
 - **The scope (`qualifier`)** — the `when c per K:` text in front of the clause, built once
@@ -528,7 +529,7 @@ grouped clause — see "An easy MIN/MAX over one decision is a column bound" abo
 MIN/MAX **closing** row (`STRUCTURAL`) are not
 relaxable (`IsRelaxableForElastic`), so the elastic transform attaches no slack to them: a `<>`
 or bilinear conflict is resolved by loosening an editable bound, and a conflict reachable only
-through those rigid rows produces an `undiagnosed` finding (the empty-block guard). `<>` is
+through McCormick or MIN/MAX closing rows reports the outcome alone (the empty-block guard). `<>` is
 remove-only; removal is the exact atomic DROP below.
 
 **A Big-M row is never an editable knob.** A row carrying a Big-M states some construct's
@@ -570,11 +571,11 @@ its linear part only with Q untouched. C++ behavioral: a shared block with rigid
 the max overshoot (7), one edit, not the sum (10). Python differential
 (`suites/diagnose/test_infeasible_findings.py`): an easy `max(x) <= 5` and a multi-instance bound
 report total = max overshoot; `per grp: sum(x) by (grp) >= 5` folds to one edit in query mode
-and breaks out per class (`group` = `a` / `b`) in expanded mode, an empty-string key keeping
-its `''` label; `when grp='a': sum(x) >= 99` keeps its `sum(...)` wrapper and its `when` in
-front (`when grp = 'a': sum(x) >= 99`), and `when active per grp:` keeps that order; a
+and breaks out per class (`applies_to` = `a` / `b`) in expanded mode, an empty-string key keeping
+its empty value; `when grp='a': sum(x) >= 99` keeps its `sum(...)` wrapper and its `when` in
+front, echoed as typed, and `when active per grp:` keeps that order; a
 BOOLEAN model loosens its SUM target, never its 0/1 domain (regression guard); a data-RHS clause
-reports a named virtual offset (query) / per-row profile (expanded); a data-offset row defers
+reports an `add offset` over its named bound (query) / per kept row (expanded); a data-offset row defers
 to an editable edit; reversed bounds are
 reported as their canonical folded form; AVG/strict re-quote (single-row SUM keeps its wrapper:
 `sum(x) > 10`, including strict quadratic); quadratic and McCormick gated to Gurobi; `<>` and
@@ -621,7 +622,7 @@ registry keyed by `source_clause_id`, the clause's `when c per K:` qualifier in 
 Because that registry is the single source of clause text, it also owns the operator
 spelling. `DecideComparisonOperator` (`decide_source_provenance.cpp`) renders
 `COMPARE_NOTEQUAL` as `<>` rather than DuckDB's default `!=`, so every DECIDE clause
-renderer — written and canonical text, DROP and LOOSEN subjects, EXPLAIN — quotes the
+renderer — written and canonical text, removal and loosening subjects, EXPLAIN — quotes the
 operator the syntax reference documents and the user typed, never `x != 1`.
 
 **Exact search and ranking.** Groups are enumerated lazily by increasing cardinality. Every
@@ -632,10 +633,10 @@ objective outranks a finite one), and source order. Display-rounded values are u
 user-visible cost/objective comparisons. The original objective is solved only after repair
 budgets are frozen.
 
-**Reading + reporting.** Each selected source group produces exactly one
-`ClauseEdit{kind=DROP, edit_source='remove_only'}` with `suggested_change='remove this
-clause'`. DROP has no amount and never exposes an internal cardinality, indicator, ABS,
-McCormick, or extremum row. There is no diagnostic removal Big-M and no removal setting.
+**Reading + reporting.** Each selected source group produces exactly one `remove rule` edit
+(`MakeDropEdit`): `clause` names it, `repair` is NULL, and it applies to `all`. A removal has no
+amount and never exposes an internal cardinality, indicator, ABS, McCormick, or extremum row.
+There is no diagnostic removal Big-M and no removal setting.
 
 **Stage-2 composition.** For each fixed omitted group set, stage 2 freezes `D ≤ D*`
 and `E ≤ E*`, restores the user's objective, and computes the achievable result. DROP-set
@@ -680,8 +681,8 @@ equality rather than requiring the same clause identity from every backend.
 **Tests.** C++ structural (`test_decidb_diagnostic_engines.cpp`) proves removable rows receive
 no elastic slack, physical omission reaches linear/quadratic/indicator/native-general
 representations, and stale build-proven infeasibility is recomputed. A pinned-`<>` must-drop
-reports `edit_kind='drop'`; a loosenable
-conflict prefers the LOOSEN and never drops; an **aggregate `<>`** whose disjunction binary is
+reports kind `remove rule` with no repair; a loosenable
+conflict prefers the loosening and never drops; an **aggregate `<>`** whose disjunction binary is
 a global-block column is named via the `global_variable_labels` channel (not `var_labels`) and
 reported as a drop. Python differential (`suites/diagnose/test_infeasible_findings.py`, both backends):
 `x <> 0 AND x <> 1` on a BOOLEAN drops exactly one `<>` (min cardinality) and chooses the
@@ -721,9 +722,9 @@ wired) and:
 
 `DiagnoseInfeasible` runs stage 2 for every feasible candidate carrying a real objective
 (`HasObjective`). A constant objective has nothing to report, so the candidate keeps its
-stage-1 edit list unchanged. A data-RHS clause is an actionable `LOOSEN` (a query-mode virtual
-offset or an expanded per-row edit), so it also exercises stage 2 and reports an achievable
-objective.
+stage-1 edit list unchanged. A data-RHS clause is an actionable `add offset` (one edit in the
+query scope, one per kept row in the expanded scope), so it also exercises stage 2 and reports an
+achievable objective.
 
 **Reading the result.** On `OPTIMAL`, the stage-2 slacks are re-read into the edit list
 (`ReadElasticEdits`, the shared stage-1/stage-2 reader) and the objective value is reported.
@@ -754,7 +755,7 @@ HiGHS's QP path on the user's query (`issues/bugs.md` § Limitations).
 `POWER(x - c, 2)`, a peeled `+ 3`) is `SolverModel::obj_constant`. No solver receives it, since a
 constant moves no optimum and would change a relative MIP gap; `SolverSession` adds it to every
 objective value and bound a solve reads back (`../../pipeline/07_solver/done.md`), so a solve's value is the
-minimized objective's. `DiagnoseInfeasible` reports the `achievable_objective` as written: the value negated
+minimized objective's. `DiagnoseInfeasible` reports the achievable objective as written: the value negated
 (`0.0 - v`) for a `MAXIMIZE` query (`InfeasibleDiagnosisInput::negate_shown_objective`, set from
 `written_sense`). The constant is summed without a range check: terms past a
 DOUBLE make it ±inf, and the query still answers (a constant never changes the answer).
@@ -768,36 +769,28 @@ reads the stage-2 achievable objective directly from this field; stage-1 tier bu
 computed from the solved repair variables so the same coefficient logic feeds readback and
 the `R*`/`D*`/`E*` freezes.
 
-**Reporting.** `BuildInfeasibleDiagnostic` has two optional arguments
-(`achievable_objective`, `unbounded_after_fix`). An achievable finite value becomes one
-model-level finding with `edit_source='achievable_objective'` and the value in typed
-`amount`; an unbounded repaired objective becomes an `unbounded_after_fix` finding. The
+**Reporting.** The achievable objective is the last row of the relation: every column but
+`outcome` and `objective` NULL, the value in `objective` (`DiagnosticFinding::has_objective`).
+An unbounded repaired objective reads `-inf` as a minimization, so `inf` for a `MAXIMIZE`
+query once negated, as DuckDB prints a DOUBLE. A query with no objective has no final row. The
 repair budgets themselves are **not** surfaced.
 
 **Stage-2 unbounded.** If the relaxed region is unbounded in the objective
 direction (`UNBOUNDED` / `INF_OR_UNBD`), there is no finite optimum: the engine keeps the
-stage-1 edit (still valid) and emits an `edit_source='unbounded_after_fix'` finding. It does
+stage-1 edit (still valid) and its final row's objective is infinite. It does
 **not** hand off to the unbounded engine — the edit is the actionable part, and composing two
-diagnoses would muddy the message.
+diagnoses would muddy the answer.
 
 This is the contract. The alternative — hunting for a
 different repair that leaves the objective finite — would break the promise that stage 1
-returns the *smallest* edit, and no such repair need exist. So the answer is two edits,
-and the finding says so plainly:
-
-> this fix satisfies your constraints, but the objective can then grow without limit —
-> bound the terms in it too
-
-The remedy names the **terms in** the objective rather than "the objective", because an
-objective is an expression, not a knob the user can bound directly; what they can bound
-are the decisions inside it. Solver vocabulary ("no finite optimum") is deliberately out.
-The finding still names no clause — the ray cannot finger a guilty one, which is the same
-limit the unbounded engine records.
+returns the *smallest* edit, and no such repair need exist. So the answer is two edits: the
+repair the relation names, then a bound on the decisions inside the objective. The final row names no clause — the ray
+cannot finger a guilty one, which is the same limit the unbounded engine records.
 
 **Tests.** C++ (`test_decidb_diagnostic_engines.cpp`): a non-unique-minimizer 2-var case
 (caps `x ≤ 0`, `y ≤ 0` feeding rigid `x + y ≥ 10`, `MAXIMIZE x`) reports the x-cap edit and
 objective `10` — loosening `y` would give `0`; a stage-2-unbounded case (`MAXIMIZE y` with
-`y` free) reports the edit plus the `unbounded_after_fix` finding. Python differential
+`y` free) reports the edit and a final row whose objective is `+inf`. Python differential
 (`suites/diagnose/test_infeasible_findings.py`): the same shape end-to-end on both backends, with the
 reported objective checked against an independent re-solve of the fixed query (the edit
 applied), never a hand-computed value. Every infeasible test that carries an objective exercises stage 2. The **no-objective
@@ -934,8 +927,8 @@ deliberately harder than the query's own — a widened box means looser Big-M co
 HiGHS in particular gives up on some MIPs it would otherwise take, or refuses to load a model
 whose tier weights produced a sub-tolerance coefficient.
 That is a limit on what can be *explained*, not a failure of the query, so the solver callback
-catches DuckDB exceptions from the backend call and the terminal reports an `undiagnosed`
-finding. The guard is at that callback boundary: exceptions from the diagnosis logic still
+catches DuckDB exceptions from the backend call and the terminal reports the outcome alone.
+The guard is at that callback boundary: exceptions from the diagnosis logic still
 surface as bugs. The formulation pass above likewise keeps its narrow catch.
 
 The solved model is untouched by all of this — the golden dumps are byte-identical — because
@@ -967,15 +960,6 @@ tie, the clause becomes the smallest edit at 4.5 against the box's 9, and it is 
 no tie-break consulted. The MIN/MAX tie runs `DECIDB_NATIVE_CONSTRUCTS=force` as its own arm,
 because MIN/MAX goes native only where the Big-M is underivable and the native path is
 otherwise never reached.
-
-## An `IN`-only conflict returns an undiagnosed finding
-
-`x IN (3,5) AND x IN (2,4)` has no elastic edit to report: `IN` over a decision is lowered to
-a membership disjunction whose rows are all mechanism, so the empty-block guard finds no
-relaxable block. Under `DIAGNOSE`, the operator turns that invalid engine result into one
-`edit_source='undiagnosed'` finding explaining that no loosening of the written clauses
-restores feasibility. Without the prefix, the same query raises the state-only infeasible
-error. The same guard covers `<>` and McCormick mechanism rows.
 
 ## Elastic engine: column-bound conflicts (intrinsic reset, inverted box, type-domain errors)
 
@@ -1027,8 +1011,8 @@ correlated bounds remain data-backed and never expose the internal `SUBQUERY` pl
 
 ## Infeasibility reporting: one finding per edit, fixed vocabulary
 
-Every edit the engine finds is one row, and its kind is the `edit_source` column, whose full value set is
-in `../../language/guide.md` §8.
+Every edit the engine finds is one row, and its kind is the `kind` column, whose full value set is
+in `../../language/guide.md` §8.1.
 
 There is no summary line. Under `DIAGNOSE` the relation IS the answer: every clause it
 names is a row, so there is nothing to summarize and nothing to truncate. A query with
@@ -1041,20 +1025,17 @@ full query is unbuildable and a reconstructed partial would duplicate what the t
 carries. The table is the source of truth; the flat finding is the repair fragment the engine
 can state faithfully.
 
-`total` and `scope` are reserved for counted unbounded escapes and stay NULL for
-infeasibility findings.
-
 **Tests.** C++ (`test_decidb_diagnostic_engines.cpp`) asserts the typed schema, renderer,
 statement-scoped handoff, loosen/drop builders, virtual offsets, and expanded identities.
 Python differential (`suites/diagnose/test_infeasible_findings.py`) asserts the flat relation directly
-and then applies its reported edits: query-mode data uses `virtual_offset`, expanded data uses
-`expanded_row`, and remove-only clauses use `remove_only`.
+and judges its edits through `Elastic.judge` (`suites/diagnose/elastic.py`), below.
 
 ## Tests
 
 `TestUnreachableBound` in `test/decide/suites/diagnose/test_infeasible_findings.py` covers the
-pre-solve verdict: the bare, aggregate, and MIN/MAX spellings each name their clause and
-emit `unreachable_bound` with no edit rows; one clause over three relation rows reports once;
+pre-solve verdict: the bare, aggregate, and MIN/MAX spellings each name their clause in a
+`change literal` row whose repair holds `<bound>`, with no final row; one clause over three
+relation rows reports once;
 two out-of-reach bounds are two findings; a vacuous `x <= +inf` is not a finding and the real
 conflict beside it still gets an ordinary loosen edit; and a merely far-out-of-reach finite
 bound still goes through the elastic solve. The infinite-bound cases run on both backends;
@@ -1065,15 +1046,18 @@ the word "infeasible".
 
 `test/common/test_decidb_diagnostic_engines.cpp` — SECTIONs drive `DiagnoseInfeasible`
 against the bundled HiGHS backend on one-variable models: a relaxable cap conflicting with
-a rigid floor reports the unique minimal loosening (`x <= 5` → `x <= 10`, amount 5); an
-equality row loosens via its two-sided slack (`x = 5` → `x = 8`); a rigid-only conflict
-with a non-helping relaxable row renders the elastic-infeasible row; and an all-rigid
-model returns invalid (→ `undiagnosed` at the operator). End-to-end differential coverage
+a rigid floor reports the unique minimal loosening (`x <= 5` → `x <= 10`, kind `change literal`);
+an equality row loosens via its two-sided slack (`x = 5` → `x = 8`); a rigid-only conflict
+with a non-helping relaxable row and an all-rigid model each return invalid (→ the outcome alone
+at the operator). End-to-end differential coverage
 (both backends, vs `oracle_solver`, including singleton-row-bound and BETWEEN cases) is in
-`test/decide/suites/diagnose/test_infeasible_findings.py`. That file's `_apply_reported_fix`
-harness guards the core least-change promise mechanically: for each asserted infeasible
-diagnosis it applies every reported edit to the SQL (loosen → replace the clause with its
-`suggested_change`; drop → remove the clause) and asserts the edited query actually solves.
+`test/decide/suites/diagnose/test_infeasible_findings.py`. `Elastic.judge`
+(`suites/diagnose/elastic.py`) guards the core least-change promise mechanically: it reads each
+edit's signed amount from its repair text, checks the kind, pins the oracle's slacks to those
+amounts, asserts the repaired model is feasible with the least removals, data offsets and
+weighted loosening, and asserts every edit quotes the user's text (`assert_edits_are_users_text`).
+Tests that pin the final row's objective check it against an oracle solve of the repaired model,
+and some paste the repairs into the SQL (`_edited_sql`) and run the edited query.
 BOOLEAN user-pin coverage (`x >= 1`, `x = 1`, `x <= 0` pins, plus a domain-restatement
 guard asserting `x <= 1 AND x >= 0` never becomes an editable knob) lives there too. The
 keyed fold has three label tests in the same file. Two run on TPC-H so the CLI stays
@@ -1086,8 +1070,8 @@ region ⋈ nation, where each region folds 5 rows onto one column) must not rend
 `DECIDE per n: keepN(BOOL)` with `per r.r_name: sum(keepN) by (r.r_name) >= 1000` over
 customer ⋈ nation ⋈ region, where nations carry 50-72 customers each) must not render
 `sum(keepN * 1)`. Both
-run `_apply_reported_fix`, so the label is proven pasteable, not just pretty. The third
+are judged by `Elastic.judge`, so the label is proven to be the user's text, not just pretty. The third
 (`test_infeasible_row_scoped_label_unaffected_by_fold_rendering`, over `VALUES`) pins that
-a decision per row, `per grp: sum(buy) by (grp) >= 5`, keeps the fan-out path. The
-genuinely data-weighted keyed clause (`SUM(keepS * cost)`) has no automated case
-(`todo.md`).
+a decision per row, `per grp: sum(buy) by (grp) >= 5`, keeps the fan-out path. A
+data-weighted keyed clause is covered by
+`test_infeasible_keyed_decision_with_a_data_weight_names_the_weight_column`.

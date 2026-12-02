@@ -1,4 +1,5 @@
--- data_bound in the expanded slack scope: one edit per kept row, each with its own overshoot (expanded_row).
+-- data_bound in the expanded slack scope: one `add offset` per kept row, each with its own overshoot, `applies_to`
+-- naming the row.
 SET diagnose_decide_infeasible_slack_scope = 'expanded';
 SELECT l_orderkey, l_linenumber, x
 DECIDE x(BOOL)

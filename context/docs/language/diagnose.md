@@ -8,24 +8,25 @@ prefix is implemented. The engines that compute the findings are in `../diagnost
 
 - **The prefix is the only trigger.** There is no automatic diagnosis, so an unprefixed query never pays for a
   diagnostic solve.
-- **A bare failed query reports its state and stops**: `the DECIDE query is infeasible` or `… is unbounded`, with no
-  suggestion. Naming the clause takes the diagnostic (elastic) solve, which runs only when asked.
+- **A bare failed query reports its outcome and stops**: `the DECIDE query is infeasible` or `… is unbounded`, with
+  no suggestion. Naming the clause takes the diagnostic (elastic) solve, which runs only when asked.
 - **The result is a relation**: one row per finding, real columns and types, like `EXPLAIN`, `DESCRIBE` and
-  `SUMMARIZE`. It composes: `SELECT clause FROM (DIAGNOSE …) WHERE amount > 1000`.
-- **A feasible query returns one row**, `state = 'feasible'`, all else NULL, so there is no second output path.
+  `SUMMARIZE`. It composes: `SELECT clause, repair FROM (DIAGNOSE …) WHERE kind = 'add offset'`. Its columns, the
+  `kind` values and how `applies_to` names instances are in [guide.md §8.1](guide.md#81-what-it-returns).
+- **An edit's number is in its repair text**, as the user would retype it (`x <= 5` → `x <= 12`, `x >= hi` →
+  `x >= hi - 4`). The repair is the edit; a reader that wants the number reads it against the clause, as the tests do
+  (`suites/diagnose/relation.py`, `amounts`).
+- **A feasible query returns one row**, `outcome = 'feasible'`, all else NULL, so there is no second output path. A
+  failure no engine traces to a written rule returns one row the same way, with its outcome and no reason text.
 - **The query must contain exactly one DECIDE**, possibly inside a subquery. No DECIDE (*"DIAGNOSE needs a query with a DECIDE clause"*), a nested DECIDE, or sibling DECIDE subqueries (*"DIAGNOSE on
   more than one DECIDE clause is not supported"*) are refused at bind time, at the query: one relation cannot say which
   solve it describes.
 - **There is no options syntax** (`DIAGNOSE (VERBOSE) …`).
-- **Scoped clauses.** `clause` and `suggested_change` quote clauses in the EXPLAIN style
-  ([explain.md](explain.md#rendering)). `group` holds the `per` key value of an expanded finding, one row per class
-  (`edit_source = expanded_group`); a NULL key value prints as `NULL`. `scope` is `row`, or `keyed` for a keyed
-  decision's escape count; a query-wide decision has one instance and reports no count.
+- **Scoped clauses.** `clause` and `repair` quote clauses in the EXPLAIN style ([explain.md](explain.md#rendering)).
+  Under the `expanded` slack scope a clause reports once per class, kept row or variant it stands for, each named in
+  `applies_to` (guide §8.1).
 - **Data checks still raise.** An objective that would be produced more than once fails before solving, under DIAGNOSE
-  as without it ([guide.md §7.3](guide.md#73-data-checks)). An empty set skips its instance (D68). A variant is a
-  finding of its own: its `group` is its class's key value and, where its class holds more than one, its own values
-  (`a, 2`), and the row it is read at where two variants of a class differ only by the decision instance they read
-  (`a, -2, row 1`).
+  as without it ([guide.md §7.3](guide.md#73-data-checks)). An empty set skips its instance (D68).
 
 ## Implementation
 

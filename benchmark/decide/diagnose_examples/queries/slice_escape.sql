@@ -1,5 +1,5 @@
--- An escape confined to one category: only AIR shipments are uncapped, so the edit caps that slice (runaway_+inf with a
--- `group`).
+-- An escape confined to one category: only AIR shipments are uncapped, so the repair caps `buy` (kind `add bound`)
+-- and `applies_to` lists the AIR rows it escapes on.
 SELECT l_orderkey, l_linenumber, buy
 DECIDE buy(REAL)
 FROM lineitem

@@ -1,4 +1,4 @@
--- An unbounded quadratic objective: no ray names the variable, so the diagnosis says why it cannot (undiagnosed).
+-- An unbounded quadratic objective: no ray names the variable, so the diagnosis is the outcome alone.
 -- HiGHS refuses the non-convex objective before solving.
 SELECT l_orderkey, l_linenumber, x
 DECIDE x(REAL)

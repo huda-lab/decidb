@@ -1,4 +1,4 @@
--- A spending cap no selection of 30 line items fits: the cap is the clause to loosen (source_literal).
+-- A spending cap no selection of 30 line items fits: the cap is the clause to loosen (kind `change literal`).
 SELECT l_orderkey, l_linenumber, buy
 DECIDE buy(BOOL)
 FROM lineitem
