@@ -28,7 +28,7 @@ struct SolverResult;
 struct ColumnProvenance;
 
 //! One row of the relation DIAGNOSE returns: one finding, real columns, real types.
-//! Empty strings and the `has_*` flag render as SQL NULL.
+//! Empty strings (but `applies_to`, see there) and the `has_*` flag render as SQL NULL.
 //!
 //! The relation is
 //!   outcome | clause | repair | kind | applies_to | objective
@@ -44,7 +44,7 @@ struct DiagnosticFinding {
 	//! `remove rule` (a rule that cannot be loosened) or `add bound` (a decision nothing bounds). Empty => NULL.
 	string kind;
 	//! The instances the edit changes: `all`, the values of a rule's constraint key or of a decision's key (`D1`,
-	//! `(D1, R2)`, listed with `, `), or rows counted from 1. Empty => NULL.
+	//! `(D1, R2)`, listed with `, `), or rows counted from 1. NULL when `clause` is: a key value may be empty.
 	string applies_to;
 	//! The final row of an infeasible diagnosis: the objective once every edit applies, `+inf` / `-inf` when the
 	//! edited query is unbounded. `has_objective` false => NULL.

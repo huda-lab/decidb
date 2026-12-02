@@ -207,7 +207,8 @@ void RenderDecideDiagnostic(const DecideDiagnostic &diag, idx_t &offset, DataChu
 		output.SetValue(col++, count, text(f.clause));
 		output.SetValue(col++, count, text(f.repair));
 		output.SetValue(col++, count, text(f.kind));
-		output.SetValue(col++, count, text(f.applies_to));
+		// A key value may be the empty string, so applies_to is NULL only on a row that names no clause.
+		output.SetValue(col++, count, f.clause.empty() ? Value() : Value(f.applies_to));
 		output.SetValue(col, count, f.has_objective ? Value::DOUBLE(f.objective) : Value());
 		count++;
 	}
