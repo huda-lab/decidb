@@ -68,8 +68,9 @@ bool IsRangeEnd(const SolverModel &model, idx_t source_clause_id, char sense);
 string KeyValuesText(const vector<Value> &values);
 
 //! Replace the edits of a range clause's ends by one edit of the clause: `x BETWEEN lo AND hi` with the moved ends
-//! spelled and the other end as written; both ends moved make one edit, of the first end's kind. Other edits pass
-//! through. Ends merge when they apply to the same instances.
+//! spelled and the other end as written; both ends moved make one edit, an `add offset` when either end reads data
+//! and a `change literal` when both are constants. Other edits pass through. Ends merge when they apply to the same
+//! instances.
 vector<ClauseEdit> SpellRangeEdits(vector<ClauseEdit> edits, const SolverModel &model);
 
 //! The `change literal` edit of a constraint, from its rendered LHS + sense + RHS and the solved slack `amount`

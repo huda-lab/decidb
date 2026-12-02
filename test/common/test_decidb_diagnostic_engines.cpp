@@ -1165,6 +1165,17 @@ TEST_CASE("DeciDB range-clause edits", "[decidb][query_diagnostics][range]") {
 		REQUIRE(edits.size() == 1);
 		CHECK(edits[0].label == "x BETWEEN 18 AND 25");
 		CHECK(edits[0].suggestion == "x BETWEEN 10 AND 35");
+		CHECK(edits[0].kind == "change literal");
+	}
+
+	SECTION("a range edit with one end offset from data is an offset") {
+		// The literal end comes first: the merged edit is an `add offset` because the other end reads data.
+		SolverModel model = MakeBetweenModel();
+		auto upper = MakeEndEdit(model, 1, '<', 25, 10);
+		upper.kind = REPAIR_ADD_OFFSET;
+		auto edits = decide_render::SpellRangeEdits({MakeEndEdit(model, 0, '>', 18, 8), upper}, model);
+		REQUIRE(edits.size() == 1);
+		CHECK(edits[0].kind == "add offset");
 	}
 
 	SECTION("ends applying to different instances are different edits") {

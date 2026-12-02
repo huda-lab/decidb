@@ -287,6 +287,9 @@ vector<ClauseEdit> SpellRangeEdits(vector<ClauseEdit> edits, const SolverModel &
 			found = ranges.size() - 1;
 			edit.label = QuoteWrittenClause(model.constraint_sources, id, model.source_text);
 			out.push_back(std::move(edit));
+		} else if (edit.kind == REPAIR_ADD_OFFSET) {
+			// One end offset from data makes the whole edit an offset; a literal change needs every end a literal.
+			out[ranges[found].at].kind = REPAIR_ADD_OFFSET;
 		}
 		(moved.sense == '<' ? ranges[found].upper : ranges[found].lower) = moved.bound;
 	}
