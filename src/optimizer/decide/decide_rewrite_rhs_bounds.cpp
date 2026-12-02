@@ -162,12 +162,13 @@ private:
 		auto text = Written(*comparison.right);
 		auto location = comparison.right->GetQueryLocation();
 		// What a message about the bound's value quotes: the bound as written, or, for one canonicalization built from
-		// the clause's terms, the clause.
+		// several of the clause's terms, the clause.
 		auto quoted = DecideQuoteNumber(
 		    {text, SpanOf(location)},
 		    DecideQuoteClause(decide.bound.source_text,
 		                      DecideClauseRefOf(decide.bound.constraint_sources, decide.bound.source_text,
-		                                        clause.origin.source_clause_id)));
+		                                        clause.origin.source_clause_id)),
+		    DecideWrittenValues(*comparison.right, decide.bound.source_text));
 		auto frame = FrameText(*comparison.right);
 		ReplaceReducers(comparison.right);
 		if (!aggregate_data_bound) {

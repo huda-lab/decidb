@@ -274,7 +274,7 @@ DecideNumberNames DirectNamesOf(const LogicalDecide &decide, const vector<Direct
 	names.whole = DecideQuoteClause(decide.bound.source_text, clause);
 	for (auto &value : values) {
 		DecideNameValue(names, *value.expr, value.sign, DirectRender(decide, *value.expr),
-		                DirectPlace(decide, *value.expr));
+		                DirectPlace(decide, *value.expr), decide.bound.source_text);
 	}
 	return names;
 }

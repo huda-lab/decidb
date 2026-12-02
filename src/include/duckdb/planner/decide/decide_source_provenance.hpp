@@ -75,6 +75,11 @@ const Expression &DecideUnguarded(const Expression &expr);
 //! Whether `expr` is a NULL guard, so DecideUnguarded reads through it.
 bool DecideIsGuarded(const Expression &expr);
 
+//! How many expressions the query writes `expr` is made of: one for an expression the query text holds a span for,
+//! else the count of its children's (none for a constant DeciDB made). What a message about its number quotes reads
+//! it (DecideQuoteNumber).
+idx_t DecideWrittenValues(const Expression &expr, const DecideSourceText &text);
+
 //! What a message about a clause renders with: the query's text and the registries above. A column reads as the user
 //! wrote it (`D.depotID`): its bound reference is located.
 struct DecideSourceNames {

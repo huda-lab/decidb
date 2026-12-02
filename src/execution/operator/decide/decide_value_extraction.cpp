@@ -170,7 +170,8 @@ void ThrowInvalidValue(const ValueSource &source) {
 	}
 	const DecideQuoted own {RenderDecideSource(source.value, source.names),
 	                        DecideSpanLocation(source.names.text, value.GetQueryLocation())};
-	auto quoted = DecideQuoteNumber(own, DecideQuoteClause(source.names.text, source.clause));
+	auto quoted = DecideQuoteNumber(own, DecideQuoteClause(source.names.text, source.clause),
+	                                DecideWrittenValues(source.value, source.names.text));
 	throw DecideInvalidValueError(role, quoted.text, quoted.place);
 }
 

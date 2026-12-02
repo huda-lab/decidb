@@ -1236,7 +1236,7 @@ def test_like_terms_over_constant_divisors(decidb_cli, clause, holds):
         pytest.param("x / 0.0 + x / 0.0 <= 3", None, id="zero-divisor-merged"),
         pytest.param("x * 'Infinity'::DOUBLE <= 3", "'Infinity'::DOUBLE", id="infinite-literal"),
         # Finite terms whose sum leaves the DOUBLE range: the merged coefficient has no place, and the error quotes it.
-        pytest.param("x * 1e308 + x * 1e308 <= 4", "1e308", id="finite-sum-past-the-range"),
+        pytest.param("x * 1e308 + x * 1e308 <= 4", "x * 1e308 + x * 1e308 <= 4", id="finite-sum-past-the-range"),
     ],
 )
 def test_a_constant_coefficient_that_is_not_finite_is_refused(decidb_cli, clause, constant):

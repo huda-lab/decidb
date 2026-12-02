@@ -22,15 +22,16 @@ DecideQuoted DecideQuoteValue(const LogicalDecide &decide, const Expression &val
 	auto &text = decide.bound.source_text;
 	return DecideQuoteNumber({RenderDecideSource(value, text, decide.bound.keyed_scopes, &decide.bound.keys),
 	                          DecideSpanLocation(text, DecideUnguarded(value).GetQueryLocation())},
-	                         DecideQuoteClause(text, clause));
+	                         DecideQuoteClause(text, clause), DecideWrittenValues(value, text));
 }
 
 void DecideNameValue(DecideNumberNames &names, const Expression &value, int sign, const string &text,
-                     optional_idx place) {
+                     optional_idx place, const DecideSourceText &source) {
 	const bool constant = DecideUnguarded(value).IsFoldable();
 	if (constant && !place.IsValid()) {
 		return;
 	}
+	names.written += DecideWrittenValues(value, source);
 	if (names.values == 0) {
 		names.first_sign = sign;
 		names.text = text;
@@ -48,7 +49,7 @@ void DecideNameValue(DecideNumberNames &names, const Expression &value, int sign
 //! and carries its place, and for a number the plan computes it names the clause (TOO_LARGE), at the clause's place.
 static ExprPtr NotFiniteRaise(const ExpressionBuilder &calc, const DecideNumberNames &names) {
 	if (names.values > 0) {
-		auto quoted = DecideQuoteNumber({names.text, names.place}, names.whole);
+		auto quoted = DecideQuoteNumber({names.text, names.place}, names.whole, names.written);
 		return calc.RaiseInvalidValue(names.constant ? DecideValueRole::CONSTANT : DecideValueRole::COEFFICIENT,
 		                              quoted.text, quoted.place);
 	}

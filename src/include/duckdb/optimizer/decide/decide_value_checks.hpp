@@ -32,10 +32,9 @@ ExprPtr DecideOnKeptRows(const ExpressionBuilder &calc, const ExprPtr &kept, con
 ExprPtr DecideCheckOnKeptRows(const ExpressionBuilder &calc, const ExprPtr &kept, const ExprPtr &check);
 
 //! What a message names for a number a check reads: the one value it is made of, as the user wrote it and where, or,
-//! for a number made of several (or of one with no place of its own), `whole`, the written expression they were split
-//! from (DecideQuoteNumber). It is a constant when no value reads a column (DecideValueRole::CONSTANT). `clause` is the
-//! clause (or the objective) it belongs to, which a number with no value of the user's names when it is past a DOUBLE
-//! (TOO_LARGE).
+//! for a number made of several, `whole`, the written expression they were split from (DecideQuoteNumber). It is a
+//! constant when no value reads a column (DecideValueRole::CONSTANT). `clause` is the clause (or the objective) it
+//! belongs to, which a number with no value of the user's names when it is past a DOUBLE (TOO_LARGE).
 struct DecideNumberNames {
 	//! How many values of the user's the number is made of; none names the clause.
 	idx_t values = 0;
@@ -46,6 +45,8 @@ struct DecideNumberNames {
 	//! which a message quotes only where the query holds no text for `whole`.
 	string text;
 	optional_idx place;
+	//! How many expressions the query writes the values are made of (DecideWrittenValues).
+	idx_t written = 0;
 	DecideQuoted whole;
 	DecideClauseRef clause;
 };
@@ -54,10 +55,10 @@ struct DecideNumberNames {
 //! it stands, or, for one DeciDB built, `clause` as written.
 DecideQuoted DecideQuoteValue(const LogicalDecide &decide, const Expression &value, const DecideClauseRef &clause);
 
-//! Adds `value`, written as `text` and standing at `place` in the query, to what `names` calls the number, with its
-//! `sign`. A constant the engine made for itself (no place in the query) is no value of the user's.
+//! Adds `value`, written as `text` and standing at `place` in the query `source`, to what `names` calls the number,
+//! with its `sign`. A constant the engine made for itself (no place in the query) is no value of the user's.
 void DecideNameValue(DecideNumberNames &names, const Expression &value, int sign, const string &text,
-                     optional_idx place);
+                     optional_idx place, const DecideSourceText &source);
 
 //! The check of a number the solver refuses (NaN or infinite): true for a valid number, and a NULL number skips what it
 //! reaches, so it is valid. A number with a name raises where the name stands; one with none, the plan's own

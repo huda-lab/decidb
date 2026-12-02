@@ -116,6 +116,17 @@ private:
 	string text;
 };
 
+idx_t DecideWrittenValues(const Expression &expr, const DecideSourceText &text) {
+	auto &value = DecideUnguarded(expr);
+	if (DecideSpanLocation(text, value.GetQueryLocation()).IsValid()) {
+		return 1;
+	}
+	idx_t count = 0;
+	ExpressionIterator::EnumerateChildren(value,
+	                                      [&](const Expression &child) { count += DecideWrittenValues(child, text); });
+	return count;
+}
+
 bool DecideIsGuarded(const Expression &expr) {
 	return expr.GetExpressionClass() == ExpressionClass::BOUND_DECIDE_NULL_GUARD;
 }

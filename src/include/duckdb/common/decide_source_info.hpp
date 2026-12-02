@@ -242,13 +242,14 @@ struct DecideQuoted {
 //! where the query text holds none (a clause a table macro's tail expanded, a statement built without the text).
 DecideQuoted DecideQuoteClause(const DecideSourceText &text, const DecideClauseRef &clause);
 
-//! What a message about a number quotes: `own`, the number's expression, where the query holds its text (its place is
-//! valid); else `whole`, the written expression the number was split from (an ABS's argument, the clause), where the
-//! query holds that; else `own` as rendered, with no place. A number DeciDB built from the user's values (terms added,
-//! moved across the comparison, a factor distributed) has no text of its own, so its message quotes what the user wrote
-//! around it, as Clang underlines the source rather than reprinting its tree.
-inline DecideQuoted DecideQuoteNumber(const DecideQuoted &own, const DecideQuoted &whole) {
-	return own.place.IsValid() || whole.text.empty() ? own : whole;
+//! What a message about a number quotes: the smallest written expression that holds it. `own` is the number's
+//! expression and `written` how many expressions the query writes it is made of (DecideWrittenValues). A number made of
+//! one (the value itself, or one DeciDB derived from it: a reciprocal `1 / c` of a divisor) quotes `own`, at its place
+//! where it has one. A number made of several has no single written home (like terms merged, terms moved across the
+//! comparison): it quotes `whole`, the written expression it was split from (an ABS's argument, the clause), where the
+//! query holds that, as Clang underlines the source rather than reprinting its tree; else `own` as rendered.
+inline DecideQuoted DecideQuoteNumber(const DecideQuoted &own, const DecideQuoted &whole, idx_t written) {
+	return written < 2 || whole.text.empty() ? own : whole;
 }
 
 //! The extra info of an exception about the clause `source_clause_id`, so DuckDB prints the caret under its span

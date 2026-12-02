@@ -245,7 +245,8 @@ static void AddAbsValueCheck(ClientContext &context, LogicalDecide &decide, cons
 			    names, *term.coefficient, term.sign,
 			    RenderDecideSource(*term.coefficient, decide.bound.source_text, decide.bound.keyed_scopes,
 			                       &decide.bound.keys),
-			    DecideSpanLocation(decide.bound.source_text, DecideUnguarded(*term.coefficient).GetQueryLocation()));
+			    DecideSpanLocation(decide.bound.source_text, DecideUnguarded(*term.coefficient).GetQueryLocation()),
+			    decide.bound.source_text);
 		}
 	}
 	if (!total) {

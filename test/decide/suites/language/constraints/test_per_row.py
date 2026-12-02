@@ -399,9 +399,7 @@ def test_perrow_when_plus_linear_lhs(decidb_cli, duckdb_conn, oracle_solver):
 def test_perrow_division_by_zero_column_errors_cleanly(decidb_cli):
     """When a coefficient expression evaluates to NaN/Infinity at some row
     (e.g., `x / col` with a zero in the column), the NaN guard must fire
-    instead of silently feeding garbage to the solver. The coefficient is the
-    reciprocal DeciDB computes, which the query never writes: the error names
-    the clause it was split from."""
+    instead of silently feeding garbage to the solver."""
     decidb_cli.assert_error_at(
         """
         WITH data AS (
@@ -416,6 +414,6 @@ def test_perrow_division_by_zero_column_errors_cleanly(decidb_cli):
         MAXIMIZE SUM(x)
     """,
         kind="Invalid Input Error",
-        at="x / w <= 1",
+        at="w",
         word="is NaN or infinite on some rows",
     )
