@@ -25,8 +25,8 @@ An editable slack is weighted ``ref / rms``, ``rms`` the root-mean-square coeffi
 least editable ``rms`` (the "Scale-normalized editable weights" paragraph). A MIN or MAX row reads as the docs
 formulate it: in its easy direction one row per member, otherwise one row over the helper. Three rows are read one
 way: a row with no nonzero coefficient weighs 1 (its slack is fixed by its constant whatever the decisions do); a
-quadratic row counts its linear coefficients only; and a slack shared by rows of different ``rms`` takes its first
-instance's.
+quadratic row counts its linear coefficients only; and a slack shared by several rows takes the ``rms`` of all their
+coefficients pooled, so it does not depend on row order.
 
 ``Elastic.judge`` reads DeciDB's repair from the relation and holds it to the program's optimum: the drop count is
 |G|*, the repair applied to this model (its drops omitted, every slack fixed at the amount its repair text states) is
@@ -276,8 +276,8 @@ class Elastic:
 
     # -- weights ---------------------------------------------------------------
 
-    def _rows_of(self, part: _Part) -> list[tuple[str, float]]:
-        """Each row of a part: its slack column and its rms coefficient, its slack aside. A row over a MIN or MAX in
+    def _rows_of(self, part: _Part) -> list[tuple[str, list[float]]]:
+        """Each row of a part: its slack column and its coefficients, its slack aside. A row over a MIN or MAX in
         its easy direction bounds each member (guide §6, done.md "per-member"), so it reads each member's, the first
         member first; any other reads the helper as a column with its factor ("one clause row over the helper"). A
         quadratic row reads its linear coefficients only."""
@@ -289,7 +289,7 @@ class Elastic:
                 coefficients = arguments[0]
                 columns = [c for c in coefficients if c.split("#")[0] in slack_names]
                 assert len(columns) == 1, f"a row of {part.knob.text!r} places no slack, or two: {coefficients}"
-                out.append((columns[0], _rms([v for c, v in coefficients.items() if c not in columns])))
+                out.append((columns[0], [v for c, v in coefficients.items() if c not in columns]))
             return out
         for instance in self.model.instances(self._scope(part)):
             atoms = [a for a in instance.form if isinstance(a, Column) and a.name == part.slack]
@@ -303,21 +303,22 @@ class Elastic:
             column = f"{part.slack}#{atoms[0].instance}"
             if isinstance(atom, Extremum) and _easy(atom.kind, factor, instance.sense):
                 for member in atom.members:
-                    out.append((column, _rms([factor * c for a, c in member if a != CONSTANT])))
+                    out.append((column, [factor * c for a, c in member if a != CONSTANT]))
             else:
-                out.append((column, _rms(list(rest.values()))))
+                out.append((column, list(rest.values())))
         return out
 
     def weights(self) -> dict[str, float]:
-        """Each editable slack column's weight ``ref / rms``, its rms its first row's; 1 for a column with no nonzero
-        coefficient."""
+        """Each editable slack column's weight ``ref / rms``, its rms pooled over every coefficient of every row it
+        enters; 1 for a column with no nonzero coefficient."""
         if self._weights is not None:
             return self._weights
-        norms: dict[str, float] = {}
+        pooled: dict[str, list[float]] = {}
         for part in self.parts:
             if part.tier == EDIT:
-                for column, norm in self._rows_of(part):
-                    norms.setdefault(column, norm)
+                for column, coefficients in self._rows_of(part):
+                    pooled.setdefault(column, []).extend(coefficients)
+        norms = {column: _rms(coefficients) for column, coefficients in pooled.items()}
         positive = [norm for norm in norms.values() if norm > 0]
         ref = min(positive) if positive else 1.0
         self._weights = {column: ref / norm if norm > 0 else 1.0 for column, norm in norms.items()}

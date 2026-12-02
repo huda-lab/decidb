@@ -115,9 +115,11 @@ def test_a_row_with_no_coefficient_weighs_one():
     assert sorted(program.weights().values()) == [1.0, 1.0]
 
 
-def test_a_shared_slack_takes_its_first_instances_rms():
-    """`c * x <= -10` shares one slack over rows of rms 1 and 3: it reads its first row's, 1, beside `x <= 5`'s."""
-    model = AnrModel([{"id": 1, "c": 1}, {"id": 2, "c": 3}], [Decision("x", var_type=VarType.CONTINUOUS)])
+@pytest.mark.parametrize("cs", [pytest.param((1, 3), id="small-first"), pytest.param((3, 1), id="large-first")])
+def test_a_shared_slack_pools_its_rows_coefficients(cs):
+    """`c * x <= -10` shares one slack over rows with `c` 1 and 3: its rms pools both, √5, in either row order, so
+    beside `x <= 5`'s 1 it weighs 1/√5."""
+    model = AnrModel([{"id": i, "c": c} for i, c in enumerate(cs)], [Decision("x", var_type=VarType.CONTINUOUS)])
     program = Elastic(
         model,
         [
@@ -125,7 +127,7 @@ def test_a_shared_slack_takes_its_first_instances_rms():
             edit("c * x <= -10", lambda s: clause(le(Col("c") * X, -10 + s))),
         ],
     )
-    assert sorted(program.weights().values()) == [1.0, 1.0]
+    assert sorted(program.weights().values()) == pytest.approx([5**-0.5, 1.0])
 
 
 def test_a_quadratic_row_counts_its_linear_coefficients_only():
@@ -155,7 +157,7 @@ def test_a_quadratic_row_with_no_linear_coefficient_weighs_one():
     assert sorted(program.weights().values()) == [1.0, 1.0]
 
 
-#: `c * x <= -10` shares one slack over rows of rms 1 and 3; beside `x >= 0` over a signed x, either takes the 10.
+#: `c * x <= -10` shares one slack over rows with `c` 1 and 3; beside `x >= 0` over a signed x, either takes the 10.
 SHARED_SQL = "SELECT x FROM (VALUES (1, 1), (2, 3)) t(id, c) DECIDE x(REAL) SUCH THAT c * x <= -10 AND x >= 0"
 
 
@@ -170,16 +172,12 @@ def _shared():
     return Elastic(model, knobs)
 
 
-@pytest.mark.parametrize(
-    "finding",
-    [
-        pytest.param(_finding("c * x <= -10", "c * x <= 0"), id="shared-clause"),
-        pytest.param(_finding("x >= 0", "x >= -10"), id="floor"),
-    ],
-)
-def test_either_least_repair_of_a_shared_slack_passes(oracle_solver, finding):
-    """At the first instance's rms, 1, moving the shared clause and moving the floor each cost 10: a tie."""
-    _shared().judge(oracle_solver, SHARED_SQL, [finding])
+def test_a_shared_slack_is_judged_at_its_pooled_weight(oracle_solver):
+    """At the pooled rms √5, moving the shared clause 10 costs 10/√5 and moving the floor 10 costs 10: only the shared
+    clause is least."""
+    _shared().judge(oracle_solver, SHARED_SQL, [_finding("c * x <= -10", "c * x <= 0")])
+    with pytest.raises(AssertionError, match="under the weights"):
+        _shared().judge(oracle_solver, SHARED_SQL, [_finding("x >= 0", "x >= -10")])
 
 
 def test_a_repair_that_is_not_least_fails(oracle_solver):

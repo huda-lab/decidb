@@ -422,8 +422,8 @@ preferred when it can restore feasibility.
   editable RMS; being a common factor it never changes *which* row wins (only conditioning), keeps
   every editable weight in `(0, 1]`, and leaves the usual all-equal-coefficient model at weight 1.
   Three cases fix the reading: a row with no nonzero coefficient weighs 1; a quadratic row's `rms`
-  counts its linear coefficients only; a slack shared by a clause's instances takes the `rms` of the
-  clause's first instance, so instances of different scale share that one weight.
+  counts its linear coefficients only; a slack shared by a clause's instances is one knob over all of
+  them, so its `rms` pools every coefficient of every instance and does not depend on row order.
   This is a **within-editable-tier** normalization only: data offsets and removals are separate
   lexicographic tiers, while editable slack refs carry the `ref / rms(Aᵢ)` coefficient used by the
   editable pass and the stage-2 `E*` budget. Why not RHS-norm (`1/|b|`): the budget needs a *large absolute*

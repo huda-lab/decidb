@@ -432,6 +432,30 @@ class TestDiagnosticsRelation:
         assert [e["clause"] for e in _clause_edits(rows)] == ["x <= 5"], rows
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+    @pytest.mark.parametrize("cs", [pytest.param((2, 10), id="small-first"), pytest.param((10, 2), id="large-first")])
+    def test_infeasible_shared_slack_weight_does_not_follow_row_order(self, mode_cli, oracle_solver, cs):
+        """`c * x <= -10` folds its two rows into one slack, weighed by the rms of both rows' coefficients pooled
+        (√52), not by whichever row comes first. Beside `x >= 1` the least repair moves both clauses to x = 0, in
+        either row order; weighed by the first row alone, the large-first order would move the shared clause by 20."""
+        values = ", ".join(f"({i}, {c})" for i, c in enumerate(cs))
+        sql = (
+            f"SELECT x FROM (VALUES {values}) t(id, c) "
+            "DECIDE x(REAL) SUCH THAT c * x <= -10 AND x >= 1 MAXIMIZE SUM(x)"
+        )
+        result = _diagnose(mode_cli, sql)
+        assert not _errors(result), result.stderr
+        x = Var("x")
+        model = AnrModel(
+            [{"id": i, "c": c} for i, c in enumerate(cs)],
+            [Decision("x", var_type=VarType.CONTINUOUS, lb=float("-inf"))],
+        )
+        knobs = [
+            edit("c * x <= -10", lambda s: clause(le(Col("c") * x, -10 + s))),
+            edit("x >= 1", lambda s: clause(ge(x, 1 - s))),
+        ]
+        Elastic(model, knobs).judge(oracle_solver, sql, _flat(result))
+
+    @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_entity_scoped_label_drops_accumulated_coefficient(self, mode_cli, oracle_solver, duckdb_conn):
         """An entity-scoped variable maps every joined row of an entity onto ONE solver
         column, so the builder accumulates rather than fanning out. Here each region owns

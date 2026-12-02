@@ -182,7 +182,8 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 	// is chosen, only conditioning) that keeps every editable weight in (0,1], and leaves
 	// all-equal-coefficient models (the usual case, RMS=1) at weight 1. Only the EDITABLE
 	// tier is normalized; data offsets and removals are separate lexicographic tiers. RMS
-	// is over the ORIGINAL row coefficients (before slack columns).
+	// is over the ORIGINAL row coefficients (before slack columns). A slack shared by several
+	// rows is one knob over all of them, so its RMS pools every coefficient of every row.
 	auto rms_norm = [](const vector<double> &coeffs) {
 		if (coeffs.empty()) {
 			return 0.0;
@@ -195,6 +196,8 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 	};
 	vector<double> lin_norm(elastic.constraints.size(), 0.0);
 	vector<double> qc_norm(elastic.quadratic_constraints.size(), 0.0);
+	vector<idx_t> lin_terms(elastic.constraints.size(), 0);
+	vector<idx_t> qc_terms(elastic.quadratic_constraints.size(), 0);
 	double ref_norm = 0.0;
 	bool have_ref = false;
 	auto consider_ref = [&](double n) {
@@ -207,6 +210,7 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 		const auto &row = elastic.constraints[r];
 		assert_blamable_row(row.provenance);
 		lin_norm[r] = rms_norm(row.coefficients);
+		lin_terms[r] = row.coefficients.size();
 		if (row.provenance.origin.removal_group_id == DConstants::INVALID_INDEX &&
 		    IsRelaxableForElastic(row.provenance.kind) && !is_data_offset(row.provenance)) {
 			consider_ref(lin_norm[r]);
@@ -216,6 +220,7 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 		const auto &qc = elastic.quadratic_constraints[qr];
 		assert_blamable_row(qc.provenance);
 		qc_norm[qr] = rms_norm(qc.linear_coefficients);
+		qc_terms[qr] = qc.linear_coefficients.size();
 		if (qc.provenance.origin.removal_group_id == DConstants::INVALID_INDEX &&
 		    IsRelaxableForElastic(qc.provenance.kind)) {
 			consider_ref(qc_norm[qr]);
@@ -297,8 +302,18 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 		auto sense_of = [&](idx_t r) {
 			return quadratic ? elastic.quadratic_constraints[r].sense : elastic.constraints[r].sense;
 		};
-		auto norm_of = [&](idx_t r) {
-			return quadratic ? qc_norm[r] : lin_norm[r];
+		// The pooled RMS of a block's rows: each row's sum of squares is its RMS² times its
+		// coefficient count.
+		auto norm_of = [&](const vector<idx_t> &members) {
+			double squares = 0.0;
+			idx_t count = 0;
+			for (idx_t member : members) {
+				double norm = quadratic ? qc_norm[member] : lin_norm[member];
+				idx_t terms = quadratic ? qc_terms[member] : lin_terms[member];
+				squares += norm * norm * static_cast<double>(terms);
+				count += terms;
+			}
+			return count ? std::sqrt(squares / static_cast<double>(count)) : 0.0;
 		};
 		auto wire_row = [&](idx_t r, idx_t pos_col, idx_t neg_col) {
 			if (!quadratic) {
@@ -350,13 +365,13 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 					continue; // already emitted at the block's first row
 				}
 			}
-			// A shared block is one editable literal knob, scale-normalized by its
-			// representative row (members are same-clause instances → equal norms), or
-			// one folded data offset in query mode.
+			// A shared block is one editable literal knob, scale-normalized by the pooled RMS
+			// of all its rows (so the weight does not depend on which row comes first), or one
+			// folded data offset in query mode.
 			char sense = sense_of(r);
 			bool data_offset = data_offset_of(r);
 			ElasticRepairTier tier = data_offset ? ElasticRepairTier::DATA_OFFSET : ElasticRepairTier::EDITABLE_LOOSEN;
-			double w = data_offset ? 1.0 : editable_weight(norm_of(r));
+			double w = data_offset ? 1.0 : editable_weight(norm_of(members));
 			idx_t pos_col = add_slack();
 			idx_t neg_col = (sense == '=') ? add_slack() : DConstants::INVALID_INDEX;
 			for (idx_t member : members) {
