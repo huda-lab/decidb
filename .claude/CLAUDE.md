@@ -39,7 +39,7 @@ is the feature that proposes edits.
 | `make grammar-build` | regenerate the parser grammar and rebuild |
 | `make decide-setup` | create the Python test environment (Python 3.11 or newer) |
 | `./test/decide/run_tests.sh -k <pattern>` | focused Python tests |
-| `make decide-test` | goldens + full pytest suite (~1 min) |
+| `make decide-test` | goldens + full pytest suite (~16 min; one worker runs `suites/diagnose` alone at the end) |
 | `build/release/test/unittest "[decidb]"` | C++ tests |
 | `make format-check` | formatting check |
 
