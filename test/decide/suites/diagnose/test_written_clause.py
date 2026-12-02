@@ -313,4 +313,6 @@ def test_paper_figure_3_keeps_its_repair(decidb_cli, oracle_solver):
     cost = reduce("sum", Col("unit_cost") * _SHIP) + reduce("sum", Col("opening_cost") * _OPEN, per=by_depot)
     expected = model.solve(oracle_solver, repaired, Objective(ObjSense.MINIMIZE, cost))
     assert expected.status == SolverStatus.OPTIMAL, expected
+    # The figure prints 24425: the oracle's optimum of the repaired query is that number, and DeciDB's is the oracle's.
+    assert expected.objective == pytest.approx(24425), expected.objective
     assert float(findings[1]["objective"]) == pytest.approx(expected.objective), (findings, expected.objective)
