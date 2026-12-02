@@ -413,7 +413,7 @@ CASES: dict[str, ErrorCase] = {
         at="SUM(t.b * x) <= 2",
         word="computes a number too large for a DOUBLE",
     ),
-    "the = bound 'cap' takes two values (5 and 7) in the group category = 'Food'": ErrorCase(
+    "the = bound 'cap' takes two values (5.0 and 7.0) in the group category = 'Food'": ErrorCase(
         "SELECT t.id, x FROM (VALUES (1, 'a', 5.0), (2, 'a', 7.0)) t(id, g, cap) DECIDE x(INT) "
         "SUCH THAT x <= 9 AND SUM(x) by (t.g) = t.cap MAXIMIZE SUM(x)",
         at="t.cap",

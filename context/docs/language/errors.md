@@ -174,11 +174,11 @@ input depends on the scan.
 
 | Situation | Kind | Message | Caret at |
 |---|---|---|---|
-| A NaN in the data, an infinite coefficient (a factor on an aggregate that divides by zero included), or an infinite value under `ABS`, `MIN` or `MAX` | Invalid Input | `'v' is NaN or infinite on some rows` (`'1 / (SELECT 0)' is NaN or infinite on some rows`) | the column or expression as written, or the nearest located expression above a value DeciDB built |
+| A NaN in the data, an infinite coefficient (a factor on an aggregate that divides by zero included), or an infinite value under `ABS`, `MIN` or `MAX` | Invalid Input | `'v' is NaN or infinite on some rows` (`'1 / (SELECT 0)' is NaN or infinite on some rows`) | the value as written; a value DeciDB built from several values, the written expression that holds them |
 | A bound that is NaN on some rows | Invalid Input | `the bound 'v' is NaN on some rows` | the bound |
 | A constant coefficient that SQL computes as NaN or infinite (`x / 0`, `2e308`, `'Infinity'`) | Invalid Input | `'1 / 0' is NaN or infinite` | the constant |
 | A number past a DOUBLE that DeciDB derives across rows (`SUM(b*x)` over rows of one keyed decision, `POWER(b*x, 2)`, a bound or range DeciDB computes from the decisions' bounds) | Invalid Input | `the constraint computes a number too large for a DOUBLE` (`the objective …`) | the clause |
-| An `=` bound that takes two values in a `by` group | Invalid Input | `the = bound 'cap' takes two values (5 and 7) in the group category = 'Food'` (a bound over the whole query names no group) | the bound |
+| An `=` bound that takes two values in a `by` group | Invalid Input | `the = bound 'cap' takes two values (5.0 and 7.0) in the group category = 'Food'` (a bound over the whole query names no group) | the bound |
 | The objective takes two values or instances over its kept rows | Invalid Input | `'D.capacity' takes more than one value over the kept rows (20, 40), so the objective would be produced more than once` (below) | the field, the key element, the declaration or the frame |
 | A range frame reading more values than `decide_frame_limit` | Invalid Input | `the frame reads more than 4 values over its ranges, above decide_frame_limit (4)` | the frame |
 | A frame's selected position holding rows with two signatures of its payload (D73) | Invalid Input | `the frame finds 2 rows at t.product = 'A', t.period = 1` | the frame |
@@ -236,10 +236,12 @@ DeciDB prevents no overflow, as DuckDB's DOUBLE arithmetic does not. Large finit
 warning (`../pipeline/07_solver/done.md`), and the solver's verdict on them stands. An infinite bound is no bound. A
 coefficient that is NaN or infinite where DeciDB reads it raises one of the first three run-time rows: the first when a
 column holds it, quoting the column or expression as the user wrote it (`2 * b` names `b`); the third when no column
-holds it but SQL's arithmetic made it so (`1 / 0` is infinite in DuckDB). A coefficient has no separate message for NaN
-and for infinity. The too-large row is for a number no expression of the query holds: it names the clause, and it
-applies only where DeciDB accumulates across rows (`x*1e308 + x*1e308`), since a literal past a DOUBLE as written
-(`2e308 * x`) is an infinite constant.
+holds it but SQL's arithmetic made it so (`1 / 0` is infinite in DuckDB). A coefficient DeciDB builds from one written
+value keeps that value's text (`x / w` names `w`); one it builds from several, by merging terms or moving them across
+the comparison, quotes the smallest written expression that holds them (`x * 1e308 + x * 1e308 <= 4`, or `c - v - v`
+under `ABS`). A coefficient has no separate message for NaN and for infinity. The too-large row is for a number DeciDB
+accumulates across rows (`SUM(t.b * x)` over two rows of `1e308`): it names the clause, since a literal past a DOUBLE
+as written (`2e308 * x`) is an infinite constant.
 
 A clause that comes from a table macro's body has a position relative to the body, and a clause with no text of its
 own prints no caret.

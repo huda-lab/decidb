@@ -46,8 +46,7 @@ struct InfeasibleDiagnosisInput {
 
 	//! Solve a (transformed) model with the same backend as the primary solve.
 	//! Injected by the caller so the engine runs the elastic re-solve without
-	//! depending on the operator or the solver facade — same boundary, and the
-	//! same testability, as DiagnoseUnbounded's get_candidates.
+	//! depending on the operator or the solver facade, and a test can pass its own.
 	std::function<SolverResult(const SolverModel &model)> solve_model;
 	//! The query was written MAXIMIZE: its model minimizes the negation of the objective, so the achievable objective
 	//! the diagnosis reports is the negated model value (`0.0 - v`), as the user wrote it.

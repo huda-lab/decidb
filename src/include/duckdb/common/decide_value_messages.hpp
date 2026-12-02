@@ -27,8 +27,9 @@ namespace duckdb {
 
 //! What a number the model reads is: a coefficient must be finite, and a bound only has to be a number (an infinite
 //! bound means "no bound" or "nothing satisfies it"). A coefficient that is not finite is named where it stands in the
-//! query: its own expression, or, for one DeciDB made from the user's text (like terms added into one, a factor
-//! applied, a quotient's reciprocal), the text it replaces (DecideReplaces). COEFFICIENT is a value of some rows;
+//! query: the text of the one written value it is made from (a quotient's reciprocal names its divisor), or, for one
+//! DeciDB made from several (like terms added into one, terms moved across the comparison), the smallest written
+//! expression that holds them (DecideQuoteNumber). COEFFICIENT is a value of some rows;
 //! CONSTANT reads no column (`1 / 0`, an `'Infinity'` literal), so no row can be skipped. TOO_LARGE is no number read
 //! but one the model computes across rows (a sum over rows, a square, the fixed terms moved to the bound side), which
 //! no expression of the query holds: past a DOUBLE it names the clause. INTEGER_ANSWER is no number the query holds
