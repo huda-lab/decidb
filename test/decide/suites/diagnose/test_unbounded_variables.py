@@ -193,6 +193,17 @@ _ROUTES = (
 )
 
 
+def _assert_two_of_three_escape(oracle_solver):
+    """Three classes of `x >= 0 MAXIMIZE SUM(x)`, the third capped at 1, stated independently of DeciDB: unbounded,
+    and bounded once the other two have caps too."""
+    variables = {"x_0": (_REAL, 0.0, None), "x_1": (_REAL, 0.0, None), "x_2": (_REAL, 0.0, 1.0)}
+    assert _build(oracle_solver, "one_capped", variables, objective=dict.fromkeys(variables, 1.0)) == (
+        SolverStatus.UNBOUNDED
+    )
+    capped = dict.fromkeys(variables, (_REAL, 0.0, 1.0))
+    assert _build(oracle_solver, "all_capped", capped, objective=dict.fromkeys(capped, 1.0)) == SolverStatus.OPTIMAL
+
+
 def _routes_status(oracle_solver, name, caps):
     """The routes program stated independently of DeciDB, each route capped at `caps.get(route)`; its status."""
     variables = {f"ship_{r}": (VarType.INTEGER, 0.0, caps.get(r)) for r in ("T1", "T2", "T3")}
@@ -228,6 +239,46 @@ class TestUnboundedKeyedDecision:
         assert [(r["clause"], r["repair"], r["applies_to"]) for r in rows] == [
             ("per routeID: ship(INT)", "per routeID: ship <= <cap>", "T1, T3")
         ], rows
+
+    @pytest.mark.parametrize(
+        "key, listed",
+        [
+            pytest.param("'a, b'", "'a, b', z", id="comma"),
+            pytest.param("''", "'', z", id="empty"),
+            pytest.param("' a'", "' a', z", id="surrounding-space"),
+            pytest.param("'all'", "'all', z", id="word-all"),
+            pytest.param("'NULL'", "'NULL', z", id="word-null"),
+            pytest.param("'East'", "East, z", id="plain-text"),
+        ],
+    )
+    def test_a_key_value_is_quoted_only_where_bare_text_misreads(self, decidb_cli, oracle_solver, key, listed):
+        """A value whose bare text would be misread is written as SQL writes it. `cap` has a cap, so the other two
+        classes escape. The oracle finds the program unbounded with `cap` capped alone and bounded once every class
+        has a cap; `applies_to` names the two that escape, each read as itself.
+
+        Cites: guide §8.1.
+        """
+        _assert_two_of_three_escape(oracle_solver)
+        sql = (
+            f"SELECT t.g, x FROM (VALUES ({key}), ('z'), ('cap')) t(g) DECIDE per t.g: x(REAL) "
+            "SUCH THAT x >= 0 AND when t.g = 'cap': x <= 1 MAXIMIZE SUM(x)"
+        )
+        rows = _rows(_diagnose(decidb_cli, sql))
+        assert [(r["clause"], r["applies_to"]) for r in rows] == [("per t.g: x(REAL)", listed)], rows
+
+    def test_a_number_key_is_bare(self, decidb_cli, oracle_solver):
+        """A number reads as itself, so a numeric key is never quoted. The oracle finds the classes other than 9
+        escape.
+
+        Cites: guide §8.1.
+        """
+        _assert_two_of_three_escape(oracle_solver)
+        sql = (
+            "SELECT t.g, x FROM (VALUES (5), (7), (9)) t(g) DECIDE per t.g: x(REAL) "
+            "SUCH THAT x >= 0 AND when t.g = 9: x <= 1 MAXIMIZE SUM(x)"
+        )
+        rows = _rows(_diagnose(decidb_cli, sql))
+        assert [r["applies_to"] for r in rows] == ["5, 7"], rows
 
 
 class TestUnboundedWithNonLinearParts:

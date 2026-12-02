@@ -89,7 +89,8 @@ BOOLEAN `[0,1]`. So skipping them loses no runaway in practice.
 - `kind` is `add bound`; `objective` is NULL; no final row follows.
 - `applies_to` is `EscapingInstances` (`decide_diagnostic_engines.cpp`): `all` when the ray moves every instance that
   has a column, else each escaping instance in instance order, joined by `, `. A keyed decision's instance prints as
-  its class's key values (`KeyValuesText`: `T1`, a composite key in parentheses), read from
+  its class's key values (`KeyValuesText`: `T1`, a composite key in parentheses, `'a, b'` where the bare text would be
+  misread), read from
   `KeyedMapping::class_values`, which the model emitter fills under `DIAGNOSE` from the values the descent keeps
   for each class (`DecideDescent::DecisionKeyValues`, spelled by `Label`). A decision per row prints its rows counted
   from 1.

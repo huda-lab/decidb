@@ -43,7 +43,7 @@ from testkit.oracle.language import (
 )
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from suites.diagnose import relation as _diagnose_relation
-from suites.diagnose.elastic import DATA, Elastic, Rows, data, drop, edit
+from suites.diagnose.elastic import DATA, Elastic, Rows, data, drop, edit, listed
 from testkit.judge.invariants import assert_backends_agree
 from testkit.harness.config import Mode, Native
 from testkit.oracle.tolerance import SOLVER
@@ -174,7 +174,7 @@ def _per_group_floor(groups, floor, scope="query", name="x"):
         text,
         lambda s: clause(ge(reduce("sum", x, by=("grp",)), floor - s), per=("grp",)),
         key=("grp",),
-        label=lambda row: row["grp"],
+        label=lambda row: listed(row["grp"]),
     )
     return Elastic(model, [knob], scope=scope)
 
@@ -895,7 +895,8 @@ class TestDiagnosticsRelation:
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_per_group_expanded_mode_preserves_empty_string_group(self, mode_cli, oracle_solver):
-        """B4: an empty-string per key is a real group value, not the ungrouped case."""
+        """B4: an empty-string per key is a real group value, not the ungrouped case. Its bare text is empty, so
+        `applies_to` writes it as SQL does, `''`."""
         cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1,''),(2,'a')) t(id, grp) "
@@ -906,15 +907,15 @@ class TestDiagnosticsRelation:
         rows = _rows(result)
         edits = _clause_edits(rows)
         by_group = {e["applies_to"]: e for e in edits}
-        assert set(by_group) == {"", "a"}
-        assert by_group[""]["kind"] == "change literal"
+        assert set(by_group) == {"''", "a"}
+        assert by_group["''"]["kind"] == "change literal"
         _per_group_floor(["", "a"], 2, "expanded").judge(oracle_solver, sql, _flat(result))
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_relation_key_names_a_null_and_the_string_null_as_two_classes(self, mode_cli):
         """INF-2: a `per D` key compares NULL as a value, so a class whose column is NULL and one whose
-        column is the string 'NULL' are two classes, two findings. `applies_to` prints a key value with its
-        text, a NULL as `NULL`, so the two read alike."""
+        column is the string 'NULL' are two classes, two findings. `applies_to` prints the NULL as `NULL` and
+        the string, whose bare text would read as a NULL, as `'NULL'`, so the two read apart."""
         cli = mode_cli
         sql = (
             "SELECT tag, x FROM (VALUES (NULL), ('NULL')) D(tag) "
@@ -923,12 +924,12 @@ class TestDiagnosticsRelation:
         result = _diagnose(cli, sql, scope="expanded")
 
         groups = [r["applies_to"] for r in _clause_edits(_flat(result))]
-        assert groups == ["NULL", "NULL"], groups
+        assert sorted(groups) == ["'NULL'", "NULL"], groups
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_written_key_labels_keep_their_plain_form(self, mode_cli):
         """INF-2: a NULL value of a key the user wrote is in no class, so the one class the string 'NULL'
-        makes is the one finding."""
+        makes is the one finding, written `'NULL'` so it does not read as a NULL."""
         cli = mode_cli
         sql = (
             "SELECT tag, x FROM (VALUES (NULL), ('NULL')) D(tag) "
@@ -936,7 +937,7 @@ class TestDiagnosticsRelation:
         )
         result = _diagnose(cli, sql, scope="expanded")
 
-        assert [r["applies_to"] for r in _clause_edits(_flat(result))] == ["NULL"]
+        assert [r["applies_to"] for r in _clause_edits(_flat(result))] == ["'NULL'"]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_single_row_when_group_keeps_sum_wrapper(self, mode_cli, oracle_solver):

@@ -893,7 +893,7 @@ no value can reach (`SUM(x) >= inf`) is a `change literal` whose repair leaves t
 with its own amount:
 
 - a `per K:` rule once per class of `K`, named by its key value: `D1`; a composite key's values in parentheses,
-  `(D1, R2)`; a NULL value as `NULL`; an empty string as the empty string, not NULL;
+  `(D1, R2)`; a NULL value as `NULL`;
 - a reducer rule with no `per` key once per `by` group, named by the group's key value (`all` with no `by`);
 - a row-wise rule once per kept row, counted from 1 as `row_number()` counts: `2`. A bound read from data is quoted as
   written with that row's offset (`x >= hi` becomes `x >= hi - 4` with `applies_to` `1`);
@@ -904,6 +904,11 @@ variants of a class differ only by that (`(a, -2, 1)`).
 
 An unbounded decision's `applies_to` lists the instances that run away: `all` when every one does, else a keyed
 decision's key values (`T1, T3`) or a decision per row's rows counted from 1 (`1, 2`).
+
+A key value prints bare, as a CSV writer prints a field, unless its bare text would be misread: a value that is empty,
+has surrounding spaces, holds a comma, a parenthesis or a quote, or reads as `all` or `NULL` prints as SQL writes it
+(`'a, b', z`; `''`; `'NULL'`). A key that names a whole table (`per n:`) lists every column of each row, since only the
+whole row names it; write the key column you mean (`per n.n_name:`) for a short list.
 
 **The last row.** An infeasible diagnosis of a query with an objective ends with one row that holds only `outcome`
 and `objective`: the optimum once every edit applies. It is `inf` (or `-inf`) when the edited query is unbounded. A

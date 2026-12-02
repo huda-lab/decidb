@@ -256,7 +256,7 @@ the rest of the engine are unchanged. `BuildElasticModel(base, slack_scope)`:
 
   `applies_to` names a class by its key values (`KeyValuesText`, `decide_diagnostic_render.cpp`, which the unbounded
   diagnosis shares): one value as its text (`D1`), several in parentheses joined by `, ` (`(D1, R2)`), a NULL as
-  `NULL`. A variant's class holds its own values after the class's, and the row it reads where two variants differ only
+  `NULL`, and a text value whose bare form would be misread as an SQL literal (`'a, b'`). A variant's class holds its own values after the class's, and the row it reads where two variants differ only
   by their decision instance (`(a, 2)`, `(a, -2, 1)`); a `by` field adds its key's values (`(a, q)`), and a frame its
   timeline and order key (`(g, X, 3)`).
 
@@ -490,9 +490,11 @@ channels, read off `ConstraintProvenance` and the source registry (no change to 
   it. `Build` moves them onto `SolverModel::key_values`; every finding is written while the
   execution that holds the source runs, so a reader never outlives the data it reads. `KeyValuesText`
   (`decide_diagnostic_render.cpp`) is the one formatter: one value as its text, a composite key in
-  parentheses joined by `, `, a NULL as `NULL`. A relation key (`per D`) compares NULL as a value, so a
-  NULL class and a `'NULL'` class are two findings that read alike; an empty-string key keeps its
-  empty text, distinct from `all`, the text of a group of no key (`GroupText`).
+  parentheses joined by `, `, a NULL as `NULL`. A value prints bare where its text reads back as itself, as RFC 4180
+  quotes a CSV field: one that is empty, has surrounding spaces, holds a comma, a parenthesis or a quote, or reads as
+  `all` or `NULL` prints as an SQL literal (`''`, `'a, b'`, `'NULL'`; `ReadsBare`). So a NULL class and a `'NULL'`
+  class of a relation key (`per D`, which compares NULL as a value) read apart, and an empty-string key reads apart
+  from `all`, the text of a group of no key (`GroupText`).
   `StampConstraintProvenance` derives the name from the group key it stamps, so no
   emission site stamps a group without its name. A grouped MIN/MAX
   clause is an aggregate row, so in the expanded scope a failure names the group it sits in

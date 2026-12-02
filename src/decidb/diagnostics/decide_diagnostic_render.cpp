@@ -301,10 +301,33 @@ vector<ClauseEdit> SpellRangeEdits(vector<ClauseEdit> edits, const SolverModel &
 	return out;
 }
 
+//! Whether `text`, printed bare in `applies_to`, reads back as itself: it is not empty, has no surrounding space, holds
+//! none of the list's own marks (a comma, a parenthesis, a quote), and is not one of the list's words (`all`, `NULL`).
+//! The rule a CSV writer follows (RFC 4180): quote a field only where its bare text would be misread.
+static bool ReadsBare(const string &text) {
+	if (text.empty() || StringUtil::CharacterIsSpace(text.front()) || StringUtil::CharacterIsSpace(text.back())) {
+		return false;
+	}
+	if (text.find_first_of(",()'") != string::npos) {
+		return false;
+	}
+	return !StringUtil::CIEquals(text, "all") && !StringUtil::CIEquals(text, "NULL");
+}
+
+//! One key value as `applies_to` lists it: bare where it reads back as itself (`T1`, `5`), else as SQL writes it
+//! (`'a, b'`, `''`, `'NULL'`).
+static string KeyValueText(const Value &value) {
+	if (value.IsNull()) {
+		return "NULL";
+	}
+	auto text = value.ToString();
+	return DecideLiteralIsBare(value.type()) || ReadsBare(text) ? text : DecideSqlLiteral(value);
+}
+
 string KeyValuesText(const vector<Value> &values) {
 	vector<string> texts;
 	for (auto &value : values) {
-		texts.push_back(value.IsNull() ? string("NULL") : value.ToString());
+		texts.push_back(KeyValueText(value));
 	}
 	auto text = StringUtil::Join(texts, ", ");
 	return values.size() == 1 ? text : "(" + text + ")";

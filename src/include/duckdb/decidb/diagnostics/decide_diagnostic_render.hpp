@@ -64,7 +64,8 @@ string SourceAwareRhs(const SolverModel &model, const ConstraintProvenance &prov
 bool IsRangeEnd(const SolverModel &model, idx_t source_clause_id, char sense);
 
 //! A class's key values as `applies_to` lists them: a key's one value as its text (`D1`), a composite key's in
-//! parentheses (`(D1, R2)`), a NULL as `NULL`.
+//! parentheses (`(D1, R2)`), a NULL as `NULL`, and a value whose bare text would be misread as SQL writes it
+//! (`'a, b'`, `''`, `'NULL'`).
 string KeyValuesText(const vector<Value> &values);
 
 //! Replace the edits of a range clause's ends by one edit of the clause: `x BETWEEN lo AND hi` with the moved ends

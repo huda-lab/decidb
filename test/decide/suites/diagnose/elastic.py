@@ -93,6 +93,20 @@ class Knob:
     label: Callable | None = None
 
 
+def listed(value) -> str:
+    """A key value as `applies_to` lists it (guide §8.1): a NULL as ``NULL``, a number bare, a text bare unless its bare
+    form would be misread (empty, surrounding spaces, a comma, a parenthesis or a quote, or the word ``all`` or
+    ``NULL``), which is written as an SQL literal."""
+    if value is None:
+        return "NULL"
+    if isinstance(value, (int, float)):
+        return str(value)
+    text = str(value)
+    if text and text == text.strip() and not set(",()'") & set(text) and text.lower() not in ("all", "null"):
+        return text
+    return "'" + text.replace("'", "''") + "'"
+
+
 def edit(text: str, *parts, key=GLOBAL, label=None) -> Knob:
     return Knob(text, EDIT, parts, key, label)
 
