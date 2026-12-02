@@ -1043,12 +1043,6 @@
         "deleted": true
       },
       {
-        "id": 216,
-        "name": "source_columns",
-        "property": "bound.source_columns",
-        "type": "vector<DecideSourceColumnName>"
-      },
-      {
         "id": 219,
         "name": "scoped_objective",
         "type": "bool",

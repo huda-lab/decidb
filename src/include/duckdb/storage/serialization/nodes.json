@@ -1516,25 +1516,6 @@
     "pointer_type": "none"
   },
   {
-    "class": "DecideSourceColumnName",
-    "includes": [
-      "duckdb/planner/operator/decide/logical_decide.hpp"
-    ],
-    "members": [
-      {
-        "id": 100,
-        "name": "binding",
-        "type": "ColumnBinding"
-      },
-      {
-        "id": 101,
-        "name": "name",
-        "type": "string"
-      }
-    ],
-    "pointer_type": "none"
-  },
-  {
     "class": "ConstraintSourceInfo",
     "includes": [
       "duckdb/common/decide_source_info.hpp"

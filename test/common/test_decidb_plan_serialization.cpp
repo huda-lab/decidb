@@ -843,35 +843,6 @@ TEST_CASE("DIAGNOSE survives a serialization round trip", "[decidb]") {
 	REQUIRE(diagnose_after->GetTableIndex() == diagnose_before->GetTableIndex());
 }
 
-TEST_CASE("A user's own column names survive a serialization round trip", "[decidb]") {
-	DuckDB db(nullptr);
-	Connection con(db);
-	SetUp(con);
-
-	// An alias list over VALUES is the case with no catalog entry to fall back on:
-	// the plan's projection carries the binder's positional placeholders, and
-	// source_columns is the only record of what the user actually wrote.
-	auto plan = con.ExtractPlan("SELECT lbl, pick FROM (VALUES ('a', 3), ('b', 4)) t(lbl, wt) "
-	                            "DECIDE pick(BOOL) SUCH THAT SUM(wt * pick) <= 5 "
-	                            "MAXIMIZE SUM(pick)");
-	auto *before = FindDecide(*plan);
-	REQUIRE(before != nullptr);
-	REQUIRE(!before->bound.source_columns.empty());
-
-	auto copied = RoundTrip(con, *plan);
-	auto *after = FindDecide(*copied);
-	REQUIRE(after != nullptr);
-	REQUIRE(after->bound.source_columns.size() == before->bound.source_columns.size());
-	bool saw_alias = false;
-	for (idx_t i = 0; i < before->bound.source_columns.size(); i++) {
-		REQUIRE(after->bound.source_columns[i].binding == before->bound.source_columns[i].binding);
-		REQUIRE(after->bound.source_columns[i].name == before->bound.source_columns[i].name);
-		saw_alias = saw_alias || after->bound.source_columns[i].name == "lbl";
-	}
-	// The alias list is the point: `lbl` is written nowhere else in the plan.
-	REQUIRE(saw_alias);
-}
-
 TEST_CASE("An optimized DECIDE plan refuses to be copied", "[decidb]") {
 	DuckDB db(nullptr);
 	Connection con(db);

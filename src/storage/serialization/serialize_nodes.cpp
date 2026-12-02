@@ -659,18 +659,6 @@ DecideSignatureField DecideSignatureField::Deserialize(Deserializer &deserialize
 	return result;
 }
 
-void DecideSourceColumnName::Serialize(Serializer &serializer) const {
-	serializer.WriteProperty<ColumnBinding>(100, "binding", binding);
-	serializer.WritePropertyWithDefault<string>(101, "name", name);
-}
-
-DecideSourceColumnName DecideSourceColumnName::Deserialize(Deserializer &deserializer) {
-	DecideSourceColumnName result;
-	deserializer.ReadProperty<ColumnBinding>(100, "binding", result.binding);
-	deserializer.ReadPropertyWithDefault<string>(101, "name", result.name);
-	return result;
-}
-
 void DecideSourceText::Serialize(Serializer &serializer) const {
 	serializer.WritePropertyWithDefault<string>(100, "text", text);
 	serializer.WritePropertyWithDefault<idx_t>(101, "tail_start", tail_start);

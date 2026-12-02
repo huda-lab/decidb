@@ -385,7 +385,6 @@ void LogicalDecide::Serialize(Serializer &serializer) const {
 	serializer.WritePropertyWithDefault<string>(213, "written_objective", bound.written_objective);
 	serializer.WritePropertyWithDefault<string>(214, "canonical_objective", bound.canonical_objective);
 	/* [Deleted] (vector<string>) "source_fragments" */
-	serializer.WritePropertyWithDefault<vector<DecideSourceColumnName>>(216, "source_columns", bound.source_columns);
 	/* [Deleted] (bool) "scoped_objective" */
 	serializer.WritePropertyWithDefault<vector<DecideKey>>(220, "keys", bound.keys);
 	serializer.WritePropertyWithDefault<bool>(221, "objective_canonical_differs", bound.objective_canonical_differs);
@@ -415,7 +414,6 @@ unique_ptr<LogicalOperator> LogicalDecide::Deserialize(Deserializer &deserialize
 	deserializer.ReadPropertyWithDefault<string>(213, "written_objective", result->bound.written_objective);
 	deserializer.ReadPropertyWithDefault<string>(214, "canonical_objective", result->bound.canonical_objective);
 	deserializer.ReadDeletedProperty<vector<string>>(215, "source_fragments");
-	deserializer.ReadPropertyWithDefault<vector<DecideSourceColumnName>>(216, "source_columns", result->bound.source_columns);
 	deserializer.ReadDeletedProperty<bool>(219, "scoped_objective");
 	deserializer.ReadPropertyWithDefault<vector<DecideKey>>(220, "keys", result->bound.keys);
 	deserializer.ReadPropertyWithDefault<bool>(221, "objective_canonical_differs", result->bound.objective_canonical_differs);

@@ -249,28 +249,6 @@ struct DecideBoundAggregate {
 	}
 };
 
-//! A source column's logical identity and the name the user wrote for it.
-//! Keeping these together makes it impossible for the binding/name association to
-//! drift through mismatched parallel vectors.
-struct DecideSourceColumnName {
-	ColumnBinding binding;
-	string name;
-
-	//! Generated from `storage/serialization/nodes.json`.
-	void Serialize(Serializer &serializer) const;
-	static DecideSourceColumnName Deserialize(Deserializer &deserializer);
-};
-
-//! The binding under which LogicalDecide::source_columns names column `binding` of the DECIDE input `source`. A scan's
-//! bindings index its column list, which projection pushdown shortens, so a scan's column is named by its table ordinal
-//! (as LogicalGet::ResolveTypes walks the list). Any other column is named by its binding. A column the user wrote no
-//! name for is named by no column (INVALID_INDEX): a row id, which is synthetic, and a projection's computed column
-//! without an alias, which the binder records under its own ToString. A plain column reference, bound or resolved,
-//! forwards a name, and so does the compression the optimizer wraps a join in: a projection the binder did not name
-//! (`named`) is the optimizer's, and its column is named as the column it reads.
-ColumnBinding DecideSourceColumnKey(const LogicalOperator &source, const ColumnBinding &binding,
-                                    const vector<DecideSourceColumnName> &named);
-
 struct DecideOwnedBody;
 
 //! One construct a rewrite kept, with the helper decision that stands for it (LogicalDecide::helper_definitions): the
@@ -618,18 +596,6 @@ struct BoundDecide {
 	string written_objective;
 	string canonical_objective;
 	bool objective_canonical_differs = false;
-
-	//! The user's own name for every column reachable from the DECIDE input, captured
-	//! from the BindContext where name resolution happens. This is the ONLY place the
-	//! user's spelling exists for a source that has no catalog entry: a `t(a, b, c)`
-	//! alias list over `(VALUES ...)`, a subquery, or a CTE is recorded on the binding
-	//! and never reaches the plan, whose projection carries the binder's positional
-	//! `col0` / `col1` placeholders instead. The unbounded diagnosis uses it to label a
-	//! categorical slice with a name the user actually wrote.
-	//!
-	//! Each entry keeps the logical binding and its name together. The generated
-	//! serializer carries the record directly.
-	vector<DecideSourceColumnName> source_columns;
 
 	//! The reducers the bounds read from the data, in the order the bound-side rewrite met them. The tree computes each
 	//! on the rows it reads (language/guide.md §6.1); a direct plan builds each as a side table

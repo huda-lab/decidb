@@ -191,17 +191,6 @@ unique_ptr<LogicalOperator> Binder::PlanDecide(BoundSelectNode &statement, uniqu
 	statement.decide.written_objective = std::move(written_objective);
 	statement.decide.canonical_objective = std::move(canonical_objective);
 	statement.decide.objective_canonical_differs = objective_canonical_differs;
-	// Capture the user's column names off the BindContext, which is still live here
-	// and is the authority name resolution itself used. Every source kind is covered
-	// uniformly: a base table's catalog names, a `t(a, b, c)` alias list over
-	// `(VALUES ...)`, a subquery's or a CTE's output names. Taken here rather than at
-	// physical-plan time because the binding — and with it the only copy of an alias
-	// list — is gone by then, leaving the plan's positional `col0` placeholders.
-	for (auto &binding : bind_context.GetBindingsList()) {
-		for (idx_t i = 0; i < binding->names.size(); i++) {
-			statement.decide.source_columns.push_back({ColumnBinding(binding->index, i), binding->names[i]});
-		}
-	}
 	auto decide_op = make_uniq<LogicalDecide>(statement.decide_index, std::move(statement.decide));
 	// ABS aux vars, MIN/MAX indicator links and objective types are created by DecideOptimizer (runs after plan
 	// creation)

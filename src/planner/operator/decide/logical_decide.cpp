@@ -10,8 +10,6 @@
 #include "duckdb/planner/expression/bound_conjunction_expression.hpp"
 #include "duckdb/planner/expression/bound_decide_reducer_expression.hpp"
 #include "duckdb/planner/expression/bound_function_expression.hpp"
-#include "duckdb/planner/expression/bound_reference_expression.hpp"
-#include "duckdb/planner/operator/logical_get.hpp"
 #include <algorithm>
 
 namespace duckdb {
@@ -150,84 +148,6 @@ LogicalDecide::LogicalDecide(idx_t decide_index, BoundDecide bound_p)
 }
 
 LogicalDecide::LogicalDecide() : LogicalOperator(LogicalOperatorType::LOGICAL_DECIDE) {
-}
-
-//! The operator in `plan` whose own output carries `table_index`, or null.
-static const LogicalOperator *DecideBindingProducer(const LogicalOperator &plan, idx_t table_index) {
-	for (auto index : plan.GetTableIndex()) {
-		if (index == table_index) {
-			return &plan;
-		}
-	}
-	for (auto &child : plan.children) {
-		if (auto *producer = DecideBindingProducer(*child, table_index)) {
-			return producer;
-		}
-	}
-	return nullptr;
-}
-
-//! The column of `producer`'s input that `expression` carries unchanged: a plain reference, bound or resolved, or one
-//! under the compression the optimizer puts around a join (CompressedMaterialization), which changes how the column is
-//! held and not which column it is. False for any other expression.
-static bool DecideForwardedColumn(const LogicalOperator &producer, const Expression &expression,
-                                  ColumnBinding &forwarded) {
-	auto expression_class = expression.GetExpressionClass();
-	if (expression_class == ExpressionClass::BOUND_FUNCTION) {
-		auto &function = expression.Cast<BoundFunctionExpression>();
-		const auto &name = function.function.name;
-		auto compression = StringUtil::StartsWith(name, "__internal_compress_") ||
-		                   StringUtil::StartsWith(name, "__internal_decompress_");
-		return compression && !function.children.empty() &&
-		       DecideForwardedColumn(producer, *function.children[0], forwarded);
-	}
-	if (expression_class == ExpressionClass::BOUND_COLUMN_REF) {
-		forwarded = expression.Cast<BoundColumnRefExpression>().binding;
-		return true;
-	}
-	if (expression_class == ExpressionClass::BOUND_REF && producer.children.size() == 1) {
-		auto input = producer.children[0]->GetColumnBindings();
-		auto index = expression.Cast<BoundReferenceExpression>().index;
-		if (index < input.size()) {
-			forwarded = input[index];
-			return true;
-		}
-	}
-	return false;
-}
-
-ColumnBinding DecideSourceColumnKey(const LogicalOperator &source, const ColumnBinding &binding,
-                                    const vector<DecideSourceColumnName> &named) {
-	auto *producer = DecideBindingProducer(source, binding.table_index);
-	if (producer && producer->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-		auto &expr = *producer->expressions[binding.column_index];
-		auto is_named = std::any_of(named.begin(), named.end(),
-		                            [&](const DecideSourceColumnName &column) { return column.binding == binding; });
-		if (!is_named) {
-			// The binder named no such column: the optimizer put this projection there, and its column is the one it
-			// reads.
-			ColumnBinding forwarded;
-			return DecideForwardedColumn(*producer, expr, forwarded)
-			           ? DecideSourceColumnKey(source, forwarded, named)
-			           : ColumnBinding(binding.table_index, DConstants::INVALID_INDEX);
-		}
-		auto forwards = expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF ||
-		                expr.GetExpressionClass() == ExpressionClass::BOUND_REF;
-		return forwards || expr.HasAlias() ? binding : ColumnBinding(binding.table_index, DConstants::INVALID_INDEX);
-	}
-	if (!producer || producer->type != LogicalOperatorType::LOGICAL_GET) {
-		return binding;
-	}
-	auto &get = producer->Cast<LogicalGet>();
-	auto &column_ids = get.GetColumnIds();
-	// A binding of a scan indexes its column ids whether or not the scan has projection_ids
-	// (LogicalGet::GetColumnBindings lists the projected ids as the binding's column), so the slot is a place in the
-	// column ids for any scan the walk reaches. A scan with no column ids answers (table, 0) from GetColumnBindings;
-	// that slot names no column.
-	auto slot = binding.column_index;
-	auto ordinal = slot >= column_ids.size() || column_ids[slot].IsRowIdColumn() ? DConstants::INVALID_INDEX
-	                                                                             : column_ids[slot].GetPrimaryIndex();
-	return ColumnBinding(binding.table_index, ordinal);
 }
 
 vector<ColumnBinding> LogicalDecide::GetColumnBindings() {
