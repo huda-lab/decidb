@@ -1,0 +1,8 @@
+select worker_id, shift_id, abs(skill_level - required_skill) as mismatch, assigned
+decide per worker_id, shift_id: assigned BOOL
+from Workers cross join Shifts
+where skill_level >= required_skill
+such that
+ per worker_id: sum(assigned) by (worker_id) <= 1 and
+ per shift_id: sum(assigned) by (shift_id) = 1
+minimize sum(assigned * mismatch);

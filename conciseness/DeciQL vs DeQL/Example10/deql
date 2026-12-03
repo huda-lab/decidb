@@ -1,0 +1,29 @@
+CREATE CANDIDATES facilities
+DECISION KEY (facility_id) AS
+ SELECT facility_id, open_cost, capacity
+ FROM Facilities;
+
+CREATE CANDIDATES facility_assignments
+DECISION KEY (facility_id, customer_id) AS
+ SELECT f.facility_id, c.customer_id,
+ c.demand, t.transport_cost
+ FROM Facilities f
+ CROSS JOIN Customers c
+ JOIN TransportCosts t
+ ON t.facility_id = f.facility_id
+ AND t.customer_id = c.customer_id;
+
+DECIDE location_plan
+FROM facilities f
+ JOIN facility_assignments a
+ ON f.facility_id = a.facility_id
+DECISION COLUMNS (
+ opened BINARY ON f,
+ amount CONTINUOUS BETWEEN 0 AND demand ON a)
+SUBJECT TO
+ SUM(amount) = demand BY customer_id,
+ SUM(amount) <= capacity * opened BY facility_id
+MINIMIZE SUM(open_cost * opened)
+ + SUM(transport_cost * amount);
+
+SELECT * FROM location_plan;

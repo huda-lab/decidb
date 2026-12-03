@@ -1,0 +1,7 @@
+select distinct V.vid, m
+decide per V.vid: m BOOL
+from vertex V
+left join edge E on V.vid in (E.vid1, E.vid2)
+such that
+ when E.vid1 is not null: sum(m) by (E.vid1, E.vid2) <= 1
+maximize sum(per V.vid: m);

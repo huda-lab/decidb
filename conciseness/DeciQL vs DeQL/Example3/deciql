@@ -1,0 +1,12 @@
+select wh_id, store_id, capacity, demand, cost, time_hrs, active, quantity
+decide per wh_id, store_id: active BOOL,
+ per wh_id, store_id: quantity REAL
+from routes r
+join warehouses w on r.from_wh = w.wh_id
+join stores s on r.to_store = s.store_id
+where time_hrs <= 48
+such that
+ quantity between 0 and capacity * active and
+ per wh_id: sum(quantity) by (wh_id) <= capacity and
+ per store_id: sum(quantity) by (store_id) = demand
+minimize sum(cost * quantity);

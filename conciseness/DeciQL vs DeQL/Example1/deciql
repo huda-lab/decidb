@@ -1,0 +1,7 @@
+select workload_id, value_per_hour, max_hours, hours
+decide per workload_id: hours REAL
+from jobs
+such that
+ hours between 0 and max_hours and
+ sum(hours) <= 5000
+maximize sum(value_per_hour * hours);

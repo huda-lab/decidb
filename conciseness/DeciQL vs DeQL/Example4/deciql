@@ -1,0 +1,9 @@
+select region, store_id, demand, spot_price, reserved, spot
+decide per region: reserved REAL,
+ per region, store_id: spot REAL
+from Stores
+such that
+ reserved >= 0 and
+ spot >= 0 and
+ reserved + spot >= demand
+minimize 50 * sum(per region: reserved) + sum(spot_price * spot);
