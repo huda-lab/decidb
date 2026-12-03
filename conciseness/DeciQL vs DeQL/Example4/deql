@@ -1,0 +1,14 @@
+CREATE CANDIDATES store_demand
+DECISION KEY (region, store_id) AS
+ SELECT region, store_id, demand, spot_price FROM Stores;
+
+DECIDE plan
+FROM store_demand
+DECISION COLUMNS (
+ reserved CONTINUOUS BY region,
+ spot CONTINUOUS)
+SUBJECT TO
+ reserved + spot >= demand
+MINIMIZE 50 * SUM(reserved) + SUM(spot_price * spot);
+
+SELECT * FROM plan;

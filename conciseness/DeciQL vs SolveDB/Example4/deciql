@@ -1,0 +1,7 @@
+select *
+decide quantity REAL
+from item
+such that
+ quantity between 0 and 1 and
+ sum(quantity * weight) <= 15
+maximize sum(quantity * profit);

@@ -1,0 +1,26 @@
+CREATE CANDIDATES gpu_assignments
+DECISION KEY (pool_id, workload_id) AS
+ SELECT a.pool_id, a.workload_id,
+ p.capacity, p.memory_gb,
+ w.demand, w.qos_class, w.mem_per_unit,
+ a.cost, a.latency_ms
+ FROM assignments a
+ JOIN gpu_pools p ON a.pool_id = p.pool_id
+ JOIN workloads w ON a.workload_id = w.workload_id
+ WHERE p.memory_gb >= w.min_memory_gb;
+
+DECIDE allocation_plan
+FROM gpu_assignments
+DECISION COLUMNS (
+ active SELECTION BINARY,
+ quantity CONTINUOUS BETWEEN 0 AND capacity)
+WHERE latency_ms <= 200
+SUBJECT TO
+ SUM(quantity) <= capacity BY pool_id,
+ SUM(mem_per_unit * quantity) <= memory_gb BY pool_id,
+ SUM(quantity) = demand BY workload_id,
+ SUM(quantity) FILTER (WHERE qos_class = 'realtime')
+ >= 0.4 * capacity BY pool_id
+MINIMIZE SUM(cost * quantity);
+
+SELECT * FROM allocation_plan;

@@ -1,0 +1,8 @@
+select product_id, production_cost, demand, min_production, max_production,
+ units_produced
+decide per product_id: units_produced INT
+from Products
+such that
+ units_produced between min_production and max_production and
+ units_produced >= demand
+minimize sum(production_cost * units_produced);

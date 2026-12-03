@@ -1,0 +1,18 @@
+CREATE CANDIDATES assignments
+DECISION KEY (item_id, batch_id) AS
+ SELECT i.item_id, b.batch_id, i.weight, i.ready_time,
+ b.capacity, b.processing_time
+ FROM items i CROSS JOIN batches b;
+
+DECIDE schedule
+FROM assignments
+DECISION COLUMNS (
+ assigned SELECTION BINARY,
+ start_time CONTINUOUS BETWEEN 0 AND 1440 BY batch_id)
+SUBJECT TO
+ SUM(assigned) = 1 BY item_id,
+ SUM(weight * assigned) <= capacity BY batch_id,
+ start_time >= ready_time * assigned
+MINIMIZE MAX(start_time + processing_time);
+
+SELECT * FROM schedule;

@@ -1,0 +1,12 @@
+select *
+decide per product, period: produce REAL,
+ per product, period: inventory REAL
+from Production
+such that
+ produce between 0 and max_rate and
+ inventory between 0 and warehouse_cap and
+ inventory = at(previous else opening_stock: inventory) over (period within product) + produce - demand and
+ at(next: produce) over (period within product) - produce <= max_ramp and
+ at(first: inventory) over (period within product) >= safety_stock and
+ at(last: inventory) over (period within product) >= safety_stock
+minimize sum(hold_cost * inventory + run_cost * produce);

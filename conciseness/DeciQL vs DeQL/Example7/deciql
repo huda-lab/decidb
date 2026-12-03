@@ -1,0 +1,9 @@
+select item_id, unit_cost, protein, fiber, servings
+decide per item_id: servings REAL
+from Foods
+such that
+ servings between 0 and 10 and
+ sum(protein * servings) >= 50 and
+ sum(protein * servings) <= 160 and
+ sum(fiber * servings) >= 25
+minimize sum(unit_cost * servings);

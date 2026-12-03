@@ -1,0 +1,11 @@
+SELECT c.cid, c.name, exp_daily*365.25 as exp_yearly FROM (
+ SOLVESELECT exp_daily IN (SELECT cid, name, NULL::float4 AS exp_daily
+ FROM commodities) AS t
+ MINIMIZE (SELECT sum(exp_daily) FROM t)
+ SUBJECTTO
+ (SELECT exp_daily >= 0 FROM t),
+ (SELECT sum(v.value * exp_daily) >= (SELECT value FROM allowance a WHERE a.nid = v.nid)
+ FROM t INNER JOIN cnvalues v ON t.cid = v.cid
+ GROUP BY v.nid)) AS s
+INNER JOIN commodities AS c ON s.cid = c.cid
+WHERE exp_daily>0;

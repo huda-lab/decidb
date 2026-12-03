@@ -1,0 +1,12 @@
+CREATE CANDIDATES workloads
+DECISION KEY (workload_id) AS
+ SELECT workload_id, value_per_hour, max_hours FROM jobs;
+
+DECIDE plan
+FROM workloads
+DECISION COLUMNS (hours CONTINUOUS BETWEEN 0 AND max_hours)
+SUBJECT TO
+ SUM(hours) <= 5000
+MAXIMIZE SUM(value_per_hour * hours);
+
+SELECT * FROM plan;

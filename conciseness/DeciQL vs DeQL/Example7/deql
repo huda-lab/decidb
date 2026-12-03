@@ -1,0 +1,15 @@
+CREATE CANDIDATES foods
+DECISION KEY (item_id) AS
+ SELECT item_id, unit_cost, protein, fiber
+ FROM Foods;
+
+DECIDE diet_plan
+FROM foods
+DECISION COLUMNS (servings CONTINUOUS BETWEEN 0 AND 10)
+SUBJECT TO
+ SUM(protein * servings) >= 50,
+ SUM(protein * servings) <= 160,
+ SUM(fiber * servings) >= 25
+MINIMIZE SUM(unit_cost * servings);
+
+SELECT * FROM diet_plan;

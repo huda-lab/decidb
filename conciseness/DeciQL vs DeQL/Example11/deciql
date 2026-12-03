@@ -1,0 +1,15 @@
+select pool_id, workload_id, capacity, memory_gb, demand, qos_class,
+ mem_per_unit, cost, latency_ms, active, quantity
+decide per pool_id, workload_id: active BOOL,
+ per pool_id, workload_id: quantity REAL
+from assignments
+join gpu_pools using (pool_id)
+join workloads using (workload_id)
+where memory_gb >= min_memory_gb and latency_ms <= 200
+such that
+ quantity between 0 and capacity * active and
+ per pool_id: sum(quantity) by (pool_id) <= capacity and
+ per pool_id: sum(mem_per_unit * quantity) by (pool_id) <= memory_gb and
+ per workload_id: sum(quantity) by (workload_id) = demand and
+ per pool_id: sum(when qos_class = 'realtime': quantity) by (pool_id) >= 0.4 * capacity
+minimize sum(cost * quantity);

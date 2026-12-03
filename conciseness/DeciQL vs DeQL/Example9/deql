@@ -1,0 +1,16 @@
+CREATE CANDIDATES worker_shifts
+DECISION KEY (worker_id, shift_id)
+DECISION COLUMNS (assigned SELECTION BINARY) AS
+ SELECT w.worker_id, s.shift_id,
+ ABS(w.skill_level - s.required_skill) AS mismatch
+ FROM Workers w CROSS JOIN Shifts s
+ WHERE w.skill_level >= s.required_skill;
+
+DECIDE schedule
+FROM worker_shifts
+SUBJECT TO
+ COUNT(*) <= 1 BY worker_id,
+ COUNT(*) = 1 BY shift_id
+MINIMIZE SUM(mismatch);
+
+SELECT * FROM schedule;

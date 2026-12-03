@@ -1,0 +1,15 @@
+CREATE CANDIDATES products
+DECISION KEY (product_id) AS
+ SELECT product_id, price, weight, rating, category
+ FROM Inventory WHERE in_stock = TRUE;
+
+DECIDE cart
+FROM products
+DECISION COLUMNS (chosen SELECTION BINARY)
+SUBJECT TO
+ SUM(price) <= 100,
+ SUM(weight) <= 50,
+ SUM(weight) <= 20 BY category
+MAXIMIZE SUM(rating);
+
+SELECT * FROM cart;
