@@ -1,0 +1,6 @@
+select product_id, price, rating, chosen
+decide per product_id: chosen BOOL
+from Catalog
+such that
+ sum(price * chosen) <= 1000
+maximize sum(rating * chosen);

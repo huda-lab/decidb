@@ -1,0 +1,12 @@
+CREATE CANDIDATES products
+DECISION KEY (product_id) AS
+ SELECT product_id, price, rating FROM Catalog;
+
+DECIDE cart
+FROM products
+DECISION COLUMNS (chosen SELECTION BINARY)
+SUBJECT TO
+ SUM(price) <= 1000
+MAXIMIZE SUM(rating);
+
+select * from cart;

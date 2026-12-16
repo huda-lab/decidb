@@ -1,0 +1,6 @@
+select ok, pk, sk, quant, keep
+decide keep BOOL
+from lineitem
+such that
+ sum(quant * keep) by (ok) <= 50
+maximize sum(keep);

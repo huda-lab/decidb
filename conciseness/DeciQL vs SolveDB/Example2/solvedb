@@ -1,0 +1,7 @@
+SOLVESELECT e IN (SELECT * FROM f_in) AS r_a
+MINIMIZE (SELECT sum(abs(t))
+ FROM (SELECT sum(e) AS t FROM r_a
+ GROUP BY tid) AS s)
+SUBJECTTO
+ (SELECT e_l <= e <= e_h FROM r_a),
+ (SELECT sum(e)<=100 FROM r_a GROUP BY fid)

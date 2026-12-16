@@ -1,0 +1,7 @@
+select ok, pk, sk, quant, q
+decide q INT
+from lineitem
+such that
+ q between 0 and quant and
+ sum(q) by (ok) <= 50
+maximize sum(q);

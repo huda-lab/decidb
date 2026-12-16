@@ -1,0 +1,20 @@
+CREATE CANDIDATES shipping_routes
+DECISION KEY (wh_id, store_id) AS
+ SELECT r.from_wh AS wh_id, r.to_store AS store_id,
+ w.capacity, s.demand, r.cost, r.time_hrs
+ FROM routes r
+ JOIN warehouses w ON r.from_wh = w.wh_id
+ JOIN stores s ON r.to_store = s.store_id;
+
+DECIDE shipping_plan
+FROM shipping_routes
+DECISION COLUMNS (
+ active SELECTION BINARY,
+ quantity CONTINUOUS BETWEEN 0 AND capacity)
+WHERE time_hrs <= 48
+SUBJECT TO
+ SUM(quantity) <= capacity BY wh_id,
+ SUM(quantity) = demand BY store_id
+MINIMIZE SUM(cost * quantity);
+
+SELECT * FROM shipping_plan;

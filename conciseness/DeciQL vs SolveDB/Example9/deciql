@@ -1,0 +1,12 @@
+select cid, name, exp_daily*365.25 as exp_yearly from (
+ select distinct c.cid, c.name, exp_daily
+ decide per c.cid: exp_daily REAL
+ from commodities c
+ join cnvalues v on c.cid = v.cid
+ join allowance a on v.nid = a.nid
+ such that
+ exp_daily >= 0 and
+ sum(v.value * exp_daily) by (v.nid) >= a.value
+ minimize sum(per c.cid: exp_daily)
+)
+where exp_daily > 0;

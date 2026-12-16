@@ -1,0 +1,6 @@
+SOLVESELECT e IN
+ (SELECT fid, tid, e_l, e_h, e FROM f_in) AS r_in
+MINIMIZE (SELECT sum(abs(t))
+ FROM (SELECT sum(e) AS t
+ FROM r_in GROUP BY tid) AS s)
+SUBJECTTO (SELECT e_l <= e <= e_h FROM r_in)

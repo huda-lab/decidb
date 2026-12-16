@@ -1,0 +1,7 @@
+SOLVESELECT keep IN (
+ SELECT ok, pk, sk, quant, NULL::int AS keep
+ FROM lineitem) AS x
+MAXIMIZE (SELECT sum(keep) FROM x)
+SUBJECTTO
+(SELECT 0 <= keep <= 1 FROM x),
+(SELECT sum(quant * keep) <= 50 FROM x GROUP BY ok)

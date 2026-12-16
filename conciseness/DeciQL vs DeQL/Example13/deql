@@ -1,0 +1,18 @@
+CREATE CANDIDATES production_plan
+DECISION KEY (product, period) AS
+ SELECT * FROM Production;
+
+DECIDE plan
+FROM production_plan
+DECISION COLUMNS (
+ produce CONTINUOUS BETWEEN 0 AND max_rate,
+ inventory CONTINUOUS BETWEEN 0 AND warehouse_cap)
+SUBJECT TO
+ inventory = COALESCE(LAG(inventory) OVER (ORDER BY period),
+ opening_stock) + produce - demand BY product,
+ LEAD(produce) OVER (ORDER BY period) - produce <= max_ramp BY product,
+ FIRST_VALUE(inventory) OVER (ORDER BY period) >= safety_stock BY product,
+ LAST_VALUE(inventory) OVER (ORDER BY period) >= safety_stock BY product
+MINIMIZE SUM(hold_cost * inventory + run_cost * produce);
+
+SELECT * FROM plan;

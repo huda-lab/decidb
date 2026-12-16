@@ -1,0 +1,9 @@
+select product_id, price, weight, rating, category, chosen
+decide per product_id: chosen BOOL
+from Inventory
+where in_stock = TRUE
+such that
+ sum(price * chosen) <= 100 and
+ sum(weight * chosen) <= 50 and
+ per category: sum(weight * chosen) by (category) <= 20
+maximize sum(rating * chosen);

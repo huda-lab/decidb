@@ -1,0 +1,7 @@
+select vid, m
+from(
+SOLVESELECT m IN (SELECT vid, m FROM vertex) AS t
+MAXIMIZE (SELECT sum(m) FROM t)
+SUBJECTTO (
+ SELECT t1.m + t2.m <= 1 FROM t as t1, t as t2
+ WHERE (t1.vid, t2.vid) IN (SELECT vid1, vid2 FROM edge)))

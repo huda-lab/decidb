@@ -1,0 +1,6 @@
+select fid, tid, e_l, e_h, e
+decide e REAL
+from f_in
+such that
+ e between e_l and e_h
+minimize sum(per tid: abs(sum(e) by (tid)));

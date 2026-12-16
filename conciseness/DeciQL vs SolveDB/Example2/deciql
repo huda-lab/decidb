@@ -1,0 +1,7 @@
+select *
+decide e INT
+from f_in
+such that
+ e between e_l and e_h and
+ sum(e) by (fid) <= 100
+minimize sum(per tid: abs(sum(e) by (tid)));

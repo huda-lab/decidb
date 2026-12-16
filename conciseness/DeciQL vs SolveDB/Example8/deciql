@@ -1,0 +1,8 @@
+select ok, pk, l.sk as old_sk, p.sk as new_sk, quant, pick
+decide pick BOOL
+from lineitem l join partsupp p using (pk)
+such that
+ sum(pick) by (ok, pk, old_sk) = 1 and
+ sum(pick) by (ok, pk, new_sk) <= 1 and
+ sum(pick * quant) by (ok, new_sk) <= 50
+maximize sum(when old_sk = new_sk: pick);

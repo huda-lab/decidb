@@ -1,0 +1,10 @@
+SELECT id, col, lin, val FROM (
+ SOLVESELECT sel IN (SELECT id, col, lin, v as val, (val=v) as giv, NULL::boolean AS sel FROM sudoku,
+ generate_series(1,9) as v) as sudoku
+ SUBJECTTO
+ (SELECT sel = giv FROM sudoku WHERE giv),
+ (SELECT sum(sel)=1 FROM sudoku GROUP BY lin, col),
+ (SELECT sum(sel)=1 FROM sudoku GROUP BY val, lin),
+ (SELECT sum(sel)=1 FROM sudoku GROUP BY val, col),
+ (SELECT sum(sel)=1 FROM sudoku GROUP BY val, ((col-1) / 3), ((lin-1) / 3)))
+WHERE sel;

@@ -1,0 +1,13 @@
+select facility_id, open_cost, capacity, customer_id, demand, transport_cost,
+ opened, amount
+decide
+ per facility_id: opened BOOL,
+ per facility_id, customer_id: amount REAL
+from Facilities
+join TransportCosts using (facility_id)
+join Customers using (customer_id)
+such that
+ amount between 0 and demand and
+ per customer_id: sum(amount) by (customer_id) = demand and
+ per facility_id: sum(amount) by (facility_id) <= capacity * opened
+minimize sum(per facility_id: open_cost * opened) + sum(transport_cost * amount);

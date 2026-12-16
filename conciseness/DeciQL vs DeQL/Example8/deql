@@ -1,0 +1,16 @@
+CREATE CANDIDATES production_options
+DECISION KEY (product_id) AS
+ SELECT product_id, production_cost, demand,
+ min_production, max_production
+ FROM Products;
+
+DECIDE production_plan
+FROM production_options
+DECISION COLUMNS (
+ units_produced INTEGER
+ BETWEEN min_production AND max_production)
+SUBJECT TO
+ units_produced >= demand
+MINIMIZE SUM(production_cost * units_produced);
+
+SELECT * FROM production_plan;

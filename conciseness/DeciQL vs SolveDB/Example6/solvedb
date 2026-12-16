@@ -1,0 +1,8 @@
+SOLVESELECT q IN (
+ SELECT ok, pk, sk, quant, NULL::int AS q
+ FROM lineitem
+) AS x
+MAXIMIZE (SELECT sum(q) FROM x)
+SUBJECTTO
+(SELECT 0 <= q <= quant FROM x),
+(SELECT sum(q) <= 50 FROM x GROUP BY ok)

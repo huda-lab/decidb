@@ -1,0 +1,11 @@
+SOLVESELECT pick IN (
+ SELECT l.ok, l.pk, l.sk AS old_sk, p.sk AS new_sk, l.quant, NULL::int AS pick
+ FROM lineitem AS l
+ JOIN partsupp AS p ON p.pk = l.pk
+) AS x
+MAXIMIZE (SELECT sum(pick) FROM x WHERE old_sk = new_sk)
+SUBJECTTO
+(SELECT 0 <= pick <= 1 FROM x),
+(SELECT sum(pick) = 1 FROM x GROUP BY ok, pk, old_sk),
+(SELECT sum(pick) <= 1 FROM x GROUP BY ok, pk, new_sk),
+(SELECT sum(quant * pick) <= 50 FROM x GROUP BY ok, new_sk)

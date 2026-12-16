@@ -1,0 +1,5 @@
+SOLVESELECT quantity IN (SELECT * FROM item) as u
+MAXIMIZE (SELECT SUM(quantity * profit) FROM u)
+SUBJECTTO
+ (SELECT SUM(quantity * weight) <= 15 FROM u),
+ (SELECT 0 <= quantity <=1 FROM u)
