@@ -1,15 +1,15 @@
 # Optimization over uncertain data in practice
 
 How finance, energy and supply chain state and solve problems over uncertain data, which tools they use, and what that
-means for DeciDB. The concepts are in [README.md](README.md); the design these findings feed is in
-[design.md](design.md). Sources are listed at the end; vendor material (Lokad, Databricks) states the vendor's own
+means for DeciDB. The concepts are in [README.md](README.md); the language these findings feed is in
+[language.md](language.md). Sources are listed at the end; vendor material (Lokad, Databricks) states the vendor's own
 position, and the grid-operator sources date from 2011–2022.
 
 ## Findings
 
 1. **Practice rarely optimizes a VaR-style chance constraint directly.** Finance optimizes CVaR, which is an ordinary
    linear program over scenarios. Energy and supply chain turn the probability into a fixed buffer (a reserve margin,
-   a safety stock) and solve a deterministic model. The paper's `WITH PROBABILITY` form is the one practice avoids.
+   a safety stock) and solve a deterministic model. The paper's chance-constraint form is the one practice avoids.
 2. **Scenarios are the output of someone else's model.** A risk engine, an inflow model or a probabilistic demand
    forecast produces them, and they are stored as large tables in a data platform. The optimizer consumes them.
 3. **Checking a decision on unseen data is standard.** Banks backtest by regulation.
@@ -24,7 +24,8 @@ constraint makes the set of feasible portfolios non-convex, which is what forces
 Rockafellar and Uryasev showed that a CVaR constraint over scenarios is a linear program: one extra variable and one
 continuous variable per scenario, no binaries. CVaR bounds VaR from above at the same level, so a portfolio within a
 CVaR limit is within the VaR limit, and Nemirovski and Shapiro showed it is the tightest convex approximation of VaR.
-Regulation followed: the Basel trading-book rules (FRTB) replaced 99% VaR with 97.5% expected shortfall.
+Regulation followed: the Basel trading-book rules (FRTB) replaced 99% VaR with 97.5% expected shortfall (stated from
+background knowledge; not checked against a source).
 
 **The workflow:**
 
@@ -86,7 +87,7 @@ Planners have forecasts and history, not fitted distributions.
 Two patterns:
 
 - **Annotate, don't rewrite.** Analytic Solver and GAMS EMP keep the ordinary model and mark what is random and which
-  constraints are chance constraints, as `EXPECTED` and `WITH PROBABILITY` do.
+  constraints are chance constraints, as `expected` and `probability` do.
 - **Two kinds of input.** Declared distributions appear where users are analysts or noise is Gaussian (Excel,
   JuMPChance); scenario arrays appear wherever a specialist team owns the uncertainty model (Python, mpi-sppy, risk
   engines).
@@ -106,19 +107,18 @@ removes.
 
 ## 6. What this means for DeciDB
 
-1. **Scenario tables are a primary input.** Practitioners' scenarios are another model's output and already sit in
-   tables. Declared distributions serve analysts without such a model. The two take different solve paths: a scenario
-   table is solved by SAA; a declared Gaussian has an exact cone form with no sampling and no binaries
-   ([design.md](design.md) §2).
-2. **CVaR belongs beside `WITH PROBABILITY`.** It is what finance optimizes and regulators require, and over scenarios
-   it is a linear program with continuous variables only, so it avoids the binary count that scoped chance
-   constraints create ([design.md](design.md) §9.7).
-3. **`VERIFY` matches existing practice.** Backtesting is standard, and mandatory in banking ([design.md](design.md)
-   §7).
-4. **The annotation design matches the closest tools.** Analytic Solver and GAMS EMP take the same approach; both
-   allow only `<=` and `>=` in a chance constraint ([design.md](design.md) §3).
-5. **Recourse is common.** Two-stage and multi-stage models dominate energy and production planning. It stays out of
-   the first version ([design.md](design.md) §8) and is the largest gap after it.
+1. **Scenario tables are the input.** Practitioners' scenarios are another model's output and already sit in tables.
+   Declared distributions serve analysts without such a model, and generate the same shape
+   ([language.md](language.md) §3).
+2. **CVaR belongs beside the chance constraint.** It is what finance optimizes and regulators require, and over
+   scenarios it is a linear program with continuous variables only. It is `expected(lowest n percent: e)`
+   ([language.md](language.md) §2.3).
+3. **`VERIFY` matches existing practice.** Backtesting is standard, and mandatory in banking
+   ([language.md](language.md) §5).
+4. **The annotation design matches the closest tools.** Analytic Solver and GAMS EMP keep the ordinary model and mark
+   what is random; both allow only `<=` and `>=` in a chance constraint.
+5. **Recourse is common.** Two-stage and multi-stage models dominate energy and production planning. It is set aside
+   as an advanced feature ([advanced_features.md](advanced_features.md) §1).
 
 ## Sources
 

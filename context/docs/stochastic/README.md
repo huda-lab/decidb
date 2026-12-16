@@ -1,17 +1,16 @@
 # Stochastic DECIDE: optimization over uncertain data
 
-Nothing in this folder is built. It holds the plan for letting a DECIDE query read uncertain values: what uncertain
-data is, what it adds to a query, the stages that build it, the decisions behind them and their tasks. The starting
-point is Brucato, Yadav, Abouzied, Haas and Meliou, *Stochastic Package Queries in Probabilistic Databases*, SIGMOD
-2020 ("the paper").
+Nothing in this folder is built. It holds the language design for letting a DECIDE query read uncertain values: what
+uncertain data is, what it adds to a query, and the proposed syntax. How it is implemented is not decided. The
+starting point is Brucato, Yadav, Abouzied, Haas and Meliou, *Stochastic Package Queries in Probabilistic
+Databases*, SIGMOD 2020 ("the paper").
 
 | File | Holds |
 |---|---|
 | [README.md](README.md) | The mental model: what uncertain data is and how a query over it is solved |
 | [practice.md](practice.md) | How finance, energy and supply chain handle uncertain data today, and what follows for DeciDB |
-| [plan.md](plan.md) | The complete feature and the stages that reach it, each with its reason and checkpoint |
-| [design.md](design.md) | The design of Stages 1–4: each decision with its reasoning, and the open questions |
-| [todo.md](todo.md) | The tasks of each stage, in order |
+| [language.md](language.md) | The proposed language: its syntax, the problem classes it expresses, `VERIFY`, the open questions |
+| [advanced_features.md](advanced_features.md) | Features set aside for later: recourse (`AFTER`), multi-stage, joint chance constraints, variance, scenario weights, uncertain values in scopes |
 
 ## 1. A cell holds a distribution
 
@@ -50,11 +49,11 @@ distribution cannot be compared with 0 or maximized, so the query has to say how
 
 ## 3. Two reductions: expectation and probability
 
-**`EXPECTED SUM(gain * x)`** is the average outcome. Expectation is linear: the expectation of a sum is the sum of the
+**`expected(sum(gain * x))`** is the average outcome. Expectation is linear: the expectation of a sum is the sum of the
 expectations, so `E[Σ gainᵢ·xᵢ] = Σ E[gainᵢ]·xᵢ`. Each row's mean is computed once and stored as an ordinary
 coefficient, and the query becomes a deterministic one. Expectation is cheap.
 
-**`SUM(gain * x) >= -10 WITH PROBABILITY >= 0.95`** is a **chance constraint**: in at least 95% of scenarios, the
+**`probability(sum(gain * x) >= -10) >= 0.95`** is a **chance constraint**: in at least 95% of scenarios, the
 inner constraint holds. In finance this is Value-at-Risk. It is the hard part, because probability is not linear. Two
 assets that each lose 10% of the time give a combined loss 10% of the time if they move together, and 19% of the time
 (at least one) if they are independent. The probability depends on the joint behavior of exactly the rows the
@@ -90,8 +89,7 @@ scenarios, because solving is expensive. **Validation** checks the chosen decisi
 because evaluating a fixed decision is cheap. The paper's *Naïve* algorithm repeats optimize-then-validate, adding
 scenarios after each failure. Its *SummarySearch* algorithm replaces many scenarios with a few pessimistic summary
 scenarios (the row-wise worst value over a chosen subset) so that a decision passing the summary passes every scenario
-behind it. Stages 1–5 take neither loop ([design.md](design.md) §5–§6); both arrive in Stage 6 of
-[plan.md](plan.md).
+behind it. The proposed language leaves the check to the user: [language.md](language.md) §5, `VERIFY`.
 
 ## 6. What uncertain data adds
 
@@ -103,7 +101,7 @@ behind it. Stages 1–5 take neither loop ([design.md](design.md) §5–§6); bo
 | A decision | a fixed value | a fixed value, the same in every scenario |
 | `SUM` of decision × value | a number | a distribution |
 | A constraint | holds or fails | holds in a fraction of scenarios |
-| Language | — | `EXPECTED …`, `… WITH PROBABILITY >= p` |
+| Language | — | `SCENARIO JOIN`, `expected`, `lowest`, `highest`, `probability` ([language.md](language.md)) |
 | Model size | about the number of rows | rows × scenarios × chance constraints |
 | Feasible | proven by the solver | a statistical claim about a sample |
 | Main failure | infeasibility | overfitting to the sample |

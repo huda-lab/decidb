@@ -1,0 +1,43 @@
+# Work queue: 1.1.0 matches the paper, the website matches 1.1.0
+
+Scratchpad. Each line points to a task in a nested todo; details live there. Delete a line when its task ships; delete
+this file when it is empty.
+
+Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `operations/release_workflow.md`. Checks:
+`direct_solve/framework/todo.md` § How to work any task in these todo files.
+
+## 2. Master matches the paper: language (one lane)
+- [ ] PAP-1 Accept a decision's type without parentheses — operations/todo.md § PAP-1
+- [ ] PAP-2 Accept the paper's key spellings — operations/todo.md § PAP-2 (needs: PAP-1)
+- [ ] PAP-5 Accept an expression as a frame's offset and stride — operations/todo.md § PAP-5 (needs: PAP-1)
+- [ ] PAP-6 Accept COUNT over decisions — operations/todo.md § PAP-6
+- [ ] PAP-3 Say how many constraint instances a NULL omitted — operations/todo.md § PAP-3
+
+## 3. Master matches the paper: everything else (parallel: PAP-7 | PAP-8 | PAP-10)
+- [ ] PAP-7 Move DECIDE below a join, or record the gap — operations/todo.md § PAP-7
+- [ ] PAP-8 Check the paper's sections 4 and 5 against the code — operations/todo.md § PAP-8
+- [ ] PAP-10 Commit the results behind the paper's speed figures — operations/todo.md § PAP-10
+
+## 4. Clean up the settings (needs: 2, 3) (one lane)
+- [ ] SET-1 Keep four settings, and name them for the user — operations/todo.md § SET-1
+- [ ] SET-2 One setting for how a query is answered — operations/todo.md § SET-2 (needs: SET-1)
+- [ ] SET-3 Bound a frame by memory, not by a count — operations/todo.md § SET-3
+
+## 5. Pin it (needs: 4) (one lane)
+- [ ] PAP-9 Put the paper's queries in the test suite — operations/todo.md § PAP-9
+- [ ] PAP-11 Bring the docs to the final paper — operations/todo.md § PAP-11
+
+## 6. Build the release (needs: 5) (one lane)
+- [ ] REL-3 Build the draft release — operations/todo.md § REL-3
+
+## 7. The website matches the release (needs: 2, 4) (one lane)
+- [ ] WEB-1 Show the DIAGNOSE relation of the release — operations/todo.md § WEB-1
+- [ ] WEB-2 Describe the fourteen problem classes — operations/todo.md § WEB-2
+- [ ] WEB-3 Show the language of the release — operations/todo.md § WEB-3
+- [ ] WEB-4 Bring the developer page to the release — operations/todo.md § WEB-4 (needs: REL-3)
+- [ ] WEB-5 Rebuild the browser engine from the release — operations/todo.md § WEB-5 (needs: REL-3)
+- [ ] WEB-7 Document the settings of the release — operations/todo.md § WEB-7
+- [ ] WEB-6 Build and review the site on the release — operations/todo.md § WEB-6
+
+## 8. Publish (needs: 6, 7) (one lane)
+- [ ] REL-4 Publish the release, then the site — operations/todo.md § REL-4
