@@ -1,45 +1,18 @@
-<!--hero-->
-
-<div class="container">
-  <div class="doc-layout">
-    <nav class="toc" aria-label="Guide contents">
-      <div class="toc-title">Guide</div>
-      <ul>
-        <li><a href="#overview">Overview</a></li>
-        <li><a href="#decide">1. DECIDE</a></li>
-        <li><a href="#such-that">2. SUCH THAT</a></li>
-        <li class="sub"><a href="#when">Some rows: when</a></li>
-        <li class="sub"><a href="#per">Each group: per and by</a></li>
-        <li class="sub"><a href="#ordered">Ordered data: at, over</a></li>
-        <li><a href="#objective">3. MAXIMIZE, MINIMIZE</a></li>
-        <li><a href="#result">The result</a></li>
-        <li><a href="#solvers">Solvers</a></li>
-        <li><a href="#explain">EXPLAIN</a></li>
-        <li><a href="#reference">Reference</a></li>
-        <li class="sub"><a href="#reducers">Sums and other reducers</a></li>
-        <li class="sub"><a href="#nulls">NULL values</a></li>
-        <li class="sub"><a href="#settings">Settings</a></li>
-        <li class="sub"><a href="#migrating">Migrating from 0.2</a></li>
-        <li class="sub"><a href="#roadmap">Not built yet</a></li>
-      </ul>
-    </nav>
-
-    <article class="prose">
 
       <!-- ============================================================ OVERVIEW -->
       <section id="overview">
         <h2><a class="anchor" href="#overview">Overview</a></h2>
-        <p class="lead">DeciDB answers questions like "which rows, and how much of each, so that these rules hold and
-          this goal is as good as it can be?" You ask them in SQL.</p>
-        <p>Take a table of items, each with a value and a weight. Which items should go in a bag that holds 50 kg, to
-          carry the most value?</p>
+        <p class="lead">DeciDB makes choices over the rows of a query: which rows to pick, or how much of each. You
+          write the rules and the goal in SQL, and it returns the best choice that follows them.</p>
+        <p>Suppose you have a table of items, each with a value and a weight, and want to pack the most valuable set
+          that fits in a 50 kg bag:</p>
 <!--sql run="items" dec="x" on="x"-->SELECT item, value, weight, x
 FROM Items
 DECIDE x(BOOL)
 SUCH THAT SUM(x * weight) <= 50
 MAXIMIZE SUM(x * value);<!--/sql-->
-        <p>DeciDB takes the laptop, camera and lens: 42 kg, worth 235. The query has the three clauses this guide
-          covers, in this order:</p>
+        <p>DeciDB picks the laptop, camera and lens, which weigh 42 kg and are worth 235. The query has three clauses
+          that ordinary SQL does not:</p>
         <div class="table-wrap"><table>
           <thead><tr><th>Clause</th><th>What it says</th><th>In this query</th></tr></thead>
           <tbody>
@@ -48,8 +21,8 @@ MAXIMIZE SUM(x * value);<!--/sql-->
             <tr><td><a href="#objective"><code>MAXIMIZE</code></a></td><td>what makes one choice better than another: the objective</td><td>the most total value</td></tr>
           </tbody>
         </table></div>
-        <p>In the code on this site, the words DECIDE adds to SQL are in <span class="tk-d">purple</span>, and each
-          query's decisions, such as <code><span class="tk-v">x</span></code>, are in <span class="tk-v">pink</span>.</p>
+        <p>In the code samples, the keywords DeciDB adds to SQL are <span class="tk-d">purple</span>, and decisions,
+          such as <code><span class="tk-v">x</span></code>, are <span class="tk-v">pink</span>.</p>
         <h3 id="how-it-runs">How a query runs</h3>
         <ol class="steps">
           <li><strong>The rows.</strong> <code>FROM</code>, joins and <code>WHERE</code> run first, as in any query.
@@ -60,7 +33,7 @@ MAXIMIZE SUM(x * value);<!--/sql-->
           <li><strong>The output.</strong> <code>SELECT</code> and <code>ORDER BY</code> run last and see the decisions
             as ordinary columns.</li>
         </ol>
-        <h3 id="syntax">The full shape</h3>
+        <h3 id="syntax">Full syntax</h3>
 <!--sql title="Syntax"-->SELECT columns
 FROM tables [JOIN ...] [WHERE ...]
 DECIDE [per key:] name(type) [, ...]
@@ -88,7 +61,7 @@ SUCH THAT [[when condition] [per key]:] constraint [AND ...]
         <p>Decisions start at zero. A constraint such as <code>x &gt;= -10</code> or <code>x BETWEEN -5 AND 5</code> lets
           an <code>INT</code> or <code>REAL</code> decision go below it.</p>
 
-        <h3 id="how-many">One per row, one per key, or one in all</h3>
+        <h3 id="how-many">One per row, one per key, or one for the whole query</h3>
         <p>A decision is made once per result row unless you say otherwise. <code>per</code> in front of the declaration
           shares one decision across rows:</p>
         <div class="table-wrap"><table>
@@ -130,8 +103,7 @@ MINIMIZE SUM(S.unit_cost * ship) + SUM(per D: D.opening_cost * open) + 10 * bigg
           every shipment within its own demand.</p>
         <h3 id="total-rules">Rules on totals</h3>
         <p>A constraint with a sum holds over the rows the sum reads, all of them unless you say otherwise. Besides
-          <code>SUM</code>, a total can be an <code>AVG</code>, <code>MIN</code> or <code>MAX</code> (see
-          <a href="#reducers">reducers</a>).</p>
+          <code>SUM</code>, a total can be an <code>AVG</code>, <code>MIN</code> or <code>MAX</code>, and <code>count(*)</code> is the number of rows.</p>
 <!--sql check="items" frag title="A weight limit and at least two items"-->SUM(x * weight) <= 50 AND SUM(x) >= 2<!--/sql-->
         <div class="table-wrap"><table>
           <thead><tr><th>Compare with</th><th>Notes</th></tr></thead>
@@ -147,6 +119,11 @@ MINIMIZE SUM(S.unit_cost * ship) + SUM(per D: D.opening_cost * open) + 10 * bigg
         <p>A bound that differs from row to row, such as <code>SUM(x) &lt;= cap</code>, holds at its tightest: the
           smallest <code>cap</code> for <code>&lt;=</code>, the largest for <code>&gt;=</code>. With <code>=</code> a bound
           that differs is refused, since a total cannot equal two numbers.</p>
+                <h3 id="reducers"><a class="anchor" href="#reducers">What a sum can hold</a></h3>
+        <p>Inside a sum, a decision can be multiplied by data or by one other decision, squared with
+          <code>POWER(e, 2)</code>, or wrapped in <code>ABS</code>. The same holds for <code>AVG</code>, <code>MIN</code>
+          and <code>MAX</code>. Other functions of a decision, such as <code>sqrt</code> or <code>CASE</code>, and
+          division by a decision are not supported.</p>
         <div class="note"><strong>No OR between constraints</strong>
           <p>Every constraint must hold. When an answer may follow one rule or another, that choice is itself a
             decision: add a <code>BOOL</code> that switches between them.</p></div>
@@ -173,8 +150,8 @@ SUCH THAT SUM(pick) = 5
       AND SUM(pick * risk) <= 30
       AND per sector: SUM(pick) by (sector) <= 2
 MAXIMIZE SUM(pick * expected_return);<!--/sql-->
-        <p>The query never lists the sectors: <code>per sector</code> writes one rule for each sector in the data. The
-          two words do different jobs, and most group rules need both:</p>
+        <p>The query does not list the sectors, because <code>per sector</code> writes one rule for each sector in the
+          data. Most group rules need both words:</p>
         <ul>
           <li><strong><code>per sector</code></strong> sets how many rules there are: one for each sector.</li>
           <li><strong><code>by (sector)</code></strong> sets which rows each sum reads: the rows of that sector. Without
@@ -194,9 +171,9 @@ AND per D.depotID: SUM(ship) by (D.depotID) <= D.capacity
 AND ship <= 0.6 * SUM(ship) by (D.depotID)
 AND per D.depotID: SUM(ship) by (D.region) <= D.capacity<!--/sql-->
         <p>Without <code>per</code>, a rule holds on each row, and rows that would give the same rule share one, so a
-          rule on a total is written once. Without <code>by</code>, a sum reads every row. Both defaults can be written
-          out, as the release notes do: <code>per ():</code> for one rule over the whole query, <code>by ()</code> for a
-          sum over every row. This is the first rule above, written in full:</p>
+          rule on a total is written once. Without <code>by</code>, a sum reads every row. Both defaults can also be
+          written out: <code>per ():</code> for one rule over the whole query, <code>by ()</code> for a sum over every
+          row. This is the first rule above, written in full:</p>
 <!--sql check="deck" frag-->per (): SUM(ship) by () <= 300<!--/sql-->
         <h3 id="varies"><a class="anchor" href="#varies">When a value differs inside a group</a></h3>
         <p>A rule written once per group may read a value that is not the same on every row of the group. DeciDB then
@@ -250,7 +227,6 @@ ORDER BY week;<!--/sql-->
           rule is skipped on that row, as for a NULL. A range reads the rows that exist. Any three weeks in a row, with
           the last week followed by the first, make at least 150:</p>
 <!--sql check="weeks" frag-->SUM(from previous to next: make) over (week cyclic) >= 150<!--/sql-->
-        <p>One frame reads at most 10,000,000 values; <code>SET decide_frame_limit</code> changes that.</p>
       </section>
 
       <!-- ============================================================ OBJECTIVE -->
@@ -287,7 +263,7 @@ DECIDE run(BOOL)
 SUCH THAT per J: SUM(run) by (J) = 1
 MINIMIZE max(per M.machine: SUM(run * J.hours) by (M.machine));   -- the busiest machine<!--/sql-->
         <p>The reverse, <code>MAXIMIZE MIN(...)</code>, raises the worst-off row: see
-          <a href="examples/fair-allocation.html">fair allocation</a>.</p>
+          <a href="../examples/fair-allocation.html">fair allocation</a>.</p>
 
         <h3 id="distances">Distances and changes</h3>
         <p><code>norm(e, p)</code> measures how far a set of values is from where it was: <code>p = 1</code> the total
@@ -317,15 +293,6 @@ ORDER BY shift, nurse;<!--/sql-->
         <h2><a class="anchor" href="#result">The result</a></h2>
         <p class="lead">A DECIDE query returns rows like any query, with every decision filled in. You can join it, filter
           it, or use it in a larger query.</p>
-        <h3 id="no-answer">When there is no answer</h3>
-        <p>If no choice can satisfy every constraint, the query stops with an error that says so:</p>
-<!--sql check="knapsack" expect="the DECIDE query is infeasible" show status="the solver found no answer"-->SELECT item, x FROM Items
-DECIDE x(BOOL)
-SUCH THAT SUM(x * weight) <= 40 AND SUM(x) >= 4
-MAXIMIZE SUM(x * value);<!--/sql-->
-        <p>Put <a href="features.html#diagnose"><code>DIAGNOSE</code></a> in front of the query to see which clause to
-          change and by how much. A query whose objective could grow forever stops the same way, and
-          <code>DIAGNOSE</code> names the decision that needs a limit.</p>
         <h3 id="warnings">Warnings</h3>
         <p>Some queries run as written but may not do what you meant. DeciDB answers them and prints a warning on the
           error stream:</p>
@@ -337,7 +304,11 @@ MAXIMIZE SUM(x * value);<!--/sql-->
             answer that follows the rules is the best;</li>
           <li>a very large or very small number, such as <code>1e10</code>, which can make the answer inaccurate.</li>
         </ul>
-        <p>A query answered by <a href="features.html#rewriting">query rewriting</a> prints none of them.</p>
+        <p>A query answered <a href="#no-solver">without a solver</a> prints none of them.</p>
+                <h3 id="nulls"><a class="anchor" href="#nulls">NULL values</a></h3>
+        <p>DeciDB skips a NULL in the data, as SQL's own aggregates do. A sum leaves out the row, a limit that is NULL does
+          not limit its row, and a row whose <code>per</code> or <code>by</code> key is NULL belongs to no group. To count
+          a NULL as a value, use <code>COALESCE</code>: <code>SUM(x * COALESCE(w, 0))</code>.</p>
         <h3 id="long-solve">A long solve</h3>
         <p>Each solve stops after 300 seconds; the environment variable <code>DECIDB_TIME_LIMIT</code> sets another
           limit, in seconds. When the limit is reached, DeciDB reports how far the solver got. At a terminal it then offers
@@ -347,36 +318,181 @@ MAXIMIZE SUM(x * value);<!--/sql-->
           of the best one, which is often much faster.</p>
       </section>
 
+      <!-- ============================================================ DIAGNOSE -->
+      <section id="diagnose">
+        <h2><a class="anchor" href="#diagnose">When there's no answer: DIAGNOSE</a></h2>
+        <p class="lead">If no choice can follow every rule, the query stops with an error. <code>DIAGNOSE</code> tells you
+          which rule to change, and by how much.</p>
+        <p>Here the bag must hold at least four items and weigh 40 kg or less, but no four items are that light:</p>
+<!--sql check="knapsack" expect="the DECIDE query is infeasible" show status="the solver found no answer"-->SELECT item, x FROM Items
+DECIDE x(BOOL)
+SUCH THAT SUM(x * weight) <= 40 AND SUM(x) >= 4
+MAXIMIZE SUM(x * value);<!--/sql-->
+        <p>Put <code>DIAGNOSE</code> in front of the query to find out what to change. Its result is a table, so you can
+          select from it :</p>
+<!--sql run="knapsack" dec="clause,suggested_change"-->SELECT state, clause, suggested_change
+FROM (DIAGNOSE
+      SELECT item, x FROM Items
+      DECIDE x(BOOL)
+      SUCH THAT SUM(x * weight) <= 40 AND SUM(x) >= 4
+      MAXIMIZE SUM(x * value))
+WHERE clause IS NOT NULL;<!--/sql-->
+        <p>Raising the weight limit from 40 to 57 is the smallest change that gives an answer. You can paste the
+          suggested clause into your query.</p>
+        <h3 id="data-conflict">When the data conflicts</h3>
+        <p>Sometimes the conflict is in the table, not in a number you wrote. Two of these order lines ask for more than
+          their stock:</p>
+<!--sql run="diagnose-lines" dec="clause,suggested_change"-->SELECT state, clause, suggested_change
+FROM (DIAGNOSE
+      SELECT line, ship FROM Lines
+      DECIDE ship(INT)
+      SUCH THAT ship >= ordered AND ship <= available
+      MAXIMIZE SUM(ship))
+WHERE clause IS NOT NULL;<!--/sql-->
+        <p>Seven more units of stock would cover the line that falls furthest short.</p>
+        <h3 id="no-limit">When the goal has no limit</h3>
+        <p>A query can also have no best answer, because a rule is missing and the goal can grow without limit. This
+          query limits what every region ships except the West:</p>
+<!--sql run="diagnose-routes" dec="clause,suggested_change"-->SELECT state, clause, suggested_change
+FROM (DIAGNOSE
+      SELECT region, ship FROM Routes
+      DECIDE ship(REAL)
+      SUCH THAT when region <> 'West': ship <= 100
+      MAXIMIZE SUM(ship * margin))
+WHERE clause IS NOT NULL;<!--/sql-->
+        <p><code>DIAGNOSE</code> names the decision that needs a limit and the rows where it is missing. You choose the
+          limit, so it is left as <code>&lt;cap&gt;</code>.</p>
+      </section>
+
       <!-- ============================================================ SOLVERS -->
       <section id="solvers">
         <h2><a class="anchor" href="#solvers">Solvers</a></h2>
-        <p class="lead">You never name a solver or a problem type. DeciDB works out the type from your decisions and
-          clauses and picks a solver that can take it.</p>
-        <p>The bundled HiGHS solver needs no setup. When the Gurobi library and a license are present, DeciDB uses
-          Gurobi instead: it is faster on these models and takes a few that HiGHS cannot
-          (<a href="getting-started.html#install-gurobi">setting up Gurobi</a>).</p>
+        <p class="lead">DeciDB chooses the solver for you, from the ones that are installed.</p>
+        <p>HiGHS is included and needs no setup. When Gurobi and its license are present, DeciDB uses Gurobi instead. Gurobi
+          can be faster on large, hard problems, and it takes a few queries that HiGHS cannot
+          (<a href="../getting-started.html#install-gurobi">setting up Gurobi</a>).</p>
         <div class="table-wrap"><table>
-          <thead><tr><th>Your query has</th><th>Type</th><th>HiGHS</th><th>Gurobi</th></tr></thead>
+          <thead><tr><th>Your query has</th><th>HiGHS</th><th>Gurobi</th></tr></thead>
           <tbody>
-            <tr><td><code>REAL</code> decisions, sums and bounds</td><td>LP</td><td class="yes">yes</td><td class="yes">yes</td></tr>
-            <tr><td>some <code>INT</code> or <code>BOOL</code> decisions</td><td>ILP, MILP</td><td class="yes">yes</td><td class="yes">yes</td></tr>
-            <tr><td>no objective</td><td>feasibility</td><td class="yes">yes</td><td class="yes">yes</td></tr>
-            <tr><td><code>MINIMIZE</code> a sum of squares, <code>REAL</code> decisions</td><td>convex QP</td><td class="yes">when each square reads one decision and has a fixed weight</td><td class="yes">yes</td></tr>
-            <tr><td>a sum of squares with <code>INT</code> or <code>BOOL</code> decisions</td><td>MIQP</td><td class="no">no</td><td class="yes">yes</td></tr>
-            <tr><td><code>MAXIMIZE</code> a sum of squares, or a product <code>x * y</code> of two decisions</td><td>non-convex QP</td><td class="no">no</td><td class="yes">yes</td></tr>
-            <tr><td>a square or a product inside <code>SUCH THAT</code></td><td>QCQP</td><td class="no">no</td><td class="yes">yes</td></tr>
+            <tr><td>sums, bounds and any type of decision, with or without an objective</td><td class="yes">yes</td><td class="yes">yes</td></tr>
+            <tr><td><code>MINIMIZE</code> a sum of squares, <code>REAL</code> decisions</td><td class="yes">when each square reads one decision and has a fixed weight</td><td class="yes">yes</td></tr>
+            <tr><td>a sum of squares with <code>INT</code> or <code>BOOL</code> decisions</td><td class="no">no</td><td class="yes">yes</td></tr>
+            <tr><td><code>MAXIMIZE</code> a sum of squares, or a product <code>x * y</code> of two decisions</td><td class="no">no</td><td class="yes">yes</td></tr>
+            <tr><td>a square or a product inside <code>SUCH THAT</code></td><td class="no">no</td><td class="yes">yes</td></tr>
           </tbody>
         </table></div>
         <p>A product with one <code>BOOL</code> factor (<code>b * x</code>) is exact on both solvers when <code>x</code>
-          has a finite upper bound. On HiGHS, three more forms need a finite bound on the decisions they read, written in
-          <code>SUCH THAT</code> or implied by other constraints: an <code>ABS</code> held from below
-          (<code>abs(x - 5) &gt;= 2</code>), a <code>&lt;&gt;</code> whose value lies inside the range, and a
-          <code>MIN</code> or <code>MAX</code> pushed the hard way (<code>MAX(x) &gt;= 3</code>, <code>MINIMIZE
-          MIN(x)</code>). The message names the decision that needs the bound.</p>
+          has a finite upper bound. On HiGHS, three more forms need a finite bound on the decisions they read, written
+          in <code>SUCH THAT</code> or implied by other constraints: an <code>ABS</code> held from below (<code>abs(x -
+          5) &gt;= 2</code>), a <code>&lt;&gt;</code> whose value lies inside the range, and a <code>MIN</code> or
+          <code>MAX</code> that only one row has to reach (<code>MAX(x) &gt;= 3</code>, <code>MINIMIZE MIN(x)</code>).
+          If the bound is missing, the error names the decision that needs it.</p>
         <p>A query the installed solver cannot take is refused before any row is read, with a message that ends "is not
-          supported on this installation". Some queries need no solver at all: see
-          <a href="features.html#rewriting">query rewriting</a>. How DeciDB builds the model and hands it to each solver
-          is in <a href="docs/solving.html">How it works</a>.</p>
+          supported on this installation".</p>
+
+        <h3 id="no-solver"><a class="anchor" href="#no-solver">Problems that need no solver</a></h3>
+        <p>Some problems have an exact answer that sorting, ranking and totals can compute. DeciDB recognizes nine
+          classes of them and answers them that way, without a solver. This is automatic, and any other query goes to
+          the solver.</p>
+        <ul class="classes">
+          <li id="class-s1">
+            <div><h4>The best rows by score</h4>
+              <p>A yes-or-no decision per row, a limit on how many rows may be chosen, overall or per group, and a goal that adds up a score.</p>
+              <p class="classes__more"><a href="../examples/shortlist.html">Run an example</a> <a href="developers.html#s1">How it is rewritten</a></p></div>
+<!--sql check="shortlist" direct="S1_UNIFORM_MATROID" title="The two best films per genre"-->SELECT title, pick FROM Films
+DECIDE pick(BOOL)
+SUCH THAT SUM(pick) by (genre) <= 2
+MAXIMIZE SUM(rating * pick);<!--/sql-->
+          </li>
+          <li id="class-s2">
+            <div><h4>The best rows under quotas that nest</h4>
+              <p>The same, with several upper limits where each group sits inside the next: a team in a division in a company. Name the division in the team's <code>by</code> too, so DeciDB can see the nesting.</p>
+              <p class="classes__more"><a href="../examples/nested-quotas.html">Run an example</a> <a href="developers.html#s2">How it is rewritten</a></p></div>
+<!--sql check="nested-quotas" direct="S2_LAMINAR_MATROID" title="One hire per team, two per division"-->SELECT name, hire FROM Candidates
+DECIDE hire(BOOL)
+SUCH THAT SUM(hire) by (division, team) <= 1
+      AND SUM(hire) by (division) <= 2
+MAXIMIZE SUM(score * hire);<!--/sql-->
+          </li>
+          <li id="class-s3">
+            <div><h4>As many rows as fit one budget</h4>
+              <p>Every row counts the same, rows differ in size, and one budget limits the total size. The fewest rows that reach a minimum is the same problem. When rows also differ in value, as in the bag, the query goes to a solver.</p>
+              <p class="classes__more"><a href="../examples/sprint-planning.html">Run an example</a> <a href="developers.html#s3">How it is rewritten</a></p></div>
+<!--sql check="sprint-planning" direct="S3_MAX_CARDINALITY_KNAPSACK" title="The most tickets in 20 points"-->SELECT ticket, take FROM Backlog
+DECIDE take(BOOL)
+SUCH THAT SUM(points * take) <= 20
+MAXIMIZE SUM(take);<!--/sql-->
+          </li>
+          <li id="class-a1">
+            <div><h4>Each row on its own</h4>
+              <p>Every rule reads one row, and no total links the rows, so each row takes the best value in its own range. The goal may be a sum, or include one square per decision.</p>
+              <p class="classes__more"><a href="developers.html#a1">How it is rewritten</a></p></div>
+<!--sql run="a1" direct="A1_SEPARABLE_BOX" dec="qty" title="The best quantity for each order"-->SELECT sku, margin, min_qty, max_qty, qty FROM Orders
+DECIDE qty(INT)
+SUCH THAT qty BETWEEN min_qty AND max_qty
+MAXIMIZE SUM(margin * qty);<!--/sql-->
+          </li>
+          <li id="class-a2">
+            <div><h4>One shared value closest to every row</h4>
+              <p>One <code>REAL</code> value for the whole query or for each group, as near as possible to a value on every row. The distance can be absolute, squared, or the largest one.</p>
+              <p class="classes__more"><a href="../examples/depot-placement.html">Run an example</a> <a href="developers.html#a2">How it is rewritten</a></p></div>
+<!--sql check="depot-placement" direct="A2_SINGLE_FACILITY_LOCATION" title="One depot per highway"-->SELECT highway, store, depot FROM Stores
+DECIDE per highway: depot(REAL)
+SUCH THAT depot <= 100
+MINIMIZE SUM(ABS(depot - mile));<!--/sql-->
+          </li>
+          <li id="class-r1">
+            <div><h4>Amounts that share one budget</h4>
+              <p>A <code>REAL</code> amount per row, each with its own range, one budget over them, overall or per group, and a goal that adds up their value.</p>
+              <p class="classes__more"><a href="developers.html#r1">How it is rewritten</a></p></div>
+<!--sql run="r1" direct="R1_CONTINUOUS_KNAPSACK" dec="kg" title="Fill a 1,000 kg truck"-->SELECT good, value_per_kg, available_kg, kg FROM Cargo
+DECIDE kg(REAL)
+SUCH THAT kg <= available_kg
+      AND SUM(kg) <= 1000
+MAXIMIZE SUM(value_per_kg * kg);<!--/sql-->
+          </li>
+          <li id="class-r4">
+            <div><h4>A fair split of one budget</h4>
+              <p><code>REAL</code> amounts from zero up to a cap, one budget, and a goal that raises the smallest share: <code>MAXIMIZE MIN(...)</code>.</p>
+              <p class="classes__more"><a href="../examples/fair-allocation.html">Run an example</a> <a href="developers.html#r4">How it is rewritten</a></p></div>
+<!--sql check="fair-allocation" direct="R4_MAX_MIN_FAIRNESS" title="Serve the worst-off program best"-->SELECT program, alloc FROM Programs
+DECIDE alloc(REAL)
+SUCH THAT alloc <= max_alloc
+      AND SUM(alloc) <= 100
+MAXIMIZE MIN(alloc / need);<!--/sql-->
+          </li>
+          <li id="class-n1">
+            <div><h4>One limit on a sum of squares</h4>
+              <p><code>REAL</code> decisions held only by a limit on their sum of squares, with a weighted sum or the distance to a target as the goal. HiGHS cannot solve this class, so without Gurobi this is the only way to answer it.</p>
+              <p class="classes__more"><a href="developers.html#n1">How it is rewritten</a></p></div>
+<!--sql run="n1" direct="N1_EUCLIDEAN_BALL" dec="x" title="The best mix within a limit"-->SELECT name, score, ROUND(x, 3) AS x FROM Signals
+DECIDE x(REAL)
+SUCH THAT SUM(POWER(x, 2)) <= 25
+MAXIMIZE SUM(score * x);<!--/sql-->
+          </li>
+          <li id="class-o1">
+            <div><h4>Match two tables one to one</h4>
+              <p>Every row of one table paired with one row of the other, at the least total distance along a line. Both positions must be declared <code>NOT NULL</code>.</p>
+              <p class="classes__more"><a href="../examples/matching.html">Run an example</a> <a href="developers.html#o1">How it is rewritten</a></p></div>
+<!--sql check="matching" direct="O1_MONGE_ASSIGNMENT" title="Drivers to pickups along a road"-->SELECT d.driver, p.pickup, x
+FROM Drivers d CROSS JOIN Pickups p
+DECIDE x(BOOL)
+SUCH THAT per d: SUM(x) by (d) = 1
+      AND per p: SUM(x) by (p) = 1
+MINIMIZE SUM(ABS(d.km - p.km) * x);<!--/sql-->
+          </li>
+        </ul>
+        <p><code>EXPLAIN</code> shows how a query will be answered. A <code>Direct solve rule</code> line means that no
+          solver is used:</p>
+<!--explain check="fair-allocation" rewrite title="Split a budget fairly"-->SELECT program, alloc
+FROM Programs
+DECIDE alloc(REAL)
+SUCH THAT alloc <= max_alloc AND SUM(alloc) <= 100
+MAXIMIZE MIN(alloc / need);<!--/explain-->
+        <p>In the <a href="developers.html#benchmarks">benchmarks</a> these rewrites ran between 3 and 206 times as fast
+          as Gurobi on most problems of 150,000 rows or more, measured shortly before release 1.0. When several answers
+          are equally good, DeciDB may return a different one than the solver would, with the same objective. <code>SET
+          decide_direct_solve = 'off'</code> always uses the solver.</p>
       </section>
 
       <!-- ============================================================ EXPLAIN -->
@@ -393,119 +509,9 @@ SUCH THAT ship <= S.demand
 MAXIMIZE SUM(ship);<!--/explain-->
         <p>A line marked <code>≡</code> shows a clause in the form DeciDB solves, when that differs from what you
           wrote: <code>5 &gt;= x</code> becomes <code>x &lt;= 5</code>. A line marked <code>↳</code> shows what DeciDB
-          added to model a clause, such as a helper value for <code>abs</code>. A query answered by
-          <a href="features.html#rewriting">query rewriting</a> names the rule instead. <code>EXPLAIN ANALYZE</code> also
+          added to model a clause, such as a helper value for <code>abs</code>. A query answered
+          <a href="#no-solver">without a solver</a> names the rule instead. <code>EXPLAIN ANALYZE</code> also
           solves the query, and adds under a clause how many constraints its <code>per</code> wrote
           (<code>↳ per g: 3 constraints</code>) and how many rows it skipped for a missing value.
-          <code>EXPLAIN (FORMAT JSON)</code> works too.
-          <a href="docs/life-of-a-query.html">Life of a query</a>, in How it works, follows one query through every step DeciDB takes.</p>
+          <code>EXPLAIN (FORMAT JSON)</code> works too.</p>
       </section>
-
-      <!-- ============================================================ REFERENCE -->
-      <section id="reference">
-        <h2><a class="anchor" href="#reference">Reference</a></h2>
-        <p class="lead">Details to look up when you need them.</p>
-
-        <h3 id="reducers"><a class="anchor" href="#reducers">Sums and other reducers</a></h3>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Write</th><th>Means</th></tr></thead>
-          <tbody>
-            <tr><td><code>SUM(e)</code></td><td>the total over the rows it reads</td></tr>
-            <tr><td><code>AVG(e)</code></td><td>the total divided by the number of rows it reads</td></tr>
-            <tr><td><code>MIN(e)</code>, <code>MAX(e)</code></td><td>the smallest or largest value</td></tr>
-            <tr><td><code>norm(e, p)</code></td><td>a distance: <code>1</code>, <code>2</code>, <code>'inf'</code> or <code>0</code> (see <a href="#distances">distances</a>)</td></tr>
-            <tr><td><code>count(*)</code></td><td>the number of rows; count chosen rows with <code>SUM(x)</code></td></tr>
-            <tr><td><code>SUM(per D: e)</code></td><td>one term per row of table <code>D</code>, not per joined row (see <a href="#fixed-costs">costs counted once</a>)</td></tr>
-            <tr><td><code>SUM(per g: MAX(e) by (g))</code></td><td>a reducer over another reducer's results (see <a href="#nested">a reducer inside a reducer</a>)</td></tr>
-            <tr><td><code>at(previous else 0: e) over (t)</code></td><td><code>e</code> on the row before, in the order of <code>t</code> (see <a href="#ordered">ordered data</a>)</td></tr>
-          </tbody>
-        </table></div>
-        <p><code>SUM</code>, <code>AVG</code>, <code>MIN</code> and <code>MAX</code> take <code>by (...)</code> after
-          them and <code>when</code> or <code>per</code> inside; <code>norm</code> and <code>count(*)</code> take only
-          <code>by</code>. A number may scale a reducer (<code>2 * SUM(x)</code>), and so may a <code>BOOL</code>
-          decision (<code>b * SUM(x)</code>); an <code>INT</code> or <code>REAL</code> one may not, so write
-          <code>SUM(s * x)</code>. Inside a reducer, a decision may be multiplied by data or by one other decision,
-          squared (<code>POWER(e, 2)</code>) or wrapped in <code>ABS</code>. Anything else over a decision is refused:
-          another function such as <code>sqrt</code>, <code>CASE</code> or <code>COALESCE</code>, a term of degree 3 or
-          more, a division by a decision, and a cast of one.</p>
-<!--sql check="items" frag-->AVG(x * value) >= 20 AND SUM(x * weight) <= 2 * count(*) * 5<!--/sql-->
-
-        <h3 id="nulls"><a class="anchor" href="#nulls">NULL values</a></h3>
-        <p>A NULL in the data is skipped where it is read, as SQL's own aggregates skip it, never read as zero.</p>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Where the NULL is</th><th>What happens</th></tr></thead>
-          <tbody>
-            <tr><td>in a key column of <code>per</code> or <code>by</code></td><td>the row belongs to no group</td></tr>
-            <tr><td>in a <code>when</code> condition</td><td>the row is left out</td></tr>
-            <tr><td>inside a sum</td><td>the row is skipped; <code>AVG</code> divides by the rows kept</td></tr>
-            <tr><td>in a row's own bound (<code>x &lt;= cap</code>)</td><td>that row has no such limit</td></tr>
-            <tr><td>in an objective term</td><td>the term is left out</td></tr>
-          </tbody>
-        </table></div>
-        <p>To treat NULL as a value instead, say so: <code>SUM(x * COALESCE(w, 0))</code>. A NaN, or an infinite value
-          that multiplies a decision, is an error rather than a skipped row.</p>
-
-        <h3 id="settings"><a class="anchor" href="#settings">Settings</a></h3>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Setting</th><th>Default</th><th>Effect</th></tr></thead>
-          <tbody>
-            <tr><td><code>decide_<wbr>direct_<wbr>solve</code></td><td><code>auto</code></td><td><a href="features.html#control">query rewriting</a>: <code>auto</code>, <code>off</code> or <code>require</code></td></tr>
-            <tr><td><code>decide_<wbr>mip_<wbr>gap</code></td><td><code>0</code></td><td>accept an answer within this relative gap of the best one</td></tr>
-            <tr><td><code>decide_<wbr>l0_<wbr>tolerance</code></td><td><code>1e-4</code></td><td>the size at which <code>norm(e, 0)</code> counts a value as changed</td></tr>
-            <tr><td><code>decide_<wbr>frame_<wbr>limit</code></td><td>10,000,000</td><td>the most values one <a href="#ordered">frame</a> may read</td></tr>
-            <tr><td><code>diagnose_<wbr>decide_<wbr>infeasible_<wbr>slack_<wbr>scope</code></td><td><code>query</code></td><td><a href="features.html#diagnose">DIAGNOSE</a>: one suggestion per clause, or <code>expanded</code>, one per row or group</td></tr>
-            <tr><td><code>diagnose_<wbr>decide_<wbr>escape_<wbr>rate</code></td><td><code>0.8</code></td><td>DIAGNOSE names a category of rows when at least this share of its decisions grow without limit</td></tr>
-            <tr><td><code>diagnose_<wbr>decide_<wbr>categorical_<wbr>ratio</code></td><td><code>0.1</code></td><td>a column counts as a category when its distinct values are at most this share of the rows</td></tr>
-            <tr><td><code>diagnose_<wbr>decide_<wbr>min_<wbr>categories</code></td><td><code>20</code></td><td>a column with this many distinct values or fewer always counts as a category</td></tr>
-          </tbody>
-        </table></div>
-        <p>Set each with <code>SET name = value</code>. The time limit is the environment variable
-          <code>DECIDB_TIME_LIMIT</code>, in seconds (300 by default; see <a href="#long-solve">a long solve</a>).</p>
-
-        <h3 id="migrating"><a class="anchor" href="#migrating">Migrating from 0.2</a></h3>
-        <p>DeciDB 0.2 wrote scopes after a constraint (<code>SUM(x) &lt;= 2 PER sector</code>) and tied declarations to a
-          table (<code>T.x(INT)</code>, <code>scalar x(INT)</code>). Scopes now go in front, and a sum says which rows it
-          reads with <code>by</code>. Each old spelling now stops the query with an error before it runs, most of them a
-          syntax error:</p>
-<!--sql check="diversification" expect="syntax error" show-->SELECT ticker, pick FROM Stocks
-DECIDE pick(BOOL)
-SUCH THAT SUM(pick) <= 2 PER sector
-MAXIMIZE SUM(pick * expected_return);<!--/sql-->
-        <div class="table-wrap"><table>
-          <thead><tr><th>Old spelling</th><th>Write instead</th></tr></thead>
-          <tbody>
-            <tr><td><code>DECIDE T.x(INT)</code></td><td><code>DECIDE per T: x(INT)</code></td></tr>
-            <tr><td><code>DECIDE scalar x(INT)</code></td><td><code>DECIDE per (): x(INT)</code></td></tr>
-            <tr><td><code>SUM(x) &lt;= 2 PER g</code></td><td><code>per g: SUM(x) by (g) &lt;= 2</code></td></tr>
-            <tr><td><code>SUM(x) &gt;= 2 WHEN c</code></td><td><code>when c: SUM(x) &gt;= 2</code></td></tr>
-            <tr><td><code>SUM(x * h) WHEN c</code> inside an expression</td><td><code>SUM(when c: x * h)</code></td></tr>
-            <tr><td><code>MAXIMIZE SUM(e) WHEN c</code></td><td><code>MAXIMIZE when c: SUM(e)</code></td></tr>
-            <tr><td><code>MINIMIZE MAX(SUM(e)) PER g</code></td><td><code>MINIMIZE max(per g: SUM(e) by (g))</code></td></tr>
-            <tr><td><code>D.x</code> to name a decision</td><td><code>x</code></td></tr>
-          </tbody>
-        </table></div>
-        <p>Two meanings changed too. <code>per g: SUM(x) &lt;= 10</code> without <code>by</code> bounds the total over all
-          rows, once per <code>g</code>; write <code>by (g)</code> for each group's own total. And a NULL in the data no
-          longer stops the query: it is <a href="#nulls">skipped</a>.</p>
-
-        <h3 id="roadmap"><a class="anchor" href="#roadmap">Not built yet</a></h3>
-        <p>DeciDB does not build these yet; most come from the DECIDE language proposal. A query that uses one is refused
-          with a message, never answered differently:</p>
-        <ul>
-          <li>a rule that holds only when a condition on decisions holds (the proposal's <code>if</code>). With a
-            yes-or-no decision, multiplying by it often says the same: <code>ship &lt;= S.demand * open</code>;</li>
-          <li>bounds and allowed values written in the declaration, such as <code>x(INT) between 0 and 5</code>: write
-            them in <code>SUCH THAT</code>. The proposal's other decision types, <code>SEMIREAL</code>,
-            <code>SEMIINT</code> and <code>TEXT</code>, are not built either;</li>
-          <li>several objectives in order of priority (<code>MINIMIZE e1 THEN MAXIMIZE e2</code>), and
-            <code>SATISFY</code> (leave the objective out instead);</li>
-          <li>a table name on a decision, such as <code>D.open</code>: write the decision's own name;</li>
-          <li><code>norm</code> inside a reducer, or a reducer inside <code>norm</code>;</li>
-          <li>a distance that is the square root of a sum of squares. <code>norm(e, 2)</code> is the sum of squares itself,
-            so bound it by the square of the distance: <code>norm(x - w, 2) &lt;= 25</code> keeps <code>x</code> within 5
-            of <code>w</code>.</li>
-        </ul>
-      </section>
-    </article>
-  </div>
-</div>

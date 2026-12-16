@@ -1,0 +1,899 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="sharp" data-ground="sage" data-buttons="pill" data-motion>
+<head>
+<meta charset="utf-8">
+<script>(function(){var r=document.documentElement,t;try{t=localStorage.getItem('decidb-theme')}catch(e){}if(!r.dataset.theme)r.dataset.theme=t==='dark'?'dark':'light'})()</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Documentation for developers: how DeciDB is built</title>
+<meta name="description" content="How DeciDB extends DuckDB: the pipeline, the solvers, how each of the nine rewrite rules works, the DIAGNOSE engines, testing and benchmarks.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Documentation for developers: how DeciDB is built">
+<meta property="og:description" content="How DeciDB extends DuckDB: the pipeline, the solvers, how each of the nine rewrite rules works, the DIAGNOSE engines, testing and benchmarks.">
+<meta property="og:image" content="https://decidb.com/assets/images/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/images/mark.svg" type="image/svg+xml">
+<meta name="theme-color" content="#ffffff">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/system.css">
+<link rel="stylesheet" href="../assets/ui/cards.css">
+<link rel="stylesheet" href="../assets/motion/motion.css">
+<link rel="stylesheet" href="../assets/layout/layout.css">
+<link rel="stylesheet" href="../assets/icons/icon.css">
+<style>
+:root {
+  --p-bg: #ffffff; --p-surface: #f4f4f4; --p-ink: #111111; --p-muted: #6b6b6b;
+  --p-accent: #1a4be0; --p-accent-ink: #ffffff; --p-action: #1a4be0; --p-action-ink: #ffffff;
+  --p-inv-bg: #111111; --p-inv-surface: #1e1e1e; --p-inv-ink: #ffffff; --p-inv-muted: #9a9a9a;
+  --p-inv-accent: #ffffff; --p-inv-accent-ink: #111111; --p-inv-action: #ffffff; --p-inv-action-ink: #111111;
+  --font-display: "Geist", system-ui, sans-serif;
+  --font-text: "Geist", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500;
+  --display-tracking: -0.035em;
+  --display-tracking-xl: -0.045em;
+}
+/* the evening grade (a tech page may take it): light is the default; the nav's switch sets data-theme to dark and the
+   head script remembers it; the page tokens go dark, the lit ground (sage) and the panels' painted grounds stay light, as the
+   kit keeps them */
+:root[data-theme="dark"] {
+  --p-bg: #0e0f10; --p-surface: #18191b; --p-ink: #f1f1ef; --p-muted: #a3a3a0;
+  --p-accent: #7d9dff; --p-accent-ink: #0e0f10; --p-action: #3463f0; --p-action-ink: #ffffff;
+  --p-inv-bg: #f4f4f2; --p-inv-surface: #e8e8e6; --p-inv-ink: #111111; --p-inv-muted: #5c5c5c;
+  --p-inv-accent: #1a4be0; --p-inv-accent-ink: #ffffff; --p-inv-action: #111111; --p-inv-action-ink: #ffffff;
+}
+</style>
+<link rel="stylesheet" href="../assets/css/site.css">
+</head>
+<body class="doc-body">
+<header class="nav">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="../index.html"><img class="logo logo--light" src="../assets/images/logo.svg" alt="DeciDB" width="140" height="42"><img class="logo logo--dark" src="../assets/images/logo-dark.svg" alt="DeciDB" width="140" height="42" loading="lazy"><img class="logo logo--mark" src="../assets/images/mark.svg" alt="DeciDB" width="40" height="32" loading="lazy"></a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item nav__item--docs"><a class="nav__link" href="../docs/sql-users.html" aria-current="page">Documentation <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a><div class="nav__menu"><div class="wrap"><div class="menu-col"><a href="../docs/sql-users.html">For SQL users<span>The language, the results, and what to do when there is no answer</span></a><a href="../docs/developers.html">For developers<span>The architecture, how each rewrite works, the tests and the benchmarks</span></a></div></div></div></div><div class="nav__item"><a class="nav__link" href="../examples.html">Examples</a></div><div class="nav__item"><a class="nav__link" href="../about.html">About</a></div>
+    </nav>
+    <div class="nav__actions">
+      <button class="btn btn--secondary theme-toggle" type="button" aria-pressed="false" data-theme-toggle hidden><svg class="theme-toggle__sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><svg class="theme-toggle__moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg><span class="theme-toggle__label">Dark theme</span></button>
+      <a class="nav__link" href="https://github.com/huda-lab/decidb">GitHub</a>
+      <a class="btn btn--primary" href="../getting-started.html#install"><span>Install DeciDB</span></a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+<main id="top">
+<header class="page-head"><div class="wrap"><h1>Documentation</h1><p>How DeciDB extends DuckDB, turns a query into a model, and solves it or rewrites it.</p><nav class="doc-tabs" aria-label="Documentation"><a href="../docs/sql-users.html">For SQL users</a><a href="../docs/developers.html" aria-current="page">For developers</a></nav></div></header><div class="container"><div class="doc-layout"><aside class="toc"><details class="toc__list" open><summary>On this page</summary><nav aria-label="On this page"><p class="toc__group">Architecture</p><ul><li><a href="#duckdb">A clause inside DuckDB</a></li><li><a href="#pipeline">The pipeline</a></li><li><a href="#one-query">One query, end to end</a></li><li><a href="#formulation">From clause to model</a></li><li><a href="#solvers">Solvers</a></li></ul><p class="toc__group">Query rewriting</p><ul><li><a href="#rewriting">How it works</a></li><li><a href="#rules">The nine rules</a></li><li><a href="#policy">Policy and differences</a></li></ul><p class="toc__group">Tools and tests</p><ul><li><a href="#diagnose">Inside DIAGNOSE</a></li><li><a href="#testing">Testing</a></li><li><a href="#benchmarks">Benchmarks</a></li><li><a href="#source">Finding the code</a></li></ul></nav></details></aside><article class="prose">
+      <p class="lead">This page describes release 1.0.0, and file names link to that release on GitHub. For more detail
+        on any part, see the internal documentation in <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/context/docs/README.md"><code>context/docs/README.md</code></a>.</p>
+
+      <section id="duckdb">
+        <h2><a class="anchor" href="#duckdb">A clause inside DuckDB</a></h2>
+        <p>DeciDB is a fork of DuckDB, not an extension. <code><span class="tk-d">DECIDE</span></code> is a clause of <code><span class="tk-k">SELECT</span></code> with its own
+          plan operator, so it composes with joins, subqueries and views, and the solve runs in the same process as the
+          scan. The solver sees one snapshot of the rows.</p>
+        <p>SQL without <code><span class="tk-d">DECIDE</span></code> keeps its meaning. <code><span class="tk-d">when</span></code>, <code><span class="tk-d">per</span></code> and <code><span class="tk-d">by</span></code> are
+          keywords only while the lexer is inside a DECIDE clause, so <code><span class="tk-k">CASE</span> <span class="tk-k">WHEN</span></code>, <code><span class="tk-k">GROUP</span> <span class="tk-k">BY</span></code> and a
+          column named <code><span class="tk-d">per</span></code> work as before. <code><span class="tk-d">DECIDE</span></code>, <code><span class="tk-d">SUCH</span></code>, <code><span class="tk-d">MAXIMIZE</span></code>,
+          <code><span class="tk-d">MINIMIZE</span></code> and <code><span class="tk-d">DIAGNOSE</span></code> are reserved. DuckDB's own SQL test suite runs on the DeciDB
+          build.</p>
+      </section>
+
+      <section id="pipeline">
+        <h2><a class="anchor" href="#pipeline">The pipeline</a></h2>
+        <p>The optimizer chooses one of two ways to answer a query:</p>
+        <div class="flow">
+          <div class="flow__box"><strong>The query</strong><p>parsed, bound and put in one canonical form</p></div>
+          <div class="flow__arrow" aria-hidden="true">→</div>
+          <div class="flow__ways">
+            <div class="flow__box"><strong><a href="#rewriting">Rewriting</a></strong><p>a known problem class becomes ordinary database operators</p></div>
+            <div class="flow__box"><strong><a href="#solvers">Solver</a></strong><p>anything else becomes a model for HiGHS or Gurobi</p></div>
+          </div>
+          <div class="flow__arrow" aria-hidden="true">→</div>
+          <div class="flow__box"><strong>The rows</strong><p>with every decision filled in as a column</p></div>
+        </div>
+        <p>The pipeline has eight stages, each responsible for one kind of behavior. Stages 1 to 5 run while the
+          statement is prepared; stage 8 runs when the plan executes, and stages 6 and 7 run inside it.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">Stage</th><th scope="col">Owns</th><th scope="col">Code</th></tr></thead>
+          <tbody>
+            <tr><td>1. Parser</td><td>the grammar, the gated keywords, the parsed clause with the user's text</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/tree/v1.0.0/src/parser/decide"><code>src/parser/decide/</code></a></td></tr>
+            <tr><td>2. Binder</td><td>decisions and their keys, scopes, types, reducers</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/tree/v1.0.0/src/planner/expression_binder/decide"><code>src/planner/expression_binder/decide/</code></a></td></tr>
+            <tr><td>3. Logical plan</td><td>the <code>LogicalDecide</code> operator, serialization</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/tree/v1.0.0/src/planner/operator/decide"><code>src/planner/operator/decide/</code></a></td></tr>
+            <tr><td>4. Canonicalizer</td><td>one shape per clause: decisions left, bound right, one spelling per product; the check of each clause's degree</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/tree/v1.0.0/src/planner/decide"><code>src/planner/decide/</code></a></td></tr>
+            <tr><td>5. Optimizer</td><td>rewrite rule or solver, then a formulation for each construct</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/tree/v1.0.0/src/optimizer/decide"><code>src/optimizer/decide/</code></a></td></tr>
+            <tr><td>6. Model</td><td>variables, rows, bounds and the quadratic matrix, naming no solver</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/tree/v1.0.0/src/decidb/formulation"><code>src/decidb/formulation/</code></a></td></tr>
+            <tr><td>7. Solver</td><td>Gurobi and HiGHS behind one interface, one set of statuses, time limits</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/tree/v1.0.0/src/decidb/solver"><code>src/decidb/solver/</code></a></td></tr>
+            <tr><td>8. Execution</td><td>buffer the rows, evaluate the clauses, solve, write decisions back as columns</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/tree/v1.0.0/src/execution/operator/decide"><code>src/execution/operator/decide/</code></a></td></tr>
+          </tbody>
+        </table></div>
+        <p>Three rules hold across the stages:</p>
+        <ul>
+          <li><strong>Shape is decided once.</strong> Only stage 4 picks a clause's form, and every clause a later stage adds
+            goes back through it. This is a canonical form in the compiler sense.</li>
+          <li><strong>The operator is a pipeline breaker.</strong> It reads all of its input before it returns a row, as a
+            sort does.</li>
+          <li><strong>Messages quote the user's text.</strong> Each expression keeps its position in the query, so an error
+            never prints an internal tree.</li>
+        </ul>
+
+        <h3 id="one-query"><a class="anchor" href="#one-query">One query, end to end</a></h3>
+        <p>This query picks from five items, with a weight limit and at most one item of each category:</p>
+<div class="live" data-setup="items" data-dec="x" data-on="x"><div class="qr"><div class="code live__code" data-lang="sql"><div class="code__head"><span class="code__title">SQL</span><span class="live__status" aria-live="polite"></span><button class="live__reset" type="button" hidden>Reset</button><button class="code__copy" type="button" hidden>Copy</button><button class="live__run" type="button" hidden>Run</button></div><div class="live__edit"><pre aria-hidden="true"><code><span class="tk-k">SELECT</span> item, category, <span class="tk-v">x</span>
+<span class="tk-k">FROM</span> Items
+<span class="tk-d">DECIDE</span> <span class="tk-v">x</span>(<span class="tk-t">BOOL</span>)
+<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * weight) &lt;= <span class="tk-n">40</span>
+      <span class="tk-k">AND</span> <span class="tk-d">per</span> category: <span class="tk-f">SUM</span>(<span class="tk-v">x</span>) <span class="tk-d">by</span> (category) &lt;= <span class="tk-n">1</span>
+<span class="tk-d">MAXIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * value);</code></pre><textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" rows="6" aria-label="SQL: the query, editable">SELECT item, category, x
+FROM Items
+DECIDE x(BOOL)
+SUCH THAT SUM(x * weight) &lt;= 40
+      AND per category: SUM(x) by (category) &lt;= 1
+MAXIMIZE SUM(x * value);</textarea></div></div><div class="live__out"><div class="output"><div class="output__head"><span>Result</span><span>5 rows</span></div><div class="output__scroll"><table><thead><tr><th scope="col" class="">item</th><th scope="col" class="">category</th><th scope="col" class="num dec">x</th></tr></thead><tbody><tr class="on"><td>Laptop</td><td>tech</td><td class="num dec">1</td></tr><tr><td>Camera</td><td>tech</td><td class="num dec">0</td></tr><tr><td>Drone</td><td>tech</td><td class="num dec">0</td></tr><tr><td>Tripod</td><td>gear</td><td class="num dec">0</td></tr><tr class="on"><td>Lens</td><td>gear</td><td class="num dec">1</td></tr></tbody></table></div></div></div></div></div>
+        <p>The plan is DuckDB's, with one operator added:</p>
+<div class="code" data-lang="sql"><div class="code__head"><span class="code__title">SQL</span><span class="code__ok">Runs as shown</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code><span class="tk-k">SELECT</span> item, category, <span class="tk-v">x</span>
+<span class="tk-k">FROM</span> Items
+<span class="tk-d">DECIDE</span> <span class="tk-v">x</span>(<span class="tk-t">BOOL</span>)
+<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * weight) &lt;= <span class="tk-n">40</span>
+      <span class="tk-k">AND</span> <span class="tk-d">per</span> category: <span class="tk-f">SUM</span>(<span class="tk-v">x</span>) <span class="tk-d">by</span> (category) &lt;= <span class="tk-n">1</span>
+<span class="tk-d">MAXIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * value);</code></pre></div><div class="code" data-lang="plan"><div class="code__head"><span class="code__title">EXPLAIN: the operators</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code><span class="tk-g"></span><span class="tk-k">PROJECTION</span>
+<span class="tk-g">└─ </span><span class="tk-d">DECIDE</span>   <span class="tk-g">decisions: </span><span class="tk-v">x</span>
+<span class="tk-g">   └─ </span><span class="tk-k">SEQ_SCAN</span>   Items</code></pre></div>
+        <p><code>DECIDB_DUMP_MODEL=<span class="tk-n">1</span></code> prints the model that operator builds: one column per item, one row for the
+          weight and one for each category. Every objective is stored as a minimization, so the values are negated.</p>
+<div class="code" data-lang="model"><div class="code__head"><span class="code__title">DECIDB_DUMP_MODEL=1, an excerpt</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code><span class="tk-k">col 0:</span> <span class="tk-g">lb=</span>0 <span class="tk-g">ub=</span>1 <span class="tk-g">int=</span>1 <span class="tk-g">bin=</span>1 <span class="tk-g">obj=</span>-100
+<span class="tk-k">col 1:</span> <span class="tk-g">lb=</span>0 <span class="tk-g">ub=</span>1 <span class="tk-g">int=</span>1 <span class="tk-g">bin=</span>1 <span class="tk-g">obj=</span>-60
+<span class="tk-k">col 2:</span> <span class="tk-g">lb=</span>0 <span class="tk-g">ub=</span>1 <span class="tk-g">int=</span>1 <span class="tk-g">bin=</span>1 <span class="tk-g">obj=</span>-120
+<span class="tk-k">col 3:</span> <span class="tk-g">lb=</span>0 <span class="tk-g">ub=</span>1 <span class="tk-g">int=</span>1 <span class="tk-g">bin=</span>1 <span class="tk-g">obj=</span>-40
+<span class="tk-k">col 4:</span> <span class="tk-g">lb=</span>0 <span class="tk-g">ub=</span>1 <span class="tk-g">int=</span>1 <span class="tk-g">bin=</span>1 <span class="tk-g">obj=</span>-75
+<span class="tk-k">row 0:</span> <span class="tk-g">sense=</span>&lt; <span class="tk-g">rhs=</span>40 <span class="tk-g">nnz=</span>5 | 0:20 1:10 2:30 3:15 4:12
+<span class="tk-k">row 1:</span> <span class="tk-g">sense=</span>&lt; <span class="tk-g">rhs=</span>1 <span class="tk-g">nnz=</span>2 | 3:1 4:1
+<span class="tk-k">row 2:</span> <span class="tk-g">sense=</span>&lt; <span class="tk-g">rhs=</span>1 <span class="tk-g">nnz=</span>3 | 0:1 1:1 2:1</code></pre></div>
+        <p>For a walk through every stage, see <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/context/docs/pipeline/trace_life_of_a_query.md"><code>context/docs/pipeline/trace_life_of_a_query.md</code></a>.</p>
+      </section>
+
+      <section id="formulation">
+        <h2><a class="anchor" href="#formulation">From clause to model</a></h2>
+        <p>A per-row decision becomes one solver variable per row; a keyed decision, one per class of its key; a
+          <code><span class="tk-d">per</span> ()</code> decision, one. A bound on a single decision moves into that variable's box instead of taking a
+          row. What a linear solver cannot state is lowered:</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">Construct</th><th scope="col">Model</th></tr></thead>
+          <tbody>
+            <tr><td><code><span class="tk-f">ABS</span>(e)</code></td><td>a helper above <code>e</code> and <code>-e</code>; pinned from above, natively or by a sign binary, where the clause does not already push it down</td></tr>
+            <tr><td><code><span class="tk-f">MAX</span>(e) &lt;= K</code>, <code><span class="tk-f">MIN</span>(e) &gt;= K</code></td><td>one bound per member</td></tr>
+            <tr><td>other <code>MIN</code> and <code>MAX</code></td><td>a helper per group, linked to its members by Big-M rows where the direction needs it</td></tr>
+            <tr><td><code>e &lt;&gt; K</code></td><td>two conditional rows on a binary, or one plain row when only one side is reachable</td></tr>
+            <tr><td><code>b * x</code> with <code>b</code> a <code><span class="tk-t">BOOL</span></code></td><td>a McCormick envelope, exact once <code>x</code> is bounded</td></tr>
+            <tr><td><code>x <span class="tk-k">IN</span> (...)</code></td><td>one binary per value</td></tr>
+            <tr><td><code><span class="tk-f">norm</span>(e, <span class="tk-n">0</span>)</code></td><td>one binary per row, linked both ways</td></tr>
+            <tr><td><code><span class="tk-f">POWER</span>(e, <span class="tk-n">2</span>)</code>, <code>x * y</code></td><td>entries of the quadratic matrix</td></tr>
+          </tbody>
+        </table></div>
+        <p>Each Big-M is computed from the range its row can reach on the data; there is no preset constant. When a
+          range is infinite, a solver that states the construct natively still answers, and otherwise the query is
+          refused with the name of the decision to bound. A guessed constant could cut off the best answer without any
+          warning.</p>
+        <p>For more, see <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/context/docs/pipeline/05_optimizer/done.md"><code>context/docs/pipeline/05_optimizer/done.md</code></a> and
+          <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/context/docs/pipeline/06_model_formulation/done.md"><code>context/docs/pipeline/06_model_formulation/done.md</code></a>.</p>
+      </section>
+
+      <section id="solvers">
+        <h2><a class="anchor" href="#solvers">Solvers</a></h2>
+        <p>The backends sit in one registry, in order of preference. Gurobi is loaded at run time and taken when its library
+          and a license are present; HiGHS is compiled in. The choice is made once per query, at plan time, because the
+          formulation depends on it.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">Model class</th><th scope="col">A query needs it when</th><th scope="col">HiGHS</th><th scope="col">Gurobi</th></tr></thead>
+          <tbody>
+            <tr><td>LP, ILP, MILP</td><td>its clauses are linear</td><td class="yes">yes</td><td class="yes">yes</td></tr>
+            <tr><td>convex QP</td><td>it minimizes squares, each over one <code><span class="tk-t">REAL</span></code> decision</td><td class="yes">yes</td><td class="yes">yes</td></tr>
+            <tr><td>singular convex QP</td><td>a square reads two or more decisions</td><td class="no">refused</td><td class="yes">yes</td></tr>
+            <tr><td>MIQP</td><td>a quadratic objective sits beside an integer column</td><td class="no">refused</td><td class="yes">yes</td></tr>
+            <tr><td>non-convex QP</td><td>it maximizes squares, weights a square by data, or multiplies two decisions</td><td class="no">refused</td><td class="yes">yes</td></tr>
+            <tr><td>quadratic constraints</td><td>a square or a product is in <code><span class="tk-d">SUCH</span> <span class="tk-d">THAT</span></code></td><td class="no">refused</td><td class="yes">yes</td></tr>
+          </tbody>
+        </table></div>
+        <p>A refusal comes before any row is read. Both solvers run with integrality, feasibility and optimality tolerances
+          of 1e-6 and, by default, a relative gap of 0. <code>decide_mip_gap</code> sets the gap.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">Environment variable</th><th scope="col">Effect</th></tr></thead>
+          <tbody>
+            <tr><td><code>DECIDB_TIME_LIMIT</code></td><td>seconds per solve, 300 by default</td></tr>
+            <tr><td><code>DECIDB_FORCE_SOLVER</code></td><td><code>highs</code> or <code>gurobi</code>; also turns query rewriting off</td></tr>
+            <tr><td><code>DECIDB_DUMP_MODEL</code></td><td><code><span class="tk-n">1</span></code> prints each model to stderr; a path appends it to a file</td></tr>
+            <tr><td><code>DECIDB_NATIVE_CONSTRUCTS</code></td><td><code>off</code> or <code>force</code>: lower every construct, or state natively every one the solver can</td></tr>
+          </tbody>
+        </table></div>
+        <p>For more, see <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/context/docs/pipeline/07_solver/done.md"><code>context/docs/pipeline/07_solver/done.md</code></a>.</p>
+      </section>
+
+      <section id="rewriting">
+        <h2><a class="anchor" href="#rewriting">Query rewriting</a></h2>
+        <p>Some problem classes have an exact answer that sorting, ranking and running totals compute. When a query is
+          provably in one, the optimizer replaces the DECIDE operator with a plan of ordinary DuckDB operators, and no model
+          is built. The source and <code><span class="tk-k">EXPLAIN</span></code> call this <em>direct solve</em>.</p>
+        <p>Each class is one transformation rule, in the Volcano and Cascades sense: it replaces a subtree of the plan with an
+          equivalent one. It runs in the DECIDE optimizer, once per DECIDE node:</p>
+        <ol>
+          <li><strong>Check.</strong> The driver offers the bound DECIDE operator to each registered rule in turn. A rule reads
+            the operator, never the data or its statistics, and proves every fact its plan relies on. Anything it cannot
+            read exactly makes it decline, and the query goes to the solver.</li>
+          <li><strong>Read the source.</strong> The driver builds one reader of DECIDE's input for the whole plan. A limit that
+            is an aggregate of the data joins the rows as a side table.</li>
+          <li><strong>Apply.</strong> The rule builds its replacement plan over that reader, from projections, windows,
+            aggregates and joins.</li>
+          <li><strong>Adapt.</strong> A small adapter gives that plan the DECIDE operator's columns, so the rest of the
+            query is unaffected.</li>
+          <li><strong>Simplify.</strong> DuckDB's expression rewriter runs over the new plan, and DuckDB's other passes then
+            treat it as any plan.</li>
+        </ol>
+        <p>The rules are disjoint: at most one can apply, so there is no choice by cost. There is no way back at run time
+          either: a rewritten plan cannot hand the query to a solver, which is why a rule proves everything first.</p>
+        <p>The best two films per genre, rewritten:</p>
+<div class="code" data-lang="sql"><div class="code__head"><span class="code__title">At most two films per genre</span><span class="code__ok">Runs as shown</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code><span class="tk-k">SELECT</span> title, genre, rating, <span class="tk-v">pick</span>
+<span class="tk-k">FROM</span> Films
+<span class="tk-d">DECIDE</span> <span class="tk-v">pick</span>(<span class="tk-t">BOOL</span>)
+<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-f">SUM</span>(<span class="tk-v">pick</span>) <span class="tk-d">by</span> (genre) &lt;= <span class="tk-n">2</span>
+<span class="tk-d">MAXIMIZE</span> <span class="tk-f">SUM</span>(rating * <span class="tk-v">pick</span>);</code></pre></div><div class="code" data-lang="plan"><div class="code__head"><span class="code__title">Rewritten: the operators DuckDB runs</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code><span class="tk-g"></span><span class="tk-k">PROJECTION</span>
+<span class="tk-g">└─ </span><span class="tk-k">PROJECTION</span>   <span class="tk-g">query rewriting, rule </span><span class="tk-d">S1_UNIFORM_MATROID</span>
+<span class="tk-g">   └─ </span><span class="tk-k">HASH_JOIN</span>
+<span class="tk-g">      ├─ </span><span class="tk-k">SEQ_SCAN</span>   Films
+<span class="tk-g">      └─ </span><span class="tk-k">PROJECTION x3</span>
+<span class="tk-g">         └─ </span><span class="tk-k">WINDOW</span>
+<span class="tk-g">            └─ </span><span class="tk-k">PROJECTION x2</span>
+<span class="tk-g">               └─ </span><span class="tk-k">SEQ_SCAN</span>   Films</code></pre></div>
+        <p>Reading the plan from the bottom, a scan reads the genre and the rating, projections compute each row's group
+          and score, the window ranks each genre, and projections set <code>pick</code> to 1 on the first two. The join
+          then fetches <code>title</code> for the finished rows, so the wide column never enters the sort.</p>
+
+        <h3 id="shapes"><a class="anchor" href="#shapes">Three plan shapes</a></h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">Shape</th><th scope="col">Rules</th><th scope="col">How it computes the answer</th></tr></thead>
+          <tbody>
+            <tr><td>Ranked prefix</td><td><a href="#s1">S1</a>, <a href="#s2">S2</a>, <a href="#s3">S3</a></td><td>a window ranks each group's rows, and the answer is a prefix of the ranking</td></tr>
+            <tr><td>Group then join</td><td><a href="#a2">A2</a>, <a href="#r1">R1</a>, <a href="#r4">R4</a>, <a href="#n1">N1</a></td><td>a hash aggregate reduces each group to one row that holds its answer, and a second read joins it back</td></tr>
+            <tr><td>Verify then stream</td><td><a href="#a1">A1</a>, <a href="#o1">O1</a></td><td>a first read checks every row, and a second computes each answer as its row passes</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="every-row"><a class="anchor" href="#every-row">Every row is read</a></h3>
+        <p>The solver reads every row before it answers, so a bad value on the last row raises an error even under
+          <code><span class="tk-k">LIMIT</span> <span class="tk-n">1</span></code>. A rewritten plan must do the same. A hash aggregate holds every row before it gives one,
+          so its checks have run. A window gives its groups back one by one, so a check on a group stands in a
+          materialized stage that runs to its end first. A streaming plan holds nothing, so it computes one verdict over
+          all rows, and its second read waits for it.</p>
+
+        <h3 id="rules"><a class="anchor" href="#rules">The nine rules</a></h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col"><code><span class="tk-k">EXPLAIN</span></code> name</th><th scope="col">Class</th><th scope="col">How the plan answers</th></tr></thead>
+          <tbody>
+            <tr><td><a href="#s1"><code>S1_<wbr>UNIFORM_<wbr>MATROID</code></a></td><td>best rows by score, under count limits</td><td>rank per group, keep a prefix</td></tr>
+            <tr><td><a href="#s2"><code>S2_<wbr>LAMINAR_<wbr>MATROID</code></a></td><td>the same, under quotas that nest</td><td>one rank per quota level, finest first</td></tr>
+            <tr><td><a href="#s3"><code>S3_<wbr>MAX_<wbr>CARDINALITY_<wbr>KNAPSACK</code></a></td><td>as many rows as fit one budget</td><td>sort by weight, longest running total that fits</td></tr>
+            <tr><td><a href="#a1"><code>A1_<wbr>SEPARABLE_<wbr>BOX</code></a></td><td>each row alone in its own range</td><td>an end of the range or the turning point</td></tr>
+            <tr><td><a href="#a2"><code>A2_<wbr>SINGLE_<wbr>FACILITY_<wbr>LOCATION</code></a></td><td>one shared value closest to every row</td><td>weighted mean or weighted median per group</td></tr>
+            <tr><td><a href="#r1"><code>R1_<wbr>CONTINUOUS_<wbr>KNAPSACK</code></a></td><td>fractional amounts under one budget</td><td>fill in order of value per unit</td></tr>
+            <tr><td><a href="#r4"><code>R4_<wbr>MAX_<wbr>MIN_<wbr>FAIRNESS</code></a></td><td>raise the smallest share under one budget</td><td>one level per group, joined back</td></tr>
+            <tr><td><a href="#n1"><code>N1_<wbr>EUCLIDEAN_<wbr>BALL</code></a></td><td>a linear goal inside one sum of squares</td><td>scale the goal's coefficients to the limit</td></tr>
+            <tr><td><a href="#o1"><code>O1_<wbr>MONGE_<wbr>ASSIGNMENT</code></a></td><td>one-to-one matching by position</td><td>rank both sides and pair equal ranks</td></tr>
+          </tbody>
+        </table></div>
+        <p>Each section below gives the shape a query must have, the algorithm, why its answer is exact, and what it costs.</p>
+
+    <h3 id="s1"><a class="anchor" href="#s1">S1: choose rows by score</a></h3>
+    <p>S1 chooses rows by score, with limits on how many: one <code><span class="tk-t">BOOL</span></code> per row, a count limit per group or over
+      all rows, and a linear score.</p>
+    <p>Its class is the <strong>uniform matroid</strong>: the family of every set of at most <em>k</em> items. On a
+      matroid, choosing items greedily by weight gives an optimum.</p>
+    <p><strong>The shape.</strong> A query is S1 when it has:</p>
+    <ul>
+      <li>one decision, a <code><span class="tk-t">BOOL</span></code> per row;</li>
+      <li>count limits on <code><span class="tk-f">SUM</span>(x)</code> (<code>&lt;=</code>, <code>&lt;</code>, <code>&gt;=</code>,
+        <code>&gt;</code>, <code>=</code>, or several forming one interval), all with the same <code><span class="tk-d">by</span></code> key and
+        the same <code><span class="tk-d">when</span></code>. The body's constant coefficients must add up to exactly 1 or -1, so
+        <code><span class="tk-f">SUM</span>(<span class="tk-n">2</span>*x - x)</code> and <code><span class="tk-f">SUM</span>(-x)</code> are counts;</li>
+      <li>limits that are constants below 1e20 in magnitude, values of the row, or aggregates of the group, such as
+        <code><span class="tk-f">SUM</span>(x) &lt;= <span class="tk-n">0.1</span> * <span class="tk-f">COUNT</span>(*)</code> for the best tenth of the rows;</li>
+      <li>a linear objective <code><span class="tk-f">SUM</span>(score * x)</code>, maximized or minimized, or none;</li>
+      <li>other clauses only to fix single rows: <code>x = <span class="tk-n">1</span></code>, <code>x &lt;= flag</code>, under a
+        <code><span class="tk-d">when</span></code> or not.</li>
+    </ul>
+    <p><strong>The algorithm.</strong> For each group, with lower limit <em>L</em> and upper limit <em>U</em>:</p>
+    <ol class="steps">
+      <li><strong>Score.</strong> Compute each row's score, oriented so that a positive score improves the
+        objective.</li>
+      <li><strong>Rank.</strong> Number the rows by score, best first, with <code>ROW_NUMBER</code> over the
+        group.</li>
+      <li><strong>Size.</strong> With <em>p</em> rows of positive score, take <em>k</em> =
+        <code><span class="tk-f">LEAST</span>(U, <span class="tk-f">GREATEST</span>(L, p))</code> rows, less the rows fixed to 1.</li>
+      <li><strong>Choose.</strong> Set <code>x = <span class="tk-n">1</span></code> on the rows ranked within <em>k</em>.</li>
+    </ol>
+    <p><strong>Why it is exact.</strong> For any fixed count <em>m</em>, the <em>m</em> best scores are optimal:
+      swapping a chosen row for an unchosen one with a higher score cannot lower the total. The total grows while the
+      next score is positive and shrinks once it is negative, so the best count with no limit is <em>p</em>, and
+      clamping <em>p</em> into [<em>L</em>, <em>U</em>] gives the best count within the limits. A group with
+      <em>L</em> &gt; <em>U</em> raises the solver's infeasible error.</p>
+    <p><strong>Cost.</strong> One read of the source and one sort per group, in a window that holds every row. A limit read from the data, such as the best tenth of the rows, adds a stage that checks every group before the first row leaves.</p>
+    <p>In this example each genre gets one or two films, and only films rated above 8 improve the objective:</p>
+<div class="live" data-setup="shortlist" data-dec="pick" data-on="pick"><div class="qr"><div class="code live__code" data-lang="sql"><div class="code__head"><span class="code__title">One or two films per genre, preferring those rated above 8</span><span class="live__status" aria-live="polite"></span><button class="live__reset" type="button" hidden>Reset</button><button class="code__copy" type="button" hidden>Copy</button><button class="live__run" type="button" hidden>Run</button></div><div class="live__edit"><pre aria-hidden="true"><code><span class="tk-k">SELECT</span> title, genre, rating, <span class="tk-v">pick</span>
+<span class="tk-k">FROM</span> Films
+<span class="tk-d">DECIDE</span> <span class="tk-v">pick</span>(<span class="tk-t">BOOL</span>)
+<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-f">SUM</span>(<span class="tk-v">pick</span>) <span class="tk-d">by</span> (genre) &gt;= <span class="tk-n">1</span>
+      <span class="tk-k">AND</span> <span class="tk-f">SUM</span>(<span class="tk-v">pick</span>) <span class="tk-d">by</span> (genre) &lt;= <span class="tk-n">2</span>
+<span class="tk-d">MAXIMIZE</span> <span class="tk-f">SUM</span>((rating - <span class="tk-n">8</span>) * <span class="tk-v">pick</span>)
+<span class="tk-k">ORDER</span> <span class="tk-k">BY</span> genre, rating <span class="tk-k">DESC</span>;</code></pre><textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" rows="7" aria-label="One or two films per genre, preferring those rated above 8: the query, editable">SELECT title, genre, rating, pick
+FROM Films
+DECIDE pick(BOOL)
+SUCH THAT SUM(pick) by (genre) &gt;= 1
+      AND SUM(pick) by (genre) &lt;= 2
+MAXIMIZE SUM((rating - 8) * pick)
+ORDER BY genre, rating DESC;</textarea></div></div><div class="live__out"><div class="output"><div class="output__head"><span>Result</span><span>10 rows</span></div><div class="output__scroll"><table><thead><tr><th scope="col" class="">title</th><th scope="col" class="">genre</th><th scope="col" class="num">rating</th><th scope="col" class="num dec">pick</th></tr></thead><tbody><tr class="on"><td>Second Helping</td><td>Comedy</td><td class="num">8.0</td><td class="num dec">1</td></tr><tr><td>Laugh Track</td><td>Comedy</td><td class="num">7.4</td><td class="num dec">0</td></tr><tr><td>Odd Couples</td><td>Comedy</td><td class="num">6.9</td><td class="num dec">0</td></tr><tr class="on"><td>Northern Lights</td><td>Drama</td><td class="num">8.6</td><td class="num dec">1</td></tr><tr class="on"><td>The Long Field</td><td>Drama</td><td class="num">8.1</td><td class="num dec">1</td></tr><tr><td>Paper Boats</td><td>Drama</td><td class="num">7.9</td><td class="num dec">0</td></tr><tr><td>Quiet Harbor</td><td>Drama</td><td class="num">7.2</td><td class="num dec">0</td></tr><tr class="on"><td>Deep Orbit</td><td>Sci-fi</td><td class="num">8.8</td><td class="num dec">1</td></tr><tr class="on"><td>Signal</td><td>Sci-fi</td><td class="num">8.3</td><td class="num dec">1</td></tr><tr><td>Red Dust</td><td>Sci-fi</td><td class="num">7.7</td><td class="num dec">0</td></tr></tbody></table></div></div></div></div></div>
+    <p>Drama and Sci-fi each have two films rated above 8, so <em>p</em> = 2 and both are chosen. Comedy has none, so
+      <em>p</em> = 0 and the lower limit sets <em>k</em> = 1: its best film, Second Helping at exactly 8, is chosen at
+      no cost to the objective.</p>
+    <p class="rule__src">Code: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/optimizer/decide/direct/s1_uniform_matroid_rule.cpp"><code>src/optimizer/decide/direct/s1_uniform_matroid_rule.cpp</code></a>. Test: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/test/decide/tests/test_direct_s1_uniform_matroid.py"><code>test/decide/tests/test_direct_s1_uniform_matroid.py</code></a>.</p>
+
+    <h3 id="s2"><a class="anchor" href="#s2">S2: the best rows under nested quotas</a></h3>
+    <p>S2 chooses the best rows under nested quotas: upper count limits whose groups nest, such as teams inside
+      divisions inside a company-wide total.</p>
+    <p>A family of sets is <strong>laminar</strong> when any two of its sets are either disjoint or one contains the
+      other. Upper quotas over a laminar family form a <strong>laminar matroid</strong>, where a greedy choice is still
+      exact if it runs level by level, finest first.</p>
+    <p><strong>The shape.</strong> A query is S2 when it has:</p>
+    <ul>
+      <li>one <code><span class="tk-t">BOOL</span></code> per row and a linear score, as S1 reads them;</li>
+      <li>two or more upper count limits (<code><span class="tk-f">SUM</span>(x) &lt;= k</code> or <code>&lt; k</code>) on different scopes,
+        where a scope is a clause's <code><span class="tk-d">by</span></code> key, <code><span class="tk-d">when</span></code> and <code><span class="tk-d">per</span></code>. Clauses with the same
+        scope form one level, whose cap is the least of theirs;</li>
+      <li>levels that form a chain: each coarser level's <code><span class="tk-d">by</span></code> key is a subset of the finer one's, compared
+        as sets, with no <code><span class="tk-d">when</span></code> or the same one;</li>
+      <li>caps that are constants below 1e20, values of the row, or aggregates of the group.</li>
+    </ul>
+    <p>The nesting is proved from the query's text; the data is never consulted. <code><span class="tk-d">by</span> (department)</code> beside
+      <code><span class="tk-d">by</span> (division)</code> declines even when every department lies in one division, because the rule is chosen
+      once, when the plan is built, and the rule reads no functional dependencies.</p>
+    <p><strong>The algorithm.</strong></p>
+    <ol class="steps">
+      <li><strong>Finest level.</strong> Rank each group's rows by score and keep those ranked within the group's
+        remaining cap (its cap less its rows fixed to 1).</li>
+      <li><strong>Each coarser level.</strong> Rank, in its own groups, only the rows the level before it keeps
+        (<code>ROW_NUMBER</code> partitioned by the group and the previous level's keep flag), and keep those within
+        its cap.</li>
+      <li><strong>Choose.</strong> A row is chosen when the last level keeps it and its score improves the
+        objective.</li>
+    </ol>
+    <p><strong>Why it is exact.</strong> Within a finest group of cap <em>q</em>, only its <em>q</em> best positive
+      rows can ever be useful. Once a quota's children are processed, any feasible selection can be swapped for one at
+      least as good that uses only their survivors, so the parent loses nothing by ranking only the survivors. Each
+      stage only removes rows, so a quota met below stays met. Ranking each level over all of its rows would be wrong:
+      a division of cap 2 holding scores 9, 8 and 7, where 9 and 8 share a department of cap 1, must choose 9 and
+      7.</p>
+    <p><strong>Cost.</strong> One sort per level.</p>
+<div class="live" data-setup="nested-quotas" data-dec="hire" data-on="hire"><div class="qr"><div class="code live__code" data-lang="sql"><div class="code__head"><span class="code__title">At most one hire per team, two per division, four in all</span><span class="live__status" aria-live="polite"></span><button class="live__reset" type="button" hidden>Reset</button><button class="code__copy" type="button" hidden>Copy</button><button class="live__run" type="button" hidden>Run</button></div><div class="live__edit"><pre aria-hidden="true"><code><span class="tk-k">SELECT</span> name, division, team, score, <span class="tk-v">hire</span>
+<span class="tk-k">FROM</span> Candidates
+<span class="tk-d">DECIDE</span> <span class="tk-v">hire</span>(<span class="tk-t">BOOL</span>)
+<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-f">SUM</span>(<span class="tk-v">hire</span>) <span class="tk-d">by</span> (division, team) &lt;= <span class="tk-n">1</span>
+      <span class="tk-k">AND</span> <span class="tk-f">SUM</span>(<span class="tk-v">hire</span>) <span class="tk-d">by</span> (division) &lt;= <span class="tk-n">2</span>
+      <span class="tk-k">AND</span> <span class="tk-f">SUM</span>(<span class="tk-v">hire</span>) &lt;= <span class="tk-n">4</span>
+<span class="tk-d">MAXIMIZE</span> <span class="tk-f">SUM</span>(score * <span class="tk-v">hire</span>);</code></pre><textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" rows="7" aria-label="At most one hire per team, two per division, four in all: the query, editable">SELECT name, division, team, score, hire
+FROM Candidates
+DECIDE hire(BOOL)
+SUCH THAT SUM(hire) by (division, team) &lt;= 1
+      AND SUM(hire) by (division) &lt;= 2
+      AND SUM(hire) &lt;= 4
+MAXIMIZE SUM(score * hire);</textarea></div></div><div class="live__out"><div class="output"><div class="output__head"><span>Result</span><span>9 rows</span></div><div class="output__scroll"><table><thead><tr><th scope="col" class="">name</th><th scope="col" class="">division</th><th scope="col" class="">team</th><th scope="col" class="num">score</th><th scope="col" class="num dec">hire</th></tr></thead><tbody><tr class="on"><td>Ada</td><td>Product</td><td>Design</td><td class="num">9.1</td><td class="num dec">1</td></tr><tr><td>Bo</td><td>Product</td><td>Design</td><td class="num">8.7</td><td class="num dec">0</td></tr><tr><td>Cy</td><td>Product</td><td>Mobile</td><td class="num">8.9</td><td class="num dec">0</td></tr><tr class="on"><td>Jo</td><td>Product</td><td>Web</td><td class="num">9.05</td><td class="num dec">1</td></tr><tr class="on"><td>Ed</td><td>Platform</td><td>Data</td><td class="num">9.4</td><td class="num dec">1</td></tr><tr><td>Fa</td><td>Platform</td><td>Data</td><td class="num">9.3</td><td class="num dec">0</td></tr><tr><td>Gu</td><td>Platform</td><td>Infra</td><td class="num">6.5</td><td class="num dec">0</td></tr><tr class="on"><td>Hu</td><td>Research</td><td>ML</td><td class="num">9.0</td><td class="num dec">1</td></tr><tr><td>Io</td><td>Research</td><td>ML</td><td class="num">8.0</td><td class="num dec">0</td></tr></tbody></table></div></div></div></div></div>
+    <p>The team level drops Bo, Fa and Io, the second candidates of their teams. The division level keeps Ada and Jo
+      in Product, above Cy. The company level keeps the four best survivors, Ed, Ada, Jo and Hu, and drops Gu.</p>
+    <p class="rule__src">Code: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/optimizer/decide/direct/s2_laminar_matroid_rule.cpp"><code>src/optimizer/decide/direct/s2_laminar_matroid_rule.cpp</code></a>. Test: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/test/decide/tests/test_direct_s2_laminar_matroid.py"><code>test/decide/tests/test_direct_s2_laminar_matroid.py</code></a>.</p>
+
+    <h3 id="s3"><a class="anchor" href="#s3">S3: as many rows as fit one budget</a></h3>
+    <p>S3 chooses as many rows as fit one budget: every chosen row is worth the same, rows differ in weight, and one
+      budget limits the total weight. It also covers the mirror problem, the fewest rows that reach a minimum.</p>
+    <p>The class is the <strong>maximum-cardinality knapsack</strong>. A knapsack whose rows have different values is
+      the general 0-1 knapsack, which has no greedy answer and stays on the solver.</p>
+    <p><strong>The shape.</strong> A query is S3 when it has:</p>
+    <ul>
+      <li>one <code><span class="tk-t">BOOL</span></code> per row;</li>
+      <li>exactly one aggregate clause, <code><span class="tk-f">SUM</span>(w*x) &lt;= B</code> with a maximized count, or
+        <code><span class="tk-f">SUM</span>(w*x) &gt;= B</code> with a minimized count, per <code><span class="tk-d">by</span></code> group or over all rows;</li>
+      <li>weights of any sign, zero included. Constant weights that add up to exactly 1 or -1 make the body a count,
+        which is S1's, so S3 declines it and the two rules stay disjoint;</li>
+      <li>a limit that is a constant below 1e20, a value of the row (the group's tightest), or an aggregate of the
+        group;</li>
+      <li>an objective that is a positive constant times the count, and other clauses only to fix single rows.</li>
+    </ul>
+    <p><strong>The algorithm.</strong> For each group:</p>
+    <ol class="steps">
+      <li><strong>Sort.</strong> Order the free rows by weight, lightest first (heaviest first for a minimum).</li>
+      <li><strong>Running total.</strong> One window computes the running total of the weights and each row's rank.
+        Both share one partition and one order, so DuckDB sorts once and a row's rank is the position at which its
+        total is summed; two sorts could order tied rows differently.</li>
+      <li><strong>Size.</strong> A second window finds <em>k</em>: the largest rank whose total, plus the total of the
+        rows fixed to 1, fits <em>B</em> (for a minimum, the smallest rank that reaches it). The empty prefix
+        counts.</li>
+      <li><strong>Choose.</strong> Set <code>x = <span class="tk-n">1</span></code> on the rows ranked within <em>k</em>.</li>
+    </ol>
+    <p><strong>Why it is exact.</strong> Among all sets of <em>k</em> rows, the <em>k</em> lightest have the smallest
+      total, so some <em>k</em> rows fit exactly when the <em>k</em> lightest do. The longest prefix that fits is
+      therefore the largest count. With negative weights the running totals fall before they rise, so the plan takes the
+      largest rank that fits rather than stopping at the first that does not.</p>
+    <p><strong>Cost.</strong> One read, one sort per group and two windows. Stopping at the first row over budget would be cheaper, but it is right only when every weight is positive.</p>
+<div class="live" data-setup="sprint-planning" data-dec="take" data-on="take"><div class="qr"><div class="code live__code" data-lang="sql"><div class="code__head"><span class="code__title">Fit as many tickets as possible into 20 story points</span><span class="live__status" aria-live="polite"></span><button class="live__reset" type="button" hidden>Reset</button><button class="code__copy" type="button" hidden>Copy</button><button class="live__run" type="button" hidden>Run</button></div><div class="live__edit"><pre aria-hidden="true"><code><span class="tk-k">SELECT</span> ticket, points, <span class="tk-v">take</span>
+<span class="tk-k">FROM</span> Backlog
+<span class="tk-d">DECIDE</span> <span class="tk-v">take</span>(<span class="tk-t">BOOL</span>)
+<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-f">SUM</span>(points * <span class="tk-v">take</span>) &lt;= <span class="tk-n">20</span>
+<span class="tk-d">MAXIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-v">take</span>)
+<span class="tk-k">ORDER</span> <span class="tk-k">BY</span> points;</code></pre><textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" rows="6" aria-label="Fit as many tickets as possible into 20 story points: the query, editable">SELECT ticket, points, take
+FROM Backlog
+DECIDE take(BOOL)
+SUCH THAT SUM(points * take) &lt;= 20
+MAXIMIZE SUM(take)
+ORDER BY points;</textarea></div></div><div class="live__out"><div class="output"><div class="output__head"><span>Result</span><span>8 rows</span></div><div class="output__scroll"><table><thead><tr><th scope="col" class="">ticket</th><th scope="col" class="num">points</th><th scope="col" class="num dec">take</th></tr></thead><tbody><tr class="on"><td>DB-2</td><td class="num">1</td><td class="num dec">1</td></tr><tr class="on"><td>UI-4</td><td class="num">2</td><td class="num dec">1</td></tr><tr class="on"><td>API-15</td><td class="num">3</td><td class="num dec">1</td></tr><tr class="on"><td>OPS-3</td><td class="num">3</td><td class="num dec">1</td></tr><tr class="on"><td>API-12</td><td class="num">5</td><td class="num dec">1</td></tr><tr class="on"><td>DB-7</td><td class="num">5</td><td class="num dec">1</td></tr><tr><td>UI-9</td><td class="num">8</td><td class="num dec">0</td></tr><tr><td>OPS-8</td><td class="num">13</td><td class="num dec">0</td></tr></tbody></table></div></div></div></div></div>
+    <p>The running totals of the sorted points are 1, 3, 6, 9, 14 and 19. The next ticket brings the total to 27, so
+      the six smallest tickets are the answer.</p>
+    <p class="rule__src">Code: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/optimizer/decide/direct/s3_max_cardinality_knapsack_rule.cpp"><code>src/optimizer/decide/direct/s3_max_cardinality_knapsack_rule.cpp</code></a>. Test: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/test/decide/tests/test_direct_s3_max_cardinality_knapsack.py"><code>test/decide/tests/test_direct_s3_max_cardinality_knapsack.py</code></a>.</p>
+
+    <h3 id="a1"><a class="anchor" href="#a1">A1: each row on its own</a></h3>
+    <p>A1 answers problems in which no clause or objective term links two rows: each decision is
+      optimized alone, inside its own range.</p>
+    <p>The class is the <strong>separable box-constrained problem</strong>: separable because the objective is a sum
+      of terms that each read one decision, and box-constrained because each decision has only its own lower and upper
+      bound.</p>
+    <p><strong>The shape.</strong> A query is A1 when it has:</p>
+    <ul>
+      <li>one or more <code><span class="tk-t">BOOL</span></code>, <code><span class="tk-t">INT</span></code> or <code><span class="tk-t">REAL</span></code> decisions per row;</li>
+      <li>only per-row bounds: a decision compared with a constant, a column or a deterministic expression of the row,
+        with a coefficient, an offset and a <code><span class="tk-d">when</span></code> allowed (<code><span class="tk-n">2</span>*x + <span class="tk-n">1</span> &lt;= cap</code>). No aggregate
+        clause;</li>
+      <li>an objective of linear terms and at most one square <code>k*(w*x + t)^<span class="tk-n">2</span></code> per decision, with
+        <code>k</code> a nonzero constant, or no objective.</li>
+    </ul>
+    <p><strong>The algorithm.</strong> A chain of projections, with no sort, window or join:</p>
+    <ol class="steps">
+      <li><strong>Read.</strong> Each bound clause becomes a lower and an upper end on its row, and the objective
+        becomes <code>a*x^<span class="tk-n">2</span> + b*x</code> per decision.</li>
+      <li><strong>Box.</strong> The row's box is the <code>GREATEST</code> of the lower ends and the
+        <code>LEAST</code> of the upper ends, within the decision's own box: [0, 1] for <code><span class="tk-t">BOOL</span></code>, and [0, ∞)
+        for <code><span class="tk-t">INT</span></code> and <code><span class="tk-t">REAL</span></code> unless a constant lower bound replaces the 0. An <code><span class="tk-t">INT</span></code> or
+        <code><span class="tk-t">BOOL</span></code> box is rounded inward.</li>
+      <li><strong>Answer.</strong> Where the objective, as a minimization, is convex, the turning point
+        <code>-b / (2a)</code> clamped into the box; otherwise the better end. For a whole number, the first integer
+        whose next step no longer improves.</li>
+      <li><strong>Verify, then stream.</strong> A first read checks every row (an empty box is infeasible; an improving
+        direction with no finite end is unbounded) into a one-row verdict, and a second read releases each row as it
+        is computed (<a href="#every-row">every row is read</a>).</li>
+    </ol>
+    <p><strong>Why it is exact.</strong> The objective is a sum of independent terms, and every clause touches one
+      decision, so improving one decision cannot change another's options or contribution. The best value of each
+      decision together is a global optimum. A linear or quadratic function of one variable on an interval has its
+      optimum at an end or at the turning point.</p>
+    <p><strong>Cost.</strong> Two reads of the source, and no row is held.</p>
+    <p>Here each order's profit is <code>margin * qty - <span class="tk-n">0.125</span> * qty^<span class="tk-n">2</span></code>, which peaks at 4 times the margin:</p>
+<div class="live" data-setup="a1" data-dec="qty"><div class="qr"><div class="code live__code" data-lang="sql"><div class="code__head"><span class="code__title">Each order picks its most profitable quantity in its range</span><span class="live__status" aria-live="polite"></span><button class="live__reset" type="button" hidden>Reset</button><button class="code__copy" type="button" hidden>Copy</button><button class="live__run" type="button" hidden>Run</button></div><div class="live__edit"><pre aria-hidden="true"><code><span class="tk-k">SELECT</span> sku, margin, min_qty, max_qty, <span class="tk-v">qty</span>
+<span class="tk-k">FROM</span> Orders
+<span class="tk-d">DECIDE</span> <span class="tk-v">qty</span>(<span class="tk-t">INT</span>)
+<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-v">qty</span> <span class="tk-k">BETWEEN</span> min_qty <span class="tk-k">AND</span> max_qty
+<span class="tk-d">MAXIMIZE</span> <span class="tk-f">SUM</span>(margin * <span class="tk-v">qty</span> - <span class="tk-n">0.125</span> * <span class="tk-f">POWER</span>(<span class="tk-v">qty</span>, <span class="tk-n">2</span>));</code></pre><textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" rows="5" aria-label="Each order picks its most profitable quantity in its range: the query, editable">SELECT sku, margin, min_qty, max_qty, qty
+FROM Orders
+DECIDE qty(INT)
+SUCH THAT qty BETWEEN min_qty AND max_qty
+MAXIMIZE SUM(margin * qty - 0.125 * POWER(qty, 2));</textarea></div></div><div class="live__out"><div class="output"><div class="output__head"><span>Result</span><span>4 rows</span></div><div class="output__scroll"><table><thead><tr><th scope="col" class="">sku</th><th scope="col" class="num">margin</th><th scope="col" class="num">min_qty</th><th scope="col" class="num">max_qty</th><th scope="col" class="num dec">qty</th></tr></thead><tbody><tr><td>A-100</td><td class="num">4.0</td><td class="num">10</td><td class="num">50</td><td class="num dec">16</td></tr><tr><td>B-200</td><td class="num">-1.5</td><td class="num">5</td><td class="num">20</td><td class="num dec">5</td></tr><tr><td>C-300</td><td class="num">2.5</td><td class="num">0</td><td class="num">30</td><td class="num dec">10</td></tr><tr><td>D-400</td><td class="num">-0.5</td><td class="num">3</td><td class="num">8</td><td class="num dec">3</td></tr></tbody></table></div></div></div></div></div>
+    <p>A-100 peaks at 16 and C-300 at 10, both inside their ranges. B-200 and D-400 have negative margins, so their
+      peaks lie below their ranges and each takes its lower end.</p>
+    <p class="rule__src">Code: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/optimizer/decide/direct/a1_separable_box_rule.cpp"><code>src/optimizer/decide/direct/a1_separable_box_rule.cpp</code></a>. Test: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/test/decide/tests/test_direct_a1_separable_box.py"><code>test/decide/tests/test_direct_a1_separable_box.py</code></a>.</p>
+
+    <h3 id="a2"><a class="anchor" href="#a2">A2: one shared value closest to every row</a></h3>
+    <p>A2 answers problems where many rows share one <code><span class="tk-t">REAL</span></code> decision, for the whole query or
+      per key, and the objective measures its distance to a value on each row.</p>
+    <p>The class is <strong>single-facility location in one dimension</strong>: place one point to be as close as
+      possible to many points on a line.</p>
+    <p><strong>The shape.</strong> A query is A2 when it has:</p>
+    <ul>
+      <li>one <code><span class="tk-t">REAL</span></code> decision, query-wide (<code><span class="tk-d">per</span> ():</code>) or keyed (<code><span class="tk-d">per</span> K:</code>; see <a href="sql-users.html#how-many">how many decisions</a>);</li>
+      <li>bounds that reduce to one interval per class: the largest lower end and the smallest upper end over the
+        class's rows;</li>
+      <li>one minimized loss of <code>w*c + t</code>, where the slope <code>w</code> is a nonzero constant: squared
+        (<code><span class="tk-f">SUM</span>(k * <span class="tk-f">POWER</span>(...))</code>, any weight <code>k</code>), absolute (<code><span class="tk-f">SUM</span>(k * <span class="tk-f">ABS</span>(...))</code>,
+        <code>k</code> a positive constant) or maximum absolute (<code><span class="tk-f">MAX</span>(k * <span class="tk-f">ABS</span>(...))</code>).</li>
+    </ul>
+    <p><strong>The algorithm.</strong> Group then join: one hash aggregate per class computes the loss's statistics,
+      and the class's answer, on one row, joins back to its rows on the class key.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th scope="col">Loss</th><th scope="col">Answer before clamping</th></tr></thead>
+      <tbody>
+        <tr><td>squared</td><td>the weighted mean <code>-b / (2a)</code>, from the sums <code>a</code> and
+          <code>b</code> of the expanded squares; an end of the interval when the total weight <code>a</code> is 0 or
+          less</td></tr>
+        <tr><td>absolute</td><td>a median: the point nearest 0 between the lower and the upper median
+          (<code>quantile_disc</code>)</td></tr>
+        <tr><td>maximum absolute</td><td>the midpoint of the least and the greatest value</td></tr>
+      </tbody>
+    </table></div>
+    <p>The answer is then clamped into the class's interval. Each loss is a Strategy (<code>SquareLoss</code>,
+      <code>AbsoluteLoss</code>, <code>MaxAbsoluteLoss</code>) that fills in its columns at each stage of one
+      plan-builder skeleton, a Template Method.</p>
+    <p><strong>Why it is exact.</strong> The mean minimizes the squared distance, a median the absolute distance, and
+      the midpoint of the extremes the largest distance. With a positive total weight each loss is a convex function
+      of one variable, so its minimum on an interval is its unconstrained minimum clamped into the interval. A squared
+      loss whose total weight is 0 or less is linear or concave, and its minimum lies at an end. Where several points
+      are optimal, A2 returns the one nearest 0.</p>
+    <p><strong>Cost.</strong> One hash aggregate and one join, with no sort. On the solver path the absolute loss needs a helper decision per row.</p>
+<div class="live" data-setup="depot-placement" data-dec="depot"><div class="qr"><div class="code live__code" data-lang="sql"><div class="code__head"><span class="code__title">One depot per highway, closest in squared distance</span><span class="live__status" aria-live="polite"></span><button class="live__reset" type="button" hidden>Reset</button><button class="code__copy" type="button" hidden>Copy</button><button class="live__run" type="button" hidden>Run</button></div><div class="live__edit"><pre aria-hidden="true"><code><span class="tk-k">SELECT</span> highway, store, mile, <span class="tk-v">depot</span>
+<span class="tk-k">FROM</span> Stores
+<span class="tk-d">DECIDE</span> <span class="tk-d">per</span> highway: <span class="tk-v">depot</span>(<span class="tk-t">REAL</span>)
+<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-v">depot</span> &lt;= <span class="tk-n">100</span>
+<span class="tk-d">MINIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-f">POWER</span>(<span class="tk-v">depot</span> - mile, <span class="tk-n">2</span>));</code></pre><textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" rows="5" aria-label="One depot per highway, closest in squared distance: the query, editable">SELECT highway, store, mile, depot
+FROM Stores
+DECIDE per highway: depot(REAL)
+SUCH THAT depot &lt;= 100
+MINIMIZE SUM(POWER(depot - mile, 2));</textarea></div></div><div class="live__out"><div class="output"><div class="output__head"><span>Result</span><span>7 rows</span></div><div class="output__scroll"><table><thead><tr><th scope="col" class="">highway</th><th scope="col" class="">store</th><th scope="col" class="num">mile</th><th scope="col" class="num dec">depot</th></tr></thead><tbody><tr><td>I-10</td><td>S1</td><td class="num">3.0</td><td class="num dec">10.0</td></tr><tr><td>I-10</td><td>S2</td><td class="num">8.0</td><td class="num dec">10.0</td></tr><tr><td>I-10</td><td>S3</td><td class="num">9.0</td><td class="num dec">10.0</td></tr><tr><td>I-10</td><td>S4</td><td class="num">20.0</td><td class="num dec">10.0</td></tr><tr><td>I-95</td><td>S5</td><td class="num">2.0</td><td class="num dec">16.0</td></tr><tr><td>I-95</td><td>S6</td><td class="num">6.0</td><td class="num dec">16.0</td></tr><tr><td>I-95</td><td>S7</td><td class="num">40.0</td><td class="num dec">16.0</td></tr></tbody></table></div></div></div></div></div>
+    <p>Each depot sits at its highway's mean mile: (3 + 8 + 9 + 20) / 4 = 10 on I-10, and (2 + 6 + 40) / 3 = 16 on
+      I-95. The store at mile 40 pulls the I-95 depot to 16. With the absolute distance of the
+      <a href="../examples/depot-placement.html">depot example</a>, the depot moves to the median, mile 6.</p>
+    <p class="rule__src">Code: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/optimizer/decide/direct/a2_single_facility_location_rule.cpp"><code>src/optimizer/decide/direct/a2_single_facility_location_rule.cpp</code></a>. Test: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/test/decide/tests/test_direct_a2_single_facility_location.py"><code>test/decide/tests/test_direct_a2_single_facility_location.py</code></a>.</p>
+
+    <h3 id="r1"><a class="anchor" href="#r1">R1: fill a budget by value per unit</a></h3>
+    <p>R1 answers problems where <code><span class="tk-t">REAL</span></code> amounts, each with its own range, share one budget. The
+      best plan fills the budget in order of value per unit of budget.</p>
+    <p>The class is the <strong>continuous (fractional) knapsack</strong>: a knapsack whose items can be taken in
+      part.</p>
+    <p><strong>The shape.</strong> A query is R1 when it has:</p>
+    <ul>
+      <li>one or more <code><span class="tk-t">REAL</span></code> decisions per row, with any per-row bounds; a bound of magnitude 1e20 or more is
+        no bound, as on the solver;</li>
+      <li>one budget, <code>L &lt;= <span class="tk-f">SUM</span>(w*x) &lt;= U</code>, written with <code>&lt;=</code>, <code>&gt;=</code>,
+        <code>=</code> or <code><span class="tk-k">BETWEEN</span></code>, per <code><span class="tk-d">by</span></code> group or over all rows. The weight <code>w</code> is
+        read per row and may have any sign or be zero. The limits may be constants, columns or aggregates;</li>
+      <li>a linear objective, or none.</li>
+    </ul>
+    <p><strong>The algorithm.</strong> Each item has a break-even price <code>t = v / w</code>, its value per unit of
+      budget. At a price per unit of budget, an item whose <code>t</code> is above the price belongs at the end of its
+      range that spends more, and one below it at the end that spends less. Spending falls as the price rises, so one
+      sort by <code>t</code> finds the price at which spending meets the budget. Items tied at that price share what is
+      left in proportion to their room, so the answer is the same on every run. The plan has five stages:</p>
+    <ol class="steps">
+      <li><strong>Items.</strong> Each row's values: its ends, weight, value, price and room.</li>
+      <li><strong>Group totals.</strong> A hash aggregate per group: the spend at a zero price, the room in each
+        direction, and the verdicts (infeasible, unbounded).</li>
+      <li><strong>Price.</strong> One window ordered by <code>t</code> over the narrow items, then an aggregate that
+        picks the group's price.</li>
+      <li><strong>Sums at the price.</strong> A hash aggregate of what the items above, below and at the price
+        spend.</li>
+      <li><strong>Answer.</strong> Each row joins its group's numbers and computes its amount.</li>
+    </ol>
+    <p><strong>Why it is exact.</strong> A price certifies the answer, as a Lagrange multiplier does. Take a price
+      <em>λ</em> and an assignment <em>x</em> within the budget in which every item sits at the end its net value
+      <code>v - λw</code> prefers, where <em>λ</em> &gt; 0 only if the budget is spent to its upper limit and
+      <em>λ</em> &lt; 0 only if it is spent to its lower limit. For any
+      feasible <em>y</em>, Σ<em>v·y</em> = Σ(<em>v</em> − <em>λw</em>)<em>y</em> + <em>λ</em>Σ<em>w·y</em> ≤
+      Σ(<em>v</em> − <em>λw</em>)<em>x</em> + <em>λ</em>Σ<em>w·x</em> = Σ<em>v·x</em>. The plan builds exactly such
+      an <em>x</em> at the price it finds. The argument uses no sign of a weight and no order between items.</p>
+    <p><strong>Cost.</strong> One sort of the narrow items, several hash aggregates and joins.</p>
+<div class="live" data-setup="r1" data-dec="kg"><div class="qr"><div class="code live__code" data-lang="sql"><div class="code__head"><span class="code__title">Fill a 1,000 kg truck by value per kg</span><span class="live__status" aria-live="polite"></span><button class="live__reset" type="button" hidden>Reset</button><button class="code__copy" type="button" hidden>Copy</button><button class="live__run" type="button" hidden>Run</button></div><div class="live__edit"><pre aria-hidden="true"><code><span class="tk-k">SELECT</span> good, value_per_kg, available_kg, <span class="tk-f">ROUND</span>(<span class="tk-v">kg</span>, <span class="tk-n">1</span>) <span class="tk-k">AS</span> <span class="tk-v">kg</span>
+<span class="tk-k">FROM</span> Cargo
+<span class="tk-d">DECIDE</span> <span class="tk-v">kg</span>(<span class="tk-t">REAL</span>)
+<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-v">kg</span> &lt;= available_kg <span class="tk-k">AND</span> <span class="tk-f">SUM</span>(<span class="tk-v">kg</span>) &lt;= <span class="tk-n">1000</span>
+<span class="tk-d">MAXIMIZE</span> <span class="tk-f">SUM</span>(value_per_kg * <span class="tk-v">kg</span>);</code></pre><textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" rows="5" aria-label="Fill a 1,000 kg truck by value per kg: the query, editable">SELECT good, value_per_kg, available_kg, ROUND(kg, 1) AS kg
+FROM Cargo
+DECIDE kg(REAL)
+SUCH THAT kg &lt;= available_kg AND SUM(kg) &lt;= 1000
+MAXIMIZE SUM(value_per_kg * kg);</textarea></div></div><div class="live__out"><div class="output"><div class="output__head"><span>Result</span><span>5 rows</span></div><div class="output__scroll"><table><thead><tr><th scope="col" class="">good</th><th scope="col" class="num">value_per_kg</th><th scope="col" class="num">available_kg</th><th scope="col" class="num dec">kg</th></tr></thead><tbody><tr><td>Saffron</td><td class="num">90.0</td><td class="num">2.0</td><td class="num dec">2.0</td></tr><tr><td>Coffee</td><td class="num">12.0</td><td class="num">300.0</td><td class="num dec">300.0</td></tr><tr><td>Tea</td><td class="num">9.0</td><td class="num">200.0</td><td class="num dec">200.0</td></tr><tr><td>Rice</td><td class="num">1.5</td><td class="num">900.0</td><td class="num dec">498.0</td></tr><tr><td>Sugar</td><td class="num">1.1</td><td class="num">800.0</td><td class="num dec">0.0</td></tr></tbody></table></div></div></div></div></div>
+    <p>Saffron, coffee and tea come first by value per kg and are taken whole, 502 kg. Rice is the item at the price:
+      it fills the remaining 498 kg. Sugar, below the price, stays at 0.</p>
+    <p class="rule__src">Code: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/optimizer/decide/direct/r1_continuous_knapsack_rule.cpp"><code>src/optimizer/decide/direct/r1_continuous_knapsack_rule.cpp</code></a>. Test: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/test/decide/tests/test_direct_r1_continuous_knapsack.py"><code>test/decide/tests/test_direct_r1_continuous_knapsack.py</code></a>.</p>
+
+    <h3 id="r4"><a class="anchor" href="#r4">R4: a fair split of one budget</a></h3>
+    <p>R4 answers <code><span class="tk-d">MAXIMIZE</span> <span class="tk-f">MIN</span>(c * x)</code> under one budget and a cap per row: raise the smallest
+      normalized share as high as the budget and the caps allow.</p>
+    <p>The class is <strong>weighted max-min fair allocation</strong>. In <code><span class="tk-f">MIN</span>(x / need)</code> the coefficient
+      <code>c</code> is <code><span class="tk-n">1</span> / need</code>, so the objective is the smallest share of need served.</p>
+    <p><strong>The shape.</strong> A query is R4 when it has:</p>
+    <ul>
+      <li>one <code><span class="tk-t">REAL</span></code> decision, per row or per key;</li>
+      <li>the objective <code><span class="tk-d">MAXIMIZE</span> <span class="tk-f">MIN</span>(c * x)</code>: one plain <code>MIN</code> over one term whose coefficient
+        is read from the row (see <a href="sql-users.html#worst-case">the worst case</a> in the SQL documentation);</li>
+      <li>one budget, <code><span class="tk-f">SUM</span>(w*x) &lt;= B</code>, the only aggregate clause, with a weight of any sign, per
+        <code><span class="tk-d">by</span></code> group or over all rows;</li>
+      <li>a box from 0 to a cap: the lower bound is 0, and every other clause is an upper bound on the row.</li>
+    </ul>
+    <p><strong>The algorithm.</strong> Every row the <code>MIN</code> reads must reach a common level <em>s</em>, so
+      <code>x &gt;= s / c</code>. Two things bound <em>s</em>. The budget allows <em>s</em> ≤ <em>B</em> /
+      <em>N</em>, where <em>N</em> is the sum of <code>w / c</code> over the rows with a positive weight. Each cap
+      allows <em>s</em> ≤ <code>cap * c</code>. The level is the smaller bound, and a row with a positive weight takes
+      exactly <code>s / c</code>. A row with a negative weight takes its cap, which frees budget for the others. One
+      hash aggregate per budget group computes the sums, and a second read joins each row to its group's level.</p>
+    <p><strong>Why it is exact.</strong> Any assignment whose smallest share is <em>s</em> spends at least
+      <em>s</em>·<em>N</em> of the budget and must respect <em>s</em> ≤ <code>cap * c</code> on every row. The plan
+      takes the highest level both bounds allow and gives every row exactly that level, which meets the budget and every
+      cap. Leftover budget stays unused, since the objective has no preference for where it goes.</p>
+    <p><strong>Cost.</strong> One hash aggregate and one join, with no sort.</p>
+<div class="live" data-setup="fair-allocation" data-dec="alloc,share"><div class="qr"><div class="code live__code" data-lang="sql"><div class="code__head"><span class="code__title">Split 100 units so the worst-served program gets the most</span><span class="live__status" aria-live="polite"></span><button class="live__reset" type="button" hidden>Reset</button><button class="code__copy" type="button" hidden>Copy</button><button class="live__run" type="button" hidden>Run</button></div><div class="live__edit"><pre aria-hidden="true"><code><span class="tk-k">SELECT</span> program, need, max_alloc,
+       <span class="tk-f">ROUND</span>(<span class="tk-v">alloc</span>, <span class="tk-n">2</span>) <span class="tk-k">AS</span> <span class="tk-v">alloc</span>, <span class="tk-f">ROUND</span>(<span class="tk-v">alloc</span> / need, <span class="tk-n">3</span>) <span class="tk-k">AS</span> share
+<span class="tk-k">FROM</span> Programs
+<span class="tk-d">DECIDE</span> <span class="tk-v">alloc</span>(<span class="tk-t">REAL</span>)
+<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-v">alloc</span> &lt;= max_alloc <span class="tk-k">AND</span> <span class="tk-f">SUM</span>(<span class="tk-v">alloc</span>) &lt;= <span class="tk-n">100</span>
+<span class="tk-d">MAXIMIZE</span> <span class="tk-f">MIN</span>(<span class="tk-v">alloc</span> / need);</code></pre><textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" rows="6" aria-label="Split 100 units so the worst-served program gets the most: the query, editable">SELECT program, need, max_alloc,
+       ROUND(alloc, 2) AS alloc, ROUND(alloc / need, 3) AS share
+FROM Programs
+DECIDE alloc(REAL)
+SUCH THAT alloc &lt;= max_alloc AND SUM(alloc) &lt;= 100
+MAXIMIZE MIN(alloc / need);</textarea></div></div><div class="live__out"><div class="output"><div class="output__head"><span>Result</span><span>4 rows</span></div><div class="output__scroll"><table><thead><tr><th scope="col" class="">program</th><th scope="col" class="num">need</th><th scope="col" class="num">max_alloc</th><th scope="col" class="num dec">alloc</th><th scope="col" class="num dec">share</th></tr></thead><tbody><tr><td>Clinic</td><td class="num">20.0</td><td class="num">40.0</td><td class="num dec">16.67</td><td class="num dec">0.833</td></tr><tr><td>Shelter</td><td class="num">30.0</td><td class="num">25.0</td><td class="num dec">25.0</td><td class="num dec">0.833</td></tr><tr><td>School</td><td class="num">50.0</td><td class="num">60.0</td><td class="num dec">41.67</td><td class="num dec">0.833</td></tr><tr><td>Pantry</td><td class="num">10.0</td><td class="num">30.0</td><td class="num dec">8.33</td><td class="num dec">0.833</td></tr></tbody></table></div></div></div></div></div>
+    <p>The needs add up to 110, so the budget alone would allow a level of 100 / 110 = 0.909. Shelter's cap allows only
+      25 / 30 = 0.833, which is smaller, so every program gets 83.3% of its need and 8.33 units stay unspent.</p>
+    <p class="rule__src">Code: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/optimizer/decide/direct/r4_max_min_fairness_rule.cpp"><code>src/optimizer/decide/direct/r4_max_min_fairness_rule.cpp</code></a>. Test: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/test/decide/tests/test_direct_r4_max_min_fairness.py"><code>test/decide/tests/test_direct_r4_max_min_fairness.py</code></a>.</p>
+
+    <h3 id="n1"><a class="anchor" href="#n1">N1: stay inside one sum of squares</a></h3>
+    <p>N1 answers problems with one limit <code><span class="tk-f">SUM</span>(<span class="tk-f">POWER</span>(x, <span class="tk-n">2</span>)) &lt;= B</code> on <code><span class="tk-t">REAL</span></code>
+      decisions: the feasible set is a ball around zero, or an ellipsoid when each row weighs its square.</p>
+    <p>The class is <strong>Euclidean-ball projection</strong> (the nearest point of a ball to a target) and the
+      <strong>support function</strong> of an ellipsoid (the best point of it for a linear objective).</p>
+    <p><strong>The shape.</strong> A query is N1 when it has:</p>
+    <ul>
+      <li>one <code><span class="tk-t">REAL</span></code> decision per row;</li>
+      <li>exactly one aggregate clause, <code><span class="tk-f">SUM</span>(c * <span class="tk-f">POWER</span>(s * x, <span class="tk-n">2</span>)) &lt;= B</code>, with <code>c</code> a positive
+        constant and <code>s</code> a constant or a value of the row. <code><span class="tk-f">POWER</span>(x, <span class="tk-n">2</span>)</code>, <code>x * x</code> and
+        <code><span class="tk-f">norm</span>(x, <span class="tk-n">2</span>)</code> all read this way;</li>
+      <li>a box of exactly [0, ∞) or (−∞, ∞). Any other bound declines, even one that would not bind, because the
+        answer is then the projection onto a clipped ball, which one scale does not give;</li>
+      <li>a linear objective, one convex square per row with its linear terms (a squared distance to a target), or no
+        objective. A slope that differs between rows admits only a linear objective.</li>
+    </ul>
+    <p><strong>The algorithm.</strong> With a target <em>y</em> (from the square), the answer is <em>y</em> when it lies
+      inside the ball, and otherwise <em>y</em> scaled toward zero to the ball's surface. With a linear objective of
+      direction <em>d</em>, the answer is <em>d</em> scaled to the surface. On [0, ∞), negative parts of <em>y</em> or
+      <em>d</em> become 0 first. One hash aggregate per ball computes the squared length <em>h</em>, its square root is
+      taken once per ball, and every row joins its ball's scale.</p>
+    <p><strong>Why it is exact.</strong> The nearest point of a ball to an outside target lies on the segment from the
+      center to the target, so projecting is scaling. For a linear objective, <em>d·x</em> ≤ ‖<em>d</em>‖·‖<em>x</em>‖ ≤
+      ‖<em>d</em>‖·√<em>B</em> by the Cauchy–Schwarz inequality, with equality when <em>x</em> points along <em>d</em>
+      and reaches the surface. A weight per row becomes a ball again after substituting <code>z = <span class="tk-f">sqrt</span>(q) * x</code>.
+      On [0, ∞), setting a coordinate with a negative target to 0 keeps the point feasible and brings it no farther from
+      the target.</p>
+    <p><strong>Cost.</strong> One hash aggregate and one join.</p>
+<div class="live" data-setup="n1" data-dec="x"><div class="qr"><div class="code live__code" data-lang="sql"><div class="code__head"><span class="code__title">The point nearest the scores inside a ball of radius 2</span><span class="live__status" aria-live="polite"></span><button class="live__reset" type="button" hidden>Reset</button><button class="code__copy" type="button" hidden>Copy</button><button class="live__run" type="button" hidden>Run</button></div><div class="live__edit"><pre aria-hidden="true"><code><span class="tk-k">SELECT</span> name, score, <span class="tk-f">ROUND</span>(<span class="tk-v">x</span>, <span class="tk-n">3</span>) <span class="tk-k">AS</span> <span class="tk-v">x</span>
+<span class="tk-k">FROM</span> Signals
+<span class="tk-d">DECIDE</span> <span class="tk-v">x</span>(<span class="tk-t">REAL</span>)
+<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-f">SUM</span>(<span class="tk-f">POWER</span>(<span class="tk-v">x</span>, <span class="tk-n">2</span>)) &lt;= <span class="tk-n">4</span>
+<span class="tk-d">MINIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-f">POWER</span>(<span class="tk-v">x</span> - score, <span class="tk-n">2</span>));</code></pre><textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" rows="5" aria-label="The point nearest the scores inside a ball of radius 2: the query, editable">SELECT name, score, ROUND(x, 3) AS x
+FROM Signals
+DECIDE x(REAL)
+SUCH THAT SUM(POWER(x, 2)) &lt;= 4
+MINIMIZE SUM(POWER(x - score, 2));</textarea></div></div><div class="live__out"><div class="output"><div class="output__head"><span>Result</span><span>3 rows</span></div><div class="output__scroll"><table><thead><tr><th scope="col" class="">name</th><th scope="col" class="num">score</th><th scope="col" class="num dec">x</th></tr></thead><tbody><tr><td>alpha</td><td class="num">3.0</td><td class="num dec">1.2</td></tr><tr><td>beta</td><td class="num">4.0</td><td class="num dec">1.6</td></tr><tr><td>gamma</td><td class="num">0.0</td><td class="num dec">0.0</td></tr></tbody></table></div></div></div></div></div>
+    <p>The target (3, 4, 0) has length 5, outside the ball of radius 2, so it is scaled by 2 / 5 to (1.2, 1.6, 0).</p>
+    <p class="rule__src">Code: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/optimizer/decide/direct/n1_euclidean_ball_rule.cpp"><code>src/optimizer/decide/direct/n1_euclidean_ball_rule.cpp</code></a>. Test: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/test/decide/tests/test_direct_n1_euclidean_ball.py"><code>test/decide/tests/test_direct_n1_euclidean_ball.py</code></a>.</p>
+
+    <h3 id="o1"><a class="anchor" href="#o1">O1: match two tables by position</a></h3>
+    <p>O1 answers one-to-one matchings: a <code><span class="tk-t">BOOL</span></code> for every pair of a cross product, each row of
+      each side matched exactly once, and a cost that is a distance between positions or a product.</p>
+    <p>The class is the <strong>Monge assignment</strong>. A cost is Monge when uncrossing two pairs never raises it;
+      for such a cost the matching in sorted order is optimal, with no search.</p>
+    <p><strong>The shape.</strong> A query is O1 when it has:</p>
+    <ul>
+      <li>a source that is a cross product of two tables; a <code><span class="tk-k">WHERE</span></code> on one side is allowed, since filter
+        pushdown places it inside that side;</li>
+      <li>one <code><span class="tk-t">BOOL</span></code> per pair, and exactly two clauses, <code><span class="tk-d">per</span> K: <span class="tk-f">SUM</span>(x) <span class="tk-d">by</span> (K) = <span class="tk-n">1</span></code>, one per
+        side, with no <code><span class="tk-d">when</span></code> (see <a href="sql-users.html#per">per</a> in the SQL documentation);</li>
+      <li>one cost: <code><span class="tk-f">ABS</span>(a - b)</code> or <code><span class="tk-f">POWER</span>(a - b, <span class="tk-n">2</span>)</code>, minimized; or <code>a * b</code>,
+        maximized or minimized;</li>
+      <li>positions declared <code><span class="tk-k">NOT</span> <span class="tk-k">NULL</span></code> on their tables, and a key that determines the position: the whole
+        row (<code><span class="tk-d">per</span> d</code>) or a key column of its table.</li>
+    </ul>
+    <p><strong>The algorithm.</strong></p>
+    <ol class="steps">
+      <li><strong>Verify.</strong> Check the cost's coefficient on every pair into a one-row verdict.</li>
+      <li><strong>Rank.</strong> Rank each side by position, with a window on that side's own rows, below the cross
+        product. This is eager aggregation (Yan and Larson) applied to windows: a step whose keys come from one side
+        runs on that side's n rows, not on the pairs.</li>
+      <li><strong>Pair.</strong> Over the cross product, set <code>x = <span class="tk-n">1</span></code> where the two ranks are equal (opposite,
+        for a minimized product), and raise the solver's infeasible error when the two sides, both nonempty, hold different
+        numbers of classes.</li>
+    </ol>
+    <p><strong>Why it is exact.</strong> For positions <em>a</em> ≤ <em>a′</em> and <em>b</em> ≤ <em>b′</em>, pairing
+      in order costs no more than crossing the pairs, for both the absolute and the squared distance. Any crossed
+      matching can be uncrossed one pair at a time without getting worse, which ends at the sorted matching. For a
+      product, the rearrangement inequality gives equal ranks for a maximum and opposite ranks for a minimum. The
+      positions must be declared <code><span class="tk-k">NOT</span> <span class="tk-k">NULL</span></code>: <code>SUM</code> drops a NULL term, so a NULL position would
+      make its row free, and ranking would no longer place it. A declared constraint holds for every row; statistics
+      would not prove it.</p>
+    <p><strong>Cost.</strong> One sort of each side's n rows, and one pass over the n² pairs. The solver path builds one binary per pair.</p>
+<div class="live" data-setup="matching" data-dec="pickup,pickup_km"><div class="qr"><div class="code live__code" data-lang="sql"><div class="code__head"><span class="code__title">Match four drivers to four pickups along a road</span><span class="live__status" aria-live="polite"></span><button class="live__reset" type="button" hidden>Reset</button><button class="code__copy" type="button" hidden>Copy</button><button class="live__run" type="button" hidden>Run</button></div><div class="live__edit"><pre aria-hidden="true"><code><span class="tk-k">SELECT</span> driver, pickup, driver_km, pickup_km <span class="tk-k">FROM</span> (
+    <span class="tk-k">SELECT</span> d.driver, p.pickup, d.km <span class="tk-k">AS</span> driver_km, p.km <span class="tk-k">AS</span> pickup_km, <span class="tk-v">x</span>
+    <span class="tk-k">FROM</span> Drivers d <span class="tk-k">CROSS</span> <span class="tk-k">JOIN</span> Pickups p
+    <span class="tk-d">DECIDE</span> <span class="tk-v">x</span>(<span class="tk-t">BOOL</span>)
+    <span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-d">per</span> d: <span class="tk-f">SUM</span>(<span class="tk-v">x</span>) <span class="tk-d">by</span> (d) = <span class="tk-n">1</span>
+          <span class="tk-k">AND</span> <span class="tk-d">per</span> p: <span class="tk-f">SUM</span>(<span class="tk-v">x</span>) <span class="tk-d">by</span> (p) = <span class="tk-n">1</span>
+    <span class="tk-d">MINIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-f">ABS</span>(d.km - p.km) * <span class="tk-v">x</span>)
+) <span class="tk-k">WHERE</span> <span class="tk-v">x</span> = <span class="tk-n">1</span>
+<span class="tk-k">ORDER</span> <span class="tk-k">BY</span> driver;</code></pre><textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" rows="9" aria-label="Match four drivers to four pickups along a road: the query, editable">SELECT driver, pickup, driver_km, pickup_km FROM (
+    SELECT d.driver, p.pickup, d.km AS driver_km, p.km AS pickup_km, x
+    FROM Drivers d CROSS JOIN Pickups p
+    DECIDE x(BOOL)
+    SUCH THAT per d: SUM(x) by (d) = 1
+          AND per p: SUM(x) by (p) = 1
+    MINIMIZE SUM(ABS(d.km - p.km) * x)
+) WHERE x = 1
+ORDER BY driver;</textarea></div></div><div class="live__out"><div class="output"><div class="output__head"><span>Result</span><span>4 rows</span></div><div class="output__scroll"><table><thead><tr><th scope="col" class="">driver</th><th scope="col" class="dec">pickup</th><th scope="col" class="num">driver_km</th><th scope="col" class="num dec">pickup_km</th></tr></thead><tbody><tr><td>Ana</td><td class="dec">P1</td><td class="num">1.0</td><td class="num dec">2.0</td></tr><tr><td>Ben</td><td class="dec">P2</td><td class="num">4.5</td><td class="num dec">3.0</td></tr><tr><td>Cai</td><td class="dec">P3</td><td class="num">7.0</td><td class="num dec">9.5</td></tr><tr><td>Dee</td><td class="dec">P4</td><td class="num">12.0</td><td class="num dec">11.0</td></tr></tbody></table></div></div></div></div></div>
+    <p>Both sides are sorted by kilometer and paired by rank, for a total of 1 + 1.5 + 2.5 + 1 = 6 km.</p>
+    <p class="rule__src">Code: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/optimizer/decide/direct/o1_monge_assignment_rule.cpp"><code>src/optimizer/decide/direct/o1_monge_assignment_rule.cpp</code></a>. Test: <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/test/decide/tests/test_direct_o1_monge_assignment.py"><code>test/decide/tests/test_direct_o1_monge_assignment.py</code></a>.</p>
+
+    <h3 id="not-built"><a class="anchor" href="#not-built">Not built yet</a></h3>
+    <p>Nine more classes have a written definition and correctness argument but no rule. A query of one
+      of these shapes goes to the solver.</p>
+    <dl class="reads">
+      <dt>A3</dt><dd>multilinear optimization over a box: products such as <code>x*y</code> in a small bounded group,
+        linear in each decision when the others are fixed</dd>
+      <dt>A4</dt><dd>bounded-variable least squares, such as fitting a line under bounds on its coefficients</dd>
+      <dt>A5</dt><dd>monotone optimization: every decision has a direction that improves the objective and eases every
+        constraint</dd>
+      <dt>A6</dt><dd>rank-one bounded least squares: decisions that matter only through one weighted sum inside a
+        squared error</dd>
+      <dt>S4</dt><dd>cardinality-constrained bottleneck knapsack: exactly <em>k</em> rows within one budget, scored by
+        the best reward chosen</dd>
+      <dt>R2</dt><dd>discrete separable convex resource allocation: whole units among bounded <code><span class="tk-t">INT</span></code>
+        decisions</dd>
+      <dt>R3</dt><dd>continuous quadratic knapsack: one resource among <code><span class="tk-t">REAL</span></code> decisions with convex quadratic
+        penalties</dd>
+      <dt>O2</dt><dd>Monge transportation: divisible amounts between ordered sources and destinations with equal
+        totals</dd>
+      <dt>D1</dt><dd>block-diagonal decomposition: a query made of independent subproblems, split and each
+        rewritten</dd>
+    </dl>
+    <p class="rule__src">Definitions: <a class="src-link" href="https://github.com/huda-lab/decidb/tree/v1.0.0/context/docs/direct_solve/rules"><code>context/docs/direct_solve/rules/</code></a>.</p>
+
+        <h3 id="policy"><a class="anchor" href="#policy">Policy and differences</a></h3>
+        <p><code>decide_direct_solve</code> is <code>auto</code> by default; <code>off</code> always uses the solver, and
+          <code>require</code> is an error when no rule applies. <code><span class="tk-d">DIAGNOSE</span></code> always uses the solver. A rewritten
+          query reaches the solver's objective, with two visible differences:</p>
+        <ul>
+          <li>when several answers tie, it may return a different one;</li>
+          <li>it compares bounds exactly, while a solver accepts a violation of about 1e-6.</li>
+        </ul>
+        <p>The proofs and each rule's exact shape are under <a class="src-link" href="https://github.com/huda-lab/decidb/tree/v1.0.0/context/docs/direct_solve/rules"><code>context/docs/direct_solve/rules/</code></a>; the framework is
+          <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/context/docs/direct_solve/README.md"><code>context/docs/direct_solve/README.md</code></a>.</p>
+      </section>
+
+      <section id="diagnose">
+        <h2><a class="anchor" href="#diagnose">Inside DIAGNOSE</a></h2>
+        <p><code><span class="tk-d">DIAGNOSE</span></code> is a statement prefix, built as <code>SUMMARIZE</code> is. A router reads the solver's status
+          and picks an engine:</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">Status</th><th scope="col">Where it goes</th></tr></thead>
+          <tbody>
+            <tr><td>solved</td><td>one row, <code>state = <span class="tk-s">&#x27;feasible&#x27;</span></code></td></tr>
+            <tr><td>infeasible</td><td>the elastic engine: the smallest edit that restores an answer</td></tr>
+            <tr><td>unbounded</td><td>the ray engine: the decision that needs a limit</td></tr>
+            <tr><td>"infeasible or unbounded"</td><td>a solve with no objective settles which of the two it is</td></tr>
+            <tr><td>time limit and the rest</td><td>the plain error</td></tr>
+          </tbody>
+        </table></div>
+        <p><strong>The elastic engine</strong> gives each bound a slack, a variable that lets it stretch, and minimizes
+          the stretch. All the rows one clause wrote share one slack, because the user edits one number, not one per
+          row. "Smallest" is decided in this order, each step keeping the result of the one before:</p>
+        <ol>
+          <li>remove as few clauses as possible (only clauses with no bound to loosen, such as <code>&lt;&gt;</code>);</li>
+          <li>move bounds that come from the data as little as possible;</li>
+          <li>move the numbers in the query as little as possible, weighted so that kilograms and counts compare;</li>
+          <li>among equal repairs, take the best objective, then the earlier clause.</li>
+        </ol>
+        <p>An amount is tidied only if the model still solves with it, so a suggested edit always works. <strong>The ray
+          engine</strong> solves a small linear program for a direction the objective can improve in forever, then looks for
+          a column value, such as a region, that picks out the rows that escape.</p>
+        <p>Every extra solve runs on the solver that failed, within 60 seconds or the query's own limit, whichever is
+          shorter. Gurobi's <code>feasRelax</code> also repairs an infeasible model; DeciDB builds its own because
+          <code>feasRelax</code> relaxes rows, not clauses, and HiGHS has to give the same kind of answer.</p>
+        <p>For more, see <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/context/docs/diagnostics/README.md"><code>context/docs/diagnostics/README.md</code></a>.</p>
+      </section>
+
+      <section id="testing">
+        <h2><a class="anchor" href="#testing">Testing</a></h2>
+        <p>Correctness tests do not rely on answers worked out by hand. Each one solves the same problem a second way
+          and requires the two answers to agree:</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">Suite</th><th scope="col">What judges the answer</th></tr></thead>
+          <tbody>
+            <tr><td>Features and the scope words</td><td>an independent model, written in Python from the same rows and solved by Gurobi; objectives within 1e-4</td></tr>
+            <tr><td>Query rewriting</td><td>the independent model, the solver path and the rewritten path must all agree</td></tr>
+            <tr><td><code><span class="tk-d">DIAGNOSE</span></code></td><td>the suggested edit is applied, and the query must then solve</td></tr>
+            <tr><td>Errors and <code><span class="tk-k">EXPLAIN</span></code></td><td>the exact text</td></tr>
+            <tr><td>Model dumps</td><td>a difference from a stored model fails the run, even when the optimum is the same</td></tr>
+            <tr><td>Random queries</td><td>a fuzzer draws them from a seed and checks them against an independent model</td></tr>
+            <tr><td>C++ and standard SQL</td><td>unit tests of internal pieces, and DuckDB's own suite</td></tr>
+          </tbody>
+        </table></div>
+        <p>The suite also runs on HiGHS alone and with rewriting off. For more, see
+          <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/context/docs/testing/README.md"><code>context/docs/testing/README.md</code></a>.</p>
+      </section>
+
+      <section id="benchmarks">
+        <h2><a class="anchor" href="#benchmarks">Benchmarks</a></h2>
+        <div class="note"><strong>Measured before 1.0</strong>
+          <p>These numbers were measured between 30 October and 12 November 2026, shortly before release 1.0. They have
+            not been repeated on 1.0.</p></div>
+        <p>The table compares each rewrite rule with Gurobi on the same query, on an 11-core Apple M3 Pro with TPC-H
+          data. Each time is the median of three fresh processes. Times include about 20 ms to start the process and
+          open the database, and every pair of objectives agreed.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">Rule</th><th scope="col">Query</th><th scope="col">Decisions</th><th scope="col">Rewritten</th><th scope="col">Gurobi</th><th scope="col">Speedup</th></tr></thead>
+          <tbody>
+            <tr><td><code>A2</code></td><td>one value closest to every row, squared</td><td>1 over 800,000 rows</td><td>0.026 s</td><td>0.077 s</td><td>3.0x</td></tr>
+            <tr><td><code>S2</code></td><td>three nested quotas</td><td>150,000</td><td>0.052 s</td><td>0.425 s</td><td>8.2x</td></tr>
+            <tr><td><code>R1</code></td><td>a shipping cap per part</td><td>800,000</td><td>0.120 s</td><td>1.386 s</td><td>11.5x</td></tr>
+            <tr><td><code>A1</code></td><td>a target per row inside its range</td><td>800,000</td><td>0.028 s</td><td>0.353 s</td><td>12.5x</td></tr>
+            <tr><td><code>S1</code></td><td>the two best offers per supplier</td><td>800,000</td><td>0.044 s</td><td>3.046 s</td><td>70x</td></tr>
+            <tr><td><code>N1</code></td><td>one limit on a sum of squares</td><td>800,000</td><td>0.032 s</td><td>3.295 s</td><td>102x</td></tr>
+            <tr><td><code>S3</code></td><td>the most offers under one budget</td><td>800,000</td><td>0.207 s</td><td>22.978 s</td><td>111x</td></tr>
+            <tr><td><code>O1</code></td><td>pairing 1,600 suppliers with 1,600</td><td>2,560,000</td><td>0.057 s</td><td>11.732 s</td><td>206x</td></tr>
+            <tr><td><code>R4</code></td><td>a fair split, at two sizes</td><td>100,000<br>800,000</td><td>0.025 s<br>0.026 s</td><td>0.122 s<br>2,158 s</td><td>4.9x<br>about 83,000x</td></tr>
+          </tbody>
+        </table></div>
+        <p>The last row is an extreme case. Gurobi is fast on that query until the budget starts to bind, and then slow,
+          because one helper variable is bounded by every row.</p>
+        <p>Rewriting is not always faster. In a separate sweep on an 80-core server, from 100,000 to 204,800,000 rows,
+          it ran 7 to 277 times as fast as Gurobi at the largest size, and <code>R1</code> was about 10% slower at the
+          smallest.</p>
+        <p>On the solver path, almost all the time on a hard model is spent in the solver: handing over the model is
+          under 2% of any solve that takes more than 5 seconds. On an easy model the two cost about the same, and HiGHS
+          can beat Gurobi: a linear model over 1,000,000 rows took 0.25 s with HiGHS and 0.32 s with Gurobi.</p>
+        <p>The method is in <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/context/docs/performance/benchmarking/direct_solve.md"><code>context/docs/performance/benchmarking/direct_solve.md</code></a>, the solver-path findings
+          in <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/context/docs/performance/findings.md"><code>context/docs/performance/findings.md</code></a>, and the server sweep in
+          <a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/benchmark/decide/results/direct_solve/README.md"><code>benchmark/decide/results/direct_solve/README.md</code></a>.</p>
+      </section>
+
+      <section id="source">
+        <h2><a class="anchor" href="#source">Finding the code</a></h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">To read about</th><th scope="col">Start at</th></tr></thead>
+          <tbody>
+            <tr><td>the grammar</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/third_party/libpg_query/grammar/statements/select.y"><code>third_party/libpg_query/grammar/statements/select.y</code></a></td></tr>
+            <tr><td>the plan operator</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/include/duckdb/planner/operator/decide/logical_decide.hpp"><code>src/include/duckdb/planner/operator/decide/logical_decide.hpp</code></a></td></tr>
+            <tr><td>the canonical form</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/planner/decide/decide_canonicalizer.cpp"><code>src/planner/decide/decide_canonicalizer.cpp</code></a></td></tr>
+            <tr><td>rewrite rule or solver</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/optimizer/decide/decide_answer_choice.cpp"><code>src/optimizer/decide/decide_answer_choice.cpp</code></a></td></tr>
+            <tr><td>one rewrite rule</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/optimizer/decide/direct/s1_uniform_matroid_rule.cpp"><code>src/optimizer/decide/direct/s1_uniform_matroid_rule.cpp</code></a></td></tr>
+            <tr><td>the model builder</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/decidb/formulation/ilp_model_builder.cpp"><code>src/decidb/formulation/ilp_model_builder.cpp</code></a></td></tr>
+            <tr><td>the solver registry</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/decidb/solver/solver_registry.cpp"><code>src/decidb/solver/solver_registry.cpp</code></a></td></tr>
+            <tr><td>the execution operator</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/execution/operator/decide/physical_decide.cpp"><code>src/execution/operator/decide/physical_decide.cpp</code></a></td></tr>
+            <tr><td>the DIAGNOSE engines</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/src/decidb/diagnostics/decide_diagnostic_engines.cpp"><code>src/decidb/diagnostics/decide_diagnostic_engines.cpp</code></a></td></tr>
+            <tr><td>the tests</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/tree/v1.0.0/test/decide/tests"><code>test/decide/tests/</code></a></td></tr>
+            <tr><td>the language, specified</td><td><a class="src-link" href="https://github.com/huda-lab/decidb/blob/v1.0.0/context/docs/language/guide.md"><code>context/docs/language/guide.md</code></a></td></tr>
+          </tbody>
+        </table></div>
+        <p>The build commands are on the <a href="../getting-started.html#install-source">install page</a>, and the
+          research behind DeciDB is in the <a href="../about.html#research">papers</a>.</p>
+      </section>
+</article></div></div>
+</main>
+<footer class="footer" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="close">
+      <div><h2 id="close-h">Run your first DECIDE query</h2><p>Python wheels and command-line builds for macOS, Linux and Windows.</p></div>
+      <a class="btn btn--primary" href="../getting-started.html#install">Install DeciDB<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="../index.html" aria-label="DeciDB"><img class="logo logo--light" src="../assets/images/logo.svg" alt="" width="140" height="42" loading="lazy" decoding="async"><img class="logo logo--dark" src="../assets/images/logo-dark.svg" alt="" width="140" height="42" loading="lazy" decoding="async"></a>
+          <p class="footer__lede">Decision-making in your database.</p>
+        </div>
+        <div class="span-2 footer__col"><h3>Learn</h3><ul><li><a href="../getting-started.html">Install</a></li><li><a href="../docs/sql-users.html">Docs for SQL users</a></li><li><a href="../docs/developers.html">Docs for developers</a></li><li><a href="../examples.html">Examples</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Examples</h3><ul><li><a href="../examples/knapsack.html">Knapsack</a></li><li><a href="../examples/facility-location.html">Depots</a></li><li><a href="../examples/fair-allocation.html">Fair allocation</a></li><li><a href="../examples/diagnose.html">DIAGNOSE</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Project</h3><ul><li><a href="../about.html">About</a></li><li><a href="../about.html#research">Papers</a></li><li><a href="https://github.com/huda-lab/decidb">GitHub</a></li><li><a href="https://huda-lab.github.io/">HUDA Lab</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Contact</h3><ul><li><a href="mailto:support@decidb.com">Email the team</a></li><li><a href="https://github.com/huda-lab/decidb/issues">Report an issue</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 HUDA Lab, NYU Abu Dhabi and UMass Amherst</span>
+        <span>Product names and logos are trademarks of their owners.</span>
+      </div>
+  </div>
+</footer>
+<script type="module" src="../assets/system.js"></script>
+<script type="module" src="../assets/motion/motion.js"></script>
+<script type="module" src="../assets/layout/layout.js"></script>
+<script type="application/json" id="run-data">{"setups": {"items": "CREATE TABLE Items (item VARCHAR, value INT, weight INT, category VARCHAR);\nINSERT INTO Items VALUES\n    ('Laptop', 100, 20, 'tech'), ('Camera', 60, 10, 'tech'), ('Drone', 120, 30, 'tech'),\n    ('Tripod', 40, 15, 'gear'), ('Lens', 75, 12, 'gear');", "shortlist": "CREATE TABLE Films (title VARCHAR, genre VARCHAR, rating DOUBLE);\nINSERT INTO Films VALUES\n    ('Northern Lights', 'Drama', 8.6), ('Paper Boats', 'Drama', 7.9),\n    ('The Long Field', 'Drama', 8.1), ('Quiet Harbor', 'Drama', 7.2),\n    ('Laugh Track', 'Comedy', 7.4), ('Second Helping', 'Comedy', 8.0),\n    ('Odd Couples', 'Comedy', 6.9), ('Deep Orbit', 'Sci-fi', 8.8),\n    ('Red Dust', 'Sci-fi', 7.7), ('Signal', 'Sci-fi', 8.3);", "nested-quotas": "CREATE TABLE Candidates (name VARCHAR, division VARCHAR, team VARCHAR, score DOUBLE);\nINSERT INTO Candidates VALUES\n    ('Ada', 'Product', 'Design', 9.1), ('Bo', 'Product', 'Design', 8.7),\n    ('Cy', 'Product', 'Mobile', 8.9), ('Jo', 'Product', 'Web', 9.05),\n    ('Ed', 'Platform', 'Data', 9.4), ('Fa', 'Platform', 'Data', 9.3),\n    ('Gu', 'Platform', 'Infra', 6.5), ('Hu', 'Research', 'ML', 9.0),\n    ('Io', 'Research', 'ML', 8.0);", "sprint-planning": "CREATE TABLE Backlog (ticket VARCHAR, points INT);\nINSERT INTO Backlog VALUES\n    ('API-12', 5), ('API-15', 3), ('UI-4', 2), ('UI-9', 8),\n    ('DB-2', 1), ('DB-7', 5), ('OPS-3', 3), ('OPS-8', 13);", "a1": "CREATE TABLE Orders (sku VARCHAR, margin DOUBLE, min_qty INT, max_qty INT);\nINSERT INTO Orders VALUES\n    ('A-100', 4.0, 10, 50), ('B-200', -1.5, 5, 20), ('C-300', 2.5, 0, 30), ('D-400', -0.5, 3, 8);", "depot-placement": "CREATE TABLE Stores (store VARCHAR, highway VARCHAR, mile DOUBLE);\nINSERT INTO Stores VALUES\n    ('S1', 'I-10', 3), ('S2', 'I-10', 8), ('S3', 'I-10', 9), ('S4', 'I-10', 20),\n    ('S5', 'I-95', 2), ('S6', 'I-95', 6), ('S7', 'I-95', 40);", "r1": "CREATE TABLE Cargo (good VARCHAR, value_per_kg DOUBLE, available_kg DOUBLE);\nINSERT INTO Cargo VALUES\n    ('Saffron', 90, 2), ('Coffee', 12, 300), ('Tea', 9, 200), ('Rice', 1.5, 900), ('Sugar', 1.1, 800);", "fair-allocation": "CREATE TABLE Programs (program VARCHAR, need DOUBLE, max_alloc DOUBLE);\nINSERT INTO Programs VALUES\n    ('Clinic', 20, 40), ('Shelter', 30, 25), ('School', 50, 60), ('Pantry', 10, 30);", "n1": "CREATE TABLE Signals (name VARCHAR, score DOUBLE);\nINSERT INTO Signals VALUES ('alpha', 3), ('beta', 4), ('gamma', 0);", "matching": "CREATE TABLE Drivers (driver VARCHAR, km DOUBLE NOT NULL);\nINSERT INTO Drivers VALUES ('Ana', 1.0), ('Ben', 4.5), ('Cai', 7.0), ('Dee', 12.0);\n\nCREATE TABLE Pickups (pickup VARCHAR, km DOUBLE NOT NULL);\nINSERT INTO Pickups VALUES ('P1', 2.0), ('P2', 3.0), ('P3', 9.5), ('P4', 11.0);"}, "words": {"keywords": ["ALL", "AND", "AS", "ASC", "BETWEEN", "BY", "CASE", "CAST", "CREATE", "CROSS", "DESC", "DISTINCT", "ELSE", "END", "EXPLAIN", "FALSE", "FORMAT", "FROM", "GROUP", "HAVING", "IN", "INNER", "INSERT", "INTO", "IS", "JOIN", "LEFT", "LIMIT", "NOT", "NULL", "ON", "OR", "ORDER", "OUTER", "OVER", "PARTITION", "PRAGMA", "RIGHT", "SELECT", "SET", "TABLE", "THEN", "TRUE", "UNION", "USING", "VALUES", "WHEN", "WHERE", "WITH"], "decide": ["DECIDE", "DIAGNOSE", "MAXIMIZE", "MINIMIZE", "SUCH", "THAT"], "scope": ["by", "per", "when"], "types": ["BIGINT", "BOOL", "BOOLEAN", "DATE", "DECIMAL", "DOUBLE", "FLOAT", "INT", "INTEGER", "REAL", "VARCHAR"], "funcs": ["ABS", "AVG", "CEIL", "COALESCE", "COUNT", "EXP", "FLOOR", "GREATEST", "LEAST", "LN", "MAX", "MIN", "NORM", "POWER", "ROUND", "SQRT", "SUM"]}}</script>
+<script type="module" src="../engine/run.js"></script>
+<script src="../assets/js/site.js" defer></script>
+</body>
+</html>

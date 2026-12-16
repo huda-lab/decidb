@@ -1,21 +1,5 @@
-<!--hero-->
-
-<div class="container">
-  <div class="doc-layout">
-    <nav class="toc" aria-label="On this page">
-      <div class="toc-title">On this page</div>
-      <ul>
-        <li><a href="#install">Install</a></li>
-        <li><a href="#first-query">Your first query</a></li>
-        <li><a href="#python">From Python</a></li>
-        <li><a href="#next">Next steps</a></li>
-      </ul>
-    </nav>
-
-    <article class="prose">
       <section id="install">
         <h2>Install</h2>
-        <p>Three ways in: the command-line shell, the Python package, or a build from source.</p>
         <h3 id="install-cli">Command-line shell</h3>
         <p>The command-line shell is one self-contained binary. Download the archive for your platform:</p>
         <div class="table-wrap"><table>
@@ -34,10 +18,6 @@ chmod +x decidb
         <div class="note"><strong>Unsigned binaries</strong>
           <p>On macOS, right-click the binary, choose Open and confirm. On Windows, choose "More info" and then "Run
             anyway" in SmartScreen.</p></div>
-        <div class="note"><strong>Coming from 0.2</strong>
-          <p>Release 1.0 uses the spellings on this site. A query written for 0.2, such as one with <code>PER</code>
-            after a constraint, is a syntax error in 1.0; the guide's <a href="guide.html#migrating">migration
-            table</a> gives the new spelling of each.</p></div>
         <h3 id="install-python">Python</h3>
         <p>Wheels are published for Python 3.11 to 3.15 on macOS (Apple Silicon), Linux (x86-64) and Windows
           (x86-64).</p>
@@ -46,10 +26,10 @@ chmod +x decidb
 con = decidb.connect()
 con.sql("SELECT 42").fetchall()<!--/python-->
         <h3 id="install-gurobi">Gurobi (optional)</h3>
-        <p>Every build solves with HiGHS, which is bundled. DeciDB also uses Gurobi 9.5 to 13 when it finds one, with
-          its license: Gurobi is faster on large models and takes a few that HiGHS cannot (see the guide's
-          <a href="guide.html#solvers">solvers</a>). DeciDB finds Gurobi through <code>GUROBI_HOME</code>, the library
-          path, or Gurobi's default install folder.</p>
+        <p>DeciDB includes the HiGHS solver. If Gurobi 9.5 to 13 and its license are installed, DeciDB uses Gurobi
+          instead. Gurobi can be faster on large, hard problems and can solve a few queries that HiGHS cannot (see <a
+          href="docs/sql-users.html#solvers">solvers</a>). DeciDB finds Gurobi through <code>GUROBI_HOME</code>, the
+          library path, or Gurobi's default install folder.</p>
         <h3 id="install-source">Build from source</h3>
         <p>You need a C++17 compiler, CMake 3.15+, Python 3 and Git; Ninja is used when present.</p>
 <!--bash-->git clone {{GITHUB}}.git
@@ -71,8 +51,8 @@ ninja -C build/release<!--/bash-->
 INSERT INTO Items VALUES
     ('Laptop', 100, 20, 'tech'), ('Camera', 60, 10, 'tech'), ('Drone', 120, 30, 'tech'),
     ('Tripod', 40, 15, 'gear'), ('Lens', 75, 12, 'gear');<!--/sql-->
-        <p>Which items should go in a bag that holds 50 kg, to carry the most value?</p>
-<!--sql run="items" dec="take" on="take"-->SELECT item, value, weight, x AS take
+        <p>Which items should go in a 50 kg bag to carry the most value?</p>
+<!--sql run="items" dec="take" on="take" static-->SELECT item, value, weight, x AS take
 FROM Items
 DECIDE x(BOOL)
 SUCH THAT SUM(x * weight) <= 50
@@ -80,7 +60,7 @@ MAXIMIZE SUM(x * value);<!--/sql-->
         <p>The query returns every row, with the decision <code>x</code> filled in: 1 for the laptop, camera and
           lens, 0 for the rest. Together they weigh 42 kg and are worth 235, and no other choice under 50 kg is worth
           more.</p>
-        <p>The <a href="guide.html">guide</a> takes this query apart clause by clause and builds on it.</p>
+        <p>The <a href="docs/sql-users.html">documentation</a> explains each clause of this query.</p>
       </section>
 
       <section id="python">
@@ -99,14 +79,35 @@ answer = con.sql("""
 """).df()<!--/python-->
       </section>
 
+            <section id="upgrading">
+        <h2>Upgrading from 0.2</h2>
+        <p>The language changed in 1.0, and a query in an old spelling stops with an error. <code>per</code> and
+          <code>when</code> now come before a constraint, and <code>by</code> says which rows a sum reads:</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Old spelling</th><th>Write instead</th></tr></thead>
+          <tbody>
+            <tr><td><code>DECIDE T.x(INT)</code></td><td><code>DECIDE per T: x(INT)</code></td></tr>
+            <tr><td><code>DECIDE scalar x(INT)</code></td><td><code>DECIDE per (): x(INT)</code></td></tr>
+            <tr><td><code>SUM(x) &lt;= 2 PER g</code></td><td><code>per g: SUM(x) by (g) &lt;= 2</code></td></tr>
+            <tr><td><code>SUM(x) &gt;= 2 WHEN c</code></td><td><code>when c: SUM(x) &gt;= 2</code></td></tr>
+            <tr><td><code>SUM(x * h) WHEN c</code> inside an expression</td><td><code>SUM(when c: x * h)</code></td></tr>
+            <tr><td><code>MAXIMIZE SUM(e) WHEN c</code></td><td><code>MAXIMIZE when c: SUM(e)</code></td></tr>
+            <tr><td><code>MINIMIZE MAX(SUM(e)) PER g</code></td><td><code>MINIMIZE max(per g: SUM(e) by (g))</code></td></tr>
+            <tr><td><code>D.x</code> to name a decision</td><td><code>x</code></td></tr>
+          </tbody>
+        </table></div>
+        <p>Two meanings changed as well. <code>per g: SUM(x) &lt;= 10</code> without <code>by</code> limits the total over
+          all rows, so write <code>by (g)</code> to limit each group's own total. A NULL in the data no longer stops the
+          query: it is <a href="docs/sql-users.html#nulls">skipped</a>.</p>
+      </section>
+
       <section id="next">
         <h2>Next steps</h2>
         <div class="refs refs--3">
-          <a class="ref" href="guide.html"><h3>Guide</h3><p>Each clause in the order you write it: DECIDE, SUCH THAT, then the objective.</p></a>
-          <a class="ref" href="examples.html"><h3>Examples</h3><p>Twenty complete problems with data, query and answer.</p></a>
-          <a class="ref" href="demo.html"><h3>Live demo</h3><p>Edit and run DECIDE queries in the browser, with nothing to install.</p></a>
+          <a class="ref" href="docs/sql-users.html"><h3>Documentation</h3><p>How to write decisions, constraints and
+            objectives.</p></a>
+          <a class="ref" href="examples.html"><h3>Examples</h3><p>Twenty decision problems, with queries you can edit
+            and run in your browser.</p></a>
+          <a class="ref" href="docs/sql-users.html#diagnose"><h3>When there's no answer</h3><p>Put DIAGNOSE in front of a query to see what to change.</p></a>
         </div>
       </section>
-    </article>
-  </div>
-</div>

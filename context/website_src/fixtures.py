@@ -43,36 +43,12 @@ DECIDE ship(INT), per D.depotID: reserve(REAL)
 SUCH THAT ship <= S.demand AND {CLAUSES}
 MAXIMIZE SUM(ship)""",
     },
-    "deck-obj": {
-        "setup": DECK_SETUP,
-        "template": """SELECT S.shipmentID, ship
-FROM Shipment S JOIN Depot D USING (depotID)
-DECIDE ship(INT), per D: open(BOOL), per (): cap(INT)
-SUCH THAT ship <= S.demand * open AND SUM(ship) >= 100 AND cap <= 500
-{CLAUSES}""",
-    },
     "items": {
         "setup": ITEMS_SETUP,
         "template": """SELECT item, x
 FROM Items
 DECIDE x(BOOL)
 SUCH THAT {CLAUSES}
-MAXIMIZE SUM(x * value)""",
-    },
-    "items-int": {
-        "setup": ITEMS_SETUP,
-        "template": """SELECT item, x
-FROM Items
-DECIDE x(INT)
-SUCH THAT x <= 3 AND {CLAUSES}
-MAXIMIZE SUM(x * value)""",
-    },
-    "items-real": {
-        "setup": ITEMS_SETUP,
-        "template": """SELECT item, x
-FROM Items
-DECIDE x(REAL)
-SUCH THAT x <= 3 AND {CLAUSES}
 MAXIMIZE SUM(x * value)""",
     },
     "category-rules": {
@@ -95,14 +71,6 @@ for _ex in EX.EXAMPLES:
     FIXTURES.setdefault(_ex["slug"], {})
     FIXTURES[_ex["slug"]]["setup"] = _ex["setup"]
 
-FIXTURES["items-two"] = {
-    "setup": ITEMS_SETUP,
-    "template": """SELECT item, x, b
-FROM Items
-DECIDE x(INT), b(BOOL)
-SUCH THAT x <= 3 AND {CLAUSES}
-MAXIMIZE SUM(x * value)""",
-}
 FIXTURES["r1"] = {
     "setup": """CREATE TABLE Cargo (good VARCHAR, value_per_kg DOUBLE, available_kg DOUBLE);
 INSERT INTO Cargo VALUES
@@ -129,7 +97,7 @@ SUCH THAT make <= capacity
 MINIMIZE SUM(make * make_cost);""",
 }
 
-# the documentation pages' own databases: each docs_fixtures/<name>.py defines FIXTURES = {...}; a name may not repeat
+# databases for one page each: each docs_fixtures/<name>.py defines FIXTURES = {...}; a name may not repeat
 for _path in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs_fixtures", "*.py"))):
     _scope = {}
     exec(compile(open(_path).read(), _path, "exec"), _scope)

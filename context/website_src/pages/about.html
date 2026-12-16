@@ -1,39 +1,10 @@
-<!--hero-->
-
-<div class="container">
-  <div class="doc-layout">
-    <nav class="toc" aria-label="On this page">
-      <div class="toc-title">On this page</div>
-      <ul>
-        <li><a href="#idea">The idea</a></li>
-        <li><a href="#research">Research</a></li>
-        <li><a href="#team">Team</a></li>
-        <li><a href="#how">How it is built</a></li>
-      </ul>
-    </nav>
-
-    <article class="prose">
-      <section id="idea">
-        <h2><a class="anchor" href="#idea">The idea</a></h2>
-        <p class="lead"><code>WHERE</code> filters one row at a time. <code>DECIDE</code> constrains the whole set of
-          decisions at once.</p>
-        <p>Package queries asked a database for a <em>set</em> of rows that satisfies constraints over the set: a meal
-          plan under a calorie budget, a portfolio within a risk limit. DeciDB generalizes them from choosing rows to
-          deciding numbers (yes or no, whole quantities, continuous amounts), one per row, per key or for the whole
-          query, and from linear rules to quadratic ones, such as a sum of squares or a product of two decisions.</p>
-        <p>Three scope words say which rows a rule covers: <code>when</code> keeps the rows where a condition holds,
-          <code>per</code> writes one copy of the rule for each group, and <code>by</code> says which rows each sum adds
-          up. They come from the DECIDE language proposal, which DeciDB builds in part; the guide lists
-          <a href="guide.html#roadmap">what is not built yet</a>.</p>
-      </section>
-
       <section id="research">
         <h2><a class="anchor" href="#research">Research</a></h2>
         <div class="paper">
           <div>
             <h3 class="paper__title">DeciDB: In-Database Processing of Decision Queries</h3>
             <p>Anh L. Mai, Filip Milisov, Hatim Rehmanjee, Azza Abouzied, Peter J. Haas, Alexandra Meliou</p>
-            <p>Submitted to CIDR 2027</p>
+            <p>Accepted at CIDR 2027</p>
           </div>
           <a class="link" href="assets/DeciDB_Paper.pdf" target="_blank" rel="noopener noreferrer">Read paper</a>
         </div>
@@ -88,23 +59,21 @@
         <h2><a class="anchor" href="#how">How it is built</a></h2>
         <dl class="kv">
           <dt><a href="https://duckdb.org" target="_blank" rel="noopener noreferrer">DuckDB</a></dt>
-          <dd>The embeddable analytical engine DeciDB extends: parser, binder, optimizer and execution each own one part
-            of a DECIDE query.</dd>
+          <dd>The embeddable analytical database that DeciDB extends. <code>DECIDE</code> is built into its parser,
+            binder, optimizer and execution engine.</dd>
           <dt><a href="https://www.gurobi.com/" target="_blank" rel="noopener noreferrer">Gurobi</a></dt>
-          <dd>Used when its library and license are present: every model class, and the fastest on these workloads.</dd>
+          <dd>Used when its library and license are present. It can solve every query DeciDB supports.</dd>
           <dt><a href="https://highs.dev/" target="_blank" rel="noopener noreferrer">HiGHS</a></dt>
-          <dd>Bundled and open source: LP, MILP and convex QP, with no setup.</dd>
-          <dt><a href="features.html#rewriting">Query rewriting</a></dt>
-          <dd>Rules that recognize nine problem classes with an exact relational answer and rewrite the query to
-            compute it with relational operators, skipping the solver.</dd>
+          <dd>An open-source solver that is included with DeciDB. It can solve everything except the harder quadratic
+            queries.</dd>
+          <dt><a href="docs/sql-users.html#no-solver">Query rewriting</a></dt>
+          <dd>Nine kinds of problem have an exact answer that sorting and joins can compute. DeciDB recognizes them and starts
+            no solver.</dd>
           <dt>Testing</dt>
-          <dd>A Python suite that checks each answer against an independent model solved by Gurobi, and each refusal
-            against its message, run on each solver and with query rewriting on and off.</dd>
+          <dd>A Python suite checks each answer against an independent model solved by Gurobi, and each error against
+            its expected message. It runs on each solver, with query rewriting on and off.</dd>
           <dt>Distribution</dt>
           <dd>Tagged releases ship command-line binaries for macOS, Linux and Windows, and Python wheels.</dd>
         </dl>
+        <p>The <a href="docs/developers.html">documentation for developers</a> has the details.</p>
       </section>
-
-    </article>
-  </div>
-</div>

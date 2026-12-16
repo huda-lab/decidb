@@ -1,0 +1,735 @@
+      <p class="lead">This page describes release 1.0.0, and file names link to that release on GitHub. For more detail
+        on any part, see the internal documentation in <code>context/docs/README.md</code>.</p>
+
+      <section id="duckdb">
+        <h2><a class="anchor" href="#duckdb">A clause inside DuckDB</a></h2>
+        <p>DeciDB is a fork of DuckDB, not an extension. <code>DECIDE</code> is a clause of <code>SELECT</code> with its own
+          plan operator, so it composes with joins, subqueries and views, and the solve runs in the same process as the
+          scan. The solver sees one snapshot of the rows.</p>
+        <p>SQL without <code>DECIDE</code> keeps its meaning. <code>when</code>, <code>per</code> and <code>by</code> are
+          keywords only while the lexer is inside a DECIDE clause, so <code>CASE WHEN</code>, <code>GROUP BY</code> and a
+          column named <code>per</code> work as before. <code>DECIDE</code>, <code>SUCH</code>, <code>MAXIMIZE</code>,
+          <code>MINIMIZE</code> and <code>DIAGNOSE</code> are reserved. DuckDB's own SQL test suite runs on the DeciDB
+          build.</p>
+      </section>
+
+      <section id="pipeline">
+        <h2><a class="anchor" href="#pipeline">The pipeline</a></h2>
+        <p>The optimizer chooses one of two ways to answer a query:</p>
+        <div class="flow">
+          <div class="flow__box"><strong>The query</strong><p>parsed, bound and put in one canonical form</p></div>
+          <div class="flow__arrow" aria-hidden="true">→</div>
+          <div class="flow__ways">
+            <div class="flow__box"><strong><a href="#rewriting">Rewriting</a></strong><p>a known problem class becomes ordinary database operators</p></div>
+            <div class="flow__box"><strong><a href="#solvers">Solver</a></strong><p>anything else becomes a model for HiGHS or Gurobi</p></div>
+          </div>
+          <div class="flow__arrow" aria-hidden="true">→</div>
+          <div class="flow__box"><strong>The rows</strong><p>with every decision filled in as a column</p></div>
+        </div>
+        <p>The pipeline has eight stages, each responsible for one kind of behavior. Stages 1 to 5 run while the
+          statement is prepared; stage 8 runs when the plan executes, and stages 6 and 7 run inside it.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Stage</th><th>Owns</th><th>Code</th></tr></thead>
+          <tbody>
+            <tr><td>1. Parser</td><td>the grammar, the gated keywords, the parsed clause with the user's text</td><td><code>src/parser/decide/</code></td></tr>
+            <tr><td>2. Binder</td><td>decisions and their keys, scopes, types, reducers</td><td><code>src/planner/expression_binder/decide/</code></td></tr>
+            <tr><td>3. Logical plan</td><td>the <code>LogicalDecide</code> operator, serialization</td><td><code>src/planner/operator/decide/</code></td></tr>
+            <tr><td>4. Canonicalizer</td><td>one shape per clause: decisions left, bound right, one spelling per product; the check of each clause's degree</td><td><code>src/planner/decide/</code></td></tr>
+            <tr><td>5. Optimizer</td><td>rewrite rule or solver, then a formulation for each construct</td><td><code>src/optimizer/decide/</code></td></tr>
+            <tr><td>6. Model</td><td>variables, rows, bounds and the quadratic matrix, naming no solver</td><td><code>src/decidb/formulation/</code></td></tr>
+            <tr><td>7. Solver</td><td>Gurobi and HiGHS behind one interface, one set of statuses, time limits</td><td><code>src/decidb/solver/</code></td></tr>
+            <tr><td>8. Execution</td><td>buffer the rows, evaluate the clauses, solve, write decisions back as columns</td><td><code>src/execution/operator/decide/</code></td></tr>
+          </tbody>
+        </table></div>
+        <p>Three rules hold across the stages:</p>
+        <ul>
+          <li><strong>Shape is decided once.</strong> Only stage 4 picks a clause's form, and every clause a later stage adds
+            goes back through it. This is a canonical form in the compiler sense.</li>
+          <li><strong>The operator is a pipeline breaker.</strong> It reads all of its input before it returns a row, as a
+            sort does.</li>
+          <li><strong>Messages quote the user's text.</strong> Each expression keeps its position in the query, so an error
+            never prints an internal tree.</li>
+        </ul>
+
+        <h3 id="one-query"><a class="anchor" href="#one-query">One query, end to end</a></h3>
+        <p>This query picks from five items, with a weight limit and at most one item of each category:</p>
+<!--sql run="items" dec="x" on="x"-->SELECT item, category, x
+FROM Items
+DECIDE x(BOOL)
+SUCH THAT SUM(x * weight) <= 40
+      AND per category: SUM(x) by (category) <= 1
+MAXIMIZE SUM(x * value);<!--/sql-->
+        <p>The plan is DuckDB's, with one operator added:</p>
+<!--plan check="items"-->SELECT item, category, x
+FROM Items
+DECIDE x(BOOL)
+SUCH THAT SUM(x * weight) <= 40
+      AND per category: SUM(x) by (category) <= 1
+MAXIMIZE SUM(x * value);<!--/plan-->
+        <p><code>DECIDB_DUMP_MODEL=1</code> prints the model that operator builds: one column per item, one row for the
+          weight and one for each category. Every objective is stored as a minimization, so the values are negated.</p>
+<!--model check="items" lines="col,row" dump-only-->SELECT item, category, x
+FROM Items
+DECIDE x(BOOL)
+SUCH THAT SUM(x * weight) <= 40
+      AND per category: SUM(x) by (category) <= 1
+MAXIMIZE SUM(x * value);<!--/model-->
+        <p>For a walk through every stage, see <code>context/docs/pipeline/trace_life_of_a_query.md</code>.</p>
+      </section>
+
+      <section id="formulation">
+        <h2><a class="anchor" href="#formulation">From clause to model</a></h2>
+        <p>A per-row decision becomes one solver variable per row; a keyed decision, one per class of its key; a
+          <code>per ()</code> decision, one. A bound on a single decision moves into that variable's box instead of taking a
+          row. What a linear solver cannot state is lowered:</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Construct</th><th>Model</th></tr></thead>
+          <tbody>
+            <tr><td><code>ABS(e)</code></td><td>a helper above <code>e</code> and <code>-e</code>; pinned from above, natively or by a sign binary, where the clause does not already push it down</td></tr>
+            <tr><td><code>MAX(e) &lt;= K</code>, <code>MIN(e) &gt;= K</code></td><td>one bound per member</td></tr>
+            <tr><td>other <code>MIN</code> and <code>MAX</code></td><td>a helper per group, linked to its members by Big-M rows where the direction needs it</td></tr>
+            <tr><td><code>e &lt;&gt; K</code></td><td>two conditional rows on a binary, or one plain row when only one side is reachable</td></tr>
+            <tr><td><code>b * x</code> with <code>b</code> a <code>BOOL</code></td><td>a McCormick envelope, exact once <code>x</code> is bounded</td></tr>
+            <tr><td><code>x IN (...)</code></td><td>one binary per value</td></tr>
+            <tr><td><code>norm(e, 0)</code></td><td>one binary per row, linked both ways</td></tr>
+            <tr><td><code>POWER(e, 2)</code>, <code>x * y</code></td><td>entries of the quadratic matrix</td></tr>
+          </tbody>
+        </table></div>
+        <p>Each Big-M is computed from the range its row can reach on the data; there is no preset constant. When a
+          range is infinite, a solver that states the construct natively still answers, and otherwise the query is
+          refused with the name of the decision to bound. A guessed constant could cut off the best answer without any
+          warning.</p>
+        <p>For more, see <code>context/docs/pipeline/05_optimizer/done.md</code> and
+          <code>context/docs/pipeline/06_model_formulation/done.md</code>.</p>
+      </section>
+
+      <section id="solvers">
+        <h2><a class="anchor" href="#solvers">Solvers</a></h2>
+        <p>The backends sit in one registry, in order of preference. Gurobi is loaded at run time and taken when its library
+          and a license are present; HiGHS is compiled in. The choice is made once per query, at plan time, because the
+          formulation depends on it.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Model class</th><th>A query needs it when</th><th>HiGHS</th><th>Gurobi</th></tr></thead>
+          <tbody>
+            <tr><td>LP, ILP, MILP</td><td>its clauses are linear</td><td class="yes">yes</td><td class="yes">yes</td></tr>
+            <tr><td>convex QP</td><td>it minimizes squares, each over one <code>REAL</code> decision</td><td class="yes">yes</td><td class="yes">yes</td></tr>
+            <tr><td>singular convex QP</td><td>a square reads two or more decisions</td><td class="no">refused</td><td class="yes">yes</td></tr>
+            <tr><td>MIQP</td><td>a quadratic objective sits beside an integer column</td><td class="no">refused</td><td class="yes">yes</td></tr>
+            <tr><td>non-convex QP</td><td>it maximizes squares, weights a square by data, or multiplies two decisions</td><td class="no">refused</td><td class="yes">yes</td></tr>
+            <tr><td>quadratic constraints</td><td>a square or a product is in <code>SUCH THAT</code></td><td class="no">refused</td><td class="yes">yes</td></tr>
+          </tbody>
+        </table></div>
+        <p>A refusal comes before any row is read. Both solvers run with integrality, feasibility and optimality tolerances
+          of 1e-6 and, by default, a relative gap of 0. <code>decide_mip_gap</code> sets the gap.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Environment variable</th><th>Effect</th></tr></thead>
+          <tbody>
+            <tr><td><code>DECIDB_TIME_LIMIT</code></td><td>seconds per solve, 300 by default</td></tr>
+            <tr><td><code>DECIDB_FORCE_SOLVER</code></td><td><code>highs</code> or <code>gurobi</code>; also turns query rewriting off</td></tr>
+            <tr><td><code>DECIDB_DUMP_MODEL</code></td><td><code>1</code> prints each model to stderr; a path appends it to a file</td></tr>
+            <tr><td><code>DECIDB_NATIVE_CONSTRUCTS</code></td><td><code>off</code> or <code>force</code>: lower every construct, or state natively every one the solver can</td></tr>
+          </tbody>
+        </table></div>
+        <p>For more, see <code>context/docs/pipeline/07_solver/done.md</code>.</p>
+      </section>
+
+      <section id="rewriting">
+        <h2><a class="anchor" href="#rewriting">Query rewriting</a></h2>
+        <p>Some problem classes have an exact answer that sorting, ranking and running totals compute. When a query is
+          provably in one, the optimizer replaces the DECIDE operator with a plan of ordinary DuckDB operators, and no model
+          is built. The source and <code>EXPLAIN</code> call this <em>direct solve</em>.</p>
+        <p>Each class is one transformation rule, in the Volcano and Cascades sense: it replaces a subtree of the plan with an
+          equivalent one. It runs in the DECIDE optimizer, once per DECIDE node:</p>
+        <ol>
+          <li><strong>Check.</strong> The driver offers the bound DECIDE operator to each registered rule in turn. A rule reads
+            the operator, never the data or its statistics, and proves every fact its plan relies on. Anything it cannot
+            read exactly makes it decline, and the query goes to the solver.</li>
+          <li><strong>Read the source.</strong> The driver builds one reader of DECIDE's input for the whole plan. A limit that
+            is an aggregate of the data joins the rows as a side table.</li>
+          <li><strong>Apply.</strong> The rule builds its replacement plan over that reader, from projections, windows,
+            aggregates and joins.</li>
+          <li><strong>Adapt.</strong> A small adapter gives that plan the DECIDE operator's columns, so the rest of the
+            query is unaffected.</li>
+          <li><strong>Simplify.</strong> DuckDB's expression rewriter runs over the new plan, and DuckDB's other passes then
+            treat it as any plan.</li>
+        </ol>
+        <p>The rules are disjoint: at most one can apply, so there is no choice by cost. There is no way back at run time
+          either: a rewritten plan cannot hand the query to a solver, which is why a rule proves everything first.</p>
+        <p>The best two films per genre, rewritten:</p>
+<!--plan check="shortlist" title="At most two films per genre" label="Rewritten: the operators DuckDB runs"-->SELECT title, genre, rating, pick
+FROM Films
+DECIDE pick(BOOL)
+SUCH THAT SUM(pick) by (genre) <= 2
+MAXIMIZE SUM(rating * pick);<!--/plan-->
+        <p>Reading the plan from the bottom, a scan reads the genre and the rating, projections compute each row's group
+          and score, the window ranks each genre, and projections set <code>pick</code> to 1 on the first two. The join
+          then fetches <code>title</code> for the finished rows, so the wide column never enters the sort.</p>
+
+        <h3 id="shapes"><a class="anchor" href="#shapes">Three plan shapes</a></h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Shape</th><th>Rules</th><th>How it computes the answer</th></tr></thead>
+          <tbody>
+            <tr><td>Ranked prefix</td><td><a href="#s1">S1</a>, <a href="#s2">S2</a>, <a href="#s3">S3</a></td><td>a window ranks each group's rows, and the answer is a prefix of the ranking</td></tr>
+            <tr><td>Group then join</td><td><a href="#a2">A2</a>, <a href="#r1">R1</a>, <a href="#r4">R4</a>, <a href="#n1">N1</a></td><td>a hash aggregate reduces each group to one row that holds its answer, and a second read joins it back</td></tr>
+            <tr><td>Verify then stream</td><td><a href="#a1">A1</a>, <a href="#o1">O1</a></td><td>a first read checks every row, and a second computes each answer as its row passes</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="every-row"><a class="anchor" href="#every-row">Every row is read</a></h3>
+        <p>The solver reads every row before it answers, so a bad value on the last row raises an error even under
+          <code>LIMIT 1</code>. A rewritten plan must do the same. A hash aggregate holds every row before it gives one,
+          so its checks have run. A window gives its groups back one by one, so a check on a group stands in a
+          materialized stage that runs to its end first. A streaming plan holds nothing, so it computes one verdict over
+          all rows, and its second read waits for it.</p>
+
+        <h3 id="rules"><a class="anchor" href="#rules">The nine rules</a></h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th><code>EXPLAIN</code> name</th><th>Class</th><th>How the plan answers</th></tr></thead>
+          <tbody>
+            <tr><td><a href="#s1"><code>S1_<wbr>UNIFORM_<wbr>MATROID</code></a></td><td>best rows by score, under count limits</td><td>rank per group, keep a prefix</td></tr>
+            <tr><td><a href="#s2"><code>S2_<wbr>LAMINAR_<wbr>MATROID</code></a></td><td>the same, under quotas that nest</td><td>one rank per quota level, finest first</td></tr>
+            <tr><td><a href="#s3"><code>S3_<wbr>MAX_<wbr>CARDINALITY_<wbr>KNAPSACK</code></a></td><td>as many rows as fit one budget</td><td>sort by weight, longest running total that fits</td></tr>
+            <tr><td><a href="#a1"><code>A1_<wbr>SEPARABLE_<wbr>BOX</code></a></td><td>each row alone in its own range</td><td>an end of the range or the turning point</td></tr>
+            <tr><td><a href="#a2"><code>A2_<wbr>SINGLE_<wbr>FACILITY_<wbr>LOCATION</code></a></td><td>one shared value closest to every row</td><td>weighted mean or weighted median per group</td></tr>
+            <tr><td><a href="#r1"><code>R1_<wbr>CONTINUOUS_<wbr>KNAPSACK</code></a></td><td>fractional amounts under one budget</td><td>fill in order of value per unit</td></tr>
+            <tr><td><a href="#r4"><code>R4_<wbr>MAX_<wbr>MIN_<wbr>FAIRNESS</code></a></td><td>raise the smallest share under one budget</td><td>one level per group, joined back</td></tr>
+            <tr><td><a href="#n1"><code>N1_<wbr>EUCLIDEAN_<wbr>BALL</code></a></td><td>a linear goal inside one sum of squares</td><td>scale the goal's coefficients to the limit</td></tr>
+            <tr><td><a href="#o1"><code>O1_<wbr>MONGE_<wbr>ASSIGNMENT</code></a></td><td>one-to-one matching by position</td><td>rank both sides and pair equal ranks</td></tr>
+          </tbody>
+        </table></div>
+        <p>Each section below gives the shape a query must have, the algorithm, why its answer is exact, and what it costs.</p>
+
+    <h3 id="s1"><a class="anchor" href="#s1">S1: choose rows by score</a></h3>
+    <p>S1 chooses rows by score, with limits on how many: one <code>BOOL</code> per row, a count limit per group or over
+      all rows, and a linear score.</p>
+    <p>Its class is the <strong>uniform matroid</strong>: the family of every set of at most <em>k</em> items. On a
+      matroid, choosing items greedily by weight gives an optimum.</p>
+    <p><strong>The shape.</strong> A query is S1 when it has:</p>
+    <ul>
+      <li>one decision, a <code>BOOL</code> per row;</li>
+      <li>count limits on <code>SUM(x)</code> (<code>&lt;=</code>, <code>&lt;</code>, <code>&gt;=</code>,
+        <code>&gt;</code>, <code>=</code>, or several forming one interval), all with the same <code>by</code> key and
+        the same <code>when</code>. The body's constant coefficients must add up to exactly 1 or -1, so
+        <code>SUM(2*x - x)</code> and <code>SUM(-x)</code> are counts;</li>
+      <li>limits that are constants below 1e20 in magnitude, values of the row, or aggregates of the group, such as
+        <code>SUM(x) &lt;= 0.1 * COUNT(*)</code> for the best tenth of the rows;</li>
+      <li>a linear objective <code>SUM(score * x)</code>, maximized or minimized, or none;</li>
+      <li>other clauses only to fix single rows: <code>x = 1</code>, <code>x &lt;= flag</code>, under a
+        <code>when</code> or not.</li>
+    </ul>
+    <p><strong>The algorithm.</strong> For each group, with lower limit <em>L</em> and upper limit <em>U</em>:</p>
+    <ol class="steps">
+      <li><strong>Score.</strong> Compute each row's score, oriented so that a positive score improves the
+        objective.</li>
+      <li><strong>Rank.</strong> Number the rows by score, best first, with <code>ROW_NUMBER</code> over the
+        group.</li>
+      <li><strong>Size.</strong> With <em>p</em> rows of positive score, take <em>k</em> =
+        <code>LEAST(U, GREATEST(L, p))</code> rows, less the rows fixed to 1.</li>
+      <li><strong>Choose.</strong> Set <code>x = 1</code> on the rows ranked within <em>k</em>.</li>
+    </ol>
+    <p><strong>Why it is exact.</strong> For any fixed count <em>m</em>, the <em>m</em> best scores are optimal:
+      swapping a chosen row for an unchosen one with a higher score cannot lower the total. The total grows while the
+      next score is positive and shrinks once it is negative, so the best count with no limit is <em>p</em>, and
+      clamping <em>p</em> into [<em>L</em>, <em>U</em>] gives the best count within the limits. A group with
+      <em>L</em> &gt; <em>U</em> raises the solver's infeasible error.</p>
+    <p><strong>Cost.</strong> One read of the source and one sort per group, in a window that holds every row. A limit read from the data, such as the best tenth of the rows, adds a stage that checks every group before the first row leaves.</p>
+    <p>In this example each genre gets one or two films, and only films rated above 8 improve the objective:</p>
+<!--sql title="One or two films per genre, preferring those rated above 8" run="shortlist" direct="S1_UNIFORM_MATROID" dec="pick" on="pick"-->SELECT title, genre, rating, pick
+FROM Films
+DECIDE pick(BOOL)
+SUCH THAT SUM(pick) by (genre) >= 1
+      AND SUM(pick) by (genre) <= 2
+MAXIMIZE SUM((rating - 8) * pick)
+ORDER BY genre, rating DESC;<!--/sql-->
+    <p>Drama and Sci-fi each have two films rated above 8, so <em>p</em> = 2 and both are chosen. Comedy has none, so
+      <em>p</em> = 0 and the lower limit sets <em>k</em> = 1: its best film, Second Helping at exactly 8, is chosen at
+      no cost to the objective.</p>
+    <p class="rule__src">Code: <code>src/optimizer/decide/direct/s1_uniform_matroid_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_s1_uniform_matroid.py</code>.</p>
+
+    <h3 id="s2"><a class="anchor" href="#s2">S2: the best rows under nested quotas</a></h3>
+    <p>S2 chooses the best rows under nested quotas: upper count limits whose groups nest, such as teams inside
+      divisions inside a company-wide total.</p>
+    <p>A family of sets is <strong>laminar</strong> when any two of its sets are either disjoint or one contains the
+      other. Upper quotas over a laminar family form a <strong>laminar matroid</strong>, where a greedy choice is still
+      exact if it runs level by level, finest first.</p>
+    <p><strong>The shape.</strong> A query is S2 when it has:</p>
+    <ul>
+      <li>one <code>BOOL</code> per row and a linear score, as S1 reads them;</li>
+      <li>two or more upper count limits (<code>SUM(x) &lt;= k</code> or <code>&lt; k</code>) on different scopes,
+        where a scope is a clause's <code>by</code> key, <code>when</code> and <code>per</code>. Clauses with the same
+        scope form one level, whose cap is the least of theirs;</li>
+      <li>levels that form a chain: each coarser level's <code>by</code> key is a subset of the finer one's, compared
+        as sets, with no <code>when</code> or the same one;</li>
+      <li>caps that are constants below 1e20, values of the row, or aggregates of the group.</li>
+    </ul>
+    <p>The nesting is proved from the query's text; the data is never consulted. <code>by (department)</code> beside
+      <code>by (division)</code> declines even when every department lies in one division, because the rule is chosen
+      once, when the plan is built, and the rule reads no functional dependencies.</p>
+    <p><strong>The algorithm.</strong></p>
+    <ol class="steps">
+      <li><strong>Finest level.</strong> Rank each group's rows by score and keep those ranked within the group's
+        remaining cap (its cap less its rows fixed to 1).</li>
+      <li><strong>Each coarser level.</strong> Rank, in its own groups, only the rows the level before it keeps
+        (<code>ROW_NUMBER</code> partitioned by the group and the previous level's keep flag), and keep those within
+        its cap.</li>
+      <li><strong>Choose.</strong> A row is chosen when the last level keeps it and its score improves the
+        objective.</li>
+    </ol>
+    <p><strong>Why it is exact.</strong> Within a finest group of cap <em>q</em>, only its <em>q</em> best positive
+      rows can ever be useful. Once a quota's children are processed, any feasible selection can be swapped for one at
+      least as good that uses only their survivors, so the parent loses nothing by ranking only the survivors. Each
+      stage only removes rows, so a quota met below stays met. Ranking each level over all of its rows would be wrong:
+      a division of cap 2 holding scores 9, 8 and 7, where 9 and 8 share a department of cap 1, must choose 9 and
+      7.</p>
+    <p><strong>Cost.</strong> One sort per level.</p>
+<!--sql title="At most one hire per team, two per division, four in all" run="nested-quotas" direct="S2_LAMINAR_MATROID" dec="hire" on="hire"-->SELECT name, division, team, score, hire
+FROM Candidates
+DECIDE hire(BOOL)
+SUCH THAT SUM(hire) by (division, team) <= 1
+      AND SUM(hire) by (division) <= 2
+      AND SUM(hire) <= 4
+MAXIMIZE SUM(score * hire);<!--/sql-->
+    <p>The team level drops Bo, Fa and Io, the second candidates of their teams. The division level keeps Ada and Jo
+      in Product, above Cy. The company level keeps the four best survivors, Ed, Ada, Jo and Hu, and drops Gu.</p>
+    <p class="rule__src">Code: <code>src/optimizer/decide/direct/s2_laminar_matroid_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_s2_laminar_matroid.py</code>.</p>
+
+    <h3 id="s3"><a class="anchor" href="#s3">S3: as many rows as fit one budget</a></h3>
+    <p>S3 chooses as many rows as fit one budget: every chosen row is worth the same, rows differ in weight, and one
+      budget limits the total weight. It also covers the mirror problem, the fewest rows that reach a minimum.</p>
+    <p>The class is the <strong>maximum-cardinality knapsack</strong>. A knapsack whose rows have different values is
+      the general 0-1 knapsack, which has no greedy answer and stays on the solver.</p>
+    <p><strong>The shape.</strong> A query is S3 when it has:</p>
+    <ul>
+      <li>one <code>BOOL</code> per row;</li>
+      <li>exactly one aggregate clause, <code>SUM(w*x) &lt;= B</code> with a maximized count, or
+        <code>SUM(w*x) &gt;= B</code> with a minimized count, per <code>by</code> group or over all rows;</li>
+      <li>weights of any sign, zero included. Constant weights that add up to exactly 1 or -1 make the body a count,
+        which is S1's, so S3 declines it and the two rules stay disjoint;</li>
+      <li>a limit that is a constant below 1e20, a value of the row (the group's tightest), or an aggregate of the
+        group;</li>
+      <li>an objective that is a positive constant times the count, and other clauses only to fix single rows.</li>
+    </ul>
+    <p><strong>The algorithm.</strong> For each group:</p>
+    <ol class="steps">
+      <li><strong>Sort.</strong> Order the free rows by weight, lightest first (heaviest first for a minimum).</li>
+      <li><strong>Running total.</strong> One window computes the running total of the weights and each row's rank.
+        Both share one partition and one order, so DuckDB sorts once and a row's rank is the position at which its
+        total is summed; two sorts could order tied rows differently.</li>
+      <li><strong>Size.</strong> A second window finds <em>k</em>: the largest rank whose total, plus the total of the
+        rows fixed to 1, fits <em>B</em> (for a minimum, the smallest rank that reaches it). The empty prefix
+        counts.</li>
+      <li><strong>Choose.</strong> Set <code>x = 1</code> on the rows ranked within <em>k</em>.</li>
+    </ol>
+    <p><strong>Why it is exact.</strong> Among all sets of <em>k</em> rows, the <em>k</em> lightest have the smallest
+      total, so some <em>k</em> rows fit exactly when the <em>k</em> lightest do. The longest prefix that fits is
+      therefore the largest count. With negative weights the running totals fall before they rise, so the plan takes the
+      largest rank that fits rather than stopping at the first that does not.</p>
+    <p><strong>Cost.</strong> One read, one sort per group and two windows. Stopping at the first row over budget would be cheaper, but it is right only when every weight is positive.</p>
+<!--sql title="Fit as many tickets as possible into 20 story points" run="sprint-planning" direct="S3_MAX_CARDINALITY_KNAPSACK" dec="take" on="take"-->SELECT ticket, points, take
+FROM Backlog
+DECIDE take(BOOL)
+SUCH THAT SUM(points * take) <= 20
+MAXIMIZE SUM(take)
+ORDER BY points;<!--/sql-->
+    <p>The running totals of the sorted points are 1, 3, 6, 9, 14 and 19. The next ticket brings the total to 27, so
+      the six smallest tickets are the answer.</p>
+    <p class="rule__src">Code: <code>src/optimizer/decide/direct/s3_max_cardinality_knapsack_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_s3_max_cardinality_knapsack.py</code>.</p>
+
+    <h3 id="a1"><a class="anchor" href="#a1">A1: each row on its own</a></h3>
+    <p>A1 answers problems in which no clause or objective term links two rows: each decision is
+      optimized alone, inside its own range.</p>
+    <p>The class is the <strong>separable box-constrained problem</strong>: separable because the objective is a sum
+      of terms that each read one decision, and box-constrained because each decision has only its own lower and upper
+      bound.</p>
+    <p><strong>The shape.</strong> A query is A1 when it has:</p>
+    <ul>
+      <li>one or more <code>BOOL</code>, <code>INT</code> or <code>REAL</code> decisions per row;</li>
+      <li>only per-row bounds: a decision compared with a constant, a column or a deterministic expression of the row,
+        with a coefficient, an offset and a <code>when</code> allowed (<code>2*x + 1 &lt;= cap</code>). No aggregate
+        clause;</li>
+      <li>an objective of linear terms and at most one square <code>k*(w*x + t)^2</code> per decision, with
+        <code>k</code> a nonzero constant, or no objective.</li>
+    </ul>
+    <p><strong>The algorithm.</strong> A chain of projections, with no sort, window or join:</p>
+    <ol class="steps">
+      <li><strong>Read.</strong> Each bound clause becomes a lower and an upper end on its row, and the objective
+        becomes <code>a*x^2 + b*x</code> per decision.</li>
+      <li><strong>Box.</strong> The row's box is the <code>GREATEST</code> of the lower ends and the
+        <code>LEAST</code> of the upper ends, within the decision's own box: [0, 1] for <code>BOOL</code>, and [0, ∞)
+        for <code>INT</code> and <code>REAL</code> unless a constant lower bound replaces the 0. An <code>INT</code> or
+        <code>BOOL</code> box is rounded inward.</li>
+      <li><strong>Answer.</strong> Where the objective, as a minimization, is convex, the turning point
+        <code>-b / (2a)</code> clamped into the box; otherwise the better end. For a whole number, the first integer
+        whose next step no longer improves.</li>
+      <li><strong>Verify, then stream.</strong> A first read checks every row (an empty box is infeasible; an improving
+        direction with no finite end is unbounded) into a one-row verdict, and a second read releases each row as it
+        is computed (<a href="#every-row">every row is read</a>).</li>
+    </ol>
+    <p><strong>Why it is exact.</strong> The objective is a sum of independent terms, and every clause touches one
+      decision, so improving one decision cannot change another's options or contribution. The best value of each
+      decision together is a global optimum. A linear or quadratic function of one variable on an interval has its
+      optimum at an end or at the turning point.</p>
+    <p><strong>Cost.</strong> Two reads of the source, and no row is held.</p>
+    <p>Here each order's profit is <code>margin * qty - 0.125 * qty^2</code>, which peaks at 4 times the margin:</p>
+<!--sql title="Each order picks its most profitable quantity in its range" run="a1" direct="A1_SEPARABLE_BOX" dec="qty"-->SELECT sku, margin, min_qty, max_qty, qty
+FROM Orders
+DECIDE qty(INT)
+SUCH THAT qty BETWEEN min_qty AND max_qty
+MAXIMIZE SUM(margin * qty - 0.125 * POWER(qty, 2));<!--/sql-->
+    <p>A-100 peaks at 16 and C-300 at 10, both inside their ranges. B-200 and D-400 have negative margins, so their
+      peaks lie below their ranges and each takes its lower end.</p>
+    <p class="rule__src">Code: <code>src/optimizer/decide/direct/a1_separable_box_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_a1_separable_box.py</code>.</p>
+
+    <h3 id="a2"><a class="anchor" href="#a2">A2: one shared value closest to every row</a></h3>
+    <p>A2 answers problems where many rows share one <code>REAL</code> decision, for the whole query or
+      per key, and the objective measures its distance to a value on each row.</p>
+    <p>The class is <strong>single-facility location in one dimension</strong>: place one point to be as close as
+      possible to many points on a line.</p>
+    <p><strong>The shape.</strong> A query is A2 when it has:</p>
+    <ul>
+      <li>one <code>REAL</code> decision, query-wide (<code>per ():</code>) or keyed (<code>per K:</code>; see <a href="sql-users.html#how-many">how many decisions</a>);</li>
+      <li>bounds that reduce to one interval per class: the largest lower end and the smallest upper end over the
+        class's rows;</li>
+      <li>one minimized loss of <code>w*c + t</code>, where the slope <code>w</code> is a nonzero constant: squared
+        (<code>SUM(k * POWER(...))</code>, any weight <code>k</code>), absolute (<code>SUM(k * ABS(...))</code>,
+        <code>k</code> a positive constant) or maximum absolute (<code>MAX(k * ABS(...))</code>).</li>
+    </ul>
+    <p><strong>The algorithm.</strong> Group then join: one hash aggregate per class computes the loss's statistics,
+      and the class's answer, on one row, joins back to its rows on the class key.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Loss</th><th>Answer before clamping</th></tr></thead>
+      <tbody>
+        <tr><td>squared</td><td>the weighted mean <code>-b / (2a)</code>, from the sums <code>a</code> and
+          <code>b</code> of the expanded squares; an end of the interval when the total weight <code>a</code> is 0 or
+          less</td></tr>
+        <tr><td>absolute</td><td>a median: the point nearest 0 between the lower and the upper median
+          (<code>quantile_disc</code>)</td></tr>
+        <tr><td>maximum absolute</td><td>the midpoint of the least and the greatest value</td></tr>
+      </tbody>
+    </table></div>
+    <p>The answer is then clamped into the class's interval. Each loss is a Strategy (<code>SquareLoss</code>,
+      <code>AbsoluteLoss</code>, <code>MaxAbsoluteLoss</code>) that fills in its columns at each stage of one
+      plan-builder skeleton, a Template Method.</p>
+    <p><strong>Why it is exact.</strong> The mean minimizes the squared distance, a median the absolute distance, and
+      the midpoint of the extremes the largest distance. With a positive total weight each loss is a convex function
+      of one variable, so its minimum on an interval is its unconstrained minimum clamped into the interval. A squared
+      loss whose total weight is 0 or less is linear or concave, and its minimum lies at an end. Where several points
+      are optimal, A2 returns the one nearest 0.</p>
+    <p><strong>Cost.</strong> One hash aggregate and one join, with no sort. On the solver path the absolute loss needs a helper decision per row.</p>
+<!--sql title="One depot per highway, closest in squared distance" run="depot-placement" direct="A2_SINGLE_FACILITY_LOCATION" dec="depot"-->SELECT highway, store, mile, depot
+FROM Stores
+DECIDE per highway: depot(REAL)
+SUCH THAT depot <= 100
+MINIMIZE SUM(POWER(depot - mile, 2));<!--/sql-->
+    <p>Each depot sits at its highway's mean mile: (3 + 8 + 9 + 20) / 4 = 10 on I-10, and (2 + 6 + 40) / 3 = 16 on
+      I-95. The store at mile 40 pulls the I-95 depot to 16. With the absolute distance of the
+      <a href="../examples/depot-placement.html">depot example</a>, the depot moves to the median, mile 6.</p>
+    <p class="rule__src">Code: <code>src/optimizer/decide/direct/a2_single_facility_location_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_a2_single_facility_location.py</code>.</p>
+
+    <h3 id="r1"><a class="anchor" href="#r1">R1: fill a budget by value per unit</a></h3>
+    <p>R1 answers problems where <code>REAL</code> amounts, each with its own range, share one budget. The
+      best plan fills the budget in order of value per unit of budget.</p>
+    <p>The class is the <strong>continuous (fractional) knapsack</strong>: a knapsack whose items can be taken in
+      part.</p>
+    <p><strong>The shape.</strong> A query is R1 when it has:</p>
+    <ul>
+      <li>one or more <code>REAL</code> decisions per row, with any per-row bounds; a bound of magnitude 1e20 or more is
+        no bound, as on the solver;</li>
+      <li>one budget, <code>L &lt;= SUM(w*x) &lt;= U</code>, written with <code>&lt;=</code>, <code>&gt;=</code>,
+        <code>=</code> or <code>BETWEEN</code>, per <code>by</code> group or over all rows. The weight <code>w</code> is
+        read per row and may have any sign or be zero. The limits may be constants, columns or aggregates;</li>
+      <li>a linear objective, or none.</li>
+    </ul>
+    <p><strong>The algorithm.</strong> Each item has a break-even price <code>t = v / w</code>, its value per unit of
+      budget. At a price per unit of budget, an item whose <code>t</code> is above the price belongs at the end of its
+      range that spends more, and one below it at the end that spends less. Spending falls as the price rises, so one
+      sort by <code>t</code> finds the price at which spending meets the budget. Items tied at that price share what is
+      left in proportion to their room, so the answer is the same on every run. The plan has five stages:</p>
+    <ol class="steps">
+      <li><strong>Items.</strong> Each row's values: its ends, weight, value, price and room.</li>
+      <li><strong>Group totals.</strong> A hash aggregate per group: the spend at a zero price, the room in each
+        direction, and the verdicts (infeasible, unbounded).</li>
+      <li><strong>Price.</strong> One window ordered by <code>t</code> over the narrow items, then an aggregate that
+        picks the group's price.</li>
+      <li><strong>Sums at the price.</strong> A hash aggregate of what the items above, below and at the price
+        spend.</li>
+      <li><strong>Answer.</strong> Each row joins its group's numbers and computes its amount.</li>
+    </ol>
+    <p><strong>Why it is exact.</strong> A price certifies the answer, as a Lagrange multiplier does. Take a price
+      <em>λ</em> and an assignment <em>x</em> within the budget in which every item sits at the end its net value
+      <code>v - λw</code> prefers, where <em>λ</em> &gt; 0 only if the budget is spent to its upper limit and
+      <em>λ</em> &lt; 0 only if it is spent to its lower limit. For any
+      feasible <em>y</em>, Σ<em>v·y</em> = Σ(<em>v</em> − <em>λw</em>)<em>y</em> + <em>λ</em>Σ<em>w·y</em> ≤
+      Σ(<em>v</em> − <em>λw</em>)<em>x</em> + <em>λ</em>Σ<em>w·x</em> = Σ<em>v·x</em>. The plan builds exactly such
+      an <em>x</em> at the price it finds. The argument uses no sign of a weight and no order between items.</p>
+    <p><strong>Cost.</strong> One sort of the narrow items, several hash aggregates and joins.</p>
+<!--sql title="Fill a 1,000 kg truck by value per kg" run="r1" direct="R1_CONTINUOUS_KNAPSACK" dec="kg"-->SELECT good, value_per_kg, available_kg, ROUND(kg, 1) AS kg
+FROM Cargo
+DECIDE kg(REAL)
+SUCH THAT kg <= available_kg AND SUM(kg) <= 1000
+MAXIMIZE SUM(value_per_kg * kg);<!--/sql-->
+    <p>Saffron, coffee and tea come first by value per kg and are taken whole, 502 kg. Rice is the item at the price:
+      it fills the remaining 498 kg. Sugar, below the price, stays at 0.</p>
+    <p class="rule__src">Code: <code>src/optimizer/decide/direct/r1_continuous_knapsack_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_r1_continuous_knapsack.py</code>.</p>
+
+    <h3 id="r4"><a class="anchor" href="#r4">R4: a fair split of one budget</a></h3>
+    <p>R4 answers <code>MAXIMIZE MIN(c * x)</code> under one budget and a cap per row: raise the smallest
+      normalized share as high as the budget and the caps allow.</p>
+    <p>The class is <strong>weighted max-min fair allocation</strong>. In <code>MIN(x / need)</code> the coefficient
+      <code>c</code> is <code>1 / need</code>, so the objective is the smallest share of need served.</p>
+    <p><strong>The shape.</strong> A query is R4 when it has:</p>
+    <ul>
+      <li>one <code>REAL</code> decision, per row or per key;</li>
+      <li>the objective <code>MAXIMIZE MIN(c * x)</code>: one plain <code>MIN</code> over one term whose coefficient
+        is read from the row (see <a href="sql-users.html#worst-case">the worst case</a> in the SQL documentation);</li>
+      <li>one budget, <code>SUM(w*x) &lt;= B</code>, the only aggregate clause, with a weight of any sign, per
+        <code>by</code> group or over all rows;</li>
+      <li>a box from 0 to a cap: the lower bound is 0, and every other clause is an upper bound on the row.</li>
+    </ul>
+    <p><strong>The algorithm.</strong> Every row the <code>MIN</code> reads must reach a common level <em>s</em>, so
+      <code>x &gt;= s / c</code>. Two things bound <em>s</em>. The budget allows <em>s</em> ≤ <em>B</em> /
+      <em>N</em>, where <em>N</em> is the sum of <code>w / c</code> over the rows with a positive weight. Each cap
+      allows <em>s</em> ≤ <code>cap * c</code>. The level is the smaller bound, and a row with a positive weight takes
+      exactly <code>s / c</code>. A row with a negative weight takes its cap, which frees budget for the others. One
+      hash aggregate per budget group computes the sums, and a second read joins each row to its group's level.</p>
+    <p><strong>Why it is exact.</strong> Any assignment whose smallest share is <em>s</em> spends at least
+      <em>s</em>·<em>N</em> of the budget and must respect <em>s</em> ≤ <code>cap * c</code> on every row. The plan
+      takes the highest level both bounds allow and gives every row exactly that level, which meets the budget and every
+      cap. Leftover budget stays unused, since the objective has no preference for where it goes.</p>
+    <p><strong>Cost.</strong> One hash aggregate and one join, with no sort.</p>
+<!--sql title="Split 100 units so the worst-served program gets the most" run="fair-allocation" direct="R4_MAX_MIN_FAIRNESS" dec="alloc,share"-->SELECT program, need, max_alloc,
+       ROUND(alloc, 2) AS alloc, ROUND(alloc / need, 3) AS share
+FROM Programs
+DECIDE alloc(REAL)
+SUCH THAT alloc <= max_alloc AND SUM(alloc) <= 100
+MAXIMIZE MIN(alloc / need);<!--/sql-->
+    <p>The needs add up to 110, so the budget alone would allow a level of 100 / 110 = 0.909. Shelter's cap allows only
+      25 / 30 = 0.833, which is smaller, so every program gets 83.3% of its need and 8.33 units stay unspent.</p>
+    <p class="rule__src">Code: <code>src/optimizer/decide/direct/r4_max_min_fairness_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_r4_max_min_fairness.py</code>.</p>
+
+    <h3 id="n1"><a class="anchor" href="#n1">N1: stay inside one sum of squares</a></h3>
+    <p>N1 answers problems with one limit <code>SUM(POWER(x, 2)) &lt;= B</code> on <code>REAL</code>
+      decisions: the feasible set is a ball around zero, or an ellipsoid when each row weighs its square.</p>
+    <p>The class is <strong>Euclidean-ball projection</strong> (the nearest point of a ball to a target) and the
+      <strong>support function</strong> of an ellipsoid (the best point of it for a linear objective).</p>
+    <p><strong>The shape.</strong> A query is N1 when it has:</p>
+    <ul>
+      <li>one <code>REAL</code> decision per row;</li>
+      <li>exactly one aggregate clause, <code>SUM(c * POWER(s * x, 2)) &lt;= B</code>, with <code>c</code> a positive
+        constant and <code>s</code> a constant or a value of the row. <code>POWER(x, 2)</code>, <code>x * x</code> and
+        <code>norm(x, 2)</code> all read this way;</li>
+      <li>a box of exactly [0, ∞) or (−∞, ∞). Any other bound declines, even one that would not bind, because the
+        answer is then the projection onto a clipped ball, which one scale does not give;</li>
+      <li>a linear objective, one convex square per row with its linear terms (a squared distance to a target), or no
+        objective. A slope that differs between rows admits only a linear objective.</li>
+    </ul>
+    <p><strong>The algorithm.</strong> With a target <em>y</em> (from the square), the answer is <em>y</em> when it lies
+      inside the ball, and otherwise <em>y</em> scaled toward zero to the ball's surface. With a linear objective of
+      direction <em>d</em>, the answer is <em>d</em> scaled to the surface. On [0, ∞), negative parts of <em>y</em> or
+      <em>d</em> become 0 first. One hash aggregate per ball computes the squared length <em>h</em>, its square root is
+      taken once per ball, and every row joins its ball's scale.</p>
+    <p><strong>Why it is exact.</strong> The nearest point of a ball to an outside target lies on the segment from the
+      center to the target, so projecting is scaling. For a linear objective, <em>d·x</em> ≤ ‖<em>d</em>‖·‖<em>x</em>‖ ≤
+      ‖<em>d</em>‖·√<em>B</em> by the Cauchy–Schwarz inequality, with equality when <em>x</em> points along <em>d</em>
+      and reaches the surface. A weight per row becomes a ball again after substituting <code>z = sqrt(q) * x</code>.
+      On [0, ∞), setting a coordinate with a negative target to 0 keeps the point feasible and brings it no farther from
+      the target.</p>
+    <p><strong>Cost.</strong> One hash aggregate and one join.</p>
+<!--sql title="The point nearest the scores inside a ball of radius 2" run="n1" direct="N1_EUCLIDEAN_BALL" dec="x"-->SELECT name, score, ROUND(x, 3) AS x
+FROM Signals
+DECIDE x(REAL)
+SUCH THAT SUM(POWER(x, 2)) <= 4
+MINIMIZE SUM(POWER(x - score, 2));<!--/sql-->
+    <p>The target (3, 4, 0) has length 5, outside the ball of radius 2, so it is scaled by 2 / 5 to (1.2, 1.6, 0).</p>
+    <p class="rule__src">Code: <code>src/optimizer/decide/direct/n1_euclidean_ball_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_n1_euclidean_ball.py</code>.</p>
+
+    <h3 id="o1"><a class="anchor" href="#o1">O1: match two tables by position</a></h3>
+    <p>O1 answers one-to-one matchings: a <code>BOOL</code> for every pair of a cross product, each row of
+      each side matched exactly once, and a cost that is a distance between positions or a product.</p>
+    <p>The class is the <strong>Monge assignment</strong>. A cost is Monge when uncrossing two pairs never raises it;
+      for such a cost the matching in sorted order is optimal, with no search.</p>
+    <p><strong>The shape.</strong> A query is O1 when it has:</p>
+    <ul>
+      <li>a source that is a cross product of two tables; a <code>WHERE</code> on one side is allowed, since filter
+        pushdown places it inside that side;</li>
+      <li>one <code>BOOL</code> per pair, and exactly two clauses, <code>per K: SUM(x) by (K) = 1</code>, one per
+        side, with no <code>when</code> (see <a href="sql-users.html#per">per</a> in the SQL documentation);</li>
+      <li>one cost: <code>ABS(a - b)</code> or <code>POWER(a - b, 2)</code>, minimized; or <code>a * b</code>,
+        maximized or minimized;</li>
+      <li>positions declared <code>NOT NULL</code> on their tables, and a key that determines the position: the whole
+        row (<code>per d</code>) or a key column of its table.</li>
+    </ul>
+    <p><strong>The algorithm.</strong></p>
+    <ol class="steps">
+      <li><strong>Verify.</strong> Check the cost's coefficient on every pair into a one-row verdict.</li>
+      <li><strong>Rank.</strong> Rank each side by position, with a window on that side's own rows, below the cross
+        product. This is eager aggregation (Yan and Larson) applied to windows: a step whose keys come from one side
+        runs on that side's n rows, not on the pairs.</li>
+      <li><strong>Pair.</strong> Over the cross product, set <code>x = 1</code> where the two ranks are equal (opposite,
+        for a minimized product), and raise the solver's infeasible error when the two sides, both nonempty, hold different
+        numbers of classes.</li>
+    </ol>
+    <p><strong>Why it is exact.</strong> For positions <em>a</em> ≤ <em>a′</em> and <em>b</em> ≤ <em>b′</em>, pairing
+      in order costs no more than crossing the pairs, for both the absolute and the squared distance. Any crossed
+      matching can be uncrossed one pair at a time without getting worse, which ends at the sorted matching. For a
+      product, the rearrangement inequality gives equal ranks for a maximum and opposite ranks for a minimum. The
+      positions must be declared <code>NOT NULL</code>: <code>SUM</code> drops a NULL term, so a NULL position would
+      make its row free, and ranking would no longer place it. A declared constraint holds for every row; statistics
+      would not prove it.</p>
+    <p><strong>Cost.</strong> One sort of each side's n rows, and one pass over the n² pairs. The solver path builds one binary per pair.</p>
+<!--sql title="Match four drivers to four pickups along a road" run="matching" direct="O1_MONGE_ASSIGNMENT" dec="pickup,pickup_km"-->SELECT driver, pickup, driver_km, pickup_km FROM (
+    SELECT d.driver, p.pickup, d.km AS driver_km, p.km AS pickup_km, x
+    FROM Drivers d CROSS JOIN Pickups p
+    DECIDE x(BOOL)
+    SUCH THAT per d: SUM(x) by (d) = 1
+          AND per p: SUM(x) by (p) = 1
+    MINIMIZE SUM(ABS(d.km - p.km) * x)
+) WHERE x = 1
+ORDER BY driver;<!--/sql-->
+    <p>Both sides are sorted by kilometer and paired by rank, for a total of 1 + 1.5 + 2.5 + 1 = 6 km.</p>
+    <p class="rule__src">Code: <code>src/optimizer/decide/direct/o1_monge_assignment_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_o1_monge_assignment.py</code>.</p>
+
+    <h3 id="not-built"><a class="anchor" href="#not-built">Not built yet</a></h3>
+    <p>Nine more classes have a written definition and correctness argument but no rule. A query of one
+      of these shapes goes to the solver.</p>
+    <dl class="reads">
+      <dt>A3</dt><dd>multilinear optimization over a box: products such as <code>x*y</code> in a small bounded group,
+        linear in each decision when the others are fixed</dd>
+      <dt>A4</dt><dd>bounded-variable least squares, such as fitting a line under bounds on its coefficients</dd>
+      <dt>A5</dt><dd>monotone optimization: every decision has a direction that improves the objective and eases every
+        constraint</dd>
+      <dt>A6</dt><dd>rank-one bounded least squares: decisions that matter only through one weighted sum inside a
+        squared error</dd>
+      <dt>S4</dt><dd>cardinality-constrained bottleneck knapsack: exactly <em>k</em> rows within one budget, scored by
+        the best reward chosen</dd>
+      <dt>R2</dt><dd>discrete separable convex resource allocation: whole units among bounded <code>INT</code>
+        decisions</dd>
+      <dt>R3</dt><dd>continuous quadratic knapsack: one resource among <code>REAL</code> decisions with convex quadratic
+        penalties</dd>
+      <dt>O2</dt><dd>Monge transportation: divisible amounts between ordered sources and destinations with equal
+        totals</dd>
+      <dt>D1</dt><dd>block-diagonal decomposition: a query made of independent subproblems, split and each
+        rewritten</dd>
+    </dl>
+    <p class="rule__src">Definitions: <code>context/docs/direct_solve/rules/</code>.</p>
+
+        <h3 id="policy"><a class="anchor" href="#policy">Policy and differences</a></h3>
+        <p><code>decide_direct_solve</code> is <code>auto</code> by default; <code>off</code> always uses the solver, and
+          <code>require</code> is an error when no rule applies. <code>DIAGNOSE</code> always uses the solver. A rewritten
+          query reaches the solver's objective, with two visible differences:</p>
+        <ul>
+          <li>when several answers tie, it may return a different one;</li>
+          <li>it compares bounds exactly, while a solver accepts a violation of about 1e-6.</li>
+        </ul>
+        <p>The proofs and each rule's exact shape are under <code>context/docs/direct_solve/rules/</code>; the framework is
+          <code>context/docs/direct_solve/README.md</code>.</p>
+      </section>
+
+      <section id="diagnose">
+        <h2><a class="anchor" href="#diagnose">Inside DIAGNOSE</a></h2>
+        <p><code>DIAGNOSE</code> is a statement prefix, built as <code>SUMMARIZE</code> is. A router reads the solver's status
+          and picks an engine:</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Status</th><th>Where it goes</th></tr></thead>
+          <tbody>
+            <tr><td>solved</td><td>one row, <code>state = 'feasible'</code></td></tr>
+            <tr><td>infeasible</td><td>the elastic engine: the smallest edit that restores an answer</td></tr>
+            <tr><td>unbounded</td><td>the ray engine: the decision that needs a limit</td></tr>
+            <tr><td>"infeasible or unbounded"</td><td>a solve with no objective settles which of the two it is</td></tr>
+            <tr><td>time limit and the rest</td><td>the plain error</td></tr>
+          </tbody>
+        </table></div>
+        <p><strong>The elastic engine</strong> gives each bound a slack, a variable that lets it stretch, and minimizes
+          the stretch. All the rows one clause wrote share one slack, because the user edits one number, not one per
+          row. "Smallest" is decided in this order, each step keeping the result of the one before:</p>
+        <ol>
+          <li>remove as few clauses as possible (only clauses with no bound to loosen, such as <code>&lt;&gt;</code>);</li>
+          <li>move bounds that come from the data as little as possible;</li>
+          <li>move the numbers in the query as little as possible, weighted so that kilograms and counts compare;</li>
+          <li>among equal repairs, take the best objective, then the earlier clause.</li>
+        </ol>
+        <p>An amount is tidied only if the model still solves with it, so a suggested edit always works. <strong>The ray
+          engine</strong> solves a small linear program for a direction the objective can improve in forever, then looks for
+          a column value, such as a region, that picks out the rows that escape.</p>
+        <p>Every extra solve runs on the solver that failed, within 60 seconds or the query's own limit, whichever is
+          shorter. Gurobi's <code>feasRelax</code> also repairs an infeasible model; DeciDB builds its own because
+          <code>feasRelax</code> relaxes rows, not clauses, and HiGHS has to give the same kind of answer.</p>
+        <p>For more, see <code>context/docs/diagnostics/README.md</code>.</p>
+      </section>
+
+      <section id="testing">
+        <h2><a class="anchor" href="#testing">Testing</a></h2>
+        <p>Correctness tests do not rely on answers worked out by hand. Each one solves the same problem a second way
+          and requires the two answers to agree:</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Suite</th><th>What judges the answer</th></tr></thead>
+          <tbody>
+            <tr><td>Features and the scope words</td><td>an independent model, written in Python from the same rows and solved by Gurobi; objectives within 1e-4</td></tr>
+            <tr><td>Query rewriting</td><td>the independent model, the solver path and the rewritten path must all agree</td></tr>
+            <tr><td><code>DIAGNOSE</code></td><td>the suggested edit is applied, and the query must then solve</td></tr>
+            <tr><td>Errors and <code>EXPLAIN</code></td><td>the exact text</td></tr>
+            <tr><td>Model dumps</td><td>a difference from a stored model fails the run, even when the optimum is the same</td></tr>
+            <tr><td>Random queries</td><td>a fuzzer draws them from a seed and checks them against an independent model</td></tr>
+            <tr><td>C++ and standard SQL</td><td>unit tests of internal pieces, and DuckDB's own suite</td></tr>
+          </tbody>
+        </table></div>
+        <p>The suite also runs on HiGHS alone and with rewriting off. For more, see
+          <code>context/docs/testing/README.md</code>.</p>
+      </section>
+
+      <section id="benchmarks">
+        <h2><a class="anchor" href="#benchmarks">Benchmarks</a></h2>
+        <div class="note"><strong>Measured before 1.0</strong>
+          <p>These numbers were measured between 30 October and 12 November 2026, shortly before release 1.0. They have
+            not been repeated on 1.0.</p></div>
+        <p>The table compares each rewrite rule with Gurobi on the same query, on an 11-core Apple M3 Pro with TPC-H
+          data. Each time is the median of three fresh processes. Times include about 20 ms to start the process and
+          open the database, and every pair of objectives agreed.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Rule</th><th>Query</th><th>Decisions</th><th>Rewritten</th><th>Gurobi</th><th>Speedup</th></tr></thead>
+          <tbody>
+            <tr><td><code>A2</code></td><td>one value closest to every row, squared</td><td>1 over 800,000 rows</td><td>0.026 s</td><td>0.077 s</td><td>3.0x</td></tr>
+            <tr><td><code>S2</code></td><td>three nested quotas</td><td>150,000</td><td>0.052 s</td><td>0.425 s</td><td>8.2x</td></tr>
+            <tr><td><code>R1</code></td><td>a shipping cap per part</td><td>800,000</td><td>0.120 s</td><td>1.386 s</td><td>11.5x</td></tr>
+            <tr><td><code>A1</code></td><td>a target per row inside its range</td><td>800,000</td><td>0.028 s</td><td>0.353 s</td><td>12.5x</td></tr>
+            <tr><td><code>S1</code></td><td>the two best offers per supplier</td><td>800,000</td><td>0.044 s</td><td>3.046 s</td><td>70x</td></tr>
+            <tr><td><code>N1</code></td><td>one limit on a sum of squares</td><td>800,000</td><td>0.032 s</td><td>3.295 s</td><td>102x</td></tr>
+            <tr><td><code>S3</code></td><td>the most offers under one budget</td><td>800,000</td><td>0.207 s</td><td>22.978 s</td><td>111x</td></tr>
+            <tr><td><code>O1</code></td><td>pairing 1,600 suppliers with 1,600</td><td>2,560,000</td><td>0.057 s</td><td>11.732 s</td><td>206x</td></tr>
+            <tr><td><code>R4</code></td><td>a fair split, at two sizes</td><td>100,000<br>800,000</td><td>0.025 s<br>0.026 s</td><td>0.122 s<br>2,158 s</td><td>4.9x<br>about 83,000x</td></tr>
+          </tbody>
+        </table></div>
+        <p>The last row is an extreme case. Gurobi is fast on that query until the budget starts to bind, and then slow,
+          because one helper variable is bounded by every row.</p>
+        <p>Rewriting is not always faster. In a separate sweep on an 80-core server, from 100,000 to 204,800,000 rows,
+          it ran 7 to 277 times as fast as Gurobi at the largest size, and <code>R1</code> was about 10% slower at the
+          smallest.</p>
+        <p>On the solver path, almost all the time on a hard model is spent in the solver: handing over the model is
+          under 2% of any solve that takes more than 5 seconds. On an easy model the two cost about the same, and HiGHS
+          can beat Gurobi: a linear model over 1,000,000 rows took 0.25 s with HiGHS and 0.32 s with Gurobi.</p>
+        <p>The method is in <code>context/docs/performance/benchmarking/direct_solve.md</code>, the solver-path findings
+          in <code>context/docs/performance/findings.md</code>, and the server sweep in
+          <code>benchmark/decide/results/direct_solve/README.md</code>.</p>
+      </section>
+
+      <section id="source">
+        <h2><a class="anchor" href="#source">Finding the code</a></h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>To read about</th><th>Start at</th></tr></thead>
+          <tbody>
+            <tr><td>the grammar</td><td><code>third_party/libpg_query/grammar/statements/select.y</code></td></tr>
+            <tr><td>the plan operator</td><td><code>src/include/duckdb/planner/operator/decide/logical_decide.hpp</code></td></tr>
+            <tr><td>the canonical form</td><td><code>src/planner/decide/decide_canonicalizer.cpp</code></td></tr>
+            <tr><td>rewrite rule or solver</td><td><code>src/optimizer/decide/decide_answer_choice.cpp</code></td></tr>
+            <tr><td>one rewrite rule</td><td><code>src/optimizer/decide/direct/s1_uniform_matroid_rule.cpp</code></td></tr>
+            <tr><td>the model builder</td><td><code>src/decidb/formulation/ilp_model_builder.cpp</code></td></tr>
+            <tr><td>the solver registry</td><td><code>src/decidb/solver/solver_registry.cpp</code></td></tr>
+            <tr><td>the execution operator</td><td><code>src/execution/operator/decide/physical_decide.cpp</code></td></tr>
+            <tr><td>the DIAGNOSE engines</td><td><code>src/decidb/diagnostics/decide_diagnostic_engines.cpp</code></td></tr>
+            <tr><td>the tests</td><td><code>test/decide/tests/</code></td></tr>
+            <tr><td>the language, specified</td><td><code>context/docs/language/guide.md</code></td></tr>
+          </tbody>
+        </table></div>
+        <p>The build commands are on the <a href="../getting-started.html#install-source">install page</a>, and the
+          research behind DeciDB is in the <a href="../about.html#research">papers</a>.</p>
+      </section>

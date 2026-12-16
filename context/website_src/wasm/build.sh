@@ -1,20 +1,20 @@
 #!/bin/bash
-# Build the DeciDB that runs in the live demo (context/website/demo/): DeciDB compiled to WebAssembly with
+# Build the DeciDB that runs in the site (context/website/engine/): DeciDB compiled to WebAssembly with
 # Emscripten, single-threaded, with HiGHS (Gurobi is loaded at run time and is never present in a browser).
 #
 #   context/website_src/wasm/build.sh                 # from the repository root; builds origin/master
 #   DECIDB_REF=origin/other-branch WORK=/tmp/w context/website_src/wasm/build.sh
 #
-# WORK holds the source snapshot, Emscripten and the build (default: build/wasm-demo, which git ignores). The
-# outputs are demo/decidb.mjs (the module's JavaScript) and demo/decidb.wasm.gz (the engine, gzipped: the page
+# WORK holds the source snapshot, Emscripten and the build (default: build/wasm-site, which git ignores). The
+# outputs are engine/decidb.mjs (the module's JavaScript) and engine/decidb.wasm.gz (the engine, gzipped: the page
 # unpacks it in the browser, so it downloads at its compressed size from any host).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 REF="${DECIDB_REF:-origin/master}"
-WORK="${WORK:-$REPO/build/wasm-demo}"
+WORK="${WORK:-$REPO/build/wasm-site}"
 EMSDK_VERSION=3.1.73
-OUT="$REPO/context/website/demo"
+OUT="$REPO/context/website/engine"
 mkdir -p "$WORK" "$OUT"
 cd "$WORK"
 

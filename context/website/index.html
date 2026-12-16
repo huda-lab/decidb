@@ -4,17 +4,15 @@
 <meta charset="utf-8">
 <script>(function(){var r=document.documentElement,t;try{t=localStorage.getItem('decidb-theme')}catch(e){}if(!r.dataset.theme)r.dataset.theme=t==='dark'?'dark':'light'})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
 <title>DeciDB: decision-making in your database</title>
-<meta name="description" content="DeciDB adds a DECIDE clause to SQL: say what to choose, the rules it must follow and the goal, and get the best choice back as rows.">
+<meta name="description" content="DeciDB is DuckDB with three extra clauses: say what to choose, the rules it must follow and the goal, and get the best choice back as rows.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="DeciDB: decision-making in your database">
-<meta property="og:description" content="DeciDB adds a DECIDE clause to SQL: say what to choose, the rules it must follow and the goal, and get the best choice back as rows.">
-<meta property="og:image" content="assets/images/share.jpg">
+<meta property="og:description" content="DeciDB is DuckDB with three extra clauses: say what to choose, the rules it must follow and the goal, and get the best choice back as rows.">
+<meta property="og:image" content="https://decidb.com/assets/images/share.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/images/mark.svg" type="image/svg+xml">
 <meta name="theme-color" content="#ffffff">
-<!-- <link rel="canonical" href="https://huda-lab.github.io/decidb/"> once the published address is confirmed -->
 <meta name="site-kind" content="software">
 <meta name="page-type" content="software">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -23,7 +21,6 @@
 <link rel="stylesheet" href="assets/system.css">
 <link rel="stylesheet" href="assets/ui/cards.css">
 <link rel="stylesheet" href="assets/motion/motion.css">
-<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
 <link rel="stylesheet" href="assets/layout/layout.css">
 <link rel="stylesheet" href="assets/icons/icon.css">
 <style>
@@ -50,244 +47,105 @@
 }
 </style>
 <link rel="stylesheet" href="assets/css/site.css">
-<script src="assets/backgrounds/backgrounds.js"></script>
-<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
-<link rel="modulepreload" href="assets/moments/moments.js">
-<link rel="modulepreload" href="assets/moments/lib.js">
-<link rel="modulepreload" href="assets/moments/liquid-type/moment.js">
 </head>
 <body class="home">
-<!-- type: software (a developer tool: SQL with a DECIDE clause)
-     deal: hero centred, palette white-link-blue (a white sheet and a biro blue, the blue of DeciDB's own
-     logo, for a tool whose answers are tables of numbers), type geist, radius sharp, nav mega (nav-cards
-     dealt first; it needs two to four products and DeciDB is one), close word, footer statement, rhythm
-     space, buttons pill, mark: DeciDB's own logo, lit ground sage, ground statement bg-mist,
-     effect grain-gradient in the hero frame, card ground painterly-landscape
-     moments: liquid-type in #statement (the one sentence that sums DeciDB up answers the pointer)
-     motion: hero entrance (the name first, then what to do); the window's result rows arrive when a problem is
-     chosen (a query returning its rows); hover on every link and button
-     sections: hero (a window of five problems in plain words, each with its query and answer), why in the
-     database, the three clauses (with what DeciDB runs on), problems, DIAGNOSE, get started. The home page speaks
-     to what DeciDB is for; how it works (query rewriting, solvers, the plan) is on the How it works pages -->
 <header class="nav">
   <div class="wrap nav__bar">
     <a class="skip-link" href="#top">Skip to content</a>
     <a class="nav__logo" href="index.html"><img class="logo logo--light" src="assets/images/logo.svg" alt="DeciDB" width="140" height="42"><img class="logo logo--dark" src="assets/images/logo-dark.svg" alt="DeciDB" width="140" height="42" loading="lazy"><img class="logo logo--mark" src="assets/images/mark.svg" alt="DeciDB" width="40" height="32" loading="lazy"></a>
     <nav class="nav__links" aria-label="Main">
-      <div class="nav__item"><a class="nav__link" href="guide.html">Guide</a></div><div class="nav__item"><a class="nav__link" href="examples.html">Examples <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a><div class="nav__menu"><div class="wrap grid"><div class="menu-col span-3"><p class="t-label">First problems</p><a href="examples/knapsack.html">Knapsack<span>Pick items under a weight limit</span></a><a href="examples/production.html">Production<span>Meet demand at lowest cost</span></a><a href="examples/diet.html">Diet<span>Cheapest meals that meet targets</span></a></div><div class="menu-col span-3"><p class="t-label">Groups and keys</p><a href="examples/shift-coverage.html">Shift coverage<span>Staff every shift</span></a><a href="examples/facility-location.html">Depots<span>Open depots, then ship</span></a><a href="examples/keyed-decisions.html">Keyed decisions<span>One decision per nurse</span></a></div><div class="menu-col span-3"><p class="t-label">Query rewriting</p><a href="examples/fair-allocation.html">Fair allocation<span>Max-min shares of a budget</span></a><a href="examples/matching.html">Matching<span>Drivers to pickups</span></a><a href="examples/shortlist.html">Shortlist<span>The best two per genre</span></a></div><a class="menu-card span-3" href="features.html"><div class="panel"><div class="stage stage--fade-br"><div class="at-corner"><div class="sq sq--menu" aria-hidden="true"><span class="sq__k">Direct solve rule:</span><span>R4_MAX_MIN_FAIRNESS</span></div></div></div></div><span class="t-card">Novel features</span><span class="t-small muted">Query rewriting and DIAGNOSE</span></a></div></div></div><div class="nav__item"><a class="nav__link" href="demo.html">Live demo</a></div><div class="nav__item"><a class="nav__link" href="docs/index.html">How it works</a></div><div class="nav__item"><a class="nav__link" href="about.html">About</a></div>
+      <div class="nav__item nav__item--docs"><a class="nav__link" href="docs/sql-users.html">Documentation <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a><div class="nav__menu"><div class="wrap"><div class="menu-col"><a href="docs/sql-users.html">For SQL users<span>The language, the results, and what to do when there is no answer</span></a><a href="docs/developers.html">For developers<span>The architecture, how each rewrite works, the tests and the benchmarks</span></a></div></div></div></div><div class="nav__item"><a class="nav__link" href="examples.html">Examples</a></div><div class="nav__item"><a class="nav__link" href="about.html">About</a></div>
     </nav>
     <div class="nav__actions">
       <button class="btn btn--secondary theme-toggle" type="button" aria-pressed="false" data-theme-toggle hidden><svg class="theme-toggle__sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><svg class="theme-toggle__moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg><span class="theme-toggle__label">Dark theme</span></button>
       <a class="nav__link" href="https://github.com/huda-lab/decidb">GitHub</a>
-      <a class="btn btn--primary" href="getting-started.html#install"><span>Install<span class="nav__more"> DeciDB</span></span></a>
+      <a class="btn btn--primary" href="getting-started.html#install"><span>Install DeciDB</span></a>
     </div>
     <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
       <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
     </button>
   </div>
 </header>
-<main id="top">
-  <section class="hero hero--centred" data-enter aria-labelledby="hero-h">
-    <div class="wrap"><div class="hero-text">
-      <div class="hero__c">
+<main id="top"><div class="bands">
+  <section class="opening" aria-labelledby="hero-h">
+    <div class="wrap opening__grid">
+      <div>
         <h1 id="hero-h">Decision-making in your database</h1>
-        <p class="hero__lead">Describe a decision in SQL and get the best choice back as rows.</p>
-        <div class="btn-row"><a class="btn btn--primary" href="getting-started.html#install">Install DeciDB</a><a class="btn btn--secondary" href="demo.html">Try it live</a><a class="btn btn--secondary" href="guide.html">Read the guide</a></div>
+        <p class="opening__lead">DeciDB is DuckDB with three extra clauses. Describe a decision in SQL, and get the best
+          choice back as rows.</p>
+        <div class="btn-row"><a class="btn btn--primary" href="examples.html">See examples</a><a class="btn btn--secondary" href="getting-started.html#install">Install</a></div>
       </div>
-      <div class="hero__window" data-fx="grain-gradient" data-fx-seed="7">
-        <div class="ly-piece ui ui-hw hw hw--tabs" data-hw>
-          <div class="hw__bar"><span class="hw__dots" aria-hidden="true"><i></i><i></i><i></i></span><span><b>decidb</b> · <span id="hw-file-0">pack-a-bag.sql</span><span id="hw-file-1" hidden>plan-production.sql</span><span id="hw-file-2" hidden>open-depots.sql</span><span id="hw-file-3" hidden>share-a-budget.sql</span><span id="hw-file-4" hidden>match-drivers.sql</span></span><span class="hw__sp"></span><span class="hw__meta">in-memory</span></div>
-          <div class="hw__body">
-            <div class="hw__list"><div class="hw__q" aria-hidden="true">Examples</div><div class="hw__tabs" role="tablist" aria-label="Example problems" aria-orientation="vertical"><button class="hw__row" type="button" role="tab" id="hw-tab-0" aria-controls="hw-panel-0 hw-file-0" aria-selected="true">Pack a bag</button><button class="hw__row" type="button" role="tab" id="hw-tab-1" aria-controls="hw-panel-1 hw-file-1" aria-selected="false" tabindex="-1">Plan production</button><button class="hw__row" type="button" role="tab" id="hw-tab-2" aria-controls="hw-panel-2 hw-file-2" aria-selected="false" tabindex="-1">Open depots</button><button class="hw__row" type="button" role="tab" id="hw-tab-3" aria-controls="hw-panel-3 hw-file-3" aria-selected="false" tabindex="-1">Share a budget fairly</button><button class="hw__row" type="button" role="tab" id="hw-tab-4" aria-controls="hw-panel-4 hw-file-4" aria-selected="false" tabindex="-1">Match drivers to pickups</button></div></div>
-            <div class="hw__main">
-              <div class="hw__panel" role="tabpanel" id="hw-panel-0" aria-labelledby="hw-tab-0" style="--sql-ch: 55">
-                <pre class="hw__sql"><code><span class="tk-c">-- A photographer can carry 50 kg of gear. Which items</span>
-<span class="tk-c">-- should go in the bag to make it worth the most?</span>
-<span class="tk-k">SELECT</span> item, value, weight, <span class="tk-v">x</span> <span class="tk-k">AS</span> take
-<span class="tk-k">FROM</span> Items
-<span class="tk-d">DECIDE</span> <span class="tk-v">x</span>(<span class="tk-t">BOOL</span>)                   <span class="tk-c">-- take it or leave it</span>
-<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * weight) &lt;= <span class="tk-n">50</span>  <span class="tk-c">-- at most 50 kg</span>
-<span class="tk-d">MAXIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * value);         <span class="tk-c">-- worth the most</span></code></pre>
-                <div class="hw__out"><div class="sq__grid " style="--tpl: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr))" role="table"><div class="sq__tr sq__th" role="row"><span class="" role="columnheader">item</span><span class="r" role="columnheader">value</span><span class="r" role="columnheader">weight</span><span class="r" role="columnheader">take</span></div><div class="sq__tr is-on" data-step role="row"><span class="" role="cell">Laptop</span><span class="r" role="cell">100</span><span class="r" role="cell">20</span><span class="r" role="cell">1</span></div><div class="sq__tr is-on" data-step role="row"><span class="" role="cell">Camera</span><span class="r" role="cell">60</span><span class="r" role="cell">10</span><span class="r" role="cell">1</span></div><div class="sq__tr" data-step role="row"><span class="" role="cell">Drone</span><span class="r" role="cell">120</span><span class="r" role="cell">30</span><span class="r" role="cell">0</span></div><div class="sq__tr" data-step role="row"><span class="" role="cell">Tripod</span><span class="r" role="cell">40</span><span class="r" role="cell">15</span><span class="r" role="cell">0</span></div><div class="sq__tr is-on" data-step role="row"><span class="" role="cell">Lens</span><span class="r" role="cell">75</span><span class="r" role="cell">12</span><span class="r" role="cell">1</span></div></div><div class="hw__status" data-step><i aria-hidden="true"></i>3 of 5 items · value 235 · 42 of 50 kg</div><a class="hw__more" href="examples/knapsack.html">See the whole example<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a></div>
-              </div>
-              <div class="hw__panel" role="tabpanel" id="hw-panel-1" aria-labelledby="hw-tab-1" style="--sql-ch: 59" hidden>
-                <pre class="hw__sql"><code><span class="tk-c">-- Four plants can make the same part, each at its own cost</span>
-<span class="tk-c">-- and up to its own capacity. 500 parts are due. How many</span>
-<span class="tk-c">-- should each plant make so the order costs the least?</span>
-<span class="tk-k">SELECT</span> plant, capacity, unit_cost, <span class="tk-v">units</span>
-<span class="tk-k">FROM</span> Plants
-<span class="tk-d">DECIDE</span> <span class="tk-v">units</span>(<span class="tk-t">INT</span>)                 <span class="tk-c">-- parts each plant makes</span>
-<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-v">units</span> &lt;= capacity       <span class="tk-c">-- no plant over capacity</span>
-  <span class="tk-k">AND</span> <span class="tk-f">SUM</span>(<span class="tk-v">units</span>) &gt;= <span class="tk-n">500</span>           <span class="tk-c">-- 500 parts in all</span>
-<span class="tk-d">MINIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-v">units</span> * unit_cost);  <span class="tk-c">-- at the lowest cost</span></code></pre>
-                <div class="hw__out"><div class="sq__grid " style="--tpl: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr))" role="table"><div class="sq__tr sq__th" role="row"><span class="" role="columnheader">plant</span><span class="r" role="columnheader">capacity</span><span class="r" role="columnheader">unit_cost</span><span class="r" role="columnheader">units</span></div><div class="sq__tr" data-step role="row"><span class="" role="cell">Austin</span><span class="r" role="cell">300</span><span class="r" role="cell">12.5</span><span class="r" role="cell">0</span></div><div class="sq__tr is-on" data-step role="row"><span class="" role="cell">Boston</span><span class="r" role="cell">200</span><span class="r" role="cell">10</span><span class="r" role="cell">200</span></div><div class="sq__tr is-on" data-step role="row"><span class="" role="cell">Chicago</span><span class="r" role="cell">250</span><span class="r" role="cell">11</span><span class="r" role="cell">150</span></div><div class="sq__tr is-on" data-step role="row"><span class="" role="cell">Denver</span><span class="r" role="cell">150</span><span class="r" role="cell">9.5</span><span class="r" role="cell">150</span></div></div><div class="hw__status" data-step><i aria-hidden="true"></i>500 parts from 3 of 4 plants · cost 5,075</div><a class="hw__more" href="examples/production.html">See the whole example<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a></div>
-              </div>
-              <div class="hw__panel" role="tabpanel" id="hw-panel-2" aria-labelledby="hw-tab-2" style="--sql-ch: 77" hidden>
-                <pre class="hw__sql"><code><span class="tk-c">-- Three depots can supply four customers. Opening a depot has a fixed cost,</span>
-<span class="tk-c">-- and every route a cost per unit shipped. Which depots should open, and</span>
-<span class="tk-c">-- what should each one ship?</span>
-<span class="tk-k">SELECT</span> depot, customer, <span class="tk-v">ship</span> <span class="tk-k">FROM</span> (
-  <span class="tk-k">SELECT</span> D.depotID <span class="tk-k">AS</span> depot, C.customerID <span class="tk-k">AS</span> customer, <span class="tk-v">ship</span>
-  <span class="tk-k">FROM</span> Routes R <span class="tk-k">JOIN</span> Depots D <span class="tk-k">USING</span> (depotID)
-  <span class="tk-k">JOIN</span> Customers C <span class="tk-k">USING</span> (customerID)
-  <span class="tk-d">DECIDE</span> <span class="tk-d">per</span> D: <span class="tk-v">open</span>(<span class="tk-t">BOOL</span>), <span class="tk-v">ship</span>(<span class="tk-t">INT</span>)                 <span class="tk-c">-- open? ship how much?</span>
-  <span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-d">per</span> C: <span class="tk-f">SUM</span>(<span class="tk-v">ship</span>) <span class="tk-d">by</span> (C) &gt;= C.demand       <span class="tk-c">-- fill every order</span>
-    <span class="tk-k">AND</span> <span class="tk-d">per</span> D: <span class="tk-f">SUM</span>(<span class="tk-v">ship</span>) <span class="tk-d">by</span> (D) &lt;= D.capacity * <span class="tk-v">open</span>  <span class="tk-c">-- open depots only</span>
-  <span class="tk-d">MINIMIZE</span> <span class="tk-f">SUM</span>(R.unit_cost * <span class="tk-v">ship</span>)                    <span class="tk-c">-- shipping costs</span>
-         + <span class="tk-f">SUM</span>(<span class="tk-d">per</span> D: D.opening_cost * <span class="tk-v">open</span>)          <span class="tk-c">-- plus opening costs</span>
-) <span class="tk-k">WHERE</span> <span class="tk-v">ship</span> &gt; <span class="tk-n">0</span>;</code></pre>
-                <div class="hw__out"><div class="sq__grid " style="--tpl: minmax(0, 1fr) repeat(2, minmax(0, 1fr))" role="table"><div class="sq__tr sq__th" role="row"><span class="" role="columnheader">depot</span><span class="" role="columnheader">customer</span><span class="r" role="columnheader">ship</span></div><div class="sq__tr is-on" data-step role="row"><span class="" role="cell">D2</span><span class="" role="cell">C1</span><span class="r" role="cell">40</span></div><div class="sq__tr is-on" data-step role="row"><span class="" role="cell">D2</span><span class="" role="cell">C2</span><span class="r" role="cell">40</span></div><div class="sq__tr is-on" data-step role="row"><span class="" role="cell">D3</span><span class="" role="cell">C2</span><span class="r" role="cell">15</span></div><div class="sq__tr is-on" data-step role="row"><span class="" role="cell">D3</span><span class="" role="cell">C3</span><span class="r" role="cell">30</span></div><div class="sq__tr is-on" data-step role="row"><span class="" role="cell">D3</span><span class="" role="cell">C4</span><span class="r" role="cell">45</span></div></div><div class="hw__status" data-step><i aria-hidden="true"></i>D2 and D3 open · 170 units shipped</div><a class="hw__more" href="examples/facility-location.html">See the whole example<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a></div>
-              </div>
-              <div class="hw__panel" role="tabpanel" id="hw-panel-3" aria-labelledby="hw-tab-3" style="--sql-ch: 56" hidden>
-                <pre class="hw__sql"><code><span class="tk-c">-- Four programs need 110 in total, but there is only</span>
-<span class="tk-c">-- 100 to give. How should it be split so the program</span>
-<span class="tk-c">-- served worst gets as much of its need as possible?</span>
-<span class="tk-k">SELECT</span> program, need, <span class="tk-f">ROUND</span>(<span class="tk-v">alloc</span>, <span class="tk-n">1</span>) <span class="tk-k">AS</span> <span class="tk-v">alloc</span>
-<span class="tk-k">FROM</span> Programs
-<span class="tk-d">DECIDE</span> <span class="tk-v">alloc</span>(<span class="tk-t">REAL</span>)            <span class="tk-c">-- what each program gets</span>
-<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-v">alloc</span> &lt;= max_alloc  <span class="tk-c">-- no more than it can use</span>
-  <span class="tk-k">AND</span> <span class="tk-f">SUM</span>(<span class="tk-v">alloc</span>) &lt;= <span class="tk-n">100</span>       <span class="tk-c">-- 100 to give</span>
-<span class="tk-d">MAXIMIZE</span> <span class="tk-f">MIN</span>(<span class="tk-v">alloc</span> / need);   <span class="tk-c">-- lift the worst served</span></code></pre>
-                <div class="hw__out"><div class="sq__grid " style="--tpl: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr))" role="table"><div class="sq__tr sq__th" role="row"><span class="" role="columnheader">program</span><span class="r" role="columnheader">need</span><span class="r" role="columnheader">alloc</span></div><div class="sq__tr is-on" data-step role="row"><span class="" role="cell">Clinic</span><span class="r" role="cell">20</span><span class="r" role="cell">16.7</span></div><div class="sq__tr is-on" data-step role="row"><span class="" role="cell">Shelter</span><span class="r" role="cell">30</span><span class="r" role="cell">25</span></div><div class="sq__tr is-on" data-step role="row"><span class="" role="cell">School</span><span class="r" role="cell">50</span><span class="r" role="cell">41.7</span></div><div class="sq__tr is-on" data-step role="row"><span class="" role="cell">Pantry</span><span class="r" role="cell">10</span><span class="r" role="cell">8.3</span></div></div><div class="hw__status" data-step><i aria-hidden="true"></i>Every program gets 83% of its need</div><a class="hw__more" href="examples/fair-allocation.html">See the whole example<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a></div>
-              </div>
-              <div class="hw__panel" role="tabpanel" id="hw-panel-4" aria-labelledby="hw-tab-4" style="--sql-ch: 62" hidden>
-                <pre class="hw__sql"><code><span class="tk-c">-- Four drivers and four pickups wait along one road. Who</span>
-<span class="tk-c">-- should collect which pickup so the total distance driven is</span>
-<span class="tk-c">-- as short as possible?</span>
-<span class="tk-k">SELECT</span> driver, pickup, km <span class="tk-k">FROM</span> (
-  <span class="tk-k">SELECT</span> d.driver, p.pickup, <span class="tk-f">ABS</span>(d.km - p.km) <span class="tk-k">AS</span> km, <span class="tk-v">x</span>
-  <span class="tk-k">FROM</span> Drivers d <span class="tk-k">CROSS</span> <span class="tk-k">JOIN</span> Pickups p
-  <span class="tk-d">DECIDE</span> <span class="tk-v">x</span>(<span class="tk-t">BOOL</span>)                      <span class="tk-c">-- pair them or not</span>
-  <span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-d">per</span> d: <span class="tk-f">SUM</span>(<span class="tk-v">x</span>) <span class="tk-d">by</span> (d) = <span class="tk-n">1</span>  <span class="tk-c">-- one pickup per driver</span>
-    <span class="tk-k">AND</span> <span class="tk-d">per</span> p: <span class="tk-f">SUM</span>(<span class="tk-v">x</span>) <span class="tk-d">by</span> (p) = <span class="tk-n">1</span>      <span class="tk-c">-- one driver per pickup</span>
-  <span class="tk-d">MINIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-f">ABS</span>(d.km - p.km) * <span class="tk-v">x</span>)  <span class="tk-c">-- the least driving</span>
-) <span class="tk-k">WHERE</span> <span class="tk-v">x</span> = <span class="tk-n">1</span>;</code></pre>
-                <div class="hw__out"><div class="sq__grid " style="--tpl: minmax(0, 1fr) repeat(2, minmax(0, 1fr))" role="table"><div class="sq__tr sq__th" role="row"><span class="" role="columnheader">driver</span><span class="" role="columnheader">pickup</span><span class="r" role="columnheader">km</span></div><div class="sq__tr" data-step role="row"><span class="" role="cell">Ana</span><span class="" role="cell">P1</span><span class="r" role="cell">1</span></div><div class="sq__tr" data-step role="row"><span class="" role="cell">Ben</span><span class="" role="cell">P2</span><span class="r" role="cell">1.5</span></div><div class="sq__tr" data-step role="row"><span class="" role="cell">Cai</span><span class="" role="cell">P3</span><span class="r" role="cell">2.5</span></div><div class="sq__tr" data-step role="row"><span class="" role="cell">Dee</span><span class="" role="cell">P4</span><span class="r" role="cell">1</span></div></div><div class="hw__status" data-step><i aria-hidden="true"></i>4 pairs · 6 km driven in total</div><a class="hw__more" href="examples/matching.html">See the whole example<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div></div>
-  </section>
-  <section class="section g2m pair" id="why" aria-labelledby="why-h">
-    <div class="wrap grid">
-      <div class="group">
-        <div class="section-head"><h2 id="why-h">Why decision-making belongs in the database</h2></div>
-          <article class="card card--row card--open span-6 m-nolift">
-            <h3>Without DeciDB</h3>
-            <p>Read the rows out, rebuild the problem in a solver library, solve it, and load the answer back in.</p>
-            <div class="panel" data-fx="painterly-landscape" data-fx-seed="31" data-fx-palette='{"bg":"#c6d3df","surface":"#d6e0e9","ink":"#25303a","accent":"#7f9fbd"}' data-fx-params='{"drift":0,"speed":0}' style="background-color: #c6d3df">
-              <div class="stage" role="img" aria-label="Thirteen lines of Python: read the items from the database, build a PuLP model with one binary variable per item, solve it, and insert the answer into a new table."><div class="at-rise fit" style="--fit-max:520px;--ax:max(24px, 50% - 260px);--ay:32px;--ay-sm:20px">
-                <div class="ui ui-sq sq" aria-hidden="true"><pre class="sq__code"><code><span class="tk-k">import</span> duckdb, pulp
-
-rows = duckdb.<span class="tk-f">sql</span>(<span class="tk-s">&quot;SELECT * FROM Items&quot;</span>).<span class="tk-f">fetchall</span>()
-
-bag = pulp.<span class="tk-f">LpProblem</span>(<span class="tk-s">&quot;bag&quot;</span>, pulp.LpMaximize)
-take = {i: pulp.<span class="tk-f">LpVariable</span>(i, cat=<span class="tk-s">&quot;Binary&quot;</span>) <span class="tk-k">for</span> i, _, _ <span class="tk-k">in</span> rows}
-bag += pulp.<span class="tk-f">lpSum</span>(v * take[i] <span class="tk-k">for</span> i, v, _ <span class="tk-k">in</span> rows)
-bag += pulp.<span class="tk-f">lpSum</span>(w * take[i] <span class="tk-k">for</span> i, _, w <span class="tk-k">in</span> rows) &lt;= <span class="tk-n">50</span>
-bag.<span class="tk-f">solve</span>()
-
-answer = [(i, <span class="tk-f">round</span>(take[i].<span class="tk-f">value</span>())) <span class="tk-k">for</span> i, _, _ <span class="tk-k">in</span> rows]
-duckdb.<span class="tk-f">sql</span>(<span class="tk-s">&quot;CREATE TABLE Answer (item VARCHAR, take INT)&quot;</span>)
-duckdb.<span class="tk-f">executemany</span>(<span class="tk-s">&quot;INSERT INTO Answer VALUES (?, ?)&quot;</span>, answer)</code></pre></div>
-              </div></div>
-            </div>
-          </article>
-      </div>
-      <div class="group">
-          <article class="card card--row card--open span-6 m-nolift">
-            <h3>With DeciDB</h3>
-            <p>One query over the table. The answer comes back as rows, ready to join with the rest of your data.</p>
-            <div class="panel" data-fx="painterly-landscape" data-fx-seed="32" data-fx-palette='{"bg":"#cdd6c6","surface":"#dce3d6","ink":"#262d24","accent":"#6c8e63"}' data-fx-params='{"drift":0,"speed":0}' style="background-color: #cdd6c6">
-              <div class="stage" role="img" aria-label="One DECIDE query over the same table; it returns every item with take set to 1 for the Laptop, Camera, Lens."><div class="at-rise fit" style="--fit-max:520px;--ax:max(24px, 50% - 260px);--ay:32px;--ay-sm:20px">
-                <div class="ui ui-sq sq" aria-hidden="true"><pre class="sq__code"><code><span class="tk-k">SELECT</span> item, value, weight, <span class="tk-v">x</span> <span class="tk-k">AS</span> take
+      <div class="live" data-setup="knapsack" data-dec="take" data-on="take"><div class="qr"><div class="code live__code" data-lang="sql"><div class="code__head"><span class="code__title">Pack a 50 kg bag</span><span class="live__status" aria-live="polite"></span><button class="live__reset" type="button" hidden>Reset</button><button class="code__copy" type="button" hidden>Copy</button><button class="live__run" type="button" hidden>Run</button></div><div class="live__edit"><pre aria-hidden="true"><code><span class="tk-k">SELECT</span> item, value, weight, <span class="tk-v">x</span> <span class="tk-k">AS</span> take
 <span class="tk-k">FROM</span> Items
 <span class="tk-d">DECIDE</span> <span class="tk-v">x</span>(<span class="tk-t">BOOL</span>)
 <span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * weight) &lt;= <span class="tk-n">50</span>
-<span class="tk-d">MAXIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * value);</code></pre><div class="sq__out"><div class="sq__grid " style="--tpl: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr))"><div class="sq__tr sq__th"><span class="">item</span><span class="r">value</span><span class="r">weight</span><span class="r">take</span></div><div class="sq__tr is-on"><span class="">Laptop</span><span class="r">100</span><span class="r">20</span><span class="r">1</span></div><div class="sq__tr is-on"><span class="">Camera</span><span class="r">60</span><span class="r">10</span><span class="r">1</span></div><div class="sq__tr"><span class="">Drone</span><span class="r">120</span><span class="r">30</span><span class="r">0</span></div><div class="sq__tr"><span class="">Tripod</span><span class="r">40</span><span class="r">15</span><span class="r">0</span></div><div class="sq__tr is-on"><span class="">Lens</span><span class="r">75</span><span class="r">12</span><span class="r">1</span></div></div></div></div>
-              </div></div>
-            </div>
-          </article>
-      </div>
+<span class="tk-d">MAXIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * value);</code></pre><textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" rows="5" aria-label="Pack a 50 kg bag: the query, editable">SELECT item, value, weight, x AS take
+FROM Items
+DECIDE x(BOOL)
+SUCH THAT SUM(x * weight) &lt;= 50
+MAXIMIZE SUM(x * value);</textarea></div></div><div class="live__out"><div class="output"><div class="output__head"><span>Result</span><span>5 rows</span></div><div class="output__scroll"><table><thead><tr><th scope="col" class="">item</th><th scope="col" class="num">value</th><th scope="col" class="num">weight</th><th scope="col" class="num dec">take</th></tr></thead><tbody><tr class="on"><td>Laptop</td><td class="num">100</td><td class="num">20</td><td class="num dec">1</td></tr><tr class="on"><td>Camera</td><td class="num">60</td><td class="num">10</td><td class="num dec">1</td></tr><tr><td>Drone</td><td class="num">120</td><td class="num">30</td><td class="num dec">0</td></tr><tr><td>Tripod</td><td class="num">40</td><td class="num">15</td><td class="num dec">0</td></tr><tr class="on"><td>Lens</td><td class="num">75</td><td class="num">12</td><td class="num dec">1</td></tr></tbody></table></div></div></div></div></div>
     </div>
   </section>
-  <section class="section bg-mist" id="statement" aria-labelledby="statement-h">
+  <section class="band" id="clauses" aria-labelledby="clauses-h">
     <div class="wrap">
-      <div data-moment="liquid-type" class="section-head statement">
-        <h2 id="statement-h" class="mo-lt__type">The query is the model</h2>
-        <p>Three clauses added to a SELECT. The rows never leave the database, from the scan to the answer.</p>
-      </div>
-      <div class="grid parts"><div class="span-4 part"><code><span class="tk-d">DECIDE</span> <span class="tk-v">x</span>(<span class="tk-t">BOOL</span>)</code><p>The decisions: what DeciDB chooses, one per row, per key or per query.</p></div><div class="span-4 part"><code><span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> ...</code><p>The constraints: the rules every answer follows, on each row or on totals.</p></div><div class="span-4 part"><code><span class="tk-d">MAXIMIZE</span> ...</code><p>The objective: what makes an answer best. Leave it out to ask for any answer that fits.</p></div></div>
-      <ul class="runs ic-chip-row" aria-label="What DeciDB is built on, reads, runs from and solves with"><li class="ic-chip"><img class="ic" src="assets/icons/duckdb.svg" alt="" width="18" height="18">Built on DuckDB</li><li class="ic-chip"><img class="ic" src="assets/icons/apacheparquet.svg" alt="" width="18" height="18">Parquet and CSV</li><li class="ic-chip"><img class="ic" src="assets/icons/python.svg" alt="" width="18" height="18">Python</li><li class="ic-chip"><svg class="ic ic-svg" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19h8M4 17l6-6l-6-6"/></svg>Command line</li><li class="ic-chip"><svg class="ic ic-svg" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2"/></svg>HiGHS</li><li class="ic-chip"><img class="ic" src="assets/icons/gurobi.svg" alt="" width="18" height="18">Gurobi</li></ul>
-      <p class="group__end"><a class="link" href="guide.html">Read the guide, clause by clause<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a></p>
+      <h2 id="clauses-h">Three clauses added to a SELECT</h2>
+      <p class="band__lead">The query above picks the items to pack in a 50 kg bag so that their total value is as high as possible.</p>
+      <ul class="clauses"><li class="clause"><code><span class="tk-d">DECIDE</span> <span class="tk-v">x</span>(<span class="tk-t">BOOL</span>)</code><h3>What to choose</h3><p>A yes or no for each item. It can also be a whole number or an amount.</p></li><li class="clause"><code><span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * weight) &lt;= <span class="tk-n">50</span></code><h3>The rules</h3><p>The chosen items weigh 50 kg or less.</p></li><li class="clause"><code><span class="tk-d">MAXIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * value)</code><h3>The goal</h3><p>Of all the choices that fit, take the most valuable.</p></li></ul>
+      <p class="band__end"><a class="link" href="docs/sql-users.html">Learn the language<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a></p>
     </div>
   </section>
-  <section class="section" id="problems" aria-labelledby="problems-h">
+  <section class="band band--tint" id="rewriting" aria-labelledby="rewriting-h">
+    <div class="wrap pair">
+      <div>
+        <h2 id="rewriting-h">Some problems need no solver</h2>
+        <p class="band__lead">Choosing the best rows under a set of limits usually takes an optimization solver. Nine kinds
+          of problem have an exact answer that sorting, ranking and totals can compute, and DeciDB answers those
+          without one.</p>
+        <p class="band__end"><a class="link" href="docs/sql-users.html#no-solver">The nine problem classes<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+          <a class="link" href="docs/developers.html#rules">How each one is rewritten<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a></p>
+      </div>
+      <table class="answers">
+        <thead><tr><th scope="col">You ask for</th><th scope="col">DeciDB runs</th></tr></thead>
+        <tbody><tr><th scope="row">The best two films per genre</th><td>a ranking</td></tr><tr><th scope="row">As many tickets as fit the sprint</th><td>a sort and a running total</td></tr><tr><th scope="row">A fair split of a budget</th><td>a few sums</td></tr><tr><th scope="row">Anything else</th><td>a solver: HiGHS, included, or Gurobi</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+  <section class="band" id="diagnose" aria-labelledby="diagnose-h">
     <div class="wrap">
-      <div class="section-head">
-        <h2 id="problems-h">Problems DeciDB solves. <span class="muted">Choosing and allocating over rows.</span></h2>
-      </div>
-      <div class="grid probs fill"><a class="prob span-3" href="examples/knapsack.html"><h3>Budget constraints</h3><p>Pick rows under a weight or cost limit.</p><div class="ui ui-sq sq" aria-hidden="true"><pre class="sq__code"><code><span class="tk-d">DECIDE</span> <span class="tk-v">x</span>(<span class="tk-t">BOOL</span>)
-<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * weight) &lt;= <span class="tk-n">50</span>
-<span class="tk-d">MAXIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * value)</code></pre><div class="sq__out"><div class="sq__grid " style="--tpl: minmax(0, 1.4fr) repeat(1, minmax(0, 1fr))"><div class="sq__tr sq__th"><span class="">item</span><span class="r">take</span></div><div class="sq__tr is-on"><span class="">Laptop</span><span class="r">1</span></div><div class="sq__tr is-on"><span class="">Camera</span><span class="r">1</span></div><div class="sq__tr"><span class="">Drone</span><span class="r">0</span></div><div class="sq__tr"><span class="">Tripod</span><span class="r">0</span></div><div class="sq__tr is-on"><span class="">Lens</span><span class="r">1</span></div></div></div></div></a><a class="prob span-3" href="examples/production.html"><h3>Production plans</h3><p>How much each plant makes.</p><div class="ui ui-sq sq" aria-hidden="true"><pre class="sq__code"><code><span class="tk-d">DECIDE</span> <span class="tk-v">units</span>(<span class="tk-t">INT</span>)
-<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-v">units</span> &lt;= capacity
-  <span class="tk-k">AND</span> <span class="tk-f">SUM</span>(<span class="tk-v">units</span>) &gt;= <span class="tk-n">500</span>
-<span class="tk-d">MINIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-v">units</span> * unit_cost)</code></pre><div class="sq__out"><div class="sq__grid " style="--tpl: minmax(0, 1.4fr) repeat(1, minmax(0, 1fr))"><div class="sq__tr sq__th"><span class="">plant</span><span class="r">units</span></div><div class="sq__tr"><span class="">Austin</span><span class="r">0</span></div><div class="sq__tr is-on"><span class="">Boston</span><span class="r">200</span></div><div class="sq__tr is-on"><span class="">Chicago</span><span class="r">150</span></div><div class="sq__tr is-on"><span class="">Denver</span><span class="r">150</span></div></div></div></div></a><a class="prob span-3" href="examples/assignment.html"><h3>Assignment decisions</h3><p>One person for every task.</p><div class="ui ui-sq sq" aria-hidden="true"><pre class="sq__code"><code><span class="tk-d">DECIDE</span> <span class="tk-v">assign</span>(<span class="tk-t">BOOL</span>)
-<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-d">per</span> task:
-  <span class="tk-f">SUM</span>(<span class="tk-v">assign</span>) <span class="tk-d">by</span> (task) = <span class="tk-n">1</span>
-<span class="tk-d">MAXIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-v">assign</span> * score)</code></pre><div class="sq__out"><div class="sq__grid " style="--tpl: minmax(0, 1.4fr) repeat(1, minmax(0, 1fr))"><div class="sq__tr sq__th"><span class="">task</span><span class="">worker</span></div><div class="sq__tr"><span class="">Backend</span><span class="">Ana</span></div><div class="sq__tr"><span class="">Data</span><span class="">Cleo</span></div><div class="sq__tr"><span class="">Frontend</span><span class="">Ben</span></div></div></div></div></a><a class="prob span-3" href="examples/facility-location.html"><h3>Depot decisions</h3><p>Which depots open, and what ships.</p><div class="ui ui-sq sq" aria-hidden="true"><pre class="sq__code"><code><span class="tk-d">DECIDE</span> <span class="tk-d">per</span> D: <span class="tk-v">open</span>(<span class="tk-t">BOOL</span>), <span class="tk-v">ship</span>(<span class="tk-t">INT</span>)
-<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-d">per</span> D: <span class="tk-f">SUM</span>(<span class="tk-v">ship</span>)
-  <span class="tk-d">by</span> (D) &lt;= D.capacity * <span class="tk-v">open</span>
-<span class="tk-d">MINIMIZE</span> <span class="tk-f">SUM</span>(R.unit_cost * <span class="tk-v">ship</span>)
-  + <span class="tk-f">SUM</span>(<span class="tk-d">per</span> D: D.opening_cost * <span class="tk-v">open</span>)</code></pre><div class="sq__out"><div class="sq__grid " style="--tpl: minmax(0, 1.4fr) repeat(1, minmax(0, 1fr))"><div class="sq__tr sq__th"><span class="">depotID</span><span class="r">open</span></div><div class="sq__tr"><span class="">D1</span><span class="r">0</span></div><div class="sq__tr is-on"><span class="">D2</span><span class="r">1</span></div><div class="sq__tr is-on"><span class="">D3</span><span class="r">1</span></div></div></div></div></a></div>
-      <p class="group__end"><a class="link" href="examples.html">See all 20 examples<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a></p>
+      <h2 id="diagnose-h">When no answer fits</h2>
+      <p class="band__lead">This query asks for at least four items that weigh 40 kg or less together, and no four items are
+        that light. <code><span class="tk-d">DIAGNOSE</span></code> finds the smallest change that gives an answer.</p>
+      <div class="live" data-setup="knapsack" data-dec="clause,suggested_change"><div class="qr"><div class="code live__code" data-lang="sql"><div class="code__head"><span class="code__title">A query with no answer</span><span class="live__status" aria-live="polite"></span><button class="live__reset" type="button" hidden>Reset</button><button class="code__copy" type="button" hidden>Copy</button><button class="live__run" type="button" hidden>Run</button></div><div class="live__edit"><pre aria-hidden="true"><code><span class="tk-k">SELECT</span> state, clause, suggested_change
+<span class="tk-k">FROM</span> (<span class="tk-d">DIAGNOSE</span>
+      <span class="tk-k">SELECT</span> item, <span class="tk-v">x</span> <span class="tk-k">FROM</span> Items
+      <span class="tk-d">DECIDE</span> <span class="tk-v">x</span>(<span class="tk-t">BOOL</span>)
+      <span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * weight) &lt;= <span class="tk-n">40</span>
+        <span class="tk-k">AND</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span>) &gt;= <span class="tk-n">4</span>
+      <span class="tk-d">MAXIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * value))
+<span class="tk-k">WHERE</span> clause <span class="tk-k">IS</span> <span class="tk-k">NOT</span> <span class="tk-k">NULL</span>;</code></pre><textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" rows="8" aria-label="A query with no answer: the query, editable">SELECT state, clause, suggested_change
+FROM (DIAGNOSE
+      SELECT item, x FROM Items
+      DECIDE x(BOOL)
+      SUCH THAT SUM(x * weight) &lt;= 40
+        AND SUM(x) &gt;= 4
+      MAXIMIZE SUM(x * value))
+WHERE clause IS NOT NULL;</textarea></div></div><div class="live__out"><div class="output"><div class="output__head"><span>Result</span><span>1 row</span></div><div class="output__scroll"><table><thead><tr><th scope="col" class="">state</th><th scope="col" class="dec">clause</th><th scope="col" class="dec">suggested_change</th></tr></thead><tbody><tr><td>infeasible</td><td class="dec">SUM(x * weight) &lt;= 40</td><td class="dec">SUM(x * weight) &lt;= 57</td></tr></tbody></table></div></div></div></div></div>
+      <p class="band__end"><a class="link" href="docs/sql-users.html#diagnose">How to use DIAGNOSE<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a></p>
     </div>
   </section>
-  <section class="section split m2" id="diagnose" aria-labelledby="diagnose-h">
-    <div class="wrap grid grid--top">
-      <div class="span-5 split-col">
-        <h2 id="diagnose-h">When there is no answer</h2>
-        <p class="t-lead">No four of the photographer's items weigh 40 kg or less, so this query has no answer. Put
-          DIAGNOSE in front of it and DeciDB says what to change: a weight limit of 57.</p>
-        <ul class="facts">
-          <li>The clause that is too tight, and the smallest change that gives an answer</li>
-          <li>The best value you would then reach: 275 here</li>
-          <li>A table like any other result, to filter or join</li>
-        </ul>
-        <p class="split-col__end"><a class="link" href="features.html#diagnose">Read about DIAGNOSE<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a></p>
-      </div>
-      <div class="panel diag span-6 start-7" data-fx="painterly-landscape" data-fx-seed="42" data-fx-palette='{"bg":"#cdd6c6","surface":"#dce3d6","ink":"#262d24","accent":"#6c8e63"}' data-fx-params='{"drift":0,"speed":0}' style="background-color: #cdd6c6">
-        <div class="stage" role="img" aria-label="DIAGNOSE suggests changing SUM(x * weight) &lt;= 40 to SUM(x * weight) &lt;= 57, which reaches a value of 275."><div class="at-rise fit" style="--fit-max:420px;--ax:max(24px, 50% - 210px);--ay:calc(50% - 130px);--ay-sm:20px">
-          <div class="ui ui-sq sq" aria-hidden="true"><pre class="sq__code"><code><span class="tk-d">DIAGNOSE</span>
-<span class="tk-k">SELECT</span> item, <span class="tk-v">x</span> <span class="tk-k">FROM</span> Items
-<span class="tk-d">DECIDE</span> <span class="tk-v">x</span>(<span class="tk-t">BOOL</span>)
-<span class="tk-d">SUCH</span> <span class="tk-d">THAT</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * weight) &lt;= <span class="tk-n">40</span>
-  <span class="tk-k">AND</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span>) &gt;= <span class="tk-n">4</span>
-<span class="tk-d">MAXIMIZE</span> <span class="tk-f">SUM</span>(<span class="tk-v">x</span> * value);</code></pre>
-          <div class="sq__out"><div class="sq__grid " style="--tpl: minmax(0, 3fr) repeat(1, minmax(0, 1fr))"><div class="sq__tr sq__th"><span class="">suggested_change</span><span class="r">amount</span></div><div class="sq__tr"><span class="">SUM(x * weight) &lt;= 57</span><span class="r">17</span></div></div></div></div>
-        </div></div>
-      </div>
-    </div>
-  </section>
-</main>
-<footer class="footer closing footer--statement g2m" id="contact" aria-labelledby="close-h">
+</div></main>
+<footer class="footer" id="contact" aria-labelledby="close-h">
   <div class="wrap">
-    <div class="closing__cta close--word">
-      <div class="section-head--split">
-        <div><h2 id="close-h">Run your first DECIDE query</h2><p class="t-lead">Python wheels and command-line builds for macOS, Linux and Windows.</p></div>
-        <a class="btn btn--primary" href="getting-started.html#install">Install DeciDB<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
-      </div>
-      <p class="close__word" aria-hidden="true">DeciDB</p>
+    <div class="close">
+      <div><h2 id="close-h">Run your first DECIDE query</h2><p>Python wheels and command-line builds for macOS, Linux and Windows.</p></div>
+      <a class="btn btn--primary" href="getting-started.html#install">Install DeciDB<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
     </div>
-    <div class="closing__links">
-      <div class="grid">
+    <div class="grid">
         <div class="span-4 stack-4">
-          <a class="nav__logo" href="index.html"><img src="assets/images/logo.svg" alt="DeciDB" width="140" height="42" loading="lazy" decoding="async"></a>
+          <a class="nav__logo" href="index.html" aria-label="DeciDB"><img class="logo logo--light" src="assets/images/logo.svg" alt="" width="140" height="42" loading="lazy" decoding="async"><img class="logo logo--dark" src="assets/images/logo-dark.svg" alt="" width="140" height="42" loading="lazy" decoding="async"></a>
           <p class="footer__lede">Decision-making in your database.</p>
         </div>
-        <div class="span-2 footer__col"><h3>Learn</h3><ul><li><a href="getting-started.html">Install</a></li><li><a href="guide.html">Guide</a></li><li><a href="features.html">Novel features</a></li><li><a href="examples.html">Examples</a></li><li><a href="demo.html">Live demo</a></li><li><a href="docs/index.html">How it works</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Learn</h3><ul><li><a href="getting-started.html">Install</a></li><li><a href="docs/sql-users.html">Docs for SQL users</a></li><li><a href="docs/developers.html">Docs for developers</a></li><li><a href="examples.html">Examples</a></li></ul></div>
         <div class="span-2 footer__col"><h3>Examples</h3><ul><li><a href="examples/knapsack.html">Knapsack</a></li><li><a href="examples/facility-location.html">Depots</a></li><li><a href="examples/fair-allocation.html">Fair allocation</a></li><li><a href="examples/diagnose.html">DIAGNOSE</a></li></ul></div>
         <div class="span-2 footer__col"><h3>Project</h3><ul><li><a href="about.html">About</a></li><li><a href="about.html#research">Papers</a></li><li><a href="https://github.com/huda-lab/decidb">GitHub</a></li><li><a href="https://huda-lab.github.io/">HUDA Lab</a></li></ul></div>
         <div class="span-2 footer__col"><h3>Contact</h3><ul><li><a href="mailto:support@decidb.com">Email the team</a></li><li><a href="https://github.com/huda-lab/decidb/issues">Report an issue</a></li></ul></div>
@@ -296,12 +154,13 @@ duckdb.<span class="tk-f">executemany</span>(<span class="tk-s">&quot;INSERT INT
         <span>&copy; 2026 HUDA Lab, NYU Abu Dhabi and UMass Amherst</span>
         <span>Product names and logos are trademarks of their owners.</span>
       </div>
-    </div>
   </div>
 </footer>
 <script type="module" src="assets/system.js"></script>
 <script type="module" src="assets/motion/motion.js"></script>
 <script type="module" src="assets/layout/layout.js"></script>
+<script type="application/json" id="run-data">{"setups": {"knapsack": "CREATE TABLE Items (item VARCHAR, value INT, weight INT);\nINSERT INTO Items VALUES\n    ('Laptop', 100, 20), ('Camera', 60, 10), ('Drone', 120, 30),\n    ('Tripod', 40, 15), ('Lens', 75, 12);"}, "words": {"keywords": ["ALL", "AND", "AS", "ASC", "BETWEEN", "BY", "CASE", "CAST", "CREATE", "CROSS", "DESC", "DISTINCT", "ELSE", "END", "EXPLAIN", "FALSE", "FORMAT", "FROM", "GROUP", "HAVING", "IN", "INNER", "INSERT", "INTO", "IS", "JOIN", "LEFT", "LIMIT", "NOT", "NULL", "ON", "OR", "ORDER", "OUTER", "OVER", "PARTITION", "PRAGMA", "RIGHT", "SELECT", "SET", "TABLE", "THEN", "TRUE", "UNION", "USING", "VALUES", "WHEN", "WHERE", "WITH"], "decide": ["DECIDE", "DIAGNOSE", "MAXIMIZE", "MINIMIZE", "SUCH", "THAT"], "scope": ["by", "per", "when"], "types": ["BIGINT", "BOOL", "BOOLEAN", "DATE", "DECIMAL", "DOUBLE", "FLOAT", "INT", "INTEGER", "REAL", "VARCHAR"], "funcs": ["ABS", "AVG", "CEIL", "COALESCE", "COUNT", "EXP", "FLOOR", "GREATEST", "LEAST", "LN", "MAX", "MIN", "NORM", "POWER", "ROUND", "SQRT", "SUM"]}}</script>
+<script type="module" src="engine/run.js"></script>
 <script src="assets/js/site.js" defer></script>
 </body>
 </html>

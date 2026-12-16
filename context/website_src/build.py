@@ -7,29 +7,29 @@
 The sources live outside context/website because that folder is published to GitHub Pages as it is.
 Edit pages/*.html, home.py, examples.py and context/website/assets/css|js, never the generated *.html pages. The
 other folders under assets/ are unchanged copies of the taste-skill kit (system.css, system.js, motion/, ui/,
-layout/, backgrounds/, icons/, diagrams/, effects/, moments/); the home page is built on it.
+layout/, backgrounds/, icons/, diagrams/, effects/, moments/), which every page is built on.
 
 Pages are body fragments; the build adds the shared header and footer. Every SQL block marked with run= or check=
 is executed on the DeciDB binary, and the build fails if one errors, so no query on the site is untested. A result
 table under a query is that run's own output. The home page (home.py) runs its queries the same way.
 
 Macros inside a fragment:
-  <!--sql title="..." run="FIXTURE" dec="x,y" on="x"-->QUERY<!--/sql-->   run, show the result under it
-  <!--sql check="FIXTURE"-->QUERY<!--/sql-->                              run, show only the query
+  <!--sql run="FIXTURE" dec="x,y" on="x"-->QUERY<!--/sql-->              a query the reader can edit and run (engine/):
+                                                                         the build runs it here and records its result;
+                                                                         the dec columns read "?" until the reader
+                                                                         presses Run; rows where on= is set are marked
+  <!--sql run="FIXTURE" dec="x" static-->QUERY<!--/sql-->                the same, its result shown as it is
+  <!--sql check="FIXTURE"-->QUERY<!--/sql-->                              run here, show only the query
   <!--sql check="FIXTURE" frag-->CONSTRAINTS<!--/sql-->                   splice into the fixture's template
   <!--sql check="FIXTURE" expect="text" show-->QUERY<!--/sql-->          must fail with that text; show the error
                                                                          (status="..." says when it failed)
-  <!--sql run="FIXTURE" direct="RULE"-->QUERY<!--/sql-->                 EXPLAIN must name this direct-solve rule
+  direct="RULE" on any of them                                           EXPLAIN must name this direct-solve rule
   <!--explain check="FIXTURE"-->QUERY<!--/explain-->                     the query, then its EXPLAIN DECIDE node
   <!--plan check="FIXTURE"-->QUERY<!--/plan-->                           the query, then the operators of its plan
   <!--model check="FIXTURE" lines="row,ind"-->QUERY<!--/model-->          the query, then the model it builds (DECIDB_DUMP_MODEL)
-  env="NAME=value" on sql and model runs the binary with that variable set (DECIDB_FORCE_SOLVER=highs); a model
+  env="NAME=value" on check= and model runs the binary with that variable set (DECIDB_FORCE_SOLVER=highs); a model
   block with `dump-only` shows the dump without the query
   <!--sql-->QUERY<!--/sql-->                                              shown only (grammar sketches)
-  <!--live id="ID" fixture="FIXTURE" dec="x"-->QUERY<!--/live-->           the live demo's editor: run here as a check
-                                                                         (expect=, direct= as for sql); the page
-                                                                         runs it again in the browser
-  <!--idea for="ID" fixture="FIXTURE" label="..."-->QUERY<!--/idea-->        a button that puts QUERY in editor ID
   <!--bash-->, <!--python-->, <!--text-->                                  other code blocks
 Fixtures (named databases) are in fixtures.py; every example's setup is one too.
 """
@@ -49,7 +49,6 @@ sys.path.insert(0, HERE)
 
 import examples as EX  # noqa: E402
 import fixtures as FX  # noqa: E402
-import heroes  # noqa: E402
 import home  # noqa: E402
 
 BIN = os.environ.get("DECIDB_BIN", os.path.join(REPO, "build", "release", "decidb"))
@@ -58,6 +57,8 @@ if not os.path.exists(BIN):
     sys.exit(f"no DeciDB binary at {BIN}: run `make release` or set DECIDB_BIN")
 
 GITHUB = "https://github.com/huda-lab/decidb"
+# The published address. A link preview needs the full address of its image.
+SITE_URL = "https://decidb.com"
 YEAR = 2026
 FAILURES = []
 RUNS = 0
@@ -127,16 +128,6 @@ def rows_of(page, setup, query):
         FAILURES.append(f"{page}: {query.strip().splitlines()[0][:90]}\n    {err[:400] or out[:400]}")
         return []
     return parse_json_rows(out)
-
-
-def error_of(page, setup, query, expect):
-    """Run a query that must fail with `expect` in its message; the message's first line."""
-    ok, out, err = run_sql(setup + "\n" + query.rstrip().rstrip(";") + ";\n")
-    msg = (err + out).strip()
-    if ok or expect not in msg:
-        FAILURES.append(f"{page}: expected an error with {expect!r}, got ok={ok}: {msg[:300]}")
-        return ""
-    return msg.splitlines()[0]
 
 
 # ---------------------------------------------------------------- highlighting (done here, so pages need no script)
@@ -368,13 +359,14 @@ def fmt_value(v):
     return str(v), ""
 
 
-def result_table(rows, dec=(), on=None, note=None, max_rows=40):
+def result_table(rows, dec=(), on=None, max_rows=40):
     if not rows:
         return '<div class="output"><div class="output__head"><span>Result</span><span>0 rows</span></div></div>'
     cols = list(rows[0].keys())
 
     def is_num(c):
-        return isinstance(rows[0][c], (int, float)) and not isinstance(rows[0][c], bool)
+        values = [r[c] for r in rows if r[c] is not None]
+        return bool(values) and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values)
 
     head = "".join(
         f'<th scope="col" class="{" ".join(x for x in ["num" if is_num(c) else "", "dec" if c in dec else ""] if x)}">{esc(c)}</th>'
@@ -386,11 +378,13 @@ def result_table(rows, dec=(), on=None, note=None, max_rows=40):
         tds = []
         for c in cols:
             text, kind = fmt_value(r[c])
-            classes = " ".join(x for x in [kind, "dec" if c in dec else ""] if x)
+            classes = " ".join(
+                dict.fromkeys(x for x in ["num" if is_num(c) else "", kind, "dec" if c in dec else ""] if x)
+            )
             tds.append(f'<td class="{classes}">{esc(text)}</td>' if classes else f"<td>{esc(text)}</td>")
         trs.append(f"<tr{cls}>{''.join(tds)}</tr>")
     n = len(rows)
-    right = f"{n} row{'s' if n != 1 else ''}" + (f" · {esc(note)}" if note else "")
+    right = f"{n} row{'s' if n != 1 else ''}"
     return (
         f'<div class="output"><div class="output__head"><span>Result</span><span>{right}</span></div>'
         f'<div class="output__scroll"><table><thead><tr>{head}</tr></thead><tbody>{"".join(trs)}</tbody></table></div></div>'
@@ -453,14 +447,16 @@ def expand_sql(attrs, code, page):
     if run_fx:
         rows = parse_json_rows(out)
         dec = tuple(x for x in (attr(attrs, "dec", "") or "").split(",") if x)
-        table = result_table(rows, dec=dec, on=attr(attrs, "on"), note=attr(attrs, "note"))
-        return f'<div class="qr">{code_block(code, "sql", title, "ok", ctx)}{table}</div>'
+        if has_flag(attrs, "static"):
+            table = result_table(rows, dec=dec, on=attr(attrs, "on"))
+            return f'<div class="qr">{code_block(code, "sql", title, "ok", ctx)}{table}</div>'
+        if ctx or env_of(attrs):
+            FAILURES.append(f"{where(page, code)}\n    the browser runs whole queries, with no environment: use static")
+        return runnable(page, run_fx, code, rows, dec, attr(attrs, "on"), title)
     return code_block(code, "sql", title, "ok", ctx)
 
 
-MACRO = re.compile(
-    r'<!--(sql|bash|python|text|explain|plan|model|live|idea)(\s(?:[^>"]|"[^"]*")*)?-->(.*?)<!--/\1-->', re.S
-)
+MACRO = re.compile(r'<!--(sql|bash|python|text|explain|plan|model)(\s(?:[^>"]|"[^"]*")*)?-->(.*?)<!--/\1-->', re.S)
 
 
 def plan_json(setup, query):
@@ -607,117 +603,59 @@ def expand_explain(attrs, code, page):
     )
 
 
-# ---------------------------------------------------------------- the live demo (demo.html)
+# ---------------------------------------------------------------- runnable queries (engine/run.js)
 
-LIVE = {}  # each live editor's fixture and query, by id: the buttons and sliders beside it are checked against them
-DEMO_FIXTURE = "demo-festival"  # the database the browser loads (its `big` is the speed step's table)
-DEMO_BIG_N = 10000
-
-
-def live_check(sql, fx_name):
-    """Run SQL against a fixture, as a live editor would in the browser: (ok, rows, message)."""
-    ok, out, err = run_sql(FX.FIXTURES[fx_name]["setup"] + "\n" + sql.rstrip().rstrip(";") + ";\n")
-    return ok, (parse_json_rows(out) if ok else []), (err + out).strip()
+ENGINE = os.path.join(SITE, "engine", "decidb.wasm.gz")
+if not os.path.exists(ENGINE):
+    sys.exit(f"no browser engine at {ENGINE}: run context/website_src/wasm/build.sh")
+SETUPS = {}  # the fixtures the runnable queries of the page being built read: name to setup SQL (run_data empties it)
 
 
-def expand_live(attrs, code, page):
-    """An editor the page runs in the browser. The build runs its query here first: it must succeed (or fail with
-    expect=), and name its rule when direct= is given. That run's result waits in a <template>, shown only when a
-    browser cannot start DeciDB."""
+def runnable(page, fixture, code, rows, dec, on=None, title=None):
+    """A query the reader can edit and run in the browser, over its result as DeciDB returned it here. run.js turns
+    every `dec` column into "?" until Run; a browser without the engine, or without script, shows the result as it is.
+    """
     code = code.strip("\n")
-    lid, fx_name, title = attr(attrs, "id"), attr(attrs, "fixture"), attr(attrs, "title", "SQL")
-    if not lid or fx_name not in FX.FIXTURES:
-        FAILURES.append(f"{where(page, code)}\n    a live block needs id= and a known fixture=")
-        return code_block(code, "sql", title)
-    LIVE[lid] = (fx_name, code)
-    dec = tuple(x for x in (attr(attrs, "dec", "") or "").split(",") if x)
-    expect, want_rule = attr(attrs, "expect"), attr(attrs, "direct")
-    ok, rows, msg = live_check(code, fx_name)
-    if expect is not None:
-        if ok or expect not in msg:
-            FAILURES.append(f"{where(page, code)}\n    expected an error with {expect!r}, got ok={ok}: {msg[:300]}")
-        recorded = error_box(msg.splitlines()[0] if msg else "", "no answer")
-    elif not ok:
-        FAILURES.append(f"{where(page, code)}\n    {msg[:400]}")
-        recorded = ""
-    else:
-        got = direct_rule(FX.FIXTURES[fx_name]["setup"], code) if want_rule else None
-        if want_rule and got != want_rule:
-            FAILURES.append(f"{where(page, code)}\n    expected direct solve {want_rule}, got {got}")
-        recorded = result_table(rows, dec=dec, on=dec[0] if dec else None)
-    data = f' data-live="{esc(lid)}" data-dec="{esc(",".join(dec))}"'
-    if attr(attrs, "target"):
-        data += f' data-target="{esc(attr(attrs, "target"))}"'
+    if not dec or not rows or not set(dec) <= set(rows[0]):
+        have = list(rows[0]) if rows else "no rows"
+        FAILURES.append(f"{where(page, code)}\n    dec= must name columns of the result: {dec} is not in {have}")
+    SETUPS[fixture] = FX.FIXTURES[fixture]["setup"].strip()
+    label = esc(title or "SQL")
+    marked = f' data-on="{esc(on)}"' if on else ""
     return (
-        f'<div class="live"{data}><div class="qr"><div class="code live__code" data-lang="sql">'
-        f'<div class="code__head"><span class="code__title">{esc(title)}</span>'
-        f'<span class="live__status" aria-live="polite"></span>'
-        f'<button class="live__reset" type="button" hidden>Reset</button>'
-        f'<button class="live__run" type="button" disabled>Run</button></div>'
+        f'<div class="live" data-setup="{esc(fixture)}" data-dec="{esc(",".join(dec))}"{marked}><div class="qr">'
+        f'<div class="code live__code" data-lang="sql"><div class="code__head"><span class="code__title">{label}</span>'
+        f'<span class="live__status" aria-live="polite"></span><button class="live__reset" type="button" hidden>Reset</button>'
+        f'<button class="code__copy" type="button" hidden>Copy</button>'
+        f'<button class="live__run" type="button" hidden>Run</button></div>'
         f'<div class="live__edit"><pre aria-hidden="true"><code>{hl_sql(code)}</code></pre>'
         f'<textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" rows="{code.count(chr(10)) + 1}"'
-        f' aria-label="{esc(title)}: the query, editable">{esc(code)}</textarea></div></div>'
-        f'<div class="live__out"></div></div><template class="live__recorded">{recorded}</template></div>'
+        f' aria-label="{label}: the query, editable">{esc(code)}</textarea></div></div>'
+        f'<div class="live__out">{result_table(rows, dec=dec, on=on)}</div></div></div>'
     )
 
 
-def expand_idea(attrs, code, page):
-    """A button that puts a query in a live editor and runs it; the build runs the query first."""
-    code = code.strip("\n")
-    fx_name, target = attr(attrs, "fixture"), attr(attrs, "for", "")
-    if fx_name not in FX.FIXTURES:
-        FAILURES.append(f"{where(page, code)}\n    an idea needs a known fixture=")
-    else:
-        ok, _, msg = live_check(code, fx_name)
-        if not ok:
-            FAILURES.append(f"{where(page, code)}\n    {msg[:400]}")
-    label = attr(attrs, "label", "Try this")
-    return f'<button class="pill" type="button" data-idea="{esc(target)}" data-code="{esc(code)}">{esc(label)}</button>'
-
-
-def demo_finish(body, page):
-    """The demo page's checks that span blocks, then its data and script. A button's data-sql runs before the query
-    of the editor it serves; a slider's data-sub must find its number in that editor's query, at the slider's value."""
-    for block in re.finditer(r'<div class="live__(actions|controls)" data-for="([^"]+)">(.*?)</div>', body, re.S):
-        kind, lid, inner = block.groups()
-        if lid not in LIVE:
-            FAILURES.append(f"{page}: live__{kind} for {lid!r}, which is not a live editor")
-            continue
-        fx_name, query = LIVE[lid]
-        for sql in re.findall(r'data-sql="([^"]*)"', inner):
-            ok, _, msg = live_check(html.unescape(sql) + "\n" + query, fx_name)
-            if not ok:
-                FAILURES.append(f"{page}: the button {html.unescape(sql)[:60]!r} then {lid}: {msg[:300]}")
-        for tag in re.findall(r"<input\b[^>]*>", inner):
-            sub, value = attr(tag, "data-sub"), attr(tag, "value")
-            m = re.search(html.unescape(sub), query) if sub else None
-            if sub and (not m or m.group(2) != value):
-                FAILURES.append(f"{page}: the slider {html.unescape(sub)!r} does not find {value} in {lid}'s query")
-    engine = os.path.join(SITE, "demo", "decidb.wasm.gz")
-    if not os.path.exists(engine):
-        FAILURES.append(f"{page}: no {engine}: run context/website_src/wasm/build.sh")
-    fx = FX.FIXTURES[DEMO_FIXTURE]
-    ok, _, msg = live_check(fx["big"].replace("{N}", "1000"), DEMO_FIXTURE)
-    if not ok:
-        FAILURES.append(f"{page}: the Big table's SQL: {msg[:300]}")
-    data = {
-        "setup": fx["setup"],
-        "big": fx["big"],
-        "bigN": DEMO_BIG_N,
-        "words": {
-            "keywords": sorted(SQL_KEYWORDS),
-            "decide": sorted(SQL_DECIDE),
-            "scope": sorted(SQL_SCOPE),
-            "types": sorted(SQL_TYPES),
-            "funcs": sorted(SQL_FUNCS),
-        },
+def run_data(root):
+    """What run.js reads, for the page just built: the tables its queries need and the words it colors. Nothing for a
+    page with no runnable query."""
+    if not SETUPS:
+        return ""
+    words = {
+        "keywords": sorted(SQL_KEYWORDS),
+        "decide": sorted(SQL_DECIDE),
+        "scope": sorted(SQL_SCOPE),
+        "types": sorted(SQL_TYPES),
+        "funcs": sorted(SQL_FUNCS),
     }
-    payload = json.dumps(data).replace("</", "<\\/")
-    body += f'\n<script type="application/json" id="demo-data">{payload}</script>'
-    return body, '<script type="module" src="demo/demo.js"></script>\n'
+    payload = json.dumps({"setups": SETUPS, "words": words}).replace("</", "<\\/")
+    SETUPS.clear()
+    return (
+        f'<script type="application/json" id="run-data">{payload}</script>\n'
+        f'<script type="module" src="{root}engine/run.js"></script>\n'
+    )
 
 
-def expand(fragment, page, root=""):
+def expand(fragment, page):
     def sub(m):
         kind, attrs, code = m.group(1), (m.group(2) or ""), m.group(3)
         if kind == "sql":
@@ -728,15 +666,11 @@ def expand(fragment, page, root=""):
             return expand_plan(attrs, code, page)
         if kind == "model":
             return expand_model(attrs, code, page)
-        if kind == "live":
-            return expand_live(attrs, code, page)
-        if kind == "idea":
-            return expand_idea(attrs, code, page)
         return code_block(code, kind, attr(attrs, "title"))
 
     text = MACRO.sub(sub, fragment)
     text = re.sub(r"<th(?=[ >])(?![^>]*scope=)", '<th scope="col"', text)
-    left = re.search(r"<!--/?(sql|bash|python|text|explain|plan|model|live|idea|meta)\b", text)
+    left = re.search(r"<!--/?(sql|bash|python|text|explain|plan|model)\b", text)
     if left:
         FAILURES.append(f"{page}: unexpanded macro near {text[left.start():left.start() + 120]!r}")
     return text.replace("{{GITHUB}}", GITHUB)
@@ -744,8 +678,8 @@ def expand(fragment, page, root=""):
 
 # ---------------------------------------------------------------- the shared frame (taste-skill system, dealt once)
 
-# The deal (taste-skill, recorded in the home page's opening comment): software page, palette white-link-blue, type
-# geist, radius sharp, buttons pill, lit ground sage, nav-mega, footer-statement, close-word, rhythm space.
+# The deal (taste-skill): software page, palette white-link-blue, type geist, radius sharp, buttons pill, ground sage,
+# nav-mega. The pages keep the kit's colors, type and drawn windows, and none of its painted or moving grounds.
 TOKENS = """:root {
   --p-bg: #ffffff; --p-surface: #f4f4f4; --p-ink: #111111; --p-muted: #6b6b6b;
   --p-accent: #1a4be0; --p-accent-ink: #ffffff; --p-action: #1a4be0; --p-action-ink: #ffffff;
@@ -776,52 +710,17 @@ ARROW = (
     '<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/>'
     '<path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg>'
 )
-# five words: using DeciDB (the guide, the examples, the demo), then how it is built, then who makes it. Installing is
-# the bar's button; the Novel features page is reached from the home page, the guide and the Examples menu.
-NAV_WORDS = [
-    ("guide.html", "Guide"),
-    ("examples.html", "Examples"),
-    ("demo.html", "Live demo"),
-    ("docs/index.html", "How it works"),
-    ("about.html", "About"),
-]
-# on a small laptop the bar can show a shorter word (the full word stays the link's name); none is needed at five words
-NAV_SHORT = {}
-
-
-def nav_word(word):
-    short = NAV_SHORT.get(word)
-    if not short:
-        return word
-    return f'<span class="nav__full">{word}</span><span class="nav__short" aria-hidden="true">{short}</span>'
-
-
-MENU_COLS = [
+# the bar: the documentation, one page for each kind of reader, then the examples and the project
+DOCS = [
+    ("docs/sql-users.html", "For SQL users", "The language, the results, and what to do when there is no answer"),
     (
-        "First problems",
-        [
-            ("knapsack", "Knapsack", "Pick items under a weight limit"),
-            ("production", "Production", "Meet demand at lowest cost"),
-            ("diet", "Diet", "Cheapest meals that meet targets"),
-        ],
-    ),
-    (
-        "Groups and keys",
-        [
-            ("shift-coverage", "Shift coverage", "Staff every shift"),
-            ("facility-location", "Depots", "Open depots, then ship"),
-            ("keyed-decisions", "Keyed decisions", "One decision per nurse"),
-        ],
-    ),
-    (
-        "Query rewriting",
-        [
-            ("fair-allocation", "Fair allocation", "Max-min shares of a budget"),
-            ("matching", "Matching", "Drivers to pickups"),
-            ("shortlist", "Shortlist", "The best two per genre"),
-        ],
+        "docs/developers.html",
+        "For developers",
+        "The architecture, how each rewrite works, the tests and the benchmarks",
     ),
 ]
+DOC_PAGES = {name for name, _, _ in DOCS}
+NAV_WORDS = [("docs/sql-users.html", "Documentation"), ("examples.html", "Examples"), ("about.html", "About")]
 
 
 THEME = os.environ.get("DECIDB_SITE_THEME", "")  # light or dark pins every page to one theme (to check each)
@@ -835,7 +734,7 @@ MOON = (
 )
 
 
-def head(title, description, root, extra=""):
+def head(title, description, root):
     THEME_ATTR = f' data-theme="{THEME}"' if THEME in ("light", "dark") else ""
     return f"""<!doctype html>
 <html lang="en" data-type="software" data-radius="sharp" data-ground="sage" data-buttons="pill" data-motion{THEME_ATTR}>
@@ -843,17 +742,15 @@ def head(title, description, root, extra=""):
 <meta charset="utf-8">
 <script>(function(){{var r=document.documentElement,t;try{{t=localStorage.getItem('decidb-theme')}}catch(e){{}}if(!r.dataset.theme)r.dataset.theme=t==='dark'?'dark':'light'}})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
 <title>{esc(title)}</title>
 <meta name="description" content="{esc(description)}">
 <meta property="og:type" content="website">
 <meta property="og:title" content="{esc(title)}">
 <meta property="og:description" content="{esc(description)}">
-<meta property="og:image" content="{root}assets/images/share.jpg">
+<meta property="og:image" content="{SITE_URL}/assets/images/share.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="{root}assets/images/mark.svg" type="image/svg+xml">
 <meta name="theme-color" content="#ffffff">
-<!-- <link rel="canonical" href="https://huda-lab.github.io/decidb/"> once the published address is confirmed -->
 <meta name="site-kind" content="software">
 <meta name="page-type" content="software">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -862,44 +759,27 @@ def head(title, description, root, extra=""):
 <link rel="stylesheet" href="{root}assets/system.css">
 <link rel="stylesheet" href="{root}assets/ui/cards.css">
 <link rel="stylesheet" href="{root}assets/motion/motion.css">
-<link rel="stylesheet" href="{root}assets/backgrounds/backgrounds.css">
 <link rel="stylesheet" href="{root}assets/layout/layout.css">
 <link rel="stylesheet" href="{root}assets/icons/icon.css">
 <style>
 {TOKENS}
 </style>
 <link rel="stylesheet" href="{root}assets/css/site.css">
-{extra}</head>"""
+</head>"""
 
 
 def header(root, active):
     words = []
     for href, word in NAV_WORDS:
-        cur = ' aria-current="page"' if href == active else ""
-        if href != "examples.html":
-            words.append(
-                f'<div class="nav__item"><a class="nav__link" href="{root}{href}"{cur}>{nav_word(word)}</a></div>'
-            )
-            continue
-        cols = "".join(
-            f'<div class="menu-col span-3"><p class="t-label">{esc(g)}</p>'
-            + "".join(
-                f'<a href="{root}examples/{slug}.html">{esc(name)}<span>{esc(line)}</span></a>'
-                for slug, name, line in items
-            )
-            + "</div>"
-            for g, items in MENU_COLS
-        )
-        card = (
-            f'<a class="menu-card span-3" href="{root}features.html">'
-            '<div class="panel"><div class="stage stage--fade-br"><div class="at-corner">'
-            '<div class="sq sq--menu" aria-hidden="true"><span class="sq__k">Direct solve rule:</span>'
-            "<span>R4_MAX_MIN_FAIRNESS</span></div></div></div></div>"
-            '<span class="t-card">Novel features</span><span class="t-small muted">Query rewriting and DIAGNOSE</span></a>'
-        )
+        docs = word == "Documentation"
+        cur = ' aria-current="page"' if (active in DOC_PAGES if docs else active == href) else ""
+        menu = ""
+        if docs:
+            links = "".join(f'<a href="{root}{h}">{esc(w)}<span>{esc(line)}</span></a>' for h, w, line in DOCS)
+            menu = f'<div class="nav__menu"><div class="wrap"><div class="menu-col">{links}</div></div></div>'
         words.append(
-            f'<div class="nav__item"><a class="nav__link" href="{root}{href}"{cur}>{word} {CHEV}</a>'
-            f'<div class="nav__menu"><div class="wrap grid">{cols}{card}</div></div></div>'
+            f'<div class="nav__item{" nav__item--docs" if docs else ""}"><a class="nav__link" href="{root}{href}"{cur}>'
+            f'{word}{" " + CHEV if docs else ""}</a>{menu}</div>'
         )
     return f"""<header class="nav">
   <div class="wrap nav__bar">
@@ -911,7 +791,7 @@ def header(root, active):
     <div class="nav__actions">
       <button class="btn btn--secondary theme-toggle" type="button" aria-pressed="false" data-theme-toggle hidden>{SUN}{MOON}<span class="theme-toggle__label">Dark theme</span></button>
       <a class="nav__link" href="{GITHUB}">GitHub</a>
-      <a class="btn btn--primary" href="{root}getting-started.html#install"><span>Install<span class="nav__more"> DeciDB</span></span></a>
+      <a class="btn btn--primary" href="{root}getting-started.html#install"><span>Install DeciDB</span></a>
     </div>
     <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
       <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
@@ -927,10 +807,10 @@ def footer_links(root):
 
     return f"""<div class="grid">
         <div class="span-4 stack-4">
-          <a class="nav__logo" href="{root}index.html"><img src="{root}assets/images/logo.svg" alt="DeciDB" width="140" height="42" loading="lazy" decoding="async"></a>
+          <a class="nav__logo" href="{root}index.html" aria-label="DeciDB"><img class="logo logo--light" src="{root}assets/images/logo.svg" alt="" width="140" height="42" loading="lazy" decoding="async"><img class="logo logo--dark" src="{root}assets/images/logo-dark.svg" alt="" width="140" height="42" loading="lazy" decoding="async"></a>
           <p class="footer__lede">Decision-making in your database.</p>
         </div>
-        {col("Learn", [(f"{root}getting-started.html", "Install"), (f"{root}guide.html", "Guide"), (f"{root}features.html", "Novel features"), (f"{root}examples.html", "Examples"), (f"{root}demo.html", "Live demo"), (f"{root}docs/index.html", "How it works")])}
+        {col("Learn", [(f"{root}getting-started.html", "Install"), (f"{root}docs/sql-users.html", "Docs for SQL users"), (f"{root}docs/developers.html", "Docs for developers"), (f"{root}examples.html", "Examples")])}
         {col("Examples", [(f"{root}examples/knapsack.html", "Knapsack"), (f"{root}examples/facility-location.html", "Depots"), (f"{root}examples/fair-allocation.html", "Fair allocation"), (f"{root}examples/diagnose.html", "DIAGNOSE")])}
         {col("Project", [(f"{root}about.html", "About"), (f"{root}about.html#research", "Papers"), (GITHUB, "GitHub"), ("https://huda-lab.github.io/", "HUDA Lab")])}
         {col("Contact", [("mailto:support@decidb.com", "Email the team"), (f"{GITHUB}/issues", "Report an issue")])}
@@ -941,35 +821,30 @@ def footer_links(root):
       </div>"""
 
 
-def scripts(root, extra=""):
+def scripts(root):
     return (
         f'<script type="module" src="{root}assets/system.js"></script>\n'
         f'<script type="module" src="{root}assets/motion/motion.js"></script>\n'
         f'<script type="module" src="{root}assets/layout/layout.js"></script>\n'
-        f"{extra}"
+        f"{run_data(root)}"
         f'<script src="{root}assets/js/site.js" defer></script>'
     )
 
 
 def closing(root):
-    """The close of every page: the next step, DeciDB's name set large, and the footer's links."""
-    return f"""<footer class="footer closing footer--statement g2m" id="contact" aria-labelledby="close-h">
+    """The close of every page: the next step and the footer's links."""
+    return f"""<footer class="footer" id="contact" aria-labelledby="close-h">
   <div class="wrap">
-    <div class="closing__cta close--word">
-      <div class="section-head--split">
-        <div><h2 id="close-h">Run your first DECIDE query</h2><p class="t-lead">Python wheels and command-line builds for macOS, Linux and Windows.</p></div>
-        <a class="btn btn--primary" href="{root}getting-started.html#install">Install DeciDB{ARROW}</a>
-      </div>
-      <p class="close__word" aria-hidden="true">DeciDB</p>
+    <div class="close">
+      <div><h2 id="close-h">Run your first DECIDE query</h2><p>Python wheels and command-line builds for macOS, Linux and Windows.</p></div>
+      <a class="btn btn--primary" href="{root}getting-started.html#install">Install DeciDB{ARROW}</a>
     </div>
-    <div class="closing__links">
-      {footer_links(root)}
-    </div>
+    {footer_links(root)}
   </div>
 </footer>"""
 
 
-def page(title, description, body, active, root="", extra=""):
+def page(title, description, body, active, root=""):
     return f"""{head(title, description, root)}
 <body class="doc-body">
 {header(root, active)}
@@ -977,21 +852,43 @@ def page(title, description, body, active, root="", extra=""):
 {body}
 </main>
 {closing(root)}
-{scripts(root, extra)}
+{scripts(root)}
 </body>
 </html>
 """
 
 
 def crumbs(root, *trail):
-    """The breadcrumb of every reading page: Home, then each step. A (href, words) pair is a link; plain words name
+    """The breadcrumb of an example: Home, then each step. A (href, words) pair is a link; plain words name
     the page itself or its group."""
     steps = [f'<a href="{root}index.html">Home</a>']
     steps += [f'<a href="{root}{st[0]}">{esc(st[1])}</a>' if isinstance(st, tuple) else esc(st) for st in trail]
     return '<nav class="crumbs" aria-label="Breadcrumb">' + '<span aria-hidden="true">/</span>'.join(steps) + "</nav>"
 
 
+def page_head(root, trail, title, lede, tags="", tabs=""):
+    """The opening of every reading page: where it is, its name and one line, so the reading starts on the first
+    screen."""
+    tag_row = f'<div class="page-head__tags">{tags}</div>' if tags else ""
+    where_ = crumbs(root, *trail) if trail else ""
+    return f'<header class="page-head"><div class="wrap">{where_}<h1>{title}</h1><p>{lede}</p>{tag_row}{tabs}</div></header>'
+
+
+def doc_tabs(name, root):
+    """The two documentation pages as tabs on the foot of the page's head, or nothing on any other page."""
+    if name not in DOC_PAGES:
+        return ""
+    links = "".join(
+        f'<a href="{root}{href}"{' aria-current="page"' if href == name else ""}>{esc(words)}</a>'
+        for href, words, _ in DOCS
+    )
+    return f'<nav class="doc-tabs" aria-label="Documentation">{links}</nav>'
+
+
 # ---------------------------------------------------------------- examples
+
+
+NO_SOLVER = '<span class="tag tag--direct">No solver needed</span>'
 
 
 def example_page(ex, prev_ex, next_ex):
@@ -1009,11 +906,9 @@ def example_page(ex, prev_ex, next_ex):
     if not ex.get("direct") and rule:
         FAILURES.append(f"example {ex['slug']}: unexpectedly answered by direct solve {rule}")
 
-    tags = f'<span class="tag">{esc(ex["class"])}</span>'
-    if rule:
-        tags = '<span class="tag tag--direct">Query rewriting</span>' + tags
+    tags = NO_SOLVER if rule else ""
     explain = "".join(f"<dt><code>{esc(c)}</code></dt><dd>{d}</dd>" for c, d in ex["explain"])
-    result = result_table(rows, dec=tuple(ex.get("dec", ())), on=ex.get("on"), note=ex.get("result_note"))
+    shown = runnable("examples/" + ex["slug"], ex["slug"], query, rows, tuple(ex["dec"]), ex.get("on"), "DECIDE query")
     extra = expand(ex.get("after", ""), "examples/" + ex["slug"])
     nav = '<nav class="pager" aria-label="More examples">'
     nav += (
@@ -1028,14 +923,13 @@ def example_page(ex, prev_ex, next_ex):
     )
     nav += "</nav>"
     solver_line = (
-        f'Answered by <a href="../features.html#rewriting">query rewriting</a>: DeciDB computes the '
-        f"optimum with sorting and joins, and no solver is called. <code>EXPLAIN</code> names the rule, <code>{esc(rule)}</code>."
+        'DeciDB answers this query <a href="../docs/sql-users.html#no-solver">without a solver</a>.'
         if rule
-        else f"Problem class: {esc(ex['class'])}, solved by Gurobi or HiGHS."
+        else 'This query goes to <a href="../docs/sql-users.html#solvers">a solver</a>: Gurobi if it is installed, otherwise HiGHS, which is included.'
     )
     shows = "".join(f"<li>{esc(t)}</li>" for t in ex["features"])
     body = f"""
-{heroes.example(sys.modules[__name__], ex, rows, tags)}
+{page_head("../", [("examples.html", "Examples"), ex["group"]], esc(ex["title"]), ex["summary"], tags)}
 <div class="container">
   <div class="doc-layout doc-layout--example">
     <article class="prose">
@@ -1044,9 +938,9 @@ def example_page(ex, prev_ex, next_ex):
       <h2>The data</h2>
       {code_block(setup, "sql", "Setup", "ok")}
       <h2>The query</h2>
-      <div class="qr">{code_block(query, "sql", ex.get("query_title", "DECIDE query"), "ok")}{result}</div>
+      {shown}
       <p class="solver-line">{solver_line}</p>
-      <h2>How it reads</h2>
+      <h2>What each part does</h2>
       <dl class="reads">{explain}</dl>
       <h2>The answer</h2>
       {ex["answer"]}
@@ -1056,8 +950,8 @@ def example_page(ex, prev_ex, next_ex):
     <aside class="side">
       <h2 class="side__title">This example shows</h2>
       <ul class="side__list">{shows}</ul>
-      <h2 class="side__title">Run it yourself</h2>
-      <p>Paste the setup, then the query, into <code>decidb</code>. The table above is the output of this exact SQL.</p>
+      <h2 class="side__title">Run it on your machine</h2>
+      <p>Paste the setup, then the query, into the <code>decidb</code> shell.</p>
       <p><a class="link" href="../getting-started.html#install">Install DeciDB</a></p>
     </aside>
   </div>
@@ -1073,11 +967,7 @@ def examples_index():
         for ex in EX.EXAMPLES:
             if ex["group"] != gname:
                 continue
-            how = (
-                '<span class="tag tag--direct">Query rewriting</span>'
-                if ex.get("direct")
-                else f'<span class="tag">{esc(ex["class"])}</span>'
-            )
+            how = NO_SOLVER if ex.get("direct") else ""
             rows.append(
                 f'<li data-tags="{" ".join(ex["filters"])}"><div class="ex-row">'
                 f'<a class="ex-row__title" href="examples/{ex["slug"]}.html">{esc(ex["title"])}</a><span class="ex-row__sum">{ex["summary"]}</span>'
@@ -1093,14 +983,19 @@ def examples_index():
         for k, v in filters
     )
     body = (
-        heroes.examples_index(sys.modules[__name__])
+        page_head(
+            "",
+            ["Examples"],
+            "Examples",
+            f"{len(EX.EXAMPLES)} decision problems, each with sample data and a query you can edit and run in your browser.",
+        )
         + f'<div class="container ex-index"><div class="filters" role="group" aria-label="Show examples that use" hidden>{bar}</div>'
         + "".join(groups)
         + "</div>"
     )
     return page(
         "Examples: DeciDB queries for 20 decision problems",
-        "Worked DeciDB examples: knapsack, assignment, facility location, fair allocation, matching and more, in DECIDE SQL.",
+        "Example DeciDB queries: knapsack, assignment, facility location, fair allocation, matching  and more.",
         body,
         "examples.html",
     )
@@ -1108,127 +1003,176 @@ def examples_index():
 
 # ---------------------------------------------------------------- pages
 
+# each page: its file, its title and description (for search and shared links), its h1 and its line
 PAGES = [
     (
         "getting-started.html",
         "Install DeciDB",
         "Install DeciDB as a command-line shell or a Python package, or build it from source, then run a first DECIDE query.",
-        "getting-started.html",
+        "Install DeciDB",
+        "DeciDB is available as a command-line shell and a Python package, or you can build it from " "source.",
     ),
     (
-        "demo.html",
-        "Live demo: DeciDB in your browser",
-        "Run DeciDB in your browser: book a festival lineup in seven steps, from a first DECIDE query to DIAGNOSE and query rewriting, with every query editable.",
-        "demo.html",
+        "docs/sql-users.html",
+        "Documentation for SQL users: DeciDB",
+        "The DECIDE language: decisions, rules on rows and groups, objectives, results, and the problems DeciDB answers without a solver.",
+        "Documentation",
+        "DeciDB adds decisions, constraints and objectives to SQL. Queries with a Run button can be "
+        "edited and run in your browser.",
     ),
     (
-        "guide.html",
-        "DECIDE language guide: DeciDB",
-        "The DECIDE language guide: decisions, keyed and query-wide declarations, per/when/by scopes, reducers, objectives, NULL rules, EXPLAIN and DIAGNOSE.",
-        "guide.html",
-    ),
-    (
-        "features.html",
-        "Novel features: query rewriting and DIAGNOSE in DeciDB",
-        "Two DeciDB features a solver library does not have: query rewriting answers nine problem classes without a solver, and DIAGNOSE explains a query with no answer.",
-        "features.html",
+        "docs/developers.html",
+        "Documentation for developers: how DeciDB is built",
+        "How DeciDB extends DuckDB: the pipeline, the solvers, how each of the nine rewrite rules works, the DIAGNOSE engines, testing and benchmarks.",
+        "Documentation",
+        "How DeciDB extends DuckDB, turns a query into a model, and solves it or rewrites it.",
     ),
     (
         "about.html",
         "About DeciDB: in-database optimization research",
         "DeciDB is a research project of the HUDA Lab at NYU Abu Dhabi and UMass Amherst on in-database constrained optimization.",
-        "about.html",
+        "About DeciDB",
+        "DeciDB is a research project of the HUDA Lab at NYU Abu Dhabi and UMass Amherst that brings "
+        "constrained optimization into the database.",
     ),
 ]
 
-
-# ---------------------------------------------------------------- the documentation (docs/)
-
-# how DeciDB is built, for a reader who wants the mechanism: one page per part, in reading order. Each source is
-# pages/docs/<page>, a <!--meta--> block (title, description, h1, lede), then its contents (nav.toc) and its article.
-DOCS = [
-    ("Start here", [("index.html", "Overview"), ("life-of-a-query.html", "Life of a query")]),
-    (
-        "The pipeline",
-        [
-            ("front-end.html", "Parser, binder and plan"),
-            ("canonical-form.html", "Canonicalizer and optimizer"),
-            ("solving.html", "Model, solvers and execution"),
-        ],
-    ),
-    (
-        "Novel features",
-        [
-            ("rewriting.html", "Query rewriting"),
-            ("rewrite-rules.html", "The rewrite rules"),
-            ("diagnose.html", "DIAGNOSE"),
-        ],
-    ),
-    ("Quality", [("testing.html", "Testing"), ("performance.html", "Performance")]),
-]
-DOC_PAGES = [d for _, items in DOCS for d in items]
-
-
-def doc_meta(src, name):
-    """A docs page's <!--meta--> block as a dict, and the page without it."""
-    m = re.match(r"\s*<!--meta\n(.*?)\n-->\n", src, re.S)
-    if not m:
-        FAILURES.append(f"docs/{name}: no <!--meta--> block at the top")
-        return {}, src
-    meta = {}
-    for line in m.group(1).splitlines():
-        key, _, value = line.partition(":")
-        if key.strip():
-            meta[key.strip()] = value.strip()
-    for key in ("title", "description", "h1", "lede"):
-        if not meta.get(key):
-            FAILURES.append(f"docs/{name}: the meta block has no {key}")
-    return meta, src[m.end() :]
-
-
-def docs_nav(current):
-    """The documentation's pages, beside every docs page; the page being read is marked."""
-    groups = []
-    for group, items in DOCS:
-        links = "".join(
-            f'<li><a href="{slug}"{" aria-current=\"page\"" if slug == current else ""}>{esc(label)}</a></li>'
-            for slug, label in items
+# the menu beside each page: groups of its sections, (group, [(section, words)]); a page of few sections has one group
+MENUS = {
+    "docs/sql-users.html": [
+        (
+            "The language",
+            [
+                ("overview", "Overview"),
+                ("decide", "DECIDE"),
+                ("such-that", "SUCH THAT"),
+                ("when", "Some rows: when"),
+                ("per", "Groups: per and by"),
+                ("ordered", "Ordered data: at, over"),
+                ("objective", "MAXIMIZE and MINIMIZE"),
+            ],
+        ),
+        (
+            "Running a query",
+            [
+                ("result", "The result"),
+                ("diagnose", "No answer: DIAGNOSE"),
+                ("solvers", "Solvers"),
+                ("no-solver", "Problems that need no solver"),
+                ("explain", "EXPLAIN"),
+            ],
+        ),
+    ],
+    "docs/developers.html": [
+        (
+            "Architecture",
+            [
+                ("duckdb", "A clause inside DuckDB"),
+                ("pipeline", "The pipeline"),
+                ("one-query", "One query, end to end"),
+                ("formulation", "From clause to model"),
+                ("solvers", "Solvers"),
+            ],
+        ),
+        (
+            "Query rewriting",
+            [("rewriting", "How it works"), ("rules", "The nine rules"), ("policy", "Policy and differences")],
+        ),
+        (
+            "Tools and tests",
+            [
+                ("diagnose", "Inside DIAGNOSE"),
+                ("testing", "Testing"),
+                ("benchmarks", "Benchmarks"),
+                ("source", "Finding the code"),
+            ],
+        ),
+    ],
+    "getting-started.html": [
+        (
+            "On this page",
+            [
+                ("install", "Install"),
+                ("first-query", "Your first query"),
+                ("python", "From Python"),
+                ("upgrading", "Upgrading from 0.2"),
+                ("next", "Next steps"),
+            ],
         )
-        groups.append(f'<p class="docnav__group">{esc(group)}</p><ul>{links}</ul>')
+    ],
+    "about.html": [("On this page", [("research", "Research"), ("team", "Team"), ("how", "How it is built")])],
+}
+
+
+def menu(name, body):
+    """The menu beside a page."""
+    places = [body.find(f'id="{section}"') for _, sections in MENUS[name] for section, _ in sections]
+    if -1 in places or places != sorted(places):
+        FAILURES.append(f"{name}: the menu must name sections of the page, in the page's order")
+    groups = []
+    for title, sections in MENUS[name]:
+        links = "".join(f'<li><a href="#{section}">{esc(words)}</a></li>' for section, words in sections)
+        groups.append(f'<p class="toc__group">{esc(title)}</p><ul>{links}</ul>')
     return (
-        '<nav class="docnav" aria-label="How it works pages"><div class="toc-title">How it works</div>'
-        + "".join(groups)
-        + "</nav>"
+        f'<aside class="toc"><details class="toc__list" open><summary>On this page</summary>'
+        f'<nav aria-label="On this page">{"".join(groups)}</nav></details></aside>'
     )
 
 
-def docs_pager(i):
-    """The previous and next pages, at the foot of each docs page."""
-    cells = []
-    if i > 0:
-        slug, label = DOC_PAGES[i - 1]
-        cells.append(f'<a class="pager__prev" href="{slug}"><small>Previous</small>{esc(label)}</a>')
-    if i + 1 < len(DOC_PAGES):
-        slug, label = DOC_PAGES[i + 1]
-        cells.append(f'<a class="pager__next" href="{slug}"><small>Next</small>{esc(label)}</a>')
-    return f'<nav class="pager" aria-label="How it works pages">{"".join(cells)}</nav>'
+# addresses of pages that moved: (old address, new page, its title, {old section: new place}). An old section not listed
+# opens the same section of the new page, unless the new address already names one.
+MOVED = [
+    (
+        "guide.html",
+        "docs/sql-users.html",
+        "Documentation for SQL users",
+        {
+            "#no-answer": "docs/sql-users.html#diagnose",
+            "#settings": "docs/sql-users.html#long-solve",
+            "#migrating": "getting-started.html#upgrading",
+        },
+    ),
+    ("documentation.html", "docs/sql-users.html", "Documentation for SQL users", {}),
+    ("demo.html", "examples.html", "Examples", {"#impossible": "docs/sql-users.html#diagnose"}),
+    (
+        "features.html",
+        "docs/sql-users.html#diagnose",
+        "When there's no answer",
+        dict.fromkeys(
+            ("#rewriting", "#see-it", "#which", "#control", "#r1", "#a1", "#n1"), "docs/sql-users.html#no-solver"
+        ),
+    ),
+    ("docs/index.html", "sql-users.html", "Documentation", {}),
+    ("docs/life-of-a-query.html", "developers.html#one-query", "One query, end to end", {}),
+    ("docs/front-end.html", "developers.html#pipeline", "The pipeline", {}),
+    ("docs/canonical-form.html", "developers.html#formulation", "From clause to model", {}),
+    ("docs/solving.html", "developers.html#solvers", "Solvers", {}),
+    ("docs/rewriting.html", "developers.html#rewriting", "Query rewriting", {}),
+    ("docs/rewrite-rules.html", "developers.html#rules", "The nine rules", {}),
+    ("docs/diagnose.html", "developers.html#diagnose", "Inside DIAGNOSE", {}),
+    ("docs/testing.html", "developers.html#testing", "Testing", {}),
+    ("docs/performance.html", "developers.html#benchmarks", "Benchmarks", {}),
+]
 
 
-# the branch the documentation describes: every file or folder name it writes links to that branch on GitHub
-SOURCE_REF = "master"
+# ---------------------------------------------------------------- links to the source
+
+# the release the site describes: every file or folder name it writes links to that tag on GitHub, so a link still opens
+# the code the page is about after the file moves on master. DECIDB_BIN must be a build of the same release.
+SOURCE_REF = "v1.0.0"
 SOURCE_ROOTS = ("src/", "test/", "third_party/", "benchmark/", "context/", "scripts/", "tools/", "extension/")
 _SOURCE_TREE = []
 
 
 def source_tree():
-    """The files and folders of SOURCE_REF, read once from git (origin/SOURCE_REF must be fetched)."""
+    """The files and folders of SOURCE_REF, read once from git (the tag must be fetched)."""
     if not _SOURCE_TREE:
         p = subprocess.run(
-            ["git", "-C", REPO, "ls-tree", "-r", "--name-only", f"origin/{SOURCE_REF}"], capture_output=True, text=True
+            ["git", "-C", REPO, "ls-tree", "-r", "--name-only", SOURCE_REF], capture_output=True, text=True
         )
         if p.returncode != 0:
             FAILURES.append(
-                f"source links: cannot list origin/{SOURCE_REF} (git fetch origin {SOURCE_REF}): {p.stderr[:200]}"
+                f"source links: cannot list {SOURCE_REF} (git fetch origin tag {SOURCE_REF}): {p.stderr[:200]}"
             )
             _SOURCE_TREE.append((set(), set()))
         else:
@@ -1274,40 +1218,22 @@ def link_sources(text, page):
         url = source_url(name)
         if url:
             return f'<a class="src-link" href="{url}"><code>{name}</code></a>'
-        if name.startswith(SOURCE_ROOTS[:3]):
-            FAILURES.append(f"{page}: {name} is not in origin/{SOURCE_REF}")
+        if name.startswith(SOURCE_ROOTS):
+            FAILURES.append(f"{page}: {name} is not in {SOURCE_REF}")
         return m.group(0)
 
     parts = re.split(r"(<a\b.*?</a>|<pre\b.*?</pre>)", text, flags=re.S)
     return "".join(p if i % 2 else re.sub(r"<code>([^<]+)</code>", one, p) for i, p in enumerate(parts))
 
 
-def docs_page(i):
-    slug, label = DOC_PAGES[i]
-    name = f"docs/{slug}"
-    path = os.path.join(HERE, "pages", "docs", slug)
-    if not os.path.exists(path):
-        FAILURES.append(f"{name}: no source at pages/{name}")
-        return None
-    meta, body = doc_meta(open(path).read(), slug)
-    body = link_sources(expand(body, name, "../"), name)
-    if "</article>" not in body:
-        FAILURES.append(f"{name}: no <article> in the page")
-    body = body.replace("</article>", docs_pager(i) + "</article>")
-    hero = heroes.docs(sys.modules[__name__], slug, label, meta)
-    main = (
-        f'{hero}\n<div class="container"><div class="doc-layout doc-layout--docs">'
-        f"{docs_nav(slug)}\n{body}\n</div></div>"
-    )
-    return page(meta.get("title", label), meta.get("description", ""), main, "docs/index.html", root="../")
-
-
-def redirect(to, title):
-    """A moved page: the old address sends the reader on (the guide was documentation.html)."""
+def redirect(to, title, sections):
+    """A moved page: the old address sends the reader on, an old section to the place that now holds it."""
+    same = json.dumps(to) if "#" in to else f"{json.dumps(to)} + location.hash"
+    jump = f"<script>location.replace(({json.dumps(sections)})[location.hash] || {same})</script>\n"
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>{esc(title)}</title>
 <meta name="robots" content="noindex"><link rel="canonical" href="{to}">
-<meta http-equiv="refresh" content="0; url={to}"></head>
+{jump}<meta http-equiv="refresh" content="0; url={to}"></head>
 <body><p>This page moved to <a href="{to}">{esc(title)}</a>.</p></body></html>
 """
 
@@ -1326,7 +1252,7 @@ def copy_assets():
 
     if os.path.realpath(OUT) == os.path.realpath(SITE):
         return
-    for dirpath, _, files in [w for top in ("assets", "demo") for w in os.walk(os.path.join(SITE, top))]:
+    for dirpath, _, files in [w for top in ("assets", "engine") for w in os.walk(os.path.join(SITE, top))]:
         rel = os.path.relpath(dirpath, SITE)
         os.makedirs(os.path.join(OUT, rel), exist_ok=True)
         for name in files:
@@ -1338,28 +1264,25 @@ def main():
     os.makedirs(os.path.join(OUT, "docs"), exist_ok=True)
     copy_assets()
     write_page(os.path.join(OUT, "index.html"), home.render(sys.modules[__name__]))
-    for name, title, desc, active in PAGES:
-        frag = (
-            open(os.path.join(HERE, "pages", name))
-            .read()
-            .replace("<!--hero-->", heroes.PAGES[name](sys.modules[__name__]))
+    for name, title, desc, h1, lede in PAGES:
+        root = "../" * name.count("/")
+        body = expand(open(os.path.join(HERE, "pages", name)).read(), name)
+        if name == "docs/developers.html":
+            body = link_sources(body, name)
+        body = (
+            f'{page_head(root, (), h1, lede, tabs=doc_tabs(name, root))}<div class="container"><div class="doc-layout">{menu(name, body)}'
+            f'<article class="prose">\n{body}</article></div></div>'
         )
-        body, extra = expand(frag, name), ""
-        if name == "demo.html":
-            body, extra = demo_finish(body, name)
-        write_page(os.path.join(OUT, name), page(title, desc, body, active, extra=extra))
-    write_page(os.path.join(OUT, "documentation.html"), redirect("guide.html", "The DECIDE guide"))
-    for i in range(len(DOC_PAGES)):
-        text = docs_page(i)
-        if text:
-            write_page(os.path.join(OUT, "docs", DOC_PAGES[i][0]), text)
+        write_page(os.path.join(OUT, name), page(title, desc, body, name, root))
+    for old, to, title, sections in MOVED:
+        write_page(os.path.join(OUT, old), redirect(to, title, sections))
     write_page(os.path.join(OUT, "examples.html"), examples_index())
     exs = EX.EXAMPLES
     for i, ex in enumerate(exs):
         prev_ex = exs[i - 1] if i > 0 else None
         next_ex = exs[i + 1] if i + 1 < len(exs) else None
         write_page(os.path.join(OUT, "examples", ex["slug"] + ".html"), example_page(ex, prev_ex, next_ex))
-    print(f"built {len(PAGES) + 2 + len(DOC_PAGES) + len(exs)} pages, ran {RUNS} queries on {BIN}")
+    print(f"built {len(PAGES) + 2 + len(exs)} pages, ran {RUNS} queries on {BIN}")
     if FAILURES:
         print(f"\n{len(FAILURES)} FAILURES:")
         for f_ in FAILURES:
