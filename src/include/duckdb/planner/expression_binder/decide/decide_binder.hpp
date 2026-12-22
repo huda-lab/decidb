@@ -117,8 +117,6 @@ void ValidateDecideNoExplicitDecisionCasts(const ParsedExpression &expr, const c
 void ValidateDecideScopeSpellings(const DecideClause &clause, const case_insensitive_map_t<idx_t> &variables,
                                   const DecideSourceText *text);
 
-bool ContainsDecideAggregate(const ParsedExpression &expr);
-
 //! The DecideBinder is a base class for binders in DECIDE statements
 class DecideBinder : public ExpressionBinder {
 public:

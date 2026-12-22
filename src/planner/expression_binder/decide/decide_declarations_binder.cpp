@@ -254,9 +254,6 @@ void DecideDeclarationsBinder::BindDeclarations(SelectNode &statement, BoundSele
 		                                                  &qualifier_context);
 		auto constraints = std::move(decide.constraints);
 		result.decide.clauses = decide_constraints_binder.BindConstraints(constraints);
-		for (auto &clause : result.decide.clauses) {
-			clause.EnumerateExpressions([](unique_ptr<Expression> &expression) { RefuseVolatile(*expression); });
-		}
 		result.decide.constraint_sources = InitializeConstraintSourceInfo(
 		    result.decide.clauses, decide.text, keyed_scopes, result.decide_index, &keys, frames);
 	}
@@ -266,13 +263,6 @@ void DecideDeclarationsBinder::BindDeclarations(SelectNode &statement, BoundSele
 		decide_objective_binder.decide_sense = decide.sense;
 		auto objective = std::move(decide.objective);
 		result.decide.objective = decide_objective_binder.BindObjective(objective);
-		result.decide.objective.EnumerateExpressions(
-		    [](unique_ptr<Expression> &expression) { RefuseVolatile(*expression); });
-	}
-	for (auto &key : keys) {
-		for (auto &element : key.elements) {
-			RefuseVolatile(*element.expression);
-		}
 	}
 	result.decide.source_text = decide.text;
 	result.decide.sense = decide.sense;
@@ -290,6 +280,7 @@ void DecideDeclarationsBinder::BindDeclarations(SelectNode &statement, BoundSele
 
 	result.decide.keyed_scopes = std::move(keyed_scopes);
 	result.decide.variable_scopes = variable_scopes;
+	result.decide.EnumerateExpressions([](unique_ptr<Expression> &expression) { RefuseVolatile(*expression); });
 }
 
 } // namespace duckdb

@@ -10,12 +10,6 @@ A review of the eight stages listed what can go. R51 to R55 of [`decisions.md`](
 done before 1.1.0. Each task is one commit or a few, with its tests and docs. A task keeps the answers and the models
 the same unless it says otherwise; a golden that changes is read before it is regenerated.
 
-### CLN-1 — Two gaps in the binder's checks
-- A volatile function in a frame's order key or `else` is accepted (`sum(from first to last: x) over (random())`). One
-  `EnumerateExpressions` replaces the three loops that list the places.
-- `norm(x * sum(v) by (g), 1)` is refused while `count(v)` runs (R54). `ContainsDecideAggregate`, a walk that lists four
-  expression classes, goes.
-
 ### CLN-2 — No early refusal of a bound outside the domain (R53)
 - `PhysicalDecide::CheckDecisionDomains`, `DecideModelEmitter::CheckDomain`, the tree's `domains`,
   `DecideRefuseDomain`, `DecideWrittenBox`, `member_singleton_row_bounds`, `lifted_floor_k`, and the direct rules'

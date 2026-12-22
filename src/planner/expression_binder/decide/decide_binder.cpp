@@ -352,11 +352,13 @@ static void ValidateScopePlacement(const ParsedExpression &expr, ScopePlacement 
 	}
 	auto &func = expr.Cast<const FunctionExpression>();
 	bool reducer = TakesReducerBy(func);
-	// A reducer over decisions may not stand inside a norm (D80), which has no tree lowering yet. Under an ABS, a
-	// POWER or a product with a decision it stays at its written position and the tree lowers it beneath its reader.
-	if (!func.is_operator && !func.children.empty() && ContainsDecideAggregate(*func.children[0]) &&
-	    ExpressionContainsDecideVariable(*func.children[0], placement.variables) &&
-	    StringUtil::CIEquals(func.function_name, "norm")) {
+	// A reducer over decisions may not stand inside a norm (D80), which has no tree lowering yet; one over data alone
+	// is a number. Under an ABS, a POWER or a product with a decision it stays at its written position and the tree
+	// lowers it beneath its reader.
+	if (StringUtil::CIEquals(func.function_name, "norm") && !func.children.empty() &&
+	    FindNode(*func.children[0], [&](const ParsedExpression &node) {
+		    return TakesReducerBy(node) && ExpressionContainsDecideVariable(node, placement.variables);
+	    })) {
 		throw BinderException(expr, "a reducer inside norm is not allowed");
 	}
 	// A reducer nests in another to any depth (language/guide.md §5.5), a norm aside (D80). One over data alone is a
@@ -636,40 +638,6 @@ static vector<DecideKeyElement> BindRelationColumns(ClientContext &context, Bind
 	KeyColumns columns;
 	AddRelationColumns(relation, columns);
 	return KeyElements(context, columns);
-}
-
-bool ContainsDecideAggregate(const ParsedExpression &expr) {
-	if (expr.GetExpressionClass() == ExpressionClass::DECIDE_REDUCER) {
-		// A scope and a `by` key are not part of the value.
-		return ContainsDecideAggregate(*expr.Cast<DecideReducerExpression>().call);
-	}
-	if (expr.GetExpressionClass() == ExpressionClass::FUNCTION) {
-		auto &func = expr.Cast<const FunctionExpression>();
-		if (!func.is_operator &&
-		    (IsDecideAggregateName(func.function_name) || StringUtil::CIEquals(func.function_name, "norm"))) {
-			return true;
-		}
-		for (auto &child : func.children) {
-			if (ContainsDecideAggregate(*child)) {
-				return true;
-			}
-		}
-		return false;
-	}
-	if (expr.GetExpressionClass() == ExpressionClass::OPERATOR) {
-		auto &op = expr.Cast<const OperatorExpression>();
-		for (auto &child : op.children) {
-			if (ContainsDecideAggregate(*child)) {
-				return true;
-			}
-		}
-		return false;
-	}
-	if (expr.GetExpressionClass() == ExpressionClass::CAST) {
-		auto &cast = expr.Cast<const CastExpression>();
-		return ContainsDecideAggregate(*cast.child);
-	}
-	return false;
 }
 
 DecideBinder::DecideBinder(Binder &binder, ClientContext &context, const case_insensitive_map_t<idx_t> &variables,

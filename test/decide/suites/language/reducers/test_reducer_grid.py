@@ -223,7 +223,7 @@ ENTRIES = (
         oracle=_plain("count"),
         refuses={
             **dict.fromkeys(
-                "lhs rhs beside by by2 per scaled nested obj_max obj_min not_equal range in_norm qwide".split(), _COUNT
+                "lhs rhs beside by by2 per scaled nested obj_max obj_min not_equal range qwide".split(), _COUNT
             ),
             "inner_when": _scope_inside("count("),
             "inner_per": _scope_inside("count("),

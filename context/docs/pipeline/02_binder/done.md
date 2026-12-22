@@ -183,8 +183,8 @@ The binder keeps no definition of degree. `DecideDegreeOf` (`decide_product_form
 the one place that refuses on it.
 
 **Volatile functions are refused** (`RefuseVolatile`, `decide_declarations_binder.cpp`),
-over every bound clause, the objective and every `by` key: *"a volatile function is not
-allowed in a DECIDE clause"*, at the call. The check reads each function's own
+over every expression of the bound clause (`BoundDecide::EnumerateExpressions`: the constraints, the objective, the
+keys and the frames): *"a volatile function is not allowed in a DECIDE clause"*, at the call. The check reads each function's own
 stability, since `IsVolatile()` is also true for every expression above a volatile one.
 Every later stage reads a clause more than once (the signatures, the rows, the
 bound-side window, direct solve's plan), so one volatile value would select different
@@ -464,7 +464,7 @@ a reducer with no `by` is `by ()` (../../language/guide.md §1.1).
 - a reducer nests in another to any depth (D79-D81, guide §5.5), and its body is bound by the rules of §3 as any
   reducer's. `ValidateScopePlacement` refuses what a nest may not hold (D80), a norm rewritten before the value rewrite
   reads the path, so the inner reducer would lose the enclosing `when` and `by`: *"norm inside a reducer is not
-  allowed"* and *"a reducer inside norm is not allowed"*. An ABS, a square or a product with a decision around a nested
+  allowed"* and *"a reducer inside norm is not allowed"*, for one over decisions; one over data is a number. An ABS, a square or a product with a decision around a nested
   reducer binds: the tree keeps the inner reducer as its own G node and the enclosing function reads that value. A
   reducer over data alone added inside one over decisions binds as data, a value of its path's group that stage 05
   computes (`RewriteRhsAggregates`), under a `*` or `/` that holds a decision too (`sum(avg(cap) * x)`), a coefficient;

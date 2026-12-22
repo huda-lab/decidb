@@ -944,6 +944,8 @@ class TestRefusalsInEverySpelling:
             ("SUCH THAT when random() < 2: sum(x) <= 4 MAXIMIZE SUM(x)", "a constraint"),
             ("SUCH THAT sum(x) <= 4 MAXIMIZE sum(when random() < 2: x)", "the objective"),
             ("SUCH THAT sum(x) by (random() < 2) <= 4 MAXIMIZE SUM(x)", "a by key"),
+            ("SUCH THAT sum(from first to last: x) over (random()) <= 4 MAXIMIZE SUM(x)", "a frame's order"),
+            ("SUCH THAT at(first else random(): cap) over (id) <= 4 + x MAXIMIZE SUM(x)", "a frame's else"),
         ],
     )
     def test_volatile_function_refused(self, decidb_cli, clauses, where):

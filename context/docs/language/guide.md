@@ -499,7 +499,7 @@ per t.g: sum(per t.h: max(per t.k: sum(x) by (t.g, t.h, t.k)) by (t.g, t.h)) by 
   `abs`, a square, a product with a decision -- is its helper decision first, keyed by its path and pinned on both
   sides, so `per t.g: sum(abs(max(x) by (t.h) - 4)) by (t.g) <= 5` reads each `(t.g, t.h)` group's maximum; a square or
   product of decisions it then makes is a quadratic row (Gurobi).
-- **Refused** (D80): `norm` inside a reducer and a reducer inside `norm`; a square in a nest the objective would have
+- **Refused** (D80): `norm` inside a reducer and a reducer over decisions inside `norm`; a square in a nest the objective would have
   a helper hold (*"'q' squares or multiplies decisions inside nested reducers, which is not allowed"*).
 - **A reducer over data alone scaling a decision** inside a reducer over decisions is a value of its path's group, a
   coefficient as any data is: `sum(avg(t.p) * x) <= 25` over p = 10, 30 is `20 (x1 + x2) <= 25`, and `x / max(t.v) by

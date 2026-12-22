@@ -101,7 +101,7 @@ keeps ([guide.md §5.5](guide.md#55-reducers-inside-reducers--the-path-rule)).
 | `rowid` or a generated column in a key | Binder | `'g.b' is not a stored column` | the element |
 | An unqualified `FULL OUTER JOIN USING` column in a key | Binder | `'depotID' is merged by FULL OUTER JOIN USING` | the element |
 | A scope inside an ordinary subquery written in a clause | NI | `'q' inside a subquery is not supported` | the scope |
-| **D80** `norm` inside a reducer, a reducer inside `norm` | Binder | `norm inside a reducer is not allowed` · `a reducer inside norm is not allowed` | the call |
+| **D80** `norm` inside a reducer, a reducer over decisions inside `norm` | Binder | `norm inside a reducer is not allowed` · `a reducer inside norm is not allowed` | the call |
 
 ### Frames
 
