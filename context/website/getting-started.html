@@ -5,10 +5,10 @@
 <script>(function(){var r=document.documentElement,t;try{t=localStorage.getItem('decidb-theme')}catch(e){}if(!r.dataset.theme)r.dataset.theme=t==='dark'?'dark':'light'})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Install DeciDB</title>
-<meta name="description" content="Install DeciDB as a command-line shell or a Python package, or build it from source, then run a first DECIDE query.">
+<meta name="description" content="Install the DeciDB Python package and run a first DECIDE query.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Install DeciDB">
-<meta property="og:description" content="Install DeciDB as a command-line shell or a Python package, or build it from source, then run a first DECIDE query.">
+<meta property="og:description" content="Install the DeciDB Python package and run a first DECIDE query.">
 <meta property="og:image" content="https://decidb.com/assets/images/share.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/images/mark.svg" type="image/svg+xml">
@@ -58,7 +58,6 @@
     </nav>
     <div class="nav__actions">
       <button class="btn btn--secondary theme-toggle" type="button" aria-pressed="false" data-theme-toggle hidden><svg class="theme-toggle__sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><svg class="theme-toggle__moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg><span class="theme-toggle__label">Dark theme</span></button>
-      <a class="nav__link" href="https://github.com/huda-lab/decidb">GitHub</a>
       <a class="btn btn--primary" href="getting-started.html#install"><span>Install DeciDB</span></a>
     </div>
     <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
@@ -67,29 +66,10 @@
   </div>
 </header>
 <main id="top">
-<header class="page-head"><div class="wrap"><h1>Install DeciDB</h1><p>DeciDB is available as a command-line shell and a Python package, or you can build it from source.</p></div></header><div class="container"><div class="doc-layout"><aside class="toc"><details class="toc__list" open><summary>On this page</summary><nav aria-label="On this page"><p class="toc__group">On this page</p><ul><li><a href="#install">Install</a></li><li><a href="#first-query">Your first query</a></li><li><a href="#python">From Python</a></li><li><a href="#upgrading">Upgrading from 0.2</a></li><li><a href="#next">Next steps</a></li></ul></nav></details></aside><article class="prose">
+<header class="page-head"><div class="wrap"><h1>Install DeciDB</h1><p>Install the Python package and run your first query.</p></div></header><div class="container"><div class="doc-layout"><aside class="toc"><details class="toc__list" open><summary>On this page</summary><nav aria-label="On this page"><p class="toc__group">On this page</p><ul><li><a href="#install">Install</a></li><li><a href="#first-query">Your first query</a></li><li><a href="#upgrading">Upgrading from 0.2</a></li><li><a href="#next">Next steps</a></li></ul></nav></details></aside><article class="prose">
       <section id="install">
         <h2>Install</h2>
-        <h3 id="install-cli">Command-line shell</h3>
-        <p>The command-line shell is one self-contained binary. Download the archive for your platform:</p>
-        <div class="table-wrap"><table>
-          <thead><tr><th scope="col">Platform</th><th scope="col">Requirements</th><th scope="col"></th></tr></thead>
-          <tbody>
-            <tr><td>Linux x86-64</td><td>Ubuntu 18.04+, CentOS 7+</td><td><a class="link" href="https://github.com/huda-lab/decidb/releases/latest/download/decidb_cli-linux-amd64.zip">Download</a></td></tr>
-            <tr><td>macOS (universal)</td><td>macOS 11+</td><td><a class="link" href="https://github.com/huda-lab/decidb/releases/latest/download/decidb_cli-osx-universal.zip">Download</a></td></tr>
-            <tr><td>Windows x64</td><td>Windows 10+</td><td><a class="link" href="https://github.com/huda-lab/decidb/releases/latest/download/decidb_cli-windows-amd64.zip">Download</a></td></tr>
-          </tbody>
-        </table></div>
-<div class="code" data-lang="bash"><div class="code__head"><span class="code__title">Linux / macOS</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code><span class="tk-f">unzip</span> decidb_cli-osx-universal.zip     <span class="tk-c"># or the Linux archive</span>
-<span class="tk-f">chmod</span> +x decidb
-<span class="tk-f">./decidb</span> <span class="tk-k">--version</span></code></pre></div>
-<div class="code" data-lang="bash"><div class="code__head"><span class="code__title">Windows (PowerShell)</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code><span class="tk-f">Expand-Archive</span> decidb_cli-windows-amd64.zip <span class="tk-k">-DestinationPath</span> .
-<span class="tk-f">.\decidb.exe</span> <span class="tk-k">--version</span></code></pre></div>
-        <div class="note"><strong>Unsigned binaries</strong>
-          <p>On macOS, right-click the binary, choose Open and confirm. On Windows, choose "More info" and then "Run
-            anyway" in SmartScreen.</p></div>
-        <h3 id="install-python">Python</h3>
-        <p>Wheels are published for Python 3.11 to 3.15 on macOS (Apple Silicon), Linux (x86-64) and Windows
+        <p>DeciDB is a Python package, with wheels for Python 3.11 to 3.15 on macOS (Apple Silicon), Linux (x86-64) and Windows
           (x86-64).</p>
 <div class="code" data-lang="bash"><div class="code__head"><span class="code__title">Shell</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code><span class="tk-f">pip</span> install decidb</code></pre></div>
 <div class="code" data-lang="python"><div class="code__head"><span class="code__title">Python</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code><span class="tk-k">import</span> decidb
@@ -100,28 +80,22 @@ con.<span class="tk-f">sql</span>(<span class="tk-s">&quot;SELECT 42&quot;</span
           instead. Gurobi can be faster on large, hard problems and can solve a few queries that HiGHS cannot (see <a
           href="docs/sql-users.html#solvers">solvers</a>). DeciDB finds Gurobi through <code>GUROBI_HOME</code>, the
           library path, or Gurobi's default install folder.</p>
-        <h3 id="install-source">Build from source</h3>
-        <p>You need a C++17 compiler, CMake 3.15+, Python 3 and Git; Ninja is used when present.</p>
-<div class="code" data-lang="bash"><div class="code__head"><span class="code__title">Shell</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code><span class="tk-f">git</span> clone https://github.com/huda-lab/decidb.git
-<span class="tk-f">cd</span> decidb
-<span class="tk-f">make</span> release
-<span class="tk-f">./build/release/decidb</span> <span class="tk-k">--version</span></code></pre></div>
-        <p>On Windows, with Visual Studio 2019+ and Ninja:</p>
-<div class="code" data-lang="bash"><div class="code__head"><span class="code__title">Windows (PowerShell)</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code><span class="tk-f">cmake</span> <span class="tk-k">-G</span> Ninja <span class="tk-k">-B</span> build/release <span class="tk-k">-DCMAKE_BUILD_TYPE</span>=Release <span class="tk-k">-DDISABLE_UNITY</span>=1
-<span class="tk-f">ninja</span> <span class="tk-k">-C</span> build/release</code></pre></div>
       </section>
 
       <section id="first-query">
         <h2>Your first query</h2>
-        <p>Start the shell. With no file name the database lives in memory; <code>./decidb shop.db</code> opens or creates
-          a file.</p>
-<div class="code" data-lang="bash"><div class="code__head"><span class="code__title">Shell</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code><span class="tk-f">./decidb</span></code></pre></div>
-        <p>Create a small table of items, each with a value and a weight:</p>
-<div class="code" data-lang="sql"><div class="code__head"><span class="code__title">SQL</span><span class="code__ok">Runs as shown</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code><span class="tk-k">CREATE</span> <span class="tk-k">TABLE</span> Items (item <span class="tk-t">VARCHAR</span>, value <span class="tk-t">INT</span>, weight <span class="tk-t">INT</span>, category <span class="tk-t">VARCHAR</span>);
-<span class="tk-k">INSERT</span> <span class="tk-k">INTO</span> Items <span class="tk-k">VALUES</span>
-    (<span class="tk-s">&#x27;Laptop&#x27;</span>, <span class="tk-n">100</span>, <span class="tk-n">20</span>, <span class="tk-s">&#x27;tech&#x27;</span>), (<span class="tk-s">&#x27;Camera&#x27;</span>, <span class="tk-n">60</span>, <span class="tk-n">10</span>, <span class="tk-s">&#x27;tech&#x27;</span>), (<span class="tk-s">&#x27;Drone&#x27;</span>, <span class="tk-n">120</span>, <span class="tk-n">30</span>, <span class="tk-s">&#x27;tech&#x27;</span>),
-    (<span class="tk-s">&#x27;Tripod&#x27;</span>, <span class="tk-n">40</span>, <span class="tk-n">15</span>, <span class="tk-s">&#x27;gear&#x27;</span>), (<span class="tk-s">&#x27;Lens&#x27;</span>, <span class="tk-n">75</span>, <span class="tk-n">12</span>, <span class="tk-s">&#x27;gear&#x27;</span>);</code></pre></div>
-        <p>Which items should go in a 50 kg bag to carry the most value?</p>
+        <p>Connect, and create a small table of items, each with a value and a weight. With no file name the database
+          lives in memory; <code>decidb.connect(&quot;shop.db&quot;)</code> opens or creates a file.</p>
+<div class="code" data-lang="python"><div class="code__head"><span class="code__title">Python</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code><span class="tk-k">import</span> decidb
+
+con = decidb.<span class="tk-f">connect</span>()
+con.<span class="tk-f">execute</span>(<span class="tk-s">&quot;&quot;&quot;
+    CREATE TABLE Items (item VARCHAR, value INT, weight INT);
+    INSERT INTO Items VALUES
+        (&#x27;Laptop&#x27;, 100, 20), (&#x27;Camera&#x27;, 60, 10), (&#x27;Drone&#x27;, 120, 30),
+        (&#x27;Tripod&#x27;, 40, 15), (&#x27;Lens&#x27;, 75, 12);
+&quot;&quot;&quot;</span>)</code></pre></div>
+        <p>Which items should go in a 50 kg bag to carry the most value? This query chooses them:</p>
 <div class="qr"><div class="code" data-lang="sql"><div class="code__head"><span class="code__title">SQL</span><span class="code__ok">Runs as shown</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code><span class="tk-k">SELECT</span> item, value, weight, <span class="tk-v">x</span> <span class="tk-k">AS</span> take
 <span class="tk-k">FROM</span> Items
 <span class="tk-d">DECIDE</span> <span class="tk-v">x</span>(<span class="tk-t">BOOL</span>)
@@ -130,26 +104,19 @@ con.<span class="tk-f">sql</span>(<span class="tk-s">&quot;SELECT 42&quot;</span
         <p>The query returns every row, with the decision <code>x</code> filled in: 1 for the laptop, camera and
           lens, 0 for the rest. Together they weigh 42 kg and are worth 235, and no other choice under 50 kg is worth
           more.</p>
-        <p>The <a href="docs/sql-users.html">documentation</a> explains each clause of this query.</p>
-      </section>
-
-      <section id="python">
-        <h2>From Python</h2>
-        <p>In Python, a DECIDE query runs like any other query and returns a relation you can turn into a
-          DataFrame:</p>
-<div class="code" data-lang="python"><div class="code__head"><span class="code__title">Python</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code><span class="tk-k">import</span> decidb
-
-con = decidb.<span class="tk-f">connect</span>()
-con.<span class="tk-f">sql</span>(<span class="tk-s">&quot;CREATE TABLE Items AS SELECT * FROM &#x27;items.csv&#x27;&quot;</span>)
-answer = con.<span class="tk-f">sql</span>(<span class="tk-s">&quot;&quot;&quot;
-    SELECT item, x FROM Items
+        <p>Run it from Python as any other query. The result can be printed with <code>.show()</code> or turned into a
+          DataFrame with <code>.df()</code>:</p>
+<div class="code" data-lang="python"><div class="code__head"><span class="code__title">Python</span><button class="code__copy" type="button" hidden>Copy</button></div><pre><code>con.<span class="tk-f">sql</span>(<span class="tk-s">&quot;&quot;&quot;
+    SELECT item, value, weight, x AS take
+    FROM Items
     DECIDE x(BOOL)
     SUCH THAT SUM(x * weight) &lt;= 50
     MAXIMIZE SUM(x * value)
-&quot;&quot;&quot;</span>).<span class="tk-f">df</span>()</code></pre></div>
+&quot;&quot;&quot;</span>).<span class="tk-f">show</span>()</code></pre></div>
+        <p>The <a href="docs/sql-users.html">documentation</a> explains each clause of this query.</p>
       </section>
 
-            <section id="upgrading">
+      <section id="upgrading">
         <h2>Upgrading from 0.2</h2>
         <p>The language changed in 1.0, and a query in an old spelling stops with an error. <code><span class="tk-d">per</span></code> and
           <code><span class="tk-d">when</span></code> now come before a constraint, and <code><span class="tk-d">by</span></code> says which rows a sum reads:</p>
@@ -186,7 +153,7 @@ answer = con.<span class="tk-f">sql</span>(<span class="tk-s">&quot;&quot;&quot;
 <footer class="footer" id="contact" aria-labelledby="close-h">
   <div class="wrap">
     <div class="close">
-      <div><h2 id="close-h">Run your first DECIDE query</h2><p>Python wheels and command-line builds for macOS, Linux and Windows.</p></div>
+      <div><h2 id="close-h">Run your first DECIDE query</h2><p>A Python package for macOS, Linux and Windows.</p></div>
       <a class="btn btn--primary" href="getting-started.html#install">Install DeciDB<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
     </div>
     <div class="grid">
@@ -196,8 +163,8 @@ answer = con.<span class="tk-f">sql</span>(<span class="tk-s">&quot;&quot;&quot;
         </div>
         <div class="span-2 footer__col"><h3>Learn</h3><ul><li><a href="getting-started.html">Install</a></li><li><a href="docs/sql-users.html">Docs for SQL users</a></li><li><a href="docs/developers.html">Docs for developers</a></li><li><a href="examples.html">Examples</a></li></ul></div>
         <div class="span-2 footer__col"><h3>Examples</h3><ul><li><a href="examples/knapsack.html">Knapsack</a></li><li><a href="examples/facility-location.html">Depots</a></li><li><a href="examples/fair-allocation.html">Fair allocation</a></li><li><a href="examples/diagnose.html">DIAGNOSE</a></li></ul></div>
-        <div class="span-2 footer__col"><h3>Project</h3><ul><li><a href="about.html">About</a></li><li><a href="about.html#research">Papers</a></li><li><a href="https://github.com/huda-lab/decidb">GitHub</a></li><li><a href="https://huda-lab.github.io/">HUDA Lab</a></li></ul></div>
-        <div class="span-2 footer__col"><h3>Contact</h3><ul><li><a href="mailto:support@decidb.com">Email the team</a></li><li><a href="https://github.com/huda-lab/decidb/issues">Report an issue</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Project</h3><ul><li><a href="about.html">About</a></li><li><a href="about.html#research">Papers</a></li><li><a href="https://huda-lab.github.io/">HUDA Lab</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Contact</h3><ul><li><a href="mailto:support@decidb.com">Email the team</a></li></ul></div>
       </div>
       <div class="footer__legal">
         <span>&copy; 2026 HUDA Lab, NYU Abu Dhabi and UMass Amherst</span>

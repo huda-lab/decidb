@@ -1,5 +1,4 @@
-      <p class="lead">This page describes release 1.0.0, and file names link to that release on GitHub. For more detail
-        on any part, see the internal documentation in <code>context/docs/README.md</code>.</p>
+      <p class="lead">This page describes release 1.0.0.</p>
 
       <section id="duckdb">
         <h2><a class="anchor" href="#duckdb">A clause inside DuckDB</a></h2>
@@ -29,16 +28,16 @@
         <p>The pipeline has eight stages, each responsible for one kind of behavior. Stages 1 to 5 run while the
           statement is prepared; stage 8 runs when the plan executes, and stages 6 and 7 run inside it.</p>
         <div class="table-wrap"><table>
-          <thead><tr><th>Stage</th><th>Owns</th><th>Code</th></tr></thead>
+          <thead><tr><th>Stage</th><th>Owns</th></tr></thead>
           <tbody>
-            <tr><td>1. Parser</td><td>the grammar, the gated keywords, the parsed clause with the user's text</td><td><code>src/parser/decide/</code></td></tr>
-            <tr><td>2. Binder</td><td>decisions and their keys, scopes, types, reducers</td><td><code>src/planner/expression_binder/decide/</code></td></tr>
-            <tr><td>3. Logical plan</td><td>the <code>LogicalDecide</code> operator, serialization</td><td><code>src/planner/operator/decide/</code></td></tr>
-            <tr><td>4. Canonicalizer</td><td>one shape per clause: decisions left, bound right, one spelling per product; the check of each clause's degree</td><td><code>src/planner/decide/</code></td></tr>
-            <tr><td>5. Optimizer</td><td>rewrite rule or solver, then a formulation for each construct</td><td><code>src/optimizer/decide/</code></td></tr>
-            <tr><td>6. Model</td><td>variables, rows, bounds and the quadratic matrix, naming no solver</td><td><code>src/decidb/formulation/</code></td></tr>
-            <tr><td>7. Solver</td><td>Gurobi and HiGHS behind one interface, one set of statuses, time limits</td><td><code>src/decidb/solver/</code></td></tr>
-            <tr><td>8. Execution</td><td>buffer the rows, evaluate the clauses, solve, write decisions back as columns</td><td><code>src/execution/operator/decide/</code></td></tr>
+            <tr><td>1. Parser</td><td>the grammar, the gated keywords, the parsed clause with the user's text</td></tr>
+            <tr><td>2. Binder</td><td>decisions and their keys, scopes, types, reducers</td></tr>
+            <tr><td>3. Logical plan</td><td>the DECIDE operator, serialization</td></tr>
+            <tr><td>4. Canonicalizer</td><td>one shape per clause: decisions left, bound right, one spelling per product; the check of each clause's degree</td></tr>
+            <tr><td>5. Optimizer</td><td>rewrite rule or solver, then a formulation for each construct</td></tr>
+            <tr><td>6. Model</td><td>variables, rows, bounds and the quadratic matrix, naming no solver</td></tr>
+            <tr><td>7. Solver</td><td>Gurobi and HiGHS behind one interface, one set of statuses, time limits</td></tr>
+            <tr><td>8. Execution</td><td>buffer the rows, evaluate the clauses, solve, write decisions back as columns</td></tr>
           </tbody>
         </table></div>
         <p>Three rules hold across the stages:</p>
@@ -74,7 +73,6 @@ DECIDE x(BOOL)
 SUCH THAT SUM(x * weight) <= 40
       AND per category: SUM(x) by (category) <= 1
 MAXIMIZE SUM(x * value);<!--/model-->
-        <p>For a walk through every stage, see <code>context/docs/pipeline/trace_life_of_a_query.md</code>.</p>
       </section>
 
       <section id="formulation">
@@ -99,8 +97,6 @@ MAXIMIZE SUM(x * value);<!--/model-->
           range is infinite, a solver that states the construct natively still answers, and otherwise the query is
           refused with the name of the decision to bound. A guessed constant could cut off the best answer without any
           warning.</p>
-        <p>For more, see <code>context/docs/pipeline/05_optimizer/done.md</code> and
-          <code>context/docs/pipeline/06_model_formulation/done.md</code>.</p>
       </section>
 
       <section id="solvers">
@@ -130,14 +126,13 @@ MAXIMIZE SUM(x * value);<!--/model-->
             <tr><td><code>DECIDB_NATIVE_CONSTRUCTS</code></td><td><code>off</code> or <code>force</code>: lower every construct, or state natively every one the solver can</td></tr>
           </tbody>
         </table></div>
-        <p>For more, see <code>context/docs/pipeline/07_solver/done.md</code>.</p>
       </section>
 
       <section id="rewriting">
         <h2><a class="anchor" href="#rewriting">Query rewriting</a></h2>
         <p>Some problem classes have an exact answer that sorting, ranking and running totals compute. When a query is
           provably in one, the optimizer replaces the DECIDE operator with a plan of ordinary DuckDB operators, and no model
-          is built. The source and <code>EXPLAIN</code> call this <em>direct solve</em>.</p>
+          is built. <code>EXPLAIN</code> calls this <em>direct solve</em>.</p>
         <p>Each class is one transformation rule, in the Volcano and Cascades sense: it replaces a subtree of the plan with an
           equivalent one. It runs in the DECIDE optimizer, once per DECIDE node:</p>
         <ol>
@@ -244,7 +239,6 @@ ORDER BY genre, rating DESC;<!--/sql-->
     <p>Drama and Sci-fi each have two films rated above 8, so <em>p</em> = 2 and both are chosen. Comedy has none, so
       <em>p</em> = 0 and the lower limit sets <em>k</em> = 1: its best film, Second Helping at exactly 8, is chosen at
       no cost to the objective.</p>
-    <p class="rule__src">Code: <code>src/optimizer/decide/direct/s1_uniform_matroid_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_s1_uniform_matroid.py</code>.</p>
 
     <h3 id="s2"><a class="anchor" href="#s2">S2: the best rows under nested quotas</a></h3>
     <p>S2 chooses the best rows under nested quotas: upper count limits whose groups nest, such as teams inside
@@ -291,7 +285,6 @@ SUCH THAT SUM(hire) by (division, team) <= 1
 MAXIMIZE SUM(score * hire);<!--/sql-->
     <p>The team level drops Bo, Fa and Io, the second candidates of their teams. The division level keeps Ada and Jo
       in Product, above Cy. The company level keeps the four best survivors, Ed, Ada, Jo and Hu, and drops Gu.</p>
-    <p class="rule__src">Code: <code>src/optimizer/decide/direct/s2_laminar_matroid_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_s2_laminar_matroid.py</code>.</p>
 
     <h3 id="s3"><a class="anchor" href="#s3">S3: as many rows as fit one budget</a></h3>
     <p>S3 chooses as many rows as fit one budget: every chosen row is worth the same, rows differ in weight, and one
@@ -333,7 +326,6 @@ MAXIMIZE SUM(take)
 ORDER BY points;<!--/sql-->
     <p>The running totals of the sorted points are 1, 3, 6, 9, 14 and 19. The next ticket brings the total to 27, so
       the six smallest tickets are the answer.</p>
-    <p class="rule__src">Code: <code>src/optimizer/decide/direct/s3_max_cardinality_knapsack_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_s3_max_cardinality_knapsack.py</code>.</p>
 
     <h3 id="a1"><a class="anchor" href="#a1">A1: each row on its own</a></h3>
     <p>A1 answers problems in which no clause or objective term links two rows: each decision is
@@ -378,7 +370,6 @@ SUCH THAT qty BETWEEN min_qty AND max_qty
 MAXIMIZE SUM(margin * qty - 0.125 * POWER(qty, 2));<!--/sql-->
     <p>A-100 peaks at 16 and C-300 at 10, both inside their ranges. B-200 and D-400 have negative margins, so their
       peaks lie below their ranges and each takes its lower end.</p>
-    <p class="rule__src">Code: <code>src/optimizer/decide/direct/a1_separable_box_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_a1_separable_box.py</code>.</p>
 
     <h3 id="a2"><a class="anchor" href="#a2">A2: one shared value closest to every row</a></h3>
     <p>A2 answers problems where many rows share one <code>REAL</code> decision, for the whole query or
@@ -424,7 +415,6 @@ MINIMIZE SUM(POWER(depot - mile, 2));<!--/sql-->
     <p>Each depot sits at its highway's mean mile: (3 + 8 + 9 + 20) / 4 = 10 on I-10, and (2 + 6 + 40) / 3 = 16 on
       I-95. The store at mile 40 pulls the I-95 depot to 16. With the absolute distance of the
       <a href="../examples/depot-placement.html">depot example</a>, the depot moves to the median, mile 6.</p>
-    <p class="rule__src">Code: <code>src/optimizer/decide/direct/a2_single_facility_location_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_a2_single_facility_location.py</code>.</p>
 
     <h3 id="r1"><a class="anchor" href="#r1">R1: fill a budget by value per unit</a></h3>
     <p>R1 answers problems where <code>REAL</code> amounts, each with its own range, share one budget. The
@@ -470,7 +460,6 @@ SUCH THAT kg <= available_kg AND SUM(kg) <= 1000
 MAXIMIZE SUM(value_per_kg * kg);<!--/sql-->
     <p>Saffron, coffee and tea come first by value per kg and are taken whole, 502 kg. Rice is the item at the price:
       it fills the remaining 498 kg. Sugar, below the price, stays at 0.</p>
-    <p class="rule__src">Code: <code>src/optimizer/decide/direct/r1_continuous_knapsack_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_r1_continuous_knapsack.py</code>.</p>
 
     <h3 id="r4"><a class="anchor" href="#r4">R4: a fair split of one budget</a></h3>
     <p>R4 answers <code>MAXIMIZE MIN(c * x)</code> under one budget and a cap per row: raise the smallest
@@ -505,7 +494,6 @@ SUCH THAT alloc <= max_alloc AND SUM(alloc) <= 100
 MAXIMIZE MIN(alloc / need);<!--/sql-->
     <p>The needs add up to 110, so the budget alone would allow a level of 100 / 110 = 0.909. Shelter's cap allows only
       25 / 30 = 0.833, which is smaller, so every program gets 83.3% of its need and 8.33 units stay unspent.</p>
-    <p class="rule__src">Code: <code>src/optimizer/decide/direct/r4_max_min_fairness_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_r4_max_min_fairness.py</code>.</p>
 
     <h3 id="n1"><a class="anchor" href="#n1">N1: stay inside one sum of squares</a></h3>
     <p>N1 answers problems with one limit <code>SUM(POWER(x, 2)) &lt;= B</code> on <code>REAL</code>
@@ -541,7 +529,6 @@ DECIDE x(REAL)
 SUCH THAT SUM(POWER(x, 2)) <= 4
 MINIMIZE SUM(POWER(x - score, 2));<!--/sql-->
     <p>The target (3, 4, 0) has length 5, outside the ball of radius 2, so it is scaled by 2 / 5 to (1.2, 1.6, 0).</p>
-    <p class="rule__src">Code: <code>src/optimizer/decide/direct/n1_euclidean_ball_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_n1_euclidean_ball.py</code>.</p>
 
     <h3 id="o1"><a class="anchor" href="#o1">O1: match two tables by position</a></h3>
     <p>O1 answers one-to-one matchings: a <code>BOOL</code> for every pair of a cross product, each row of
@@ -587,7 +574,6 @@ MINIMIZE SUM(POWER(x - score, 2));<!--/sql-->
 ) WHERE x = 1
 ORDER BY driver;<!--/sql-->
     <p>Both sides are sorted by kilometer and paired by rank, for a total of 1 + 1.5 + 2.5 + 1 = 6 km.</p>
-    <p class="rule__src">Code: <code>src/optimizer/decide/direct/o1_monge_assignment_rule.cpp</code>. Test: <code>test/decide/tests/test_direct_o1_monge_assignment.py</code>.</p>
 
     <h3 id="not-built"><a class="anchor" href="#not-built">Not built yet</a></h3>
     <p>Nine more classes have a written definition and correctness argument but no rule. A query of one
@@ -611,7 +597,6 @@ ORDER BY driver;<!--/sql-->
       <dt>D1</dt><dd>block-diagonal decomposition: a query made of independent subproblems, split and each
         rewritten</dd>
     </dl>
-    <p class="rule__src">Definitions: <code>context/docs/direct_solve/rules/</code>.</p>
 
         <h3 id="policy"><a class="anchor" href="#policy">Policy and differences</a></h3>
         <p><code>decide_direct_solve</code> is <code>auto</code> by default; <code>off</code> always uses the solver, and
@@ -621,8 +606,6 @@ ORDER BY driver;<!--/sql-->
           <li>when several answers tie, it may return a different one;</li>
           <li>it compares bounds exactly, while a solver accepts a violation of about 1e-6.</li>
         </ul>
-        <p>The proofs and each rule's exact shape are under <code>context/docs/direct_solve/rules/</code>; the framework is
-          <code>context/docs/direct_solve/README.md</code>.</p>
       </section>
 
       <section id="diagnose">
@@ -654,7 +637,6 @@ ORDER BY driver;<!--/sql-->
         <p>Every extra solve runs on the solver that failed, within 60 seconds or the query's own limit, whichever is
           shorter. Gurobi's <code>feasRelax</code> also repairs an infeasible model; DeciDB builds its own because
           <code>feasRelax</code> relaxes rows, not clauses, and HiGHS has to give the same kind of answer.</p>
-        <p>For more, see <code>context/docs/diagnostics/README.md</code>.</p>
       </section>
 
       <section id="testing">
@@ -673,8 +655,7 @@ ORDER BY driver;<!--/sql-->
             <tr><td>C++ and standard SQL</td><td>unit tests of internal pieces, and DuckDB's own suite</td></tr>
           </tbody>
         </table></div>
-        <p>The suite also runs on HiGHS alone and with rewriting off. For more, see
-          <code>context/docs/testing/README.md</code>.</p>
+        <p>The suite also runs on HiGHS alone and with rewriting off.</p>
       </section>
 
       <section id="benchmarks">
@@ -707,29 +688,4 @@ ORDER BY driver;<!--/sql-->
         <p>On the solver path, almost all the time on a hard model is spent in the solver: handing over the model is
           under 2% of any solve that takes more than 5 seconds. On an easy model the two cost about the same, and HiGHS
           can beat Gurobi: a linear model over 1,000,000 rows took 0.25 s with HiGHS and 0.32 s with Gurobi.</p>
-        <p>The method is in <code>context/docs/performance/benchmarking/direct_solve.md</code>, the solver-path findings
-          in <code>context/docs/performance/findings.md</code>, and the server sweep in
-          <code>benchmark/decide/results/direct_solve/README.md</code>.</p>
-      </section>
-
-      <section id="source">
-        <h2><a class="anchor" href="#source">Finding the code</a></h2>
-        <div class="table-wrap"><table>
-          <thead><tr><th>To read about</th><th>Start at</th></tr></thead>
-          <tbody>
-            <tr><td>the grammar</td><td><code>third_party/libpg_query/grammar/statements/select.y</code></td></tr>
-            <tr><td>the plan operator</td><td><code>src/include/duckdb/planner/operator/decide/logical_decide.hpp</code></td></tr>
-            <tr><td>the canonical form</td><td><code>src/planner/decide/decide_canonicalizer.cpp</code></td></tr>
-            <tr><td>rewrite rule or solver</td><td><code>src/optimizer/decide/decide_answer_choice.cpp</code></td></tr>
-            <tr><td>one rewrite rule</td><td><code>src/optimizer/decide/direct/s1_uniform_matroid_rule.cpp</code></td></tr>
-            <tr><td>the model builder</td><td><code>src/decidb/formulation/ilp_model_builder.cpp</code></td></tr>
-            <tr><td>the solver registry</td><td><code>src/decidb/solver/solver_registry.cpp</code></td></tr>
-            <tr><td>the execution operator</td><td><code>src/execution/operator/decide/physical_decide.cpp</code></td></tr>
-            <tr><td>the DIAGNOSE engines</td><td><code>src/decidb/diagnostics/decide_diagnostic_engines.cpp</code></td></tr>
-            <tr><td>the tests</td><td><code>test/decide/tests/</code></td></tr>
-            <tr><td>the language, specified</td><td><code>context/docs/language/guide.md</code></td></tr>
-          </tbody>
-        </table></div>
-        <p>The build commands are on the <a href="../getting-started.html#install-source">install page</a>, and the
-          research behind DeciDB is in the <a href="../about.html#research">papers</a>.</p>
       </section>

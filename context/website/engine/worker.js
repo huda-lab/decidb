@@ -1,7 +1,6 @@
 // DeciDB in a Web Worker: downloads the engine (decidb.wasm.gz), unpacks it and runs the page's queries one at a
 // time, so a long solve never blocks the page. Each run opens a new in-memory database and loads the query's tables,
-// as the site's build does, so one query's changes and settings never reach another. Built by
-// context/website_src/wasm/build.sh.
+// as the site's build does, so one query's changes and settings never reach another.
 import createDecidb from "./decidb.mjs";
 
 async function load() {

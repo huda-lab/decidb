@@ -1,4 +1,4 @@
-// The site's runnable queries. context/website_src/build.py runs every query on the native binary and writes its result
+// The site's runnable queries. The site build runs every query on the native binary and writes its result
 // into the page; here the columns DeciDB decides read "?" until the reader presses Run, which runs the query, edited or
 // not, in the browser (worker.js). The engine downloads on the first Run of a page. A browser that cannot start it
 // shows the result the build recorded.

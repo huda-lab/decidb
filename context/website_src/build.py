@@ -56,7 +56,6 @@ OUT = os.environ.get("SITE_OUT", SITE)
 if not os.path.exists(BIN):
     sys.exit(f"no DeciDB binary at {BIN}: run `make release` or set DECIDB_BIN")
 
-GITHUB = "https://github.com/huda-lab/decidb"
 # The published address. A link preview needs the full address of its image.
 SITE_URL = "https://decidb.com"
 YEAR = 2026
@@ -673,7 +672,7 @@ def expand(fragment, page):
     left = re.search(r"<!--/?(sql|bash|python|text|explain|plan|model)\b", text)
     if left:
         FAILURES.append(f"{page}: unexpanded macro near {text[left.start():left.start() + 120]!r}")
-    return text.replace("{{GITHUB}}", GITHUB)
+    return text
 
 
 # ---------------------------------------------------------------- the shared frame (taste-skill system, dealt once)
@@ -790,7 +789,6 @@ def header(root, active):
     </nav>
     <div class="nav__actions">
       <button class="btn btn--secondary theme-toggle" type="button" aria-pressed="false" data-theme-toggle hidden>{SUN}{MOON}<span class="theme-toggle__label">Dark theme</span></button>
-      <a class="nav__link" href="{GITHUB}">GitHub</a>
       <a class="btn btn--primary" href="{root}getting-started.html#install"><span>Install DeciDB</span></a>
     </div>
     <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
@@ -812,8 +810,8 @@ def footer_links(root):
         </div>
         {col("Learn", [(f"{root}getting-started.html", "Install"), (f"{root}docs/sql-users.html", "Docs for SQL users"), (f"{root}docs/developers.html", "Docs for developers"), (f"{root}examples.html", "Examples")])}
         {col("Examples", [(f"{root}examples/knapsack.html", "Knapsack"), (f"{root}examples/facility-location.html", "Depots"), (f"{root}examples/fair-allocation.html", "Fair allocation"), (f"{root}examples/diagnose.html", "DIAGNOSE")])}
-        {col("Project", [(f"{root}about.html", "About"), (f"{root}about.html#research", "Papers"), (GITHUB, "GitHub"), ("https://huda-lab.github.io/", "HUDA Lab")])}
-        {col("Contact", [("mailto:support@decidb.com", "Email the team"), (f"{GITHUB}/issues", "Report an issue")])}
+        {col("Project", [(f"{root}about.html", "About"), (f"{root}about.html#research", "Papers"), ("https://huda-lab.github.io/", "HUDA Lab")])}
+        {col("Contact", [("mailto:support@decidb.com", "Email the team")])}
       </div>
       <div class="footer__legal">
         <span>&copy; {YEAR} HUDA Lab, NYU Abu Dhabi and UMass Amherst</span>
@@ -836,7 +834,7 @@ def closing(root):
     return f"""<footer class="footer" id="contact" aria-labelledby="close-h">
   <div class="wrap">
     <div class="close">
-      <div><h2 id="close-h">Run your first DECIDE query</h2><p>Python wheels and command-line builds for macOS, Linux and Windows.</p></div>
+      <div><h2 id="close-h">Run your first DECIDE query</h2><p>A Python package for macOS, Linux and Windows.</p></div>
       <a class="btn btn--primary" href="{root}getting-started.html#install">Install DeciDB{ARROW}</a>
     </div>
     {footer_links(root)}
@@ -1008,9 +1006,9 @@ PAGES = [
     (
         "getting-started.html",
         "Install DeciDB",
-        "Install DeciDB as a command-line shell or a Python package, or build it from source, then run a first DECIDE query.",
+        "Install the DeciDB Python package and run a first DECIDE query.",
         "Install DeciDB",
-        "DeciDB is available as a command-line shell and a Python package, or you can build it from " "source.",
+        "Install the Python package and run your first query.",
     ),
     (
         "docs/sql-users.html",
@@ -1084,7 +1082,6 @@ MENUS = {
                 ("diagnose", "Inside DIAGNOSE"),
                 ("testing", "Testing"),
                 ("benchmarks", "Benchmarks"),
-                ("source", "Finding the code"),
             ],
         ),
     ],
@@ -1094,7 +1091,6 @@ MENUS = {
             [
                 ("install", "Install"),
                 ("first-query", "Your first query"),
-                ("python", "From Python"),
                 ("upgrading", "Upgrading from 0.2"),
                 ("next", "Next steps"),
             ],
@@ -1155,77 +1151,6 @@ MOVED = [
 ]
 
 
-# ---------------------------------------------------------------- links to the source
-
-# the release the site describes: every file or folder name it writes links to that tag on GitHub, so a link still opens
-# the code the page is about after the file moves on master. DECIDB_BIN must be a build of the same release.
-SOURCE_REF = "v1.0.0"
-SOURCE_ROOTS = ("src/", "test/", "third_party/", "benchmark/", "context/", "scripts/", "tools/", "extension/")
-_SOURCE_TREE = []
-
-
-def source_tree():
-    """The files and folders of SOURCE_REF, read once from git (the tag must be fetched)."""
-    if not _SOURCE_TREE:
-        p = subprocess.run(
-            ["git", "-C", REPO, "ls-tree", "-r", "--name-only", SOURCE_REF], capture_output=True, text=True
-        )
-        if p.returncode != 0:
-            FAILURES.append(
-                f"source links: cannot list {SOURCE_REF} (git fetch origin tag {SOURCE_REF}): {p.stderr[:200]}"
-            )
-            _SOURCE_TREE.append((set(), set()))
-        else:
-            files = set(p.stdout.split())
-            dirs = {f.rsplit("/", i)[0] for f in files for i in range(1, f.count("/") + 1)}
-            _SOURCE_TREE.append((files, dirs))
-    return _SOURCE_TREE[0]
-
-
-def source_url(name):
-    """The GitHub address of a file or folder name as the docs write it, or None. A full path is looked up as it is;
-    a folder ends with / or names a folder; a short name links when exactly one file ends with it; a pattern (*)
-    links to the one folder that holds every match."""
-    files, dirs = source_tree()
-    blob, tree = f"{GITHUB}/blob/{SOURCE_REF}/", f"{GITHUB}/tree/{SOURCE_REF}/"
-    name = name.strip()
-    if "*" in name:
-        pat = re.compile("(^|.*/)" + re.escape(name).replace(r"\*", "[^/]*") + "$")
-        homes = {f.rsplit("/", 1)[0] for f in files if pat.match(f)}
-        return tree + homes.pop() if len(homes) == 1 else None
-    bare = name.rstrip("/")
-    if bare in files and not name.endswith("/"):
-        return blob + bare
-    if bare in dirs:
-        return tree + bare
-    ends = [f for f in (dirs if name.endswith("/") else files) if f.endswith("/" + bare)]
-    if len(ends) == 1:
-        return (tree if name.endswith("/") else blob) + ends[0]
-    return None
-
-
-def link_sources(text, page):
-    """Every inline <code> that names a file or folder of the source links to it on GitHub (not inside a link or a
-    code block). A full path under the source roots that names nothing fails the build."""
-    looks = re.compile(r"[\w.\-/*]+")
-
-    def one(m):
-        name = m.group(1)
-        if not looks.fullmatch(name) or not (
-            "/" in name or re.search(r"\.(cpp|hpp|h|py|y|json|md|sh|test|list|sql)$", name)
-        ):
-            return m.group(0)
-        url = source_url(name)
-        if url:
-            return f'<a class="src-link" href="{url}"><code>{name}</code></a>'
-        if name.startswith(SOURCE_ROOTS):
-            FAILURES.append(f"{page}: {name} is not in {SOURCE_REF}")
-        return m.group(0)
-
-    parts = re.split(r"(<a\b.*?</a>|<pre\b.*?</pre>)", text, flags=re.S)
-    return "".join(p if i % 2 else re.sub(r"<code>([^<]+)</code>", one, p) for i, p in enumerate(parts))
-
-
 def redirect(to, title, sections):
     """A moved page: the old address sends the reader on, an old section to the place that now holds it."""
     same = json.dumps(to) if "#" in to else f"{json.dumps(to)} + location.hash"
@@ -1267,8 +1192,6 @@ def main():
     for name, title, desc, h1, lede in PAGES:
         root = "../" * name.count("/")
         body = expand(open(os.path.join(HERE, "pages", name)).read(), name)
-        if name == "docs/developers.html":
-            body = link_sources(body, name)
         body = (
             f'{page_head(root, (), h1, lede, tabs=doc_tabs(name, root))}<div class="container"><div class="doc-layout">{menu(name, body)}'
             f'<article class="prose">\n{body}</article></div></div>'
