@@ -320,64 +320,32 @@ decide_objective_item:
  */
 decide_tail:
 			/* An objective with no constraints in front of it. */
-			MAXIMIZE
+			decide_sense
 				{
 					decideRefuseNoConstraints(@1, yyscanner);
 					$$ = NULL;
 				}
-			| MINIMIZE
+			| SUCH THAT decide_constraint_list decide_sense decide_objective_item
 				{
-					decideRefuseNoConstraints(@1, yyscanner);
-					$$ = NULL;
+					/* the objective as written, anchored at the tail it ends */
+					noteDecideSpan(yyscanner, @$.start, PG_DECIDE_SPAN_OBJECTIVE, @5);
+					$$ = makeDecideTail($3, $4, $5, @$, yyscanner);
 				}
-			| SUCH THAT decide_constraint_list MAXIMIZE decide_objective_item
-                {
-                    PGDecideClause *n = makeNode(PGDecideClause);
-                    /* DeciDB: the objective as written, anchored at the tail it ends */
-                    noteDecideSpan(yyscanner, @$.start, PG_DECIDE_SPAN_OBJECTIVE, @5);
-                    PGDecidePopLexState(pg_yyget_extra(yyscanner));
-                    n->variables = NULL;
-                    n->tail_start = @$.start;
-                    n->tail_end = @$.end;
-                    n->spans = pg_yyget_extra(yyscanner)->decide_spans;
-                    n->constraints = $3;
-                    n->sense = PG_OBJ_MAXIMIZE;
-                    n->objective = $5;
-                    $$ = (PGNode *)n;
-                }
-			| SUCH THAT decide_constraint_list MINIMIZE decide_objective_item
-                {
-                    PGDecideClause *n = makeNode(PGDecideClause);
-                    /* DeciDB: the objective as written, anchored at the tail it ends */
-                    noteDecideSpan(yyscanner, @$.start, PG_DECIDE_SPAN_OBJECTIVE, @5);
-                    PGDecidePopLexState(pg_yyget_extra(yyscanner));
-                    n->variables = NULL;
-                    n->tail_start = @$.start;
-                    n->tail_end = @$.end;
-                    n->spans = pg_yyget_extra(yyscanner)->decide_spans;
-                    n->constraints = $3;
-                    n->sense = PG_OBJ_MINIMIZE;
-                    n->objective = $5;
-                    $$ = (PGNode *)n;
-                }
 			| SUCH THAT decide_constraint_list
-                {
-                    PGDecideClause *n = makeNode(PGDecideClause);
-                    PGDecidePopLexState(pg_yyget_extra(yyscanner));
-                    n->variables = NULL;
-                    n->tail_start = @$.start;
-                    n->tail_end = @$.end;
-                    n->spans = pg_yyget_extra(yyscanner)->decide_spans;
-                    n->constraints = $3;
-                    n->sense = PG_OBJ_FEASIBILITY;
-                    n->objective = NULL;
-                    $$ = (PGNode *)n;
-                }
+				{ $$ = makeDecideTail($3, PG_OBJ_FEASIBILITY, NULL, @$, yyscanner); }
+		;
+
+decide_sense:
+			MAXIMIZE								{ $$ = PG_OBJ_MAXIMIZE; }
+			| MINIMIZE								{ $$ = PG_OBJ_MINIMIZE; }
 		;
 
 /* SUCH is not in this rule's follow set, so the empty alternative adds no
- * shift/reduce conflict. A declaration with no tail is refused once the whole
- * query has parsed (see makeDecideClause).
+ * shift/reduce conflict. A declaration with no tail is a clause with no
+ * constraints, which the transformer refuses. Bison reduces by default, so an
+ * action here runs before the parser reads the token after the declaration: an
+ * error raised here would hide a syntax error there (DECIDE x(INT) y(INT) FROM
+ * t SUCH THAT ...) behind a claim that the query has no SUCH THAT.
  */
 opt_decide_tail:
 			decide_tail								{ $$ = $1; }
@@ -395,7 +363,7 @@ decide_clause:
                                  errmsg("DECIDE appears twice"),
                                  parser_errposition(@1)));
                     PGDecidePopLexState(pg_yyget_extra(yyscanner));
-                    n = (PGDecideClause *) ($3 ? $3 : makeDecideWithoutBody(@1));
+                    n = $3 ? (PGDecideClause *) $3 : makeNode(PGDecideClause);
                     n->variables = $2;
                     n->decl_start = @1.start;
                     $$ = (PGNode *)n;

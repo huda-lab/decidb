@@ -10,10 +10,6 @@ A review of the eight stages listed what can go. R51 to R55 of [`decisions.md`](
 done before 1.1.0. Each task is one commit or a few, with its tests and docs. A task keeps the answers and the models
 the same unless it says otherwise; a golden that changes is read before it is regenerated.
 
-### CLN-4 — Grammar and transformer: each action once
-- One helper for the three `decide_tail` actions, one word test, no `PGDecideClause::location`, and the DECIDE part of
-  `transform_select_node.cpp` in a function of its own.
-
 ### CLN-5 — One way to canonicalize a clause
 - One in-place function for a clause, read by the plan, `LogicalDecide` and the tree. The canonicalizer reads
   `BoundDecide` alone. `PlanDecide` collects through `EnumerateExpressions`. The shape has one enum.

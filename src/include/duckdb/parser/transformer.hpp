@@ -284,6 +284,11 @@ private:
 	unique_ptr<ParsedExpression> TransformDecideFrame(duckdb_libpgquery::PGDecideFrame &root);
 	//! DeciDB: transform a reducer with a scope inside it or a `by` after it
 	unique_ptr<ParsedExpression> TransformDecideReducer(duckdb_libpgquery::PGDecideReducer &root);
+	//! DeciDB: transform DECIDE, SUCH THAT and the objective
+	unique_ptr<ParsedDecide> TransformDecideClause(duckdb_libpgquery::PGDecideClause &clause);
+	//! DeciDB: the clause's text as the user wrote it, from DECIDE through the objective, with where the parser found
+	//! each construct and expression
+	DecideSourceText TransformDecideSourceText(duckdb_libpgquery::PGDecideClause &clause);
 	//! DeciDB: transform `[when c] [per K]`; null is no scope
 	DecideScope TransformDecideScope(optional_ptr<duckdb_libpgquery::PGNode> node);
 	//! DeciDB: transform one constraint or the objective

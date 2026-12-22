@@ -36,7 +36,7 @@ A declaration with no `SUCH THAT` is refused by the transformer
 an action runs before the parser reads the next token, and an error raised there would
 hide a syntax error at that token. `DECIDE x(INT) y(INT) FROM t SUCH THAT ...` therefore
 reports `syntax error at or near "y"`. Only an objective where the constraints belong is
-refused in the grammar, by `decide_tail`'s `MAXIMIZE` and `MINIMIZE` alternatives, since
+refused in the grammar, by `decide_tail`'s alternative that is a `decide_sense` alone, since
 without them it would be a syntax error at the word the message can explain.
 
 ### Variable declarations
@@ -234,7 +234,7 @@ does. Outside the clause nothing changes.
 
 ## 3. Transformer
 
-`TransformSelectNode` (`src/parser/transform/statement/transform_select_node.cpp`) builds the
+`TransformDecideClause` (`src/parser/transform/statement/transform_decide_clause.cpp`) builds the
 clause as one `ParsedDecide` (`src/include/duckdb/parser/decide/parsed_decide.hpp`) on
 `SelectNode::decide`, which is null for a query with no DECIDE (`SelectNode::HasDecideClause()`):
 
@@ -403,8 +403,8 @@ Non-DECIDE queries retain DuckDB's existing parsed-result comparison.
 | Frame parsed expression and its transform | `src/parser/expression/decide_frame_expression.cpp`, `src/parser/transform/expression/transform_decide_frame.cpp` |
 | Scope, item, declaration and reducer carriers and helpers | `third_party/libpg_query/include/nodes/parsenodes.hpp` (`PGDecideScope`, `PGDecideItem`, `PGDecideDeclaration`, `PGDecideReducer`), `grammar/grammar.cpp` (`makeDecideScope`, `makeDecideItem`, `makeDecideDeclaration`, `makeDecideReducer`, `makeDecideVariableType`) |
 | Source spans (one per expression of the clause, a `per`/`by` key, a BETWEEN's halves, the objective) | `grammar/grammar.cpp` (`noteDecideExpr`, `noteDecideParen`, `noteDecideReducerKey`, `noteDecideSpan`), called from the `a_expr` and `b_expr` decorator reductions in `select.y`; the roles are `PGDecideSpanRole` and `DecideSpanRole`, and `language/explain.md` describes how they are used |
-| Span keyed by query location, with its `DecideBinding` | `src/parser/transform/expression/transform_expression.cpp` (the interceptor `Transformer::TransformExpression`), `transform_select_node.cpp` (assembles `DecideSourceText`) |
-| Clause → `SelectNode` | `src/parser/transform/statement/transform_select_node.cpp` |
+| Span keyed by query location, with its `DecideBinding` | `src/parser/transform/expression/transform_expression.cpp` (the interceptor `Transformer::TransformExpression`), `transform_decide_clause.cpp` (`TransformDecideSourceText` assembles `DecideSourceText`) |
+| Clause → `SelectNode::decide` | `src/parser/transform/statement/transform_decide_clause.cpp` |
 | `DIAGNOSE` → `ShowRef` | `src/parser/transform/statement/transform_show_select.cpp` |
 | Scope, clause and reducer transform | `src/parser/transform/expression/transform_decide_reducer.cpp` (`TransformDecideScope`, `TransformDecideItem`, `TransformDecideReducer`) |
 | Parsed DECIDE types | `src/parser/decide/parsed_decide.cpp` (`DecideScope`, `DecideDeclaration`, `DecideClause`, `ParsedDecide`), `src/parser/expression/decide_reducer_expression.cpp` (`DecideReducerExpression`) |

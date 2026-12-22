@@ -508,18 +508,20 @@ doNegateFloat(PGValue *v)
 }
 
 /*
- * DeciDB: a declaration with no SUCH THAT: a clause with no constraints, which the
- * transformer refuses. Bison reduces by default, so an action here runs before the
- * parser reads the token after the declaration; an error raised here would hide a
- * syntax error there (DECIDE x(INT) y(INT) FROM t SUCH THAT ...) behind a claim
- * that the query has no SUCH THAT.
+ * DeciDB: SUCH THAT through the objective: a clause with no declarations yet, which ends the clause's lexer state.
  */
 static PGNode *
-makeDecideWithoutBody(int location)
+makeDecideTail(PGList *constraints, int sense, PGNode *objective, YYLTYPE tail, core_yyscan_t yyscanner)
 {
 	PGDecideClause *clause = makeNode(PGDecideClause);
 
-	clause->location = location;
+	PGDecidePopLexState(pg_yyget_extra(yyscanner));
+	clause->tail_start = tail.start;
+	clause->tail_end = tail.end;
+	clause->spans = pg_yyget_extra(yyscanner)->decide_spans;
+	clause->constraints = constraints;
+	clause->sense = (PGObjectiveSense) sense;
+	clause->objective = objective;
 	return (PGNode *) clause;
 }
 
@@ -551,7 +553,7 @@ makeDecideClause(PGList *decl, PGNode *body, int decl_location,
 	if (decl == NULL && body == NULL)
 		return NULL;
 
-	clause = (PGDecideClause *) (body ? body : makeDecideWithoutBody(decl_location));
+	clause = body ? (PGDecideClause *) body : makeNode(PGDecideClause);
 
 	if (decl == NULL)
 	{
@@ -789,23 +791,10 @@ makeDecideReducer(PGNode *call, PGNode *scope, bool has_by, PGList *by, int loca
  * last and next are identifiers whose text is checked here, so they stay names
  * everywhere else.
  */
-/* A frame word, which like every keyword is read whatever its case. */
-static bool
-decideFrameWordIs(const char *word, const char *expected)
-{
-	for (; *word && *expected; word++, expected++)
-	{
-		char c = *word >= 'A' && *word <= 'Z' ? *word - 'A' + 'a' : *word;
-		if (c != *expected)
-			return false;
-	}
-	return *word == *expected;
-}
-
 static void
 decideFrameWord(char *word, const char *expected, int location, core_yyscan_t yyscanner)
 {
-	if (!decideFrameWordIs(word, expected))
+	if (!decideSpells(word, expected))
 		ereport(ERROR,
 				(errcode(PG_ERRCODE_SYNTAX_ERROR),
 				 errmsg("'%s' is not a frame keyword", word),
@@ -815,7 +804,7 @@ decideFrameWord(char *word, const char *expected, int location, core_yyscan_t yy
 static PGList *
 makeDecideFramePrevious(char *word, int k, int location, core_yyscan_t yyscanner)
 {
-	if (!decideFrameWordIs(word, "previous"))
+	if (!decideSpells(word, "previous"))
 		ereport(ERROR,
 				(errcode(PG_ERRCODE_SYNTAX_ERROR),
 				 errmsg("'%s' is not a frame position", word),

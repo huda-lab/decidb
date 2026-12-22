@@ -1269,6 +1269,7 @@ typedef struct PGDecideSpan {
 } PGDecideSpan;
 
 typedef struct PGDecideClause {
+    PGNodeTag type;
     PGList *variables;      /* DECIDE <variables>: PGDecideDeclaration */
     PGList *constraints;    /* SUCH THAT <constraints>: PGDecideItem */
     PGObjectiveSense sense; /* [MAXIMIZE|MINIMIZE] <objective> */
@@ -1277,7 +1278,6 @@ typedef struct PGDecideClause {
     int tail_start;         /* the tail, from SUCH THAT through the objective */
     int tail_end;
     PGList *spans;          /* PGDecideSpan of every DECIDE construct parsed so far in the query */
-    int location;           /* of the DECIDE, for a clause with no constraints */
 } PGDecideClause;
 
 #define DECIDE_NO_CONSTRAINTS_MESSAGE "DECIDE has no SUCH THAT clause"

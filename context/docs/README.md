@@ -37,7 +37,7 @@ A change belongs to the stage that owns its behavior, not the stage that calls i
 
 | # | Stage | Owns | Primary source |
 |---|---|---|---|
-| 01 | [parser](pipeline/01_parser/done.md) | Grammar, the DECIDE keyword tokens (`WHEN`, `PER`, `BY`), the transformer | `third_party/libpg_query/grammar/statements/select.y`, `src/parser/transform/statement/transform_select_node.cpp` |
+| 01 | [parser](pipeline/01_parser/done.md) | Grammar, the DECIDE keyword tokens (`WHEN`, `PER`, `BY`), the transformer | `third_party/libpg_query/grammar/statements/select.y`, `src/parser/transform/statement/transform_decide_clause.cpp` |
 | 02 | [binder](pipeline/02_binder/done.md) | Decision declarations and their keys, where `when` / `per` / `by` may stand, types, reducers, the refusals only binding can make | `src/planner/expression_binder/decide/*.cpp` |
 | 03 | [logical_plan](pipeline/03_logical_plan/done.md) | `LogicalDecide`, subquery provenance, `AddClause` / `SetObjective`, serialization | `src/planner/operator/decide/logical_decide.cpp`, `src/planner/binder/query_node/plan_decide.cpp` |
 | 04 | [canonicalizer](pipeline/04_canonicalizer/done.md) | The one shape boundary: decisions left, bound right, the per-row / aggregate / value shape, one spelling per product of decisions, the scope checks, the shape check of the algebra and degree | `src/planner/decide/decide_canonicalizer.cpp`, `decide_product_form.cpp`, `decide_shape_check.cpp` |

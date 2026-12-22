@@ -374,7 +374,7 @@ this section is the mechanics.
   subquery instead of being a second statement.
 - **Why an operator and not a result-schema switch:** DECIDE is a clause on SELECT, and
   the projection binds the decision columns before the solve runs
-  (`logical_decide.cpp`, `transform_select_node.cpp`), so a runtime result-schema switch
+  (`logical_decide.cpp`, `decide_declarations_binder.cpp`), so a runtime result-schema switch
   is bind-time-blocked. The prefix declares the schema at bind time instead, which is
   exactly what makes it a different statement rather than a different outcome of the same
   one.

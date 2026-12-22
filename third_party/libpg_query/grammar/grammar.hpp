@@ -207,7 +207,7 @@ static void insertSelectOptions(PGSelectStmt *stmt,
 static PGNode *makeSetOp(PGSetOperation op, bool all, PGNode *larg, PGNode *rarg);
 static PGNode *doNegate(PGNode *n, int location);
 static void doNegateFloat(PGValue *v);
-static PGNode *makeDecideWithoutBody(int location);
+static PGNode *makeDecideTail(PGList *constraints, int sense, PGNode *objective, YYLTYPE tail, core_yyscan_t yyscanner);
 static void decideRefuseNoConstraints(int location, core_yyscan_t yyscanner);
 static PGNode *makeDecideClause(PGList *decl, PGNode *body, int decl_location,
 								int body_location, core_yyscan_t yyscanner);
