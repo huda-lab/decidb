@@ -506,16 +506,14 @@ channels, read off `ConstraintProvenance` and the source registry (no change to 
   registry (`ConstraintSourceInfo::qualifier`). The renderer finds the registry entry through
   `FindConstraintSource`, and `QuoteWrittenClause` / `QuoteEditedClause` write it in front of both
   the clause and the suggestion. A `when` and a `per` key print in that order
-  (`when active per grp: sum(x) by (grp) >= 5`); a key prints as written, comma-separated
-  (`per r, y:`), `per ()` as `per ():`, and the default `per row:` not at all (D32). The
+  (`when active per grp: sum(x) by (grp) >= 5`); a key prints as written, its parentheses included
+  (`per r, y:`, `per (r, y):`), `per ()` as `per ():`, and the default `per row:` not at all (D32). The
   reducer prints with its `by (G)` after it. The `when` predicate and
   the clause are the text cut from the query, so a clause reads identically wherever it
   is quoted back (`../../language/explain.md`, Rendering).
 
 A nested objective's groups are its helper decisions' (D81), whose definitions are part
-of the fixed model and are not diagnosed by clause key. A composite key is written as a comma list
-(`per region, year:`); parentheses are only for `per ()`, and `per (region, year):` is a
-parse error that names the comma spelling. An easy `max(x) <= K` is a column bound, not a
+of the fixed model and are not diagnosed by clause key. An easy `max(x) <= K` is a column bound, not a
 grouped clause — see "An easy MIN/MAX over one decision is a column bound" above.
 
 ### Rigid shapes

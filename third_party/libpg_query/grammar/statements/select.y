@@ -214,15 +214,14 @@ decide_when:
 
 decide_per:
 			PER_DECIDE expr_list
-				{
-					$$ = makeDecideScope(PG_DECIDE_PER_KEY, $2, @1, yyscanner);
-					((PGDecideScope *) $$)->key_start = @2.start;
-					((PGDecideScope *) $$)->key_end = @2.end;
-					noteDecideSpan(yyscanner, @1.start, PG_DECIDE_SPAN_PER, @2);
-				}
+				{ $$ = makeDecideKeyScope($2, @1.start, @2.start, @2.end, yyscanner); }
+			| PER_DECIDE_PAREN '(' expr_list ')'
+				{ $$ = makeDecideKeyScope($3, @1.start, @2.start, @4.end, yyscanner); }
 			| PER_DECIDE_PAREN '(' ')'
 				{ $$ = makeDecideScope(PG_DECIDE_PER_ALL, NIL, @1, yyscanner); }
 			| PER_DECIDE_ROW ROW
+				{ $$ = makeDecideScope(PG_DECIDE_PER_ROW, NIL, @1, yyscanner); }
+			| PER_DECIDE_ROW '*'
 				{ $$ = makeDecideScope(PG_DECIDE_PER_ROW, NIL, @1, yyscanner); }
 		;
 
@@ -3008,12 +3007,12 @@ c_expr:		d_expr									%prec DECIDE_ITEM
 				{
 					/* DeciDB: a scope inside a reducer, sum(WHEN c PER k: expr). It scopes
 					 * the first argument, the expression being reduced. */
-					noteDecideReducerKey($3, @1.start, yyscanner);
+					noteDecideKey($3, @1.start, yyscanner);
 					$$ = makeDecideReducer((PGNode *) makeFuncCall($1, $5, @1), $3, false, NIL, @1);
 				}
 			| func_name '(' decide_scope ':' func_arg_list ')' decide_by
 				{
-					noteDecideReducerKey($3, @7.start, yyscanner);
+					noteDecideKey($3, @7.start, yyscanner);
 					$$ = makeDecideReducer((PGNode *) makeFuncCall($1, $5, @1), $3, true, $7, @7);
 				}
 			| AT_DECIDE '(' decide_frame_point ':' a_expr ')' decide_frame_over

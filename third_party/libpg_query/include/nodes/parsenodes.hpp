@@ -1289,9 +1289,9 @@ typedef struct PGDecideClause {
  */
 typedef enum PGDecidePer {
 	PG_DECIDE_PER_NONE, /* no PER written */
-	PG_DECIDE_PER_ROW,  /* PER ROW: the default, written out */
+	PG_DECIDE_PER_ROW,  /* PER ROW or PER *: the default, written out */
 	PG_DECIDE_PER_ALL,  /* PER (): one for the whole query */
-	PG_DECIDE_PER_KEY   /* PER a, b: one per distinct key */
+	PG_DECIDE_PER_KEY   /* PER a, b or PER (a, b): one per distinct key */
 } PGDecidePer;
 
 typedef struct PGDecideScope {
@@ -1300,7 +1300,7 @@ typedef struct PGDecideScope {
 	PGDecidePer per;
 	PGList *key;     /* key elements; NIL unless per is PG_DECIDE_PER_KEY */
 	int location;    /* of PER, else of WHEN */
-	int key_start;   /* the key's text; PG_DECIDE_PER_KEY only */
+	int key_start;   /* the key's text, its parentheses included; PG_DECIDE_PER_KEY only */
 	int key_end;
 } PGDecideScope;
 

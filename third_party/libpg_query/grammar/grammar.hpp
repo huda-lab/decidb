@@ -219,7 +219,8 @@ static PGNode *makeDecideReducer(PGNode *call, PGNode *scope, bool has_by, PGLis
 static void noteDecideSpan(core_yyscan_t yyscanner, int anchor, PGDecideSpanRole role, YYLTYPE span);
 static PGNode *noteDecideExpr(PGNode *expr, YYLTYPE span, core_yyscan_t yyscanner);
 static PGNode *noteDecideParen(PGNode *expr, core_yyscan_t yyscanner);
-static void noteDecideReducerKey(PGNode *scope, int anchor, core_yyscan_t yyscanner);
+static void noteDecideKey(PGNode *scope, int anchor, core_yyscan_t yyscanner);
+static PGNode *makeDecideKeyScope(PGList *key, int location, int key_start, int key_end, core_yyscan_t yyscanner);
 static PGList *makeDecideFramePrevious(char *word, int k, int location, core_yyscan_t yyscanner);
 static void decideFrameWord(char *word, const char *expected, int location, core_yyscan_t yyscanner);
 static PGNode *makeDecideFrameOver(PGNode *order, bool descending, bool cyclic, PGList *within, int location,

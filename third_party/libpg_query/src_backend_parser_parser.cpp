@@ -429,15 +429,16 @@ int base_yylex(YYSTYPE *lvalp, YYLTYPE *llocp, core_yyscan_t yyscanner) {
 
 	case PER:
 		/*
-		 * DeciDB: split PER by what follows. PER (), PER ROW and PER <key> are
-		 * not LALR(1)-separable otherwise: '(' also opens an expression, and
-		 * ROW is also a column name.
+		 * DeciDB: split PER by what follows. PER () or PER (<key>), PER ROW or PER *,
+		 * and PER <key> are not LALR(1)-separable otherwise: '(' also opens an
+		 * expression, ROW is also a column name, and '*' is also an expression.
 		 */
 		switch (next_token) {
 		case '(':
 			cur_token = PER_DECIDE_PAREN;
 			break;
 		case ROW:
+		case '*':
 			cur_token = PER_DECIDE_ROW;
 			break;
 		default:

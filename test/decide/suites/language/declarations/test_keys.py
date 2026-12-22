@@ -15,6 +15,7 @@ Covers:
   - a key column absent from SELECT, WHERE and the clause survives column pruning, on a
     base table and on VALUES, and through a serialization round trip
   - a key is a set: order and repetition do not matter
+  - `per (a, b)` and `per *` build the models of `per a, b` and `per row`
   - NULL is a key value
   - both clause orders
   - several declarators, each with its own key
@@ -335,6 +336,31 @@ def test_key_is_a_set(decidb_cli, tmp_path):
     written = decidb_cli.dump_model(query("D.region, S.customerID"), tmp_path / "written.dump")
     reordered = decidb_cli.dump_model(query("S.customerID, D.region, D.region"), tmp_path / "reordered.dump")
     assert written == reordered
+
+
+@pytest.mark.parametrize(
+    "spelling, meaning",
+    [("(D.region, S.customerID)", "D.region, S.customerID"), ("(D)", "D"), ("*", "row")],
+    ids=["list", "relation", "star"],
+)
+def test_a_key_spelling_builds_the_model_of_the_one_it_stands_for(decidb_cli, tmp_path, spelling, meaning):
+    """`per (a, b)` is `per a, b` and `per *` is `per row`: on the declaration, on the constraint and inside a reducer.
+
+    Cites: S1, S6.
+    """
+
+    def model(name, declared, constrained, reduced):
+        sql = f"""
+            SELECT shipmentID, stock {_from()}
+            DECIDE per {declared}: stock INT
+            SUCH THAT stock <= S.demand AND per {constrained}: sum(per {reduced}: stock) by (D.region) <= 40
+            MAXIMIZE SUM(stock)"""
+        return decidb_cli.dump_model(sql, tmp_path / f"{name}.dump")
+
+    expected = model("meaning", meaning, meaning, meaning)
+    assert model("declaration", spelling, meaning, meaning) == expected
+    assert model("constraint", meaning, spelling, meaning) == expected
+    assert model("reducer", meaning, meaning, spelling) == expected
 
 
 def test_a_null_key_value_has_no_decision(decidb_cli, scope_solver):

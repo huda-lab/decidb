@@ -732,11 +732,12 @@ noteDecideParen(PGNode *expr, core_yyscan_t yyscanner)
 }
 
 /*
- * DeciDB: the key of a reducer's own `per`, anchored at the location the reducer is bound at: the BY when it has one,
- * else the call. The key's text is the reducer's own, whichever way another clause spells the same key.
+ * DeciDB: the text of a `per` key, anchored at its PER, and for a reducer's own `per` also at the location the
+ * reducer is bound at: the BY when it has one, else the call. The text is the reducer's own, whichever way another
+ * clause spells the same key.
  */
 static void
-noteDecideReducerKey(PGNode *scope_node, int anchor, core_yyscan_t yyscanner)
+noteDecideKey(PGNode *scope_node, int anchor, core_yyscan_t yyscanner)
 {
 	PGDecideScope *scope = (PGDecideScope *) scope_node;
 	YYLTYPE key;
@@ -746,6 +747,18 @@ noteDecideReducerKey(PGNode *scope_node, int anchor, core_yyscan_t yyscanner)
 	key.start = scope->key_start;
 	key.end = scope->key_end;
 	noteDecideSpan(yyscanner, anchor, PG_DECIDE_SPAN_PER, key);
+}
+
+/* DeciDB: PER <key>, whose text as the user wrote it runs from key_start to key_end. */
+static PGNode *
+makeDecideKeyScope(PGList *key, int location, int key_start, int key_end, core_yyscan_t yyscanner)
+{
+	PGNode *scope = makeDecideScope(PG_DECIDE_PER_KEY, key, location, yyscanner);
+
+	((PGDecideScope *) scope)->key_start = key_start;
+	((PGDecideScope *) scope)->key_end = key_end;
+	noteDecideKey(scope, location, yyscanner);
+	return scope;
 }
 
 /* DeciDB: one constraint, or the objective. */

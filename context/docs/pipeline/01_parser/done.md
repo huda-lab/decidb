@@ -47,7 +47,7 @@ D94). Both build the same node, so nothing after the parser knows which was writ
 
 ```
 x TYPE             one decision per result row
-per row: x TYPE    the same, the default written out
+per *: x TYPE      the same, the default written out; also per row:
 per K: x TYPE      keyed — one decision per class of the key K
 per (): x TYPE     query-wide — one decision for the whole query
 ```
@@ -91,7 +91,7 @@ decide_by     ::= BY_DECIDE '(' ')' | BY_DECIDE '(' expr_list ')'
   declared name. `decide_by` may follow a `func_application` or a scoped call.
 - A scope is a `PGDecideScope` (`parsenodes.hpp`): the `when` condition or NULL, the
   `per` as a `PGDecidePer` (`NONE`, `ROW`, `ALL` for `per ()`, `KEY`), the key list, and
-  the location of the `PER`, else of the `WHEN`. `per row`, the default written out,
+  the location of the `PER`, else of the `WHEN`. `per row`, the default written out, or `per *`,
   is its own `PGDecidePer` value, so a clause keeps the spelling it was written in (D19).
 - A constraint and the objective are each a `PGDecideItem` (`makeDecideItem`): the
   scope, or NULL, and the body. `PGDecideClause.constraints` is the list of the
@@ -206,9 +206,9 @@ the lexer emits DECIDE-only tokens inside the clause:
   still `BY_DECIDE`.
 - `PER` is split by the token after it, through the same one-token lookahead
   `NOT`, `NULLS` and `WITH` use: `PER_DECIDE_PAREN` before `(`, `PER_DECIDE_ROW`
-  before `ROW`, otherwise `PER_DECIDE`. `per ()`, `per row` and `per <key>` are
-  not LALR(1)-separable without it, since `(` also opens an expression and `ROW`
-  is also a column name.
+  before `ROW` or `*`, otherwise `PER_DECIDE`. `per ()` and `per (<key>)`, `per row` and
+  `per *`, and `per <key>` are not LALR(1)-separable without it, since `(` also opens an
+  expression, `ROW` is also a column name and `*` is also an expression.
 - **Frame selectors** take three more tokens, emitted only at the clause's own level: `AT` before `(` becomes
   `AT_DECIDE` (the `PER` lookahead; `AT TIME ZONE` keeps `AT`), `OVER` directly after `)` becomes `OVER_DECIDE`, and
   `WITHIN` directly inside that `OVER (...)` becomes `WITHIN_DECIDE` (so `WITHIN GROUP` elsewhere is untouched). "The

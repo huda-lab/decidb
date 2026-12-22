@@ -14,20 +14,6 @@ A **Decision needed** below is open until its task starts: the owner reviews the
 and nothing is built before the ruling. The website does not advertise the repository; it still offers the release
 binaries and the build from source ([release_workflow.md](release_workflow.md) § Website download links).
 
-## PAP-2 — Accept the paper's key spellings
-
-- **Decision needed.** It reverses ruling S6, and adds a spelling beside ruling S1 (`../language/decisions.md`).
-- **Problem.** The paper's grammar (§3.1) gives a key as a list, a list in parentheses, `*` or `()`. Master refuses two:
-  `per *:` (*"'\*' in a per key is not a column or a relation"*) and `per (depotID):` (a syntax error). `per row` is
-  master's written-out default, and the paper uses `per *` for it.
-- **Options.**
-  1. Accept `per *` as `per row`, and `per (a, b)` as `per a, b`.
-  2. Accept only `per *`, which the paper explains and uses in running text; parentheses appear only in its grammar.
-- **Recommendation.** Option 1: both name a key master already has, so each is one grammar alternative.
-- **Change.** The `per` key of a declaration, a constraint and a reducer's argument, all three.
-- **Done when.** Each spelling gives the same model as the one it stands for, at all three places, and S1 and S6 state
-  the ruling: `./test/decide/run_tests.sh -n 2 -k "declarations or scopes"`.
-
 ## PAP-3 — Say how many constraint instances a NULL omitted
 
 - **Decision needed.** It widens ruling D90 (`../language/decisions.md`).

@@ -77,10 +77,10 @@ A number not in the table is retired and is not reused. Add a new ruling with th
 
 | # | Call |
 |---|---|
-| S1 | `per row` is accepted as the written-out default |
+| S1 | `per row` and the paper's `per *` are accepted as the written-out default, on a declaration, a constraint and a reducer's argument |
 | S2 | Decisions are referenced by bare name (D43) |
 | S3 | With no `per`, a constraint is per row, so `sum(x) <= cap` takes the tightest `cap`; with an explicit `per`, each value of a varying bound is a variant (D70), the tightest again |
-| S6 | `per (a, b):` is refused with a message; parentheses mean only `per ()` |
+| S6 | `per (a, b):` is `per a, b:`, as the paper's grammar has it (§3.1), at the same three places; `per ()` is the empty key (owner) |
 | S7 | Inside a DECIDE clause, `when`, `per` and `by` after a `)` are keywords; a column with such a name is quoted there |
 | S8 | `per` keys are columns and relations; expressions are allowed only in `by` |
 | S9 | An input with no rows gives an empty result |

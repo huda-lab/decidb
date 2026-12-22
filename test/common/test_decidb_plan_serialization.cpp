@@ -272,7 +272,7 @@ TEST_CASE("Parsed DECIDE scope spellings survive ToString and binary round trips
 	REQUIRE(ParseSelect(spelled_rendered)->Equals(*spelled_out));
 	REQUIRE(!spelled_out->Equals(*implied));
 
-	// The three exact parse errors, and the generic one. The exception text is JSON,
+	// The exact parse errors, and the generic one. The exception text is JSON,
 	// so a quoted token is matched on its own rather than inside the message.
 	auto rejects = [](const string &sql, const string &message, const string &token = "") {
 		INFO(sql);
@@ -282,10 +282,20 @@ TEST_CASE("Parsed DECIDE scope spellings survive ToString and binary round trips
 	const string once = "an objective cannot have a per key";
 	rejects("SELECT a FROM t DECIDE x(INT) SUCH THAT x <= 1 MAXIMIZE per a: SUM(x)", once);
 	rejects("SELECT a FROM t DECIDE x(INT) SUCH THAT x <= 1 MINIMIZE when a = 1 per row: SUM(x)", once);
-	const string parens = "syntax error at or near";
-	rejects("SELECT a FROM t DECIDE x(INT) SUCH THAT per (a, b): SUM(x) <= 1", parens);
-	rejects("SELECT a FROM t DECIDE per (a): x(INT) SUCH THAT x <= 1", parens);
-	rejects("SELECT a FROM t DECIDE x(INT) SUCH THAT SUM(per (a): x) <= 1", parens);
+	// `per *` is `per row`, and a key in parentheses is the key.
+	auto same = [](const string &sql, const string &meaning) {
+		INFO(sql);
+		REQUIRE(ParseSelect(sql)->Equals(*ParseSelect(meaning)));
+	};
+	same("SELECT a FROM t DECIDE per *: x INT SUCH THAT per *: SUM(per *: x) <= 1",
+	     "SELECT a FROM t DECIDE per row: x INT SUCH THAT per row: SUM(per row: x) <= 1");
+	same("SELECT a FROM t DECIDE per (a): x INT SUCH THAT per (a, b): SUM(per (t.a, b): x) <= 1",
+	     "SELECT a FROM t DECIDE per a: x INT SUCH THAT per a, b: SUM(per t.a, b: x) <= 1");
+	const string after_key = "syntax error at or near";
+	rejects("SELECT a FROM t DECIDE x INT SUCH THAT per (a), b: SUM(x) <= 1", after_key, ",");
+	rejects("SELECT a FROM t DECIDE x INT SUCH THAT per *, b: SUM(x) <= 1", after_key, ",");
+	rejects("SELECT a FROM t DECIDE x INT SUCH THAT per (a + 1): SUM(x) <= 1",
+	        "'a + 1' in a per key is not a column or a relation");
 	rejects("SELECT a FROM t DECIDE x(INT) SUCH THAT per a + 1: SUM(x) <= 1",
 	        "'a + 1' in a per key is not a column or a relation");
 	rejects("SELECT a FROM t DECIDE per lower(a): x(INT) SUCH THAT x <= 1",

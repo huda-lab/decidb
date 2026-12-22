@@ -61,7 +61,8 @@ objective   ::= (MAXIMIZE | MINIMIZE) [scope ':'] expression     -- per must be 
 scope       ::= ['when' condition] ['per' key]                   -- at least one of the two
 reducer     ::= agg '(' [scope ':'] expression ')' ['by' '(' [expression, ...] ')']
 agg         ::= SUM | AVG | MIN | MAX              -- norm(e, p) and count(*) take a by, no scope
-key         ::= '(' ')'  |  'row'  |  element (',' element)*
+key         ::= '(' ')'  |  '*'  |  'row'  |  elements  |  '(' elements ')'
+elements    ::= element (',' element)*
 element     ::= column | relation                  -- a relation stands for all its stored columns
 ```
 
@@ -72,7 +73,8 @@ element     ::= column | relation                  -- a relation stands for all 
 | `by` | `by ()`: all kept rows |
 | `when` | every row |
 
-`per row` written out means exactly the default. Tests: `test/decidb/test_scope_parser.test`.
+`per *`, also written `per row`, is the default written out, and `per (a, b)` is `per a, b` (S1, S6). Tests:
+`test/decidb/test_scope_parser.test`, `suites/language/declarations/test_keys.py`.
 
 ### 1.2 Words that are keywords inside the clause
 
