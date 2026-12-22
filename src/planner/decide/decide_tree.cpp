@@ -172,7 +172,6 @@ public:
 		for (auto &key : op.bound.keys) {
 			DecideKey copy;
 			copy.text = key.text;
-			copy.written_as_by = key.written_as_by;
 			for (auto &element : key.elements) {
 				auto copied = element.Copy();
 				copied.expression = Resolve(*element.expression);

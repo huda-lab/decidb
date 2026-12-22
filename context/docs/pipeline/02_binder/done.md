@@ -42,9 +42,9 @@ equals it in any lookup, `table.*`, or `EXCLUDE` list: `decide_variables.x` name
 have. The binder still qualifies a bare decision with that name, as DuckDB qualifies every bare column. When a
 written table name is not found, DuckDB's list of candidate tables leaves the binding out, so the error offers
 the query's own relations.
-`RefuseQualifiedDecisionReferences` refuses `D.x`, where `D` is a relation of the FROM
-clause with no column `x` and `x` is a decision, in a `when` condition, a `per` key or a
-`by` key, before anything else reads them: *"'D.x' is a decision, which when, per and by
+`ValidateData` (§4a) refuses `D.x`, where `D` is a relation of the FROM
+clause with no column `x` and `x` is a decision, in a `when` condition, a `per` key, a
+`by` key or a frame's order key and `within`: *"'D.x' is a decision, which when, per and by
 cannot read"* (D43). Anywhere else `D.x` is no decision: it is an ordinary column name,
 and the SQL binder reads it (a qualified name that binds to a column, a struct field or a
 `USING` column is left to it).
@@ -78,14 +78,14 @@ the key as first written (`D.depotID, S.customerID`, `D`, `()`) and its elements
 a bound expression with the name a message prints and a NULL mode (`VALUE` for a column
 a relation element stands for, `NO_GROUP` for one written on its own).
 `FindOrCreateDecideKey` finds the entry with the same elements as a set, or appends one.
-A keyed decision points at an `KeyedScopeInfo`: the key, the decisions it keys
-(`scoped_variable_indices`). One scope exists per key, whichever spelling names it: a declaration's
-`per K` and a reducer's own `per K` (§3) both go through `FindOrCreateKeyScope`.
+A keyed decision points at an `KeyedScopeInfo`: the key. One scope exists per key, whichever spelling names it: a declaration's
+`per K` and a reducer's own `per K` (§3) both go through `DecideBinder::BindKeyScope`.
 
 ### Keyed declarations
 
-`FindOrCreateKeyScope` (`decide_binder.cpp`) builds the scope of `per K:` from the
-declaration's key. Each key element resolves against the query's own bind context —
+`DecideBinder::BindKeyScope` (`decide_binder.cpp`) builds the scope of `per K:` from the
+declaration's key, each element read straight into a `DecideKeyElement` (`BindKey`, which a
+clause's `per` and a frame's `within` call too). Each key element resolves against the query's own bind context —
 never an outer query, whose column would be one constant per run of this one:
 
 1. A declared decision, by its name: *"'x' is a decision, which when, per and by cannot
@@ -165,8 +165,8 @@ Four layers refuse a DECIDE query, each for what only it can see:
 - a NULL beside a decision, a reducer with the wrong number of arguments, a reducer whose body is query-wide decisions
   only, a reducer inside a reducer, a window function in a clause, a non-scalar subquery or one that reads a decision
   (§3, §4a, §4);
-- a comparison, `BETWEEN` or conjunction that reads a decision, used as a number (*"'x > 1' is a comparison used as a
-  number"*), and an `OR` between constraints (§4);
+- an operand over a decision that is no number (*"'x > 1' reads a decision and is not a number"*), and an `OR` between
+  constraints (§4);
 - the *"is not supported"* shapes of binding: an aggregate that is not a reducer, `COUNT` over a decision, a constraint
   that is no comparison, `IN` on a reducer, a norm order, a scope inside a subquery (§3, §4, §4a).
 
@@ -194,13 +194,9 @@ legal. Functions constant within one query (`now()`, `txid_current()`) are allow
 
 ### Bound nodes carry a source location
 
-The DECIDE binders dispatch through `BindExpression`, which bypasses the
-propagation `ExpressionBinder::Bind` does at its own entry point, so without help the
-bound tree would reach the post-binding validators with no location.
-`DecideBinder::PreserveQueryLocation` stamps it in each `BindExpression`
-override — filling only an empty location, so an inner node keeps its own span
-rather than being widened to its parent's. The shape check needs this to point a
-caret at a term, the integer step included.
+Every operand of a clause binds through `ExpressionBinder::Bind` (`DecideBinder::BindOperand`), which stamps the parsed
+node's location on what it bound, and `BindRow` stamps a row's. The shape check needs this to point a caret at a term,
+the integer step included.
 
 The location is also the key of the node's text. The parser kept a span of the query for every expression of the
 DECIDE tail (`../01_parser/done.md` §3), `DecideSourceText`, indexed by the parsed node's query location, so a bound
@@ -245,7 +241,7 @@ for an infix `^`.
 ## 3. Reducers
 
 `IsDecideAggregateName` recognizes `SUM`, `AVG`, `MIN`, `MAX` as DECIDE reducers, and `DecideBinder::BindAggregate`
-binds them for both clause binders as a `BoundDecideReducerExpression` (`../03_logical_plan/done.md`, The bound
+binds them in a constraint and in the objective as a `BoundDecideReducerExpression` (`../03_logical_plan/done.md`, The bound
 expression classes): `FunctionBinder` picks the overload, the return type and the argument casts, and the node takes
 them. The optimizer, not the binder, decides their formulation. Two rules hold at every
 position, a constraint side, beside another term, under a `by` or in the objective:
@@ -258,7 +254,7 @@ position, a constraint side, beside another term, under a `by` or in the objecti
   chosen silently. `sum(x + cap)` and `sum(cost * cap)` are not refused. The same rule holds for a `norm` and for a
   range frame's reducer, with no exemption: once and once per row are different problems for
   them too. `norm(e, p)` binds as a reducer with no function whose `norm` field (`DecideNorm`) holds its order and,
-  for `norm(e, 0, M)`, its bound; the binder types its body through `SUM`'s overloads and then drops the function.
+  for `norm(e, 0, M)`, its bound; its body is a number.
   Stage 04 replaces the orders 1, 2 and 'inf', and an L0 norm of data, by their definitions, and stage 05 lowers an L0
   norm of a decision. The node takes the location of the `norm(...)` call, so an error at it points there. `COUNT`
   binds as data only: `COUNT(x)` over a decision is refused (*"COUNT over a decision is not supported"*).
@@ -269,13 +265,13 @@ A reducer written with a scope or a `by` is a `DecideReducerExpression` (`../01_
 `DecideBinder::BindReducer` binds its call, then its scope. The condition binds as data, cast to `BOOLEAN`,
 onto `BoundDecideReducerExpression::filter`, which physical extraction copies onto each
 term the reducer produces. A `per K` sets the node's `per` to the exact
-key scope of `K` (`FindOrCreateKeyScope`; an empty key for `per ()`), whose classes the
+key scope of `K` (`BindKeyScope`; an empty key for `per ()`), whose classes the
 reducer counts once. `per row` adds nothing. The `by` key binds last (§4a).
 
 ### Relation-qualified reducers
 
 A reducer whose own key names a relation, `sum(per D: expr)` (../../language/guide.md §5.3), is a relation-qualified
-reducer. The relation's stored columns form the key (`AddRelationColumns`), and `FindOrCreateKeyScope` finds or creates
+reducer. The relation's stored columns form the key (`AddRelationColumns`), and `BindKeyScope` finds or creates
 the key's scope, whose index the reducer's `per` field holds.
 Nothing is checked against the body at bind time: a body that reads more than `D` holds -- a column of another
 relation, a per-row decision -- is one value per variant of each tuple (D71), which the signature of stage 04 records.
@@ -302,19 +298,18 @@ share one scope and one `KeyedMapping`.
 
 ## 4. Constraints
 
-`DecideConstraintsBinder` dispatches on the shape of each parsed constraint **without moving anything**.
+One binder, `DecideBinder`, binds every clause: `BindRow` reads what a row is, a comparison or an `IN`, and
+`BindExpression` binds every operand below it and the objective, by one dispatch. Neither moves anything.
 `IsSupportedComparison` gates the operator set (`=`, `<`, `<=`, `>`, `>=`, `<>`; a `BETWEEN` is its two comparisons). It
 classifies no side: whether a side reads a decision, what it is made of, and which side holds the decisions are judged
 on the bound tree, after canonicalization, by the shape check (`../04_canonicalizer/done.md` §3.11). It does not flip
 `5 >= x` into `x <= 5` — the canonicalizer does that on the bound tree.
 
 A constraint that is no comparison is refused at its node: a bare decision or frame as *"'x' is not a comparison"*, any
-other shape (`x IS NULL`, `x + 1`) as *"'x IS NULL' is not supported"* (Not implemented Error).
+other shape (`x IS NULL`, `x + 1`, `x IN (SELECT 1)`) as *"'x IS NULL' is not supported"* (Not implemented Error).
 
-Dedicated binding methods: `BindComparison`, `BindOperator`, `BindClause` (§4a).
-
-`BindConstraints` takes the constraints as a `vector<DecideClause>` and returns a `vector<BoundDecideClause>`
-(`decide_tree_terms.hpp`), one record per row: the bound clauses are a list, and no expression joins them. A record
+`BindConstraints` takes the constraints as a `vector<DecideClause>` and appends to `BoundDecide::clauses`
+(`BoundDecideClause`, `decide_tree_terms.hpp`), one record per row: the bound clauses are a list, and no expression joins them. A record
 holds the row's body (a comparison or a bound `IN`), its scope (`DecideClauseScope`: the bound `when`, the `per` and
 its key), where the `per` stands in the query, and which half of a `BETWEEN` the row is (`DecideBetweenHalf`). One
 written clause gives several records where its body holds several rows: `BindClause` reads the body's `AND`s
@@ -323,10 +318,7 @@ without one, and a `BETWEEN`'s two comparisons, and each row takes the clause's
 whole scope. An `OR` in a constraint position (`x <= cap OR x <= 1`, also under a scope) is refused: no layer builds
 the indicator it needs. A conjunction inside an operand is data or refused (Data operands, below), and an `OR` in a
 `when` condition, a reducer's `when` or a subquery is data. The objective is one more record
-(`DecideObjectiveBinder::BindObjective`), its origin marked as the objective's.
-
-Both clause binders bind a reducer through `DecideBinder::BindAggregate`, the base class both derive from, so the
-reducer rules of §3 are the same in a constraint and in the objective. A reducer's body is bound as it stands and
+(`DecideBinder::BindObjective`), its origin marked as the objective's. A reducer's body is bound as it stands and
 judged for algebra by the shape check.
 
 ### What may be a bound
@@ -345,7 +337,7 @@ decision.
 ### Data operands
 
 Below a clause's top, an operand that reads no decision is data, and DuckDB binds it by
-its own rules (`DecideBinder::IsDataOperand`). The shape does not matter: a comparison
+its own rules. The shape does not matter: a comparison
 read as 0/1 (`x <= 4 * CAST(cap > 2 AS INT)`), a lambda and its parameters
 (`sum(x * list_reduce([cap, b], (a, z) -> a + z))`), a prepared statement's `$1`. A
 function, a subquery and a window function keep their DECIDE handling: a function may be a reducer (one written with a
@@ -357,14 +349,13 @@ DuckDB binds and evaluates it per row, and a clause reads its value as a coeffic
 binds like any other node and is refused by the shape check (stage 04, §3.11): *"CASE over a decision is not
 supported"*.
 
-The rule holds in `DecideConstraintsBinder` and `DecideObjectiveBinder`, before their dispatch. A reducer's body binds
-through them, so it holds there too.
-
-A comparison, `BETWEEN` or conjunction that reads a decision, below the top, is neither a
-constraint nor data. `x <= (x > 1 AND cap > 1)` has a meaning in SQL (DuckDB casts the
-boolean to 0/1), but modelling it needs an indicator no layer builds, so it is refused
-with the comparison quoted as written, at it: *"'(x > 1 AND cap > 1)' is a comparison used as a number"*. The same
-message serves a reducer body and the objective. Written with an explicit cast, it meets the cast rule first.
+An operand that reads a decision is a number, because the model computes with numbers. `DecideBinder::BindExpression`
+judges the bound node's type, so the rule holds for every shape and at every depth: a comparison, `IN`, `IS NULL`,
+`NOT`, a list. `x <= (x > 1)` has a meaning in SQL (DuckDB casts the boolean to 0/1), but modelling it needs an
+indicator no layer builds, so it is refused at the innermost such operand, as written: *"'x > 1' reads a decision and is
+not a number"*. The same rule serves a reducer's body and the objective. Written with an explicit cast, it meets the
+cast rule first. A node DuckDB folds to a constant has lost the decisions it read: a value is data (`typeof(x)`), and a
+NULL is refused (§4a).
 
 A table macro's parameter reaches a clause because `ParsedExpressionIterator` visits a
 DECIDE's expressions (`ParsedDecide::EnumerateExpressions`: the declarations' keys, and each clause's scope and
@@ -388,12 +379,12 @@ inner *"OR between SUCH THAT constraints is not supported"* would reach the user
 column "y" not found"*, and a reducer written with a scope or a `by` as an internal error
 (`ExpressionBinder` reads no `DecideReducerExpression`). A clause reads no outer query (below), so the retry has
 nothing to find:
-`DecideBinder::ThrowClauseError` throws every error at the clause's root, before it.
+`DecideBinder::BindOperand` throws an operand's own error, before it.
 
 A DECIDE cannot read a column of an outer query, in any clause or in its `WHERE`: it solves
 one problem, and re-solving it per outer row is not built. The refusal is raised at the
 column, where it fails to resolve in the query's own bind context: `DecideBinder` overrides
-`QualifyColumnName`, and the per-key resolver (`ResolveKeyElement`) calls the same helper,
+`QualifyColumnName`, and the key resolver (`ResolveKeyElement`) calls the same helper,
 `ThrowIfOuterColumn`. The helper asks each active binder only to qualify the name, as
 DuckDB's retry does, and binds nothing there; if one resolves it, the column is refused as
 written, at the column: *"'o.cap' refers to an outer query"*. A `CorrelatedColumnInfo` carries the column's
@@ -426,9 +417,6 @@ caret stands on it. A constraint that is no comparison is `'q' is not a comparis
 `DecideWrittenSql`, which cuts the expression's span from `DecideSourceText` by its query location. A parsed node with
 no span (a statement built without the parser's text) is printed by its own `ToString()`.
 
-A comparison, `BETWEEN` or conjunction a constraint cannot use as a number is `'q' is a comparison used as a number`; a
-constraint that is none of the comparisons is `'q' is not supported` (Not implemented Error), at its node.
-
 `CorrelatedColumnInfo` carries an optional query location, so the refusal of a correlated column left after binding
 points at the column (a core edit, `../architecture.md` § Edits to existing DuckDB code).
 
@@ -444,7 +432,7 @@ condition a second time (`BindClause`). No query reaches them; each guards a typ
 
 Every clause follows the scope rules: a clause with no scope written is `per row:`, and
 a reducer with no `by` is `by ()` (../../language/guide.md §1.1).
-`ValidateDecideScopeSpellings` (`decide_binder.cpp`) runs on the parsed constraints
+`DecideBinder::ValidateClause` (`decide_binder.cpp`) runs on the parsed constraints
 (one `DecideClause` at a time) and on the objective, before either binds:
 
 - a scope or `by` inside an ordinary SQL subquery written in the clause, a `when`
@@ -459,7 +447,7 @@ a reducer with no `by` is `by ()` (../../language/guide.md §1.1).
   cannot read"*; a window function there: *"a window function is not allowed in when, per, by or a frame's order
   key"*; a reducer there (`when sum(cap) > 1:`, `by (max(cap))`): *"a reducer is not allowed in when, per, by or a
   frame's order key"*. Each reads rows the scope has not chosen yet, so
-  `ValidateScopeData` refuses them with a caret, in that order, before execution sees the
+  `ValidateData` refuses them with a caret, in that order, before execution sees the
   query. A `per` key cannot hold one: the grammar takes only columns and relations there;
 - a reducer nests in another to any depth (D79-D81, guide §5.5), and its body is bound by the rules of §3 as any
   reducer's. `ValidateScopePlacement` refuses what a nest may not hold (D80), a norm rewritten before the value rewrite
@@ -477,7 +465,7 @@ a reducer with no `by` is `by ()` (../../language/guide.md §1.1).
 | `per K: C` | the record of C with `scope.per` set and `scope.class_key` K's entry of the key table (`INVALID_INDEX` for `per ()`, which has no entry); `per_location` is the `per`'s, where the parser kept the key as written |
 | `when c per K: C` | the record of C with both |
 | `per row: C`, `agg(per row: e)`, `per row: x(TYPE)` | nothing: the default written out (`DecidePer::ROW`); a `per row:` clause binds to its body, which keeps its own query location |
-| `agg(...) by (G)` | the reducer's `by` = i, naming `BoundSelectNode::decide.keys[i]`, whose `written_as_by` is set; `by ()` leaves it `INVALID_INDEX` |
+| `agg(...) by (G)` | the reducer's `by` = i, naming `BoundSelectNode::decide.keys[i]`; `by ()` leaves it `INVALID_INDEX` |
 | `agg(when c: e)` | the aggregate's `filter` (§3) |
 | `agg(per K': e)` | the reducer's `per`: an exact key scope (§3) |
 | `MAXIMIZE when c: E` | the objective's record with `scope.when` = c |
@@ -501,8 +489,8 @@ a reducer with no `by` is `by ()` (../../language/guide.md §1.1).
   reducers binds: a query-wide one is one column, and any other must have one instance
   over the kept rows, a run-time check. The objective's
   expressions are located like a constraint's.
-- A scalar function over a decision that binds to a NULL constant (`x + NULL`: DuckDB
-  folds it) is refused in `DecideBinder::BindFunction`, where the SQL is still at hand:
+- An operand over a decision that binds to a NULL constant (`x + NULL`: DuckDB
+  folds it) is refused in `DecideBinder::BindExpression`, where the SQL is still at hand:
     *"'x + NULL' is NULL whatever the decisions are"*, at the expression. The decision would be gone from the bound tree.
 - A `SUM`, `AVG`, `MIN`, `MAX` or `norm` with no argument is refused: *"'sum()' has 0 arguments"*, *"'norm()' has 0 arguments"*.
 
@@ -510,7 +498,7 @@ a reducer with no `by` is `by ()` (../../language/guide.md §1.1).
 
 ## 4b. Frame selectors
 
-`ValidateDecideScopeSpellings` reads a frame before it binds (`ValidateFrame`, `decide_binder.cpp`; D80): its order
+`DecideBinder::ValidateClause` reads a frame before it binds (`ValidateFrame`, `decide_binder.cpp`; D80): its order
 key and `within` key take data only (*"'x' is a decision, which a frame's order key and within cannot read"*),
 no window, no reducer and no frame; its payload and fallback hold no reducer and no other frame. Whether they square,
 multiply or take an `ABS` of decisions is judged after canonicalization (stage 04, `../04_canonicalizer/done.md`
@@ -519,8 +507,8 @@ multiply or take an `ABS` of decisions is judged after canonicalization (stage 0
 binds: stage 05 makes it the range of its one position, a helper per position (`RewriteFrameRanges`); a frame over data
 is a coefficient read at another row, as a column is one read at the row. An `else` that reads a decision beside a
 payload that reads none is refused here, which no layer below would see: the marker's children are the payload's
-(*"else 's' reads a decision while the payload reads none, which is not supported"*). `ValidateScopeData` refuses a
-frame in a `when`, a key or a `by` (`ValidateNoFrame`: *"a frame selector is not allowed in when, per, by, within or an
+(*"else 's' reads a decision while the payload reads none, which is not supported"*). `ValidateData` refuses a
+frame in a `when`, a key or a `by` (*"a frame selector is not allowed in when, per, by, within or an
 order key"*).
 
 `DecideBinder::BindDecideFrame` binds the frame as a `BoundDecideFrameExpression`: the entry's index and the payload it
@@ -532,7 +520,7 @@ their `k`, `every`, `all`, the fallback (a number, *"else ''a'' is not a number"
 that folds to NULL, is none, D86), the order key bound as
 plain SQL, `desc`, `cyclic`, and the `within` key, resolved as a `per` key is into the one key table
 (`within_key`), so a row whose written `within` column is NULL is in no timeline (D5, D75). A frame over data is data
-on a bound's side (`IsDataOperand` sends it to the DECIDE binder all the same); alone at a clause's top it is
+on a bound's side; alone at a clause's top it is
 refused as a bare decision is. A point's marker takes the common type of payload and fallback (`else 0.5` over a
 whole payload), so a frame over data reads one value of that type, a DATE or a BOOLEAN as much as a number. No other
 binder sees one: the parser builds a frame only inside a DECIDE clause, and an outer column in its order key, `within` or
@@ -544,24 +532,23 @@ with the clause's; the canonicalizer then places every frame after canonicalizin
 `PlaceObjectiveFrames`), and a frame no walk placed is an internal error.
 
 A range's `else` is one of the values its reducer reads, so payload and `else` take one type, as a point's do, and the
-reducer is bound again over it (`BindFrameAggregate`, the catalog aggregate over a bound payload): `else 0.5` over a whole payload sums decimals, and the `else` takes the type the bound reducer reads, which its
-overload may widen (`sum` of a FLOAT reads a DOUBLE). The range's reducer name is recorded
+reducer binds over it (`BindReducerOver`): `else 0.5` over a whole payload sums decimals, and the `else` takes the type
+the bound reducer reads, which its overload may widen (`sum` of a FLOAT reads a DOUBLE). Two types with no common one
+are refused: *"else '0' and the payload 't.s' have no common type"*. The range's reducer name is recorded
 (`DecideFrameSpec::reducer`).
 
 ## 5. Objective
 
-`DecideObjectiveBinder` binds `MAXIMIZE` / `MINIMIZE` bodies through the same
-`DecideBinder` rules. It knows the sense the user wrote (`ParsedDecide::sense`); stage 04 writes every objective as a
-minimization (`../04_canonicalizer/done.md` §3.9). A scope in front (`BindObjective` takes the objective's
-`DecideClause`) is bound as §4a describes. It performs no algebraic
+`DecideBinder::BindObjective` binds a `MAXIMIZE` / `MINIMIZE` body as one operand, by the rules of every other. The sense
+the user wrote goes to `BoundDecide::sense`; stage 04 writes every objective as a minimization
+(`../04_canonicalizer/done.md` §3.9). A scope in front is bound as §4a describes. It performs no algebraic
 rewriting: the objective's shape — its additive spine, its reducer scales, its
 constant offset — is decided once by `DecideCanonicalizer::CanonicalizeObjective` on
 the bound tree, alongside constraints.
 
-The binder judges nothing about an objective's body that the parsed tree alone cannot tell. A comparison, `BETWEEN` or
-conjunction over a decision is a truth value, not a number: *"'x > 1' is a comparison used as a number"*. A window
-function is refused (*"a window function is not allowed in a DECIDE clause"*), and a reducer is bound by the rules of
-§3. Whether the body reads a decision (*"'3' reads no decision"*), in what shape, and whether a decision-free term is a
+The binder does not judge an objective's algebra. The operand rules hold (§4, Data operands): over a decision the body is
+a number, a window function is refused (*"a window function is not allowed in a DECIDE clause"*), and a reducer is bound
+by the rules of §3. Whether the body reads a decision (*"'3' reads no decision"*), in what shape, and whether a decision-free term is a
 constant or a value over the kept rows are judged on the canonical objective, by stage 04 (`../04_canonicalizer/done.md`
 §3.9, §3.11). A decision-free operand below the top is data (§4, Data operands).
 
@@ -593,12 +580,11 @@ the select list is bound before any exists, so an auxiliary never appears in
 
 | Concern | Location |
 |---|---|
-| Declarations, scopes, types, the parsed-tree validators (`BindDeclarations`, `RefuseQualifiedDecisionReferences`), the respelling of aliases (`RespellDecideAliases`) | `src/planner/expression_binder/decide/decide_declarations_binder.cpp` |
+| Declarations, scopes, types (`BindDeclarations`), the order the tail is checked and bound in, the respelling of aliases (`RespellDecideAliases`) | `src/planner/expression_binder/decide/decide_declarations_binder.cpp` |
 | An alias's primary: the `*_ALIAS` macros fill `StaticFunctionDefinition::primary`, registration copies it to `CreateFunctionInfo::primary_name` and `FunctionEntry::primary_name` | `src/function/function_list.cpp`, `extension/core_functions/function_list.cpp`, `src/function/register_function_list.cpp` |
-| Shared DECIDE expression rules (`IsDataOperand`), reducers, key scopes (`FindOrCreateKeyScope`, `FindOrCreateScope`, `BindKey`), where scopes may stand (`ValidateDecideScopeSpellings`) | `src/planner/expression_binder/decide/decide_binder.cpp` |
+| The operand dispatch (`BindExpression`), reducers, frames, keys and key scopes (`BindKey`, `BindKeyScope`), where scopes may stand (`ValidateClause`) and where only data may (`ValidateData`) | `src/planner/expression_binder/decide/decide_binder.cpp` |
 | Degree, and the check that refuses on it (stage 04) | `src/planner/decide/decide_product_form.cpp`, `decide_shape_check.cpp` |
-| `SUCH THAT` binding and a constraint's scope (`BindConstraints`, `BindClause`) | `src/planner/expression_binder/decide/decide_constraints_binder.cpp` |
-| Objective binding and its scope | `src/planner/expression_binder/decide/decide_objective_binder.cpp` |
+| What a constraint's row is, a clause's scope, and the objective's (`BindRow`, `BindClause`, `BindObjective`) | `src/planner/expression_binder/decide/decide_clause_binder.cpp` |
 | Refusing a DECIDE that reads an outer query (`ThrowIfOuterColumn`; the `WHERE` backstop in `BindSelectNode`) | `src/planner/expression_binder/decide/decide_binder.cpp`, `src/planner/binder/query_node/bind_select_node.cpp` |
 | Which parts of a query a walk visits (`decide_clauses`) | `src/parser/parsed_expression_iterator.cpp` |
 | Key scope struct | `src/include/duckdb/planner/operator/decide/logical_decide.hpp` |

@@ -17,9 +17,7 @@ Stage numbers refer to the stage table in [`../README.md`](../README.md).
 | `parser/decide/parsed_decide.hpp` | 01, 02 read | The parsed DECIDE part of a `SelectNode`: `DecideScope`, `DecideDeclaration`, `DecideClause`, `ParsedDecide` |
 | `parser/expression/decide_reducer_expression.hpp` | 01, 02 read | `DecideReducerExpression` — a reducer written with a scope in front of its first argument, a `by` after it, or both |
 | `parser/expression/decide_frame_expression.hpp` | 01 | `DecideFrameExpression` — a parsed frame selector, a point or a range (guide §5.6) |
-| `planner/expression_binder/decide/decide_binder.hpp` | 02 | Base decision binder; `BindAggregate`, `ValidateDecideScopeSpellings`, `FindOrCreateKeyScope`, `ValidateDecideNoExplicitDecisionCasts` |
-| `planner/expression_binder/decide/decide_constraints_binder.hpp` | 02 | `SUCH THAT` |
-| `planner/expression_binder/decide/decide_objective_binder.hpp` | 02 | `MAXIMIZE` / `MINIMIZE` |
+| `planner/expression_binder/decide/decide_binder.hpp` | 02 | `DecideBinder` — keys, `SUCH THAT` and `MAXIMIZE` / `MINIMIZE`; `ValidateDecideNoExplicitDecisionCasts` |
 | `planner/expression_binder/decide/decide_declarations_binder.hpp` | 02 | `DecideDeclarationsBinder` — the whole DECIDE clause: declarations, scopes, then `SUCH THAT` and the objective |
 | `planner/operator/decide/logical_decide.hpp` | 03 | `LogicalDecide`, `KeyedScopeInfo`, every metadata field |
 | `planner/operator/decide/logical_decide_diagnose.hpp` | 03 | `LogicalDecideDiagnose` — the `DIAGNOSE <select>` plan node and the shape of the relation it returns |
@@ -64,10 +62,9 @@ Stage numbers refer to the stage table in [`../README.md`](../README.md).
 | `parser/decide/parsed_decide.cpp` | 01 | The parsed DECIDE part: its text, copy, equality and `EnumerateExpressions` |
 | `parser/expression/decide_reducer_expression.cpp` | 01 | A scoped reducer's parsed form: equality, hash, copy and its text |
 | `parser/expression/decide_frame_expression.cpp` | 01 | A frame selector's parsed form: equality, copy, its text and serialization |
-| `planner/expression_binder/decide/decide_binder.cpp` | 02 | Shared DECIDE expression rules, reducers, a reducer's own scope and `by`, key scopes, where `when` / `per` / `by` may stand, the integrality gate |
-| `planner/expression_binder/decide/decide_constraints_binder.cpp` | 02 | `SUCH THAT` |
-| `planner/expression_binder/decide/decide_objective_binder.cpp` | 02 | Objective and its scope |
-| `planner/expression_binder/decide/decide_declarations_binder.cpp` | 02 | DECIDE declarations and their scopes, the parsed-tree validators (`RefuseQualifiedDecisionReferences` among them), and the `SUCH THAT` / objective binds |
+| `planner/expression_binder/decide/decide_binder.cpp` | 02 | The operand dispatch, reducers, a reducer's own scope and `by`, frames, keys and key scopes, where `when` / `per` / `by` may stand |
+| `planner/expression_binder/decide/decide_clause_binder.cpp` | 02 | The rows of `SUCH THAT`, the objective, and their scopes |
+| `planner/expression_binder/decide/decide_declarations_binder.cpp` | 02 | DECIDE declarations and their scopes, and the order the tail is checked and bound in |
 | `planner/binder/query_node/bind_select_node.cpp` | 02 | Generic SELECT binding. Its DECIDE branch is one `DecideDeclarationsBinder::BindDeclarations()` call |
 | `planner/binder/query_node/plan_decide.cpp` | 03/04 | `Binder::PlanDecide`, which `CreatePlan(BoundSelectNode &)` calls after the `WHERE`: subquery flattening, correlation provenance, the user canonicalization call and the shape check |
 | `planner/operator/decide/logical_decide.cpp` | 03 | `AddClause`, `CanonicalizeClause`, `SetObjective`, EXPLAIN strings |
@@ -145,26 +142,16 @@ classDiagram
         +BindAggregate()
         +BindFunction()
         +BindReducer()
-    }
-    class DecideConstraintsBinder {
-        +BindComparison()
-        +BindOperator()
+        +BindDecideFrame()
+        +BindKey()
         +BindConstraints()
-        +BindClause()
-    }
-    class DecideObjectiveBinder {
-        +BindExpression()
         +BindObjective()
     }
 
     ExpressionBinder <|-- DecideBinder
-    DecideBinder <|-- DecideConstraintsBinder
-    DecideBinder <|-- DecideObjectiveBinder
 ```
 
-`ValidateDecideScopeSpellings()`, `ValidateDecideNoExplicitDecisionCasts()` and
-`FindOrCreateKeyScope()` are free functions declared in `decide_binder.hpp`, not
-methods.
+`ValidateDecideNoExplicitDecisionCasts()` is a free function declared in `decide_binder.hpp`, not a method.
 
 ### Operators and the model path
 
@@ -227,8 +214,9 @@ classDiagram
 
 ### `src/planner/expression_binder/decide/decide_binder.cpp` — stage 02
 - **`DecideBinder::BindAggregate()`** — a reducer's kind, argument count and query-wide body; it judges no algebra.
-- **`ValidateDecideScopeSpellings()`** — where `when`, `per` and `by` may stand.
-- **`FindOrCreateKeyScope()`** — the one key scope per set of key columns.
+- **`DecideBinder::BindExpression()`** — the one operand dispatch; an operand over a decision is a number.
+- **`DecideBinder::ValidateClause()`** — where `when`, `per` and `by` may stand.
+- **`DecideBinder::BindKeyScope()`** — the one key scope per set of key columns.
 - **`ValidateDecideNoExplicitDecisionCasts()`** — the cast authorship boundary.
 - **`BindReducer()`** — a reducer's own `when`, `per` and `by`.
 
@@ -321,7 +309,7 @@ classDiagram
 | Struct | Where | What |
 |---|---|---|
 | `DecideKey` | `logical_decide.hpp` | One entry of `LogicalDecide::keys`: `text` (the key as first written) and `elements` (`DecideKeyElement`: bound `expression`, `name`, `null_mode`) |
-| `KeyedScopeInfo` | `logical_decide.hpp` | `key` (an index into `keys`), `scoped_variable_indices`, `value_link` |
+| `KeyedScopeInfo` | `logical_decide.hpp` | `key` (an index into `keys`), `signature` |
 | `KeyedMapping` | `solver_input.hpp` | `num_classes`, `row_to_class`, `absent_class` — built at execution |
 | `VarIndexer` | `ilp_model.hpp` | The four-block layout and `Get` / `InstanceColumn` / `NumInstances` |
 
@@ -329,7 +317,7 @@ The path:
 
 1. **Grammar** — `decide_per ':' ColId '(' variable_type ')'` in `select.y`, which
    builds a `PGDecideDeclaration` with the `per` as its scope.
-2. **Binder** — `FindOrCreateKeyScope` resolves each key element (a column, or a
+2. **Binder** — `DecideBinder::BindKeyScope` resolves each key element (a column, or a
    relation standing for its stored columns), finds or creates the key's entry of the
    key table and the one scope for that key, and `DecideVarScopeInfo::Keyed(idx, K)` records it (an `ENTITY`
    scope with its key as written).

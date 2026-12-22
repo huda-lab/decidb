@@ -280,7 +280,7 @@ compares elements as a set). An entry holds the key as first written and its ele
 (`DecideKeyElement`: the bound expression, its name as a message prints it, and its
 `DecideKeyNullMode` -- `VALUE` for a column a relation element stands for, `NO_GROUP`
 for one written on its own, which the written one keeps when both name it), sorted (columns
-by binding, then other expressions by text), and `written_as_by` when a `by` names it. The
+by binding, then other expressions by text). The
 empty key (`per ()`, `by ()`) has no entry: it is `INVALID_INDEX`. A key holding
 a subquery is recognised by its text instead, since bound subqueries do not compare. A reducer's
 `by` field (`BoundDecideReducerExpression::by`) names its `by` key, and a clause's `scope.class_key` its `per` key

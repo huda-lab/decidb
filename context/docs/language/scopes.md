@@ -28,15 +28,15 @@ the clause the user wrote.
 
 ## Binder
 
-- `ValidateDecideScopeSpellings` (`decide_binder.cpp`) checks where a scope and a `by` may stand and that conditions
-  and keys use data only. `RefuseQualifiedDecisionReferences` (`decide_declarations_binder.cpp`) refuses `D.x`.
-- **Declarations.** `BindDeclarations` resolves a key through `FindOrCreateKeyScope`: each element against the query's
+- `DecideBinder::ValidateClause` (`decide_binder.cpp`) checks where a scope and a `by` may stand and that conditions
+  and keys use data only, `D.x` for a decision `x` included.
+- **Declarations.** `BindDeclarations` resolves a key through `BindKeyScope`: each element against the query's
   own `FROM` (a declared decision is refused first, then a column, then a relation standing for its stored columns).
   `FindOrCreateDecideKey` de-duplicates the key and puts its elements in one order, so equal keys share one entry of
   the key table and one `KeyedScopeInfo`. `DecideVarScope` records `ROW`, `KEYED` or `GLOBAL` (query-wide); a keyed
   declaration's `DecideVarScopeInfo` also keeps the key as written (`declared_key`) for messages. It is one struct
   rather than parallel arrays so an auxiliary appended by the optimizer cannot desync a scope from its key.
-- **Constraints.** `DecideConstraintsBinder::BindClause` binds the body into one record per row (`BoundDecideClause`)
+- **Constraints.** `DecideBinder::BindClause` binds the body into one record per row (`BoundDecideClause`)
   and the scope into each record's `DecideClauseScope`: `when` as `scope.when`, `per` as `scope.per` with its key's
   entry in `scope.class_key` (`INVALID_INDEX` for `per ()`). A scoped clause may hold a parenthesized `AND` of
   comparisons, each of which takes the scope. The
@@ -46,7 +46,7 @@ the clause the user wrote.
   `LogicalDecide::keys` (one entry per key; keys compare as sets, a key holding a subquery by its text,
   `FindOrCreateDecideKey`) and sets the node's `by` to its index. Each fact is a field of its own, so the binder's
   `per` and its kind stand on one node without meeting.
-- **Objective.** `DecideObjectiveBinder::BindObjective` wraps a front `when` the same way; `per ()` adds
+- **Objective.** `DecideBinder::BindObjective` binds a front `when` the same way; `per ()` adds
   nothing. `outer(per k: inner(e) by (k))` binds as any nested reducer (D81): `outer` with its `per` `k`, `inner`
   with its `by` key.
 - A `CASE WHEN` that reads no decision is data wherever it stands, a per-row coefficient as `COALESCE` over data is; a

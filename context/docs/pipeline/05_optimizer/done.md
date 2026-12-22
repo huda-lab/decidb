@@ -761,8 +761,7 @@ the value rewrite holds in a helper brings the helper's own scope, one class per
 auxiliary, the `__body_` helper, the L0 norm's and the IN's indicators. Their defining rows are
 emitted once per instance (`ScopeRowPerInstance`, outside the clause's `when`), so `ABS(s - 4)` over a query-wide `s` is
 one auxiliary and one row set, not one per row. The ABS Big-M and the L0 auto bound take their maximum over the rows
-(`InstanceBox`), which holds for a shared column. `AddAuxiliaryDecision` registers a keyed auxiliary in
-`keyed_scopes[..].scoped_variable_indices` itself, so no rewrite does.
+(`InstanceBox`), which holds for a shared column.
 
 ### Non-linear reducer bodies — definition F-node preparation
 

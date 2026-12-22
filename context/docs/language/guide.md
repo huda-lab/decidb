@@ -219,7 +219,8 @@ data and unaffected.
   as 0/1 (`x <= 4 * CAST(cap > 2 AS INT)`), a lambda (`SUM(x * list_reduce([cap, b], (a, z) -> a + z))`), a prepared
   statement's `$1`, a table macro's parameter. A `CASE` that reads no decision is data as well, a per-row coefficient as
   `COALESCE` over data is (`SUM(x * CASE WHEN tier = 1 THEN 1 ELSE 2 END)`); a `CASE` over a decision is refused (§5).
-  A comparison that reads a decision, used as a number (`x <= (x > 1)`), is refused: *"'x > 1' is a comparison used as a number"*.
+  An operand that reads a decision is a number: `x <= (x > 1)` is refused, *"'x > 1' reads a decision and is not a
+  number"*.
 - **Subqueries**: scalar subqueries, uncorrelated or correlated, may be bounds or factors. A correlated one becomes a
   per-row value and follows the bound rule of §5. A subquery cannot reference the enclosing query's decisions.
 - **Window functions**: a window function is refused wherever it stands in a DECIDE clause, as DuckDB refuses one in

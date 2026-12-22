@@ -137,8 +137,8 @@ CASES: dict[str, ErrorCase] = {
     "OR between SUCH THAT constraints is not supported": ErrorCase(
         _query("x <= 1 OR x >= 2"), at="OR", word="OR between SUCH THAT constraints is not supported"
     ),
-    "'q' is a comparison used as a number": ErrorCase(
-        _query("x <= (x > 1)"), at="x > 1", word="is a comparison used as a number"
+    "'q' reads a decision and is not a number": ErrorCase(
+        _query("x <= (x > 1)"), at="x > 1", word="reads a decision and is not a number"
     ),
     "'x IS NULL' is not supported": ErrorCase(_query("x IS NULL"), at="x IS NULL", word="'x IS NULL' is not supported"),
     "'q' is not a comparison": ErrorCase(
@@ -251,11 +251,11 @@ CASES: dict[str, ErrorCase] = {
     "else ''a'' is not a number": ErrorCase(
         _query("x <= at(previous else 'a': t.v) over (t.id)"), at="'a'", word="else ''a'' is not a number"
     ),
-    "else '0' stands in a collated text payload": ErrorCase(
+    "else '0' and the payload 's' have no common type": ErrorCase(
         "SELECT t.id, x FROM (VALUES (1, 'a'), (2, 'b')) t(id, s) DECIDE x(INT) SUCH THAT x <= 3 "
         "AND x <= length(max(from previous to next else 0: t.s COLLATE nocase) over (t.id)) MAXIMIZE SUM(x)",
         at="0: t.s",
-        word="stands in a collated text payload",
+        word="have no common type",
     ),
     "a range frame reducing with 'median' is not supported": ErrorCase(
         _query("median(from previous to next: x) over (t.id) <= 2"),

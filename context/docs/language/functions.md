@@ -73,7 +73,7 @@ mechanics (Big-M constants, envelope rows, McCormick corners) belong to stages 0
   beside, the `SUM` and `AVG` become helpers too (the VALUE shape). The bound test is foldability, not a literal node,
   so `(0 - 3) + 0` still counts as constant. All links go through `EmitExtremumLink` (`linearization_minmax.cpp`).
 - **Subqueries.** Correlated subqueries are decorrelated by DuckDB (`PlanSubqueries`) into per-row values.
-  `DecideBinder::BindExpression` refuses a subquery that references a decision (`ExpressionContainsDecideVariable`).
+  `DecideBinder::BindOperandNode` refuses a subquery that references a decision (`ExpressionContainsDecideVariable`).
 - **NULL.** A reducer reads its argument as the same SQL aggregate does: it skips a row whose summand is NULL, so
   `AVG(cap)` and `AVG(w * x)` divide by the rows kept. `DecideCanonicalizer::SkipNullData` (`Binder::PlanDecide`, after
   canonicalization and before any rewrite copies a filter) ANDs an `e IS NOT NULL` under a

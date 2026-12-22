@@ -319,9 +319,8 @@ In execution order:
 
 | # | Operation | What it does |
 |---|---|---|
-| 1 | `RefuseQualifiedDecisionReferences` | Refuses a decision referenced through a relation, `D.x`, in a `when`, a key or a `by` (`../02_binder/done.md` §1). |
-| 2 | `ValidateDecideScopeSpellings` | Where `when`, `per` and `by` may stand (`../02_binder/done.md` §4a). |
-| 3 | `ValidateDecideNoExplicitDecisionCasts` | Rejects a user-written cast over a decision, in `SUCH THAT` and the objective; only the parsed tree shows who wrote a cast (`../04_canonicalizer/done.md` §3.6). |
+| 1 | `DecideBinder::ValidateClause` | Where `when`, `per` and `by` may stand, and where only data may (`../02_binder/done.md` §4a). |
+| 2 | `ValidateDecideNoExplicitDecisionCasts` | Rejects a user-written cast over a decision, in `SUCH THAT` and the objective; only the parsed tree shows who wrote a cast (`../04_canonicalizer/done.md` §3.6). |
 
 Every refusal of algebra is the shape check's (`../04_canonicalizer/done.md` §3.11).
 
@@ -409,6 +408,6 @@ Non-DECIDE queries retain DuckDB's existing parsed-result comparison.
 | `DIAGNOSE` → `ShowRef` | `src/parser/transform/statement/transform_show_select.cpp` |
 | Scope, clause and reducer transform | `src/parser/transform/expression/transform_decide_reducer.cpp` (`TransformDecideScope`, `TransformDecideItem`, `TransformDecideReducer`) |
 | Parsed DECIDE types | `src/parser/decide/parsed_decide.cpp` (`DecideScope`, `DecideDeclaration`, `DecideClause`, `ParsedDecide`), `src/parser/expression/decide_reducer_expression.cpp` (`DecideReducerExpression`) |
-| Parsed-tree validation | `src/planner/expression_binder/decide/decide_declarations_binder.cpp` (`BindDeclarations`), `decide_binder.cpp` (`ValidateDecideScopeSpellings` and the other validators) |
+| Parsed-tree validation | `src/planner/expression_binder/decide/decide_declarations_binder.cpp` (`BindDeclarations`), `decide_binder.cpp` (`DecideBinder::ValidateClause` and the cast check) |
 | DECIDE statement rendering | `src/parser/query_node/select_node.cpp`, `src/parser/decide/parsed_decide.cpp`, `src/parser/expression/decide_reducer_expression.cpp` |
 | Parsed reparse verifier boundary | `src/verification/parsed_statement_verifier.cpp`, `src/main/client_verify.cpp` |

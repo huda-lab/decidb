@@ -185,7 +185,7 @@ def test_a_conjunction_in_a_reducer_coefficient(decidb_cli, oracle_solver):
 
 def test_a_function_over_a_decision_that_folds_to_a_constant(decidb_cli, oracle_solver):
     """`typeof(x)` is known at bind time, so the call folds to 'BIGINT' and `length` of it to 6: a constant that is not
-    NULL, which BindFunction lets through (only a NULL it refuses)."""
+    NULL, which DecideBinder::BindExpression reads as data (only a NULL it refuses)."""
     rows, cols = decidb_cli.execute(f"""
         SELECT id, x FROM {_TABLE} DECIDE x(INT)
         SUCH THAT x <= cap AND SUM(x * length(typeof(x))) <= 18

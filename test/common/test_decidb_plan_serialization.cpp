@@ -32,7 +32,6 @@ void RequireSameKeys(const LogicalDecide &after, const LogicalDecide &before) {
 		auto &key = before.bound.keys[i];
 		auto &copy = after.bound.keys[i];
 		REQUIRE(copy.text == key.text);
-		REQUIRE(copy.written_as_by == key.written_as_by);
 		REQUIRE(copy.elements.size() == key.elements.size());
 		for (idx_t e = 0; e < key.elements.size(); e++) {
 			REQUIRE(copy.elements[e].name == key.elements[e].name);
@@ -589,8 +588,6 @@ TEST_CASE("Bound DECIDE plans survive a serialization round trip", "[decidb]") {
 	REQUIRE(after->bound.keyed_scopes.size() == before->bound.keyed_scopes.size());
 	REQUIRE(after->bound.keyed_scopes.size() == 1);
 	REQUIRE(after->bound.keyed_scopes[0].key == before->bound.keyed_scopes[0].key);
-	REQUIRE(after->bound.keyed_scopes[0].scoped_variable_indices ==
-	        before->bound.keyed_scopes[0].scoped_variable_indices);
 	REQUIRE(!before->bound.keys[before->bound.keyed_scopes[0].key].elements.empty());
 	RequireSameKeys(*after, *before);
 

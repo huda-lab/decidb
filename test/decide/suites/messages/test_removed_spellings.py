@@ -120,12 +120,17 @@ def test_a_relation_qualified_decision_is_an_unknown_column(decidb_cli, sql, at)
         pytest.param("when t.open = 1: open <= 1", id="when"),
         pytest.param("per t.open: open <= 1", id="per"),
         pytest.param("sum(open) by (t.open) <= 1", id="by"),
+        pytest.param("open <= at(previous: cap) over (t.open)", id="order-key"),
+        pytest.param("open <= at(previous: cap) over (t.id within t.open)", id="within"),
     ],
 )
-def test_a_relation_qualified_decision_in_a_when_per_or_by_is_refused(decidb_cli, clauses):
-    """In a `when`, `per` or `by` a decision stands where only data may."""
+def test_a_relation_qualified_decision_where_only_data_may_stand_is_refused(decidb_cli, clauses):
+    """One walk (`ValidateData`) holds a `when`, a `per`, a `by` and a frame's order key and `within` to data."""
     decidb_cli.assert_error_at(
-        _query("per t: open(BOOL)", clauses, "MAXIMIZE SUM(open)", "id, open"), kind="Binder Error", at="t.open"
+        _query("per t: open(BOOL)", clauses, "MAXIMIZE SUM(open)", "id, open"),
+        kind="Binder Error",
+        at="t.open",
+        word="'t.open' is a decision, which",
     )
 
 

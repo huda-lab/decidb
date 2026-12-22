@@ -1,11 +1,7 @@
 """The constraint gate no longer cares which side the decision was written on.
 
-the canonicalization refactor deleted the last of the five duplicate shape-deciding sites:
-a parsed-level flip in ``DecideConstraintsBinder::BindComparison`` that swapped
-``5 >= x`` into ``x <= 5`` because everything downstream demanded the DECIDE
-expression on the left. ``DecideCanonicalizer`` makes the same swap on the bound
-tree (K1), so the binder's job shrank to a question that has no side in it: does
-*either* side bear a decision?
+``DecideCanonicalizer`` swaps ``5 >= x`` into ``x <= 5`` on the bound tree (K1), so the
+binder asks a question that has no side in it: does *either* side bear a decision?
 
 Two things follow, and this file pins both.
 

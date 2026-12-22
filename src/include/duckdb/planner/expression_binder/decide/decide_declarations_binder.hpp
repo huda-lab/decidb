@@ -18,7 +18,7 @@ class SelectNode;
 
 //! Binds the DECIDE clause of a SELECT statement: the variable declarations
 //! themselves (name, type, scope), then the SUCH THAT and objective trees via
-//! DecideConstraintsBinder / DecideObjectiveBinder.
+//! DecideBinder.
 //!
 //! This runs before star expansion, because `SELECT *` must be able to see the
 //! declared decisions as columns, and the auxiliary decisions the optimizer will

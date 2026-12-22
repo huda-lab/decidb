@@ -799,7 +799,7 @@ def test_a_coefficient_of_an_exact_type_cast_to_float_keeps_its_check(decidb_cli
     through casts for a bound only)."""
     source = "(SELECT id, cap::UHUGEINT AS cap, s FROM (VALUES (1, 1, 'a'), (2, 2, 'b')) v(id, cap, s)) t"
     decide = "x(REAL) SUCH THAT x <= 5 AND SUM(x) <= 4 MAXIMIZE SUM(x * sum(t.cap::FLOAT) by (t.s))"
-    assert ("0", "t.cap") in _value_checks(decidb_cli, source, decide)
+    assert ("0", "t.cap::FLOAT") in _value_checks(decidb_cli, source, decide)
 
 
 @pytest.mark.parametrize(

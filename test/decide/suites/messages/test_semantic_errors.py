@@ -1112,6 +1112,7 @@ class TestRefusalsSpeakSql:
             ("x IS DISTINCT FROM 3", "'x IS DISTINCT FROM 3'"),  # a comparison DECIDE does not read
             ("NOT (x <= 1 OR x >= 3)", "'NOT (x <= 1 OR x >= 3)'"),  # an operator it does not read
             ("1", "'1'"),  # a clause of no kind it reads
+            ("(SELECT true)", "'(SELECT true)'"),  # a truth value, which states no row
         ],
     )
     def test_unsupported_constraint_is_quoted(self, decidb_cli, clause, quoted):
@@ -1125,17 +1126,20 @@ class TestRefusalsSpeakSql:
     @pytest.mark.parametrize(
         "clause,at",
         [
-            ("x = (x > 2)", "x > 2"),  # a comparison over a decision as an operand
-            ("x >= (x BETWEEN 1 AND 3)", "x BETWEEN 1 AND 3"),  # the same, a BETWEEN
-            ("x <= (x > 1 AND cap > 1)", "x > 1 AND cap > 1"),  # the same, an AND
+            ("x = (x > 2) MAXIMIZE SUM(x)", "x > 2"),  # a comparison over a decision as an operand
+            ("x >= (x BETWEEN 1 AND 3) MAXIMIZE SUM(x)", "x BETWEEN 1 AND 3"),  # the same, a BETWEEN
+            ("x <= (x > 1 AND cap > 1) MAXIMIZE SUM(x)", "x > 1"),  # an AND, whose operand is the first of them
+            ("x <= (x IS NULL) MAXIMIZE SUM(x)", "x IS NULL"),
+            ("x >= 0 MAXIMIZE x IN (1, 2)", "x IN (1, 2)"),  # an IN states a row in SUCH THAT alone
+            ("x >= 0 MAXIMIZE {'a': x}", "{'a': x}"),  # neither a truth value nor a number
         ],
     )
-    def test_a_comparison_used_as_a_number_is_refused_at_it(self, decidb_cli, clause, at):
+    def test_an_operand_over_a_decision_that_is_no_number_is_refused_at_it(self, decidb_cli, clause, at):
         decidb_cli.assert_error_at(
-            f"{_REFUSAL_ROWS} DECIDE x(INT) SUCH THAT x <= 5 AND {clause} MAXIMIZE SUM(x)",
+            f"{_REFUSAL_ROWS} DECIDE x(INT) SUCH THAT x <= 5 AND {clause}",
             kind="Binder Error",
             at=at,
-            word=f"'{at}'",
+            word=f"'{at}' reads a decision and is not a number",
         )
 
     def test_unsupported_reducer_body_is_quoted(self, decidb_cli):
@@ -1206,8 +1210,7 @@ class TestBinderRefusalBranches:
     @pytest.mark.parametrize(
         "clause, message",
         [
-            # A constraint that is a plain function call: DecideConstraintsBinder::BindExpressionInternal's FUNCTION case
-            # at the top, and ValidateDecideNoIntegerStepComparisonOnReal's FUNCTION case that is no scope marker.
+            # A constraint that is a plain function call: DecideBinder::BindRow's default case.
             ("abs(x)", At("Not implemented Error", "abs(x)")),
             # The same for a CASE at the top.
             ("CASE WHEN c > 1 THEN true ELSE false END", At("Not implemented Error", "CASE WHEN c > 1 THEN true")),
@@ -1218,10 +1221,10 @@ class TestBinderRefusalBranches:
                 "CASE WHEN c > 1 THEN x ELSE 0 END <= 3",
                 At("Not implemented Error", "CASE WHEN c > 1 THEN x ELSE 0 END"),
             ),
-            # A subquery that is not scalar, and one that reads a decision (DecideBinder::BindExpressionInternal).
-            ("x IN (SELECT 1)", At("Binder Error", "IN (SELECT 1)")),
+            # A subquery that states no row, and one that reads a decision (DecideBinder::BindOperandNode).
+            ("x IN (SELECT 1)", At("Not implemented Error", "IN (SELECT 1)")),
             ("x <= (SELECT x)", At("Binder Error", "(SELECT x)")),
-            # A `when` whose condition, or a reducer's, does not bind (BindScopedConstraint, BindScopedReducer).
+            # A `when` whose condition, or a reducer's, does not bind (BindClause, BindReducer).
             ("when nosuch > 0: x <= 3", At("Binder Error", "nosuch")),
             ("SUM(when nosuch > 0: x) <= 3", At("Binder Error", "nosuch")),
             ("max(x, 2) <= 2", At("Binder Error", "max(x, 2)")),

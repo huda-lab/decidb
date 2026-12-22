@@ -3,25 +3,19 @@
 #include "duckdb/planner/expression/bound_aggregate_expression.hpp"
 #include "duckdb/planner/expression/bound_cast_expression.hpp"
 #include "duckdb/planner/expression/bound_decide_frame_expression.hpp"
-#include "duckdb/parser/expression/comparison_expression.hpp"
-#include "duckdb/parser/expression/conjunction_expression.hpp"
 #include "duckdb/parser/expression/decide_frame_expression.hpp"
 #include "duckdb/common/enums/decide.hpp"
 #include "duckdb/parser/expression/function_expression.hpp"
-#include "duckdb/parser/expression/operator_expression.hpp"
 #include "duckdb/parser/expression/cast_expression.hpp"
 #include "duckdb/parser/expression/columnref_expression.hpp"
+#include "duckdb/parser/expression/constant_expression.hpp"
 #include "duckdb/parser/expression/subquery_expression.hpp"
 #include "duckdb/parser/keyword_helper.hpp"
 #include "duckdb/parser/parsed_expression_iterator.hpp"
 #include "duckdb/planner/decide/decide_source_provenance.hpp"
 #include "duckdb/planner/expression/bound_columnref_expression.hpp"
-#include "duckdb/planner/expression/bound_comparison_expression.hpp"
-#include "duckdb/planner/expression/bound_conjunction_expression.hpp"
 #include "duckdb/planner/expression/bound_constant_expression.hpp"
-#include "duckdb/planner/expression/bound_function_expression.hpp"
 #include "duckdb/planner/expression/bound_reference_expression.hpp"
-#include "duckdb/planner/expression_iterator.hpp"
 #include "duckdb/planner/binder.hpp"
 #include "duckdb/planner/table_binding.hpp"
 #include "duckdb/function/function_binder.hpp"
@@ -47,9 +41,9 @@ bool IsVariableExpression(const ParsedExpression &expr, const case_insensitive_m
 	return !colref.IsQualified() && variables.count(colref.GetColumnName()) > 0;
 }
 
-string DecideWrittenSql(const ParsedExpression &expr, const DecideSourceText *text) {
+string DecideWrittenSql(const ParsedExpression &expr, const DecideSourceText &text) {
 	string written;
-	if (text && text->Cut(expr.GetQueryLocation(), DecideSpanRole::EXPR, written)) {
+	if (text.Cut(expr.GetQueryLocation(), DecideSpanRole::EXPR, written)) {
 		return written;
 	}
 	// A node with no span reprints.
@@ -81,7 +75,7 @@ bool ExpressionContainsDecideVariable(const ParsedExpression &expr, const case_i
 }
 
 void ValidateDecideNoExplicitDecisionCasts(const ParsedExpression &expr, const case_insensitive_map_t<idx_t> &variables,
-                                           const DecideSourceText *text) {
+                                           const DecideSourceText &text) {
 	if (expr.GetExpressionClass() == ExpressionClass::CAST) {
 		auto &cast = expr.Cast<const CastExpression>();
 		// Transformer::TransformTypeCast stamps CAST, TRY_CAST and :: with their
@@ -105,7 +99,7 @@ void ValidateDecideNoExplicitDecisionCasts(const ParsedExpression &expr, const c
 //! Refuses every `when`, `per` and `by` inside `expr`, subquery bodies included, as not bound
 //! there: a `when` condition, a key, a `by` key and an ordinary SQL subquery written in
 //! the clause (which is lexed with the clause's keywords) take data only.
-static void ValidateNoScopeSpelling(const ParsedExpression &expr, const DecideSourceText *text) {
+static void ValidateNoScopeSpelling(const ParsedExpression &expr) {
 	if (expr.GetExpressionClass() == ExpressionClass::DECIDE_REDUCER) {
 		auto &reducer = expr.Cast<DecideReducerExpression>();
 		if (reducer.has_by) {
@@ -119,12 +113,11 @@ static void ValidateNoScopeSpelling(const ParsedExpression &expr, const DecideSo
 		throw NotImplementedException(reducer.scope.location,
 		                              StringUtil::Format("'%s' inside a subquery is not supported", spelling));
 	}
-	EnumerateChildrenAndSubqueries(expr, [&](const ParsedExpression &child) { ValidateNoScopeSpelling(child, text); });
+	EnumerateChildrenAndSubqueries(expr, [](const ParsedExpression &child) { ValidateNoScopeSpelling(child); });
 }
 
-//! SUM, AVG, MIN or MAX: the reducers a scope may stand inside.
 //! `call`, a reducer or a norm, reads a body that holds the same value on every row.
-static BinderException NoRowsToReduce(const FunctionExpression &call, const DecideSourceText *text) {
+static BinderException NoRowsToReduce(const FunctionExpression &call, const DecideSourceText &text) {
 	return BinderException(call, "'%s' is a query-wide decision, so '%s' has no rows to reduce",
 	                       DecideWrittenSql(*call.children[0], text), DecideWrittenSql(call, text));
 }
@@ -135,6 +128,7 @@ static DecideReducerKind ReducerKindOf(const string &name) {
 	                            : EnumUtil::FromString<DecideReducerKind>(StringUtil::Upper(name));
 }
 
+//! SUM, AVG, MIN or MAX: the reducers a scope may stand inside.
 static bool IsDecideAggregateName(const string &name) {
 	auto lname = StringUtil::Lower(name);
 	return lname == "sum" || lname == "avg" || lname == "min" || lname == "max";
@@ -173,19 +167,6 @@ static optional_ptr<const ParsedExpression> FindDecision(const ParsedExpression 
 	return found;
 }
 
-//! Refuses `decision`, a reference to a decision, where only data may stand: `where` names the position
-//! (DecisionInDataMessage).
-[[noreturn]] static void ThrowDecisionInData(const ParsedExpression &decision, const DecideSourceText *text,
-                                             const char *where) {
-	throw BinderException(decision, "%s", DecisionInDataMessage(DecideWrittenSql(decision, text), where));
-}
-
-//! What a `when` condition, a key, a `by` key and a frame's order key cannot hold: they select the rows a scope reads,
-//! so they read none themselves.
-static const char *const WINDOW_IN_DATA_MESSAGE =
-    "a window function is not allowed in when, per, by or a frame's order key";
-static const char *const REDUCER_IN_DATA_MESSAGE = "a reducer is not allowed in when, per, by or a frame's order key";
-
 //! The first node of `expr`, outside its subqueries, that `matches`, or null.
 static optional_ptr<const ParsedExpression> FindNode(const ParsedExpression &expr,
                                                      const std::function<bool(const ParsedExpression &)> &matches) {
@@ -201,68 +182,69 @@ static optional_ptr<const ParsedExpression> FindNode(const ParsedExpression &exp
 	return found;
 }
 
-//! The first node of class `expression_class` in `expr` outside its subqueries, or null.
-static optional_ptr<const ParsedExpression> FindExpressionOfClass(const ParsedExpression &expr,
-                                                                  ExpressionClass expression_class) {
-	return FindNode(expr, [&](const ParsedExpression &node) { return node.GetExpressionClass() == expression_class; });
-}
+namespace {
+//! Where in a clause a node stands, for the placement rules.
+struct ScopePlacement {
+	const case_insensitive_map_t<idx_t> &variables;
+	BindContext &bind_context;
+	//! The query's text, which a message quotes.
+	const DecideSourceText &text;
+	//! Inside a reducer's argument.
+	bool in_reducer = false;
 
-//! A frame selector reads rows by a timeline the scope itself chooses, so none stands in
-//! a `when`, a key or an order key (D80).
-static void ValidateNoFrame(const ParsedExpression &expr) {
-	auto frame = FindExpressionOfClass(expr, ExpressionClass::DECIDE_FRAME);
-	if (frame) {
-		throw BinderException(*frame, "a frame selector is not allowed in when, per, by, within or an order key");
+	//! Whether `expr` is `D.x`, where D is a relation of the FROM clause and x a decision, which no relation has a
+	//! column of the name of. `[catalog.][schema.]D.x` is at most four names; the SQL binder reads the names after the
+	//! fourth as struct fields, and a decision has none.
+	bool IsQualifiedDecision(const ParsedExpression &expr) const {
+		if (expr.GetExpressionClass() != ExpressionClass::COLUMN_REF) {
+			return false;
+		}
+		auto &colref = expr.Cast<ColumnRefExpression>();
+		ErrorData error;
+		return colref.IsQualified() && colref.column_names.size() <= 4 && variables.count(colref.GetColumnName()) &&
+		       bind_context.GetBinding(colref.GetTableName(), error);
 	}
-}
+};
+} // namespace
 
-//! A `when` condition, a key element or a `by` key: data only, no `when`/`per`/`by`, and
-//! no window function, reducer or frame selector, which read rows the scope has not chosen yet.
-static void ValidateScopeData(const ParsedExpression &expr, const case_insensitive_map_t<idx_t> &variables,
-                              const DecideSourceText *text) {
-	auto decision = FindDecision(expr, variables);
+//! The positions only data may stand in, as a message names them (DecisionInDataMessage).
+static const char *const IN_SCOPE = "when, per and by";
+static const char *const IN_FRAME = "a frame's order key and within";
+
+//! A `when` condition, a key, a `by` key and a frame's order key, `where`: data only. They select the rows a scope or
+//! a frame reads, so they hold no window function, reducer or frame selector (D80), which read rows not chosen yet, and
+//! no `when`, `per` or `by`.
+static void ValidateData(const ParsedExpression &expr, const ScopePlacement &placement, const char *where) {
+	auto decision = FindDecision(expr, placement.variables);
+	if (!decision) {
+		// Not in a subquery's body, whose names are its own.
+		decision = FindNode(expr, [&](const ParsedExpression &node) { return placement.IsQualifiedDecision(node); });
+	}
 	if (decision) {
-		ThrowDecisionInData(*decision, text, "when, per and by");
+		throw BinderException(*decision, "%s",
+		                      DecisionInDataMessage(DecideWrittenSql(*decision, placement.text), where));
 	}
 	auto window = FindNode(
 	    expr, [](const ParsedExpression &node) { return node.GetExpressionClass() == ExpressionClass::WINDOW; });
 	if (window) {
-		throw BinderException(*window, WINDOW_IN_DATA_MESSAGE);
+		throw BinderException(*window, "a window function is not allowed in when, per, by or a frame's order key");
 	}
-	auto reducer = FindNode(expr, [](const ParsedExpression &node) { return TakesReducerBy(node); });
+	auto reducer = FindNode(expr, [](const ParsedExpression &node) { return TakesReducerBy(ReducerCall(node)); });
 	if (reducer) {
-		throw BinderException(*reducer, REDUCER_IN_DATA_MESSAGE);
+		throw BinderException(*reducer, "a reducer is not allowed in when, per, by or a frame's order key");
 	}
-	ValidateNoFrame(expr);
-	ValidateNoScopeSpelling(expr, text);
-}
-
-//! A frame's order key or `within` key: data only, with no frame or window inside.
-static void ValidateFrameKey(const ParsedExpression &key, const case_insensitive_map_t<idx_t> &variables,
-                             const DecideSourceText *text) {
-	auto decision = FindDecision(key, variables);
-	if (decision) {
-		ThrowDecisionInData(*decision, text, "a frame's order key and within");
+	auto frame = FindNode(
+	    expr, [](const ParsedExpression &node) { return node.GetExpressionClass() == ExpressionClass::DECIDE_FRAME; });
+	if (frame) {
+		throw BinderException(*frame, "a frame selector is not allowed in when, per, by, within or an order key");
 	}
-	ValidateNoFrame(key);
-	auto window = FindExpressionOfClass(key, ExpressionClass::WINDOW);
-	if (window) {
-		throw BinderException(*window, WINDOW_IN_DATA_MESSAGE);
-	}
-	std::function<void(const ParsedExpression &)> refuse_reducer = [&](const ParsedExpression &node) {
-		if (TakesReducerBy(ReducerCall(node))) {
-			throw BinderException(node, REDUCER_IN_DATA_MESSAGE);
-		}
-		ParsedExpressionIterator::EnumerateChildren(node, refuse_reducer);
-	};
-	refuse_reducer(key);
-	ValidateNoScopeSpelling(key, text);
+	ValidateNoScopeSpelling(expr);
 }
 
 //! A frame's payload and fallback are read at one row, so neither holds a reducer or
 //! another frame (D80).
 static void ValidateFramePayload(const ParsedExpression &expr, const DecideFrameExpression &frame,
-                                 const DecideSourceText *text) {
+                                 const DecideSourceText &text) {
 	if (expr.GetExpressionClass() == ExpressionClass::DECIDE_FRAME) {
 		throw BinderException(expr, "a frame selector inside '%s' is not allowed", DecideWrittenSql(frame, text));
 	}
@@ -273,57 +255,44 @@ static void ValidateFramePayload(const ParsedExpression &expr, const DecideFrame
 	    expr, [&](const ParsedExpression &child) { ValidateFramePayload(child, frame, text); });
 }
 
-static void ValidateFrame(const DecideFrameExpression &frame, const case_insensitive_map_t<idx_t> &variables,
-                          const DecideSourceText *text) {
-	ValidateFrameKey(*frame.order, variables, text);
+static void ValidateFrame(const DecideFrameExpression &frame, const ScopePlacement &placement) {
+	ValidateData(*frame.order, placement, IN_FRAME);
 	for (auto &key : frame.within) {
-		ValidateFrameKey(*key, variables, text);
+		ValidateData(*key, placement, IN_FRAME);
 	}
 	for (auto *value : {frame.payload.get(), frame.fallback.get()}) {
 		if (value) {
-			ValidateFramePayload(*value, frame, text);
-			ValidateNoScopeSpelling(*value, text);
+			ValidateFramePayload(*value, frame, placement.text);
+			ValidateNoScopeSpelling(*value);
 		}
 	}
 	// A frame reads a decision through its payload: the layers below see a frame's payload,
 	// not its fallback, so one whose fallback alone reads a decision is not formulated yet.
-	if (frame.fallback && ExpressionContainsDecideVariable(*frame.fallback, variables) &&
-	    !ExpressionContainsDecideVariable(*frame.payload, variables)) {
+	if (frame.fallback && ExpressionContainsDecideVariable(*frame.fallback, placement.variables) &&
+	    !ExpressionContainsDecideVariable(*frame.payload, placement.variables)) {
 		throw NotImplementedException(*frame.fallback,
 		                              "else '%s' reads a decision while the payload reads none, which is not supported",
-		                              DecideWrittenSql(*frame.fallback, text));
+		                              DecideWrittenSql(*frame.fallback, placement.text));
 	}
 }
 
 //! `[when c] [per K]:` in front of a clause or a reducer's argument: the key elements and the condition are data.
-static void ValidateScope(const DecideScope &scope, const case_insensitive_map_t<idx_t> &variables,
-                          const DecideSourceText *text) {
+static void ValidateScope(const DecideScope &scope, const ScopePlacement &placement) {
 	for (auto &element : scope.key) {
-		ValidateScopeData(*element, variables, text);
+		ValidateData(*element, placement, IN_SCOPE);
 	}
 	if (scope.when) {
-		ValidateScopeData(*scope.when, variables, text);
+		ValidateData(*scope.when, placement, IN_SCOPE);
 	}
 }
 
-namespace {
-//! Where in a clause a node stands, for the placement rules.
-struct ScopePlacement {
-	const case_insensitive_map_t<idx_t> &variables;
-	//! The query's text, which a message quotes.
-	const DecideSourceText *text;
-	//! Inside a reducer's argument.
-	bool in_reducer = false;
-};
-} // namespace
-
 static void ValidateScopePlacement(const ParsedExpression &expr, ScopePlacement placement) {
 	if (expr.GetExpressionClass() == ExpressionClass::SUBQUERY) {
-		ValidateNoScopeSpelling(expr, placement.text);
+		ValidateNoScopeSpelling(expr);
 		return;
 	}
 	if (expr.GetExpressionClass() == ExpressionClass::DECIDE_FRAME) {
-		ValidateFrame(expr.Cast<DecideFrameExpression>(), placement.variables, placement.text);
+		ValidateFrame(expr.Cast<DecideFrameExpression>(), placement);
 		return;
 	}
 	if (expr.GetExpressionClass() == ExpressionClass::DECIDE_REDUCER) {
@@ -339,9 +308,9 @@ static void ValidateScopePlacement(const ParsedExpression &expr, ScopePlacement 
 			                      DecideWrittenSql(expr, placement.text));
 		}
 		for (auto &element : reducer.by) {
-			ValidateScopeData(*element, placement.variables, placement.text);
+			ValidateData(*element, placement, IN_SCOPE);
 		}
-		ValidateScope(reducer.scope, placement.variables, placement.text);
+		ValidateScope(reducer.scope, placement);
 		ValidateScopePlacement(call, placement);
 		return;
 	}
@@ -374,15 +343,15 @@ static void ValidateScopePlacement(const ParsedExpression &expr, ScopePlacement 
 		ValidateScopePlacement(*child, reducer ? inner : placement);
 	}
 	if (func.filter) {
-		ValidateNoScopeSpelling(*func.filter, placement.text);
+		ValidateNoScopeSpelling(*func.filter);
 	}
 }
 
-void ValidateDecideScopeSpellings(const DecideClause &clause, const case_insensitive_map_t<idx_t> &variables,
-                                  const DecideSourceText *text) {
-	ValidateScope(clause.scope, variables, text);
+void DecideBinder::ValidateClause(const DecideClause &clause) {
+	const ScopePlacement placement {variables, binder.bind_context, decide.source_text};
+	ValidateScope(clause.scope, placement);
 	// Every clause follows the scope rules (D30).
-	ValidateScopePlacement(*clause.body, ScopePlacement {variables, text});
+	ValidateScopePlacement(*clause.body, placement);
 }
 
 //! Column `column_index` of `binding` as a key column. A base table's goes through
@@ -408,49 +377,24 @@ static bool IsStoredColumn(Binding &binding, column_t column_index) {
 	return !entry->Cast<TableCatalogEntry>().GetColumn(LogicalIndex(column_index)).Generated();
 }
 
-//! One column of a key: where it binds, its type, its name as a message quotes it -- as
-//! written for a column element, qualified by its relation (`D.depotID`) for a column a
-//! relation element stands for -- and how it compares NULL, which follows the same split.
-struct KeyColumn {
-	ColumnBinding binding;
-	LogicalType type;
-	//! The column's own name, which its bound reference carries; `name` is the SQL spelling beside it.
-	string column_name;
-	string name;
-	DecideKeyNullMode null_mode;
-};
-using KeyColumns = vector<KeyColumn>;
-
-//! Column `column_index` of `binding` as a key column a relation element stands for,
-//! registered with the scan.
-static KeyColumn MakeKeyColumn(Binding &binding, column_t column_index) {
-	return KeyColumn {RegisterKeyColumn(binding, column_index), binding.types[column_index],
-	                  binding.names[column_index],
-	                  KeywordHelper::WriteOptionallyQuoted(binding.GetAlias()) + "." +
-	                      KeywordHelper::WriteOptionallyQuoted(binding.names[column_index]),
-	                  DecideKeyNullMode::VALUE};
+DecideKeyElement DecideBinder::KeyColumn(Binding &binding, column_t column_index, string name,
+                                         DecideKeyNullMode null_mode) {
+	return DecideKeyElement::Bind(context,
+	                              make_uniq<BoundColumnRefExpression>(binding.names[column_index],
+	                                                                  binding.types[column_index],
+	                                                                  RegisterKeyColumn(binding, column_index)),
+	                              std::move(name), null_mode);
 }
 
-//! Adds the stored columns of `relation`: a relation in a key stands for them.
-static void AddRelationColumns(Binding &relation, KeyColumns &columns) {
+void DecideBinder::AddRelationColumns(Binding &relation, vector<DecideKeyElement> &elements) {
 	for (column_t column_index = 0; column_index < relation.names.size(); column_index++) {
 		if (IsStoredColumn(relation, column_index)) {
-			columns.push_back(MakeKeyColumn(relation, column_index));
+			// A message quotes the column by its relation: `D.depotID`.
+			auto name = KeywordHelper::WriteOptionallyQuoted(relation.GetAlias()) + "." +
+			            KeywordHelper::WriteOptionallyQuoted(relation.names[column_index]);
+			elements.push_back(KeyColumn(relation, column_index, std::move(name), DecideKeyNullMode::VALUE));
 		}
 	}
-}
-
-//! Adds column `column_index` of `binding`, which `element` names, to `columns`. Its name is the text the query wrote
-//! for `element`.
-static void AddKeyColumn(const ColumnRefExpression &element, Binding &binding, column_t column_index,
-                         KeyColumns &columns, const DecideSourceText *text) {
-	if (!IsStoredColumn(binding, column_index)) {
-		throw BinderException(element, "'%s' is not a stored column", DecideWrittenSql(element, text));
-	}
-	auto column = MakeKeyColumn(binding, column_index);
-	column.name = DecideWrittenSql(element, text);
-	column.null_mode = DecideKeyNullMode::NO_GROUP;
-	columns.push_back(std::move(column));
 }
 
 //! The relation named by up to three parts: `alias`, `schema.alias`, `catalog.schema.alias`.
@@ -470,7 +414,7 @@ static BindingAlias RelationAlias(const vector<string> &parts) {
 //! column means its primary relation's, and after a FULL OUTER JOIN, which has none, the
 //! key must say which side it means. Null when no relation has the column.
 static optional_ptr<Binding> UnqualifiedColumnBinding(BindContext &bind_context, const ColumnRefExpression &element,
-                                                      const DecideSourceText *text) {
+                                                      const DecideSourceText &text) {
 	auto &name = element.GetColumnName();
 	auto using_set = bind_context.GetUsingBinding(name);
 	if (!using_set) {
@@ -491,10 +435,6 @@ string DecisionInDataMessage(const string &decision, const string &where) {
 	return StringUtil::Format("'%s' is a decision, which %s cannot read", decision, where);
 }
 
-string ComparisonUsedAsNumberMessage(const string &expression) {
-	return StringUtil::Format("'%s' is a comparison used as a number", expression);
-}
-
 string ArgumentCountMessage(const string &call, idx_t count) {
 	return StringUtil::Format("'%s' has %llu argument%s", call, count, count == 1 ? "" : "s");
 }
@@ -512,7 +452,12 @@ static string NotANumberMessage(const string &fallback_text) {
 	return StringUtil::Format("else '%s' is not a number", fallback_text);
 }
 
-void ThrowIfOuterColumn(Binder &binder, const ColumnRefExpression &column) {
+//! Throws the refusal of an outer query's column, naming `column` as written, when `column`, which did not resolve in
+//! `binder`'s own query, resolves in an outer one. The outer binders are asked only to qualify the name, as DuckDB's
+//! retry does, and bind nothing. A DECIDE clause is rebound in the outer binder by that retry, which knows no DECIDE
+//! construct, so the refusal is raised here, at the column, before any retry. A name that resolves nowhere is left to
+//! its caller's own "not found".
+static void ThrowIfOuterColumn(Binder &binder, const ColumnRefExpression &column) {
 	for (auto &outer : binder.GetActiveBinders()) {
 		auto probe = column.Copy();
 		ErrorData error;
@@ -531,83 +476,58 @@ unique_ptr<ParsedExpression> DecideBinder::QualifyColumnName(ColumnRefExpression
 	return qualified;
 }
 
-//! Resolves one element of a `per` key into `columns`, against the FROM clause alone and
-//! the way SQL resolves the same name: a column (`c`, `R.c`, `S.R.c`, `C.S.R.c`), else a
-//! relation (`R`, `S.R`, `C.S.R`), standing for every column it stores.
-static void ResolveKeyElement(Binder &binder, const ColumnRefExpression &element,
-                              const case_insensitive_set_t &decision_names, KeyColumns &columns,
-                              const DecideSourceText *text) {
+// The way SQL resolves the same name: a column (`c`, `R.c`, `S.R.c`, `C.S.R.c`), else a relation (`R`, `S.R`, `C.S.R`).
+void DecideBinder::ResolveKeyElement(const ColumnRefExpression &element, vector<DecideKeyElement> &elements) {
 	auto &bind_context = binder.bind_context;
 	auto &names = element.column_names;
-	if (names.size() == 1 && decision_names.count(names[0])) {
-		ThrowDecisionInData(element, text, "when, per and by");
+	auto written = DecideWrittenSql(element, decide.source_text);
+	if (IsVariableExpression(element, variables)) {
+		throw BinderException(element, "%s", DecisionInDataMessage(written, IN_SCOPE));
 	}
 	ErrorData error;
 	optional_ptr<Binding> binding;
 	if (names.size() == 1) {
-		binding = UnqualifiedColumnBinding(bind_context, element, text);
+		binding = UnqualifiedColumnBinding(bind_context, element, decide.source_text);
 	} else if (names.size() <= 4) {
 		binding =
 		    bind_context.GetBinding(RelationAlias(vector<string>(names.begin(), names.end() - 1)), names.back(), error);
 	}
 	if (binding) {
-		AddKeyColumn(element, *binding, binding->GetBindingIndex(names.back()), columns, text);
+		const auto column_index = binding->GetBindingIndex(names.back());
+		if (!IsStoredColumn(*binding, column_index)) {
+			throw BinderException(element, "'%s' is not a stored column", written);
+		}
+		elements.push_back(KeyColumn(*binding, column_index, std::move(written), DecideKeyNullMode::NO_GROUP));
 		return;
 	}
 	auto relation = names.size() <= 3 ? bind_context.GetBinding(RelationAlias(names), error) : nullptr;
 	if (!relation) {
 		ThrowIfOuterColumn(binder, element);
-		throw BinderException(element, "'%s' is not a column or a relation of the FROM clause",
-		                      DecideWrittenSql(element, text));
+		throw BinderException(element, "'%s' is not a column or a relation of the FROM clause", written);
 	}
-	AddRelationColumns(*relation, columns);
+	AddRelationColumns(*relation, elements);
 }
 
-//! The columns of the key `key` lists (none for `()`), each element resolved by ResolveKeyElement.
-static KeyColumns ResolveKey(Binder &binder, const vector<unique_ptr<ParsedExpression>> &key,
-                             const case_insensitive_set_t &decision_names, const DecideSourceText *text) {
-	KeyColumns columns;
-	for (auto &element : key) {
-		ResolveKeyElement(binder, element->Cast<ColumnRefExpression>(), decision_names, columns, text);
-	}
-	return columns;
-}
-
-//! `columns` as key elements, for FindOrCreateDecideKey to order and de-duplicate.
-static vector<DecideKeyElement> KeyElements(ClientContext &context, const KeyColumns &columns) {
+idx_t DecideBinder::BindKey(const vector<unique_ptr<ParsedExpression>> &key, const string &key_text) {
 	vector<DecideKeyElement> elements;
-	for (auto &column : columns) {
-		elements.push_back(DecideKeyElement::Bind(
-		    context, make_uniq<BoundColumnRefExpression>(column.column_name, column.type, column.binding), column.name,
-		    column.null_mode));
+	for (auto &element : key) {
+		ResolveKeyElement(element->Cast<ColumnRefExpression>(), elements);
 	}
-	return elements;
+	return FindOrCreateDecideKey(std::move(elements), key_text, decide.keys);
 }
 
-//! The scope of the decisions and reducers keyed by `key`: one per key.
-static idx_t FindOrCreateScope(idx_t key, vector<KeyedScopeInfo> &keyed_scopes) {
-	for (idx_t scope_idx = 0; scope_idx < keyed_scopes.size(); scope_idx++) {
-		if (keyed_scopes[scope_idx].key == key) {
+idx_t DecideBinder::BindKeyScope(const vector<unique_ptr<ParsedExpression>> &key) {
+	const auto key_index = BindKey(key, DecideKeyToString(key));
+	auto &scopes = decide.keyed_scopes;
+	for (idx_t scope_idx = 0; scope_idx < scopes.size(); scope_idx++) {
+		if (scopes[scope_idx].key == key_index) {
 			return scope_idx;
 		}
 	}
 	KeyedScopeInfo scope_info;
-	scope_info.key = key;
-	keyed_scopes.push_back(std::move(scope_info));
-	return keyed_scopes.size() - 1;
-}
-
-idx_t FindOrCreateKeyScope(ClientContext &context, Binder &binder, const vector<unique_ptr<ParsedExpression>> &key,
-                           const case_insensitive_set_t &decision_names, const string &key_text,
-                           const DecideSourceText *text, vector<DecideKey> &keys,
-                           vector<KeyedScopeInfo> &keyed_scopes) {
-	return FindOrCreateScope(BindKey(context, binder, key, decision_names, key_text, text, keys), keyed_scopes);
-}
-
-idx_t BindKey(ClientContext &context, Binder &binder, const vector<unique_ptr<ParsedExpression>> &key,
-              const case_insensitive_set_t &decision_names, const string &key_text, const DecideSourceText *text,
-              vector<DecideKey> &keys) {
-	return FindOrCreateDecideKey(KeyElements(context, ResolveKey(binder, key, decision_names, text)), key_text, keys);
+	scope_info.key = key_index;
+	scopes.push_back(std::move(scope_info));
+	return scopes.size() - 1;
 }
 
 //! The relation `element` names when it names no column of the FROM clause: `by (D)`
@@ -633,68 +553,34 @@ static optional_ptr<Binding> ResolveRelationName(BindContext &bind_context, cons
 	return bind_context.GetBinding(RelationAlias(names), error);
 }
 
-//! A relation's stored columns as key elements, registered with the scan.
-static vector<DecideKeyElement> BindRelationColumns(ClientContext &context, Binding &relation) {
-	KeyColumns columns;
-	AddRelationColumns(relation, columns);
-	return KeyElements(context, columns);
-}
-
 DecideBinder::DecideBinder(Binder &binder, ClientContext &context, const case_insensitive_map_t<idx_t> &variables,
-                           const case_insensitive_set_t &scalar_variables,
-                           optional_ptr<DecideQualifierContext> qualifier_context)
-    : ExpressionBinder(binder, context), variables(variables), scalar_variables(scalar_variables),
-      qualifier_context(qualifier_context) {
-	is_top_expression = true;
+                           BoundDecide &decide)
+    : ExpressionBinder(binder, context), variables(variables), decide(decide) {
 }
 
-ErrorData DecideBinder::BindDataChild(unique_ptr<ParsedExpression> &expr, idx_t depth) {
+unique_ptr<Expression> DecideBinder::BindOperand(unique_ptr<ParsedExpression> &expr) {
 	ErrorData error;
-	binding_when_condition = true;
-	try {
-		BindChild(expr, depth, error);
-	} catch (...) {
-		binding_when_condition = false;
-		throw;
+	BindChild(expr, 0, error);
+	if (error.HasError()) {
+		error.Throw();
 	}
-	binding_when_condition = false;
-	return error;
+	return std::move(BoundExpression::GetExpression(*expr));
 }
 
-BindResult DecideBinder::PreserveQueryLocation(optional_idx location, BindResult result) {
-	// Only fill an empty location: a nested bind that already recorded a more precise
-	// node should keep it rather than be widened to its parent's span.
-	if (!result.HasError() && !result.expression->GetQueryLocation().IsValid()) {
-		result.expression->SetQueryLocation(location);
-	}
+unique_ptr<Expression> DecideBinder::BindData(unique_ptr<ParsedExpression> &expr) {
+	binding_data = true;
+	auto result = BindOperand(expr);
+	binding_data = false;
 	return result;
 }
 
-BindResult DecideBinder::ThrowClauseError(BindResult result, bool root_expression) {
-	if (root_expression && result.HasError()) {
-		result.error.Throw();
-	}
-	return result;
+unique_ptr<Expression> DecideBinder::BindCondition(unique_ptr<ParsedExpression> &when) {
+	return BoundCastExpression::AddCastToType(context, BindData(when), LogicalType::BOOLEAN);
 }
 
 bool DecideBinder::IsScalarDecideVariable(const ParsedExpression &expr) const {
-	// `expr` is a decision reference (IsVariableExpression): a bare column name, since the declarations binder
-	// refuses `D.x`.
-	return scalar_variables.count(expr.Cast<const ColumnRefExpression>().GetColumnName()) > 0;
-}
-
-bool DecideBinder::IsDataOperand(const ParsedExpression &expr) const {
-	switch (expr.GetExpressionClass()) {
-	case ExpressionClass::FUNCTION:
-	case ExpressionClass::DECIDE_REDUCER:
-	case ExpressionClass::SUBQUERY:
-	case ExpressionClass::WINDOW:
-		return false;
-	default:
-		// A frame selector over data is a value read at another row, which only the DECIDE binder reads.
-		return !ExpressionContainsDecideVariable(expr, variables) &&
-		       !FindExpressionOfClass(expr, ExpressionClass::DECIDE_FRAME);
-	}
+	// `expr` is a decision reference (IsVariableExpression): a bare column name.
+	return decide.variable_scopes[variables.at(expr.Cast<const ColumnRefExpression>().GetColumnName())].IsGlobal();
 }
 
 //! Whether `expr`, or a subquery body in it, names a decision that is not query-wide.
@@ -725,122 +611,92 @@ bool DecideBinder::IsRowInvariantExpression(const ParsedExpression &expr) const 
 	return invariant;
 }
 
-BindResult DecideBinder::BindAggregate(FunctionExpression &aggr, AggregateFunctionCatalogEntry &func, idx_t depth) {
-	ErrorData error;
-
-	// DECIDE clauses only accept SUM, AVG, MIN, MAX, and COUNT as aggregates. Reject anything
-	// else (STRING_AGG, BIT_AND, MEDIAN, HISTOGRAM, etc.) at the canonical DuckDB hook,
-	// mirroring WhereBinder::UnsupportedAggregateMessage. `count_star` is permitted because
-	// the symbolic phase synthesizes `count_star()` internally when rewriting SUM(constant).
-	if (!IsDecideAggregateName(func.name) && func.name != "count" && func.name != "count_star") {
-		return BindResult(NotImplementedException(aggr, "'%s' is not supported in a DECIDE clause",
-		                                          DecideWrittenSql(aggr, qualifier_context->source_text)));
-	}
-
-	// A reducer takes one argument: MAX(x, n) and MIN(x, n) are DuckDB's top-n aggregates, which return a list.
-	if (IsDecideAggregateName(func.name) && aggr.children.size() != 1) {
-		return BindResult(BinderException(
-		    aggr, "%s",
-		    ArgumentCountMessage(DecideWrittenSql(aggr, qualifier_context->source_text), aggr.children.size())));
-	}
-	// A reducer whose body holds the same value on every row (`sum(y)` over a query-wide `y`) reads one of two ways,
-	// once or once per row, which are different problems. A norm and a frame's range reduce as any reducer does.
-	if (IsDecideAggregateName(func.name) && ExpressionContainsDecideVariable(*aggr.children[0], variables) &&
-	    IsRowInvariantExpression(*aggr.children[0])) {
-		return BindResult(NoRowsToReduce(aggr, qualifier_context->source_text));
-	}
-
-	// COUNT over a DECIDE variable is degenerate: decision variables are never null, so
-	// COUNT(x) is identically the row count and does not constrain x. Reject it with a
-	// semantic-specific message rather than silently letting it bind to a no-op constraint.
-	if (func.name == "count") {
-		for (auto &child : aggr.children) {
+void DecideBinder::ValidateReducer(const FunctionExpression &call, const string &name) const {
+	if (name == "count") {
+		// COUNT over a DECIDE variable is degenerate: decision variables are never null, so
+		// COUNT(x) is identically the row count and does not constrain x. Reject it with a
+		// semantic-specific message rather than silently letting it bind to a no-op constraint.
+		for (auto &child : call.children) {
 			if (ExpressionContainsDecideVariable(*child, variables)) {
-				return BindResult(NotImplementedException(aggr, "COUNT over a decision is not supported"));
+				throw NotImplementedException(call, "COUNT over a decision is not supported");
 			}
 		}
 	}
-
-	// No Filter/Distinc allowed for Aggregate
-	if (aggr.filter || aggr.distinct) {
-		return BindResult(NotImplementedException(aggr, "'%s' is not supported in a DECIDE clause",
-		                                          DecideWrittenSql(aggr, qualifier_context->source_text)));
+	if (!IsDecideAggregateName(name)) {
+		return;
 	}
-
-	// Bind arguments
-	vector<unique_ptr<Expression>> children;
-	vector<LogicalType> child_types;
-	for (auto &child_expr : aggr.children) {
-		// Use this->BindExpression to ensure subqueries are handled (executed at bind time)
-		auto result = BindExpression(child_expr, depth);
-		if (result.HasError()) {
-			return result;
-		}
-		auto &bound_child = result.expression;
-		child_types.push_back(bound_child->return_type);
-		children.push_back(std::move(bound_child));
+	// A reducer takes one argument: MAX(x, n) and MIN(x, n) are DuckDB's top-n aggregates, which return a list.
+	if (call.children.size() != 1) {
+		throw BinderException(call, "%s",
+		                      ArgumentCountMessage(DecideWrittenSql(call, decide.source_text), call.children.size()));
 	}
+	// A reducer whose body holds the same value on every row (`sum(y)` over a query-wide `y`) reads one of two ways,
+	// once or once per row, which are different problems. A norm and a frame's range reduce as any reducer does.
+	if (ExpressionContainsDecideVariable(*call.children[0], variables) && IsRowInvariantExpression(*call.children[0])) {
+		throw NoRowsToReduce(call, decide.source_text);
+	}
+}
 
-	// 2. Bind the aggregate function itself
+unique_ptr<BoundDecideReducerExpression> DecideBinder::BindReducerOver(AggregateFunctionCatalogEntry &func,
+                                                                       vector<unique_ptr<Expression>> children,
+                                                                       const ParsedExpression &location) {
+	vector<LogicalType> types;
+	for (auto &child : children) {
+		types.push_back(child->return_type);
+	}
+	ErrorData error;
 	FunctionBinder function_binder(binder);
-	auto best_function_idx = function_binder.BindFunction(func.name, func.functions, child_types, error);
-	if (!best_function_idx.IsValid()) {
-		error.AddQueryLocation(aggr);
-		return BindResult(std::move(error));
+	auto overload = function_binder.BindFunction(func.name, func.functions, types, error);
+	if (!overload.IsValid()) {
+		error.AddQueryLocation(location);
+		error.Throw();
 	}
-	auto bound_function = func.functions.GetFunctionByOffset(best_function_idx.GetIndex());
-
-	// 3. Create the BoundDecideReducerExpression itself.
-	auto bound_aggregate = make_uniq<BoundDecideReducerExpression>(
-	    ReducerKindOf(func.name), function_binder.BindAggregateFunction(bound_function, std::move(children)));
-	bound_aggregate->alias = aggr.alias;
-	bound_aggregate->written_name = aggr.written_name;
-	// Note: We are NOT storing this aggregate in a BoundSelectNode. We are returning it directly.
-	return BindResult(std::move(bound_aggregate));
+	return make_uniq<BoundDecideReducerExpression>(
+	    ReducerKindOf(func.name), function_binder.BindAggregateFunction(
+	                                  func.functions.GetFunctionByOffset(overload.GetIndex()), std::move(children)));
 }
 
-static BoundDecideReducerExpression *GetBoundAggregate(Expression &expr) {
-	return expr.GetExpressionClass() == ExpressionClass::BOUND_DECIDE_REDUCER
-	           ? &expr.Cast<BoundDecideReducerExpression>()
-	           : nullptr;
-}
-
-case_insensitive_set_t DecisionNames(const case_insensitive_map_t<idx_t> &variables) {
-	case_insensitive_set_t names;
-	for (auto &variable : variables) {
-		names.insert(variable.first);
+BindResult DecideBinder::BindAggregate(FunctionExpression &aggr, AggregateFunctionCatalogEntry &func, idx_t depth) {
+	// DECIDE clauses only accept SUM, AVG, MIN, MAX, and COUNT as aggregates. Reject anything
+	// else (STRING_AGG, BIT_AND, MEDIAN, HISTOGRAM, etc.) at the canonical DuckDB hook,
+	// mirroring WhereBinder::UnsupportedAggregateMessage. `count(*)` is parsed as `count_star()`.
+	const bool reducer = IsDecideAggregateName(func.name) || func.name == "count" || func.name == "count_star";
+	if (reducer) {
+		ValidateReducer(aggr, func.name);
 	}
-	return names;
+	if (!reducer || aggr.filter || aggr.distinct) {
+		return BindResult(NotImplementedException(aggr, "'%s' is not supported in a DECIDE clause",
+		                                          DecideWrittenSql(aggr, decide.source_text)));
+	}
+	vector<unique_ptr<Expression>> children;
+	for (auto &child : aggr.children) {
+		children.push_back(BindOperand(child));
+	}
+	// Returned directly: no BoundSelectNode holds this aggregate.
+	auto result = BindReducerOver(func, std::move(children), aggr);
+	result->alias = aggr.alias;
+	result->written_name = aggr.written_name;
+	return BindResult(std::move(result));
 }
 
 BindResult DecideBinder::BindReducer(DecideReducerExpression &reducer, idx_t depth) {
 	auto &scope = reducer.scope;
-	// Read before the key elements bind in place.
-	auto key_text = DecideKeyToString(reducer.by);
+	// Read before the key elements bind in place: the key as the user wrote it, when the parser kept it.
+	string key_text;
+	if (!decide.source_text.Cut(reducer.GetQueryLocation(), DecideSpanRole::BY, key_text)) {
+		key_text = DecideKeyToString(reducer.by);
+	}
 	auto result = BindFunction(reducer.call, depth);
 	if (result.HasError()) {
 		return result;
 	}
-	auto *aggregate = GetBoundAggregate(*result.expression);
-	if (!aggregate) {
-		throw InternalException("DECIDE: a reducer with a scope or a by did not bind to an aggregate");
-	}
+	auto &aggregate = result.expression->Cast<BoundDecideReducerExpression>();
 	if (scope.when) {
-		// The condition takes data only (ValidateDecideScopeSpellings), so it binds as plain
-		// SQL: a compound condition needs no parentheses.
-		auto condition_error = BindDataChild(scope.when, depth);
-		if (condition_error.HasError()) {
-			return BindResult(std::move(condition_error));
-		}
-		aggregate->filter = BoundCastExpression::AddCastToType(
-		    context, std::move(BoundExpression::GetExpression(*scope.when)), LogicalType::BOOLEAN);
+		aggregate.filter = BindCondition(scope.when);
 	}
 	// `per row`, the default written out, is one value per row, as without it.
 	if (scope.per == DecidePer::ALL || scope.per == DecidePer::KEY) {
-		auto scope_idx = FindOrCreateKeyScope(context, binder, scope.key, DecisionNames(variables),
-		                                      DecideKeyToString(scope.key), qualifier_context->source_text,
-		                                      *qualifier_context->keys, *qualifier_context->keyed_scopes);
-		aggregate->per = scope_idx;
+		aggregate.per = BindKeyScope(scope.key);
 	}
 	if (reducer.by.empty()) {
 		return result; // no `by`, or `by ()`: every kept row, the default
@@ -851,92 +707,45 @@ BindResult DecideBinder::BindReducer(DecideReducerExpression &reducer, idx_t dep
 		if (element->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 			auto relation = ResolveRelationName(binder.bind_context, element->Cast<ColumnRefExpression>());
 			if (relation) {
-				for (auto &column : BindRelationColumns(context, *relation)) {
-					key.push_back(std::move(column));
-				}
+				AddRelationColumns(*relation, key);
 				continue;
 			}
 		}
-		auto name = DecideWrittenSql(*element, qualifier_context->source_text);
-		auto key_error = BindDataChild(element, depth);
-		if (key_error.HasError()) {
-			return BindResult(std::move(key_error));
-		}
-		key.push_back(DecideKeyElement::Bind(context, std::move(BoundExpression::GetExpression(*element)),
-		                                     std::move(name), DecideKeyNullMode::NO_GROUP));
-	}
-	// The key as the user wrote it, when the parser kept it.
-	string written_key;
-	if (qualifier_context->WrittenText(reducer, DecideSpanRole::BY, written_key)) {
-		key_text = std::move(written_key);
+		auto name = DecideWrittenSql(*element, decide.source_text);
+		key.push_back(DecideKeyElement::Bind(context, BindData(element), std::move(name), DecideKeyNullMode::NO_GROUP));
 	}
 	// Every relation stores a column, so a `by` that lists anything is a key (not INVALID_INDEX).
-	auto group_key = FindOrCreateDecideKey(std::move(key), key_text, *qualifier_context->keys);
-	D_ASSERT(group_key != DConstants::INVALID_INDEX);
-	(*qualifier_context->keys)[group_key].written_as_by = true;
-	aggregate->by = group_key;
+	aggregate.by = FindOrCreateDecideKey(std::move(key), key_text, decide.keys);
+	D_ASSERT(aggregate.by != DConstants::INVALID_INDEX);
 	return result;
 }
 
-ErrorData DecideBinder::BindFrameFallback(DecideFrameExpression &frame, const string &fallback_text, idx_t depth,
-                                          unique_ptr<Expression> &out) {
+unique_ptr<Expression> DecideBinder::BindFrameFallback(DecideFrameExpression &frame, const string &fallback_text) {
 	if (!frame.fallback) {
-		return ErrorData();
+		return nullptr;
 	}
+	// Read before the fallback binds in place.
+	auto location = frame.fallback->GetQueryLocation();
+	auto fallback = BindOperand(frame.fallback);
 	// The fallback stands in for the payload at a missing position: a number, as the
 	// payload is a number to the model.
-	ErrorData fallback_error;
-	// Read before the fallback binds in place.
-	auto fallback_location = frame.fallback->GetQueryLocation();
-	BindChild(frame.fallback, depth, fallback_error);
-	if (fallback_error.HasError()) {
-		return fallback_error;
-	}
-	auto fallback = std::move(BoundExpression::GetExpression(*frame.fallback));
 	auto &type = fallback->return_type;
 	if (!type.IsNumeric() && type.id() != LogicalTypeId::BOOLEAN && type.id() != LogicalTypeId::SQLNULL) {
-		throw BinderException(fallback_location, "%s", NotANumberMessage(fallback_text));
+		throw BinderException(location, "%s", NotANumberMessage(fallback_text));
 	}
 	// A fallback that is NULL before the query runs is the default, `else NULL` (D86): a
 	// missing position selects nothing.
 	Value value;
 	if (fallback->IsFoldable() && ExpressionExecutor::TryEvaluateScalar(context, *fallback, value) && value.IsNull()) {
-		return ErrorData();
-	}
-	out = std::move(fallback);
-	return ErrorData();
-}
-
-unique_ptr<Expression> DecideBinder::BindFrameAggregate(const string &name, unique_ptr<Expression> payload,
-                                                        const DecideFrameExpression &frame,
-                                                        optional_ptr<const BoundDecideReducerExpression> from,
-                                                        ErrorData &error) {
-	auto &entry = Catalog::GetEntry<AggregateFunctionCatalogEntry>(context, SYSTEM_CATALOG, DEFAULT_SCHEMA, name);
-	FunctionBinder function_binder(binder);
-	auto offset = function_binder.BindFunction(entry.name, entry.functions, {payload->return_type}, error);
-	if (!offset.IsValid()) {
-		error.AddQueryLocation(frame);
 		return nullptr;
 	}
-	vector<unique_ptr<Expression>> children;
-	children.push_back(std::move(payload));
-	auto result = make_uniq<BoundDecideReducerExpression>(
-	    ReducerKindOf(name), function_binder.BindAggregateFunction(
-	                             entry.functions.GetFunctionByOffset(offset.GetIndex()), std::move(children)));
-	if (from) {
-		result->SetAlias(from->GetAlias());
-		result->CopyFacts(*from);
-	}
-	return std::move(result);
+	return fallback;
 }
 
-BindResult DecideBinder::BindDecideFrame(DecideFrameExpression &frame, idx_t depth) {
-	if (!qualifier_context || !qualifier_context->frames) {
-		throw InternalException("DECIDE: a frame selector needs the clause's frames");
-	}
-	auto *source_text = qualifier_context->source_text;
-	// Read before the parts bind in place. ValidateDecideScopeSpellings has already held the
-	// order key and the within key to data, and the payload and fallback to one row each.
+BindResult DecideBinder::BindDecideFrame(DecideFrameExpression &frame) {
+	// Read before the parts bind in place. ValidateClause has already held the order key and the within key to data,
+	// and the payload and fallback to one row each.
+	auto &source_text = decide.source_text;
 	DecideFrameSpec spec;
 	spec.range = frame.IsRange();
 	spec.from = frame.from;
@@ -949,119 +758,63 @@ BindResult DecideBinder::BindDecideFrame(DecideFrameExpression &frame, idx_t dep
 	spec.cyclic = frame.cyclic;
 	spec.text = DecideWrittenSql(frame, source_text);
 	spec.spelling = frame.ToString();
-	// Where the frame stands, when the query text holds a span for it (a table macro's tail has none).
-	spec.location = source_text ? DecideSpanLocation(*source_text, frame.GetQueryLocation()) : optional_idx();
+	// None where the query text holds no span for the frame (a table macro's tail).
+	spec.location = DecideSpanLocation(source_text, frame.GetQueryLocation());
 	spec.order_name = DecideWrittenSql(*frame.order, source_text);
+	auto payload_text = DecideWrittenSql(*frame.payload, source_text);
 	auto fallback_text = frame.fallback ? DecideWrittenSql(*frame.fallback, source_text) : string();
-	// The fallback's own place, which its refusals point at; read before it binds in place.
+	// The fallback's own place, which its refusals point at.
 	auto fallback_location = frame.fallback ? frame.fallback->GetQueryLocation() : optional_idx();
 
-	// What the frame reads at the rows it selects: a point's payload, or what a range's reducer reads, bound as that
-	// reducer over the payload.
-	vector<unique_ptr<Expression>> children;
-	LogicalType value_type;
-	optional_idx location = frame.GetQueryLocation();
-	string alias;
-	if (frame.IsRange()) {
-		unique_ptr<Expression> result;
-		auto name = StringUtil::Lower(frame.reducer);
+	auto name = StringUtil::Lower(frame.reducer);
+	if (spec.range) {
 		if (!IsDecideAggregateName(name) && name != "count") {
 			throw NotImplementedException(frame, "a range frame reducing with '%s' is not supported", frame.reducer);
 		}
-		spec.reducer = ReducerKindOf(name);
 		vector<unique_ptr<ParsedExpression>> arguments;
 		arguments.push_back(std::move(frame.payload));
-		unique_ptr<ParsedExpression> call = make_uniq<FunctionExpression>(name, std::move(arguments));
-		call->SetQueryLocation(frame.GetQueryLocation());
-		auto bound = BindFunction(call, depth);
-		if (bound.HasError()) {
-			return bound;
+		FunctionExpression call(name, std::move(arguments));
+		call.SetQueryLocation(frame.GetQueryLocation());
+		ValidateReducer(call, name);
+		frame.payload = std::move(call.children[0]);
+	}
+	// The frame reads its payload where it selects a row and its fallback at a missing position, so both take a type
+	// that holds both: `else 0.5` over a whole-numbered payload is 0.5 there, and a range sums it.
+	vector<unique_ptr<Expression>> children;
+	children.push_back(BindOperand(frame.payload));
+	auto fallback = BindFrameFallback(frame, fallback_text);
+	if (fallback) {
+		auto &payload_type = children[0]->return_type;
+		LogicalType common;
+		if (!LogicalType::TryGetMaxLogicalType(context, payload_type, fallback->return_type, common)) {
+			throw BinderException(fallback_location, "else '%s' and the payload '%s' have no common type",
+			                      fallback_text, payload_text);
 		}
-		result = std::move(bound.expression);
-		// A missing position's `else` is one of the values the reducer reads, so payload and fallback take a type that
-		// holds both, as a point's do: `else 0.5` over a whole-numbered payload sums 0.5 there. The reducer is bound
-		// again over it.
-		unique_ptr<Expression> fallback;
-		auto fallback_error = BindFrameFallback(frame, fallback_text, depth, fallback);
-		if (fallback_error.HasError()) {
-			return BindResult(std::move(fallback_error));
-		}
-		if (fallback) {
-			auto *reducer = GetBoundAggregate(*result);
-			if (!reducer || reducer->children.empty()) {
-				throw InternalException("DECIDE: a range frame did not bind to an aggregate over its payload");
-			}
-			if (reducer->children.size() > 1) {
-				// A collated MIN or MAX compares by a key of its value (BindMinMax), which a number has none of.
-				throw BinderException(fallback_location, "else '%s' stands in a collated text payload", fallback_text);
-			}
-			auto &payload_type = reducer->children[0]->return_type;
-			LogicalType common;
-			if (!LogicalType::TryGetMaxLogicalType(context, payload_type, fallback->return_type, common)) {
-				throw BinderException(fallback_location, "%s", NotANumberMessage(fallback_text));
-			}
-			if (payload_type != common) {
-				auto payload = BoundCastExpression::AddCastToType(context, std::move(reducer->children[0]), common);
-				ErrorData reducer_error;
-				result = BindFrameAggregate(name, std::move(payload), frame, reducer, reducer_error);
-				if (!result) {
-					return BindResult(std::move(reducer_error));
-				}
-			}
-			// The type the bound reducer reads, which its overload may have widened the payload to (`sum` of a FLOAT
-			// reads a DOUBLE): the fallback is one more value of it.
-			auto &argument_type = GetBoundAggregate(*result)->children[0]->return_type;
-			spec.fallback = BoundCastExpression::AddCastToType(context, std::move(fallback), argument_type);
-		}
-		auto *reducer = GetBoundAggregate(*result);
-		if (!reducer || reducer->children.empty() || !reducer->function || reducer->filter) {
-			throw InternalException("DECIDE: a range frame did not bind to a reducer over its payload");
-		}
+		children[0] = BoundCastExpression::AddCastToType(context, std::move(children[0]), common);
+	}
+	auto value_type = children[0]->return_type;
+	if (spec.range) {
+		auto &func = Catalog::GetEntry<AggregateFunctionCatalogEntry>(context, SYSTEM_CATALOG, DEFAULT_SCHEMA, name);
+		auto reducer = BindReducerOver(func, std::move(children), frame);
+		children = std::move(reducer->children);
 		// The frame holds what the reducer reads; its record holds the reducer, over those positions.
 		vector<unique_ptr<Expression>> positions;
-		for (idx_t i = 0; i < reducer->children.size(); i++) {
-			positions.push_back(make_uniq<BoundReferenceExpression>(reducer->children[i]->return_type, i));
+		for (idx_t i = 0; i < children.size(); i++) {
+			positions.push_back(make_uniq<BoundReferenceExpression>(children[i]->return_type, i));
 		}
+		value_type = reducer->return_type;
+		spec.reducer = reducer->kind;
 		spec.reduce = make_uniq<BoundAggregateExpression>(*reducer->function, std::move(positions), nullptr,
 		                                                  std::move(reducer->bind_info), AggregateType::NON_DISTINCT);
-		spec.reduce->return_type = reducer->return_type;
-		value_type = reducer->return_type;
-		alias = reducer->GetAlias();
-		location = reducer->GetQueryLocation();
-		children = std::move(reducer->children);
-	} else {
-		ErrorData payload_error;
-		BindChild(frame.payload, depth, payload_error);
-		if (payload_error.HasError()) {
-			return BindResult(std::move(payload_error));
-		}
-		children.push_back(std::move(BoundExpression::GetExpression(*frame.payload)));
-		// The point reads its payload where it selects a row and its fallback where it does
-		// not, so its value takes a type that holds both: `else 0.5` over a whole-numbered
-		// payload is 0.5 there. The fallback is bound first for that reason.
-		unique_ptr<Expression> fallback;
-		auto fallback_error = BindFrameFallback(frame, fallback_text, depth, fallback);
-		if (fallback_error.HasError()) {
-			return BindResult(std::move(fallback_error));
-		}
-		if (fallback) {
-			auto &payload_type = children[0]->return_type;
-			LogicalType common;
-			if (!LogicalType::TryGetMaxLogicalType(context, payload_type, fallback->return_type, common)) {
-				throw BinderException(fallback_location, "%s", NotANumberMessage(fallback_text));
-			}
-			children[0] = BoundCastExpression::AddCastToType(context, std::move(children[0]), common);
-			spec.fallback = BoundCastExpression::AddCastToType(context, std::move(fallback), common);
-		}
-		value_type = children[0]->return_type;
+		spec.reduce->return_type = value_type;
+	}
+	if (fallback) {
+		// The type read, which a range's overload may have widened the payload to (`sum` of a FLOAT reads a DOUBLE).
+		spec.fallback = BoundCastExpression::AddCastToType(context, std::move(fallback), children[0]->return_type);
 	}
 
 	// The order key binds as plain SQL, as a `when` condition does.
-	auto order_error = BindDataChild(frame.order, depth);
-	if (order_error.HasError()) {
-		return BindResult(std::move(order_error));
-	}
-	spec.order = std::move(BoundExpression::GetExpression(*frame.order));
+	spec.order = BindData(frame.order);
 	// A frame orders peers as ORDER BY does (D74): under the key's collation, or the session's default where it has
 	// none, settled here as a bound ORDER BY's and a key's are.
 	unique_ptr<Expression> collated = make_uniq<BoundReferenceExpression>(spec.order->return_type, 0U);
@@ -1071,112 +824,91 @@ BindResult DecideBinder::BindDecideFrame(DecideFrameExpression &frame, idx_t dep
 	// The within key resolves as a per key does -- columns, and relations standing for theirs -- into the key table,
 	// so a row whose written `within` column is NULL is in no timeline (D5, D75). Messages name its elements and the
 	// order key as written (DecideFrameSpec::timeline_names, order_name).
-	if (!qualifier_context->keys) {
-		throw InternalException("DECIDE: a frame selector needs the clause's keys");
-	}
 	vector<string> within_text;
 	for (auto &element : frame.within) {
 		within_text.push_back(DecideWrittenSql(*element, source_text));
 	}
-	spec.within_key = FindOrCreateDecideKey(
-	    KeyElements(context, ResolveKey(binder, frame.within, DecisionNames(variables), source_text)),
-	    StringUtil::Join(within_text, ", "), *qualifier_context->keys);
+	spec.within_key = BindKey(frame.within, StringUtil::Join(within_text, ", "));
 
-	// The node prints as the frame written: DecideBinder::BindExpression gives it the frame's query location.
-	auto &frames = *qualifier_context->frames;
-	auto node = make_uniq<BoundDecideFrameExpression>(std::move(value_type), frames.size(), std::move(children));
-	node->SetAlias(alias);
-	node->SetQueryLocation(location);
-	frames.push_back(std::move(spec));
+	auto node = make_uniq<BoundDecideFrameExpression>(std::move(value_type), decide.frames.size(), std::move(children));
+	decide.frames.push_back(std::move(spec));
 	return BindResult(std::move(node));
 }
 
+//! The order and bound `norm(e, order[, bound])` writes.
+static DecideNorm ReadNorm(const FunctionExpression &function, const DecideSourceText &text) {
+	auto &arguments = function.children;
+	if (arguments.size() < 2 || arguments.size() > 3) {
+		throw BinderException(function, "%s", ArgumentCountMessage(DecideWrittenSql(function, text), arguments.size()));
+	}
+	auto &order_argument = *arguments[1];
+	if (order_argument.GetExpressionClass() != ExpressionClass::CONSTANT) {
+		throw BinderException(order_argument, "the order of '%s' is not a constant", DecideWrittenSql(function, text));
+	}
+	auto &value = order_argument.Cast<ConstantExpression>().value;
+	const bool text_order = value.type().id() == LogicalTypeId::VARCHAR;
+	const auto name = text_order ? StringUtil::Lower(StringValue::Get(value)) : string();
+	const auto number = value.type().IsNumeric() ? value.GetValue<double>() : -1.0;
+	DecideNorm norm;
+	if (name == "inf" || name == "infinity" || name == "max") {
+		norm.order = DecideNorm::Order::INF;
+	} else if (number == 0.0) {
+		norm.order = DecideNorm::Order::L0;
+	} else if (number == 1.0) {
+		norm.order = DecideNorm::Order::L1;
+	} else if (number == 2.0) {
+		norm.order = DecideNorm::Order::L2;
+	} else {
+		throw NotImplementedException(order_argument, "norm order '%s' is not supported",
+		                              text_order ? StringValue::Get(value) : DecideWrittenSql(order_argument, text));
+	}
+	if (arguments.size() == 2) {
+		return norm;
+	}
+	auto &bound = *arguments[2];
+	if (norm.order != DecideNorm::Order::L0) {
+		throw BinderException(bound, "only norm order 0 takes a bound");
+	}
+	if (bound.GetExpressionClass() != ExpressionClass::CONSTANT ||
+	    !(bound.Cast<ConstantExpression>().value.GetValue<double>() > 0.0)) {
+		throw BinderException(bound, "the bound of '%s' is not a positive constant", DecideWrittenSql(function, text));
+	}
+	norm.bound = bound.Cast<ConstantExpression>().value.GetValue<double>();
+	return norm;
+}
+
+BindResult DecideBinder::BindNorm(FunctionExpression &function) {
+	auto &text = decide.source_text;
+	auto norm = ReadNorm(function, text);
+	// A norm reduces as any reducer does: its body has rows to reduce.
+	auto &written_body = *function.children[0];
+	if (ExpressionContainsDecideVariable(written_body, variables) && IsRowInvariantExpression(written_body)) {
+		throw NoRowsToReduce(function, text);
+	}
+	auto body_text = DecideWrittenSql(written_body, text);
+	auto body_location = written_body.GetQueryLocation();
+	auto body = BindOperand(function.children[0]);
+	if (!body->return_type.IsNumeric()) {
+		throw BinderException(body_location, "'%s' is not a number", body_text);
+	}
+	// The norm's value is its definition's, which what reads it binds to. Its type needs only the body's: a body
+	// holding a subquery cannot be copied until planning has run.
+	auto type =
+	    DecideNormDefinition(context, make_uniq<BoundReferenceExpression>(body->return_type, 0U), norm)->return_type;
+	vector<unique_ptr<Expression>> children;
+	children.push_back(std::move(body));
+	auto marker = make_uniq<BoundDecideReducerExpression>(DecideReducerKind::NORM, std::move(type), nullptr,
+	                                                      std::move(children), nullptr, nullptr);
+	marker->norm = norm;
+	marker->alias = function.alias;
+	return BindResult(std::move(marker));
+}
+
 BindResult DecideBinder::BindFunction(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth) {
-	auto &expr = *expr_ptr;
-	auto &function = expr.Cast<FunctionExpression>();
-	// NORM is DECIDE syntax, not a catalog function: it binds to a reducer with no function, which canonicalization
-	// or DecideOptimizer replaces before physical planning. Its body binds as a SUM's does, so it is checked and
-	// typed as any reducer's, and a `by (G)` after it reads as on any other reducer.
+	auto &function = expr_ptr->Cast<FunctionExpression>();
+	// NORM is DECIDE syntax, not a catalog function.
 	if (!function.is_operator && StringUtil::CIEquals(function.function_name, "norm")) {
-		auto text = qualifier_context->source_text;
-		if (function.children.size() < 2 || function.children.size() > 3) {
-			return BindResult(BinderException(
-			    function, "%s", ArgumentCountMessage(DecideWrittenSql(function, text), function.children.size())));
-		}
-		auto &order_argument = *function.children[1];
-		if (order_argument.GetExpressionClass() != ExpressionClass::CONSTANT) {
-			return BindResult(BinderException(order_argument, "the order of '%s' is not a constant",
-			                                  DecideWrittenSql(function, text)));
-		}
-		auto &order_value = order_argument.Cast<ConstantExpression>().value;
-		DecideNorm norm;
-		if (order_value.type().id() == LogicalTypeId::VARCHAR) {
-			auto order = StringUtil::Lower(StringValue::Get(order_value));
-			if (order != "inf" && order != "infinity" && order != "max") {
-				return BindResult(NotImplementedException(order_argument, "norm order '%s' is not supported",
-				                                          StringValue::Get(order_value)));
-			}
-			if (function.children.size() != 2) {
-				return BindResult(BinderException(*function.children[2], "only norm order 0 takes a bound"));
-			}
-			norm.order = DecideNorm::Order::INF;
-		} else if (order_value.type().IsNumeric()) {
-			double order = order_value.GetValue<double>();
-			if (order == 1.0) {
-				if (function.children.size() != 2)
-					return BindResult(BinderException(*function.children[2], "only norm order 0 takes a bound"));
-				norm.order = DecideNorm::Order::L1;
-			} else if (order == 2.0) {
-				if (function.children.size() != 2)
-					return BindResult(BinderException(*function.children[2], "only norm order 0 takes a bound"));
-				norm.order = DecideNorm::Order::L2;
-			} else if (order == 0.0) {
-				norm.order = DecideNorm::Order::L0;
-				if (function.children.size() == 3) {
-					auto &bound_argument = *function.children[2];
-					if (bound_argument.GetExpressionClass() != ExpressionClass::CONSTANT ||
-					    !(bound_argument.Cast<ConstantExpression>().value.GetValue<double>() > 0.0)) {
-						return BindResult(BinderException(bound_argument,
-						                                  "the bound of '%s' is not a positive constant",
-						                                  DecideWrittenSql(function, text)));
-					}
-					norm.bound = bound_argument.Cast<ConstantExpression>().value.GetValue<double>();
-				}
-			} else {
-				return BindResult(NotImplementedException(order_argument, "norm order '%s' is not supported",
-				                                          DecideWrittenSql(order_argument, text)));
-			}
-		} else {
-			return BindResult(NotImplementedException(order_argument, "norm order '%s' is not supported",
-			                                          DecideWrittenSql(order_argument, text)));
-		}
-		// A norm reduces as any reducer does: its body has rows to reduce.
-		auto &written_body = *function.children[0];
-		if (ExpressionContainsDecideVariable(written_body, variables) && IsRowInvariantExpression(written_body)) {
-			return BindResult(NoRowsToReduce(function, text));
-		}
-		auto body_text = DecideWrittenSql(written_body, text);
-		auto body_location = written_body.GetQueryLocation();
-		auto body = BindExpression(function.children[0], depth);
-		if (body.HasError()) {
-			return body;
-		}
-		if (!body.expression->return_type.IsNumeric()) {
-			return BindResult(BinderException(body_location, "'%s' is not a number", body_text));
-		}
-		// The norm's value is its definition's, which what reads it binds to. Its type needs only the body's: a body
-		// holding a subquery cannot be copied until planning has run.
-		auto type =
-		    DecideNormDefinition(context, make_uniq<BoundReferenceExpression>(body.expression->return_type, 0U), norm)
-		        ->return_type;
-		vector<unique_ptr<Expression>> children;
-		children.push_back(std::move(body.expression));
-		auto marker = make_uniq<BoundDecideReducerExpression>(DecideReducerKind::NORM, std::move(type), nullptr,
-		                                                      std::move(children), nullptr, nullptr);
-		marker->norm = norm;
-		marker->alias = function.alias;
-		marker->SetQueryLocation(function.GetQueryLocation());
-		return BindResult(std::move(marker));
+		return BindNorm(function);
 	}
 	// Check if this is an aggregate function
 	QueryErrorContext error_context(expr_ptr->GetQueryLocation());
@@ -1187,55 +919,67 @@ BindResult DecideBinder::BindFunction(unique_ptr<ParsedExpression> &expr_ptr, id
 		// It's an aggregate function, bind it using our custom aggregate logic
 		return BindAggregate(function, catalog_entry.Cast<AggregateFunctionCatalogEntry>(), depth);
 	}
-	// It's a scalar function, bind it normally. A NULL argument makes it NULL, and DuckDB
-	// folds it to that constant: the decisions it read are gone, so it is refused here,
-	// where the SQL is still at hand.
-	bool reads_decision = ExpressionContainsDecideVariable(function, variables);
-	auto text = reads_decision ? DecideWrittenSql(function, qualifier_context->source_text) : string();
-	auto result = ExpressionBinder::BindExpression(expr_ptr, depth);
-	if (reads_decision && !result.HasError() &&
-	    result.expression->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-	    result.expression->Cast<BoundConstantExpression>().value.IsNull()) {
-		throw BinderException(function, "'%s' is NULL whatever the decisions are", text);
+	return ExpressionBinder::BindExpression(expr_ptr, depth);
+}
+
+BindResult DecideBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+	if (binding_data || depth > 0) {
+		return ExpressionBinder::BindExpression(expr_ptr, depth, root_expression);
+	}
+	if (!ExpressionContainsDecideVariable(*expr_ptr, variables)) {
+		return BindOperandNode(expr_ptr, depth);
+	}
+	// Read before the node binds in place.
+	auto text = DecideWrittenSql(*expr_ptr, decide.source_text);
+	auto location = expr_ptr->GetQueryLocation();
+	auto result = BindOperandNode(expr_ptr, depth);
+	if (result.HasError()) {
+		return result;
+	}
+	if (result.expression->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
+		// DuckDB folded the node, and the decisions it read are gone: a value is data (`typeof(x)`), and a NULL
+		// argument made the whole NULL.
+		if (result.expression->Cast<BoundConstantExpression>().value.IsNull()) {
+			throw BinderException(location, "'%s' is NULL whatever the decisions are", text);
+		}
+	} else if (!result.expression->return_type.IsNumeric()) {
+		// The model computes with numbers: not with a truth value (`x <= (x > 1)`), a text or a list.
+		throw BinderException(location, "'%s' reads a decision and is not a number", text);
 	}
 	return result;
 }
 
-BindResult DecideBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
-	// Read the location before dispatching: BindFunction rewrites `expr_ptr` in place
-	// for the norm marker, so the node it names afterwards is not the one the user wrote.
-	auto location = expr_ptr->GetQueryLocation();
-	return PreserveQueryLocation(location, BindExpressionInternal(expr_ptr, depth, root_expression));
-}
-
-BindResult DecideBinder::BindExpressionInternal(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
-                                                bool root_expression) {
+BindResult DecideBinder::BindOperandNode(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth) {
 	auto &expr = *expr_ptr;
-	if (expr.GetExpressionClass() == ExpressionClass::DECIDE_FRAME) {
-		return BindDecideFrame(expr.Cast<DecideFrameExpression>(), depth);
-	}
-	if (expr.GetExpressionClass() == ExpressionClass::DECIDE_REDUCER) {
-		// ValidateDecideScopeSpellings has already refused a scope on anything but SUM, AVG, MIN and MAX, and a `by`
-		// after anything but a reducer.
+	switch (expr.GetExpressionClass()) {
+	case ExpressionClass::FUNCTION:
+		return BindFunction(expr_ptr, depth);
+	case ExpressionClass::DECIDE_REDUCER:
+		// ValidateClause has already refused a scope on anything but SUM, AVG, MIN and MAX, and a `by` after anything
+		// but a reducer.
 		return BindReducer(expr.Cast<DecideReducerExpression>(), depth);
-	}
-	if (expr.GetExpressionClass() == ExpressionClass::WINDOW) {
+	case ExpressionClass::DECIDE_FRAME:
+		return BindDecideFrame(expr.Cast<DecideFrameExpression>());
+	case ExpressionClass::WINDOW:
 		return BindUnsupportedExpression(expr, depth, "a window function is not allowed in a DECIDE clause");
+	case ExpressionClass::SUBQUERY:
+		// Standard binding handles both correlated and uncorrelated scalar subqueries.
+		// Uncorrelated: PlanSubqueries evaluates them as cross-joined scalars.
+		// Correlated: PlanSubqueries decorrelates them into joins, producing
+		//             per-row values that the DECIDE operator evaluates normally.
+		if (expr.Cast<SubqueryExpression>().subquery_type != SubqueryType::SCALAR) {
+			return BindResult(BinderException(expr, "%s", SubqueryNotScalarMessage()));
+		}
+		if (ExpressionContainsDecideVariable(expr, variables)) {
+			return BindResult(BinderException(expr, "%s", SubqueryReadsDecisionMessage()));
+		}
+		break;
+	default:
+		// In what shape a clause reads a decision is judged on the bound tree after canonicalization
+		// (DecideShapeCheck): a CASE over a decision binds as SQL here.
+		break;
 	}
-	// The constraints and objective binders call this for a frame and a scoped reducer, at any depth, and for a
-	// subquery they met at depth 0, and bind every other class themselves.
-	D_ASSERT(depth == 0 && expr.GetExpressionClass() == ExpressionClass::SUBQUERY);
-	if (expr.Cast<SubqueryExpression>().subquery_type != SubqueryType::SCALAR) {
-		return BindResult(BinderException(expr, "%s", SubqueryNotScalarMessage()));
-	}
-	if (ExpressionContainsDecideVariable(expr, variables)) {
-		return BindResult(BinderException(expr, "%s", SubqueryReadsDecisionMessage()));
-	}
-	// Standard binding handles both correlated and uncorrelated scalar subqueries.
-	// Uncorrelated: PlanSubqueries evaluates them as cross-joined scalars.
-	// Correlated: PlanSubqueries decorrelates them into joins, producing
-	//             per-row values that the DECIDE operator evaluates normally.
-	return ExpressionBinder::BindExpression(expr_ptr, depth, root_expression);
+	return ExpressionBinder::BindExpression(expr_ptr, depth);
 }
 
 } // namespace duckdb

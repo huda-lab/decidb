@@ -67,7 +67,7 @@ keeps ([guide.md §5.5](guide.md#55-reducers-inside-reducers--the-path-rule)).
 | Situation | Kind | Message | Caret at |
 |---|---|---|---|
 | `OR` between constraints | NI | `OR between SUCH THAT constraints is not supported` | the `OR` |
-| A comparison, `BETWEEN` or conjunction that reads a decision, used as a number (`x <= (x > 1)`, a `CASE WHEN x > 1`) | Binder | `'q' is a comparison used as a number` | the inner comparison |
+| An operand or an objective that reads a decision and is a truth value, a text or a list (`x <= (x > 1)`, a `CASE WHEN x > 1`, `MAXIMIZE x IN (1, 2)`) | Binder | `'q' reads a decision and is not a number` | the innermost such operand |
 | A constraint that is none of the comparisons (`x IS NULL`, `x LIKE 'a'`, `x + 1`) | NI | `'x IS NULL' is not supported` | the constraint |
 | A bare decision as a constraint (`SUCH THAT x`) | Binder | `'q' is not a comparison` | the term |
 | `IN` on a reducer | NI | `IN on 'q' is not supported` | the `IN` |
@@ -111,7 +111,7 @@ keeps ([guide.md §5.5](guide.md#55-reducers-inside-reducers--the-path-rule)).
 | **D80** A reducer or a frame inside a frame's payload or fallback | Binder | `a reducer inside 'q' is not allowed` · `a frame selector inside 'q' is not allowed` | the inner node |
 | A frame's `else` that reads a decision while its payload reads none | NI | `else 'x' reads a decision while the payload reads none, which is not supported` | the `else` value |
 | A frame's `else` that is not a number | Binder | `else ''a'' is not a number` | the `else` value |
-| A range's `else` over a collated payload, whose `min` or `max` compares text under the collation | Binder | `else '0' stands in a collated text payload` | the `else` value |
+| A frame's `else` over a payload of a type it shares none with (a number over a text) | Binder | `else '0' and the payload 's' have no common type` | the `else` value |
 | A range frame reducing with a function other than `sum`, `avg`, `min`, `max`, `count` | NI | `a range frame reducing with 'median' is not supported` | the frame |
 
 A frame's `else` that is text carries its own quotes, so the sentence doubles them (`else ''a'' is not a number`).

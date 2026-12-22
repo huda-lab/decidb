@@ -93,9 +93,8 @@ void WalkPolarity(ClientContext &context, const BooleanDecisions &booleans, uniq
 
 //! Allocate an auxiliary decision column `name` of `type`: its reference in
 //! `decide_variables`, its Boolean flag, and its scope (the binder gives every declared decision one, so
-//! `variable_scopes` stays parallel to `decide_variables`). A keyed auxiliary is one of its keyed scope's
-//! `scoped_variable_indices`. `label` names the column in a diagnosis (F6) by what it stands for. Returns the
-//! column's index.
+//! `variable_scopes` stays parallel to `decide_variables`). `label` names the column in a diagnosis (F6) by what it
+//! stands for. Returns the column's index.
 idx_t AddAuxiliaryDecision(LogicalDecide &decide, const string &name, const LogicalType &type, bool is_boolean,
                            DecideVarScopeInfo scope, const string &label);
 

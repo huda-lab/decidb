@@ -1131,7 +1131,7 @@
         "id": 102,
         "name": "written_as_by",
         "type": "bool",
-        "default": "false"
+        "deleted": true
       }
     ],
     "pointer_type": "none"
@@ -1169,7 +1169,8 @@
       {
         "id": 104,
         "name": "scoped_variable_indices",
-        "type": "vector<idx_t>"
+        "type": "vector<idx_t>",
+        "deleted": true
       },
       {
         "id": 105,

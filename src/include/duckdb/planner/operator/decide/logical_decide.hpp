@@ -65,8 +65,6 @@ struct DecideKey {
 	//! The key as first written, for messages and EXPLAIN: `D.region, S.dispatchDay +
 	//! S.transitDays`, `D`.
 	string text;
-	//! A reducer's `by` wrote it.
-	bool written_as_by = false;
 
 	//! The element names, in element order.
 	vector<string> Names() const;
@@ -92,8 +90,6 @@ string DecideKeyText(const vector<DecideKey> &keys, idx_t key);
 struct KeyedScopeInfo {
 	//! Index into LogicalDecide::keys.
 	idx_t key = DConstants::INVALID_INDEX;
-	//! Which decide_variables indices this scope keys
-	vector<idx_t> scoped_variable_indices;
 	//! A relation-qualified reducer's scope of its own (DecideCanonicalizer::BuildConstraintSignatures): the classes
 	//! of `key` among the rows the reducer reads, each split by the values of its body's signature (D70, D71), an
 	//! index into LogicalDecide::signatures, so the reducer reads one value per instance, not per class. Execution

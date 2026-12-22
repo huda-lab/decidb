@@ -578,14 +578,14 @@ DecideFrameSpec DecideFrameSpec::Deserialize(Deserializer &deserializer) {
 void DecideKey::Serialize(Serializer &serializer) const {
 	serializer.WritePropertyWithDefault<vector<DecideKeyElement>>(100, "elements", elements);
 	serializer.WritePropertyWithDefault<string>(101, "text", text);
-	serializer.WritePropertyWithDefault<bool>(102, "written_as_by", written_as_by, false);
+	/* [Deleted] (bool) "written_as_by" */
 }
 
 DecideKey DecideKey::Deserialize(Deserializer &deserializer) {
 	DecideKey result;
 	deserializer.ReadPropertyWithDefault<vector<DecideKeyElement>>(100, "elements", result.elements);
 	deserializer.ReadPropertyWithDefault<string>(101, "text", result.text);
-	deserializer.ReadPropertyWithExplicitDefault<bool>(102, "written_as_by", result.written_as_by, false);
+	deserializer.ReadDeletedProperty<bool>(102, "written_as_by");
 	return result;
 }
 
@@ -750,7 +750,7 @@ void KeyedScopeInfo::Serialize(Serializer &serializer) const {
 	/* [Deleted] (vector<idx_t>) "source_table_indices" */
 	/* [Deleted] (vector<LogicalType>) "entity_key_column_types" */
 	/* [Deleted] (vector<ColumnBinding>) "entity_key_bindings" */
-	serializer.WritePropertyWithDefault<vector<idx_t>>(104, "scoped_variable_indices", scoped_variable_indices);
+	/* [Deleted] (vector<idx_t>) "scoped_variable_indices" */
 	/* [Deleted] (bool) "exact_key" */
 	/* [Deleted] (vector<string>) "key_names" */
 	serializer.WritePropertyWithDefault<idx_t>(107, "key", key);
@@ -763,7 +763,7 @@ KeyedScopeInfo KeyedScopeInfo::Deserialize(Deserializer &deserializer) {
 	deserializer.ReadDeletedProperty<vector<idx_t>>(101, "source_table_indices");
 	deserializer.ReadDeletedProperty<vector<LogicalType>>(102, "entity_key_column_types");
 	deserializer.ReadDeletedProperty<vector<ColumnBinding>>(103, "entity_key_bindings");
-	deserializer.ReadPropertyWithDefault<vector<idx_t>>(104, "scoped_variable_indices", result.scoped_variable_indices);
+	deserializer.ReadDeletedProperty<vector<idx_t>>(104, "scoped_variable_indices");
 	deserializer.ReadDeletedProperty<bool>(105, "exact_key");
 	deserializer.ReadDeletedProperty<vector<string>>(106, "key_names");
 	deserializer.ReadPropertyWithDefault<idx_t>(107, "key", result.key);

@@ -184,8 +184,8 @@ def _two_sided(form, lhs, lower, upper):
     return f"({lhs} >= {lower} AND ({lhs} <= {upper} AND {lhs} <= {upper}))"
 
 
-# BindBetween expands a BETWEEN to the conjunction `(lhs >= lower AND lhs <= upper)` that the parenthesised form binds
-# to (only the tags that name the clause differ), and BindScopedConstraint gives each half of a conjunction the whole
+# CollectWrittenRows reads a BETWEEN as the two rows `lhs >= lower` and `lhs <= upper` that the parenthesised form
+# writes (only the tags that name the clause differ), and BindClause gives each row the whole
 # scope by the same code, so MINIMIZE (the lower half) on "between" reaches what it would on "parenthesised". "nested"
 # binds its second half to a conjunction of its own, which the scope wraps as one child, so it keeps both senses.
 _FORM_SENSES = [

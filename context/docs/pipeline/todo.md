@@ -10,13 +10,6 @@ A review of the eight stages listed what can go. R51 to R55 of [`decisions.md`](
 done before 1.1.0. Each task is one commit or a few, with its tests and docs. A task keeps the answers and the models
 the same unless it says otherwise; a golden that changes is read before it is regenerated.
 
-### CLN-3 — Binder: one dispatch, one walk per rule
-- One operand dispatch in `DecideBinder` in place of the constraints' and the objective's copies.
-- One walk for "only data may stand here"; one set of decision names; a key resolves straight into `DecideKeyElement`; a
-  range frame binds its reducer once.
-- State nothing reads goes: `decide_sense`, `decide_index`, `DecideKey::written_as_by`,
-  `KeyedScopeInfo::scoped_variable_indices`, the null guards of a context that is never null.
-
 ### CLN-4 — Grammar and transformer: each action once
 - One helper for the three `decide_tail` actions, one word test, no `PGDecideClause::location`, and the DECIDE part of
   `transform_select_node.cpp` in a function of its own.
