@@ -10,6 +10,9 @@ How to work and the checks: [`../direct_solve/framework/todo.md`](../direct_solv
 task in these todo files. The release steps are in [release_workflow.md](release_workflow.md). Publishing a release or
 pushing to `master` is the owner's: a push that touches `context/website/**` publishes the site.
 
+A **Decision needed** below is open until its task starts: the owner reviews the options and the recommendation then,
+and nothing is built before the ruling. The website links to no source code and offers DeciDB as a Python package.
+
 ## PAP-1 — Accept a decision's type without parentheses
 
 - **Problem.** The paper writes `decide per depotID: open BOOL` in every query and in its grammar (§3.1). Master
@@ -194,8 +197,9 @@ pushing to `master` is the owner's: a push that touches `context/website/**` pub
 - **Problem.** A range frame is refused above 10,000,000 values. The cap protects memory, but it also refuses ordinary
   work: a rolling total over 50 rows of a table of 1,000,000 reads 50,000,000
   (`../performance/benchmarking/anr_scaling.md` raises the setting for this).
-- **Ruling (owner, 2026-12-16).** `decide_frame_limit` goes. The frame's lists are reserved from DuckDB's buffer manager,
-  so `memory_limit`, a setting a DuckDB user already has, bounds them, and its error reports a frame that does not fit.
+- **Ruling (owner, 2026-12-16).** `decide_frame_limit` goes. The frame's lists are reserved from DuckDB's buffer
+  manager, so `memory_limit`, a setting a DuckDB user already has, bounds them, and its error reports a frame that
+  does not fit.
 - **Change.** `ListRangeWindows` in `physical_decide_frames.cpp`. The reservation is made before the work it covers, as
   the count is checked today, and released with the frame.
 - **Done when.** The 50-row frame over 1,000,000 rows runs with no setting, a frame too large for a small `memory_limit`
@@ -207,8 +211,9 @@ pushing to `master` is the owner's: a push that touches `context/website/**` pub
   of the runnable queries looks for `suggested_change` too, so it would never appear.
 - **Change.** `home.py`, `examples.py`, `docs_fixtures/diagnose.py`, the DIAGNOSE parts of `pages/docs/sql-users.html`
   and the `suggestions` method and `diagnosed` of `context/website/engine/run.js`. The text says what each column means
-  as the paper's Table 3 does. Each query reads `state, clause, suggested_change`, which are `outcome, clause, repair`
-  on master.
+  as the paper's Table 3 does. A page runs `DIAGNOSE` by itself and discusses the relation it returns; the outer
+  `SELECT state, clause, suggested_change ... WHERE clause IS NOT NULL`, which hid 1.0's other columns, goes. On master
+  those three columns are `outcome, clause, repair`.
 - **Done when.** The build on master runs every `DIAGNOSE` block, and on an impossible query the browser offers the
   edit, applies it and gets an answer. WEB-5 supplies the engine for that last check.
 
@@ -216,7 +221,7 @@ pushing to `master` is the owner's: a push that touches `context/website/**` pub
 
 - **Problem.** The site says nine classes need no solver. Master answers fourteen: A3, O2, R2, R3 and S4 are the others.
 - **Change.** In `pages/docs/sql-users.html` a plain definition and a small query for each of the five. In
-  `pages/docs/developers.html` a section each (shape, algorithm, why it is exact, cost, code and test), the rule
+  `pages/docs/developers.html` a section each (shape, algorithm, why it is exact, cost), the rule
   table, the three plan shapes, and "Not built yet" with A4, A6 and D1. Every count of nine, the home page's too. Each
   rule's `definition.md` and `done.md` in `../direct_solve/rules/` is the source.
 - **Done when.** Every class has a query whose `direct="RULE"` the build checks, and no page says nine.
@@ -233,13 +238,13 @@ pushing to `master` is the owner's: a push that touches `context/website/**` pub
 
 ## WEB-4 — Bring the developer page to the release
 
-- **Problem.** `SOURCE_REF` in `build.py` is `v1.0.0`, so file links open that release. The tests it names moved from
-  `test/decide/tests/` to `test/decide/suites/`, and the testing section describes the suite before its redesign. The
-  server sweep it quotes, 7 to 277 times, is not the paper's.
-- **Change.** The tag, the test paths, the testing section from `../testing/README.md`, and the benchmark section with
-  the run of PAP-10. Wording that says "1.0" names the release the page describes.
-- **Needs.** REL-3 and PAP-10. The build checks file links against the tag, so the tag must exist locally.
-- **Done when.** The build reports no missing file, and each number on the page is in a committed result.
+- **Problem.** The page describes 1.0.0, and its testing section describes the suite before its redesign. The server
+  sweep it quotes, 7 to 277 times, is not the paper's.
+- **Change.** The testing section from `../testing/README.md`, the benchmark section with the run of PAP-10, and what
+  EXE-1 to EXE-5 change in the pipeline it describes. Wording that says "1.0" names the release the page describes. The
+  page names no source file.
+- **Needs.** PAP-10 and the EXE tasks.
+- **Done when.** Each number on the page is in a committed result, and the page holds no path into the repository.
 
 ## WEB-5 — Rebuild the browser engine from the release
 
@@ -267,8 +272,34 @@ pushing to `master` is the owner's: a push that touches `context/website/**` pub
 - **Problem.** The pages record what a binary printed, so the published site must be built by the one being released.
 - **Change.** Build with `DECIDB_BIN` set to the draft release's binary. Check links, 390 to 1920 pixels, the dark
   theme, the keyboard menu, and Safari and Firefox, where the runnable queries are untested.
-- **Needs.** WEB-1 to WEB-5, and WEB-7.
+- **Needs.** WEB-1 to WEB-5, WEB-7 and WEB-8.
 - **Done when.** The build has no failure, each check passes, and the owner has read the pages.
+
+## WEB-8 — Lead the home page with decision-making
+
+- **Decision needed.** The example that opens the page. The page presents DeciDB at CIDR (24 to 27 January 2027), so the
+  owner checks the example and the draft with Azza, who presents it, before the page is final.
+- **Problem.** The page opens with a knapsack, which is abstract, and then explains three clauses. A visitor does not
+  learn that DeciDB is a database for making decisions, or which kinds of decision it supports. The goal is shown as
+  `MAXIMIZE` alone, so `MINIMIZE` looks missing.
+- **Recommendation.** Shift coverage: every shift gets the staff it needs, nobody works too many, and the cost is
+  smallest. Anyone understands it, and its goal is a `MINIMIZE`. The example page of that name has no cost, so the
+  query needs a cost column.
+- **Change.** `home.py`, in this order: what DeciDB is for, with the opening example; the kinds of decision problem it
+  supports, each with a one-line case and a link to its example; one section on DeciQL with the three clauses, its goal
+  card naming `MAXIMIZE` or `MINIMIZE`; problems that need no solver; `DIAGNOSE`, on the opening example too. The title
+  and description of the page say the same thing. Copy is for the visitor.
+- **Done when.** Azza agrees with the example and the draft, the build runs every query of the page, and the page reads
+  well at 390 and 1920 pixels.
+
+## WEB-9 — Publish the site without links to the code
+
+- **Problem.** The published site links to the repository, and the team wants no reference to the code on it. On local
+  `master` the GitHub links, the source-file links, the command-line downloads and the build-from-source section are
+  gone, and no one has checked those pages in a browser.
+- **Change.** Check the pages in a browser and correct what is broken. The owner pushes `master`, which publishes them.
+- **Done when.** `grep -ri "github.com/huda-lab/decidb" context/website context/website_src` finds nothing, no link on
+  the site is broken, and https://decidb.com/ shows the pages.
 
 ## REL-3 — Build the draft release
 
@@ -278,15 +309,22 @@ pushing to `master` is the owner's: a push that touches `context/website/**` pub
   later release, the other spellings of the paper, the five problem classes, the `DIAGNOSE` columns and the settings by
   old and new name, and the fixes since 1.0.0. The owner then runs **DeciDB Release Build** with the version, which
   makes a draft; the wheels go to TestPyPI only.
-- **Needs.** Every PAP task the owner keeps in this release.
+- **Needs.** Every PAP, EXE and SOL task the owner keeps in this release.
 - **Done when.** The draft holds three binaries that each solve a DECIDE query, and a wheel from TestPyPI installs and
   runs Figure 1 as printed.
 
 ## REL-4 — Publish the release, then the site
 
-- **Problem.** The download buttons serve the latest published release, and a site pushed first describes a DeciDB no
+- **Problem.** `pip install decidb` serves the latest published release, and a site pushed first describes a DeciDB no
   one can install.
 - **Change.** The owner publishes the draft, which sends the wheels to PyPI, and then pushes the site.
 - **Needs.** REL-3 and WEB-6.
-- **Done when.** `pip install decidb` gives the release, the download buttons serve its binaries, and
-  https://decidb.com/ shows the pages of WEB-6.
+- **Done when.** `pip install decidb` gives the release, and https://decidb.com/ shows the pages of WEB-6.
+
+## REL-5 — Update the Python formatter
+
+- **Problem.** GitHub reports two high-severity alerts on `black==24.10.0` in `test/decide/requirements.txt`. Version
+  26.10.1 closes both. The package formats the tests and is in no release.
+- **Change.** Pin 26.10.1, and reformat only the files its newer style changes, in a commit of its own.
+- **Done when.** `make format-check` reports what it reported before, and GitHub shows no open alert after the owner's
+  push.
