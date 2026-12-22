@@ -478,7 +478,6 @@ def test_signed_extremum_bounded_by_a_column(scope_solver, mode_cli, shift):
 # The oracle states the ruling as rows of its own: one column per instance of the decision, lowered to -inf when some
 # row lowers it, with a constraint `x >= floor` for each kept row, and 0 otherwise. It reads no DeciDB bound.
 
-_LIFT_BACKENDS = pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi", "decidb_cli_highs"], indirect=["mode_cli"])
 _LIFT_MODES = ("off", "auto")
 _LIFT_COLUMNS = ("id", "g", "p", "lo")
 _LIFT_ROWS = [
@@ -721,16 +720,6 @@ def test_negative_lower_bound_under_a_when_lowers_the_floor_on_the_rows_it_keeps
     _lift_check(mode_cli, scope_solver, _LIFT_CASES[name]())
 
 
-@_LIFT_BACKENDS
-def test_upper_bound_below_zero_with_an_unkept_row_is_left_to_the_solve(mode_cli):
-    """The early check that an upper bound below 0 contradicts the default floor counts a floor under a `when` as
-    lowering it, so it leaves the query to the solve and the message is the solve's."""
-    cli = mode_cli
-    sql = _LIFT_CASES["upper_below_zero_some_row_unkept"]().sql
-    cli.assert_error(sql, verdict=INFEASIBLE)
-    assert "never negative" not in cli.execute_raw(sql).stderr
-
-
 def test_diagnose_quotes_the_conditional_floor_and_not_the_default_of_other_rows(decidb_cli):
     """`SUM(x) = -11` over two kept rows needs more than the floors give (-5 each). The one repair is the clause
     `when p: x >= -5` (to -6); the unkept row 2 keeps its default floor of 0, which no clause states, so it is neither
@@ -761,14 +750,3 @@ def test_diagnose_repairs_a_conditional_floor_as_it_repairs_an_unconditional_one
     clauses = [f for f in findings if f[0] == "infeasible" and f[1] != "NULL"]
     repaired = floor_clause.replace("3", "-1")
     assert [(f[1], f[2]) for f in clauses] == [(floor_clause, repaired)], proc.stdout + proc.stderr
-
-
-def test_upper_bound_below_zero_beside_a_non_negative_conditional_floor_is_the_domain_error(decidb_cli):
-    """A floor of 0 or more under a `when` cannot make `x <= -2` feasible, so the early domain check still refuses it."""
-    decidb_cli.assert_error_at(
-        "SELECT id, x FROM (VALUES (1, true), (2, true)) t(id, p) "
-        "DECIDE x(REAL) SUCH THAT x <= -2 AND when p: x >= 3 MINIMIZE SUM(x)",
-        kind="Invalid Input Error",
-        at="x <= -2",
-        word="'x' is never negative",
-    )

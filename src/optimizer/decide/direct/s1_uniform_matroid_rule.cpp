@@ -64,7 +64,7 @@ public:
 		}
 		auto condition = make_uniq<Condition>();
 		if (!DirectProveSharedScope(decide, bounds, condition->scope) ||
-		    !DirectReadFixedValues(decide, clauses, context, fixes, condition->fixed) ||
+		    !DirectReadFixedValues(decide, context, fixes, condition->fixed) ||
 		    !ProveBounds(decide, context, bounds, *condition) || !condition->score.Prove(decide, objective, context)) {
 			return nullptr;
 		}

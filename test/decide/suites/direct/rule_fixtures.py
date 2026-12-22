@@ -87,15 +87,8 @@ S1 = RuleFixture(
         ) q
     """,
     table_change="ALTER TABLE direct_life ADD COLUMN extra INTEGER;",
-    # Per-row bounds on x with no WHEN that S1 leaves on the solver, because the solver reads them as bounds on the
-    # variable itself (a bound that always holds, or a strict bound against a fraction that shifts into {0, 1}, S1
-    # admits). `x>1`, `x>1.5` and `x>2` cannot hold, so the query is infeasible before the solver reads a row; S1 does
-    # not reproduce that early error. Then a strict lower count bound at exactly 2^53, which would mean 2^53 + 1, a
-    # value a double cannot hold.
+    # A strict lower count bound at exactly 2^53, which would mean 2^53 + 1, a value a double cannot hold.
     near_misses=(
-        ("x(BOOL)", "SUM(x)<=2 AND x>1", "MAXIMIZE SUM(p*x)"),
-        ("x(BOOL)", "SUM(x)<=2 AND x>1.5", "MAXIMIZE SUM(p*x)"),
-        ("x(BOOL)", "SUM(x)<=2 AND x>2", "MAXIMIZE SUM(p*x)"),
         ("x(BOOL)", "SUM(x)>9007199254740992", "MAXIMIZE SUM(p*x)"),
         # An objective `when` that is not a source predicate: on the objective and on its sum.
         ("x(BOOL)", "SUM(x)<=2", "MAXIMIZE when txid_current() >= 0: SUM(p*x)"),

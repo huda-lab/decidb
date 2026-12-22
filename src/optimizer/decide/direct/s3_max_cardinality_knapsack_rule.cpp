@@ -106,7 +106,7 @@ bool Rule::ProveConstraints(const LogicalDecide &decide, const vector<DirectClau
 	clause = budgets[0];
 	condition.at_least = clause->Comparison() == ExpressionType::COMPARE_GREATERTHANOREQUALTO;
 	return (condition.at_least || clause->Comparison() == ExpressionType::COMPARE_LESSTHANOREQUALTO) &&
-	       DirectReadFixedValues(decide, clauses, context, fixes, condition.fixed);
+	       DirectReadFixedValues(decide, context, fixes, condition.fixed);
 }
 
 //! The budget covers the rows its `when` (on the clause or in the sum) keeps, or every row, in the groups of its `by`

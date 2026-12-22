@@ -300,13 +300,6 @@ private:
 	//! A bound on one decision: the values it admits on each row its term is read on, which the model builder folds
 	//! into the decision's column.
 	void Admit(const DecideBody &body, EvaluatedClauseColumns &evaluated);
-	//! The domain check on each row a per-row bound on one decision writes (the instances `evaluated` keeps, an easy
-	//! MIN's or MAX's members among them): a bound the decision's type cannot hold (`per g: x <= -1` on a BOOL or a
-	//! non-negative INT) is an error pointing at the clause, as for a bound folded into the decision's box
-	//! (DecideRefuseDomain). Only a bound written as a constant is checked, and its box takes the lowest floor any
-	//! clause lowers the decision to (DecideTree::domains), so a clause the solve could satisfy is never
-	//! refused.
-	void CheckDomain(idx_t root, const EvaluatedClauseColumns &evaluated);
 	//! A clause in the grouped shape, the aggregate shape or a MIN or MAX: one model row per group of its `by` key, its
 	//! kept rows grouped as GroupRowsByShape groups them, or one per member of an easy MIN or MAX; its instances
 	//! `counted` unless it is a folded bound's, which only a repair model emits. Its terms are read into columns as

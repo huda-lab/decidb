@@ -75,8 +75,6 @@ unique_ptr<PhysicalOperator> PhysicalPlanGenerator::CreatePlan(LogicalDecide &op
 	decide_op->use_native_constructs = op.use_native_constructs;
 	decide_op->force_native_constructs = op.force_native_constructs;
 	decide_op->tree = std::move(tree);
-	// The refusal of a bound the decision's type cannot hold reads the plan alone, so it is raised here.
-	decide_op->CheckDecisionDomains(op.member_singleton_row_bounds);
 	return std::move(decide_op);
 }
 

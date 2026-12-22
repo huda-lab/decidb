@@ -32,55 +32,8 @@ static bool DirectProveValues(const LogicalDecide &decide, const vector<DecideSp
 	return true;
 }
 
-bool DirectContradictsDomain(const LogicalDecide &decide, const vector<DirectClause> &clauses) {
-	// Every bound here is the user's (Add): direct solve runs before RewriteInDomain, so a rule reads an IN as written
-	// and never the bounds its lowering adds (AddLowered).
-	vector<DecideWrittenBox> written(decide.bound.variables.size());
-	for (auto &ir_node : clauses) {
-		if (ir_node.variable_bound) {
-			written[ir_node.bound.var_idx].Add(ir_node.bound.sense, ir_node.bound.written_k);
-		} else if (ir_node.When() && ir_node.singleton_row && ir_node.bound.LiftsDefaultFloor()) {
-			// A floor under a `when` replaces the default on the rows it keeps (AddLowered counts it only when
-			// negative); the solve says whether the clauses on the other rows leave a value.
-			written[ir_node.bound.var_idx].AddLowered('>', ir_node.bound.written_k);
-		}
-	}
-	for (idx_t decision = 0; decision < written.size(); decision++) {
-		if (written[decision].ContradictsDomain(DirectDomainOf(decide, decision) == DirectDomain::BOOL)) {
-			return true;
-		}
-	}
-	// A bound written as a constant that no box takes (under a `when`) is checked by the solver on each row an instance
-	// keeps (DecideModelEmitter::CheckDomain): against the box above, whose floor is the lowest any clause lowers the
-	// decision to, with the bound's own ends put in. Which rows an instance keeps is known only from the data, so a
-	// rule declines every such bound; the solver then raises the error or, where no row is kept, solves.
-	for (auto &ir_node : clauses) {
-		if (ir_node.Aggregate() || !ir_node.singleton_row || ir_node.variable_bound ||
-		    !ir_node.bound.constant_on_read_rows) {
-			continue;
-		}
-		auto box = written[ir_node.bound.var_idx].Box();
-		if (std::isfinite(ir_node.bound.upper_value)) {
-			DecideFoldSingletonRow(box, '<', ir_node.bound.upper_value);
-		}
-		if (std::isfinite(ir_node.bound.lower_value)) {
-			DecideFoldSingletonRow(box, '>', ir_node.bound.lower_value);
-		}
-		if (DecideBoxContradictsDomain(box, DirectDomainOf(decide, ir_node.bound.var_idx) == DirectDomain::BOOL)) {
-			return true;
-		}
-	}
-	return false;
-}
-
 bool DirectReadBounds(const LogicalDecide &decide, const vector<DirectClause> &clauses, ClientContext &context,
                       DirectBoundReading &reading) {
-	// The solver rejects, before it reads any row, a box that contradicts the variable's built-in domain. It says so on
-	// an empty source too, so the query is left to the solver, which reports it, rather than proved here and answered
-	// with no rows.
-	if (DirectContradictsDomain(decide, clauses)) {
-		return false;
-	}
 	idx_t decision_count = decide.bound.variables.size();
 	// The values the bounds the solver folds admit, folded by the function the solver's own folding pass calls.
 	vector<DecideBoundBox> admitted(decision_count);
@@ -731,14 +684,8 @@ static bool ReadFixedValue(const LogicalDecide &decide, ClientContext &context, 
 	return FixFromAllowedValues(decide, context, factor, constant_slope, fixed);
 }
 
-bool DirectReadFixedValues(const LogicalDecide &decide, const vector<DirectClause> &clauses, ClientContext &context,
+bool DirectReadFixedValues(const LogicalDecide &decide, ClientContext &context,
                            const vector<const DirectClause *> &fixes, DirectFixedValues &fixed) {
-	// A bound the solver folds that contradicts the Boolean's built-in domain makes it raise an error that quotes the
-	// bound (`x >= 2 cannot hold for a BOOL variable.`) before it reads a row; that early error is not a rule's to
-	// reproduce.
-	if (DirectContradictsDomain(decide, clauses)) {
-		return false;
-	}
 	for (auto clause : fixes) {
 		if (!ReadFixedValue(decide, context, *clause, fixed)) {
 			return false;

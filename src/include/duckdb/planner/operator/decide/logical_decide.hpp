@@ -698,11 +698,7 @@ public:
 	//! gives the diagnosis its rows and quotes the bound as the user wrote it.
 	struct UserBoundSpec {
 		idx_t decide_var_idx; //!< index into decide_variables
-		char sense;           //!< '<' (<= K), '>' (>= K), '=' (== K)
-		//! The bound as written, moved onto the decision (`2 * x <= 9` is 4.5; a strict
-		//! `x < 10` is 9). The box holds the admitted ends; the domain check reads this.
-		double k;
-		DecideRowOrigin origin;
+		char sense;           //!< '<' (an upper bound), '>' (a lower bound), '=' (both)
 	};
 
 	//! Per-decision-variable box, sized to decide_variables. Physical execution copies
@@ -712,10 +708,6 @@ public:
 	vector<DecideBoundBox> singleton_row_boxes;
 	//! Every folded user bound, in folding order. A BETWEEN contributes two specs.
 	vector<UserBoundSpec> user_singleton_row_bounds;
-	//! A bound on the members of an easy extremum's `by` groups, a constant on each (`max(x) by (g) <= -5`): no box
-	//! takes it, since a row in no group is no member, but the domain check reads it as written.
-	vector<UserBoundSpec> member_singleton_row_bounds;
-
 	//! The run-time requirements of the values the clauses read (language/guide.md §7.3), in the order the solver makes
 	//! them: each a BOOLEAN over the source row and the bounds' columns, true on a row whose value is valid and raising
 	//! on any other. The bound-side rewrite and the ABS rewrite append them (decide_rewrite::AddValueCheck); a direct

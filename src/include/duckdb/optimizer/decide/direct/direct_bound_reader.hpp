@@ -82,14 +82,9 @@ struct DirectBoundReading {
 //! is skipped: the rule reads it, and A1, which has none, declines it. The rule's CheckCondition has checked each
 //! per-row constraint as a bound on one decision (`singleton_row`). A bound the solver folds into the variable
 //! (`variable_bound`) replaces the default lower bound of 0 and tightens the upper one; every other bound is a clause.
-//! Returns false when a value cannot be proved or the box as written contradicts the decision's built-in domain, which
-//! the solver reports.
+//! Returns false when a value cannot be proved.
 bool DirectReadBounds(const LogicalDecide &decide, const vector<DirectClause> &clauses, ClientContext &context,
                       DirectBoundReading &reading);
-
-//! True when the bounds the solver folds into a decision (`variable_bound`), as written, contradict its built-in domain
-//! (DecideWrittenBox): the solver raises that error before it reads a row, so a rule that answers the query declines.
-bool DirectContradictsDomain(const LogicalDecide &decide, const vector<DirectClause> &clauses);
 
 //! The columns of one clause's values, evaluated on every row.
 struct DirectBoundColumns {
@@ -418,11 +413,9 @@ struct DirectFixedValues {
 	}
 };
 
-//! Reads each clause of `fixes` (per-row constraints of `clauses` with DirectFixedTerms) as a fixed value: `x = 1`, `2
-//! * x >= 1`, `x <= flag`, `x <> c`, under an optional `when`. False when a clause is not one the plan can read, or
-//! when a bound the solver folds contradicts the decision's built-in domain (DirectContradictsDomain: the solver raises
-//! that error before it reads a row).
-bool DirectReadFixedValues(const LogicalDecide &decide, const vector<DirectClause> &clauses, ClientContext &context,
+//! Reads each clause of `fixes` (per-row constraints with DirectFixedTerms) as a fixed value: `x = 1`, `2 * x >= 1`,
+//! `x <= flag`, `x <> c`, under an optional `when`. False when a clause is not one the plan can read.
+bool DirectReadFixedValues(const LogicalDecide &decide, ClientContext &context,
                            const vector<const DirectClause *> &fixes, DirectFixedValues &fixed);
 
 //! True on a row where any of `conditions` is true; false for none. `Any` tests its first condition first and this

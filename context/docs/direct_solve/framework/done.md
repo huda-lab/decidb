@@ -534,19 +534,9 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
   § 7.4 holds that warning to the solver path, as with the number-range warning above. EXPLAIN
   ANALYZE prints the DECIDE node with no internal name (guide § 9); the operators the rule plans below it are DuckDB's
   and print in DuckDB's notation, `#n` for a column and the `error('DECIDE: ...')` CASE a check compiles to.
-- **The solver's domain check, once.** The solver raises, before it reads any row, for a decision whose box contradicts
-  its built-in domain: an upper bound below the default floor of 0, any upper bound below 0 on a `BOOL` (its floor stays
-  0 whatever lower bound is written), or a `BOOL` lower bound above 1. The box is the bounds as written
-  (`DecideWrittenBox` in `decide_singleton_row_folding.{hpp,cpp}`), and the error quotes the clause, under `DIAGNOSE`
-  too. The solver's pre-check (`DecideGlobalSinkState`) raises it; direct solve reads the same box through
-  `DirectContradictsDomain`, which `DirectReadBounds` and `DirectReadFixedValues` call, and only declines these
-  queries so the solver raises the error. A constant bound under a `when`, or under a `per` over a written column, the
-  solver checks on each row an instance keeps (`../../pipeline/08_execution/done.md`, "Domain contradictions are a
-  static error"). A rule cannot see which rows those are, so `DirectContradictsDomain` declines every such bound the
-  domain cannot hold: a `per` bound sits in its box, and a `when` bound is put into the box on its own.
 - **One box, one way to combine bounds.** A decision's unconditional bounds fold into a `DecideBoundBox`
   (`decide_numeric_policy.hpp`) through `DecideFoldSingletonRow`, which keeps the tightest value on each side. The
-  solver's folding pass, the written box of the domain check (`DecideWrittenBox`) and `DirectReadBounds` all call it.
+  solver's folding pass and `DirectReadBounds` both call it.
   The box keeps a `lower_written` flag apart from the value: a written lower bound of -1e30 or below is no bound, like
   any bound of magnitude 1e20 or more, and only a decision with no lower bound written takes the default floor of 0
   (`EffectiveLower`). No value is reserved to mean "unset".

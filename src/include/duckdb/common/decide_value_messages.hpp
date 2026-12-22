@@ -141,43 +141,6 @@ inline string DescribeKeyValues(const vector<string> &names, const vector<Value>
 	return result;
 }
 
-//! True when `box`, the bounds written on one decision, contradicts the decision's built-in domain. A box with no lower
-//! bound written has the default floor of 0. It contradicts the domain when the upper bound is below 0 while the floor
-//! is still at or above 0 (a BOOL's floor is always 0, so for it any upper bound below 0), or when a BOOL's floor is
-//! above 1. A purely inverted box such as `x >= 5 AND x <= 1` is not a contradiction here; the elastic engine reports
-//! it.
-inline bool DecideBoxContradictsDomain(const DecideBoundBox &box, bool is_bool) {
-	double floor = box.EffectiveLower();
-	// A BOOLEAN's floor is 0 whatever lower bound was written (a lower bound below 0 changes nothing), so an upper
-	// bound below 0 contradicts it even when the written lower bound is negative (`x = -1`).
-	return (box.upper < 0.0 && (floor >= 0.0 || is_bool)) || (is_bool && floor > 1.0);
-}
-
-//! A bound the decision's domain cannot hold: the error and which side of the box it is. `message` is empty when the
-//! box holds. `upper` and `k` say the bound that contradicts the domain, which a caller looks up among the clauses it
-//! reads, so the error points at the clause that wrote it.
-struct DecideDomainRefusal {
-	string message;
-	bool upper = true;
-	double k = 0.0;
-};
-
-//! The refusal of `box`, the bounds written on one decision called `name` (an auxiliary stands for what it computes: an
-//! ABS, a norm). The check of the bounds written as constants and the check of each row a scoped clause writes
-//! (`per`, `when`) both ask it, so the test and the text are one.
-inline DecideDomainRefusal DecideRefuseDomain(const DecideBoundBox &box, bool is_bool, const string &name) {
-	DecideDomainRefusal refusal;
-	if (!DecideBoxContradictsDomain(box, is_bool)) {
-		return refusal;
-	}
-	// Both sides can contradict at once for a BOOL (`x <= -1 AND x >= 2`); the upper bound is reported.
-	refusal.upper = !is_bool || box.upper < 0.0;
-	refusal.k = refusal.upper ? box.upper : box.lower;
-	refusal.message =
-	    "the constraint cannot hold: '" + name + "' " + (is_bool ? "is a BOOL decision" : "is never negative");
-	return refusal;
-}
-
 //! The error of an `=` bound that takes two values (`low` and `high`) in one `by` group: `written` is the bound as the
 //! query writes it, `names` the group's key columns as the query writes them and `values` the group's value of each.
 //! Each value prints as DuckDB prints a DOUBLE, which reads back to it, so two values never print alike.

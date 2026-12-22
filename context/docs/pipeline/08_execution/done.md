@@ -460,21 +460,13 @@ at stage 05 — see [`../05_optimizer/done.md`](../05_optimizer/done.md), "Singl
 folding". This stage consumes that decision and does not re-derive it.
 
 The tree carries `singleton_row_boxes` and `user_singleton_row_bounds`, copied from `LogicalDecide` when the tree is
-built (`decide_tree.cpp`). Three consumers read them:
+built (`decide_tree.cpp`). Two consumers read them:
 
 - `Finalize` copies each box into `SolverInput` through `EffectiveLower`: a decision
   with no lower bound written takes the default 0 floor, so it is non-negative unless
   the query explicitly said otherwise. A constant lower bound under a `when` or a
   reducer filter then replaces that floor on the instances its rows reach
   (`ResolveLiftedFloors`, [`../06_model_formulation/done.md`](../06_model_formulation/done.md) §2).
-- The domain-contradiction guard below rebuilds a box from the bounds as written
-  (`user_singleton_row_bounds`) to reject a user bound that contradicts a variable's
-  intrinsic domain, quoting the bound's clause as written. It reads the written values,
-  not the admitted ones: `x = -0.5` on an INT admits nothing, and that is an ordinary
-  infeasible, not a claim that `x` is non-negative. A negative floor under a `when`
-  (`DecideConstraint::lifted_floor`) counts as lowering the box: the rows it keeps may
-  reach below 0, so `x <= -2` beside `when p: x >= -5` is left to the solve, which
-  reports the rows no such floor keeps.
 - `BuildSolverInput` re-opens each `UserBoundSpec`'s direction in the rigid box, which
   `OpenElasticColumnBox` then widens for a diagnosis (below).
 
@@ -530,39 +522,15 @@ reasoning, and what the looser constants cost in numerical noise, are in
 [`../../diagnostics/infeasible/done.md`](../../diagnostics/infeasible/done.md)
 "The elastic model is a formulation, not a matrix patch".
 
-### Domain contradictions are a static error, not a diagnosis
+### A bound no value meets is the solver's to report
 
-A user bound that contradicts the variable's *intrinsic* domain is deterministic —
-loosening cannot help, changing the type can — so it throws here, in the main
-pipeline, before the elastic engine ever sees it, pointing at the clause that wrote it
-(*"the constraint cannot hold: 'x' is never negative"*):
-
-- `x <= -1` on a non-negative type, guarded as `U < 0 AND L >= 0` so that
-  `x = -1` or `x <= -1 AND x >= -5`, which explicitly lower the floor, still pass;
-  a negative value in an `IN` lowers it too (`x IN (-5, 0, 5) AND x <= -3` answers -5).
-  An `IN`'s bounds are removable (diagnosis may drop the whole clause), so the guard
-  rebuilds the box from the retained bounds and keeps of the removable ones only a
-  negative floor: that is a fact about the domain, not a bound the user wrote;
-- `x >= 2` or `x = 2` on a BOOLEAN.
-
-A purely user-vs-user inverted box such as `x >= 5 AND x <= 1` does **not** match
-and proceeds to the elastic engine, which reports a least-change loosen.
-
-One function states the test and the message (`DecideBoxContradictsDomain` and `DecideDomainRefusal`,
-`common/decide_value_messages.hpp`), and two steps call it. Physical planning checks the box the constant bounds
-fold into (`PhysicalDecide::CheckDecisionDomains`, which fills the tree's `domains`): the check reads only the
-plan, so `EXPLAIN`, `PREPARE` and a query over an empty input raise it as a run does. A constant bound under a `when`, or under a `per` over a written
-column, folds into no box (`../05_optimizer/done.md`, singleton-row folding), so the model emitter checks each row
-such a clause writes (`DecideModelEmitter::CheckDomain`, from `Rows` and, for an easy MIN's or MAX's members, from
-`Groups`). It runs after `SkipNullInstances`: a row in no instance (a NULL key, a `when` that does not hold) is never
-checked, and a query whose rows all have a NULL key solves. A row's admitted ends fold into the decision's box, whose
-floor is the lowest any `when` or `per` lowers the decision to; instance floors are built in stage 06, after the
-emitter, and the lowest floor never refuses a query that solves. Only a bound whose admitted ends fold (`IsFoldable`),
-one written as a constant, is checked; a bound that reads the data stays the solver's and DIAGNOSE's, and an IN's
-bounds stay diagnosis's under a `when` as they do without one (its removal group). The refusal
-points at the clause (*"the constraint cannot hold: 'x' is a BOOL decision"*), under DIAGNOSE too. Which rows
-an instance keeps is known only from the data, so direct solve declines every such bound the domain cannot hold
-(`DirectContradictsDomain`), and both paths name the clause.
+A bound outside the values its decision can take (`x <= -1` on a decision with the default floor of 0, `x >= 2` on a
+BOOL) is a constraint like any other. Folded, it leaves the decision's box empty, which `SolverModel::ProvesInfeasible`
+answers; under a `when` or a `per` over a written column it is a row the solver reads. The query is infeasible, and
+`DIAGNOSE` repairs the clause to the nearest value (`x <= 0`, `x >= 1`): a BOOL's rigid box stays [0, 1], and the
+default floor is no clause, so neither is offered as an edit. Nothing checks for the case: a check of its own would be a
+second statement of what the model already says, with a floor under a `when`, a negative value in an `IN` and a product's
+sign to get right again.
 
 ### Implied bounds from constraint data
 
@@ -1394,10 +1362,8 @@ construction: `TakeDecideDiagnostic` consumes it, and nothing outside the statem
 it.
 
 **What stays raised even under the prefix.** DIAGNOSE explains the outcome of a *solve*.
-A query that fails before one happens — a semantic error, a bound that contradicts a
-type's own domain (`x <= -1` on a non-negative decision, checked in the sink state's
-constructor, or under a `per` or `when` as the emitter writes the clause's rows), a model
-class the host's solver refuses — still raises, with the precise
+A query that fails before one happens — a semantic error, a model class the host's
+solver refuses — still raises, with the precise
 message that path already had. There is no solve outcome to report on.
 
 The slow-solve path is deliberately outside all of this: see `slow_solves.md`.

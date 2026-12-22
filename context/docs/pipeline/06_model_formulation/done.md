@@ -1002,7 +1002,7 @@ final box, which a helper factor (`b * sum(x)`) only has after its members are d
 more it implies the lower corner, so three rows suffice; where it is negative all four are emitted for every
 instance, one whose own `L >= 0` included, so the product reaches the negative value of `x` at `b = 1` and is 0 at
 `b = 0`. The floor is the product's range, not the default 0, so a floor written on the product holds, a `when` floor
-lowers the product's other rows with it, and `b * x + 3 <= 1` is not refused as never negative. A missing finite
+lowers the product's other rows with it, and `b * x + 3 <= 1` has an answer. A missing finite
 upper bound on `x` is refused by name, since there is no envelope without it; where `x` is an ABS helper the refusal
 quotes the `ABS(...)` as the user wrote it (the tree's `ABS` node carries that text), never the helper. A factor that is
 a helper or an ABS auxiliary has no box until the derivations above settle, so the refusal is decided on the settled

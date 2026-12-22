@@ -963,7 +963,7 @@ no tie-break consulted. The MIN/MAX tie runs `DECIDB_NATIVE_CONSTRUCTS=force` as
 because MIN/MAX goes native only where the Big-M is underivable and the native path is
 otherwise never reached.
 
-## Elastic engine: column-bound conflicts (intrinsic reset, inverted box, type-domain errors)
+## Elastic engine: column-bound conflicts (intrinsic reset, inverted box)
 
 A user limit can live in a variable's **column bounds** instead of a matrix row, where the
 row-only elastic engine can't relax it. The built `SolverModel`'s `col_lower`/`col_upper` is a
@@ -988,16 +988,9 @@ domain rigid:
   handing the box to the backend** — HiGHS hard-rejects `lb>ub` at load and poisons the session;
   Gurobi tolerates it, so the short-circuit is the solver-agnostic path. The box widening then
   un-inverts the box for the elastic re-solve, which loosens one of the two bounds.
-- **A conflict with the type's own range is a static error, not an elastic edit.** A user
-  bound that contradicts the default floor of a REAL or INTEGER (`x <= -1` with no lower bound
-  written), or the `[0,1]` box of a BOOLEAN (`x >= 2`), can't be fixed by loosening a clause
-  (only by changing the type, writing a lower bound or dropping the bound), so it throws a
-  static `InvalidInputException` in the sink constructor (`DecideGlobalSinkState`), under
-  `DIAGNOSE` too, and never reaches the engine. The guard and its messages are in
-  [`../../pipeline/08_execution/done.md`](../../pipeline/08_execution/done.md) §2 "Domain
-  contradictions are a static error". A purely user-vs-user inverted box (`x >= 5 AND x <= 1`)
-  proceeds to the elastic engine, and the same bound under a `when` is a row, not a box, and is
-  diagnosed like any clause.
+- **A conflict with the type's own range is repaired like any other.** `x <= -1` against the default floor of 0, or
+  `x >= 2` against a BOOLEAN's `[0,1]`, leaves the box empty. The intrinsic side stays rigid, so the edit is on the
+  clause: `x <= 0`, `x >= 1`.
 
 ### Scalar-subquery bound provenance
 

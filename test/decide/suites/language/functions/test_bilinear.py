@@ -1764,18 +1764,3 @@ def test_a_product_of_a_reducer_takes_the_reducers_floor(decidb_cli_gurobi, deci
     for cli in (decidb_cli_gurobi, decidb_cli_highs):
         rows, columns = cli.execute(sql)
         judge_rows([dict(zip(columns, row)) for row in rows], domains, feasible, value, maximize=False)
-
-
-def test_a_product_of_a_non_negative_decision_is_never_negative(decidb_cli):
-    """x has the default floor of 0, so `b * x` does too, and a ceiling below 0 is refused before solving."""
-    sql = """
-        SELECT id, x, b FROM (VALUES (1), (2)) t(id)
-        DECIDE x(INT), b(BOOL)
-        SUCH THAT x <= 3 AND b * x + 3 <= 1
-        MINIMIZE SUM(x)"""
-    decidb_cli.assert_error_at(
-        sql,
-        kind="Invalid Input Error",
-        at="b * x + 3 <= 1",
-        word="the constraint cannot hold: '(b * x)' is never negative",
-    )

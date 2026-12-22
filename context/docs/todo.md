@@ -7,7 +7,6 @@ Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `op
 `direct_solve/framework/todo.md` § How to work any task in these todo files.
 
 ## 2. A faster, simpler executor (one lane)
-- [ ] CLN-2 No early refusal of a bound outside the domain — pipeline/todo.md § CLN-2
 - [ ] CLN-3 Binder: one dispatch, one walk per rule — pipeline/todo.md § CLN-3
 - [ ] CLN-4 Grammar and transformer: each action once — pipeline/todo.md § CLN-4
 - [ ] CLN-5 One way to canonicalize a clause — pipeline/todo.md § CLN-5

@@ -825,16 +825,6 @@ def test_not_equal_over_a_boolean_product_still_answers(mode_cli):
     )
 
 
-def test_a_negative_bound_on_an_absolute_value_names_it(decidb_cli):
-    """The bound check before solving names an auxiliary decision by what it stands for."""
-    decidb_cli.assert_error_at(
-        _query("x(INT)", "abs(x) <= -1", "MAXIMIZE SUM(x)"),
-        kind="Invalid Input Error",
-        at="abs(x) <= -1",
-        word="the constraint cannot hold: 'abs(x)' is never negative",
-    )
-
-
 _AT_LEAST_MINUS_ONE = Scoped((X,), ">=", (const(-1),))
 
 

@@ -10,11 +10,6 @@ A review of the eight stages listed what can go. R51 to R55 of [`decisions.md`](
 done before 1.1.0. Each task is one commit or a few, with its tests and docs. A task keeps the answers and the models
 the same unless it says otherwise; a golden that changes is read before it is regenerated.
 
-### CLN-2 — No early refusal of a bound outside the domain (R53)
-- `PhysicalDecide::CheckDecisionDomains`, `DecideModelEmitter::CheckDomain`, the tree's `domains`,
-  `DecideRefuseDomain`, `DecideWrittenBox`, `member_singleton_row_bounds`, `lifted_floor_k`, and the direct rules'
-  `DirectContradictsDomain` go. Such a query is infeasible, and `DIAGNOSE` repairs it.
-
 ### CLN-3 — Binder: one dispatch, one walk per rule
 - One operand dispatch in `DecideBinder` in place of the constraints' and the objective's copies.
 - One walk for "only data may stand here"; one set of decision names; a key resolves straight into `DecideKeyElement`; a

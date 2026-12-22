@@ -299,9 +299,8 @@ struct DecideConstraint : DecideTermLists {
 	//! The decision whose default floor of 0 this bound replaces on the rows the clause keeps, or INVALID_INDEX: a
 	//! constant lower bound under a `when` or a reducer filter (DecideSingletonRow::LiftsDefaultFloor), which
 	//! singleton-row folding does not enter. An unconditional one is folded into the decision's box and sets no field
-	//! here. `lifted_floor_k` is the bound as written, for the domain check.
+	//! here.
 	idx_t lifted_floor = DConstants::INVALID_INDEX;
-	double lifted_floor_k = 0.0;
 
 	//! An AVG under `<>` whose terms stay sums: each group's bound is multiplied by the group's count instead
 	//! (DecideTermLowering::Clause).

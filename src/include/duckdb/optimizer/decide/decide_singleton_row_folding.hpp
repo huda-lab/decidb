@@ -48,17 +48,11 @@ struct DecideSingletonRow {
 	char sense = '<';
 	double lower_value = 0.0;
 	double upper_value = 0.0;
-	//! The bound as written, moved onto the decision (`r / a`, a strict bound stepped by DecideStrictBound). The domain
-	//! check and the diagnosis read it; the box holds the admitted ends.
-	double written_k = 0.0;
 	//! True when the interval is a constant on every row the clause reads: `folds` without the reducer filter of an
 	//! easy extremum, whose rows are only the members. The other fields above are set then, as for `folds`. A filtered
 	//! easy extremum (`min(x) filter (where p) >= -5`) does not fold, since a row the filter leaves out admits every
 	//! value, but it bounds each member by a constant.
 	bool constant_on_read_rows = false;
-	//! True when the members are the rows in a group of the easy extremum's `by` key alone: its reducer has no filter.
-	bool members_by_key_only = false;
-
 	//! True when the bound replaces the default floor of 0 on the rows its clause keeps: a constant lower bound (D41,
 	//! applied per row). A bound under a `when` or a reducer filter replaces it on those rows alone, so the decision's
 	//! floor is the bound's on the instances those rows reach, and 0 on the others. A data bound and an upper bound
@@ -87,32 +81,5 @@ unique_ptr<Expression> DecideBindAdmittedInputs(const Expression &end, const Exp
 //! a clause that carries one bounds only the rows it keeps.
 bool DecideReadSingletonRow(ClientContext &context, const LogicalDecide &decide,
                             const BoundComparisonExpression &comparison, bool minmax_easy, DecideSingletonRow &out);
-
-//! The bounds on one decision as written (`DecideSingletonRow::written_k`, not the values they admit), and the
-//! check the solver makes on them before it reads any row, so on an empty table too. Stage 08 raises the error this
-//! check finds, and a direct rule that answers a query itself declines when it finds one, so the solver raises it.
-class DecideWrittenBox {
-public:
-	//! Folds a bound the user wrote.
-	void Add(char sense, double k);
-	//! Folds a bound an IN lowering wrote. Only a negative floor counts: an IN with a negative value signs the decision
-	//! down, so `x IN (-5, 0, 5) AND x <= -3` is no bound below the default floor of 0. The rest is not the user's
-	//! bound, and exact diagnosis may omit its whole clause; the solve still reads the lowering's rows. A floor
-	//! under a `when` or a reducer filter (DecideSingletonRow::LiftsDefaultFloor) counts the same way: it lowers the
-	//! floor only when negative, and the clauses that keep the other rows are left to the solve. A floor of 0 or more
-	//! adds nothing, since it cannot make an upper bound below 0 feasible on its own.
-	void AddLowered(char sense, double k);
-	//! True when the box contradicts the decision's built-in domain. A box with no lower bound written has the default
-	//! floor of 0. It contradicts the domain when the upper bound is below 0 while the floor is still at or above 0 (a
-	//! BOOL's floor is always 0, so for it any upper bound below 0), or when a BOOL's floor is above 1. A purely
-	//! inverted box such as `x >= 5 AND x <= 1` is not a contradiction here; the elastic engine reports it.
-	bool ContradictsDomain(bool is_bool) const;
-	const DecideBoundBox &Box() const {
-		return box;
-	}
-
-private:
-	DecideBoundBox box;
-};
 
 } // namespace duckdb

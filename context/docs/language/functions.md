@@ -17,8 +17,7 @@ mechanics (Big-M constants, envelope rows, McCormick corners) belong to stages 0
   `PhysicalDecide::Finalize` reports `BOOLEAN` to the solver for every variable with that flag, including optimizer
   auxiliaries, and the model builder gives it the `[0, 1]` box. Nothing is added to `SUCH THAT` for the domain.
 - **A `BOOL` bound outside `[0, 1]`** is Boolean arithmetic: a bound that always holds (`x <= 5`) changes nothing; one
-  that cannot hold (`x >= 2`) empties the box and raises before any row is read, quoting the bound
-  (`DecideGlobalSinkState`). Under a `when` it is an ordinary row. Tests:
+  no value meets (`x >= 2`) empties the box, so the query is infeasible and `DIAGNOSE` repairs it. Tests:
   `suites/language/declarations/test_bool_bound_outside_domain.py`.
 - **Signed variables.** Singleton-row folding (`decide_singleton_row_folding.cpp`) starts each lower bound at −1e30
   so the `std::max` combiner keeps the tightest `>=` bound for negatives too, and records whether any lower bound was

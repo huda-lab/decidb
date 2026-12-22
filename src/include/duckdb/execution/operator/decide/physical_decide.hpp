@@ -107,12 +107,6 @@ public:
 	//! a fact only it can see, the same way the `<>` range collapse does.
 	bool force_native_constructs = false;
 
-	//! The refusal of a bound a decision's type cannot hold (`x(INT) ... x <= -1`): it reads only the plan, so it is
-	//! raised where the plan is made, once the operator holds its tree and its bounds -- for an `EXPLAIN` or a
-	//! `PREPARE` as for a run, and over an empty input. Fills `tree->domains`. `member_singleton_row_bounds` are the
-	//! bounds folded into a member of a group, which only this check reads.
-	void CheckDecisionDomains(const vector<LogicalDecide::UserBoundSpec> &member_singleton_row_bounds);
-
 public:
 	// Source interface
 	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;

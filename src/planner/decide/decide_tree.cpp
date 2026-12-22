@@ -101,7 +101,6 @@ static unique_ptr<DecideConstraint> ReadDecideClauseFacts(ClientContext &context
 		facts->admitted_r = std::move(bound.r);
 		if (bound.LiftsDefaultFloor()) {
 			facts->lifted_floor = bound.var_idx;
-			facts->lifted_floor_k = bound.written_k;
 		}
 	}
 	return facts;

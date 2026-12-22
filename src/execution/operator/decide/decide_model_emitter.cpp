@@ -856,9 +856,6 @@ EmittedClause DecideModelEmitter::Rows(idx_t root, bool counted) {
 	if (counted) {
 		gstate.CountInstances(evaluated.provenance.origin.source_clause_id, instances,
 		                      CountInstances(evaluated.row_group_ids, evaluated.num_groups, kept, false));
-		if (clause.admitted_lower) {
-			CheckDomain(root, evaluated);
-		}
 	}
 	// The clause's rows, written from the entries: one per row its group keeps, every row with no group. An entry the
 	// NULL tests drop reads nothing: a row standing on one holds no term and a bound of 0.
@@ -916,46 +913,6 @@ EmittedClause DecideModelEmitter::Rows(idx_t root, bool counted) {
 	WriteMembersIn(evaluated);
 	Unplace(result.rows);
 	return result;
-}
-
-void DecideModelEmitter::CheckDomain(idx_t root, const EvaluatedClauseColumns &evaluated) {
-	auto &clause = *tree.nodes[root]->compiled.clause;
-	// The box check keeps only a lowered floor of an IN's bounds, which diagnosis drops as one clause.
-	if (clause.origin.removal_group_id != DConstants::INVALID_INDEX || !clause.admitted_lower->IsFoldable() ||
-	    !clause.admitted_upper->IsFoldable()) {
-		return;
-	}
-	const auto var = clause.terms[0].variable_index;
-	if (var >= tree.domains.size() || !tree.domains[var].checked ||
-	    clause.origin.source_clause_id >= op.display.constraint_sources.size()) {
-		return;
-	}
-	auto &domain = tree.domains[var];
-	// The rows its term's site reads, whose members (an easy MIN's or MAX's reducer filter keeps some) each write a
-	// row.
-	const auto site = tree.nodes[root]->compiled.linear[0].node;
-	auto &members = columns.Tested(site);
-	for (auto read : DecideEntryRows(tree, descent, site)) {
-		const auto row = place_of_row[read.first];
-		// A row is written only for an instance: a row in no class of a `per`, or off a `when`, is never checked.
-		if (!members[read.second] || row == DConstants::INVALID_INDEX ||
-		    (!evaluated.row_group_ids.empty() && evaluated.row_group_ids[row] == DConstants::INVALID_INDEX)) {
-			continue;
-		}
-		// The ends it admits, an open end (infinite) leaving the box as it is.
-		auto box = domain.box;
-		if (std::isfinite(evaluated.admitted_upper[row])) {
-			DecideFoldSingletonRow(box, '<', evaluated.admitted_upper[row]);
-		}
-		if (std::isfinite(evaluated.admitted_lower[row])) {
-			DecideFoldSingletonRow(box, '>', evaluated.admitted_lower[row]);
-		}
-		auto refusal = DecideRefuseDomain(box, domain.is_bool, domain.name);
-		if (!refusal.message.empty()) {
-			throw InvalidInputException(
-			    refusal.message, DecideClauseErrorInfo(op.display.constraint_sources, clause.origin.source_clause_id));
-		}
-	}
 }
 
 void DecideModelEmitter::Classes(idx_t root, const vector<pair<idx_t, idx_t>> &rows, EmittedClause &result) {
@@ -1466,9 +1423,6 @@ EmittedClause DecideModelEmitter::Groups(idx_t root, bool counted) {
 	if (counted) {
 		gstate.CountInstances(evaluated.provenance.origin.source_clause_id, grouped_instances,
 		                      CountInstances(evaluated.row_group_ids, evaluated.num_groups, kept, true));
-		if (clause.admitted_lower) {
-			CheckDomain(root, evaluated);
-		}
 	}
 	// The clause's rows, from its columns: one per group that holds a row.
 	result.sets = DecideClauseRowSets(evaluated, kept);

@@ -170,7 +170,7 @@ static bool ContainsFrameOutsideKeptCall(const Expression &expression) {
 //! set to the reducer's filter. The reducer stays in the tree, so EXPLAIN and DIAGNOSE read the clause as written.
 static unique_ptr<Expression> ReadAsRow(const ExpressionBuilder &calc, const LogicalDecide &decide,
                                         const DecideTermSplitter &splitter, const BoundComparisonExpression &comparison,
-                                        bool minmax_easy, unique_ptr<Expression> &filter, bool &by_key_only) {
+                                        bool minmax_easy, unique_ptr<Expression> &filter) {
 	auto source_row = comparison.left->Copy();
 	unique_ptr<Expression> expanded;
 	if (splitter.ExpandBilinearGroups(*source_row, expanded)) {
@@ -186,7 +186,6 @@ static unique_ptr<Expression> ReadAsRow(const ExpressionBuilder &calc, const Log
 			    auto &reducer = node.Cast<BoundDecideReducerExpression>();
 			    D_ASSERT(reducer.children.size() == 1);
 			    filter = reducer.filter ? reducer.filter->Copy() : nullptr;
-			    by_key_only = !filter;
 			    // A row in no group of the reducer's `by` key, a NULL in a column the user wrote (language/guide.md
 			    // §5.2), is no member, as a row its filter leaves out is none.
 			    for (auto &element : DecideKeyElements(decide.bound.keys, reducer.by)) {
@@ -195,7 +194,6 @@ static unique_ptr<Expression> ReadAsRow(const ExpressionBuilder &calc, const Log
 					    filter = calc.Out(calc.If(calc.IsNull(calc.Of(element.Grouping())), calc.Bool(false), member));
 				    }
 			    }
-			    by_key_only = by_key_only && filter;
 			    return calc.Out(calc.Cast(calc.Of(*reducer.children[0]), reducer.return_type));
 		    });
 	}
@@ -247,11 +245,8 @@ static void FoldKnownBound(ClientContext &context, ExpressionType type, const De
 		throw InternalException("DECIDE: the upper end of a bound does not fold though its lower end does; "
 		                        "AdmittedInterval promises ends read from the same a, r and row");
 	}
-	bool strict = type == ExpressionType::COMPARE_LESSTHAN || type == ExpressionType::COMPARE_GREATERTHAN;
 	bool at_most = type == ExpressionType::COMPARE_LESSTHANOREQUALTO || type == ExpressionType::COMPARE_LESSTHAN;
 	out.sense = type == ExpressionType::COMPARE_EQUAL ? '=' : ((at_most == (a_value > 0.0)) ? '<' : '>');
-	double quotient = r_value / a_value;
-	out.written_k = strict ? DecideStrictBound(out.sense == '>', quotient) : quotient;
 	// A side that admits no value (`x >= +inf`) is no box a backend reads: the clause stays a row the model reports
 	// infeasible without a solve (SolverModel::ProvesInfeasible).
 	constexpr double INF = std::numeric_limits<double>::infinity();
@@ -274,9 +269,7 @@ bool DecideReadSingletonRow(ClientContext &context, const LogicalDecide &decide,
 	ExpressionBuilder calc(context);
 	DecideTermSplitter splitter(context, decide);
 	unique_ptr<Expression> member_filter;
-	bool by_key_only = false;
-	auto row = ReadAsRow(calc, decide, splitter, comparison, minmax_easy, member_filter, by_key_only);
-	out.members_by_key_only = by_key_only;
+	auto row = ReadAsRow(calc, decide, splitter, comparison, minmax_easy, member_filter);
 	ExprPtr a, b;
 	if (!ReadAffine(calc, splitter, *row, out.var_idx, a, b)) {
 		return false;
@@ -346,7 +339,6 @@ bool DecideReadSingletonRow(ClientContext &context, const LogicalDecide &decide,
 			out.sense = filtered.sense;
 			out.lower_value = filtered.lower_value;
 			out.upper_value = filtered.upper_value;
-			out.written_k = filtered.written_k;
 		}
 	}
 	return true;
@@ -388,23 +380,6 @@ unique_ptr<Expression> DecideSingletonRow::RowUpper() const {
 	return OverRow(*this, *upper, std::numeric_limits<double>::infinity());
 }
 
-void DecideWrittenBox::Add(char sense, double k) {
-	DecideFoldSingletonRow(box, sense, k);
-}
-
-void DecideWrittenBox::AddLowered(char sense, double k) {
-	if (sense == '<') {
-		throw InternalException("DECIDE: a '<' bound reached the lowered box; its callers promise '>' and '=' only");
-	}
-	if (k < 0.0) {
-		DecideFoldSingletonRow(box, '>', k);
-	}
-}
-
-bool DecideWrittenBox::ContradictsDomain(bool is_bool) const {
-	return DecideBoxContradictsDomain(box, is_bool);
-}
-
 void DecideOptimizer::FoldSingletonRowsInClause(BoundDecideClause &clause, LogicalDecide &decide) {
 	auto &expr = *clause.body;
 	auto &scope = clause.scope;
@@ -428,18 +403,12 @@ void DecideOptimizer::FoldSingletonRowsInClause(BoundDecideClause &clause, Logic
 		}
 	}
 	auto &comp = expr.Cast<BoundComparisonExpression>();
-	const auto &origin = clause.origin;
 
 	DecideSingletonRow bound;
 	if (!DecideReadSingletonRow(optimizer.context, decide, comp, clause.minmax_easy, bound)) {
 		return;
 	}
 	if (!bound.folds) {
-		// A bound on the members of an easy extremum's `by` groups bounds each by a constant: no box takes it,
-		// since a row in no group is no member, but the domain check reads it as written.
-		if (bound.members_by_key_only && bound.constant_on_read_rows) {
-			decide.member_singleton_row_bounds.push_back({bound.var_idx, bound.sense, bound.written_k, origin});
-		}
 		return;
 	}
 	// The comparison stays in the tree so EXPLAIN keeps rendering what the user
@@ -466,7 +435,7 @@ void DecideOptimizer::FoldSingletonRowsInClause(BoundDecideClause &clause, Logic
 	bool is_boolean = decide.bound.is_boolean_var[bound.var_idx];
 	bool restates_domain = is_boolean && bound.lower_value <= 0.0 && bound.upper_value >= 1.0;
 	if (!restates_domain) {
-		decide.user_singleton_row_bounds.push_back({bound.var_idx, bound.sense, bound.written_k, origin});
+		decide.user_singleton_row_bounds.push_back({bound.var_idx, bound.sense});
 		clause.folded_clause_rows = true;
 	}
 	return;
@@ -478,7 +447,6 @@ void DecideOptimizer::FoldSingletonRows(LogicalDecide &decide) {
 	idx_t num_decide_vars = decide.bound.variables.size();
 	decide.singleton_row_boxes.assign(num_decide_vars, DecideBoundBox());
 	decide.user_singleton_row_bounds.clear();
-	decide.member_singleton_row_bounds.clear();
 
 	// Seed a BOOLEAN's intrinsic ceiling here rather than leaving every variable at
 	// 1e30 and repairing it at model-build time. The box travels to stage 06 as

@@ -149,7 +149,6 @@ where the message names a clause or a node the user wrote.
 | Division by a decision | NI | `division by a decision is not supported` | the `/` |
 | A term of degree above 2 (three decisions in one product, `POWER(x, 3)`) | NI | `a term of degree 3 is not supported` | the term |
 | A model class this installation cannot solve | NI | one text per cause, each ending `is not supported on this installation` (below) | the clause, the reducer or the objective |
-| A bound that cannot hold for the decision's domain: a `BOOL` above 1 or below 0 (`x >= 2`), or an upper bound below the default floor of 0 | Invalid Input | `the constraint cannot hold: 'x' is a BOOL decision` · `the constraint cannot hold: 'x' is never negative` | the clause |
 | `decide_direct_solve` is `require` | Invalid Input | `decide_direct_solve is 'require' and the query is DIAGNOSE` · `decide_direct_solve is 'require' and DECIDB_FORCE_SOLVER is set` · `decide_direct_solve is 'require' and no direct rule applies to this query` | none |
 | `decide_optimizer` in `disabled_optimizers` | Invalid Input | `DECIDE needs the optimizer 'decide_optimizer', which is disabled` | none |
 | `DECIDB_FORCE_SOLVER` names a solver DeciDB does not know, or one this installation lacks | Invalid Input | `DECIDB_FORCE_SOLVER names no solver: 'x'` · `DECIDB_FORCE_SOLVER names a solver this installation does not have: 'x'` | none |

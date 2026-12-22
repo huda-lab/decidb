@@ -60,6 +60,13 @@ def test_loosen_label_and_suggestion_quote_the_scope(decidb_cli):
     assert findings["when p per g: sum(x) >= 5"]["repair"] == "when p per g: sum(x) >= 2", text
 
 
+@pytest.mark.parametrize("scope", _SCOPES)
+def test_a_bound_on_one_decision_quotes_the_scope(decidb_cli, scope):
+    """The bound on one decision, which folds into its box or stands as a row by its scope, is quoted with it."""
+    findings, text = _diagnosis(decidb_cli, _select(f"{scope} x <= -1", var="x(BOOL)"))
+    assert findings[f"{scope} x <= -1"]["repair"] == f"{scope} x <= 0", text
+
+
 def test_virtual_offset_label_and_suggestion_quote_the_scope(decidb_cli):
     """`MakeVirtualOffsetEdit`: a data-backed bound's offset keeps the scope, in the label and the change."""
     sql = f"SELECT id, x FROM {_DATA} DECIDE x(BOOL) SUCH THAT when p: x >= cap MAXIMIZE SUM(x)"
@@ -78,64 +85,6 @@ def test_unreachable_bound_label_quotes_the_scope(decidb_cli):
     assert findings["when p per g: min(x) by (g) <= -inf"]["repair"] == "when p per g: min(x) by (g) <= <bound>", text
 
 
-def test_bool_bound_refusal_quotes_the_scope(decidb_cli):
-    """`PhysicalDecide`: the bound a BOOL cannot hold points at the clause that wrote it, under the `per` it was
-    written under. The `per` is a relation element (`per t`) because the refusal reads the box a constant bound folds
-    into, and a `per` over a written column (`per g:`) does not fold: a row whose `g` is NULL takes no instance of the
-    clause."""
-    decidb_cli.assert_error_at(
-        _select("per t: x <= -1", var="x(BOOL)"),
-        kind="Invalid Input Error",
-        at="x <= -1",
-        word="'x' is a BOOL decision",
-    )
-
-
-#: The two refusals of a bound the domain cannot hold, for a bound under each scope the clause can carry.
-_BOOL_BOUND = "'x' is a BOOL decision"
-_NON_NEGATIVE = "'x' is never negative"
-
-
-@pytest.mark.parametrize("mode", ["off", "auto"])
-@pytest.mark.parametrize("scope", _SCOPES)
-def test_a_scoped_bool_bound_refusal_quotes_the_scope(decidb_cli, scope, mode):
-    """`CheckDomain`: a scoped bound a BOOL cannot hold (the upper side) points at its clause, whether or not the bound
-    folds into the decision's box, and a direct solve and the solver print one message."""
-    sql = f"SET decide_direct_solve = '{mode}'; " + _select(f"{scope} x <= -1", var="x(BOOL)")
-    decidb_cli.assert_error_at(sql, kind="Invalid Input Error", at="x <= -1", word=_BOOL_BOUND)
-
-
-def test_a_per_bound_a_bool_cannot_reach_names_its_clause(decidb_cli):
-    """`CheckDomain` reads the lower end too: a floor above 1 contradicts a BOOL, as it does a folded bound."""
-    decidb_cli.assert_error_at(
-        _select("per g: x >= 2", var="x(BOOL)"), kind="Invalid Input Error", at="x >= 2", word=_BOOL_BOUND
-    )
-
-
-@pytest.mark.parametrize("mode", ["off", "auto"])
-@pytest.mark.parametrize("scope", ["per g:", "when p per g:"])
-def test_a_per_bound_a_non_negative_decision_cannot_hold_names_its_clause(decidb_cli, scope, mode):
-    """`CheckDomain`: the floor of 0 and the upper bound below it, under a `per` over a written column, which does
-    not fold into a box. A direct solve and the solver print one message."""
-    sql = f"SET decide_direct_solve = '{mode}'; " + _select(f"{scope} x <= -1")
-    decidb_cli.assert_error_at(sql, kind="Invalid Input Error", at="x <= -1", word=_NON_NEGATIVE)
-
-
-@pytest.mark.parametrize("mode", ["off", "auto"])
-@pytest.mark.parametrize("var, tail", [("x(BOOL)", _BOOL_BOUND), ("x(INT)", _NON_NEGATIVE)])
-def test_an_easy_extremum_bound_the_domain_cannot_hold_names_its_clause(decidb_cli, var, tail, mode):
-    """`CheckDomain` on the rows `Groups` writes for the members of an easy MAX under a `per`."""
-    sql = f"SET decide_direct_solve = '{mode}'; " + _select("per g: max(x) <= -1", var=var)
-    decidb_cli.assert_error_at(sql, kind="Invalid Input Error", at="max(x) <= -1", word=tail)
-
-
-def test_a_bound_that_reads_the_data_is_not_a_domain_refusal(decidb_cli):
-    """`CheckDomain` declines a bound whose ends are not constants (`per g: x <= cap`): the solve and DIAGNOSE report
-    it, since the data says whether a row is left that it contradicts."""
-    sql = "SELECT id, x FROM (VALUES (1, 'a', -1), (2, 'a', -1)) t(id, g, cap) DECIDE x(INT) SUCH THAT per g: x <= cap MAXIMIZE SUM(x)"
-    decidb_cli.assert_error(sql, verdict=INFEASIBLE)
-
-
 def _solves_as_the_oracle(cli, oracle, name, rows, clauses, bounds, mode="auto"):
     """DeciDB's answer on `rows` ((id, g) pairs; `g` None is NULL) under `clauses`, judged against the oracle over the
     interval `bounds[id]` each `x` takes, which the oracle states itself."""
@@ -152,8 +101,8 @@ def _solves_as_the_oracle(cli, oracle, name, rows, clauses, bounds, mode="auto")
 
 
 def test_a_per_bound_no_row_reaches_is_not_checked(decidb_cli, oracle_solver):
-    """`CheckDomain` checks an instance's row only: every `g` is NULL, so no row is in a class of `per g:` and
-    `per g: x <= -1` writes none. The query solves, `x` at its other bound."""
+    """Every `g` is NULL, so no row is in a class of `per g:` and `per g: x <= -1` writes none. The query solves, `x` at
+    its other bound."""
     _solves_as_the_oracle(
         decidb_cli,
         oracle_solver,
@@ -180,7 +129,7 @@ def test_an_easy_extremum_bound_no_row_reaches_is_not_checked(decidb_cli, oracle
 
 def test_a_per_floor_that_lowers_the_domain_lets_the_upper_bound_below_zero_hold(decidb_cli, oracle_solver):
     """`per g: x >= -5` lowers the floor of the decisions of its classes, so `per g: x <= -3` on them holds. The row
-    in no class keeps the floor of 0, and `CheckDomain` never sees it."""
+    in no class keeps the floor of 0."""
     _solves_as_the_oracle(
         decidb_cli,
         oracle_solver,

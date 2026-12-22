@@ -54,9 +54,6 @@ struct Shape {
 	Edit edit;
 	//! The query's FROM clause; null for SOURCE_ROWS.
 	const char *source;
-	//! The query is refused at physical planning, once the rule has declined it: a bound its decision's type cannot
-	//! hold (PhysicalDecide::CheckDecisionDomains), so EXPLAIN raises that error instead of printing the plan.
-	bool refused;
 };
 
 //! Source columns: id, w (DOUBLE), cap (INTEGER), flag (BOOLEAN), name (VARCHAR), f (FLOAT).
@@ -134,10 +131,10 @@ bool Applies(MakeRule make_rule, Connection &con, const Shape &shape) {
 	auto sql = "EXPLAIN SELECT id FROM (FROM " + string(shape.source ? shape.source : SOURCE_ROWS) + " DECIDE " +
 	           shape.declaration + " SUCH THAT " + shape.constraints + " " + shape.objective + ") q";
 	auto result = con.Query(sql);
-	if (shape.refused || shape.edit) {
+	if (shape.edit) {
 		REQUIRE(result->HasError());
 		INFO(result->GetError());
-		REQUIRE(result->GetError().find(shape.edit ? EDITED : "cannot hold") != string::npos);
+		REQUIRE(result->GetError().find(EDITED) != string::npos);
 	} else {
 		REQUIRE_NO_FAIL(*result);
 	}
@@ -346,6 +343,7 @@ duckdb::vector<Shape> S1AppliesShapes() {
 	    S1("a fixed value with a coefficient that may raise", "SUM(x) <= 2 AND CAST(cap AS TINYINT) * x <= 1"));
 	shapes.push_back(S1("a fixed value from a Boolean expression that may raise",
 	                    "SUM(x) <= 2 AND x <= CAST(CAST(cap AS TINYINT) AS BOOLEAN)"));
+	shapes.push_back(S1("a fixed value below the Boolean domain", "SUM(x) <= 2 AND x <= -1"));
 	return shapes;
 }
 
@@ -398,8 +396,6 @@ duckdb::vector<Shape> S1DeclineShapes() {
 	shapes.push_back(S1("a not-equal value with a coefficient other than 1", "SUM(x) <= 2 AND 2 * x <> 2"));
 	shapes.push_back(S1("a fixed value under a WHEN that reads more than the source",
 	                    "SUM(x) <= 2 AND when txid_current() >= 0: x = 1"));
-	shapes.push_back(S1("a fixed value below the Boolean domain", "SUM(x) <= 2 AND x <= -1"));
-	shapes.back().refused = true;
 	shapes.push_back(
 	    S1("a fixed value that is a constant but not a finite number", "SUM(x) <= 2 AND x = 'inf'::DOUBLE"));
 	// SourceBooleanFixedValue: the value is a Boolean column or expression cast to a number.
@@ -500,6 +496,7 @@ duckdb::vector<Shape> A1AppliesShapes() {
 		    base = Op(context, "+", decide.bound.variables[0]->Copy(), std::move(base));
 	    },
 	    "MINIMIZE SUM(POWER(x - w, 2))"));
+	shapes.push_back(A1("a Boolean bound below the domain", "x <= -1", nullptr, A1_OBJECTIVE, "x(BOOL)"));
 	return shapes;
 }
 
@@ -564,8 +561,6 @@ duckdb::vector<Shape> A1DeclineShapes() {
 	                    [](LogicalDecide &decide, ClientContext &context) {
 		                    Scale(context, Lhs(decide), ForeignColumn(LogicalType::DOUBLE));
 	                    }));
-	shapes.push_back(A1("a Boolean bound below the domain", "x <= -1", nullptr, A1_OBJECTIVE, "x(BOOL)"));
-	shapes.back().refused = true;
 	// ProveObjective.
 	shapes.push_back(A1("an objective WHEN that reads more than the source", "x <= cap", nullptr,
 	                    "MAXIMIZE when txid_current() >= 0: SUM(w*x)"));
@@ -688,6 +683,7 @@ duckdb::vector<Shape> R1AppliesShapes() {
 	shapes.push_back(R1("a decision with a bound of its own under a WHEN",
 	                    "x <= cap AND when flag: y <= cap AND SUM(cap*x + cap*y) <= 5", nullptr,
 	                    "MAXIMIZE SUM(w*x + w*y)", "x(REAL), y(REAL)"));
+	shapes.push_back(R1("a bound below the built-in domain", "x <= -1 AND SUM(cap*x) <= 5"));
 	return shapes;
 }
 
@@ -777,8 +773,6 @@ duckdb::vector<Shape> R1DeclineShapes() {
 	shapes.push_back(
 	    R1("a bound whose value reads a column outside the source", "x <= cap AND SUM(cap*x) <= 5",
 	       [](LogicalDecide &decide, ClientContext &context) { Rhs(decide, 0) = ForeignColumn(LogicalType::DOUBLE); }));
-	shapes.push_back(R1("a bound below the built-in domain", "x <= -1 AND SUM(cap*x) <= 5"));
-	shapes.back().refused = true;
 	shapes.push_back(R1("an objective WHEN that reads more than the source", "x <= cap AND SUM(cap*x) <= 5", nullptr,
 	                    "MAXIMIZE when txid_current() >= 0: SUM(w*x)"));
 	shapes.push_back(R1("an objective part WHEN that reads more than the source", "x <= cap AND SUM(cap*x) <= 5",
@@ -1142,6 +1136,7 @@ duckdb::vector<Shape> A2AppliesShapes() {
 	// A relation element takes a NULL as a value of its own.
 	shapes.push_back(
 	    A2("a decision keyed by a relation", "c BETWEEN 0 AND 10", nullptr, A2_OBJECTIVE, "per t: c(REAL)"));
+	shapes.push_back(A2("a bound below the built-in domain", "c <= -1"));
 	return shapes;
 }
 
@@ -1153,8 +1148,6 @@ duckdb::vector<Shape> A2DeclineShapes() {
 	shapes.push_back(A2("a decision of each row", "c BETWEEN 0 AND 10", nullptr, A2_OBJECTIVE, "c(REAL)"));
 	// ProveInterval.
 	shapes.push_back(A2("a constraint that is not a bound", "c * c <= 4"));
-	shapes.push_back(A2("a bound below the built-in domain", "c <= -1"));
-	shapes.back().refused = true;
 	// ProveObjective.
 	shapes.push_back(A2("no objective", "c BETWEEN 0 AND 10", nullptr, ""));
 	shapes.push_back(A2("an average objective", "c BETWEEN 0 AND 10", nullptr, "MINIMIZE AVG(POWER(c - w, 2))"));
@@ -1633,6 +1626,7 @@ duckdb::vector<Shape> S3AppliesShapes() {
 	// constant either; an edit drops the skip.
 	shapes.push_back(S3("a constant weight of 1 beside a column weight", "SUM(x + w*x) <= 9",
 	                    [](LogicalDecide &decide, ClientContext &context) { LeftReducer(decide).filter = nullptr; }));
+	shapes.push_back(S3("a fixed value no BOOL meets", "SUM(w*x) <= 9 AND x >= 2"));
 	return shapes;
 }
 
@@ -1651,8 +1645,6 @@ duckdb::vector<Shape> S3DeclineShapes() {
 	// ProveConstraints: one budget, compared with `<=`, beside the per-row clauses that fix items.
 	shapes.push_back(S3("a second budget", "SUM(w*x) <= 9 AND SUM(cap*x) <= 9"));
 	shapes.push_back(S3("no budget, a fixed value alone", "x = 1"));
-	shapes.push_back(S3("a fixed value no BOOL meets", "SUM(w*x) <= 9 AND x >= 2"));
-	shapes.back().refused = true;
 	shapes.push_back(S3("a fixed value fixed only within the query", "SUM(w*x) <= 9 AND x <= txid_current()"));
 	shapes.push_back(S3("a strict budget", "SUM(cap*x) < 9"));
 	shapes.push_back(S3("a maximized count under a minimum budget", "SUM(w*x) >= 9"));

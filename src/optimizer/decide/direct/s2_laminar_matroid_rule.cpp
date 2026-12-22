@@ -86,7 +86,7 @@ public:
 		}
 		auto condition = make_uniq<Condition>();
 		if (!ProveLevels(decide, context, bounds, *condition) ||
-		    !DirectReadFixedValues(decide, clauses, context, fixes, condition->fixed) ||
+		    !DirectReadFixedValues(decide, context, fixes, condition->fixed) ||
 		    !condition->score.Prove(decide, objective, context)) {
 			return nullptr;
 		}

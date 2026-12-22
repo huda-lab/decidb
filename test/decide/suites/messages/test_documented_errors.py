@@ -349,9 +349,6 @@ CASES: dict[str, ErrorCase] = {
         word="is not supported on this installation",
         mode=_HIGHS,
     ),
-    "the constraint cannot hold: 'x' is a BOOL decision": ErrorCase(
-        _model("x(BOOL)", "x >= 2 MAXIMIZE SUM(x)"), at="x >= 2", word="the constraint cannot hold"
-    ),
     "decide_direct_solve is 'require' and the query is DIAGNOSE": ErrorCase(
         "SET decide_direct_solve='require'; DIAGNOSE " + _query("x >= 1"),
         at="require",

@@ -138,8 +138,7 @@ def execute(script: str, env: Mapping[str, str]) -> Outcome:
     error = _ERROR_HEADER.search(process.stderr)
     if error:
         text = process.stderr[error.start() :].strip()
-        # A bound the type cannot hold ("the constraint cannot hold") is the verdict infeasible, reached before a solve.
-        infeasible = re.search(INFEASIBLE, text) is not None or "the constraint cannot hold" in text
+        infeasible = re.search(INFEASIBLE, text) is not None
         return Outcome("infeasible" if infeasible else "error", text=text)
     start = process.stdout.rfind("[{")
     return Outcome("answer", rows=json.loads(process.stdout[start:]) if start >= 0 else [])

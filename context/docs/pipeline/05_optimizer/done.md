@@ -1201,9 +1201,7 @@ side of magnitude 1e20 or more in the open direction (`x <= 1e30`) binds nothing
 The pass reads each clause record, so `per row: x >= -5` is folded like `x >= -5`. A `per K:` whose `K` holds a column the user wrote
 (null mode `NO_GROUP`) is not: a row whose column is NULL there is in no class and takes no instance of the clause
 (`language/guide.md` §6.2), which a box on the whole column would give it, so the
-clause stays a row. The model emitter checks such a clause's rows against the decision's domain instead
-(`../08_execution/done.md`, "Domain contradictions are a static error"). A relation element, which
-groups NULL as a value, folds. **A `when`-guarded
+clause stays a row. A relation element, which groups NULL as a value, folds. **A `when`-guarded
 comparison is never folded**: `when c: x <= 0` is conditional per row, not a domain.
 
 An easy `max(m) <= K` / `min(m) >= K` bounds every row its reducer reads, and with no
@@ -1265,13 +1263,9 @@ to nothing instead of emitting a disjunction against a bound no assignment can m
 Corpus query 85 pins the tight constant; queries 82–84 either collapse or use INT
 decisions and so do not exercise it.
 
-Each recorded bound is a `UserBoundSpec` in `user_singleton_row_bounds`: the bound as
-written moved onto the decision (`r / a`, a strict one stepped by `DecideStrictBound`) and
-its clause ids. Stage 08 re-opens its direction in the rigid box and in the elastic box,
-and checks the box of the written bounds against the variable's domain, quoting the clause
-that contradicts it. The written bound, not the admitted end, is what that check reads:
-`x = -0.5` on an INT admits nothing, which the solve reports as infeasible, rather than
-a domain refusal. A
+Each recorded bound is a `UserBoundSpec` in `user_singleton_row_bounds`: the decision and
+the side it binds. Stage 08 re-opens that side in the rigid box and in the elastic box, where
+the clause's own rows hold it. A
 variable's *intrinsic* domain is excluded: a BOOLEAN's `[0,1]` box is never
 synthesized as a constraint, so it only appears here when the user restated it
 redundantly, and `is_boolean_var` is consulted to skip that restatement. A genuine
