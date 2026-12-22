@@ -204,9 +204,17 @@ interleaved runs beside other work (load 8-18, single spans swing up to 3x).
 - **Extraction passes.** A NULL-skip
   filter that keeps every row the clause reads (a NULL test on data with no NULL) counts as no filter, so an ungrouped
   clause carries no 1M-row group list or CSR for it (DuckDB's ValidityMask idea: allocate nothing while every row is
-  valid); a `per K:` class check reads the cached grouping and stops at the first kept row with a class instead of
-  renumbering every row; a clause's term conditions are read in one scan; the kept rows' groups are built only under
+  valid); a clause's term conditions are read in one scan; the kept rows' groups are built only under
   DIAGNOSE, their one reader.
+- **A clause's rows are grouped in two passes over arrays** (`GroupRowsByShape`): one marks what the rows do in each
+  group and class, a byte each since both are dense slots, and one writes each row's group under the number its key
+  gives it. Against a `std::function` per row, two `std::set`s of classes and groups renumbered per clause, the median
+  `execution.tree_model` of five runs (Gurobi, `large`, both this and the next change): P4 171 → 71 ms, Q8 170 → 87,
+  Q1 223 → 147, Q4 394 → 288. Unchecked reads and reserved lists in the clause records, their row sets and the term
+  entries gained 2-8 %, inside the noise, and are not in the code.
+- **A vector's bounds check throws out of line** (`ThrowVectorIndexOutOfBounds`). With the message built inside the
+  check, the compiler left `vector::operator[]` a call, 18 % of Q1's `execution.tree_model` samples. Every check stays.
+  Alone it takes 13-21 % off that span on Q1, Q4, Q8 and P4, and Q4's `execution.formulate` from 147 to 106 ms.
 - **Rows, bounds and NULL tests built once.** Each clause's emitted rows are one CSR shared by implied bounds, the
   `<>` expansion and the builder; a bound's admitted ends read `a` and `r` evaluated once per row (two projections)
   and stage 08 folds constants once; a NULL test the statistics prove always TRUE folds at plan time and no filter is

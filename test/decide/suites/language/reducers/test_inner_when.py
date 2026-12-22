@@ -1551,6 +1551,21 @@ def _judged_members(cli, solver, sql, rows, clauses, sense):
     )
 
 
+def test_not_equal_reads_the_bound_of_a_row_its_when_drops(decidb_cli, scope_solver):
+    """`<>` excludes the bound of every kept row of the group (guide §6.4), a row the reducer's own `when` drops
+    included: A's one member can be neither 5, its own bound, nor 4, the dropped row's."""
+    rows = ((1, "A", True, 5.0), (2, "A", False, 4.0), (3, "B", True, 2.0))
+    sql = f"""SELECT id, x {table('t', _MEMBER_COLUMNS, rows)}
+        DECIDE x(INT) SUCH THAT x <= 5 AND sum(when p: x) by (g) <> w MAXIMIZE SUM(x) ORDER BY id"""
+    members = Reduce("sum", _X, when=_P, by=("g",))
+    clauses = [_X_CAP, Scoped((members,), "<>", (lambda r: {CONSTANT: r["w"]},))]
+    model = ScopedModel(table_rows(_MEMBER_COLUMNS, rows), [Decision("x")])
+    objective = ScopedObjective(ObjSense.MAXIMIZE, (_SUM_X,))
+    expected = model.solve(scope_solver, clauses, objective)
+    assert expected == 3 + 5 + 5
+    assert model.judge(answer(decidb_cli, sql), clauses, objective) == pytest.approx(expected, abs=ORACLE_GAP)
+
+
 @_BOTH_SOLVERS
 @pytest.mark.parametrize(
     "clause_sql, clauses, sense",

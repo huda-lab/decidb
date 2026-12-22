@@ -398,8 +398,8 @@ private:
 	void ObjectivePart(const Part &part, CoefficientColumn &column, vector<bool> &read_rows);
 	//! The grouped root's G of its `by` key.
 	idx_t ByReducer(idx_t root) const;
-	//! Each of `kept_groups`, groups of the G `by`, named by its key's values.
-	void Name(idx_t by, const vector<idx_t> &kept_groups, EvaluatedClauseColumns &evaluated);
+	//! Each group of the G `by`, named by its key's values.
+	void Name(idx_t by, EvaluatedClauseColumns &evaluated);
 };
 
 //! The declared keyed scopes' mappings from the descent's classes, numbered by value, with the rows in no class in one

@@ -262,26 +262,18 @@ struct DecideKeyGroups {
 	idx_t num_groups;
 };
 
-//! The rows `row_filter` keeps, numbered by their group of `groups`, the
-//! groups renumbered densely in key-value order; INVALID_INDEX on every other row. Returns the kept groups, as
-//! `groups` numbers them. `out_every_row_group_ids`, when given, takes every row of a kept group under the same
-//! numbering: a group no row of `row_filter` reached emits no constraint, so its rows stay out.
-vector<idx_t> DecideKeptGroups(const DecideKeyGroups &groups, idx_t num_rows,
-                               const std::function<bool(idx_t)> &row_filter, vector<idx_t> &out_row_group_ids,
-                               idx_t &out_num_groups, vector<idx_t> *out_every_row_group_ids);
-
 //! The rows of a clause in the grouped shape (the aggregate shape, an easy MIN/MAX; language/guide.md §6.4): its kept
 //! rows grouped by its `by` key's `groups` (null with no key), a group emitting the rows a reducer reads
 //! (`local_row_active`, with `has_local_filters`), or, under `<>`, every kept row. A `per K:` that names classes holds
-//! once per class (`class_of_row`: a row's class, INVALID_INDEX for a row in none), so with no kept row in a class
-//! there is none. Writes `evaluated`'s row groups, `kept_row_group_ids` (when given: every kept row of an emitted
-//! group) and the instances the clause holds before any with no value is skipped (D90): the groups a class reaches,
-//! and one for each class whose rows reach none (a NULL `by` key), which has no value. Returns the groups of `groups`
-//! it keeps, which its names name.
-vector<idx_t> GroupRowsByShape(const DecideConstraint &constraint, idx_t num_rows, bool has_local_filters,
-                               const vector<bool> &local_row_active, const DecideKeyGroups *groups,
-                               const vector<idx_t> &class_of_row, vector<idx_t> *kept_row_group_ids,
-                               EvaluatedClauseColumns &evaluated, idx_t &grouped_instances);
+//! once per class (`class_of_row`: a row's class below `num_classes`, INVALID_INDEX for a row in none), so with no kept
+//! row in a class there is none. Writes `evaluated`'s row groups, numbered as `groups` numbers them, and
+//! `kept_row_group_ids` (when given, with a `by` key: every kept row). Returns the instances the
+//! clause holds before any with no value is skipped (D90): the groups a class reaches, and one for each class whose
+//! rows reach none (a NULL `by` key), which has no value.
+idx_t GroupRowsByShape(const DecideConstraint &constraint, idx_t num_rows, bool has_local_filters,
+                       const vector<bool> &local_row_active, const DecideKeyGroups *groups,
+                       const vector<idx_t> &class_of_row, idx_t num_classes, vector<idx_t> *kept_row_group_ids,
+                       EvaluatedClauseColumns &evaluated);
 
 //! AVG denominator scaling, shared by the constraint and objective sides: a linear term's coefficient, or a product
 //! group's weight, which multiplies the whole product. The rows a term reads are its filter: a clause's `when` is

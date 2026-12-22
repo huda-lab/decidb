@@ -29,7 +29,6 @@
 #include <limits>
 #include <map>
 #include <numeric>
-#include <set>
 #include <unordered_map>
 
 namespace duckdb {
@@ -466,117 +465,65 @@ bool DescribeBound(const DecideConstraint &constraint, idx_t num_rows, bool diag
 	return true;
 }
 
-vector<idx_t> DecideKeptGroups(const DecideKeyGroups &groups, idx_t num_rows,
-                               const std::function<bool(idx_t)> &row_filter, vector<idx_t> &out_row_group_ids,
-                               idx_t &out_num_groups, vector<idx_t> *out_every_row_group_ids) {
-	// The call's kept groups, renumbered densely in key-value order.
-	out_row_group_ids.assign(num_rows, DConstants::INVALID_INDEX);
-	vector<idx_t> kept_groups;
-	if (out_every_row_group_ids) {
-		out_every_row_group_ids->assign(num_rows, DConstants::INVALID_INDEX);
-	}
-	if (groups.num_groups == 0 || num_rows == 0) {
-		out_num_groups = 0;
-		return kept_groups;
-	}
-	auto reads = [&](idx_t r) {
-		return groups.row_group_ids[r] != DConstants::INVALID_INDEX;
-	};
-	vector<idx_t> remap(groups.num_groups, DConstants::INVALID_INDEX);
-	for (idx_t r = 0; r < num_rows; r++) {
-		if (reads(r) && row_filter(r)) {
-			remap[groups.row_group_ids[r]] = 0;
-		}
-	}
-	idx_t next_remap = 0;
-	for (idx_t unf_gid = 0; unf_gid < remap.size(); unf_gid++) {
-		if (remap[unf_gid] == DConstants::INVALID_INDEX) {
-			continue;
-		}
-		remap[unf_gid] = next_remap++;
-		kept_groups.push_back(unf_gid);
-	}
-	for (idx_t r = 0; r < num_rows; r++) {
-		if (reads(r) && row_filter(r)) {
-			out_row_group_ids[r] = remap[groups.row_group_ids[r]];
-		}
-	}
-	out_num_groups = next_remap;
-
-	// Same `remap`, so a row lands in the group the model builder will emit for.
-	for (idx_t r = 0; out_every_row_group_ids && r < num_rows; r++) {
-		if (reads(r)) {
-			(*out_every_row_group_ids)[r] = remap[groups.row_group_ids[r]];
-		}
-	}
-	return kept_groups;
-}
-
-vector<idx_t> GroupRowsByShape(const DecideConstraint &constraint, idx_t num_rows, bool has_local_filters,
-                               const vector<bool> &local_row_active, const DecideKeyGroups *groups,
-                               const vector<idx_t> &class_of_row, vector<idx_t> *kept_row_group_ids,
-                               EvaluatedClauseColumns &evaluated, idx_t &grouped_instances) {
+idx_t GroupRowsByShape(const DecideConstraint &constraint, idx_t num_rows, bool has_local_filters,
+                       const vector<bool> &local_row_active, const DecideKeyGroups *groups,
+                       const vector<idx_t> &class_of_row, idx_t num_classes, vector<idx_t> *kept_row_group_ids,
+                       EvaluatedClauseColumns &evaluated) {
 	// A reducer's members are the rows its own `when` keeps -- a MIN/MAX reads them as members -- while every kept row
 	// of a group bounds it. A `<>` emits every kept row, since each one's bound is excluded.
-	bool every_kept_row = constraint.comparison_type == ExpressionType::COMPARE_NOTEQUAL;
-	std::function<bool(idx_t)> emitted = [&](idx_t row) {
-		return every_kept_row || !has_local_filters || local_row_active[row];
-	};
-	vector<idx_t> kept_groups;
-	if (groups) {
-		kept_groups = DecideKeptGroups(*groups, num_rows, emitted, evaluated.row_group_ids, evaluated.num_groups,
-		                               kept_row_group_ids);
-		vector<bool> held(groups->num_groups, false);
-		grouped_instances = 0;
-		for (idx_t row = 0; row < num_rows; row++) {
-			const idx_t group = groups->row_group_ids[row];
-			if (group != DConstants::INVALID_INDEX && !held[group]) {
-				held[group] = true;
-				grouped_instances++;
-			}
-		}
-	} else {
-		grouped_instances = num_rows > 0;
-	}
-	if (!groups) {
-		// With no `by` key the rows that emit are one group.
-		evaluated.row_group_ids.assign(num_rows, DConstants::INVALID_INDEX);
-		for (idx_t row = 0; row < num_rows; row++) {
-			evaluated.row_group_ids[row] = emitted(row) ? 0 : DConstants::INVALID_INDEX;
-		}
-		evaluated.num_groups = 1;
-	}
+	const bool every_row = constraint.comparison_type == ExpressionType::COMPARE_NOTEQUAL || !has_local_filters;
+	const std::vector<bool> &active = local_row_active;
 	// A `per K:` that names classes holds once per class, and a row in none gets no constraint from the clause
 	// (language/guide.md §6.3, D5): a group of the kept rows none of which is in a class holds no instance, and with
-	// every kept row's K NULL the clause holds none. With no `by` key the kept rows are one group. A class none of
-	// whose rows is in a group (their `by` key is NULL) still holds one instance, which has no value.
-	if (constraint.scope.per == DecideClauseScope::PerRole::NAMES_CLASSES) {
-		auto group_of = [&](idx_t row) {
-			return groups ? groups->row_group_ids[row] : 0;
-		};
-		vector<bool> classed(groups ? groups->num_groups : 1, false);
-		std::set<idx_t> classes, reaching_a_group;
-		for (idx_t row = 0; row < num_rows; row++) {
-			if (class_of_row[row] == DConstants::INVALID_INDEX) {
-				continue;
-			}
-			classes.insert(class_of_row[row]);
-			if (group_of(row) != DConstants::INVALID_INDEX) {
-				classed[group_of(row)] = true;
-				reaching_a_group.insert(class_of_row[row]);
-			}
+	// every kept row's K NULL the clause holds none. A class none of whose rows is in a group (their `by` key is NULL)
+	// still holds one instance, which has no value.
+	const bool names_classes = constraint.scope.per == DecideClauseScope::PerRole::NAMES_CLASSES;
+	// With no `by` key the kept rows are one group.
+	const auto group_ids = groups ? groups->row_group_ids.data() : nullptr;
+	auto group_of = [&](idx_t row) {
+		return group_ids ? group_ids[row] : 0;
+	};
+	// What the kept rows do in each group, and in each class.
+	enum : uint8_t { HOLDS_ROW = 1, HOLDS_CLASS = 2, REACHES_GROUP = 4 };
+	evaluated.num_groups = groups ? groups->num_groups : 1;
+	vector<uint8_t> group_marks(evaluated.num_groups, 0);
+	vector<uint8_t> class_marks(names_classes ? num_classes : 0, 0);
+	const auto in_group = group_marks.data();
+	const auto in_class = class_marks.data();
+	const auto classes = class_of_row.data();
+	for (idx_t row = 0; row < num_rows; row++) {
+		const auto group = group_of(row);
+		const auto row_class = names_classes ? classes[row] : DConstants::INVALID_INDEX;
+		const bool classed = row_class != DConstants::INVALID_INDEX;
+		if (group != DConstants::INVALID_INDEX) {
+			in_group[group] |= HOLDS_ROW | (classed ? HOLDS_CLASS : 0);
 		}
-		grouped_instances = NumericCast<idx_t>(std::count(classed.begin(), classed.end(), true)) + classes.size() -
-		                    reaching_a_group.size();
-		for (auto *ids : {&evaluated.row_group_ids, kept_row_group_ids}) {
-			for (idx_t row = 0; ids && row < ids->size(); row++) {
-				if ((*ids)[row] != DConstants::INVALID_INDEX && !classed[group_of(row)]) {
-					(*ids)[row] = DConstants::INVALID_INDEX;
-				}
-			}
+		if (classed) {
+			in_class[row_class] |= HOLDS_ROW | (group != DConstants::INVALID_INDEX ? REACHES_GROUP : 0);
 		}
 	}
-	return kept_groups;
+	const uint8_t instance = names_classes ? HOLDS_CLASS : HOLDS_ROW;
+	evaluated.row_group_ids.assign(num_rows, DConstants::INVALID_INDEX);
+	const auto emitted = evaluated.row_group_ids.data();
+	const bool every_kept_row = groups && kept_row_group_ids;
+	if (every_kept_row) {
+		kept_row_group_ids->assign(num_rows, DConstants::INVALID_INDEX);
+	}
+	for (idx_t row = 0; row < num_rows; row++) {
+		const auto group = group_of(row);
+		if (group == DConstants::INVALID_INDEX || !(in_group[group] & instance)) {
+			continue;
+		}
+		if (every_row || active[row]) {
+			emitted[row] = group;
+		}
+		if (every_kept_row) {
+			(*kept_row_group_ids)[row] = group;
+		}
+	}
+	const auto held =
+	    std::count_if(group_marks.begin(), group_marks.end(), [&](uint8_t marks) { return (marks & instance) != 0; });
+	return NumericCast<idx_t>(held + std::count(class_marks.begin(), class_marks.end(), HOLDS_ROW));
 }
 
 void ScaleAvgRows(CoefficientColumn &col, bool has_filter, const vector<bool> &filter_mask, idx_t num_rows,

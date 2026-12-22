@@ -1410,22 +1410,23 @@ EmittedClause DecideModelEmitter::Groups(idx_t root, bool counted) {
 		num_key_groups = container.groups.size();
 	}
 	const DecideKeyGroups key_groups {group_of, num_key_groups};
-	idx_t grouped_instances = 0;
 	vector<idx_t> kept_row_group_ids;
 	// A `per K:` that names classes constrains no row in none of them: each kept row's class.
 	auto &root_container = descent.Containers()[root];
-	vector<idx_t> class_of_row(kept, DConstants::INVALID_INDEX);
-	for (idx_t place = 0; place < kept; place++) {
+	const auto names_classes = clause.scope.per == DecideClauseScope::PerRole::NAMES_CLASSES;
+	vector<idx_t> class_of_row(names_classes ? kept : 0, DConstants::INVALID_INDEX);
+	for (idx_t place = 0; place < class_of_row.size(); place++) {
 		const auto slot = root_container.Slot(rows[place].second);
 		if (root_container.groups.InAClass(slot)) {
 			class_of_row[place] = slot;
 		}
 	}
-	const auto kept_groups = GroupRowsByShape(
-	    clause, kept, has_local_filters, active, keyed ? &key_groups : nullptr, class_of_row,
-	    tree.diagnose || clause.tightest_frame_bound ? &kept_row_group_ids : nullptr, evaluated, grouped_instances);
+	const auto grouped_instances =
+	    GroupRowsByShape(clause, kept, has_local_filters, active, keyed ? &key_groups : nullptr, class_of_row,
+	                     root_container.groups.size(),
+	                     tree.diagnose || clause.tightest_frame_bound ? &kept_row_group_ids : nullptr, evaluated);
 	if (keyed) {
-		Name(by, kept_groups, evaluated);
+		Name(by, evaluated);
 	}
 	// The classes each group's row stands for, which a diagnosis reports one by one (D28).
 	if (tree.diagnose) {
@@ -1608,11 +1609,12 @@ void DecideModelEmitter::Polynomial(idx_t root, const vector<pair<idx_t, idx_t>>
 	}
 }
 
-void DecideModelEmitter::Name(idx_t by, const vector<idx_t> &kept_groups, EvaluatedClauseColumns &evaluated) {
+void DecideModelEmitter::Name(idx_t by, EvaluatedClauseColumns &evaluated) {
 	// Each group is named by its key's values, which the solver input reads by its rank.
 	const auto values = input.key_values.size();
 	input.key_values.push_back(DecideGroupKeyValues(tree, descent, by));
-	for (auto group : kept_groups) {
+	evaluated.group_names.reserve(evaluated.num_groups);
+	for (idx_t group = 0; group < evaluated.num_groups; group++) {
 		evaluated.group_names.push_back({values, group});
 	}
 }

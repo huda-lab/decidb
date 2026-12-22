@@ -1156,6 +1156,14 @@ class TestPointErrors:
             word="(4.0 and 6.0) in the group t.product = 'A'",
         )
 
+    def test_an_equal_frame_bound_in_a_group_with_no_member(self, decidb_cli, scope_solver):
+        """The same two values in a group whose reducer's `when` keeps no row: 'A' has no instance, so nothing reads
+        its bound and only the cap holds there, while 'B' is held at its one value, 7."""
+        sql = _edge("sum(when t.product = 'B': x) by (t.product) = at(previous: t.v) over (t.period within t.product)")
+        members = reduce("sum", X, when=lambda r: r["product"] == "B", by=("product",))
+        clauses = [CAP, clause(eq(members, At(previous(), Col("v"), TIMELINE)))]
+        _judged(decidb_cli, scope_solver, sql, table_rows(EDGE, EDGE_ROWS), [Decision("x")], clauses, MAXIMIZE_X)
+
     @pytest.mark.parametrize(
         "clause_sql, body",
         [

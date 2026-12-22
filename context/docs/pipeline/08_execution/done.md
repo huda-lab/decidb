@@ -978,8 +978,8 @@ row; a group keeps its first row, not its values (late materialization). It then
 the groups by value through DuckDB's order-preserving sort key (`CreateSortKey`, ascending,
 NULLS LAST, as `ORDER BY` and TopN compare rows), built once per new group and compared
 bytewise: columns compare in key order, a relation column's NULL after every value. Each
-reader takes the groups its filters keep as a subsequence, renumbered `0..K'` in the same
-order, so a keyed decision's columns, a clause's group rows and a message's group labels
+reader names a group by that number, whether or not its filters keep a row of it, so a
+keyed decision's columns, a clause's group rows and a message's group labels
 never depend on row order. A key is computed only on rows some reader keeps: an entry
 records the rows it was computed on, and a reader needing rows outside them rebuilds it
 over both sets, so the numbering stays one.
