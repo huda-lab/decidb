@@ -108,13 +108,13 @@ removes.
 ## 6. What this means for DeciDB
 
 1. **Scenario tables are the input.** Practitioners' scenarios are another model's output and already sit in tables.
-   Declared distributions serve analysts without such a model, and generate the same shape
-   ([language.md](language.md) §3).
+   Distributions serve analysts without such a model, and `sample` turns one into scenarios
+   ([language.md](language.md) §3.3).
 2. **CVaR belongs beside the chance constraint.** It is what finance optimizes and regulators require, and over
    scenarios it is a linear program with continuous variables only. It is `expected(lowest n percent: e)`
-   ([language.md](language.md) §2.3).
+   ([language.md](language.md) §5.1).
 3. **`VERIFY` matches existing practice.** Backtesting is standard, and mandatory in banking
-   ([language.md](language.md) §5).
+   ([language.md](language.md) §6).
 4. **The annotation design matches the closest tools.** Analytic Solver and GAMS EMP keep the ordinary model and mark
    what is random; both allow only `<=` and `>=` in a chance constraint.
 5. **Recourse is common.** Two-stage and multi-stage models dominate energy and production planning. It is set aside

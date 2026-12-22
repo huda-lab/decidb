@@ -22,7 +22,7 @@ built; deck features not built yet are in [language/roadmap.md](language/roadmap
 | [pipeline/](pipeline/architecture.md) | The eight stages from SQL text to solved rows, how DeciDB attaches to DuckDB, where code lives, one query traced end to end | are changing or debugging the DECIDE query path |
 | [diagnostics/](diagnostics/README.md) | `DIAGNOSE` of an infeasible or unbounded query: the router, the elastic engine, ray diagnosis, shared foundations | are turning a solver failure into a smallest-edit diagnosis |
 | [direct_solve/](direct_solve/README.md) | Answering a proved problem class with relational operators instead of a solver: architecture, one folder per class | are working on a solver bypass |
-| [stochastic/](stochastic/README.md) | Not built: the proposed language for DECIDE over uncertain data (`SCENARIO JOIN`, `expected`, `lowest`, `highest`, `probability`, `VERIFY`) | are working on uncertain data |
+| [stochastic/](stochastic/README.md) | Not built: the proposed language for DECIDE over uncertain data (`SCENARIO JOIN`, `expected`, `probability`, `sample`, `VERIFY`) and what it means for the system | are working on uncertain data |
 | [testing/](testing/README.md) | How the suite judges an answer, what each area covers, open gaps | are adding tests or auditing coverage |
 | [performance/](performance/README.md) | Every benchmark, the measured findings, open questions | want to run a benchmark or plan performance work |
 | [operations/](operations/README.md) | Release workflow, the Python package, cross-platform portability | are cutting a release or building the wheel |
