@@ -142,8 +142,8 @@ struct DecideNode {
 	DecideTreePer per = DecideTreePer::ROW;
 	//! E: per key, G: by/path key, O: timeline key.
 	idx_t key = DConstants::INVALID_INDEX;
-	//! The fields the descent splits this node's entries by: what the descent and `Identity` read, where `signatures`
-	//! is what `Variants` reads.
+	//! The fields the descent splits this node's entries by: what the descent and `IdentityColumns` read, where
+	//! `signatures` is what `Variants` reads.
 	vector<DecideSignatureField> signature;
 	//! The decisions its own expressions read, a defined one among them, whether or not sigma names them.
 	vector<idx_t> decisions;

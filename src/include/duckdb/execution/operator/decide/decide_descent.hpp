@@ -51,6 +51,9 @@ public:
 	//! the chunk's own heap: no row refers to `source` afterwards.
 	void Append(DataChunk &source, const SelectionVector &selection, idx_t count);
 	Value GetValue(idx_t column, idx_t row) const;
+	//! `column` at `rows[0, count)`, at most STANDARD_VECTOR_SIZE rows, ascending and distinct, into `result`: the
+	//! chunk's own column where they are a chunk's rows.
+	void Read(idx_t column, const idx_t *rows, idx_t count, Vector &result) const;
 	//! The values of row `row`'s columns `begin` to `end`.
 	vector<Value> GetValues(idx_t row, idx_t begin, idx_t end) const;
 	//! The rows from `window * STANDARD_VECTOR_SIZE` on, at most STANDARD_VECTOR_SIZE of them.
@@ -213,6 +216,9 @@ public:
 	const vector<vector<vector<Value>>> &DecisionKeyValues() const {
 		return decision_key_values;
 	}
+	//! The instance of decision `variable` that `row` reads: a keyed decision's class there, a query-wide one's one, a
+	//! row's own.
+	idx_t Instance(idx_t variable, idx_t row) const;
 	//! Entry `entry` of `node`'s signature values (Signature), a decision's instance read off its row where the entry
 	//! holds none.
 	vector<Value> Signature(idx_t node, idx_t entry) const;

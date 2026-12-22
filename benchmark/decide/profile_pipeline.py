@@ -76,7 +76,7 @@ COLUMNS = (
 
 
 def discover() -> dict[str, Path]:
-    """Every q*.sql and p*.sql in queries/, ordered Q1..Q11 then P1..P4."""
+    """Every q*.sql and p*.sql in queries/, ordered Q1..Q11 then P1..P5."""
     found = {}
     for path in sorted((HERE / "queries").glob("[qp]*.sql")):
         match = re.match(r"([qp])(\d+)", path.stem)

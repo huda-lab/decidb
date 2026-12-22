@@ -44,4 +44,11 @@ private:
 	void Probe(DataChunk &keys, const SelectionVector *selection, idx_t count, idx_t *slots, idx_t &next);
 };
 
+//! Numbers `count` rows by the distinct values of their key, columns of `types`, in the order rows first read them:
+//! each row's number into `numbers`, and how many there are is returned. `read` gives the columns of the rows from
+//! `start` on, a window at a time, into a chunk of `types`. An empty key has one value.
+idx_t DecideNumberKeys(ClientContext &context, const vector<LogicalType> &types, idx_t count,
+                       const std::function<void(idx_t start, idx_t size, DataChunk &keys)> &read,
+                       unsafe_vector<idx_t> &numbers);
+
 } // namespace duckdb

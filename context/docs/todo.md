@@ -6,12 +6,8 @@ this file when it is empty.
 Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `operations/release_workflow.md`. Checks:
 `direct_solve/framework/todo.md` § How to work any task in these todo files.
 
-## 1. Quick
-- [ ] WEB-9 Publish the site without links to the code (the owner's push is left) — operations/todo.md § WEB-9
-
 ## 2. A faster, simpler executor (one lane)
-- [ ] EXE-1 Number variants with the hash table — pipeline/08_execution/todo.md § EXE-1
-- [ ] EXE-2 Group a clause's rows in vectors — pipeline/08_execution/todo.md § EXE-2 (needs: EXE-1)
+- [ ] EXE-2 Group a clause's rows in vectors — pipeline/08_execution/todo.md § EXE-2
 - [ ] EXE-3 Store the model's rows as one matrix — pipeline/06_model_formulation/todo.md § EXE-3
 - [ ] EXE-4 Write a native ABS's rows in bulk — pipeline/06_model_formulation/todo.md § EXE-4 (needs: EXE-3)
 - [ ] EXE-7 Hand the rows to the solver in one call — pipeline/07_solver/todo.md § EXE-7 (needs: EXE-3)
@@ -43,7 +39,7 @@ Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `op
 ## 7. Build the release (needs: 6) (one lane)
 - [ ] REL-3 Build the draft release — operations/todo.md § REL-3
 
-## 8. The website matches the release (needs: 1, 2, 3, 4, 5) (one lane)
+## 8. The website matches the release (needs: 2, 3, 4, 5) (one lane)
 - [ ] WEB-8 Lead the home page with decision-making — operations/todo.md § WEB-8
 - [ ] WEB-1 Show the DIAGNOSE relation of the release — operations/todo.md § WEB-1
 - [ ] WEB-2 Describe the fourteen problem classes — operations/todo.md § WEB-2

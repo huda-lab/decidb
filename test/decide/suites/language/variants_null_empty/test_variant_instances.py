@@ -31,8 +31,9 @@ from suites.diagnose.relation import rows as diagnose_rows
 from suites.diagnose.relation import run as run_diagnose
 from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import answer, dump_counts, scope_solver, table, table_rows  # noqa: F401 -- fixture
-from testkit.oracle.model import ObjSense, SolverStatus
-from testkit.judge.answer import judge_language
+from testkit.oracle.model import ObjSense, SolverStatus, VarType
+from testkit.judge.alignment import by_template
+from testkit.judge.answer import judge_against_oracle, judge_language
 from testkit.oracle.tolerance import SOLVER
 from testkit.judge.errors import INFEASIBLE
 
@@ -123,6 +124,35 @@ def test_a_row_in_no_by_group_is_a_variant_with_no_value(decidb_cli, scope_solve
     model = AnrModel(table_rows(COLUMNS, rows), decisions)
     assert len(model.instances(clauses[0])) == 1
     _judged(decidb_cli, scope_solver, sql, table_rows(COLUMNS, rows), decisions, clauses)
+
+
+def test_variants_are_numbered_across_vectors(decidb_cli, oracle_solver):
+    """About 3,300 distinct (`g`, `v`) in classes, more than a vector of 2,048: a row whose `g` is NULL lies in no
+    class, so the entries numbered are not a vector's own and span two (`DecideColumns::Read`). The reducer counts each distinct (`g`, `v`) once, and `per` bounds each class by its
+    least `v`. `testkit/oracle/language.py` compares every pair of rows, so the classes are stated one by one here."""
+    data = [(None if i % 3 == 0 else i % 2500, i % 7 + (3 if i < 4500 else 1)) for i in range(5000)]
+    values = {}
+    for g, v in data:
+        if g is not None:
+            values.setdefault(g, set()).add(v)
+    oracle_solver.create_model("variants_across_vectors")
+    for g, bounds in values.items():
+        oracle_solver.add_variable(f"x_{g}", VarType.CONTINUOUS, 0.0, float(min(bounds)))
+    oracle_solver.add_constraint({f"x_{g}": sum(bounds) for g, bounds in values.items()}, "<=", 20000.0)
+    weights = {g: 1.0 + g % 5 for g in values}
+    oracle_solver.set_objective({f"x_{g}": weights[g] * len(values[g]) for g in values}, ObjSense.MAXIMIZE)
+    oracle = oracle_solver.solve()
+    sql = """
+        SELECT DISTINCT g, x FROM (
+            SELECT g, x
+            FROM (SELECT CASE WHEN i % 3 = 0 THEN NULL ELSE i % 2500 END AS g,
+                         i % 7 + CASE WHEN i < 4500 THEN 3 ELSE 1 END AS v FROM range(5000) r(i)) t
+            DECIDE per t.g: x(REAL)
+            SUCH THAT per t.g: x <= t.v AND sum(per t.g: t.v * x) <= 20000
+            MAXIMIZE sum(per t.g, t.v: (1 + t.g % 5) * x)) WHERE g IS NOT NULL ORDER BY g"""
+    rows, columns = decidb_cli.execute(sql)
+    assert len(rows) == len(values)
+    judge_against_oracle(rows, columns, oracle, by_template({"x": "x_{g}"}))
 
 
 def test_equal_values_in_two_classes_stay_two_instances(decidb_cli, tmp_path):

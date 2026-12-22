@@ -234,10 +234,7 @@ vector<Value> DecideModelEmitter::Fallback(idx_t frame, idx_t row) const {
 		read.push_back(columns.FrameValue(j, row));
 	}
 	for (auto decision : tree.frame_reads.fallback_decisions[frame]) {
-		auto &scope = tree.variable_scopes[decision];
-		if (!scope.IsGlobal()) {
-			read.push_back(Value::UBIGINT(scope.IsKeyed() ? descent.DecisionRows()[scope.keyed_scope_idx][row] : row));
-		}
+		read.push_back(Value::UBIGINT(descent.Instance(decision, row)));
 	}
 	return read;
 }
@@ -270,7 +267,7 @@ DecideVariantDifference DecideModelEmitter::ObjectiveDifference(idx_t root, cons
 		return varies(starts[field] + 1, values);
 	};
 	// A frame's keys read at each entry's row: a position by its least spelling (D69), a timeline by its signature's
-	// values, and what its `else` reads compared as the variants compare it (Identity).
+	// values, and what its `else` reads compared as the variants compare it (IdentityColumns).
 	read.frame = [&](idx_t field) {
 		const auto f = node.signature[field].frame;
 		auto &map = gstate.frame_maps[f];
@@ -1016,94 +1013,139 @@ void DecideModelEmitter::Classes(idx_t root, const vector<pair<idx_t, idx_t>> &r
 	}
 }
 
-vector<Value> DecideModelEmitter::Identity(idx_t node, idx_t entry) const {
-	auto &container = descent.Containers()[node];
-	auto &fields = tree.nodes[node]->signature;
-	const auto starts = SignatureStarts(tree, *tree.nodes[node]);
-	// A clause that merges classes tells its variants apart by what its rows read, not by their class.
-	auto identity =
-	    DecideMergesClasses(*tree.nodes[node]) ? vector<Value>() : container.groups.Key(container.Slot(entry));
-	const auto read = descent.Signature(node, entry);
-	const auto row = container.rows[entry];
-	for (idx_t i = 0; i < fields.size(); i++) {
-		if (fields[i].kind != DecideSignatureFieldKind::FRAME) {
-			identity.insert(identity.end(), read.begin() + starts[i], read.begin() + starts[i + 1]);
-			continue;
-		}
-		// A frame by its keys (D82): the anchor's position, as its order key compares, when it reads
-		// relative to the anchor, else its timeline; and what its `else` reads where the anchor reaches it, at the row
-		// an entry stands for.
-		const auto f = fields[i].frame;
-		auto &map = gstate.frame_maps[f];
-		identity.push_back(Value::UBIGINT(tree.frames[f].Relative() ? map.peer[row] : map.timeline[row]));
-		auto fallback = Fallback(f, row);
-		identity.insert(identity.end(), fallback.begin(), fallback.end());
-	}
-	return identity;
-}
-
-DecideVariants DecideModelEmitter::Variants(idx_t node, const DecideSignature *signature, bool by_row) const {
-	auto &container = descent.Containers()[node];
+DecideVariants DecideModelEmitter::Variants(idx_t node_index, const DecideSignature *signature) const {
+	auto &container = descent.Containers()[node_index];
+	auto &groups = container.groups;
 	const auto entries = container.Count();
-	// They are numbered by value, their class's and then their fields', unless a field reads a decision's instance
-	// or a frame's keys, which number them by their first rows. No field reads a query-wide
-	// decision, which one instance holds for every class.
-	bool by_rows = false;
 	vector<idx_t> frames;
 	for (idx_t f = 0; signature && f < signature->fields.size(); f++) {
-		auto &field = signature->fields[f];
-		by_rows = by_rows || field.kind == DecideSignatureFieldKind::DECISION ||
-		          field.kind == DecideSignatureFieldKind::FRAME;
-		if (field.kind == DecideSignatureFieldKind::FRAME) {
-			frames.push_back(field.frame);
+		if (signature->fields[f].kind == DecideSignatureFieldKind::FRAME) {
+			frames.push_back(signature->fields[f].frame);
 		}
 	}
-	// A variant is a class of the node's key and the values its sigma reads. Entries are made in row order, so a
-	// variant's first entry holds its first row.
-	auto less = [](const vector<Value> &left, const vector<Value> &right) {
-		return DecideDescentKeyLess(left, right);
-	};
-	std::map<vector<Value>, idx_t, decltype(less)> variant_ids(less);
-	std::map<vector<Value>, idx_t, decltype(less)> class_ids(less);
-	vector<vector<Value>> identities(entries);
 	// The entries in a class of the node's key: a reducer reads no value of a row in none, which its operand holds
 	// (DecideNode::holds_rows_in_no_class). Each counts its class, as the classes are counted over the rows it keeps;
 	// one at an anchor where a frame its fields read reads nothing is no variant, since it has no instance (D84).
+	vector<bool> read_slots(groups.size(), false);
 	vector<idx_t> held;
 	for (idx_t e = 0; e < entries; e++) {
-		const auto row = container.rows[e];
-		if (!container.groups.InAClass(container.Slot(e))) {
+		if (!groups.InAClass(container.Slot(e))) {
 			continue;
 		}
-		class_ids.emplace(container.groups.Key(container.Slot(e)), 0);
+		read_slots[container.Slot(e)] = true;
+		const auto row = container.rows[e];
 		if (std::none_of(frames.begin(), frames.end(), [&](idx_t f) { return gstate.frame_maps[f].Absent(row); })) {
 			held.push_back(e);
-			identities[e] = Identity(node, e);
-			variant_ids.emplace(identities[e], row);
 		}
 	}
-	vector<pair<idx_t, const vector<Value> *>> order;
-	for (auto &variant : variant_ids) {
-		order.emplace_back(variant.second, &variant.first);
-	}
-	if (by_rows) {
-		std::sort(order.begin(), order.end());
-	}
 	DecideVariants result;
-	for (auto &id : class_ids) {
-		id.second = result.num_classes++;
+	// Each slot's class of the key: slots of several enclosing slots share one.
+	vector<idx_t> slots;
+	for (idx_t slot = 0; slot < read_slots.size(); slot++) {
+		if (read_slots[slot]) {
+			slots.push_back(slot);
+		}
 	}
-	for (auto &variant : order) {
-		variant_ids[*variant.second] = result.count++;
+	unsafe_vector<idx_t> classes;
+	result.num_classes = DecideNumberKeys(
+	    context, groups.keys.Types(), slots.size(),
+	    [&](idx_t start, idx_t size, DataChunk &keys) {
+		    for (idx_t c = 0; c < keys.ColumnCount(); c++) {
+			    groups.keys.Read(c, slots.data() + start, size, keys.data[c]);
+		    }
+	    },
+	    classes);
+	vector<idx_t> class_of_slot(groups.size(), DConstants::INVALID_INDEX);
+	for (idx_t i = 0; i < slots.size(); i++) {
+		class_of_slot[slots[i]] = classes[i];
 	}
-	if (!by_row) {
-		return result;
-	}
-	result.of_entry.assign(entries, DConstants::INVALID_INDEX);
 	result.class_of_entry.assign(entries, DConstants::INVALID_INDEX);
 	for (auto e : held) {
-		result.of_entry[e] = variant_ids[identities[e]];
-		result.class_of_entry[e] = class_ids[container.groups.Key(container.Slot(e))];
+		result.class_of_entry[e] = class_of_slot[container.Slot(e)];
+	}
+	// A variant is a class of the node's key and the values its sigma reads. Entries are made in row order, so a
+	// variant's first entry holds its first row.
+	const auto columns_read = IdentityColumns(node_index, result.class_of_entry);
+	vector<LogicalType> types;
+	for (auto &column : columns_read) {
+		types.push_back(column.type);
+	}
+	unsafe_vector<idx_t> variants;
+	result.count = DecideNumberKeys(
+	    context, types, held.size(),
+	    [&](idx_t start, idx_t size, DataChunk &keys) {
+		    for (idx_t c = 0; c < keys.ColumnCount(); c++) {
+			    columns_read[c].read(held.data() + start, size, keys.data[c]);
+		    }
+	    },
+	    variants);
+	result.of_entry.assign(entries, DConstants::INVALID_INDEX);
+	for (idx_t i = 0; i < held.size(); i++) {
+		result.of_entry[held[i]] = variants[i];
+	}
+	return result;
+}
+
+vector<DecideModelEmitter::IdentityColumn>
+DecideModelEmitter::IdentityColumns(idx_t node_index, const vector<idx_t> &class_of_entry) const {
+	auto &node = *tree.nodes[node_index];
+	auto &container = descent.Containers()[node_index];
+	vector<IdentityColumn> result;
+	// A number per entry.
+	auto add_ids = [&](std::function<idx_t(idx_t entry)> id) {
+		result.push_back({LogicalType::UBIGINT, [id](const idx_t *entries, idx_t count, Vector &keys) {
+			                  auto data = FlatVector::GetData<uint64_t>(keys);
+			                  for (idx_t i = 0; i < count; i++) {
+				                  data[i] = id(entries[i]);
+			                  }
+		                  }});
+	};
+	// A clause that merges classes tells its variants apart by what its rows read, not by their class.
+	if (!DecideMergesClasses(node)) {
+		add_ids([&](idx_t entry) { return class_of_entry[entry]; });
+	}
+	const auto starts = SignatureStarts(tree, node);
+	for (idx_t i = 0; i < node.signature.size(); i++) {
+		auto &field = node.signature[i];
+		if (field.kind == DecideSignatureFieldKind::FRAME) {
+			// A frame by its keys (D82): the anchor's position, as its order key compares, when it reads relative to
+			// the anchor, else its timeline; and what its `else` reads where the anchor reaches it.
+			const auto f = field.frame;
+			auto &keys = tree.frames[f].Relative() ? gstate.frame_maps[f].peer : gstate.frame_maps[f].timeline;
+			add_ids([&](idx_t entry) { return keys[container.rows[entry]]; });
+			// Whether it is reached follows from the frame's keys, and where it is not its columns hold 0.
+			auto &map = gstate.frame_maps[f];
+			for (auto j : tree.frame_reads.fallback_columns[f]) {
+				auto &values = columns.FrameColumn(j);
+				result.push_back({values.GetType(), [&](const idx_t *entries, idx_t count, Vector &keys) {
+					                  SelectionVector rows(count);
+					                  for (idx_t k = 0; k < count; k++) {
+						                  rows.set_index(k, container.rows[entries[k]]);
+					                  }
+					                  VectorOperations::Copy(values, keys, rows, count, 0, 0);
+				                  }});
+			}
+			for (auto decision : tree.frame_reads.fallback_decisions[f]) {
+				add_ids([&, decision](idx_t entry) {
+					const auto row = container.rows[entry];
+					return map.Missing(row) ? descent.Instance(decision, row) : DConstants::INVALID_INDEX;
+				});
+			}
+			continue;
+		}
+		for (auto value = starts[i]; value < starts[i + 1]; value++) {
+			const auto column = container.layout.signature[value];
+			if (column == DConstants::INVALID_INDEX) {
+				// A decision and its instance, which the entry's row gives; the decision is the field's.
+				const auto decision = field.decision;
+				add_ids([&, decision](idx_t entry) { return descent.Instance(decision, container.rows[entry]); });
+				break;
+			}
+			result.push_back({container.values.Types()[column],
+			                  [&container, column](const idx_t *entries, idx_t count, Vector &keys) {
+				                  container.values.Read(column, entries, count, keys);
+			                  }});
+		}
 	}
 	return result;
 }
@@ -1127,24 +1169,29 @@ vector<GroupName> DecideModelEmitter::NameVariants(idx_t root, const DecideSigna
 	auto &elements = DecideKeyElements(tree.keys, node.key);
 	SolverInput::KeyValues key_values;
 	key_values.names = node.compiled.texts;
-	vector<vector<Value>> values;
-	for (idx_t variant = 0; variant < entry_of.size(); variant++) {
-		const auto entry = entry_of[variant];
-		const auto slot = container.Slot(entry);
-		values.emplace_back();
-		for (idx_t i = 0; i < names.size(); i++) {
-			const auto collated = i < elements.size() && elements[i].collated;
-			values.back().push_back(collated ? container.groups.Spelling(slot).label[i]
-			                                 : columns.ValueAt(root, names[i], entry));
+	vector<shared_ptr<Vector>> values;
+	for (idx_t i = 0; i < names.size(); i++) {
+		values.push_back(columns.ValuesAt(root, names[i], entry_of));
+		for (idx_t variant = 0; i < elements.size() && elements[i].collated && variant < entry_of.size(); variant++) {
+			values[i]->SetValue(variant, container.groups.Spelling(container.Slot(entry_of[variant])).label[i]);
 		}
-		// And a collated position by its least spelling among its rows.
-		for (auto &position : node.compiled.position_names) {
-			values.back()[position.first] = columns.PositionName(position.second, first_rows[variant]);
+	}
+	// And a collated position by its least spelling among its rows.
+	for (auto &position : node.compiled.position_names) {
+		for (idx_t variant = 0; variant < first_rows.size(); variant++) {
+			values[position.first]->SetValue(variant, columns.PositionName(position.second, first_rows[variant]));
 		}
 	}
 	DecideNameVariants(
-	    signature.fields, elements.size(), [values](idx_t variant) { return values[variant]; }, class_of,
-	    variants_per_class, first_rows, key_values);
+	    signature.fields, elements.size(),
+	    [values](idx_t variant) {
+		    vector<Value> named;
+		    for (auto &column : values) {
+			    named.push_back(column->GetValue(variant));
+		    }
+		    return named;
+	    },
+	    class_of, variants_per_class, first_rows, key_values);
 	const auto named = input.key_values.size();
 	input.key_values.push_back(std::move(key_values));
 	vector<GroupName> result;
@@ -1342,7 +1389,7 @@ EmittedClause DecideModelEmitter::Groups(idx_t root, bool counted) {
 	if (clause.scope.per == DecideClauseScope::PerRole::NAMES_CLASSES &&
 	    clause.scope.signature != DConstants::INVALID_INDEX) {
 		auto &signature = tree.signatures[clause.scope.signature];
-		const auto variants = Variants(root, &signature, false);
+		const auto variants = Variants(root, &signature);
 		if (variants.count > variants.num_classes) {
 			op.RecordVariants(signature, "constraints", variants.count, variants.num_classes);
 		}
@@ -1608,9 +1655,8 @@ void DecideModelEmitter::ReadObjective(vector<TermFilterState> &linear_filters,
 	// is checked before any clause is read.
 	const auto signature =
 	    tree.objective_signature == DConstants::INVALID_INDEX ? nullptr : &tree.signatures[tree.objective_signature];
-	// Counted first, each row's variant read only for a second variant's message.
-	if (Variants(root, signature, false).count > 1) {
-		const auto variants = Variants(root, signature);
+	const auto variants = Variants(root, signature);
+	if (variants.count > 1) {
 		// Each variant at its first row's entry.
 		vector<idx_t> surviving(variants.count, DConstants::INVALID_INDEX);
 		const auto rows = DecideEntryRows(tree, descent, root);

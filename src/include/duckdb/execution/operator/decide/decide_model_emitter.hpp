@@ -33,9 +33,9 @@ struct EmittedClause {
 	vector<EvaluatedProductGroup> products;
 };
 
-//! The variants of a signature over the rows a node holds (language/guide.md §7.1, D70), numbered by value, and the
-//! classes of its key, numbered by the key's values: each entry's of the node, INVALID_INDEX for one the node does not
-//! hold in a class.
+//! The variants of a signature over the rows a node holds (language/guide.md §7.1, D70) and the classes of its key,
+//! numbered in the order the node's entries first read them: each entry's of the node, INVALID_INDEX for one the node
+//! does not hold in a class.
 struct DecideVariants {
 	vector<idx_t> of_entry;
 	vector<idx_t> class_of_entry;
@@ -249,11 +249,16 @@ private:
 	//! and the classes each stands for under DIAGNOSE.
 	void Classes(idx_t root, const vector<pair<idx_t, idx_t>> &rows, EmittedClause &clause);
 	//! The variants of `signature` (null: none, so its key's classes) over the rows `node` holds, its instances, in
-	//! the numbering of DecideVariants; with `by_row` false only how many there are.
-	DecideVariants Variants(idx_t node, const DecideSignature *signature, bool by_row = true) const;
-	//! What tells `entry` of `node` apart as a variant (language/guide.md §7.1, D70): its class of the node's key and
-	//! its sigma's values, a frame by its keys.
-	vector<Value> Identity(idx_t node, idx_t entry) const;
+	//! the numbering of DecideVariants.
+	DecideVariants Variants(idx_t node, const DecideSignature *signature) const;
+	//! A column of what tells entries apart: `read` gives it at `entries[0, count)`, ascending.
+	struct IdentityColumn {
+		LogicalType type;
+		std::function<void(const idx_t *entries, idx_t count, Vector &keys)> read;
+	};
+	//! What tells the entries of `node` apart as variants (language/guide.md §7.1, D70): their class of the node's key,
+	//! `class_of_entry`, and their sigma's values, a frame by its keys.
+	vector<IdentityColumn> IdentityColumns(idx_t node, const vector<idx_t> &class_of_entry) const;
 	//! What frame `frame`'s `else` reads at `row` (D82): whether the anchor reaches it, and
 	//! where it does, its terms' coefficients and its decisions' instances, which split a variant.
 	vector<Value> Fallback(idx_t frame, idx_t row) const;

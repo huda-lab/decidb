@@ -230,6 +230,23 @@ vector<Value> DecideColumns::GetValues(idx_t row, idx_t begin, idx_t end) const 
 	return values;
 }
 
+void DecideColumns::Read(idx_t column, const idx_t *rows, idx_t read, Vector &result) const {
+	if (rows[0] % STANDARD_VECTOR_SIZE == 0 && rows[read - 1] - rows[0] == read - 1) {
+		result.Reference(chunks[rows[0] / STANDARD_VECTOR_SIZE]->data[column]);
+		return;
+	}
+	SelectionVector selection(read);
+	for (idx_t done = 0; done < read;) {
+		const auto at = rows[done] / STANDARD_VECTOR_SIZE;
+		idx_t end = done;
+		for (; end < read && rows[end] / STANDARD_VECTOR_SIZE == at; end++) {
+			selection.set_index(end, rows[end] % STANDARD_VECTOR_SIZE);
+		}
+		VectorOperations::Copy(chunks[at]->data[column], result, selection, end, done, done);
+		done = end;
+	}
+}
+
 vector<Value> DecideNodeGroups::Key(idx_t slot) const {
 	D_ASSERT(!per_row);
 	return keys.GetValues(slot, 0, keys.Types().size());
@@ -1059,6 +1076,12 @@ idx_t DecideDescent::DecisionScope(idx_t variable, bool &global) const {
 	return scope.IsKeyed() ? scope.keyed_scope_idx : DConstants::INVALID_INDEX;
 }
 
+idx_t DecideDescent::Instance(idx_t variable, idx_t row) const {
+	bool global;
+	const auto scope = DecisionScope(variable, global);
+	return scope < tree.keyed_scopes.size() ? decision_rows[scope][row] : (global ? 0 : row);
+}
+
 vector<Value> DecideDescent::Signature(idx_t node_index, idx_t entry) const {
 	auto &node = *tree.nodes[node_index];
 	auto &container = containers[node_index];
@@ -1067,14 +1090,8 @@ vector<Value> DecideDescent::Signature(idx_t node_index, idx_t entry) const {
 	idx_t value = 0;
 	for (auto &field : node.signature) {
 		if (field.kind == DecideSignatureFieldKind::DECISION && layout.signature[value] == DConstants::INVALID_INDEX) {
-			// Its instance where its row reads it: a keyed decision's class there, a query-wide one's one, a row's
-			// own.
-			bool global;
-			const auto scope = DecisionScope(field.decision, global);
-			const auto row = container.rows[entry];
 			values.push_back(Value::UBIGINT(field.decision));
-			values.push_back(
-			    Value::UBIGINT(scope < tree.keyed_scopes.size() ? decision_rows[scope][row] : (global ? 0 : row)));
+			values.push_back(Value::UBIGINT(Instance(field.decision, container.rows[entry])));
 			value += 2;
 			continue;
 		}

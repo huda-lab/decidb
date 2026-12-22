@@ -77,9 +77,9 @@ public:
 	//! reads for its absence on the rows it keeps, and what its evaluation raised there, raised: no value is checked,
 	//! which the clause's read of the program does (Numbers). Empty where the program is NULL on no entry.
 	vector<bool> NullEntries(idx_t node, idx_t program, const vector<bool> &reads);
-	//! `program` on entry `entry` of `node`, as written: what a variant's name reads (DecideBody::names). What it
-	//! raises is never read: the descent read the same key, and the clause the same value.
-	Value ValueAt(idx_t node, idx_t program, idx_t entry);
+	//! `program` on the entries `entries` of `node`, as written: what its variants' names read (DecideBody::names).
+	//! What it raises is never read: the descent read the same key, and the clause the same value.
+	shared_ptr<Vector> ValuesAt(idx_t node, idx_t program, const vector<idx_t> &entries);
 	//! The entries of `node` its member tests keep (DecideNode::tests), the rows a reducer's terms are read on: its
 	//! other programs are read on these alone.
 	const vector<bool> &Tested(idx_t node);
@@ -102,6 +102,10 @@ public:
 	void ReadFrames(const vector<DecideFrameSpec> &frames, idx_t num_rows, vector<DecideFrameMap> &maps);
 	//! Frame column `column`'s value at `row` (DecideFrameReads::columns), as ReadFrames computed it.
 	Value FrameValue(idx_t column, idx_t row) const;
+	//! Frame column `column`, by row.
+	const Vector &FrameColumn(idx_t column) const {
+		return *frame_values.values[column];
+	}
 	//! The name of the position frame `frame` holds `row` at: its order key's least spelling over its rows (D69).
 	Value PositionName(idx_t frame, idx_t row) const;
 	//! Of the entries `reads` marks, the first of each instance of `node` in a class of its key, in row order: a

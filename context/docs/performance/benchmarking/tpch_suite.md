@@ -336,7 +336,7 @@ benchmark/decide/
 ├── view_results.py            # the viewer
 ├── queries/
 │   ├── q1_ilp_selection.sql ... q11_lp_allocation.sql
-│   ├── p1_lp_row_bound.sql ... p4_per_high_cardinality.sql   # pipeline profiler only
+│   ├── p1_lp_row_bound.sql ... p5_keyed_row_bound.sql   # pipeline profiler only
 │   └── manual.sql.example
 ├── databases/                 # gitignored
 └── results/                   # gitignored

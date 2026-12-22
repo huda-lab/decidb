@@ -409,8 +409,15 @@ vector<bool> DecideTreeColumns::NullEntries(idx_t node, idx_t program, const vec
 	return nulls;
 }
 
-Value DecideTreeColumns::ValueAt(idx_t node, idx_t program, idx_t entry) {
-	return Computed(node).programs[program].values->GetValue(entry);
+shared_ptr<Vector> DecideTreeColumns::ValuesAt(idx_t node, idx_t program, const vector<idx_t> &entries) {
+	auto &values = *Computed(node).programs[program].values;
+	SelectionVector selection(MaxValue<idx_t>(entries.size(), 1));
+	for (idx_t i = 0; i < entries.size(); i++) {
+		selection.set_index(i, entries[i]);
+	}
+	auto result = make_shared_ptr<Vector>(values.GetType(), MaxValue<idx_t>(entries.size(), 1));
+	VectorOperations::Copy(values, *result, selection, entries.size(), 0, 0);
+	return result;
 }
 
 //! `source`'s values at `selected` (INVALID for none, NULL) as `type`, a vector of `selected.size()` values.

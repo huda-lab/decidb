@@ -74,7 +74,14 @@ rows (`execution.tree_descent`) and the evaluation of each node's programs into 
 
 **Variant numbering.** The determination checks are gone (D70): a `per K:` clause in the per-row shape numbers its rows
 by key and signature (`DecideModelEmitter::Variants`) where its signature has a field, and nothing runs where it has
-none. Its cost on a 1M-row join is not measured.
+none. The entries' columns are hashed a window at a time (`DecideNumberKeys`), and a value is boxed only for a variant a
+message names. On `large`, 1,000,000 rows, Gurobi, one run each; "boxed" is the same step over a `std::map` of
+`vector<Value>`, at 24c3f2d0be:
+
+| Query | `execution.tree_model` boxed / hashed (ms) | Peak RSS boxed / hashed (MB) |
+|---|---|---|
+| P5: `per l_orderkey: x(INT)`, `x <= l_quantity` | 3,358 / 217 | 1,238 / 723 |
+| `x(BOOL)`, `per l_orderkey: x <= l_quantity` | 4,465 / 286 | 1,838 / 839 |
 
 ## Model construction
 

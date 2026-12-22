@@ -259,9 +259,8 @@ columns in a scan of their own.
   variant over its kept rows raises the message `DecideObjectiveTwiceMessage` builds (D72), reading the signature's
   fields from its root's entries (`ObjectiveDifference`), and a frame field's reason with `DecideFrameDifference`: two
   positions of one timeline, two timelines (which D75 refuses first), or two values its `else` reads, a NULL one value
-  (the tree compares the reads as `Identity` does). A clause in the per-row shape under `per K:` emits
-  one model row per variant of each class of K among its kept rows, its root's instances, numbered by value, its class's
-  and then its fields', or by first row where a field reads a decision's instance or a frame's keys, and placed by
+  (the tree compares the reads as `IdentityColumns` does). A clause in the per-row shape under `per K:` emits
+  one model row per variant of each class of K among its kept rows, its root's instances, numbered by first row, and placed by
   `DecideOneRowPerVariant`: on its first row, or the first
   with a value of the auxiliary the clause defines (D88). It is named by its class, or, where its class holds more than
   one variant, by `DecideNameVariants`: by what its class key and its fields read at its first
@@ -337,7 +336,7 @@ columns in a scan of their own.
   payload's and its `else`'s coefficients programs on its O, read on the rows its
   windows read and the anchors that reach the `else`, after every clause. A signature's frame field
   splits the variants by the frame's keys, the anchor's position as its order key compares when it reads relative to
-  the anchor, else its timeline, and by what its `else` reads where the anchor reaches it (`Identity`, `Fallback`); an
+  the anchor, else its timeline, and by what its `else` reads where the anchor reaches it (`IdentityColumns`, `Fallback`); an
   anchor where the frame reads nothing is no variant, though its class still counts, as the classes are counted over
   every kept row (so two variants of one class beside a class whose anchors read nothing are named by their class
   alone, both alike); the variants number by first row, and each is named by the frame's

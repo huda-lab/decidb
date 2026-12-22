@@ -112,4 +112,24 @@ void DecideKeyMap::FindOrCreate(DataChunk &keys, idx_t *slots, idx_t &next) {
 	}
 }
 
+idx_t DecideNumberKeys(ClientContext &context, const vector<LogicalType> &types, idx_t count,
+                       const std::function<void(idx_t start, idx_t size, DataChunk &keys)> &read,
+                       unsafe_vector<idx_t> &numbers) {
+	numbers.assign(count, 0);
+	if (types.empty()) {
+		return MinValue<idx_t>(count, 1);
+	}
+	DecideKeyMap map(context, types);
+	idx_t found = 0;
+	for (idx_t start = 0; start < count; start += STANDARD_VECTOR_SIZE) {
+		const auto size = MinValue<idx_t>(STANDARD_VECTOR_SIZE, count - start);
+		DataChunk keys;
+		keys.Initialize(context, types);
+		read(start, size, keys);
+		keys.SetCardinality(size);
+		map.FindOrCreate(keys, numbers.data() + start, found);
+	}
+	return found;
+}
+
 } // namespace duckdb

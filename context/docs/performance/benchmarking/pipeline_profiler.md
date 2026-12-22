@@ -26,7 +26,7 @@ in the CSV are kept and their runs are not repeated. Delete the CSV to start ove
 
 ## Queries
 
-The profiler discovers every `queries/q*.sql` and `queries/p*.sql`, ordered Q1 to Q11 then P1 to P4, and fills their
+The profiler discovers every `queries/q*.sql` and `queries/p*.sql`, ordered Q1 to Q11 then P1 to P5, and fills their
 `${...}` placeholders through `run_benchmarks.py`'s coefficient table for the `DATABASE` tier. The Q queries are the
 [TPC-H suite](tpch_suite.md#query-set). The P queries are simple shapes over `lineitem` that isolate one model size
 effect each:
@@ -37,6 +37,7 @@ effect each:
 | P2 | separable convex QP: no constraint couples the rows |
 | P3 | P2 plus one aggregate budget that couples every decision |
 | P4 | Boolean ILP with exactly one row per `l_orderkey` (a high-cardinality `per`: `per l_orderkey: sum(keep) by (l_orderkey) = 1`) |
+| P5 | one integer decision per `l_orderkey`, bounded by each of its rows: a clause of about a million variants |
 
 P4 has the shape direct solve answers, but a forced backend keeps every query on the solver path, so the profiler
 measures the solver on it.
