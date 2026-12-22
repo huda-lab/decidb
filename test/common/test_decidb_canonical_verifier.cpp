@@ -63,10 +63,8 @@ TEST_CASE("DeciDB canonical invariant verifier", "[decidb][canonicalize][verifie
 	bound.is_boolean_var = {false, false};
 	DecideCanonicalizer canonicalizer(*con.context, DECIDE_INDEX, bound);
 	auto canonical_of = [&](BoundDecideClause clause) {
-		duckdb::vector<BoundDecideClause> clauses;
-		clauses.push_back(std::move(clause));
-		canonicalizer.CanonicalizeClauses(clauses);
-		return std::move(clauses[0]);
+		canonicalizer.CanonicalizeClause(clause);
+		return clause;
 	};
 	auto bound_on_x = [&]() {
 		return Clause(Comparison(ExpressionType::COMPARE_LESSTHANOREQUALTO, DecideRef(0), DoubleConstant(5)));
@@ -133,7 +131,8 @@ TEST_CASE("DeciDB canonical invariant verifier", "[decidb][canonicalize][verifie
 		// Binding `+` reads the catalog.
 		con.BeginTransaction();
 		double offset = 0;
-		auto canonical = canonicalizer.CanonicalizeObjective(Clause(sum_of(DecideRef(0), DataRef())), offset);
+		auto canonical = Clause(sum_of(DecideRef(0), DataRef()));
+		canonicalizer.CanonicalizeObjective(canonical, offset);
 		REQUIRE_NOTHROW(canonicalizer.VerifyCanonicalObjective(canonical));
 	}
 

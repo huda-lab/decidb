@@ -167,7 +167,7 @@ classDiagram
         +Serialize()
     }
     class DecideCanonicalizer {
-        +CanonicalizeClauses()
+        +CanonicalizeClause()
         +CanonicalizeObjective()
         +VerifyCanonical()
         +ClassifyClause()
@@ -221,9 +221,9 @@ classDiagram
 - **`BindReducer()`** — a reducer's own `when`, `per` and `by`.
 
 ### `src/planner/decide/decide_canonicalizer.cpp` — stage 04
-- **`CanonicalizeClauses()` / `CanonicalizeObjective()`** — each clause record is canonicalized by itself.
+- **`CanonicalizeClause()` / `CanonicalizeObjective()`** — one clause record, canonicalized in place.
 - **`Decompose()` / `PeelScale()` / `BuildAdditive()`** — shared by both clauses.
-- **`ClassifyScoped()` / `ClassifyClause()`** — `PER_ROW` / `AGGREGATE` / `VALUE`, stored on the clause once.
+- **`ClassifyClause()`** — `PER_ROW` / `AGGREGATE` / `VALUE`, stored on the clause once.
 - **`VerifyCanonical()` / `VerifyCanonicalObjective()`** — non-mutating, throwing.
 
 ### `src/planner/decide/decide_product_form.cpp` — stage 04

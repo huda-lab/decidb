@@ -592,7 +592,7 @@ private:
 				ExtractObjectiveTupleTerm(expr, into, atom.sign);
 			} else {
 				// A tuple term beside the reducers: the canonicalizer admitted it as one value per group
-				// (ClassifyScoped), and execution counts it once in each group's row (CountOnce). A decision inside a
+				// (ClassifyClause), and execution counts it once in each group's row (CountOnce). A decision inside a
 				// reducer body (`SUM(cost * cap)`) is the reducer's, read with the coefficient of each row.
 				ExtractBodyTerms(expr, into, atom.sign);
 			}

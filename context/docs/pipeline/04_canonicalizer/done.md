@@ -29,13 +29,14 @@ no later layer partitions a comparison again.
 A third operation follows at the same place: the **shape check** (§3.11) judges the algebra of every clause on the
 canonical spelling, once.
 
-One boundary, three call sites, and there must not be a fourth:
+Every clause and objective takes the same in-place function (`CanonicalizeClause`, `CanonicalizeObjective`):
 
 | Entry point | Covers |
 |---|---|
-| `Binder::CreatePlan`, after `PlanSubqueries` | Constraints **and the objective** as written by the user |
-| `LogicalDecide::AddClause` | Constraints synthesized by `DecideOptimizer` |
+| `Binder::PlanDecide`, after `PlanSubqueries` | Constraints **and the objective** as written by the user |
+| `LogicalDecide::AddClause`, `RewriteBodies` | Constraints `DecideOptimizer` adds or rewrites |
 | `LogicalDecide::SetObjective` | Objectives rewritten by `DecideOptimizer` |
+| The tree construction (`decide_tree.cpp`) | Rows a helper definition owns (an ABS envelope, an L0 link, a body definition) |
 
 Assigning `bound.clauses` or `bound.objective` directly bypasses both
 canonicalization and verification. The shape check runs only at the first entry point, on what the user wrote.
@@ -52,8 +53,7 @@ Every rule of the pass is an identity for every input. There are five:
 - writing each product of decisions as a coefficient on the left times powers of its decision factors (§3.3b).
 
 The pass never multiplies out a power or a product of sums, never folds constants, and never opens `ABS`, `MIN`/`MAX`
-or a subquery. It is total (it never declines an input), pure (it returns a new tree), writes one spelling per meaning,
-and is a fixed point. The shape check runs right after it.
+or a subquery. It is total (it never declines an input), writes one spelling per meaning, and is a fixed point. The shape check runs right after it.
 
 ### What a rule must be
 
@@ -146,10 +146,9 @@ decision variables are `BoundColumnRefExpression`s on `decide_index`, variable
 scope is known, correlation was observed before flattening, and every expression
 carries DuckDB types and binder-inserted casts.
 
-The pass is **pure**: it takes its input by const reference and returns a new
-tree. This is load-bearing, not incidental — it keeps the as-written and canonical
-forms simultaneously live at each call site, which is what makes layered `EXPLAIN`
-a rendering job rather than a re-plumbing job.
+The pass rewrites the clause **in place** and reads everything else from the bound record (`BoundDecide`) where it is,
+so a caller hands it no list that could be missing or stale. `Binder::PlanDecide`, which shows a plan's as-written and
+canonical layers side by side, takes the written one before the call: `canonical_differs` compares the two trees.
 
 ### 3.2 Tree structure
 
@@ -186,9 +185,8 @@ body to the side, under the reducer's factor: `2 * max(x + 0.75) > 7` is `2 * ma
 0.75 > 7`. Adding one number to every row does not change which row is extreme, so this is
 exact; a column addend (`max(x + w)`) varies by row and stays. The constant then reaches the
 bound and a strict bound steps on `max(x)`, whole whenever `x` is. `SplitExtremumBody` is the
-split, and the binder's whole-number test reads the same split (`../02_binder/done.md`), so
-the two cannot disagree on what moves. A `MIN` or `MAX` that is not a term of the side (under
-a power) is not split, and the binder counts its whole body.
+split; the shape check's whole-number test runs after it, on what stays inside. A `MIN` or `MAX` that is not a term
+of the side (under a power) is not split, and the test counts its whole body.
 
 `ReadCanonicalAtoms` reads these atoms back from a canonical side, with each sign
 and any reducer factor, by the same spine walk `Decompose` uses. Readers of
@@ -227,7 +225,7 @@ times decision-bearing factors, each a linear form or an opaque term raised to a
 
 `NormalizeProducts` (`decide_product_form.cpp`) is a bottom-up rewrite rule over every decision-bearing `*` and
 whole-exponent `POWER` node, as DuckDB's `ArithmeticSimplificationRule` is over constant arithmetic. It runs after
-`DesugarNorms`, at the head of `CanonicalizeClauses` and `CanonicalizeObjective`, so the
+`DesugarNorms`, at the head of `CanonicalizeClause` and `CanonicalizeObjective`, so the
 additive pass below reads one spelling. The rule:
 
 - flattens `*`, the binder's casts over decisions, unary minus and `POWER(b, k)` for a whole `k`;
@@ -405,8 +403,8 @@ What may be a factor (`PeelScale`, the single place that judges it):
 The message names the decision's type (`INT`, `REAL`, `BOOL`), whether it divides or scales, and a compound factor by
 what it reads.
 
-The canonicalizer takes the `BOOL` decisions at construction (`is_boolean`, after `variable_scopes`, required by both
-constructors), since the factor's type is not in the bound tree.
+Which decisions are `BOOL` is read from the record (`BoundDecide::is_boolean_var`), since the factor's type is not in
+the bound tree.
 
 **Peeling runs to exhaustion.** `2 * (3 * SUM(x))` and `(SUM(x) / 2) / 3` each
 yield *one* factor: multipliers compose into `M`, divisors into `D`, and the
@@ -514,7 +512,7 @@ reason objectives get a boundary instead of their own normalizer.
 | **O6** | The result is a minimization. A `MAXIMIZE` objective is canonicalized as written, then, as the last step, every term's sign and the constant offset are negated (CVXPY's `FlipObjective`): `MAXIMIZE f` is `MINIMIZE -f`, the sign carried by each term, never by a factor. | — |
 
 **One sense.** Every stage after this one reads a minimization and the terms' signs.
-`LogicalDecide::written_sense` keeps the direction the user wrote, and only messages,
+`BoundDecide::sense` keeps the direction the user wrote, and only messages,
 `EXPLAIN`, the solver gate's message and two shown values read it: the timeout's best
 objective so far and DIAGNOSE's achievable objective, each the model value negated
 (`0.0 - v`) for a `MAXIMIZE` query. `SetObjective` takes a minimization, so an objective an
@@ -533,26 +531,26 @@ Two consequences:
   assigns, so the constant peeled from what the user wrote survives every later
   rewrite. `VerifyCanonicalObjective` asserts that re-canonicalizing a canonical
   objective peels *nothing*, which is what makes double-counting detectable.
-- **A decision-free objective is returned unchanged.** The binder refuses one before it reaches this stage.
+- **A decision-free objective is left unchanged.** The shape check refuses it right after.
 
 Because objectives are canonicalized, `TryMatchScaledAggregate` needs no
 escape for `AGG * factor`: every consumer sees `factor * AGG` or `AGG / factor`.
 
 ### 3.10 How a comparison becomes model rows
 
-`ClassifyScoped` reads every canonical comparison's decision side and names its shape
-(`ScopedShape`: `ROWS`, `AGGREGATE`, `VALUE`, `UNSUPPORTED`), the rule of
+`ClassifyClause` reads every canonical comparison's decision side and names its shape
+(`CanonicalConstraintClass`: `PER_ROW`, `AGGREGATE`, `VALUE`), the rule of
 ../../language/guide.md §6.4:
 
 | Decision side holds | Shape | Model rows |
 |---|---|---|
-| no reducer (a data-only reducer may sit on the bound side) | `ROWS` | one per kept row, or per class of an enclosing `per K:` |
+| no reducer (a data-only reducer may sit on the bound side) | `PER_ROW` | one per kept row, or per class of an enclosing `per K:` |
 | decision reducers sharing one `by` key, under whole-query factors, beside terms that are one value per group | `AGGREGATE` | one per `by` group of the kept rows |
 | anything else: a term beside a reducer finer than the `by` key, a factor that varies by row or is a `BOOL` decision, a second `by` key, a reducer inside another expression, a reducer holding a reducer (guide §5.5), a product of decisions beside a reducer with a query-wide decision in the clause (`sum(x) + b * s`) | `VALUE` | the value rewrite (stage 05): each decision reducer becomes a helper decision per `by` group (a nested one per group of its path key), then one row per class |
 | `AVG` under `<>` unless every term is a plain `AVG` | refused | *"AVG in a <> constraint beside another term, or with its own when or per, is not supported"* |
 
-In the objective, which has no shape, `CanonicalizeObjective` sets `holds_reducer` on the outermost reducer
-of each nest (`TagNestedObjectiveReducers`, D81): the shape of a nest
+In the objective, `CanonicalizeObjective` sets `holds_reducer` on the outermost reducer
+of each nest (`MarkNestedObjectiveReducers`, D81): the shape of a nest
 is decided here, once, and the value rewrite reads the field. A nest is a reducer over decisions holding another reducer
 over decisions (`ContainsDecisionReducer`). A reducer over data alone is one value per row, as in a constraint, so
 `MINIMIZE SUM(POWER(x - avg(score) by (g), 2))` is the objective's own quadratic, which HiGHS solves too.
@@ -568,10 +566,9 @@ s`) stays AGGREGATE: the quadratic builder counts it once per grouped row, as th
 one does (stage 06). A MIN or MAX beside another term, or under a factor whose sign is not known before the query
 runs, does not change the shape: the clause is AGGREGATE or VALUE by the rows above, and the extremum becomes a helper
 decision in either (stage 05). `PeelScale` lets a row-varying factor, or a `BOOL` decision, stay on a reducer as its
-scale (the comparison is then VALUE); any other decision is refused (§3.7). Refusals quote the query through
-`QuoteMessagesWith`: every column as written, a reducer with its
-scopes and `by`. `ClassifyClause` writes the shape on the clause as a
-`CanonicalConstraintClass` (`ROWS` is `PER_ROW`; `UNSUPPORTED` is refused; a body that is no comparison keeps
+scale (the comparison is then VALUE); any other decision is refused (§3.7). Refusals quote the query's text
+(`Quote`): every column as written, a reducer with its
+scopes and `by`. `ClassifyClause` writes the shape on the clause (a body that is no comparison keeps
 `INVALID`, no shape), so the linear form, direct solve and the bound-side rewrite all read one
 classification; a VALUE comparison reaching the linear form
 is an internal error (the rewrite did not run).
@@ -599,7 +596,7 @@ group's tightest bound covers (`=` refuses two), so the `per` adds no row; it na
 form reads as the clause's class key and a diagnosis reports one by one (D28).
 
 A row a function owns (an ABS envelope, an L0 link, a body definition) is canonicalized when the tree reads it
-(`CanonicalizeFunctionRow`): no scope decides its shape and no value rewrite follows, so its shape is read off the
+(`CanonicalizeClause`): no scope decides its shape and no value rewrite follows, so its shape is read off the
 row, aggregate where a decision reducer stands on its decision side.
 
 ### 3.11 The shape check
@@ -607,8 +604,7 @@ row, aggregate where a decision reducer stands on its decision side.
 `DecideShapeCheck` (`decide_shape_check.cpp`) is the one place the algebra of a clause is judged. It is the
 semantic-analysis pass of a compiler front end: the parser has refused syntax and the binder has refused what only it
 sees (`../02_binder/done.md` §2), and what remains is whether the model has a reading for each term. It runs in
-`Binder::CreatePlan` right after canonicalization, the constraints' after `CanonicalizeClauses` and the objective's after
-`CanonicalizeObjective`, and before frame placement, the signatures and `VerifyCanonical`. It reads the one spelling of
+`Binder::PlanDecide` right after canonicalization, once for the clauses and the objective, and before frame placement, the signatures and `VerifyCanonical`. It reads the one spelling of
 §3.3b, so a shape has one reading whichever way the user wrote it, and it runs only on what the user wrote. A
 comparison the canonicalizer rebuilds (a side swap, a moved term) keeps the location of the one it replaces, so a
 refusal keeps its caret.
@@ -691,17 +687,16 @@ The split is not made: the value route refuses the shape (`RefuseFractionalStep`
 ## 4. Classification and verification
 
 A clause's `shape` is `PER_ROW`, `AGGREGATE` or `VALUE` (a comparison
-the value rewrite turns into `PER_ROW`, §3.10), from `ClassifyScoped`; `INVALID` is a body with no shape.
+the value rewrite turns into `PER_ROW`, §3.10), from `ClassifyClause`; `INVALID` is a body with no shape.
 Aggregate rows admit only reducer-rooted decision terms and query-wide top-level terms:
 a term one value per group may sit beside the reducers (§3.10), while one finer than the
 `by` key makes the comparison VALUE. Physical extraction consumes this
 classifier rather than re-deciding from the mere presence of an aggregate.
-`ValidateCanonicalTree` throws `ClassifyScoped`'s refusal for an `INVALID` comparison,
-or an `InternalException` when a decision survived on the bound side, which no user
-query can cause.
+The tree construction throws an `InternalException` for a comparison that reaches it with no shape, which no
+user query can cause.
 
-Foldable decision-free bounds that evaluate to NULL are rejected here, with
-`COALESCE(...)` guidance, including rebuilt and reversed forms.
+A foldable bound that evaluates to NULL is refused here (`RefuseNullBound`: *"the bound 'NULL' is NULL"*), rebuilt and
+reversed forms included.
 
 `VerifyCanonical` / `VerifyCanonicalObjective` check the observable invariant
 without mutating the clause. They perform explicit decision-side and
@@ -734,9 +729,8 @@ pins both the debug-mode throwing behavior and the release-mode no-op via a
 
 ### Variant signatures
 
-`BuildConstraintSignatures` and `BuildObjectiveSignatures` read the canonical clauses, called
-once by `Binder::CreatePlan` right after `CanonicalizeClauses` and `CanonicalizeObjective` (a
-rewrite's clause entering through `AddClause` builds none). They record what each
+`BuildSignatures` reads the canonical clauses and objective, called once by `Binder::PlanDecide` (a
+rewrite's clause entering through `AddClause` builds none). It records what each
 scoped expression reads once per class (D70, [`../../language/guide.md`](../../language/guide.md)
 §7.1): a `per K:` clause (its `scope.signature`), a relation-qualified
 reducer over decisions (given a keyed scope of its own on the same key, its `per` retargeted
@@ -763,12 +757,11 @@ and is no field.
 
 ### Frame selectors
 
-A frame's marker -- the `BoundDecideReducerExpression` the binder bound it to, whose `frame` field names its entry of `frames` -- is
-a
+A frame's marker -- a `BoundDecideFrameExpression`, whose `frame` field names its entry of `frames` -- is a
 tuple term read at another row, never a reducer (`ContainsReducer`,
 `TryMatchScaledAggregate`): a frame over decisions sits left as any
-decision term does, one over data right, and it decides no shape. `PlaceFrames` and
-`PlaceObjectiveFrames`, run right after canonicalization, place each frame on the
+decision term does, one over data right, and it decides no shape. `PlaceFrames`,
+run right after the shape check, places each frame on the
 `DecideFrameSpec` the binder recorded: its timelines read the rows its path keeps (`rows`,
 the path rule, `../../language/guide.md` §5.5), split by its path's `by` keys and its
 `within` (`timeline_key`, a key-table entry made when new). Under a `per K` -- the
@@ -860,10 +853,9 @@ raising, so a single statement is enough and nothing has to survive an error.
 Each is a precondition on an earlier stage's promise ([`../architecture.md`](../architecture.md) § 3), a typed read,
 or debug-only:
 
-- **The verifier.** `VerifyCanonicalComparison`, `VerifyCanonicalTree` and `VerifyCanonicalObjectiveBody` run only in
+- **The verifier.** `VerifyCanonical`, `VerifyCanonicalComparison` and `VerifyCanonicalObjective` check only in
   a debug build (`test_decidb_canonical_verifier.cpp` drives them there).
-- **The binder.** A comparison with no decision on either side never reaches the orientation pass (the constraints
-  binder refuses it first); without that, the pass would swap it forever. The shape check admits only functions
+- **The binder.** The shape check admits only functions
   whose NULL handling is the default, so the special-NULL guard is a precondition.
 - **Typed reads.** `ReadProduct`'s coefficient of a one-factor product and `SourceClauseOf` throw an
   `InternalException` naming the stage that broke its promise.

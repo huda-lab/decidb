@@ -280,7 +280,7 @@ inline optional_ptr<const BoundAggregateExpression> DecideDataFold(const DecideN
 
 struct DecideTree {
 	idx_t input_column_count = 0;
-	//! The direction the objective was written in (LogicalDecide::written_sense): FEASIBILITY for none.
+	//! The direction the objective was written in (BoundDecide::sense): FEASIBILITY for none.
 	DecideSense written_sense = DecideSense::FEASIBILITY;
 	vector<unique_ptr<DecideNode>> nodes;
 	//! The clause roots holding a clause, numbered in leaf order (DecideBody::clause_index): the constraints first,

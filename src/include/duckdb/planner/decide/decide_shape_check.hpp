@@ -6,7 +6,7 @@
 // The one place the algebra of a DECIDE clause is judged.
 //===----------------------------------------------------------------------===//
 //
-// DecideShapeCheck runs once, in PlanSelectNode, right after canonicalization: every
+// DecideShapeCheck runs once, in Binder::PlanDecide, right after canonicalization: every
 // clause and the objective are in the one spelling (decide_product_form.hpp), so a
 // shape has one reading here, whatever way the user wrote it. It is the semantic-analysis
 // pass of a compiler front end, after the parser and the binder have refused only what
@@ -27,16 +27,13 @@
 #pragma once
 
 #include "duckdb/common/common.hpp"
-#include "duckdb/common/decide_source_info.hpp"
+#include "duckdb/planner/decide/decide_source_provenance.hpp"
 #include "duckdb/planner/expression.hpp"
 
 namespace duckdb {
 
 class ClientContext;
 class BoundComparisonExpression;
-struct DecideSourceNames;
-struct BoundDecideClause;
-struct DecideFrameSpec;
 
 //! A strict or <> comparison over a quantity that can take fractional values: `<`, `>` and `<>` step the bound onto
 //! the whole numbers, which is exact only on them.
@@ -49,13 +46,10 @@ bool DecideValueIsWholeNumbered(const Expression &expr, idx_t decide_index);
 
 class DecideShapeCheck {
 public:
-	DecideShapeCheck(ClientContext &context, idx_t decide_index, const DecideSourceNames &names,
-	                 const vector<DecideFrameSpec> &frames);
+	DecideShapeCheck(ClientContext &context, idx_t decide_index, const BoundDecide &bound);
 
-	//! Judge every comparison of the canonical clauses.
-	void CheckConstraints(const vector<BoundDecideClause> &clauses) const;
-	//! Judge the canonical objective.
-	void CheckObjective(const BoundDecideClause &objective) const;
+	//! Judge every comparison of the canonical clauses, then the canonical objective.
+	void Check() const;
 
 private:
 	//! One clause of the query, `whole`, read as `sides`: a comparison and its two sides, or the objective's body. It
@@ -74,9 +68,10 @@ private:
 
 	ClientContext &context;
 	idx_t decide_index;
-	const DecideSourceNames &names;
-	//! The frame selectors (LogicalDecide::frames), whose `else` stands in no bound tree.
-	const vector<DecideFrameSpec> &frames;
+	//! The bound record; a frame's `else` stands in no bound tree but there.
+	const BoundDecide &bound;
+	//! What a message quotes the user's text with.
+	DecideSourceNames names;
 };
 
 } // namespace duckdb

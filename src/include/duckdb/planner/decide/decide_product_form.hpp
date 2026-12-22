@@ -106,9 +106,8 @@ unique_ptr<Expression> BuildDecideProductCoefficient(ClientContext &context, con
 //! under a unary minus for a negative sign, plus `0 * t` for each of its zero terms.
 unique_ptr<Expression> BuildDecideProductForm(ClientContext &context, const DecideProductForm &form);
 
-//! A copy of `expr` with every decision-bearing product written in the one spelling.
-unique_ptr<Expression> NormalizeProducts(ClientContext &context, idx_t decide_index, const Expression &expr);
-void NormalizeProductsInPlace(ClientContext &context, idx_t decide_index, unique_ptr<Expression> &expr);
+//! Write every decision-bearing product of `expr` in the one spelling.
+void NormalizeProducts(ClientContext &context, idx_t decide_index, unique_ptr<Expression> &expr);
 
 //! The product `left * right` in the one spelling: the builder every pass that multiplies a decision-bearing term
 //! uses, so what it builds is already canonical.

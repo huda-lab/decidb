@@ -31,7 +31,7 @@ Each clause appears in up to three layers:
 | Layer | Marker | Shown when | Source |
 |---|---|---|---|
 | As written | none | always | the clause cut from the query by its span, `ConstraintSourceInfo::location` (`DecideSourceText::CutExpr`), set by `InitializeConstraintSourceInfo` on the bound tree before canonicalization |
-| Canonical | `≡` | canonicalization changed it (`ConstraintSourceInfo::canonical_differs`, which `DecideCanonicalizer::CanonicalizeClauses` reports) | `ConstraintSourceInfo::canonical_*`, set by `FinalizeConstraintSourceInfo` |
+| Canonical | `≡` | canonicalization changed it (`ConstraintSourceInfo::canonical_differs`, set by `Binder::PlanDecide` around `CanonicalizeClause`) | `ConstraintSourceInfo::canonical_*`, set by `FinalizeConstraintSourceInfo` |
 | Rewritten | `↳` | the optimizer changed it | the post-optimizer tree, walked at render time |
 
 A clause nothing touched stays one line, and a row that reads the same as the layer above is left out. The canonical
@@ -40,7 +40,7 @@ layer prints the spelling canonicalization wrote, with every product coefficient
 rewritten clause, the account lines (what the rewrite made of the construct) come first, then the rows. An account is
 a fact the rewrite recorded (`LogicalDecide::rewrite_accounts`), worded in one place by `RenderDecideRewriteAccount`
 (D27). The objective has the same layers (`written_objective`, cut from the `OBJECTIVE` span; `canonical_objective` and
-`objective_canonical_differs`, captured around `CanonicalizeObjective` in `Binder::CreatePlan`, where the flag still
+`objective_canonical_differs`, captured around `CanonicalizeObjective` in `Binder::PlanDecide`, where the flag still
 compares two renderings); rows a rewrite added
 for it have the objective's origin (`DecideRowOrigin::objective`) and print under `Objective:`. The canonical objective is a minimization
 (`../pipeline/04_canonicalizer/done.md` §3.9), and its layer renders in the sense written (`RenderWrittenSense`

@@ -185,11 +185,8 @@ void LogicalDecide::AddClause(ClientContext &context, BoundDecideClause clause) 
 
 void LogicalDecide::CanonicalizeClause(ClientContext &context, BoundDecideClause &clause) {
 	DecideCanonicalizer canonicalizer(context, decide_index, bound);
-	vector<BoundDecideClause> canonical;
-	canonical.push_back(std::move(clause));
-	canonicalizer.CanonicalizeClauses(canonical);
-	canonicalizer.VerifyCanonical(canonical[0]);
-	clause = std::move(canonical[0]);
+	canonicalizer.CanonicalizeClause(clause);
+	canonicalizer.VerifyCanonical(clause);
 }
 
 void LogicalDecide::SetObjective(ClientContext &context, BoundDecideClause objective) {
@@ -198,9 +195,8 @@ void LogicalDecide::SetObjective(ClientContext &context, BoundDecideClause objec
 		return;
 	}
 	DecideCanonicalizer canonicalizer(context, decide_index, bound);
-	DecideSourceNames names {bound.source_text, bound.keyed_scopes, bound.keys};
-	canonicalizer.QuoteMessagesWith(names);
-	bound.objective = canonicalizer.CanonicalizeObjective(objective, bound.objective_constant_offset);
+	canonicalizer.CanonicalizeObjective(objective, bound.objective_constant_offset);
+	bound.objective = std::move(objective);
 	canonicalizer.VerifyCanonicalObjective(bound.objective);
 }
 

@@ -1278,8 +1278,7 @@ Running last also guarantees every auxiliary variable created by `RewriteAbs`,
 `RewriteBilinear` and the value rewrite already exists before the box is sized.
 
 **Why here and not stage 04.** "Bound or row" looks like shape, which stage 04 owns,
-but stage 04's contract rules it out three times: that pass is pure (it returns a new
-tree; folding writes into bound arrays), it is total and never declines
+but stage 04's contract rules it out twice: that pass is total and never declines
 (folding leaves every comparison that is not a bound on one decision as it is), and §5 explicitly excludes choosing a
 solver formulation, which bound-versus-row is. Stage 05 already chooses formulations
 with types in scope and is forbidden only from evaluating *data* — a foldable literal

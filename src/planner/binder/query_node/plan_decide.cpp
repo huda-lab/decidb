@@ -24,46 +24,25 @@ unique_ptr<LogicalOperator> Binder::PlanDecide(BoundSelectNode &statement, uniqu
 	// flattening. Hold the owning slots: PlanSubqueries replaces the node in place,
 	// so the slot is what survives to be read afterward.
 	struct SourceSubquerySlot {
-		unique_ptr<Expression> *slot;
+		unique_ptr<Expression> &slot;
 		//! Where the subquery was written: flattening replaces the node, and the replacement is the same value.
 		optional_idx location;
+		//! False for a correlated one, recorded only so a rejection can call it a subquery.
+		bool query_wide;
 	};
-	vector<SourceSubquerySlot> uncorrelated_subquery_slots;
-	vector<SourceSubquerySlot> correlated_subquery_slots;
-	{
-		std::function<void(unique_ptr<Expression> &)> collect_subqueries = [&](unique_ptr<Expression> &slot) {
-			if (slot->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
-				auto &subq = slot->Cast<BoundSubqueryExpression>();
-				if (subq.subquery_type == SubqueryType::SCALAR) {
-					// Correlated ones are recorded only so a rejection can call
-					// them a subquery; they stay out of the query-wide set and
-					// are refused by the fail-safe default either way.
-					(subq.IsCorrelated() ? correlated_subquery_slots : uncorrelated_subquery_slots)
-					    .push_back({&slot, slot->GetQueryLocation()});
-				}
-				return;
+	auto &decide = statement.decide;
+	vector<SourceSubquerySlot> subqueries;
+	std::function<void(unique_ptr<Expression> &)> collect_subqueries = [&](unique_ptr<Expression> &slot) {
+		if (slot->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
+			auto &subquery = slot->Cast<BoundSubqueryExpression>();
+			if (subquery.subquery_type == SubqueryType::SCALAR) {
+				subqueries.push_back({slot, slot->GetQueryLocation(), !subquery.IsCorrelated()});
 			}
-			ExpressionIterator::EnumerateChildren(*slot, collect_subqueries);
-		};
-		for (auto &clause : statement.decide.clauses) {
-			clause.EnumerateExpressions(collect_subqueries);
+			return;
 		}
-		// The objective passes through the same canonicalization boundary, so it
-		// needs the same correlation evidence. Without this an UNCORRELATED
-		// subquery scaling a reducer (`(SELECT k) * MAX(x)`) is indistinguishable
-		// from a row-varying column after flattening, hits the fail-safe default,
-		// and is rejected for varying per row when it does not.
-		statement.decide.objective.EnumerateExpressions(collect_subqueries);
-		// A frame's order key and its fallback are data expressions read beside the
-		// clause, so a subquery in one carries the same evidence.
-		for (auto &frame : statement.decide.frames) {
-			for (auto *expr : {&frame.order, &frame.fallback}) {
-				if (*expr) {
-					collect_subqueries(*expr);
-				}
-			}
-		}
-	}
+		ExpressionIterator::EnumerateChildren(*slot, collect_subqueries);
+	};
+	decide.EnumerateExpressions(collect_subqueries);
 
 	// Flatten now, even when this select node is itself being planned inside an
 	// outer subquery's flattening. Ordinary clauses tolerate PlanSubqueries'
@@ -78,120 +57,76 @@ unique_ptr<LogicalOperator> Binder::PlanDecide(BoundSelectNode &statement, uniqu
 	const bool outer_flatten_state = is_outside_flattened;
 	is_outside_flattened = true;
 	// The clauses, and the data expressions beside them: a `by` key, a frame's order key and its fallback.
-	statement.decide.EnumerateExpressions(
-	    [&](unique_ptr<Expression> &expression) { PlanSubqueries(expression, root); });
+	decide.EnumerateExpressions([&](unique_ptr<Expression> &expression) { PlanSubqueries(expression, root); });
 	is_outside_flattened = outer_flatten_state;
 
 	// Read back what every scalar subquery became: the value a clause reads in its place, recorded with whether it
 	// is one value for the whole query (BoundDecide::computed_values).
-	auto record_flattened_values = [&](const vector<SourceSubquerySlot> &slots, bool query_wide) {
-		for (auto &entry : slots) {
-			auto *slot = entry.slot;
-			if (!slot || !*slot) {
-				continue;
-			}
-			(*slot)->SetQueryLocation(entry.location);
-			DecideComputedValue computed;
-			computed.value = (*slot)->Copy();
-			computed.query_wide = query_wide;
-			computed.subquery = true;
-			statement.decide.computed_values.push_back(std::move(computed));
-		}
-	};
-	record_flattened_values(uncorrelated_subquery_slots, true);
-	record_flattened_values(correlated_subquery_slots, false);
-	// Canonicalization: the single point at which the shape of a user-written
-	// constraint is decided (decision terms left, data right). Runs here rather
-	// than during binding because it needs bound expressions -- a decision
-	// variable is exactly a BoundColumnRefExpression on decide_index -- and
-	// because it must see the flattened form PlanSubqueries just produced.
-	// Everything the optimizer emits later is canonicalized by
-	// LogicalDecide::AddClause. Those two are the only call sites.
-	string written_objective;
-	string canonical_objective;
-	bool objective_canonical_differs = false;
-	DecideSourceNames message_names {statement.decide.source_text, statement.decide.keyed_scopes,
-	                                 statement.decide.keys};
-	// The variant signatures (D70), from the canonical clauses: one instance per class and distinct value of each
-	// scoped expression's fields.
-	DecideSignatures signatures {statement.decide.keyed_scopes, {}};
-	// Where each frame stands, from the canonical clauses: the rows its timelines read.
-	DecideFramePlacement frame_placement {
-	    statement.decide.frames, statement.decide.keys, statement.decide.keyed_scopes, {}};
-	{
-		DecideCanonicalizer canonicalizer(context, statement.decide_index, statement.decide);
-		canonicalizer.QuoteMessagesWith(message_names);
-		canonicalizer.frames = &statement.decide.frames;
-		// The algebra of every clause, judged once on the one spelling canonicalization wrote.
-		DecideShapeCheck shape_check(context, statement.decide_index, message_names, statement.decide.frames);
-		auto &clauses = statement.decide.clauses;
-		canonicalizer.CanonicalizeClauses(clauses, &statement.decide.constraint_sources);
-		// Before the walks below, which read a comparison that holds a decision.
-		shape_check.CheckConstraints(clauses);
-		canonicalizer.PlaceFrames(clauses, frame_placement);
-		canonicalizer.BuildConstraintSignatures(clauses, signatures);
-		for (auto &clause : clauses) {
-			canonicalizer.VerifyCanonical(clause);
-		}
-		FinalizeConstraintSourceInfo(clauses, statement.decide.constraint_sources, statement.decide.source_text,
-		                             statement.decide.keyed_scopes, statement.decide_index, &statement.decide.keys,
-		                             statement.decide.frames, statement.decide.computed_values);
-		auto skip_null_data = [&](unique_ptr<Expression> &expression) {
-			canonicalizer.SkipNullData(*expression, statement.decide.keyed_scopes, statement.decide.keys);
-		};
-		for (auto &clause : clauses) {
-			clause.EnumerateExpressions(skip_null_data);
-		}
-		// The objective is one side of a comparison, so it belongs to the same
-		// boundary. It carries no relation to orient, which is the only part of
-		// the constraint contract that does not apply to it.
-		if (statement.decide.objective.body) {
-			// The objective's counterpart to InitializeConstraintSourceInfo /
-			// FinalizeConstraintSourceInfo: written on the way in, canonical on the
-			// way out, captured around the one call that can change it. There is
-			// exactly one objective, so these are two strings rather than a registry.
-			DecideSourceNames objective_names {statement.decide.source_text, statement.decide.keyed_scopes,
-			                                   statement.decide.keys};
-			objective_names.decide_index = statement.decide_index;
-			// Both renderings are the plan's layers: the objective as bound and as canonicalized.
-			objective_names.written = false;
-			objective_names.frames = &statement.decide.frames;
-			// As for a clause: the text the user wrote, cut at the parser's OBJECTIVE span, and DeciDB's
-			// renderings before and after canonicalization to tell whether it changed. The rendering stands in
-			// for the text only for a statement built without the parser's text.
-			auto rendered_objective = RenderDecideObjective(statement.decide.objective, objective_names);
-			if (!statement.decide.source_text.Cut(statement.decide.source_text.tail_start, DecideSpanRole::OBJECTIVE,
-			                                      written_objective)) {
-				written_objective = rendered_objective;
-			}
-			statement.decide.objective = canonicalizer.CanonicalizeObjective(
-			    statement.decide.objective, statement.decide.objective_constant_offset, statement.decide.sense);
-			shape_check.CheckObjective(statement.decide.objective);
-			canonicalizer.PlaceObjectiveFrames(statement.decide.objective, frame_placement);
-			canonicalizer.BuildObjectiveSignatures(statement.decide.objective, signatures);
-			canonicalizer.VerifyCanonicalObjective(statement.decide.objective);
-			// The canonical objective is a minimization; its layer reads in the sense the user wrote, so the flip
-			// alone is no difference to show.
-			canonical_objective = RenderDecideObjective(statement.decide.objective, objective_names,
-			                                            statement.decide.sense == DecideSense::MAXIMIZE);
-			objective_canonical_differs = canonical_objective != rendered_objective;
-			statement.decide.objective.EnumerateExpressions(skip_null_data);
-		}
-		// A frame stands in one clause or in the objective, never nowhere: one the walks above missed would read
-		// every row as its timeline.
-		frame_placement.placed.resize(statement.decide.frames.size(), false);
-		for (idx_t i = 0; i < statement.decide.frames.size(); i++) {
-			if (!frame_placement.placed[i]) {
-				throw InternalException("DECIDE: frame %s is in no clause", statement.decide.frames[i].text);
-			}
-		}
+	for (auto &subquery : subqueries) {
+		subquery.slot->SetQueryLocation(subquery.location);
+		DecideComputedValue computed;
+		computed.value = subquery.slot->Copy();
+		computed.query_wide = subquery.query_wide;
+		computed.subquery = true;
+		decide.computed_values.push_back(std::move(computed));
 	}
 
-	statement.decide.signatures = std::move(signatures.signatures);
-	statement.decide.written_objective = std::move(written_objective);
-	statement.decide.canonical_objective = std::move(canonical_objective);
-	statement.decide.objective_canonical_differs = objective_canonical_differs;
-	auto decide_op = make_uniq<LogicalDecide>(statement.decide_index, std::move(statement.decide));
+	// Canonicalization: the point at which the shape of what the user wrote is decided (decision terms left, data
+	// right). Runs here rather than during binding because it needs bound expressions -- a decision
+	// variable is exactly a BoundColumnRefExpression on decide_index -- and
+	// because it must see the flattened form PlanSubqueries just produced.
+	DecideCanonicalizer canonicalizer(context, statement.decide_index, decide);
+	for (auto &clause : decide.clauses) {
+		auto written = clause.body->Copy();
+		canonicalizer.CanonicalizeClause(clause);
+		if (written->GetExpressionClass() == ExpressionClass::BOUND_COMPARISON) {
+			decide.constraint_sources[clause.origin.source_clause_id].canonical_differs =
+			    !Expression::Equals(*written, *clause.body);
+		}
+	}
+	// The plan's two layers of the objective, as bound and as canonicalized: the text the user wrote, cut at the
+	// parser's OBJECTIVE span, and DeciDB's renderings before and after, which tell whether canonicalization changed
+	// it. The first rendering stands in for the text only for a statement built without the parser's text.
+	DecideSourceNames objective_names {decide.source_text, decide.keyed_scopes, decide.keys};
+	objective_names.decide_index = statement.decide_index;
+	objective_names.written = false;
+	objective_names.frames = &decide.frames;
+	string rendered_objective;
+	if (decide.objective.body) {
+		rendered_objective = RenderDecideObjective(decide.objective, objective_names);
+		if (!decide.source_text.Cut(decide.source_text.tail_start, DecideSpanRole::OBJECTIVE,
+		                            decide.written_objective)) {
+			decide.written_objective = rendered_objective;
+		}
+		canonicalizer.CanonicalizeObjective(decide.objective, decide.objective_constant_offset, decide.sense);
+	}
+	// The algebra of every clause, judged once on the one spelling canonicalization wrote, and before the walks below,
+	// which read a comparison that holds a decision.
+	DecideShapeCheck(context, statement.decide_index, decide).Check();
+	canonicalizer.PlaceFrames(decide);
+	canonicalizer.BuildSignatures(decide);
+	for (auto &clause : decide.clauses) {
+		canonicalizer.VerifyCanonical(clause);
+	}
+	FinalizeConstraintSourceInfo(decide.clauses, decide.constraint_sources, decide.source_text, decide.keyed_scopes,
+	                             statement.decide_index, &decide.keys, decide.frames, decide.computed_values);
+	if (decide.objective.body) {
+		canonicalizer.VerifyCanonicalObjective(decide.objective);
+		// The canonical objective is a minimization; its layer reads in the sense the user wrote, so the flip
+		// alone is no difference to show.
+		decide.canonical_objective =
+		    RenderDecideObjective(decide.objective, objective_names, decide.sense == DecideSense::MAXIMIZE);
+		decide.objective_canonical_differs = decide.canonical_objective != rendered_objective;
+	}
+	auto skip_null_data = [&](unique_ptr<Expression> &expression) {
+		canonicalizer.SkipNullData(*expression);
+	};
+	for (auto &clause : decide.clauses) {
+		clause.EnumerateExpressions(skip_null_data);
+	}
+	decide.objective.EnumerateExpressions(skip_null_data);
+
+	auto decide_op = make_uniq<LogicalDecide>(statement.decide_index, std::move(decide));
 	// ABS aux vars, MIN/MAX indicator links and objective types are created by DecideOptimizer (runs after plan
 	// creation)
 	decide_op->AddChild(std::move(root));

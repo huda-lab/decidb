@@ -18,9 +18,9 @@
 
 namespace duckdb {
 
-DecideShapeCheck::DecideShapeCheck(ClientContext &context, idx_t decide_index, const DecideSourceNames &names,
-                                   const vector<DecideFrameSpec> &frames)
-    : context(context), decide_index(decide_index), names(names), frames(frames) {
+DecideShapeCheck::DecideShapeCheck(ClientContext &context, idx_t decide_index, const BoundDecide &bound)
+    : context(context), decide_index(decide_index), bound(bound),
+      names {bound.source_text, bound.keyed_scopes, bound.keys} {
 }
 
 void DecideShapeCheck::Refuse(const Expression &term, const string &problem) const {
@@ -136,8 +136,8 @@ void DecideShapeCheck::CheckFrames(const Expression &expr) const {
 	idx_t frame;
 	if (TryGetDecideFrame(expr, frame)) {
 		CheckFramePart(*expr.Cast<BoundDecideFrameExpression>().children[0]);
-		if (frames[frame].fallback) {
-			CheckFramePart(*frames[frame].fallback);
+		if (bound.frames[frame].fallback) {
+			CheckFramePart(*bound.frames[frame].fallback);
 		}
 		return;
 	}
@@ -360,8 +360,8 @@ void DecideShapeCheck::CheckClause(const BoundDecideClause &clause, const vector
 	}
 }
 
-void DecideShapeCheck::CheckConstraints(const vector<BoundDecideClause> &clauses) const {
-	for (auto &clause : clauses) {
+void DecideShapeCheck::Check() const {
+	for (auto &clause : bound.clauses) {
 		// A bound IN marker is a row with nothing to judge.
 		if (clause.body->GetExpressionClass() != ExpressionClass::BOUND_COMPARISON) {
 			continue;
@@ -370,11 +370,10 @@ void DecideShapeCheck::CheckConstraints(const vector<BoundDecideClause> &clauses
 		CheckClause(clause, {comparison.left.get(), comparison.right.get()});
 		CheckIntegerStep(comparison);
 	}
-}
-
-void DecideShapeCheck::CheckObjective(const BoundDecideClause &objective) const {
-	// The objective is the body of its clause: a `when` only chooses the rows.
-	CheckClause(objective, {objective.body.get()});
+	if (bound.objective.body) {
+		// The objective is the body of its clause: a `when` only chooses the rows.
+		CheckClause(bound.objective, {bound.objective.body.get()});
+	}
 }
 
 } // namespace duckdb

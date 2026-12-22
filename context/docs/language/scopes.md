@@ -56,12 +56,12 @@ the clause the user wrote.
 
 ## Canonicalizer — shape and checks
 
-`DecideCanonicalizer::ClassifyScoped` (`decide_canonicalizer.cpp`) reads a comparison's decision side once and picks
+`DecideCanonicalizer::ClassifyClause` (`decide_canonicalizer.cpp`) reads a comparison's decision side once and picks
 its shape ([guide.md §6.4](guide.md#64-how-a-clause-becomes-model-rows)):
 
 | Shape | When | Model rows |
 |---|---|---|
-| ROWS | no decision-bearing reducer | one per class, from its first kept row |
+| PER_ROW | no decision-bearing reducer | one per class, from its first kept row |
 | AGGREGATE | decision reducers sharing one `by` key, whole-query factors, terms beside that are one value per group (scope query-wide or the `by` key) | one per `by` group, under the group's tightest bound |
 | VALUE | anything else (a term beside a reducer finer than the `by` key, row-varying factor, different `by` keys, a reducer inside an expression, a product of decisions beside a reducer, a `MIN`/`MAX` beside another term with a `by`, a non-constant bound or a query-wide decision) | each decision reducer becomes a helper decision, one instance per `by` group; then one row per class |
 | UNSUPPORTED | `AVG` under `<>` with anything but plain `AVG`s | refused |
@@ -107,7 +107,7 @@ canonicalizer never opens a term, so a filtered or grouped reducer is one atom t
 - `RewriteScopedReducers` (VALUE shape, above), after `RewriteBilinear` and before the MIN/MAX passes. It also takes
   nested reducers (guide §5.5): the canonicalizer gives a clause that holds a nest the VALUE shape, and sets
   `holds_reducer` on the
-  outermost reducer of each nest in the objective (`TagNestedObjectiveReducers`, D81). Every reducer of a nest becomes
+  outermost reducer of each nest in the objective (`MarkNestedObjectiveReducers`, D81). Every reducer of a nest becomes
   a helper decision keyed by its path key (`DecideReducerPath`, `FindOrCreateDecidePathKey`), innermost first, over
   the rows its path keeps; a member is pinned on the side its readers push it, through `MIN` and `MAX` as through
   `SUM` and `AVG` (D79). The objective's `sum(per K:

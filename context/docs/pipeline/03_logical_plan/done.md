@@ -194,7 +194,7 @@ flattened subquery is even literally named `SUBQUERY`. Correlation is visible on
 So the operator is built in this order:
 
 1. **Collect**, from constraints **and the objective**, every `BOUND_SUBQUERY` of
-   `SubqueryType::SCALAR`, partitioned by `IsCorrelated()`. The owning *slot* is
+   `SubqueryType::SCALAR` (`BoundDecide::EnumerateExpressions`), with whether it is correlated. The owning *slot* is
    held, not the node — `PlanSubqueries` replaces the node in place.
 2. **Flatten** with `PlanSubqueries`.
 3. **Read back** what each slot became and **record** a copy of it as an entry of
@@ -204,8 +204,8 @@ So the operator is built in this order:
    value equals its entry (`Expression::Equals`) wherever a rewrite copies it. `IsDecideQueryWideValue` and
    `DecideHoldsSubqueryValue` are the two lookups; the canonicalizer, the optimizer and the tree hold the vector by
    reference, so an entry a rewrite appends is seen.
-4. **Canonicalize** constraints and objective, then verify (stage 04), then run the shape check on the canonical
-   spelling (stage 04, `../04_canonicalizer/done.md` §3.11).
+4. **Canonicalize** constraints and objective, run the shape check on the canonical spelling, place the frames,
+   build the signatures, then verify (stage 04, `../04_canonicalizer/done.md`).
 
 The objective is collected too, and must be: an uncorrelated `(SELECT k) * MAX(x)`
 is otherwise indistinguishable from a row-varying column and hits the fail-safe
@@ -224,10 +224,10 @@ leaves the node in place, and `RecursiveDependentJoinPlanner` finishes the job o
 the outer subquery has been peeled. Ordinary clauses tolerate that because nothing
 reads their expressions in between.
 
-A DECIDE clause does not. Step 5 runs in this same `CreatePlan`, and
-canonicalization copies the clauses — and `BoundSubqueryExpression::Copy()`
+A DECIDE clause does not. Step 4 runs in this same function, and
+copies the clauses — and `BoundSubqueryExpression::Copy()`
 throws by design. So the DECIDE block saves `is_outside_flattened`, forces it true
-across the two `PlanSubqueries` calls, and restores it. Layer 4's input contract is
+across the `PlanSubqueries` calls, and restores it. Layer 4's input contract is
 a subquery-free bound tree, so the flattening is not optional at this point.
 
 Without it, *any* subquery written inside a nested DECIDE fails with
@@ -260,8 +260,8 @@ and never the list.
 user wrote survives every later optimizer rewrite. A null objective clears the
 field.
 
-Together with the call in `Binder::PlanDecide`, these are the only places
-`DecideCanonicalizer` canonicalizes a clause or the objective.
+The other two callers of `DecideCanonicalizer::CanonicalizeClause` are `Binder::PlanDecide`, for what the user wrote,
+and the tree construction, for the rows a helper definition owns.
 
 ---
 
@@ -270,7 +270,7 @@ Together with the call in `Binder::PlanDecide`, these are the only places
 Grouped by who writes it:
 
 **From the binder** — `decide_index`, `bound.variables`, `bound.clauses`,
-`written_sense`, `bound.objective`, `is_boolean_var`,
+`bound.sense`, `bound.objective`, `is_boolean_var`,
 `variable_scopes`, `keys`, `keyed_scopes`, `constraint_sources`. `keys` is the one
 key table (`DecideKey`): every key the clauses write -- a declaration's `per K:`, a
 reducer's own `per K'`, a reducer's `by (G)`, a
@@ -565,7 +565,7 @@ location true is Clang's TreeTransform one (`../architecture.md` §3, `DecideRep
 alongside the `constraint_sources` registry that shares the same renderer. A registry entry (`ConstraintSourceInfo`)
 stores a clause once: its span (`location`, the query location of its comparison, a BETWEEN's shared by its two halves),
 the span of its canonical left side (`lhs_location`), the canonical text a plan shows (`canonical_lhs`, `canonical_cmp`,
-`canonical_rhs`) and `canonical_differs`, which the canonicalizer reports (`DecideCanonicalizer::CanonicalizeClauses`). The
+`canonical_rhs`) and `canonical_differs`, which `Binder::PlanDecide` sets by comparing the clause before and after `CanonicalizeClause`. The
 clause as written is cut from `DecideSourceText` by `location` where a plan or a message needs it. A clause whose two
 sides both read a decision (`ship <= capacity * open`) keeps `source_lhs` and `source_rhs`, DeciDB's own rendering of
 the two sides before canonicalization merged them, because the clause a repair edits is no text of the query. The span

@@ -782,16 +782,15 @@ public:
 	//! Add a clause to SUCH THAT, canonicalizing it on the way in.
 	//! This is the ONLY way a clause may enter LogicalDecide after planning,
 	//! and it exists so that constraints synthesized by DecideOptimizer (Big-M rows, an IN's links)
-	//! arrive in the same canonical shape as the ones the user wrote. Together with the canonicalization performed
-	//! in Binder::CreatePlan, it is one of exactly two call sites of DecideCanonicalizer for a new clause -- do not add
-	//! a third, and do not append to `bound.clauses` directly.
+	//! arrive in the same canonical shape as the ones the user wrote (Binder::PlanDecide): do not append to
+	//! `bound.clauses` directly.
 	void AddClause(ClientContext &context, BoundDecideClause clause);
 
-	//! Canonicalize `clause`, one of `bound.clauses`, again, in place: for a pass that rewrote its body where it sits.
 	//! EnumerateBodies for a rewrite (Template Method): each clause and the objective the callback marks
 	//! (DecideOwnedBody::changed) goes back through the canonicalizing boundary once, when the walk is over. No pass
 	//! canonicalizes what it changed by itself.
 	void RewriteBodies(ClientContext &context, const std::function<void(DecideOwnedBody &)> &callback);
+	//! Canonicalize `clause`, one of `bound.clauses`, again, in place: for a pass that rewrote its body where it sits.
 	void CanonicalizeClause(ClientContext &context, BoundDecideClause &clause);
 
 	//! Replace the objective, canonicalizing it on the way in. This is the objective's

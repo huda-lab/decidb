@@ -23,15 +23,14 @@
 //   - writing each product of decisions as a coefficient on the left times powers of
 //     its decision factors (NormalizeProducts, decide_product_form.hpp).
 // The pass never multiplies out a power or a product of sums, never folds constants,
-// and never opens ABS, MIN/MAX or a subquery. It is total, pure, one spelling per
+// and never opens ABS, MIN/MAX or a subquery. It is total, one spelling per
 // meaning, and a fixed point. Validation of the algebra runs once, right after it
 // (DecideShapeCheck), over that spelling.
 //
 // ONE SPELLING PER MEANING. Two inputs that mean the same thing leave this pass
 // spelled the same way, so no consumer has to know both. A reducer factor is always
 // `factor * AGG` or `AGG / factor` (see PeelScale). `norm(e, p)` arrives from the
-// binder as a SUM(e) aggregate whose alias names the order -- an aggregate whose
-// meaning is not what it says -- and leaves as its definition: `SUM(ABS(e))` for
+// binder as a reducer of kind NORM and leaves as its definition: `SUM(ABS(e))` for
 // p = 1, `SUM(POWER(e, 2))` for p = 2, `MAX(ABS(e))` for 'inf', each keeping the
 // order it was written with (BoundDecideReducerExpression::norm) so its text still reads as written. This
 // replaces one atom with another and opens nothing. The L0 order needs indicator
@@ -49,18 +48,15 @@
 // every consumer downstream to handle the declined case, which is precisely how
 // canonicalization came to be spread across five sites.
 //
-// PURITY: Canonicalize* take their input by const reference and return a new
-// tree, leaving the input untouched. This is deliberate and load-bearing for a
-// planned EXPLAIN feature that renders as-written / canonical / rewritten side
-// by side (see context/docs/language/explain.md): with a pure
-// function both forms are live at the call site, so that feature is a rendering
-// change rather than a re-plumbing job.
+// IN PLACE: CanonicalizeClause and CanonicalizeObjective rewrite the record they are
+// given. The planner, which shows a plan's written and canonical layers side by side
+// (context/docs/language/explain.md), records the written one before it calls them.
 //
-// CALL SITES. One boundary, two clauses, two producers -- and there must never be
-// a third producer:
-//   1. Binder::PlanSelectNode       -- everything the user wrote
-//   2. LogicalDecide::AddClause     -- constraints the optimizer emits
-//      LogicalDecide::SetObjective  -- objectives the optimizer rewrites
+// CALL SITES. Every clause takes the same function:
+//   1. Binder::PlanDecide           -- everything the user wrote
+//   2. LogicalDecide::AddClause, RewriteBodies, SetObjective
+//                                   -- what the optimizer emits or rewrites
+//   3. DecideTreeConstruction       -- the rows a helper definition owns
 //
 // OBJECTIVES SHARE THIS BOUNDARY. An objective is one SIDE of a comparison: no
 // relation to orient, no bound to separate, so the two side-partitioning rules do
@@ -86,17 +82,17 @@
 // one value for the whole query" is enforced.
 //
 // SHAPE IS DECIDED AT THIS BOUNDARY, each time it canonicalizes a clause, and stored on it
-// (BoundDecideClause::shape, group_key; ClassifyClause). After rebuilding, ClassifyScoped reads the
-// decision side as one of three shapes: ROWS (no decision reducer: one row per kept
+// (BoundDecideClause::shape, group_key; ClassifyClause), which reads the
+// decision side as one of three shapes: PER_ROW (no decision reducer: one row per kept
 // row or class), AGGREGATE (decision reducers sharing one `by` key beside query-wide
 // terms: one row per group) or VALUE (a decision reducer beside a per-row or keyed
 // decision, a row-varying factor or a second `by` key: the value rewrite replaces each
-// reducer by a helper decision). Only a decision on the bound side and the shapes
-// ClassifyScoped names in its refusal are rejected.
+// reducer by a helper decision). Only the shape ClassifyClause names in its refusal is
+// rejected.
 //
-// K1 is load-bearing: the physical operator has no partition logic of its own, and a
-// check throws when a decision variable reaches the RHS. So a rewrite that breaks K1
-// fails loudly instead of being silently folded. Any new
+// Decisions left, data right is load-bearing: the physical operator has no partition
+// logic of its own, and a check throws when a decision variable reaches the RHS. So a
+// rewrite that breaks it fails loudly instead of being silently folded. Any new
 // optimizer pass that mutates a constraint in place must go through
 // LogicalDecide::AddClause (which canonicalizes) rather than editing the
 // tree directly.
@@ -108,6 +104,7 @@
 #include "duckdb/common/enums/decide.hpp"
 #include "duckdb/common/unordered_set.hpp"
 #include "duckdb/planner/decide/decide_reducer_path.hpp"
+#include "duckdb/planner/decide/decide_source_provenance.hpp"
 #include "duckdb/planner/expression.hpp"
 #include "duckdb/planner/operator/decide/logical_decide.hpp"
 #include "duckdb/common/unordered_map.hpp"
@@ -118,7 +115,6 @@ class ClientContext;
 class BoundDecideReducerExpression;
 class BoundComparisonExpression;
 class BoundConjunctionExpression;
-struct DecideSourceNames;
 struct DecideProductForm;
 class BoundColumnRefExpression;
 class BoundFunctionExpression;
@@ -136,8 +132,6 @@ struct ScaledAggregateMatch {
 	bool divides = false;
 };
 
-bool TryMatchScaledAggregate(const Expression &expr, idx_t decide_index, ScaledAggregateMatch &result);
-
 //! One additive term of a canonical side, read back as canonicalization decomposed it.
 struct CanonicalAtom {
 	int sign;
@@ -152,36 +146,6 @@ struct CanonicalAtom {
 //! through `+`, `-` and binder casts over decision algebra by the same rule canonicalization decomposes with, so a
 //! reader of canonical trees cannot disagree with the pass that built them.
 vector<CanonicalAtom> ReadCanonicalAtoms(const Expression &side, idx_t decide_index);
-
-//! The additive terms of a MIN or MAX body as canonicalization splits it: a constant addend moves beside the reducer
-//! (`max(x + 0.5)` is `max(x) + 0.5`), every other term stays inside. The binder judges a strict bound on the terms
-//! that stay, so the two cannot disagree on what moves.
-struct ExtremumBody {
-	vector<pair<int, const Expression *>> kept;
-	vector<pair<int, const Expression *>> moved;
-};
-ExtremumBody SplitExtremumBody(const Expression &body, idx_t decide_index);
-
-//! What building the variant signatures of the user's clauses writes (LogicalDecide::signatures).
-struct DecideSignatures {
-	//! A relation-qualified reducer over decisions whose body has a field gets a scope of its own, appended here
-	//! (KeyedScopeInfo::signature), and the reducer names it.
-	vector<KeyedScopeInfo> &keyed_scopes;
-	vector<DecideSignature> signatures;
-};
-
-//! What placing the frame selectors of the user's clauses writes (PlaceFrames): each frame's
-//! place (DecideFrameSpec::rows, timeline_key, its D75 partition key), the keys its timelines
-//! and partitions are split by appended to the key table when new.
-struct DecideFramePlacement {
-	vector<DecideFrameSpec> &frames;
-	//! The key table, which placing appends the frames' timeline and partition keys to when new; the canonicalizer
-	//! reads the same vector (its `keys`).
-	vector<DecideKey> &keys;
-	const vector<KeyedScopeInfo> &keyed_scopes;
-	//! Which frames are placed: each stands in exactly one place.
-	vector<bool> placed;
-};
 
 //! What a norm of `body` and order `order` stands for (language/guide.md §5): 1 `SUM(ABS(e))`, 2 `SUM(POWER(e, 2))`,
 //! 'inf' `MAX(ABS(e))`, and 0 of data the count of its nonzero rows. Its type is the norm's: the binder gives it to the
@@ -205,40 +169,26 @@ public:
 	//! value like any column, so `abs(x - max(t.v) by (t.g))` holds none.
 	bool ContainsDecisionReducer(const Expression &expr) const;
 
-	//! `is_boolean[i]` says decision column `i` is declared BOOL (LogicalDecide::is_boolean_var), so a constraint may
-	//! multiply a reducer by one: `b * SUM(x)` is a product the value rewrite hands to the Boolean linearization. It
-	//! is required: a canonicalizer built without it would refuse `b * SUM(x)` as a product of
-	//! decisions, wherever it classifies a user's clause.
-	//! `keyed_scopes` gives each keyed decision's key (KeyedScopeInfo::key), which decides whether a keyed decision
-	//! beside a reducer is one value per group (ClassifyScoped). `keys` (LogicalDecide::keys) gives each key's
-	//! elements, which decide whether a `per` key holds a value by construction (ScopeKeyOf, the signatures).
-	//! `computed_values` (BoundDecide::computed_values) says which values are one for the whole query
-	//! (IsQueryWideConstant). The test is FAIL-SAFE: anything not listed is treated as row-varying. The reverse
-	//! framing (a deny-list of the relation's own bindings) reads the same for `weight` but silently admits a
-	//! CORRELATED subquery, which also flattens onto a fresh table index while being per-row by construction.
-	//! The canonicalizer reads the three vectors as they are when it asks, so entries added later are seen.
+	//! Reads everything from `bound`, where it is, so what is added to the record later is seen. Which values are one
+	//! for the whole query (BoundDecide::computed_values, IsQueryWideConstant) is a FAIL-SAFE list: anything not on
+	//! it is treated as row-varying. The reverse framing (a deny-list of the relation's own bindings) reads the same
+	//! for `weight` but silently admits a CORRELATED subquery, which also flattens onto a fresh table index while
+	//! being per-row by construction.
 	DecideCanonicalizer(ClientContext &context, idx_t decide_index, const BoundDecide &bound);
 
-	//! Canonicalize the clauses of SUCH THAT in place: each body, with its clause's scope; a `when` carries no
-	//! algebra and is only rewritten to the one spelling. With `sources`, it reports in each clause's
-	//! `canonical_differs` whether canonicalization changed that clause (its source clause names it).
-	void CanonicalizeClauses(vector<BoundDecideClause> &clauses, vector<ConstraintSourceInfo> *sources = nullptr) const;
+	//! Canonicalize a clause of SUCH THAT, or a row a helper definition owns (an ABS envelope, an L0 link), in place:
+	//! its body, its `query_wide_bound`, its shape and its `group_key`. A `when` carries no algebra and is only
+	//! rewritten to the one spelling. Refuses a bound that is NULL before the query runs.
+	void CanonicalizeClause(BoundDecideClause &clause) const;
 
-	//! Canonicalize one row a function made after the clauses were canonicalized (an ABS envelope, an L0 link, a
-	//! body definition row): a copy with the same spelling and the same classification as a clause.
-	BoundDecideClause CanonicalizeFunctionRow(const BoundDecideClause &row) const;
-
-	//! The variant signature of every scoped expression of the canonical clauses with a field
-	//! (language/guide.md §7.1; D70): each `per K:` clause, which names it (DecideClauseScope::signature), and
-	//! each relation-qualified reducer over decisions, given a scope of its own (KeyedScopeInfo::signature). Its
-	//! fields are the columns its tuple terms read (D83), its frames (D82) and decisions outside reducers, and the
-	//! reducers' `by` keys; a field the key holds by construction is none. Called once, by the planner, right after
-	//! CanonicalizeClauses.
-	void BuildConstraintSignatures(vector<BoundDecideClause> &clauses, DecideSignatures &out) const;
-
-	//! The objective's signature, its `scope.signature` -- it is produced once (D72), so execution refuses a field with
-	//! a second value -- and its qualified reducers', after CanonicalizeObjective.
-	void BuildObjectiveSignatures(BoundDecideClause &objective, DecideSignatures &out) const;
+	//! The variant signature of every scoped expression of the canonical clauses and objective with a field
+	//! (language/guide.md §7.1; D70), appended to `decide`, the record this canonicalizer reads: each `per K:` clause,
+	//! which names it (DecideClauseScope::signature); each relation-qualified reducer over decisions, given a scope of
+	//! its own (KeyedScopeInfo::signature); and the objective, which is produced once (D72), so execution refuses a
+	//! field of it with a second value. The fields are the columns its tuple terms read (D83), its frames (D82) and
+	//! decisions outside reducers, and the reducers' `by` keys; a field the key holds by construction is none. Called
+	//! once, by the planner.
+	void BuildSignatures(BoundDecide &decide) const;
 
 	//! The signature fields `expr` reads (D70, D82, D83), appended to `fields` unless there or held by `key` already: a
 	//! decision by instance, a reducer's `by` key, a frame by its keys, and data by each column it reads.
@@ -249,27 +199,13 @@ public:
 	//! signature leaves out though its value differs between classes, or a frame, which reads another row.
 	bool MergesClasses(const Expression &clause, idx_t key) const;
 
-	//! Where every frame selector of the canonical clauses stands (language/guide.md §5.6): the rows its
-	//! timelines read, which are its scoped expression's path rows (§5.5); the key they are grouped by, the path's
-	//! `by` keys then `within`; the comparison it is written in; and whether it is inside a reducer
-	//! (DecideFrameSpec::rows, timeline_key, source_clause_id, reduced). Records the partition check (D75) of each
-	//! frame a `per` key reads directly -- a clause's `per K:`, or a reducer's own `per` -- unless the key determines
-	//! its timeline already (DecideFrameSpec::partition_key). Refuses a reducer that may read no member under `abs`
-	//! inside another reducer over decisions (D88). Called once, by the planner, after CanonicalizeClauses.
-	void PlaceFrames(const vector<BoundDecideClause> &clauses, DecideFramePlacement &placement) const;
-	//! The same for the objective, after CanonicalizeObjective. Its root has one class (D72), whose fields the
-	//! objective's signature checks, so only a reducer's own `per` gets a partition check there.
-	void PlaceObjectiveFrames(const BoundDecideClause &objective, DecideFramePlacement &placement) const;
-	//! The frames a signature field may name (LogicalDecide::frames); null when the plan has none. Set by the
-	//! planner before it builds the signatures.
-	const vector<DecideFrameSpec> *frames = nullptr;
-
-	//! Quote expressions in the scope refusals as the query writes them, from
-	//! these names, rather than through the bound tree's own names. Set by the planner,
-	//! which alone has them; `names` must outlive the canonicalizer.
-	void QuoteMessagesWith(const DecideSourceNames &names) {
-		message_names = &names;
-	}
+	//! Where every frame selector of the canonical clauses and objective stands (language/guide.md §5.6), written to
+	//! `decide`, the record this canonicalizer reads: the rows its timelines read, which are its scoped expression's
+	//! path rows (§5.5), and the key they are grouped by, the path's `by` keys then `within` (DecideFrameSpec::rows,
+	//! timeline_key). Records the partition check (D75) of each frame a `per` key reads directly -- a clause's
+	//! `per K:`, a reducer's own `per`, or the objective's one class (D72) -- unless the key determines its timeline
+	//! already (DecideFrameSpec::partition_key). Called once, by the planner, before BuildSignatures.
+	void PlaceFrames(BoundDecide &decide) const;
 
 	//! True when `expr` evaluates to a single value for the entire query, so it may
 	//! scale a reducer. Constants qualify by folding; a column ref qualifies only by
@@ -278,14 +214,14 @@ public:
 	//! a CORRELATED subquery, which is per-row and must not qualify.
 	bool IsQueryWideConstant(const Expression &expr) const;
 
-	//! Canonicalize a bound DECIDE objective: its body; its `when` is kept. Pure -- `objective` is untouched.
+	//! Canonicalize a bound DECIDE objective in place: its body and its shape; its `when` as a clause's.
 	//!
 	//! An objective is structurally ONE SIDE of a comparison. There is no relation to
 	//! orient and no bound to separate, so the two side-partitioning rules (decisions
 	//! left, data right) have no analogue here. Everything else this boundary owns
 	//! applies unchanged -- additive decomposition, decision-aware
 	//! cast transparency, and one spelling for a reducer scale -- and is SHARED with
-	//! CanonicalizeClauses rather than reimplemented, which is the whole reason
+	//! CanonicalizeClause rather than reimplemented, which is the whole reason
 	//! objectives get a boundary instead of their own normalizer.
 	//!
 	//! Additive decision-free terms are folded into `out_constant_offset`, which is
@@ -299,11 +235,11 @@ public:
 	//! The result is always a minimization. `sense` is the direction the objective was written in: MAXIMIZE writes
 	//! `f` as `-f`, the flip carried by the sign of each term, never by a factor, and it is the last step (the
 	//! objective is canonicalized as written, so like terms merge as in a MINIMIZE). Every stage after this one reads a
-	//! minimization; what the user wrote is LogicalDecide::written_sense, which only messages, EXPLAIN and a shown
+	//! minimization; what the user wrote is BoundDecide::sense, which only messages, EXPLAIN and a shown
 	//! value read. An objective an optimizer rewrite hands back (LogicalDecide::SetObjective) is a minimization
 	//! already.
-	BoundDecideClause CanonicalizeObjective(const BoundDecideClause &objective, double &out_constant_offset,
-	                                        DecideSense sense = DecideSense::MINIMIZE) const;
+	void CanonicalizeObjective(BoundDecideClause &objective, double &out_constant_offset,
+	                           DecideSense sense = DecideSense::MINIMIZE) const;
 
 	//! A reducer skips a row whose data it reads is NULL, as SQL's does (deck p. 50): for each
 	//! reducer over decisions, every data value its body reads where a NULL makes the summand
@@ -311,8 +247,8 @@ public:
 	//! itself (`COALESCE`) is not looked into. Runs on the canonical tree, before any rewrite
 	//! copies a reducer's `when`, and after the clause's texts are recorded. A keyed decision
 	//! the body reads has no value on a row whose written key column is NULL, so that column
-	//! is tested too (`scopes` and `keys` name each decision's key).
-	void SkipNullData(Expression &expr, const vector<KeyedScopeInfo> &scopes, const vector<DecideKey> &keys) const;
+	//! is tested too.
+	void SkipNullData(Expression &expr) const;
 
 	//! Assert the structural invariant owned by this boundary. This is deliberately
 	//! non-mutating and throws InternalException: once binding/canonicalization has
@@ -346,13 +282,13 @@ private:
 	//!           reducers alike -- must be on the bound side
 	//!
 	//! A data-only reducer is RIGHT: the right-hand side evaluates any DuckDB aggregate over its
-	//! groups, so K1 reads decisions left, data right, with no third case.
+	//! groups, so there is no third case.
 	enum class Placement : uint8_t { LEFT, RIGHT };
 
-	//! The one writer of a record's shape and of the `by` key of its aggregate shape (BoundDecideClause::shape,
+	//! The one writer of a clause's shape and of the `by` key of its aggregate shape (BoundDecideClause::shape,
 	//! group_key): a function of the canonical body and the scope, set each time the boundary canonicalizes the
-	//! record (R29). An objective takes the VALUE shape or none.
-	void ClassifyClause(BoundDecideClause &clause, Clause role) const;
+	//! clause (R29, language/guide.md §6.4). An AVG in a `<>` clause beside another term is refused.
+	void ClassifyClause(BoundDecideClause &clause) const;
 
 	//! One additive term of a comparison side. `expr` is borrowed from the input
 	//! tree and is only ever copied, never mutated. Binder-inserted casts over the
@@ -449,7 +385,7 @@ private:
 	//! runs: `b`, `2 * b`. A reducer under such a factor takes the VALUE shape.
 	bool IsBooleanFactor(const Expression &expr) const;
 	//! The scope of a tuple term, as a key of the key lattice (JoinDecideKeys): the join of its factors' scopes. A
-	//! decision has its own key (decision_keys); data `data_key` -- the enclosing `per` key -- where that key holds it
+	//! decision has its own key; data `data_key` -- the enclosing `per` key -- where that key holds it
 	//! by construction (one of its elements), else DECIDE_ROW_KEY, since a value the key does not hold may take several
 	//! values in a class (D70); and a value known for the whole query the empty key.
 	idx_t ScopeKeyOf(const Expression &expr, idx_t data_key) const;
@@ -468,46 +404,30 @@ private:
 	Placement Classify(const Expression &expr) const;
 
 	bool ReferencesDecideVar(const Expression &expr) const;
-	//! `sources` (null for none) gives a clause's span, which an error points at where the comparison has none.
-	void ValidateCanonicalComparison(const BoundComparisonExpression &comparison, idx_t source_clause_id,
-	                                 const vector<ConstraintSourceInfo> *sources) const;
-	//! A copy of `expr` with every norm marker of order 1, 2 or 'inf' replaced by its
-	//! definition, or nullptr when there is none to replace.
-	unique_ptr<Expression> DesugarNorms(const Expression &expr) const;
-	void DesugarNormsInPlace(unique_ptr<Expression> &expr) const;
+	//! Refuse a comparison whose bound is NULL before the query runs.
+	void RefuseNullBound(const BoundDecideClause &clause) const;
+	//! Replace every norm marker with an expression for a definition by that definition.
+	void DesugarNorms(unique_ptr<Expression> &expr) const;
 	unique_ptr<Expression> BindAggregate(DecideReducerKind kind, unique_ptr<Expression> child) const;
 	//! `from`'s kind over `child`, carrying its alias, facts and `when`.
 	unique_ptr<Expression> RebindReducer(const BoundDecideReducerExpression &from, unique_ptr<Expression> child) const;
-	unique_ptr<Expression> CanonicalizeComparisonInternal(const Expression &comparison) const;
-	unique_ptr<Expression> CanonicalizeObjectiveInternal(const Expression &objective, double &out_constant_offset,
-	                                                     bool negate) const;
+	void CanonicalizeComparison(BoundComparisonExpression &comparison) const;
 
 	void VerifyCanonicalComparison(const BoundComparisonExpression &comparison) const;
-
-	//! The canonical form of a clause's body: a comparison canonicalized, any other body (an IN, a placeholder) as
-	//! it is.
-	unique_ptr<Expression> CanonicalizeClauseBody(const Expression &body) const;
-
-	//! The shape of a comparison's decision side (language/guide.md §6.4): ROWS has no
-	//! decision reducer; AGGREGATE has decision reducers sharing one `by` key under
-	//! whole-query factors with only query-wide terms beside them (one model row per group);
-	//! VALUE needs the value rewrite; UNSUPPORTED is refused (an AVG in a `<>` clause beside another term).
-	//! `group_key` is the AGGREGATE shape's shared key, INVALID for `by ()`.
-	enum class ScopedShape : uint8_t { ROWS, AGGREGATE, VALUE, UNSUPPORTED };
-	//! `data_key` is the scope of the clause's data (ScopeKeyOf).
-	ScopedShape ClassifyScoped(const BoundComparisonExpression &comparison, idx_t data_key, idx_t &group_key) const;
 
 	//! Whether the key `key` holds `field` by construction: one class shows one value of it.
 	bool KeyHoldsField(idx_t key, const DecideSignatureField &field) const;
 	//! Gives every relation-qualified reducer over decisions in `expr` whose body has a field its signature and a
 	//! scope of its own, counted over the rows its path keeps (language/guide.md §5.5).
-	void SignQualifiedReducers(Expression &expr, const DecideReducerPath &path, Clause clause, idx_t source_clause_id,
-	                           DecideSignatures &out) const;
+	void SignQualifiedReducers(Expression &expr, const DecideReducerPath &path, idx_t source_clause_id,
+	                           BoundDecide &decide) const;
+	//! A clause's `per K` as the user wrote it.
+	string PerText(const BoundDecideClause &clause) const;
 
 	//! The `per` key a scoped expression is read under, for its frames' partition check (D75):
 	//! its key and the key as written.
 	struct FramePerKey {
-		//! Into `keys`; INVALID_INDEX for `per ()`, one class.
+		//! Into BoundDecide::keys; INVALID_INDEX for `per ()`, one class.
 		idx_t key = DConstants::INVALID_INDEX;
 		//! The scope as a message names it: `per D.depotID`, `the objective (per ())`.
 		string text;
@@ -515,12 +435,9 @@ private:
 	//! The frames of `expr` along `path`: one outside every reducer of its comparison
 	//! stands at the comparison's root, one in a reducer's argument reads that reducer's
 	//! members. `per` is the key of the scoped expression `expr` is the body of; null for
-	//! `per row`, which no frame's timeline can span.
+	//! `per row`, which no frame's timeline can span. `placed` marks each frame, which stands in one place.
 	void PlaceFramesIn(const Expression &expr, const DecideReducerPath &path, const FramePerKey *per,
-	                   DecideFramePlacement &placement) const;
-	//! The key of a reducer's own `per`, when it has one.
-	bool ReducerPerKey(const BoundDecideReducerExpression &reducer, const vector<KeyedScopeInfo> &keyed_scopes,
-	                   FramePerKey &out) const;
+	                   BoundDecide &decide, vector<bool> &placed) const;
 
 	//! Rebuild an additive chain from terms.
 	unique_ptr<Expression> BuildAdditive(const vector<Atom> &atoms) const;
@@ -537,22 +454,10 @@ private:
 
 	ClientContext &context;
 	idx_t decide_index;
-	//! Scope assignment indexed by decide-column index. Missing entries fail safe
-	//! as row-scoped.
-	vector<DecideVarScopeInfo> variable_scopes;
-	//! The key of each decision column's scope (JoinDecideKeys): the empty key for a query-wide decision, its key for
-	//! a keyed one, DECIDE_ROW_KEY for one per row. Missing entries are per row.
-	vector<idx_t> decision_keys;
-	//! See QuoteMessagesWith; null quotes through the bound tree (UserFacingName).
-	optional_ptr<const DecideSourceNames> message_names;
-	//! Which decision columns are declared BOOL, indexed by decide-column index.
-	vector<bool> boolean_decisions;
-	//! The keyed scopes and keys (LogicalDecide::keyed_scopes, LogicalDecide::keys), read where they are.
-	const vector<KeyedScopeInfo> &keyed_scopes;
-	const vector<DecideKey> &keys;
-	//! The bound record, read where it is: its computed values and recorded reducers say which values are one for the
-	//! whole query.
+	//! The bound record, read where it is.
 	const BoundDecide &bound;
+	//! What a message quotes the user's text with.
+	DecideSourceNames names;
 
 	//! `expr` as a scope refusal quotes it: the text the user wrote for it, parenthesized where it binds looser than
 	//! the operator it is an operand of (`parent_precedence`, as in RenderDecideSource).

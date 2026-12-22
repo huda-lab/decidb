@@ -122,8 +122,6 @@ public:
 	idx_t FindVariable(const Expression &expr) const;
 
 private:
-	//! Split without the location rule below.
-	void SplitNode(const Expression &expr, int sign, vector<DecideSplitTerm> &out) const;
 	void ReadProduct(const Expression &expr, int sign, vector<DecideSplitTerm> &out) const;
 	void ReadQuotient(const BoundFunctionExpression &quotient, int sign, vector<DecideSplitTerm> &out) const;
 	void AddOpaque(const Expression &expr, int sign, vector<DecideSplitTerm> &out) const;

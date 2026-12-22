@@ -399,12 +399,12 @@ static unique_ptr<Expression> RewriteProduct(ClientContext &context, idx_t decid
 	return rebuilt;
 }
 
-void NormalizeProductsInPlace(ClientContext &context, idx_t decide_index, unique_ptr<Expression> &expr) {
+void NormalizeProducts(ClientContext &context, idx_t decide_index, unique_ptr<Expression> &expr) {
 	if (!BoundExpressionReferencesDecide(*expr, decide_index)) {
 		return;
 	}
 	ExpressionIterator::EnumerateChildren(
-	    *expr, [&](unique_ptr<Expression> &child) { NormalizeProductsInPlace(context, decide_index, child); });
+	    *expr, [&](unique_ptr<Expression> &child) { NormalizeProducts(context, decide_index, child); });
 	if (!IsDecideProductNode(context, *expr, decide_index)) {
 		return;
 	}
@@ -412,12 +412,6 @@ void NormalizeProductsInPlace(ClientContext &context, idx_t decide_index, unique
 	if (rebuilt) {
 		expr = std::move(rebuilt);
 	}
-}
-
-unique_ptr<Expression> NormalizeProducts(ClientContext &context, idx_t decide_index, const Expression &expr) {
-	auto result = expr.Copy();
-	NormalizeProductsInPlace(context, decide_index, result);
-	return result;
 }
 
 unique_ptr<Expression> BuildDecideProduct(ClientContext &context, idx_t decide_index, unique_ptr<Expression> left,

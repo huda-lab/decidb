@@ -32,7 +32,7 @@
 
 namespace duckdb {
 
-bool TryMatchScaledAggregate(const Expression &expr, idx_t decide_index, ScaledAggregateMatch &result) {
+static bool TryMatchScaledAggregate(const Expression &expr, idx_t decide_index, ScaledAggregateMatch &result) {
 	result = {};
 	auto current = UnwrapDecideCasts(expr, decide_index);
 	if (current->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
@@ -104,7 +104,14 @@ static void WalkAdditiveSpine(const Expression &expr, int sign, IS_DECISION &&is
 	callback(sign, expr);
 }
 
-ExtremumBody SplitExtremumBody(const Expression &body, idx_t decide_index) {
+//! The additive terms of a MIN or MAX body: a constant addend moves beside the reducer (`max(x + 0.5)` is
+//! `max(x) + 0.5`), every other term stays inside.
+struct ExtremumBody {
+	vector<pair<int, const Expression *>> kept;
+	vector<pair<int, const Expression *>> moved;
+};
+
+static ExtremumBody SplitExtremumBody(const Expression &body, idx_t decide_index) {
 	// Adding one number to every row does not change which row is largest; a column addend varies by row and stays.
 	auto is_decision = [&](const Expression &node) {
 		return BoundExpressionReferencesDecide(node, decide_index);
@@ -135,27 +142,9 @@ vector<CanonicalAtom> ReadCanonicalAtoms(const Expression &side, idx_t decide_in
 	                        expr.ToString());
 }
 
-//! The key of each decision's scope: the empty key for a query-wide decision, its key for a keyed one, one per row
-//! for every other.
-static vector<idx_t> DecisionKeys(const vector<DecideVarScopeInfo> &variable_scopes,
-                                  const vector<KeyedScopeInfo> &keyed_scopes) {
-	vector<idx_t> keys;
-	for (auto &scope : variable_scopes) {
-		idx_t key = DECIDE_ROW_KEY;
-		if (scope.IsGlobal()) {
-			key = DConstants::INVALID_INDEX;
-		} else if (scope.IsKeyed()) {
-			key = keyed_scopes[scope.keyed_scope_idx].key;
-		}
-		keys.push_back(key);
-	}
-	return keys;
-}
-
 DecideCanonicalizer::DecideCanonicalizer(ClientContext &context, idx_t decide_index, const BoundDecide &bound)
-    : context(context), decide_index(decide_index), variable_scopes(bound.variable_scopes),
-      decision_keys(DecisionKeys(variable_scopes, bound.keyed_scopes)), boolean_decisions(bound.is_boolean_var),
-      keyed_scopes(bound.keyed_scopes), keys(bound.keys), bound(bound) {
+    : context(context), decide_index(decide_index), bound(bound),
+      names {bound.source_text, bound.keyed_scopes, bound.keys} {
 }
 
 bool DecideCanonicalizer::ReferencesDecideVar(const Expression &expr) const {
@@ -263,9 +252,7 @@ static void CollectNullableData(ClientContext &context, const Expression &expr, 
 
 //! The written key columns of each keyed decision `expr` reads outside a nested reducer: a
 //! NULL there leaves the row with no decision (a relation's columns compare NULL as a value).
-static void CollectAbsentDecisionKeys(const Expression &expr, idx_t decide_index,
-                                      const vector<DecideVarScopeInfo> &variable_scopes,
-                                      const vector<KeyedScopeInfo> &scopes, const vector<DecideKey> &keys,
+static void CollectAbsentDecisionKeys(const Expression &expr, idx_t decide_index, const BoundDecide &bound,
                                       vector<unique_ptr<Expression>> &out) {
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_DECIDE_REDUCER ||
 	    expr.GetExpressionClass() == ExpressionClass::BOUND_DECIDE_FRAME) {
@@ -273,11 +260,11 @@ static void CollectAbsentDecisionKeys(const Expression &expr, idx_t decide_index
 	}
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		auto &binding = expr.Cast<BoundColumnRefExpression>().binding;
-		auto var = binding.column_index;
-		if (binding.table_index != decide_index || variable_scopes[var].scope != DecideVarScope::KEYED) {
+		if (binding.table_index != decide_index || !bound.variable_scopes[binding.column_index].IsKeyed()) {
 			return;
 		}
-		for (auto &element : DecideKeyElements(keys, scopes[variable_scopes[var].keyed_scope_idx].key)) {
+		auto &scope = bound.keyed_scopes[bound.variable_scopes[binding.column_index].keyed_scope_idx];
+		for (auto &element : DecideKeyElements(bound.keys, scope.key)) {
 			if (element.null_mode == DecideKeyNullMode::NO_GROUP) {
 				AddNullTest(*element.expression, out);
 			}
@@ -285,13 +272,12 @@ static void CollectAbsentDecisionKeys(const Expression &expr, idx_t decide_index
 		return;
 	}
 	ExpressionIterator::EnumerateChildren(expr, [&](const Expression &child) {
-		CollectAbsentDecisionKeys(child, decide_index, variable_scopes, scopes, keys, out);
+		CollectAbsentDecisionKeys(child, decide_index, bound, out);
 	});
 }
 
-void DecideCanonicalizer::SkipNullData(Expression &expr, const vector<KeyedScopeInfo> &scopes,
-                                       const vector<DecideKey> &keys) const {
-	ExpressionIterator::EnumerateChildren(expr, [&](Expression &child) { SkipNullData(child, scopes, keys); });
+void DecideCanonicalizer::SkipNullData(Expression &expr) const {
+	ExpressionIterator::EnumerateChildren(expr, [&](Expression &child) { SkipNullData(child); });
 	if (expr.GetExpressionClass() != ExpressionClass::BOUND_DECIDE_REDUCER || !ReferencesDecideVar(expr)) {
 		return;
 	}
@@ -299,7 +285,7 @@ void DecideCanonicalizer::SkipNullData(Expression &expr, const vector<KeyedScope
 	vector<unique_ptr<Expression>> data;
 	for (auto &child : reducer.children) {
 		CollectNullableData(context, *child, decide_index, data);
-		CollectAbsentDecisionKeys(*child, decide_index, variable_scopes, scopes, keys, data);
+		CollectAbsentDecisionKeys(*child, decide_index, bound, data);
 	}
 	for (auto &value : data) {
 		auto test = MakeDecideNullTest(std::move(value));
@@ -360,7 +346,7 @@ bool DecideCanonicalizer::IsBooleanFactor(const Expression &expr) const {
 	if (cur->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		// A decision column: a factor reaches here only for bearing one.
 		auto column = cur->Cast<BoundColumnRefExpression>().binding.column_index;
-		return boolean_decisions[column];
+		return bound.is_boolean_var[column];
 	}
 	if (cur->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
 		return false;
@@ -449,20 +435,22 @@ idx_t DecideCanonicalizer::ScopeKeyOf(const Expression &expr, idx_t data_key) co
 	if (IsDecideQueryWideValue(bound, expr)) {
 		return DConstants::INVALID_INDEX;
 	}
-	if (!ReferencesDecideVar(expr) && KeyHolds(keys, data_key, expr)) {
+	if (!ReferencesDecideVar(expr) && KeyHolds(bound.keys, data_key, expr)) {
 		return data_key;
 	}
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		auto &colref = expr.Cast<BoundColumnRefExpression>();
 		if (colref.binding.table_index == decide_index) {
-			auto var_idx = colref.binding.column_index;
-			return decision_keys[var_idx];
+			auto &scope = bound.variable_scopes[colref.binding.column_index];
+			return scope.IsGlobal()  ? DConstants::INVALID_INDEX
+			       : scope.IsKeyed() ? bound.keyed_scopes[scope.keyed_scope_idx].key
+			                         : DECIDE_ROW_KEY;
 		}
 		// Data is one value per class only where the `per` key holds it by construction (above): any other value may
 		// take several in a class, each a variant of its own (D70).
 		return DECIDE_ROW_KEY;
 	}
-	// A reducer is one value per group of its own `by`: ClassifyScoped reads it as a reducer term, not here. A frame
+	// A reducer is one value per group of its own `by`: ClassifyClause reads it as a reducer term, not here. A frame
 	// is a value of the row.
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_DECIDE_REDUCER ||
 	    expr.GetExpressionClass() == ExpressionClass::BOUND_DECIDE_FRAME) {
@@ -499,29 +487,6 @@ bool DecideCanonicalizer::BoundIsQueryWide(const Expression &body) const {
 	return IsQueryWideConstant(right) && !ReadsRecordedReducer(bound, right);
 }
 
-//! The norm `aggregate` was written as, with its body, or nullptr when it was not one: a desugared norm keeps the
-//! order it was written with, and an L0 norm is still the binder's marker.
-static const Expression *WrittenNormBody(const BoundDecideReducerExpression &aggregate, string &order) {
-	order = aggregate.norm.order == DecideNorm::Order::INF ? "inf" : aggregate.norm.Written();
-	return aggregate.kind == DecideReducerKind::NORM ? aggregate.children[0].get() : DecideWrittenNormBody(aggregate);
-}
-
-//! Name an expression the way the user wrote it, for an error message. Everything the
-//! binder added is noise here: `CAST(weight AS DECIMAL(12,1))` is not what anyone
-//! typed, and neither is the `FILTER (WHERE w)` that a reducer's own `when` becomes.
-static string UserFacingName(const Expression &expr) {
-	const Expression *cur = StripCastsForIdentity(expr);
-	if (cur->GetExpressionClass() == ExpressionClass::BOUND_DECIDE_REDUCER) {
-		auto &agg = cur->Cast<BoundDecideReducerExpression>();
-		string order;
-		if (auto body = WrittenNormBody(agg, order)) {
-			return "NORM(" + UserFacingName(*body) + ", " + order + ")";
-		}
-		return StringUtil::Upper(agg.WrittenName()) + "(" + UserFacingName(*agg.children[0]) + ")";
-	}
-	return cur->GetName();
-}
-
 unique_ptr<Expression> DecideCanonicalizer::WithoutDecisionNegation(const Expression &factor, bool &negated) const {
 	auto &bare = *UnwrapDecideCasts(factor, decide_index);
 	if (bare.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
@@ -554,7 +519,7 @@ string DecideCanonicalizer::DecisionScalesReducerMessage(const Expression &facto
 	string object = "a reducer";
 	if (bare.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		auto column = bare.Cast<BoundColumnRefExpression>().binding.column_index;
-		const bool boolean = boolean_decisions[column];
+		const bool boolean = bound.is_boolean_var[column];
 		subject = "'" + Quote(factor) + "' is " +
 		          (boolean                                   ? "a BOOL"
 		           : bare.return_type == LogicalType::DOUBLE ? "a REAL"
@@ -647,7 +612,7 @@ const Expression &DecideCanonicalizer::PeelScale(const Expression &expr, unique_
 			continue;
 		}
 		// A row-varying factor on a reducer of a constraint is a tuple term of the row's
-		// constraint: the comparison takes the VALUE shape (ClassifyScoped), which
+		// constraint: the comparison takes the VALUE shape (ClassifyClause), which
 		// multiplies the reducer's helper decision by the factor's value on each row. The
 		// objective, produced once, refuses it.
 		bool row_varying_tuple_term = clause == Clause::CONSTRAINT;
@@ -868,32 +833,12 @@ static bool IsDesugarableNorm(const Expression &expr, idx_t decide_index, Decide
 	return IsDecideNormMarker(expr, norm) && (!norm.IsCount() || !BoundExpressionReferencesDecide(expr, decide_index));
 }
 
-static bool ContainsDesugarableNorm(const Expression &expr, idx_t decide_index) {
-	DecideNorm norm;
-	if (IsDesugarableNorm(expr, decide_index, norm)) {
-		return true;
-	}
-	bool found = false;
-	ExpressionIterator::EnumerateChildren(
-	    expr, [&](const Expression &child) { found = found || ContainsDesugarableNorm(child, decide_index); });
-	return found;
-}
-
-unique_ptr<Expression> DecideCanonicalizer::DesugarNorms(const Expression &expr) const {
-	if (!ContainsDesugarableNorm(expr, decide_index)) {
-		return nullptr;
-	}
-	auto result = expr.Copy();
-	DesugarNormsInPlace(result);
-	return result;
-}
-
-void DecideCanonicalizer::DesugarNormsInPlace(unique_ptr<Expression> &expr) const {
+void DecideCanonicalizer::DesugarNorms(unique_ptr<Expression> &expr) const {
 	DecideNorm norm;
 	if (!IsDesugarableNorm(*expr, decide_index, norm)) {
 		// A marker stands wherever a scalar may: under a comparison, `+`, `*` or a cast.
 		ExpressionIterator::EnumerateChildren(*expr,
-		                                      [&](unique_ptr<Expression> &child) { DesugarNormsInPlace(child); });
+		                                      [&](unique_ptr<Expression> &child) { DesugarNorms(child); });
 		return;
 	}
 	auto &marker = expr->Cast<BoundDecideReducerExpression>();
@@ -1074,11 +1019,7 @@ unique_ptr<Expression> DecideCanonicalizer::BuildAdditive(const vector<Atom> &at
 			} else {
 				// Leading negative term: unary minus, NOT `0 - term`. The spelling
 				// matters because the additive spine this pass emits is what downstream
-				// walkers decompose, and a synthesized `0` is a term to them. It is not
-				// a term to K3, which admits only reducers and row-invariant values, so
-				// `price - SUM(x) <= cap` rebuilt as `(0 - SUM(x)) - cap` was rejected by
-				// the aggregate extractor for a constant this pass had invented.
-				// Negating in place introduces no node the spine has to explain away.
+				// walkers decompose, and a synthesized `0` is a term to them.
 				acc = BindOp("-", std::move(term));
 			}
 			continue;
@@ -1097,19 +1038,20 @@ bool DecideCanonicalizer::IsSignedSpine(const Expression &side, const vector<Ato
 	return name == "+" || name == "-";
 }
 
-BoundDecideClause DecideCanonicalizer::CanonicalizeFunctionRow(const BoundDecideClause &row) const {
-	auto result = row.Copy();
-	auto desugared = DesugarNorms(*row.body);
-	auto written = NormalizeProducts(context, decide_index, desugared ? *desugared : *row.body);
-	result.body = CanonicalizeComparisonInternal(*written);
-	result.query_wide_bound = BoundIsQueryWide(*result.body);
-	ClassifyClause(result, Clause::CONSTRAINT);
-	return result;
+void DecideCanonicalizer::CanonicalizeClause(BoundDecideClause &clause) const {
+	// A `when` carries no algebra: a norm of data in it is replaced by its definition, and it is kept as it is.
+	clause.EnumerateExpressions([&](unique_ptr<Expression> &expression) { DesugarNorms(expression); });
+	NormalizeProducts(context, decide_index, clause.body);
+	if (clause.body->GetExpressionClass() == ExpressionClass::BOUND_COMPARISON) {
+		CanonicalizeComparison(clause.body->Cast<BoundComparisonExpression>());
+		RefuseNullBound(clause);
+	}
+	clause.query_wide_bound = BoundIsQueryWide(*clause.body);
+	ClassifyClause(clause);
 }
 
-unique_ptr<Expression> DecideCanonicalizer::CanonicalizeComparisonInternal(const Expression &expr) const {
+void DecideCanonicalizer::CanonicalizeComparison(BoundComparisonExpression &cmp) const {
 	DecideProfileScope profile("canonicalize.comparison");
-	auto &cmp = expr.Cast<BoundComparisonExpression>();
 	// A term's sign is its own, never a factor: `-max(e)` stays a negated reducer, and `-(-max(e))` is
 	// `max(e)`. The MIN/MAX rewrite routes on the tree it is given, so the tree must be the one its atoms
 	// rebuild. And a tuple term may stand under a row-varying factor beside a reducer (PeelScale): the
@@ -1136,8 +1078,21 @@ unique_ptr<Expression> DecideCanonicalizer::CanonicalizeComparisonInternal(const
 		return false;
 	};
 
-	bool left_has_decision = Has(left_atoms, Placement::LEFT);
-	bool right_has_decision = Has(right_atoms, Placement::LEFT);
+	// No decision content anywhere. Not a shape this pass owns; leave it exactly as
+	// it is and let the shape check speak.
+	if (!Has(left_atoms, Placement::LEFT) && !Has(right_atoms, Placement::LEFT)) {
+		return;
+	}
+
+	// Mirror image: every decision term sits on the right. Swap the sides and flip
+	// the relation rather than negating both sides. Signs are preserved, which is
+	// what keeps a MIN/MAX's easy-vs-hard classification stable -- negating a reducer
+	// would silently turn a cheap per-row rewrite into a Big-M encoding.
+	if (!Has(left_atoms, Placement::LEFT)) {
+		std::swap(cmp.left, cmp.right);
+		std::swap(left_atoms, right_atoms);
+		cmp.type = FlipComparisonExpression(cmp.type);
+	}
 
 	auto HasScale = [](const vector<Atom> &atoms) {
 		for (auto &atom : atoms) {
@@ -1153,33 +1108,14 @@ unique_ptr<Expression> DecideCanonicalizer::CanonicalizeComparisonInternal(const
 	// side may be correctly partitioned and yet spell the factor on the wrong side
 	// (`SUM(x) * 2`), and the whole point of peeling is that consumers see one
 	// spelling. Rebuilding an already-canonical `2 * SUM(x)` reproduces it.
-	if (left_has_decision && !right_has_decision && !Has(left_atoms, Placement::RIGHT) && !HasScale(left_atoms) &&
+	if (!Has(right_atoms, Placement::LEFT) && !Has(left_atoms, Placement::RIGHT) && !HasScale(left_atoms) &&
 	    !IsSignedSpine(*cmp.left, left_atoms)) {
-		return cmp.Copy();
-	}
-
-	// No decision content anywhere. Not a shape this pass owns; leave it exactly as
-	// it is and let the existing validation speak.
-	if (!left_has_decision && !right_has_decision) {
-		return cmp.Copy();
-	}
-
-	// Mirror image: every decision term sits on the right. Swap the sides and flip
-	// the relation rather than negating both sides. Signs are preserved, which is
-	// what keeps MIN/MAX easy-vs-hard classification in RewriteMinMaxInConstraint
-	// stable -- negating a reducer would silently turn a cheap per-row rewrite into
-	// a Big-M encoding.
-	if (!left_has_decision) {
-		auto swapped = make_uniq<BoundComparisonExpression>(FlipComparisonExpression(cmp.type), cmp.right->Copy(),
-		                                                    cmp.left->Copy());
-		swapped->SetAlias(cmp.GetAlias());
-		DecideReplaces(*swapped, cmp);
-		return CanonicalizeComparisonInternal(*swapped);
+		return;
 	}
 
 	// Decision terms on BOTH sides. Migrating the right-hand ones left negates
 	// them, which is only sound because the two downstream analyses consult sign, not
-	// syntactic position: ABS Big-M pinning (ClassifyAbsConstraints) and a MIN/MAX's
+	// syntactic position: ABS Big-M pinning (FindExactAbs) and a MIN/MAX's
 	// push (CollectReducerSites).
 
 	// General partition: decision terms migrate left, everything else migrates
@@ -1210,17 +1146,11 @@ unique_ptr<Expression> DecideCanonicalizer::CanonicalizeComparisonInternal(const
 	}
 
 	MergeLikeAtoms(new_left);
+	// The comparison stays the node the user's was: it keeps its alias and its location.
 	auto new_lhs = BuildAdditive(new_left);
 	auto new_rhs = BuildAdditive(new_right);
-	if (!new_rhs) {
-		new_rhs = make_uniq<BoundConstantExpression>(Value::DOUBLE(0));
-	}
-
-	// K5: the comparison keeps its alias through rebuilding.
-	auto result = make_uniq<BoundComparisonExpression>(cmp.type, std::move(new_lhs), std::move(new_rhs));
-	result->SetAlias(cmp.GetAlias());
-	DecideReplaces(*result, cmp);
-	return std::move(result);
+	cmp.left = std::move(new_lhs);
+	cmp.right = new_rhs ? std::move(new_rhs) : make_uniq<BoundConstantExpression>(Value::DOUBLE(0));
 }
 
 //! Tags every reducer over decisions in `expr` that holds another reducer over decisions -- the outermost
@@ -1241,30 +1171,22 @@ static void MarkNestedObjectiveReducers(const DecideCanonicalizer &canonicalizer
 	    expr, [&](Expression &child) { MarkNestedObjectiveReducers(canonicalizer, child, decide_index); });
 }
 
-BoundDecideClause DecideCanonicalizer::CanonicalizeObjective(const BoundDecideClause &objective,
-                                                             double &out_constant_offset, DecideSense sense) const {
-	// The `when` carries no algebra: a norm of data in it is replaced by its definition, and it is kept as it is.
-	auto result = objective.Copy();
-	result.EnumerateExpressions([&](unique_ptr<Expression> &expression) { DesugarNormsInPlace(expression); });
-	NormalizeProductsInPlace(context, decide_index, result.body);
-	result.body = CanonicalizeObjectiveInternal(*result.body, out_constant_offset, sense == DecideSense::MAXIMIZE);
-	ClassifyClause(result, Clause::OBJECTIVE);
-	return result;
-}
-
-unique_ptr<Expression> DecideCanonicalizer::CanonicalizeObjectiveInternal(const Expression &objective,
-                                                                          double &out_constant_offset,
-                                                                          bool negate) const {
+void DecideCanonicalizer::CanonicalizeObjective(BoundDecideClause &objective, double &out_constant_offset,
+                                                DecideSense sense) const {
 	DecideProfileScope profile("canonicalize.objective");
-	// No decision content anywhere. Not a shape this pass owns, and not an error: the binder refuses it.
-	if (!ReferencesDecideVar(objective)) {
-		return objective.Copy();
+	objective.EnumerateExpressions([&](unique_ptr<Expression> &expression) { DesugarNorms(expression); });
+	NormalizeProducts(context, decide_index, objective.body);
+	objective.shape = CanonicalConstraintClass::INVALID;
+	// No decision content anywhere. Not a shape this pass owns, and not an error: the shape check refuses it.
+	if (!ReferencesDecideVar(*objective.body)) {
+		return;
 	}
+	const bool negate = sense == DecideSense::MAXIMIZE;
 
 	vector<Atom> atoms;
 	// The objective is canonicalized in the direction it was written: like terms merge and a factor distributes as they
 	// would in a MINIMIZE. The flip of a MAXIMIZE objective is the last step (below).
-	Decompose(objective, 1, atoms, Clause::OBJECTIVE);
+	Decompose(*objective.body, 1, atoms, Clause::OBJECTIVE);
 	MergeLikeAtoms(atoms);
 
 	vector<Atom> decision_atoms;
@@ -1298,31 +1220,41 @@ unique_ptr<Expression> DecideCanonicalizer::CanonicalizeObjectiveInternal(const 
 			atom.sign = -atom.sign;
 		}
 	}
-	auto result = BuildAdditive(decision_atoms);
+	objective.body = BuildAdditive(decision_atoms);
 	// A reducer holding a reducer takes the value rewrite, as in a constraint: the shape is
 	// decided here, once, and the rewrite reads the mark
 	// (BoundDecideReducerExpression::holds_reducer).
-	MarkNestedObjectiveReducers(*this, *result, decide_index);
-	return result;
+	MarkNestedObjectiveReducers(*this, *objective.body, decide_index);
+	// A reducer under a Boolean decision takes the VALUE shape, as a comparison does: the value rewrite holds the
+	// reducer in a helper decision, and the product with it is a Boolean product. The objective has no other.
+	for (auto &atom : ReadCanonicalAtoms(*objective.body, decide_index)) {
+		if (atom.scaled && ReferencesDecideVar(*atom.scale.scale)) {
+			objective.shape = CanonicalConstraintClass::VALUE;
+		}
+	}
 }
 
 string DecideCanonicalizer::Quote(const Expression &expr, int parent_precedence) const {
-	return message_names ? RenderDecideSource(expr, *message_names, parent_precedence) : UserFacingName(expr);
+	return RenderDecideSource(expr, names, parent_precedence);
 }
 
-DecideCanonicalizer::ScopedShape DecideCanonicalizer::ClassifyScoped(const BoundComparisonExpression &cmp,
-                                                                     idx_t data_key, idx_t &group_key) const {
-	group_key = DConstants::INVALID_INDEX;
-	vector<Atom> lhs_atoms;
-	Decompose(*cmp.left, 1, lhs_atoms, Clause::CONSTRAINT);
+void DecideCanonicalizer::ClassifyClause(BoundDecideClause &clause) const {
+	clause.shape = CanonicalConstraintClass::INVALID;
+	clause.group_key = DConstants::INVALID_INDEX;
+	if (clause.body->GetExpressionClass() != ExpressionClass::BOUND_COMPARISON) {
+		return;
+	}
+	auto &comparison = clause.body->Cast<BoundComparisonExpression>();
+	auto atoms = ReadCanonicalAtoms(*comparison.left, decide_index);
 	bool has_reducer = false;
-	for (auto &atom : lhs_atoms) {
-		has_reducer = has_reducer || ContainsDecisionReducer(*atom.expr);
+	for (auto &atom : atoms) {
+		has_reducer = has_reducer || ContainsDecisionReducer(*atom.term);
 	}
 	if (!has_reducer) {
 		// A data-only reducer sits on the right, as a bound, or inside a function of a decision (`abs(x - max(t.v))`),
 		// where it is a value of its row as a column is.
-		return ScopedShape::ROWS;
+		clause.shape = CanonicalConstraintClass::PER_ROW;
+		return;
 	}
 	// The aggregate shape is one row per group: decision reducers sharing one `by` key,
 	// under whole-query factors, with terms beside them that are one value per group.
@@ -1331,22 +1263,25 @@ DecideCanonicalizer::ScopedShape DecideCanonicalizer::ClassifyScoped(const Bound
 	// expression, a product of decisions beside a reducer.
 	bool value = false;
 	bool first_reducer = true;
+	idx_t group_key = DConstants::INVALID_INDEX;
+	// The scope of the clause's data (ScopeKeyOf).
+	const idx_t data_key = clause.scope.HasPer() ? clause.scope.class_key : DECIDE_ROW_KEY;
 	// The join of the scopes of the terms beside the reducers (ScopeKeyOf).
 	idx_t beside_key = DConstants::INVALID_INDEX;
 	// `<>` excludes an AVG's value by scaling the bound with the number of rows in the
 	// group, which is exact only when every term is an AVG reading all of them.
 	bool has_avg = false;
 	bool only_plain_avgs = true;
-	for (auto &atom : lhs_atoms) {
-		if (!ContainsReducer(*atom.expr)) {
+	for (auto &atom : atoms) {
+		if (!ContainsReducer(*atom.term)) {
 			only_plain_avgs = false;
-			if (!DecideDegreeOf(context, *atom.expr, decide_index).IsLinear()) {
+			if (!DecideDegreeOf(context, *atom.term, decide_index).IsLinear()) {
 				value = true; // `sum(x) + b * s`: the product beside the reducer is a term of each row
 			}
-			beside_key = JoinDecideKeys(beside_key, ScopeKeyOf(*atom.expr, data_key));
+			beside_key = JoinDecideKeys(beside_key, ScopeKeyOf(*atom.term, data_key));
 			continue;
 		}
-		auto *root = UnwrapDecideCasts(*atom.expr, decide_index);
+		auto *root = atom.scaled ? atom.scale.aggregate : UnwrapDecideCasts(*atom.term, decide_index);
 		if (root->GetExpressionClass() != ExpressionClass::BOUND_DECIDE_REDUCER) {
 			only_plain_avgs = false;
 			value = true; // a reducer inside another expression: `abs(sum(e) by (g) - 40)`
@@ -1359,7 +1294,7 @@ DecideCanonicalizer::ScopedShape DecideCanonicalizer::ClassifyScoped(const Bound
 		bool is_avg = reducer.kind == DecideReducerKind::AVG;
 		has_avg = has_avg || is_avg;
 		only_plain_avgs = only_plain_avgs && is_avg && !reducer.filter && reducer.per == DConstants::INVALID_INDEX;
-		if (atom.scale && !IsQueryWideConstant(*atom.scale)) {
+		if (atom.scaled && !IsQueryWideConstant(*atom.scale.scale)) {
 			value = true; // a factor that varies by row: a tuple term of the row's constraint
 		}
 		const idx_t key = reducer.by;
@@ -1376,33 +1311,37 @@ DecideCanonicalizer::ScopedShape DecideCanonicalizer::ClassifyScoped(const Bound
 	if (JoinDecideKeys(beside_key, group_key) != group_key) {
 		value = true;
 	}
-	if (cmp.type == ExpressionType::COMPARE_NOTEQUAL && has_avg && !only_plain_avgs) {
-		return ScopedShape::UNSUPPORTED;
+	if (comparison.type == ExpressionType::COMPARE_NOTEQUAL && has_avg && !only_plain_avgs) {
+		throw NotImplementedException(comparison,
+		                              "AVG in a <> constraint beside another term, or with its own when or per, "
+		                              "is not supported");
 	}
-	return value ? ScopedShape::VALUE : ScopedShape::AGGREGATE;
+	if (value) {
+		clause.shape = CanonicalConstraintClass::VALUE;
+		return;
+	}
+	// `per K:` over a clause in the aggregate shape adds no row to the model: its rows are one per `by` group of the
+	// kept rows, and every per-K constraint in a group differs only in its bound, which the group's tightest bound
+	// covers. The clause keeps its `per` all the same: it names the classes each group's row stands for, which a
+	// diagnosis reports one by one (language/guide.md §8.1, D28); the linear form reads it as the clause's class key.
+	clause.shape = CanonicalConstraintClass::AGGREGATE;
+	clause.group_key = group_key;
 }
 
-void DecideCanonicalizer::ValidateCanonicalComparison(const BoundComparisonExpression &comparison,
-                                                      idx_t source_clause_id,
-                                                      const vector<ConstraintSourceInfo> *sources) const {
-	if (ReferencesDecideVar(*comparison.right)) {
-		throw InternalException("DECIDE canonicalizer: a decision survived on the bound side of '%s'",
-		                        comparison.ToString());
-	}
+void DecideCanonicalizer::RefuseNullBound(const BoundDecideClause &clause) const {
 	// A foldable bound is the one case whose NULL result is knowable at planning
-	// time. Do not execute subqueries or speculate about nullable data columns here;
-	// those retain the runtime COALESCE guidance.
-	if (comparison.right->IsFoldable()) {
-		Value value;
-		if (ExpressionExecutor::TryEvaluateScalar(context, *comparison.right, value) && value.IsNull()) {
-			// The bound as the user wrote it where canonicalization left it, else the clause's span.
-			auto &bound = *comparison.right;
-			auto place = bound.GetQueryLocation().IsValid() ? bound.GetQueryLocation()
-			             : sources                          ? DecideClauseLocation(*sources, source_clause_id)
-			                                                : optional_idx();
-			throw BinderException(place, "the bound '%s' is NULL", Quote(bound));
-		}
+	// time. Do not execute subqueries or speculate about nullable data columns here:
+	// execution refuses those.
+	auto &right = *clause.body->Cast<BoundComparisonExpression>().right;
+	Value value;
+	if (!right.IsFoldable() || !ExpressionExecutor::TryEvaluateScalar(context, right, value) || !value.IsNull()) {
+		return;
 	}
+	// The bound as the user wrote it where canonicalization left it, else the clause's span.
+	auto place = right.GetQueryLocation().IsValid()
+	                 ? right.GetQueryLocation()
+	                 : DecideClauseLocation(bound.constraint_sources, clause.origin.source_clause_id);
+	throw BinderException(place, "the bound '%s' is NULL", Quote(right));
 }
 
 void DecideCanonicalizer::VerifyCanonicalComparison(const BoundComparisonExpression &comparison) const {
@@ -1435,20 +1374,13 @@ void DecideCanonicalizer::VerifyCanonicalComparison(const BoundComparisonExpress
 void DecideCanonicalizer::VerifyCanonicalObjective(const BoundDecideClause &objective) const {
 #ifdef DEBUG
 	try {
-		if (ContainsDesugarableNorm(*objective.body, decide_index) ||
-		    (objective.scope.when && ContainsDesugarableNorm(*objective.scope.when, decide_index))) {
-			CanonicalInvariantFailure("C8", "a norm with an expression for a definition was not replaced by it",
-			                          *objective.body);
-		}
-		if (!ReferencesDecideVar(*objective.body)) {
-			return;
-		}
 		// Re-canonicalizing a canonical objective must peel nothing: every additive
 		// constant was already folded into objective_constant_offset, so a nonzero
 		// residual means an offset would be counted twice. A decision-free term that
 		// does not fold (a column, a data reducer, a subquery) stays a term (D72).
 		double residual_offset = 0.0;
-		auto fixed_point = CanonicalizeObjective(objective, residual_offset);
+		auto fixed_point = objective.Copy();
+		CanonicalizeObjective(fixed_point, residual_offset);
 		if (residual_offset != 0.0) {
 			CanonicalInvariantFailure("O2", "canonical objective still yields a constant offset", *objective.body);
 		}
@@ -1469,28 +1401,22 @@ void DecideCanonicalizer::VerifyCanonicalObjective(const BoundDecideClause &obje
 void DecideCanonicalizer::VerifyCanonical(const BoundDecideClause &clause) const {
 #ifdef DEBUG
 	try {
-		if (ContainsDesugarableNorm(*clause.body, decide_index) ||
-		    (clause.scope.when && ContainsDesugarableNorm(*clause.scope.when, decide_index))) {
-			CanonicalInvariantFailure("C8", "a norm with an expression for a definition was not replaced by it",
-			                          *clause.body);
-		}
 		// Optimizer-owned rewrites may replace a fully extracted constraint with a Boolean placeholder. C0
 		// deliberately preserves non-comparison bodies.
 		if (clause.body->GetExpressionClass() == ExpressionClass::BOUND_COMPARISON) {
 			VerifyCanonicalComparison(clause.body->Cast<BoundComparisonExpression>());
 		}
-		auto fixed_point = CanonicalizeClauseBody(*clause.body);
-		if (!Expression::Equals(*clause.body, *fixed_point)) {
-			CanonicalInvariantFailure("C4/C6/C7",
+		auto fixed_point = clause.Copy();
+		CanonicalizeClause(fixed_point);
+		if (!Expression::Equals(*clause.body, *fixed_point.body)) {
+			CanonicalInvariantFailure("C4/C6/C7/C8",
 			                          "canonicalizing the clause again changes its structure, reducer scale, or tags",
 			                          *clause.body);
 		}
-		if (clause.query_wide_bound != BoundIsQueryWide(*clause.body)) {
+		if (clause.query_wide_bound != fixed_point.query_wide_bound) {
 			CanonicalInvariantFailure("C6", "the clause's bound is not recorded as the value it is", *clause.body);
 		}
-		auto classified = clause.Copy();
-		ClassifyClause(classified, Clause::CONSTRAINT);
-		if (classified.shape == CanonicalConstraintClass::VALUE && clause.shape != CanonicalConstraintClass::VALUE) {
+		if (fixed_point.shape == CanonicalConstraintClass::VALUE && clause.shape != CanonicalConstraintClass::VALUE) {
 			CanonicalInvariantFailure("C5", "the clause takes the value shape and is not recorded in it", *clause.body);
 		}
 	} catch (const InternalException &) {
@@ -1500,110 +1426,6 @@ void DecideCanonicalizer::VerifyCanonical(const BoundDecideClause &clause) const
 		                        ex.what());
 	}
 #endif
-}
-
-unique_ptr<Expression> DecideCanonicalizer::CanonicalizeClauseBody(const Expression &body) const {
-	if (body.GetExpressionClass() != ExpressionClass::BOUND_COMPARISON) {
-		return body.Copy();
-	}
-	return CanonicalizeComparisonInternal(body);
-}
-
-void DecideCanonicalizer::ClassifyClause(BoundDecideClause &clause, Clause role) const {
-	clause.shape = CanonicalConstraintClass::INVALID;
-	clause.group_key = DConstants::INVALID_INDEX;
-	if (role == Clause::OBJECTIVE) {
-		// A reducer under a Boolean decision takes the VALUE shape, as a comparison does: the value rewrite holds the
-		// reducer in a helper decision, and the product with it is a Boolean product. The objective has no other.
-		vector<Atom> atoms;
-		Decompose(*clause.body, 1, atoms, Clause::OBJECTIVE);
-		if (std::any_of(atoms.begin(), atoms.end(),
-		                [&](const Atom &atom) { return atom.scale && ReferencesDecideVar(*atom.scale); })) {
-			clause.shape = CanonicalConstraintClass::VALUE;
-		}
-		return;
-	}
-	if (clause.body->GetExpressionClass() != ExpressionClass::BOUND_COMPARISON) {
-		return;
-	}
-	auto &comparison = clause.body->Cast<BoundComparisonExpression>();
-	if (ReferencesDecideVar(*comparison.right)) {
-		return;
-	}
-	// `per K:` over a clause in the aggregate shape adds no row to the model: its rows are one per `by` group of the
-	// kept rows, and every per-K constraint in a group differs only in its bound, which the group's tightest bound
-	// covers. The clause keeps its `per` all the same: it names the classes each group's row stands for, which a
-	// diagnosis reports one by one (language/guide.md §8.1, D28); the linear form reads it as the clause's class key.
-	idx_t group_key;
-	auto shape = ClassifyScoped(comparison, clause.scope.HasPer() ? clause.scope.class_key : DECIDE_ROW_KEY, group_key);
-	if (shape == ScopedShape::UNSUPPORTED) {
-		throw NotImplementedException(comparison,
-		                              "AVG in a <> constraint beside another term, or with its own when or per, "
-		                              "is not supported");
-	}
-	clause.shape = shape == ScopedShape::VALUE       ? CanonicalConstraintClass::VALUE
-	               : shape == ScopedShape::AGGREGATE ? CanonicalConstraintClass::AGGREGATE
-	                                                 : CanonicalConstraintClass::PER_ROW;
-	if (shape == ScopedShape::AGGREGATE) {
-		clause.group_key = group_key;
-	}
-}
-
-//! Whether canonicalization changed each clause: the comparison of `canonical` against the one of `written` of the
-//! same source clause, on the bound expressions. A clause the canonicalizer leaves alone comes back equal.
-static void ReportChangedClauses(const vector<BoundDecideClause> &written, const vector<BoundDecideClause> &canonical,
-                                 vector<ConstraintSourceInfo> &sources) {
-	unordered_map<idx_t, const BoundComparisonExpression *> before;
-	for (auto &clause : written) {
-		if (clause.body->GetExpressionClass() == ExpressionClass::BOUND_COMPARISON &&
-		    clause.origin.source_clause_id != DConstants::INVALID_INDEX) {
-			before[clause.origin.source_clause_id] = &clause.body->Cast<BoundComparisonExpression>();
-		}
-	}
-	for (auto &clause : canonical) {
-		const idx_t source_id = clause.origin.source_clause_id;
-		if (clause.body->GetExpressionClass() != ExpressionClass::BOUND_COMPARISON || source_id >= sources.size()) {
-			continue;
-		}
-		auto found = before.find(source_id);
-		if (found == before.end()) {
-			continue;
-		}
-		auto &after = clause.body->Cast<BoundComparisonExpression>();
-		auto &was = *found->second;
-		sources[source_id].canonical_differs = was.type != after.type || !Expression::Equals(*was.left, *after.left) ||
-		                                       !Expression::Equals(*was.right, *after.right);
-	}
-}
-
-void DecideCanonicalizer::CanonicalizeClauses(vector<BoundDecideClause> &clauses,
-                                              vector<ConstraintSourceInfo> *sources) const {
-	// Each step runs over every clause before the next starts, so the first clause a step refuses is the one named.
-	vector<BoundDecideClause> canonical;
-	for (auto &clause : clauses) {
-		canonical.push_back(clause.Copy());
-	}
-	for (auto &clause : canonical) {
-		clause.EnumerateExpressions([&](unique_ptr<Expression> &expression) { DesugarNormsInPlace(expression); });
-	}
-	for (auto &clause : canonical) {
-		NormalizeProductsInPlace(context, decide_index, clause.body);
-	}
-	for (auto &clause : canonical) {
-		clause.body = CanonicalizeClauseBody(*clause.body);
-		clause.query_wide_bound = BoundIsQueryWide(*clause.body);
-		ClassifyClause(clause, Clause::CONSTRAINT);
-	}
-	for (auto &clause : canonical) {
-		if (clause.body->GetExpressionClass() == ExpressionClass::BOUND_COMPARISON) {
-			ValidateCanonicalComparison(clause.body->Cast<BoundComparisonExpression>(), clause.origin.source_clause_id,
-			                            sources);
-		}
-	}
-	if (sources) {
-		ReportChangedClauses(clauses, canonical, *sources);
-	}
-	clauses = std::move(canonical);
 }
 
 //===--------------------------------------------------------------------===//
@@ -1630,8 +1452,8 @@ static bool SameSignatureField(const DecideSignatureField &a, const DecideSignat
 
 bool DecideCanonicalizer::KeyHoldsField(idx_t key, const DecideSignatureField &field) const {
 	auto holds_every_element = [&](idx_t of) {
-		for (auto &element : DecideKeyElements(keys, of)) {
-			if (!KeyHolds(keys, key, element.Grouping())) {
+		for (auto &element : DecideKeyElements(bound.keys, of)) {
+			if (!KeyHolds(bound.keys, key, element.Grouping())) {
 				return false;
 			}
 		}
@@ -1639,21 +1461,17 @@ bool DecideCanonicalizer::KeyHoldsField(idx_t key, const DecideSignatureField &f
 	};
 	switch (field.kind) {
 	case DecideSignatureFieldKind::VALUE:
-		return KeyHolds(keys, key, *field.value);
+		return KeyHolds(bound.keys, key, *field.value);
 	case DecideSignatureFieldKind::BY_KEY:
 		// `per g: sum(x) by (g)`: the class is the group.
 		return holds_every_element(field.key);
 	case DecideSignatureFieldKind::DECISION: {
-		if (field.decision >= variable_scopes.size()) {
-			return false;
-		}
-		auto &scope = variable_scopes[field.decision];
+		auto &scope = bound.variable_scopes[field.decision];
 		if (scope.IsGlobal()) {
 			return true; // one instance for the whole query
 		}
 		// Keyed on elements the key holds: one instance per class already.
-		return scope.IsKeyed() && scope.keyed_scope_idx < keyed_scopes.size() &&
-		       holds_every_element(keyed_scopes[scope.keyed_scope_idx].key);
+		return scope.IsKeyed() && holds_every_element(bound.keyed_scopes[scope.keyed_scope_idx].key);
 	}
 	case DecideSignatureFieldKind::FRAME:
 		return false; // a frame its key holds the timeline of is no field (CollectSignatureFields)
@@ -1685,15 +1503,15 @@ void DecideCanonicalizer::CollectSignatureFields(const Expression &expr, idx_t k
 		fields.push_back(std::move(field));
 	};
 	idx_t frame;
-	if (TryGetDecideFrame(expr, frame) && frames && frame < frames->size()) {
+	if (TryGetDecideFrame(expr, frame)) {
 		// A frame is compared by its keys, as the annotated tree holds it (D82, deck p. 99): its timeline, the anchor's
 		// place on it when its position is relative to the anchor's, and its fallback where the anchor reaches it.
 		// `first` and `last` read one value per timeline, so a key that holds the timeline's splits nothing further.
-		auto &spec = (*frames)[frame];
+		auto &spec = bound.frames[frame];
 		if (!spec.Relative()) {
 			bool covered = true;
-			for (auto &element : DecideKeyElements(keys, spec.within_key)) {
-				covered = covered && KeyHolds(keys, key, element.Grouping());
+			for (auto &element : DecideKeyElements(bound.keys, spec.within_key)) {
+				covered = covered && KeyHolds(bound.keys, key, element.Grouping());
 			}
 			if (covered) {
 				return;
@@ -1706,18 +1524,15 @@ void DecideCanonicalizer::CollectSignatureFields(const Expression &expr, idx_t k
 		add(std::move(field));
 		return;
 	}
-	if (expr.GetExpressionClass() == ExpressionClass::BOUND_DECIDE_FRAME) {
-		return;
-	}
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_DECIDE_REDUCER) {
 		// A reducer reads a group, not the row: its `by` key is the field, and its body is a scoped expression of its
 		// own.
 		const idx_t by = expr.Cast<BoundDecideReducerExpression>().by;
-		if (by < keys.size()) {
+		if (by < bound.keys.size()) {
 			DecideSignatureField field;
 			field.kind = DecideSignatureFieldKind::BY_KEY;
 			field.key = by;
-			field.text = "by (" + DecideKeyText(keys, by) + ")";
+			field.text = "by (" + DecideKeyText(bound.keys, by) + ")";
 			add(std::move(field));
 		}
 		return;
@@ -1764,8 +1579,8 @@ void DecideCanonicalizer::CollectSignatureFields(const Expression &expr, idx_t k
 	                                      [&](const Expression &child) { CollectSignatureFields(child, key, fields); });
 }
 
-//! Appends a signature to `out` and returns its index.
-static idx_t AddSignature(DecideSignatures &out, const Expression *rows, idx_t key, vector<DecideSignatureField> fields,
+//! Appends a signature to `decide` and returns its index.
+static idx_t AddSignature(BoundDecide &decide, const Expression *rows, idx_t key, vector<DecideSignatureField> fields,
                           string text, idx_t source_clause_id) {
 	DecideSignature signature;
 	signature.rows = rows ? rows->Copy() : nullptr;
@@ -1773,32 +1588,44 @@ static idx_t AddSignature(DecideSignatures &out, const Expression *rows, idx_t k
 	signature.fields = std::move(fields);
 	signature.text = std::move(text);
 	signature.source_clause_id = source_clause_id;
-	out.signatures.push_back(std::move(signature));
-	return out.signatures.size() - 1;
+	decide.signatures.push_back(std::move(signature));
+	return decide.signatures.size() - 1;
 }
 
-void DecideCanonicalizer::SignQualifiedReducers(Expression &expr, const DecideReducerPath &path, Clause clause,
-                                                idx_t source_clause_id, DecideSignatures &out) const {
+//! The path of a clause's body: the rows its `when` keeps.
+static DecideReducerPath PathOf(const BoundDecideClause &clause) {
+	DecideReducerPath path;
+	if (clause.scope.when) {
+		path.conditions.push_back(clause.scope.when.get());
+	}
+	return path;
+}
+
+string DecideCanonicalizer::PerText(const BoundDecideClause &clause) const {
+	return "per " + RenderDecidePerKey(clause.scope.class_key, clause.per_location, bound.source_text, &bound.keys);
+}
+
+void DecideCanonicalizer::SignQualifiedReducers(Expression &expr, const DecideReducerPath &path, idx_t source_clause_id,
+                                                BoundDecide &decide) const {
 	if (expr.GetExpressionClass() != ExpressionClass::BOUND_DECIDE_REDUCER) {
 		ExpressionIterator::EnumerateChildren(
-		    expr, [&](Expression &child) { SignQualifiedReducers(child, path, clause, source_clause_id, out); });
+		    expr, [&](Expression &child) { SignQualifiedReducers(child, path, source_clause_id, decide); });
 		return;
 	}
 	auto &reducer = expr.Cast<BoundDecideReducerExpression>();
 	// The reducers in its argument first, along its path (language/guide.md §5.5).
 	auto below = path.Below(reducer);
 	for (auto &child : reducer.children) {
-		SignQualifiedReducers(*child, below, clause, source_clause_id, out);
+		SignQualifiedReducers(*child, below, source_clause_id, decide);
 	}
-	const idx_t scope_idx = reducer.per;
 	// A reducer over data reads one value per class and value of its body: its table groups on both
 	// (DirectAddBoundTables), so it needs no scope of its own.
-	if (scope_idx >= out.keyed_scopes.size() || reducer.children.empty() || !ReferencesDecideVar(reducer)) {
+	if (reducer.per >= decide.keyed_scopes.size() || reducer.children.empty() || !ReferencesDecideVar(reducer)) {
 		return;
 	}
 	// The reducer's own `per K'` hands it one value per class and signature
 	// of its body (D70, D71), over the rows its `when` keeps.
-	auto key = out.keyed_scopes[scope_idx].key;
+	const idx_t key = decide.keyed_scopes[reducer.per].key;
 	vector<DecideSignatureField> fields;
 	CollectSignatureFields(*reducer.children[0], key, fields);
 	if (fields.empty()) {
@@ -1806,57 +1633,45 @@ void DecideCanonicalizer::SignQualifiedReducers(Expression &expr, const DecideRe
 	}
 	// The rows it reads: its path's, then its own `when`'s.
 	auto reducer_rows = below.Rows();
-	auto text = message_names ? RenderDecideSource(reducer, *message_names) : reducer.ToString();
-	auto signature = AddSignature(out, reducer_rows.get(), key, std::move(fields), std::move(text), source_clause_id);
 	// A scope of its own, on the same key: the classes it reads are the key's split by the signature, which no other
 	// reducer's or declaration's sharing the key are.
 	KeyedScopeInfo variant_scope;
 	variant_scope.key = key;
-	variant_scope.signature = signature;
-	out.keyed_scopes.push_back(std::move(variant_scope));
-	reducer.per = out.keyed_scopes.size() - 1;
+	variant_scope.signature =
+	    AddSignature(decide, reducer_rows.get(), key, std::move(fields), Quote(reducer), source_clause_id);
+	decide.keyed_scopes.push_back(std::move(variant_scope));
+	reducer.per = decide.keyed_scopes.size() - 1;
 }
 
-void DecideCanonicalizer::BuildConstraintSignatures(vector<BoundDecideClause> &clauses, DecideSignatures &out) const {
-	for (auto &clause : clauses) {
-		const Expression *when = clause.scope.when.get();
-		DecideReducerPath path;
-		if (when) {
-			path.conditions.push_back(when);
-		}
-		SignQualifiedReducers(*clause.body, path, Clause::CONSTRAINT, clause.origin.source_clause_id, out);
+void DecideCanonicalizer::BuildSignatures(BoundDecide &decide) const {
+	for (auto &clause : decide.clauses) {
+		SignQualifiedReducers(*clause.body, PathOf(clause), clause.origin.source_clause_id, decide);
 		if (!clause.scope.HasPer()) {
 			continue;
 		}
 		// `per K: C` is one instance per class of K and distinct value of C's fields (D70): the columns its tuple
 		// terms read and its decisions outside reducers, and its reducers' `by` keys (D83).
 		vector<DecideSignatureField> fields;
-		const auto key = clause.scope.class_key;
+		const idx_t key = clause.scope.class_key;
 		CollectSignatureFields(*clause.body, key, fields);
 		if (fields.empty()) {
 			continue; // one instance per class, as the key alone gives
 		}
-		auto key_text = message_names ? RenderDecidePerKey(key, clause.per_location, message_names->text, &keys)
-		                              : DecideKeyText(keys, key);
-		clause.scope.signature =
-		    AddSignature(out, when, key, std::move(fields), "per " + key_text, clause.origin.source_clause_id);
+		clause.scope.signature = AddSignature(decide, clause.scope.when.get(), key, std::move(fields), PerText(clause),
+		                                      clause.origin.source_clause_id);
 	}
-}
-
-void DecideCanonicalizer::BuildObjectiveSignatures(BoundDecideClause &objective, DecideSignatures &out) const {
-	const Expression *when = objective.scope.when.get();
-	DecideReducerPath path;
-	if (when) {
-		path.conditions.push_back(when);
+	auto &objective = decide.objective;
+	if (!objective.body) {
+		return;
 	}
-	SignQualifiedReducers(*objective.body, path, Clause::OBJECTIVE, DConstants::INVALID_INDEX, out);
+	SignQualifiedReducers(*objective.body, PathOf(objective), DConstants::INVALID_INDEX, decide);
 	// Produced once (`per ()`, D72): a field with a second value over the kept rows would be a second objective, which
 	// execution refuses.
 	vector<DecideSignatureField> fields;
 	CollectSignatureFields(*objective.body, DConstants::INVALID_INDEX, fields);
 	if (!fields.empty()) {
-		objective.scope.signature = AddSignature(out, when, DConstants::INVALID_INDEX, std::move(fields),
-		                                         "the objective", DConstants::INVALID_INDEX);
+		objective.scope.signature = AddSignature(decide, objective.scope.when.get(), DConstants::INVALID_INDEX,
+		                                         std::move(fields), "the objective", DConstants::INVALID_INDEX);
 	}
 }
 
@@ -1864,35 +1679,20 @@ void DecideCanonicalizer::BuildObjectiveSignatures(BoundDecideClause &objective,
 // Frame placement (language/guide.md §5.6)
 //===--------------------------------------------------------------------===//
 
-bool DecideCanonicalizer::ReducerPerKey(const BoundDecideReducerExpression &reducer,
-                                        const vector<KeyedScopeInfo> &keyed_scopes, FramePerKey &out) const {
-	const idx_t scope_idx = reducer.per;
-	if (scope_idx >= keyed_scopes.size()) {
-		return false;
-	}
-	out.key = keyed_scopes[scope_idx].key;
-	out.text = "per " + DecideKeyText(keys, out.key);
-	return true;
-}
-
 void DecideCanonicalizer::PlaceFramesIn(const Expression &expr, const DecideReducerPath &path, const FramePerKey *per,
-                                        DecideFramePlacement &placement) const {
+                                        BoundDecide &decide, vector<bool> &placed) const {
 	idx_t frame_idx;
 	if (TryGetDecideFrame(expr, frame_idx)) {
-		if (frame_idx >= placement.frames.size()) {
-			throw InternalException("DECIDE: a frame marker names frame %llu of %llu", frame_idx,
-			                        placement.frames.size());
-		}
-		if (placement.placed[frame_idx]) {
+		if (placed[frame_idx]) {
 			throw InternalException("DECIDE: frame %llu stands in two places", frame_idx);
 		}
-		placement.placed[frame_idx] = true;
-		auto &frame = placement.frames[frame_idx];
+		placed[frame_idx] = true;
+		auto &frame = decide.frames[frame_idx];
 		frame.rows = path.Rows();
 		// Its timelines are split by the path's `by` keys, then by `within`.
-		frame.timeline_key = FindOrCreateDecidePathKey(path.KeysOf(frame.within_key), placement.keys);
+		frame.timeline_key = FindOrCreateDecidePathKey(path.KeysOf(frame.within_key), decide.keys);
 		frame.timeline_names.clear();
-		for (auto &element : DecideKeyElements(placement.keys, frame.timeline_key)) {
+		for (auto &element : DecideKeyElements(decide.keys, frame.timeline_key)) {
 			frame.timeline_names.push_back(element.name);
 		}
 		if (!per) {
@@ -1900,10 +1700,10 @@ void DecideCanonicalizer::PlaceFramesIn(const Expression &expr, const DecideRedu
 		}
 		// D75: each class of the `per` key reads one timeline. Each is inside one group of the path's keys, so only
 		// `within` can split one -- unless the key, with the path's, holds it.
-		auto class_key = FindOrCreateDecidePathKey(path.KeysOf(per->key), placement.keys);
+		auto class_key = FindOrCreateDecidePathKey(path.KeysOf(per->key), decide.keys);
 		bool spans = false;
-		for (auto &element : DecideKeyElements(placement.keys, frame.within_key)) {
-			spans = spans || !KeyHolds(placement.keys, class_key, element.Grouping());
+		for (auto &element : DecideKeyElements(decide.keys, frame.within_key)) {
+			spans = spans || !KeyHolds(decide.keys, class_key, element.Grouping());
 		}
 		if (!spans) {
 			return;
@@ -1919,48 +1719,45 @@ void DecideCanonicalizer::PlaceFramesIn(const Expression &expr, const DecideRedu
 		auto &inner = expr.Cast<BoundDecideReducerExpression>();
 		auto below = path.Below(inner);
 		FramePerKey own;
-		bool has_per = ReducerPerKey(inner, placement.keyed_scopes, own);
+		const bool has_per = inner.per < decide.keyed_scopes.size();
+		if (has_per) {
+			own.key = decide.keyed_scopes[inner.per].key;
+			own.text = "per " + DecideKeyText(decide.keys, own.key);
+		}
 		// Its value is one place: a collated MIN or MAX reads it again as the key it compares (BindMinMax).
 		if (!inner.children.empty()) {
-			PlaceFramesIn(*inner.children[0], below, has_per ? &own : nullptr, placement);
+			PlaceFramesIn(*inner.children[0], below, has_per ? &own : nullptr, decide, placed);
 		}
 		return;
 	}
-	ExpressionIterator::EnumerateChildren(expr,
-	                                      [&](const Expression &child) { PlaceFramesIn(child, path, per, placement); });
+	ExpressionIterator::EnumerateChildren(
+	    expr, [&](const Expression &child) { PlaceFramesIn(child, path, per, decide, placed); });
 }
 
-void DecideCanonicalizer::PlaceFrames(const vector<BoundDecideClause> &clauses, DecideFramePlacement &placement) const {
-	placement.placed.resize(placement.frames.size(), false);
-	for (auto &clause : clauses) {
-		DecideReducerPath path;
-		if (clause.scope.when) {
-			path.conditions.push_back(clause.scope.when.get());
-		}
+void DecideCanonicalizer::PlaceFrames(BoundDecide &decide) const {
+	vector<bool> placed(decide.frames.size(), false);
+	for (auto &clause : decide.clauses) {
 		FramePerKey per;
 		if (clause.scope.HasPer()) {
 			per.key = clause.scope.class_key;
-			// The key as written (`per D.depotID`), cut from the query.
-			per.text =
-			    "per " + (message_names ? RenderDecidePerKey(per.key, clause.per_location, message_names->text, &keys)
-			                            : DecideKeyText(keys, per.key));
+			per.text = PerText(clause);
 		}
-		PlaceFramesIn(*clause.body, path, clause.scope.HasPer() ? &per : nullptr, placement);
+		PlaceFramesIn(*clause.body, PathOf(clause), clause.scope.HasPer() ? &per : nullptr, decide, placed);
 	}
-}
-
-void DecideCanonicalizer::PlaceObjectiveFrames(const BoundDecideClause &objective,
-                                               DecideFramePlacement &placement) const {
-	placement.placed.resize(placement.frames.size(), false);
-	DecideReducerPath path;
-	if (objective.scope.when) {
-		path.conditions.push_back(objective.scope.when.get());
+	if (decide.objective.body) {
+		// The objective is produced once, `per ()` (deck p. 62), so its one class lies in one timeline of every frame
+		// at its root, as a `per ()` clause's does (D75).
+		FramePerKey per;
+		per.text = "the objective (per ())";
+		PlaceFramesIn(*decide.objective.body, PathOf(decide.objective), &per, decide, placed);
 	}
-	// The objective is produced once, `per ()` (deck p. 62), so its one class lies in one timeline of every frame at
-	// its root, as a `per ()` clause's does (D75).
-	FramePerKey per;
-	per.text = "the objective (per ())";
-	PlaceFramesIn(*objective.body, path, &per, placement);
+	// A frame stands in one clause or in the objective, never nowhere: one the walk missed would read every row as
+	// its timeline.
+	for (idx_t i = 0; i < placed.size(); i++) {
+		if (!placed[i]) {
+			throw InternalException("DECIDE: frame %s is in no clause", decide.frames[i].text);
+		}
+	}
 }
 
 } // namespace duckdb

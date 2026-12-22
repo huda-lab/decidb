@@ -552,23 +552,6 @@ static RenderContext ClauseContext(RenderContext ctx, const BoundDecideClause &c
 	return ctx;
 }
 
-//! Whether an expression references a decision variable -- a column ref bound to the
-//! DECIDE table index. Used to spot the one thing that forces canonicalization to move
-//! a term across the comparison: a BOUND that contains a decision.
-static bool ReferencesDecideVariable(const Expression &expr, idx_t decide_index) {
-	if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
-	    expr.Cast<BoundColumnRefExpression>().binding.table_index == decide_index) {
-		return true;
-	}
-	bool found = false;
-	ExpressionIterator::EnumerateChildren(expr, [&](const Expression &child) {
-		if (!found) {
-			found = ReferencesDecideVariable(child, decide_index);
-		}
-	});
-	return found;
-}
-
 //! Whether a side of a clause reads a row's data, on the bound tree before flattening: a column that is no decision, or
 //! a correlated subquery. Decisions, constants and an uncorrelated subquery's one value read none.
 static bool ReadsRowData(const Expression &expr, idx_t decide_index) {
@@ -624,7 +607,8 @@ vector<ConstraintSourceInfo> InitializeConstraintSourceInfo(vector<BoundDecideCl
 		// `per K:` of a clause in the aggregate shape, which still holds (its scope checks).
 		info.qualifier = FrontQualifier(ScopeQualifier(clause, ctx));
 		info.location = cmp.GetQueryLocation();
-		if (ReferencesDecideVariable(*cmp.left, decide_index) && ReferencesDecideVariable(*cmp.right, decide_index)) {
+		if (BoundExpressionReferencesDecide(*cmp.left, decide_index) &&
+		    BoundExpressionReferencesDecide(*cmp.right, decide_index)) {
 			// What an edit quotes stays DeciDB's own rendering.
 			info.source_lhs = RenderSource(*cmp.left, ctx);
 			info.source_rhs = RenderSource(*cmp.right, ctx);

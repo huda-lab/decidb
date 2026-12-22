@@ -70,13 +70,13 @@ LogicalDecide  [x]
 The pass writes the product `x * weight` with its coefficient first, `weight * x` (EXPLAIN shows it on a `≡` line).
 The constraint is otherwise canonical: `SUM(weight * x)` is one decision-bearing atom on the left, `50` is one
 decision-free atom on the right, no scale to peel, no cast to see through.
-`ClassifyScoped` reads one decision reducer with nothing beside it: the `AGGREGATE`
+`ClassifyClause` reads one decision reducer with nothing beside it: the `AGGREGATE`
 shape, one row for the one `by ()` group of the kept rows. The scope checks find
 nothing to check — no `when`, no `per`, a literal bound.
 
 The objective is canonicalized through the same machinery: one additive term, `value * x`,
 decision-bearing, nothing to fold into `objective_constant_offset`. As its last step the pass writes the `MAXIMIZE` as
-a minimization by negating the term's sign: the objective is `-SUM(value * x)`, and `LogicalDecide::written_sense`
+a minimization by negating the term's sign: the objective is `-SUM(value * x)`, and `BoundDecide::sense`
 keeps `MAXIMIZE` for EXPLAIN and the messages. The shape check then reads both clauses: every term
 has degree 1 and nothing is outside the model's vocabulary, so it refuses nothing.
 

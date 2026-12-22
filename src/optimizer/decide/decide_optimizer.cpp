@@ -402,7 +402,6 @@ void decide_rewrite::ScopeRowPerClause(ClientContext &context, LogicalDecide &de
 	}
 	// The row names its key as the key was first written: only a `per` the user wrote stands in the query.
 	DecideCanonicalizer canonicalizer(context, decide.decide_index, decide.bound);
-	canonicalizer.frames = &decide.bound.frames;
 	vector<DecideSignatureField> fields;
 	canonicalizer.CollectSignatureFields(*row.body, scope.class_key, fields);
 	row.scope.per = DecideClauseScope::PerRole::NAMES_CLASSES;

@@ -30,7 +30,7 @@
 namespace duckdb {
 
 //! The shape, provenance and bound-admission facts of a clause, read once. `clause` is canonical: a clause of SUCH
-//! THAT, or a function-owned row as DecideCanonicalizer::CanonicalizeFunctionRow returns it.
+//! THAT, or a function-owned row as DecideCanonicalizer::CanonicalizeClause leaves it.
 //! `owner` is the helper definition that states the row, null for a clause of SUCH THAT.
 static unique_ptr<DecideConstraint> ReadDecideClauseFacts(ClientContext &context, const LogicalDecide &op,
                                                           const BoundDecideClause &clause,
@@ -576,7 +576,8 @@ private:
 		const BoundDecideClause *canonical = &clause;
 		if (owned) {
 			DecideCanonicalizer canonicalizer(context, op.decide_index, op.bound);
-			canonical_envelope = canonicalizer.CanonicalizeFunctionRow(clause);
+			canonical_envelope = clause.Copy();
+			canonicalizer.CanonicalizeClause(canonical_envelope);
 			canonical = &canonical_envelope;
 		}
 		const auto *row = &canonical->body->Cast<BoundComparisonExpression>();
@@ -661,17 +662,6 @@ private:
 		}
 	}
 
-	bool HasDecision(const Expression &expression) const {
-		if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
-		    expression.Cast<BoundColumnRefExpression>().binding.table_index == op.decide_index) {
-			return true;
-		}
-		bool found = false;
-		ExpressionIterator::EnumerateChildren(expression,
-		                                      [&](const Expression &child) { found = found || HasDecision(child); });
-		return found;
-	}
-
 	unique_ptr<Expression> Read(idx_t owner, idx_t child, const LogicalType &type, const string &alias) {
 		if (tree->nodes[child]->kind == DecideNodeKind::FUNCTION) {
 			// An F is a root, which every row its `when` keeps reaches: its reader waits for it and routes it none.
@@ -709,9 +699,10 @@ private:
 			auto lowered = Lower(owner, *atom.term);
 			DecideLoweredAtom entry;
 			entry.atom = atom;
-			const Expression *read = StripCasts(*lowered);
+			const Expression *read = StripCastsForIdentity(*lowered);
 			if (atom.scaled) {
-				read = StripCasts(*read->Cast<BoundFunctionExpression>().children[atom.scale.aggregate_child]);
+				read = StripCastsForIdentity(
+				    *read->Cast<BoundFunctionExpression>().children[atom.scale.aggregate_child]);
 			}
 			const bool reducer = atom.scaled || UnwrapDecideCasts(*atom.term, op.decide_index)->GetExpressionClass() ==
 			                                        ExpressionClass::BOUND_DECIDE_REDUCER;
@@ -722,14 +713,6 @@ private:
 			atoms.push_back(entry);
 		}
 		return atoms;
-	}
-
-	static const Expression *StripCasts(const Expression &expression) {
-		auto current = &expression;
-		while (current->GetExpressionClass() == ExpressionClass::BOUND_CAST) {
-			current = current->Cast<BoundCastExpression>().child.get();
-		}
-		return current;
 	}
 
 	idx_t FindRecord(const Expression &expression) const {
@@ -842,7 +825,7 @@ private:
 		auto &node = tree->nodes[index]->Cast<DecideReducerNode>();
 		node.aggregate = aggregate.kind;
 		node.text = Text(aggregate);
-		node.decision_value = HasDecision(aggregate);
+		node.decision_value = BoundExpressionReferencesDecide(aggregate, op.decide_index);
 		node.key = aggregate.by;
 		idx_t qualifier = aggregate.per;
 		const auto frame_aggregate = aggregate.frame_aggregate;
@@ -1008,7 +991,7 @@ private:
 				Decisions(*lowered, node.decisions);
 				if (!node.body) {
 					node.body = std::move(lowered);
-					node.decision_value = HasDecision(aggregate);
+					node.decision_value = BoundExpressionReferencesDecide(aggregate, op.decide_index);
 				}
 			}
 			if (!node.decision_value) {
@@ -1021,7 +1004,7 @@ private:
 			}
 		}
 		if (payload && !node.body) {
-			node.decision_value = HasDecision(*payload);
+			node.decision_value = BoundExpressionReferencesDecide(*payload, op.decide_index);
 			node.body = Lower(index, *payload);
 		}
 		// Position conflicts compare the payload. Fallback columns belong to the

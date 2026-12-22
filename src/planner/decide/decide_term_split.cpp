@@ -262,10 +262,6 @@ void DecideTermSplitter::ReadQuotient(const BoundFunctionExpression &quotient, i
 }
 
 void DecideTermSplitter::Split(const Expression &expr, int sign, vector<DecideSplitTerm> &out) const {
-	SplitNode(expr, sign, out);
-}
-
-void DecideTermSplitter::SplitNode(const Expression &expr, int sign, vector<DecideSplitTerm> &out) const {
 	if (FindVariable(expr) == DConstants::INVALID_INDEX) {
 		// A decision-free term, a decision-free cast included: a real DuckDB value operation, kept as written.
 		DecideSplitTerm term;

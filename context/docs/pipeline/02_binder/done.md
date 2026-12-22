@@ -528,8 +528,8 @@ payload is refused as in any clause (*"'o.id' refers to an outer query"*) before
 `ExpressionBinder` treats a frame as an internal error.
 
 Planning (`Binder::PlanDecide`, `plan_decide.cpp`) plans the subqueries of every frame's order key and fallback
-with the clause's; the canonicalizer then places every frame after canonicalizing the tree (`PlaceFrames`,
-`PlaceObjectiveFrames`), and a frame no walk placed is an internal error.
+with the clause's; the canonicalizer then places every frame after canonicalizing the tree (`PlaceFrames`),
+and a frame no walk placed is an internal error.
 
 A range's `else` is one of the values its reducer reads, so payload and `else` take one type, as a point's do, and the
 reducer binds over it (`BindReducerOver`): `else 0.5` over a whole payload sums decimals, and the `else` takes the type
