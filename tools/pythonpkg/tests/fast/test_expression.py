@@ -24,8 +24,7 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture(scope='function')
 def filter_rel():
     con = decidb.connect()
-    rel = con.sql(
-        """
+    rel = con.sql("""
         select * from (VALUES
             (1, 'a'),
             (2, 'b'),
@@ -33,8 +32,7 @@ def filter_rel():
             (3, 'c'),
             (4, 'a')
         ) tbl(a, b)
-    """
-    )
+    """)
     yield rel
 
 
@@ -44,14 +42,12 @@ class TestExpression(object):
 
         val = Value(5, INTEGER)
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 1 as a,
                 2 as b,
                 3 as c
-        """
-        )
+        """)
 
         constant = ConstantExpression(val)
 
@@ -63,14 +59,12 @@ class TestExpression(object):
     def test_column_expression(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 1 as a,
                 2 as b,
                 3 as c
-        """
-        )
+        """)
         column = ColumnExpression('a')
         rel2 = rel.select(column)
         res = rel2.fetchall()
@@ -83,11 +77,9 @@ class TestExpression(object):
     def test_coalesce_operator(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select 'unused'
-        """
-        )
+        """)
 
         rel2 = rel.select(CoalesceOperator(ConstantExpression(None), ConstantExpression('hello').cast(int)))
         res = rel2.explain()
@@ -96,12 +88,10 @@ class TestExpression(object):
         with pytest.raises(decidb.ConversionException, match="Could not convert string 'hello' to INT64"):
             rel2.fetchall()
 
-        con.execute(
-            """
+        con.execute("""
             CREATE TABLE exprtest(a INTEGER, b INTEGER);
             INSERT INTO exprtest VALUES (42, 10), (43, 100), (NULL, 1), (45, 0)
-        """
-        )
+        """)
 
         with pytest.raises(decidb.InvalidInputException, match='Please provide at least one argument'):
             rel3 = rel.select(CoalesceOperator())
@@ -187,11 +177,9 @@ class TestExpression(object):
     def test_column_expression_explain(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select 'unused'
-        """
-        )
+        """)
         rel = rel.select(
             ConstantExpression("a").alias('c0'),
             ConstantExpression(42).alias('c1'),
@@ -208,16 +196,14 @@ class TestExpression(object):
     def test_column_expression_table(self):
         con = decidb.connect()
 
-        con.execute(
-            """
+        con.execute("""
             CREATE TABLE tbl as FROM (
                 VALUES
                     ('a', 'b', 'c'),
                     ('d', 'e', 'f'),
                     ('g', 'h', 'i')
             ) t(c0, c1, c2)
-        """
-        )
+        """)
 
         rel = con.table('tbl')
         rel2 = rel.select('c0', 'c1', 'c2')
@@ -226,21 +212,17 @@ class TestExpression(object):
 
     def test_column_expression_view(self):
         con = decidb.connect()
-        con.execute(
-            """
+        con.execute("""
             CREATE TABLE tbl as FROM (
                 VALUES
                     ('a', 'b', 'c'),
                     ('d', 'e', 'f'),
                     ('g', 'h', 'i')
             ) t(c0, c1, c2)
-        """
-        )
-        con.execute(
-            """
+        """)
+        con.execute("""
             CREATE VIEW v1 as select c0 as c3, c2 as c4 from tbl;
-        """
-        )
+        """)
         rel = con.view('v1')
         rel2 = rel.select('c3', 'c4')
         res = rel2.fetchall()
@@ -261,14 +243,12 @@ class TestExpression(object):
 
         val = Value(5, INTEGER)
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 1 as a,
                 2 as b,
                 3 as c
-        """
-        )
+        """)
 
         constant = ConstantExpression(val)
         col = ColumnExpression('b')
@@ -281,13 +261,11 @@ class TestExpression(object):
     def test_binary_function_expression(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 1 as a,
                 5 as b
-        """
-        )
+        """)
         function = FunctionExpression("-", ColumnExpression('b'), ColumnExpression('a'))
         rel2 = rel.select(function)
         res = rel2.fetchall()
@@ -296,11 +274,9 @@ class TestExpression(object):
     def test_negate_expression(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select 5 as a
-        """
-        )
+        """)
         col = ColumnExpression('a')
         col = -col
         rel = rel.select(col)
@@ -310,13 +286,11 @@ class TestExpression(object):
     def test_subtract_expression(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 3 as a,
                 1 as b
-        """
-        )
+        """)
         col1 = ColumnExpression('a')
         col2 = ColumnExpression('b')
         expr = col1 - col2
@@ -330,13 +304,11 @@ class TestExpression(object):
     def test_multiply_expression(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 3 as a,
                 2 as b
-        """
-        )
+        """)
         col1 = ColumnExpression('a')
         col2 = ColumnExpression('b')
         expr = col1 * col2
@@ -347,13 +319,11 @@ class TestExpression(object):
     def test_division_expression(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 5 as a,
                 2 as b
-        """
-        )
+        """)
         col1 = ColumnExpression('a')
         col2 = ColumnExpression('b')
         expr = col1 / col2
@@ -369,13 +339,11 @@ class TestExpression(object):
     def test_modulus_expression(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 5 as a,
                 2 as b
-        """
-        )
+        """)
         col1 = ColumnExpression('a')
         col2 = ColumnExpression('b')
         expr = col1 % col2
@@ -386,13 +354,11 @@ class TestExpression(object):
     def test_power_expression(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 5 as a,
                 2 as b
-        """
-        )
+        """)
         col1 = ColumnExpression('a')
         col2 = ColumnExpression('b')
         expr = col1**col2
@@ -403,14 +369,12 @@ class TestExpression(object):
     def test_between_expression(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 5 as a,
                 2 as b,
                 3 as c
-        """
-        )
+        """)
         a = ColumnExpression('a')
         b = ColumnExpression('b')
         c = ColumnExpression('c')
@@ -429,13 +393,11 @@ class TestExpression(object):
 
     def test_collate_expression(self):
         con = decidb.connect()
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 'a' as c0,
                 'A' as c1
-            """
-        )
+            """)
 
         col1 = ColumnExpression('c0')
         col2 = ColumnExpression('c1')
@@ -467,14 +429,12 @@ class TestExpression(object):
     def test_equality_expression(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 5 as a,
                 2 as b,
                 5 as c
-        """
-        )
+        """)
         col1 = ColumnExpression('a')
         col2 = ColumnExpression('b')
         col3 = ColumnExpression('c')
@@ -487,12 +447,10 @@ class TestExpression(object):
     def test_lambda_expression(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 [1,2,3] as a,
-            """
-        )
+            """)
 
         # Use a tuple of strings as 'lhs'
         func = FunctionExpression(
@@ -532,14 +490,12 @@ class TestExpression(object):
     def test_inequality_expression(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 5 as a,
                 2 as b,
                 5 as c
-        """
-        )
+        """)
         col1 = ColumnExpression('a')
         col2 = ColumnExpression('b')
         col3 = ColumnExpression('c')
@@ -552,15 +508,13 @@ class TestExpression(object):
     def test_comparison_expressions(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 1 as a,
                 2 as b,
                 3 as c,
                 3 as d
-        """
-        )
+        """)
         col1 = ColumnExpression('a')
         col2 = ColumnExpression('b')
         col3 = ColumnExpression('c')
@@ -601,11 +555,9 @@ class TestExpression(object):
     def test_expression_alias(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select 1 as a
-        """
-        )
+        """)
         col = ColumnExpression('a')
         col = col.alias('b')
 
@@ -615,13 +567,11 @@ class TestExpression(object):
     def test_star_expression(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 1 as a,
                 2 as b
-        """
-        )
+        """)
         star = StarExpression()
         rel2 = rel.select(star)
         res = rel2.fetchall()
@@ -636,13 +586,11 @@ class TestExpression(object):
     def test_struct_expression(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 1 as a,
                 2 as b
-        """
-        )
+        """)
 
         col1 = ColumnExpression('a')
         col2 = ColumnExpression('b')
@@ -660,14 +608,12 @@ class TestExpression(object):
 
         con.create_function('my_func', my_simple_func)
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 1 as a,
                 2 as b,
                 3 as c
-        """
-        )
+        """)
         col1 = ColumnExpression('a')
         col2 = ColumnExpression('b')
         col3 = ColumnExpression('c')
@@ -679,15 +625,13 @@ class TestExpression(object):
     def test_function_expression_basic(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
                 FROM (VALUES
                     (1, 'test', 3),
                     (2, 'this is a long string', 7),
                     (3, 'medium length', 4)
                 ) tbl(text, start, "end")
-            """
-        )
+            """)
         expr = FunctionExpression('array_slice', "start", "text", "end")
         rel2 = rel.select(expr)
         res = rel2.fetchall()
@@ -696,16 +640,14 @@ class TestExpression(object):
     def test_column_expression_function_coverage(self):
         con = decidb.connect()
 
-        con.execute(
-            """
+        con.execute("""
             CREATE TABLE tbl as FROM (
                 VALUES
                     ('a', 'b', 'c'),
                     ('d', 'e', 'f'),
                     ('g', 'h', 'i')
             ) t(c0, c1, c2)
-        """
-        )
+        """)
 
         rel = con.table('tbl')
         expr = FunctionExpression('||', FunctionExpression('||', 'c0', 'c1'), 'c2')
@@ -716,15 +658,13 @@ class TestExpression(object):
     def test_function_expression_aggregate(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
                 FROM (VALUES
                     ('test'),
                     ('this is a long string'),
                     ('medium length'),
                 ) tbl(text)
-            """
-        )
+            """)
         expr = FunctionExpression('first', 'text')
         with pytest.raises(
             decidb.BinderException, match='Binder Error: Aggregates cannot be present in a Project relation!'
@@ -734,14 +674,12 @@ class TestExpression(object):
     def test_case_expression(self):
         con = decidb.connect()
 
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select
                 1 as a,
                 2 as b,
                 3 as c,
-        """
-        )
+        """)
 
         col1 = ColumnExpression('a')
         col2 = ColumnExpression('b')
@@ -906,8 +844,7 @@ class TestExpression(object):
 
     def test_null(self):
         con = decidb.connect()
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select * from (VALUES
                 (1, 'a'),
                 (2, 'b'),
@@ -915,8 +852,7 @@ class TestExpression(object):
                 (4, 'c'),
                 (5, 'a')
             ) tbl(a, b)
-        """
-        )
+        """)
 
         b = ColumnExpression("b")
 
@@ -928,8 +864,7 @@ class TestExpression(object):
 
     def test_sort(self):
         con = decidb.connect()
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select * from (VALUES
                 (1, 'a'),
                 (2, 'b'),
@@ -937,8 +872,7 @@ class TestExpression(object):
                 (4, 'c'),
                 (5, 'a')
             ) tbl(a, b)
-        """
-        )
+        """)
         # Ascending sort order
 
         a = ColumnExpression("a")

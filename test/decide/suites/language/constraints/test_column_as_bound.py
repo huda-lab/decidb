@@ -39,16 +39,14 @@ def test_column_bound_reduces_to_tightest_per_group(decidb_cli, oracle_solver, s
     The `per grp:` spelling is one instance per variant of the class (D70): 'a' is
     bounded by 10 and by 15, so the same model holds.
     """
-    rows, cols = decidb_cli.execute(
-        f"""
+    rows, cols = decidb_cli.execute(f"""
         SELECT id, grp, x FROM (
             VALUES (1, 'a', 10), (2, 'a', 15), (3, 'b', 7)
         ) t(id, grp, cap)
         DECIDE x(INT)
         SUCH THAT {scope}sum(x) by (grp) <= cap
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     oracle_solver.create_model("column_bound_per_group")
     for i in (1, 2, 3):
         oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0)

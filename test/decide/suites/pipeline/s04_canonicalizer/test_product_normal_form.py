@@ -64,13 +64,11 @@ class TestEverySpellingIsOnePolynomial:
         names = ["x", "y"] if _uses_y(term) else ["x"]
         decide = ", ".join(f"{n}(REAL)" for n in names)
         bounds = " AND ".join(f"{n} <= {_UB}" for n in names)
-        rows, cols = decidb_cli_gurobi.execute(
-            f"""
+        rows, cols = decidb_cli_gurobi.execute(f"""
             SELECT id, {", ".join(names)} FROM {_TABLE} DECIDE {decide}
             SUCH THAT {bounds}
             MINIMIZE SUM({term} - c * x)
-        """
-        )
+        """)
         oracle_solver.create_model(f"square_min_{spelling}")
         _variables(oracle_solver, names)
         linear, quadratic, constant = {}, {}, 0.0
@@ -92,13 +90,11 @@ class TestEverySpellingIsOnePolynomial:
     @pytest.mark.parametrize("spelling", ["coefficient first", "data weight times a power"])
     def test_square_under_a_limit(self, decidb_cli_gurobi, oracle_solver, spelling):
         term, q_of = _SQUARES[spelling]
-        rows, cols = decidb_cli_gurobi.execute(
-            f"""
+        rows, cols = decidb_cli_gurobi.execute(f"""
             SELECT id, x FROM {_TABLE} DECIDE x(REAL)
             SUCH THAT x <= {_UB} AND SUM({term}) <= 10
             MAXIMIZE SUM(c * x)
-        """
-        )
+        """)
         oracle_solver.create_model(f"square_limit_{spelling}")
         _variables(oracle_solver, ["x"])
         quadratic = {}
@@ -118,13 +114,11 @@ class TestEverySpellingIsOnePolynomial:
     )
     def test_square_answers_on_highs(self, decidb_cli_highs, oracle_solver, term, weight):
         """A coefficient on a square, or a POWER of a data-weighted decision, is a diagonal Q HiGHS solves."""
-        rows, cols = decidb_cli_highs.execute(
-            f"""
+        rows, cols = decidb_cli_highs.execute(f"""
             SELECT id, x FROM {_TABLE} DECIDE x(REAL)
             SUCH THAT x <= {_UB}
             MINIMIZE SUM({term} - c * x)
-        """
-        )
+        """)
         oracle_solver.create_model(f"square_highs_{term}")
         _variables(oracle_solver, ["x"])
         oracle_solver.set_quadratic_objective(
@@ -139,13 +133,11 @@ class TestEverySpellingIsOnePolynomial:
     def test_square_under_a_query_wide_factor(self, decidb_cli_gurobi, oracle_solver):
         """A factor on the reducer known only when the query runs is multiplied into the square's weight. Its sign is
         not known before then, so the square is solved as a data weight is, by Gurobi."""
-        rows, cols = decidb_cli_gurobi.execute(
-            f"""
+        rows, cols = decidb_cli_gurobi.execute(f"""
             SELECT id, x FROM {_TABLE} DECIDE x(REAL)
             SUCH THAT x <= {_UB}
             MINIMIZE SUM(POWER(x, 2)) * (SELECT 0.5) - SUM(c * x)
-        """
-        )
+        """)
         oracle_solver.create_model("square_query_wide_factor")
         _variables(oracle_solver, ["x"])
         oracle_solver.set_quadratic_objective(
@@ -159,13 +151,11 @@ class TestEverySpellingIsOnePolynomial:
 
     def test_power_one_is_the_decision(self, decidb_cli, oracle_solver):
         """POWER(x, 1) is x, as SQL evaluates it."""
-        rows, cols = decidb_cli.execute(
-            f"""
+        rows, cols = decidb_cli.execute(f"""
             SELECT id, x FROM {_TABLE} DECIDE x(REAL)
             SUCH THAT x <= {_UB} AND SUM(POWER(x, 1)) <= 5
             MAXIMIZE SUM(c * x)
-        """
-        )
+        """)
         oracle_solver.create_model("power_1")
         _variables(oracle_solver, ["x"])
         oracle_solver.add_constraint({f"x_{i}": 1.0 for i in range(len(_ROWS))}, "<=", 5.0, name="limit")
@@ -182,13 +172,11 @@ class TestEverySpellingIsOnePolynomial:
     )
     def test_power_zero_is_one(self, decidb_cli, oracle_solver, constraint, objective):
         """POWER(x, 0) is 1, as SQL evaluates it."""
-        rows, cols = decidb_cli.execute(
-            f"""
+        rows, cols = decidb_cli.execute(f"""
             SELECT id, x FROM {_TABLE} DECIDE x(REAL)
             SUCH THAT x <= {_UB} AND {constraint}
             MAXIMIZE {objective}
-        """
-        )
+        """)
         oracle_solver.create_model("power_0")
         _variables(oracle_solver, ["x"])
         if constraint.startswith("SUM"):
@@ -272,13 +260,11 @@ class TestBooleanProducts:
         ids=["self product", "equal sums merge"],
     )
     def test_boolean_square_answers(self, decidb_cli, oracle_solver, term, q):
-        rows, cols = decidb_cli.execute(
-            f"""
+        rows, cols = decidb_cli.execute(f"""
             SELECT id, b, d FROM {_TABLE} DECIDE b(BOOL), d(BOOL)
             SUCH THAT SUM(d) <= 2
             MAXIMIZE SUM(c * b + w * d - {term})
-        """
-        )
+        """)
         oracle_solver.create_model(f"bool_{term}")
         _variables(oracle_solver, ["b", "d"], VarType.BINARY)
         linear, quadratic = {}, {}
@@ -366,13 +352,11 @@ class TestShapeCheckRefusals:
     @pytest.mark.parametrize("term", ["COALESCE(x, 0)", "IFNULL(x, 0)"], ids=["coalesce", "ifnull"])
     def test_null_replacement_refusal_underlines_its_term(self, decidb_cli, term):
         """COALESCE is a parser node of its own and IFNULL a rewritten call; each carries its source location."""
-        result = decidb_cli.execute_raw(
-            f"""
+        result = decidb_cli.execute_raw(f"""
             SELECT id, x, y FROM {_TABLE} DECIDE x(REAL), y(REAL)
             SUCH THAT SUM({term}) <= {_UB}
             MAXIMIZE SUM(x + y)
-        """
-        )
+        """)
         assert result.returncode != 0
         assert_error_text(result.stderr, kind="Not implemented Error", at=term, word="over a decision")
         lines = result.stderr.splitlines()

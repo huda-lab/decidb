@@ -372,8 +372,7 @@ class TestRelation(object):
 
     def test_project_on_types(self):
         con = decidb.connect()
-        con.sql(
-            """
+        con.sql("""
             create table tbl(
                 c0 BIGINT,
                 c1 TINYINT,
@@ -382,8 +381,7 @@ class TestRelation(object):
                 c4 VARCHAR,
                 c5 STRUCT(a VARCHAR, b BIGINT)
             )
-            """
-        )
+            """)
         rel = con.table("tbl")
         # select only the varchar columns
         projection = rel.select_types(["varchar"])
@@ -613,12 +611,10 @@ class TestRelation(object):
 
     def test_materialized_relation_view(self, duckdb_cursor):
         def create_view(duckdb_cursor):
-            duckdb_cursor.sql(
-                """
+            duckdb_cursor.sql("""
                 create table tbl(a varchar);
                 insert into tbl values ('test') returning *
-            """
-            ).to_view('vw')
+            """).to_view('vw')
 
         create_view(duckdb_cursor)
         res = duckdb_cursor.sql("select * from vw").fetchone()

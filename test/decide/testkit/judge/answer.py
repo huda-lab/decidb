@@ -19,7 +19,6 @@ from typing import Callable, Final, Hashable, TypeAlias
 from testkit.oracle.model import SolverResult
 from testkit.oracle.tolerance import ORACLE_GAP, Abs, Tolerance
 
-
 # ---------------------------------------------------------------------------
 # The one judge: an answer against a reference, in five steps
 # ---------------------------------------------------------------------------

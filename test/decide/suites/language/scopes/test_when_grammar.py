@@ -21,7 +21,6 @@ from testkit.cases.engine import run
 from testkit.judge.alignment import by_data
 from testkit.judge.answer import judge_against_oracle
 
-
 # ===========================================================================
 # Positive: parenthesized WHEN conditions on OBJECTIVES
 # ===========================================================================

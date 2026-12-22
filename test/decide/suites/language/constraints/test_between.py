@@ -33,13 +33,11 @@ def test_q10_logic_dependency(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 20
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("q10_logic")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -131,14 +129,12 @@ def test_real_between_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 20
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("real_between")

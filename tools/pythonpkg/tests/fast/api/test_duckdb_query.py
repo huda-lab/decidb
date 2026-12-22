@@ -24,15 +24,13 @@ class TestDuckDBQuery(object):
     def test_duckdb_from_query_multiple_statements(self, pandas):
         tst_df = pandas.DataFrame({'a': [1, 23, 3, 5]})
 
-        res = decidb.sql(
-            '''
+        res = decidb.sql('''
         select 42; select *
         from tst_df
         union all
         select *
         from tst_df;
-        '''
-        ).fetchall()
+        ''').fetchall()
         assert res == [(1,), (23,), (3,), (5,), (1,), (23,), (3,), (5,)]
 
     def test_duckdb_query_empty_result(self):

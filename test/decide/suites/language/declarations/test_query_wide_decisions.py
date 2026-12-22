@@ -26,7 +26,6 @@ from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense
 from testkit.oracle.tolerance import QUADRATIC
 
-
 # ---------------------------------------------------------------------------
 # Test 1: Scalar as a shared upper bound, oracle verified
 # ---------------------------------------------------------------------------
@@ -50,14 +49,12 @@ def test_scalar_shared_bound(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(c.c_custkey AS BIGINT)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0 AND c.c_custkey <= 200
         ORDER BY c.c_custkey
-    """
-    ).fetchall()
+    """).fetchall()
     num_rows = len(data)
     assert num_rows > 0, "fixture produced no rows"
 
@@ -282,11 +279,9 @@ def test_scalar_times_data_inside_reducer_is_weighted_by_row_data(decidb_cli, du
     """
     result, columns = decidb_cli.execute(sql)
 
-    weight_sum, num_rows = duckdb_conn.execute(
-        """
+    weight_sum, num_rows = duckdb_conn.execute("""
         SELECT SUM(l_linenumber), COUNT(*) FROM lineitem WHERE l_orderkey <= 200
-    """
-    ).fetchone()
+    """).fetchone()
     weight_sum = float(weight_sum)
     assert weight_sum != 1.0 and weight_sum != float(
         num_rows
@@ -350,16 +345,14 @@ def test_scalar_still_usable_as_identifier(decidb_cli, duckdb_conn):
 def test_query_wide_decision_beside_a_column_named_scalar(decidb_cli, duckdb_conn, oracle_solver):
     """A query-wide decision (`per (): cap(INT)`) beside an output column named
     `scalar`, an ordinary identifier (language/guide.md §1.2)."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT l_linenumber AS scalar, cap
         FROM lineitem
         WHERE l_orderkey <= 50
         DECIDE per (): cap(INT)
         SUCH THAT cap >= l_linenumber
         MINIMIZE cap
-    """
-    )
+    """)
     assert len(rows) > 0
     lines = duckdb_conn.execute("SELECT CAST(l_linenumber AS BIGINT) FROM lineitem WHERE l_orderkey <= 50").fetchall()
     oracle_solver.create_model("scalar_beside_column_named_scalar")
@@ -529,16 +522,14 @@ def test_scalar_with_not_equal(decidb_cli, oracle_solver):
     stopping it, so the answer is `cap = 7` exactly when the indicator is wired
     to the scalar's column and not to a neighbour's.
     """
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT c_custkey, x, cap
         FROM customer
         WHERE c_custkey <= 20
         DECIDE x(INT), per (): cap(INT)
         SUCH THAT x <= cap AND cap <= 8 AND cap <> 8
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     assert len(rows) > 1
 
     # cap <> 8 over the integers: cap <= 7 or cap >= 9, one side chosen by a binary.
@@ -578,15 +569,13 @@ def test_scalar_as_aggregate_rhs(decidb_cli, oracle_solver):
     discriminate — a formulation that charged for `cap` once per row would pay
     2 * n per unit and collapse the answer to cap = 0.
     """
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
             SELECT c_custkey, x, cap
             FROM customer WHERE c_custkey <= 20
             DECIDE x(INT), per (): cap(INT)
             SUCH THAT SUM(x) <= cap AND cap <= 12 AND x <= 12
             MAXIMIZE 3 * SUM(x) - 2 * cap
-        """
-    )
+        """)
     n = len(rows)
     assert n > 1
 
@@ -614,15 +603,13 @@ def test_scalar_as_aggregate_rhs_with_per(decidb_cli, duckdb_conn, oracle_solver
     formulation that duplicated it per partition would let each group spend its own
     cap and would report a larger objective.
     """
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
             SELECT c_custkey, c_nationkey, x, cap
             FROM customer WHERE c_custkey <= 40
             DECIDE x(INT), per (): cap(INT)
             SUCH THAT per c_nationkey: sum(x) by (c_nationkey) <= cap AND cap <= 12 AND x <= 12
             MAXIMIZE 3 * SUM(x) - 2 * cap
-        """
-    )
+        """)
     n = len(rows)
     assert n > 1
 
@@ -708,14 +695,9 @@ def test_scalar_inside_norm_is_weighted_per_row(decidb_cli, duckdb_conn, oracle_
     """
     rows, cols = decidb_cli.execute(sql)
 
-    data = [
-        r[0]
-        for r in duckdb_conn.execute(
-            """
+    data = [r[0] for r in duckdb_conn.execute("""
         SELECT CAST(l_linenumber AS BIGINT) FROM lineitem WHERE l_orderkey <= 20
-    """
-        ).fetchall()
-    ]
+    """).fetchall()]
     assert len(data) == len(rows), "oracle and DeciDB must see the same rows"
 
     oracle_solver.create_model("scalar_in_norm_l1")
@@ -767,14 +749,9 @@ def test_scalar_inside_quadratic_objective_is_weighted_per_row(decidb_cli, duckd
     """
     rows, cols = decidb_cli.execute(sql)
 
-    data = [
-        r[0]
-        for r in duckdb_conn.execute(
-            """
+    data = [r[0] for r in duckdb_conn.execute("""
         SELECT CAST(l_linenumber AS BIGINT) FROM lineitem WHERE l_orderkey <= 20
-    """
-        ).fetchall()
-    ]
+    """).fetchall()]
     assert len(data) == len(rows), "oracle and DeciDB must see the same rows"
 
     oracle_solver.create_model("scalar_in_quadratic_objective")

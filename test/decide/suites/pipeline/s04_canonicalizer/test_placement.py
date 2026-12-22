@@ -53,7 +53,6 @@ from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import ORACLE_GAP
 
-
 #: The oracle's name of decision ``d`` on a lineitem row: its key, as the answer prints it.
 _LINE = "{d}_{{l_orderkey}}_{{l_linenumber}}"
 
@@ -82,11 +81,9 @@ def test_aggregate_vs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     """
     rows, cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT l_orderkey, l_linenumber, CAST(l_quantity AS DOUBLE) FROM lineitem WHERE l_orderkey <= 3
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
     assert n > 1 and len(rows) == n
 
@@ -162,11 +159,9 @@ def test_data_term_left_of_reducer(decidb_cli, duckdb_conn, oracle_solver):
     """
     rows, cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT l_orderkey, l_linenumber, CAST(l_quantity AS DOUBLE) FROM lineitem WHERE l_orderkey <= 3
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
     assert n > 1
     assert len({row[2] for row in data}) > 1, "needs varying demand to discriminate"
@@ -206,11 +201,9 @@ def test_composed_reducer_as_bound(decidb_cli, duckdb_conn, oracle_solver):
     """
     rows, cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT l_orderkey, l_linenumber, CAST(l_quantity AS DOUBLE) FROM lineitem WHERE l_orderkey <= 3
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
     assert n > 1
 
@@ -246,12 +239,10 @@ def test_reversed_per_row_bound(decidb_cli, duckdb_conn, oracle_solver):
     silently (as an unbounded or vacuous row) if the canonicalizer's own mirror
     branch stopped flipping the relation with the sides.
     """
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT c_custkey, x FROM customer WHERE c_custkey <= 10
         DECIDE x(INT) SUCH THAT 5 >= x MAXIMIZE SUM(x)
-    """
-    )
+    """)
     keys = [key for (key,) in duckdb_conn.execute("SELECT c_custkey FROM customer WHERE c_custkey <= 10").fetchall()]
     assert len(keys) > 1
     oracle_solver.create_model("reversed_per_row_bound")
@@ -305,14 +296,12 @@ def test_row_varying_bound_collapses_to_tightest_on_either_side(decidb_cli, orac
     fixture = "(VALUES (1, 4), (2, 9), (3, 6)) t(id, cap)"
 
     for label, constraint in (("forward", "SUM(x) <= cap"), ("reversed", "cap >= SUM(x)")):
-        rows, cols = decidb_cli.execute(
-            f"""
+        rows, cols = decidb_cli.execute(f"""
             SELECT id, x FROM {fixture}
             DECIDE x(INT)
             SUCH THAT {constraint}
             MAXIMIZE SUM(x)
-        """
-        )
+        """)
 
         oracle_solver.create_model(f"row_varying_bound_{label}")
         for i in caps:

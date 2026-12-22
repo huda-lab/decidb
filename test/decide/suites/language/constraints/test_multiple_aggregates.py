@@ -25,16 +25,14 @@ def test_q06_multi_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l.l_orderkey AS BIGINT),
                CAST(l.l_quantity AS DOUBLE),
                CAST(p.p_size AS DOUBLE)
         FROM lineitem l, part p
         WHERE l.l_partkey = p.p_partkey
           AND l.l_orderkey < 50
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("q06_multi")
     vnames = [f"x_{i}" for i in range(len(data))]

@@ -31,7 +31,6 @@ from testkit.oracle.tolerance import QUADRATIC, SQUARE
 
 from suites.language.functions.suboptimal import answer_of, assert_oracle_obj, expect_gurobi
 
-
 # ===========================================================================
 # Quadratic LHS bypass + a reducer's own `when`
 # ===========================================================================

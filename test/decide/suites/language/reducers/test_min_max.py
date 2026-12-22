@@ -152,14 +152,12 @@ def test_max_leq_with_expr(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 5
-    """
-    ).fetchall()
+    """).fetchall()
 
     # Oracle: per-row x_i * qty_i <= threshold
     n = len(data)
@@ -304,14 +302,12 @@ def test_minimize_max_objective(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 5
-    """
-    ).fetchall()
+    """).fetchall()
 
     # Oracle: minimize z, z >= x_i * qty_i for all i, SUM(x) >= 2
     n = len(data)
@@ -357,14 +353,12 @@ def test_maximize_min_objective(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 5
-    """
-    ).fetchall()
+    """).fetchall()
 
     # Oracle: maximize z, z <= x_i * qty_i for all i, SUM(x) >= 2
     n = len(data)
@@ -413,14 +407,12 @@ def test_maximize_max_objective(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 5
-    """
-    ).fetchall()
+    """).fetchall()
 
     # Oracle: maximize z, z <= x_i * price_i + M*(1-y_i), SUM(y)>=1, SUM(x)<=3
     # Or equivalently: just maximize the max selected price
@@ -686,14 +678,12 @@ def test_min_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 5
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("min_objective_with_when")
@@ -748,14 +738,12 @@ def test_max_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 5
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("max_objective_with_when")
@@ -807,13 +795,11 @@ def test_minimize_min_objective(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT)
         FROM lineitem WHERE l_orderkey <= 3
-    """
-    ).fetchall()
+    """).fetchall()
 
     # Oracle: minimize z, z >= x_i - M*(1-y_i), SUM(y) >= 1, x_i in [1,5], SUM(x) >= 10
     n = len(data)
@@ -973,14 +959,12 @@ def test_minimize_max_integer(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 3
-    """
-    ).fetchall()
+    """).fetchall()
 
     # Oracle: minimize z, z >= x_i for all i, SUM(x) >= 10, x_i <= 5
     n = len(data)

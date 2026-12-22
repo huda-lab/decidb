@@ -21,7 +21,6 @@ from testkit.oracle.encodings import add_bool_and, add_ne_indicator, group_indic
 from testkit.judge.alignment import by_data, by_template
 from testkit.judge.answer import judge_against_oracle
 
-
 _VALUES_4 = "VALUES ('a', 10), ('b', 5), ('c', 8), ('d', 3)"
 _DATA_SQL_4 = f"SELECT * FROM ({_VALUES_4}) t(name, value)"
 
@@ -32,14 +31,12 @@ def _fetch(duckdb_conn, sql):
 
 def test_avg_objective(decidb_cli, duckdb_conn, oracle_solver):
     """MAXIMIZE AVG(x * col) is MAXIMIZE SUM(x * col) over the row count."""
-    rows_avg, cols_avg = decidb_cli.execute(
-        f"""
+    rows_avg, cols_avg = decidb_cli.execute(f"""
         SELECT name, value, x FROM ({_DATA_SQL_4})
         DECIDE x(BOOL)
         SUCH THAT SUM(x) <= 2
         MAXIMIZE AVG(x * value)
-    """
-    )
+    """)
 
     data = _fetch(
         duckdb_conn,

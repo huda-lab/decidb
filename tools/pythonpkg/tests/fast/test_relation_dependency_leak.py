@@ -10,7 +10,6 @@ except ImportError:
     can_run = False
 from conftest import NumpyPandas, ArrowPandas
 
-
 psutil = pytest.importorskip("psutil")
 
 

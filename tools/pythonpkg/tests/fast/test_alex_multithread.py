@@ -3,7 +3,6 @@ import decidb
 from threading import Thread, current_thread
 import pytest
 
-
 pytestmark = pytest.mark.xfail(
     condition=platform.system() == "Emscripten",
     reason="Emscripten builds cannot use threads",

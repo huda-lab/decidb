@@ -89,23 +89,19 @@ class TestBinderErrors:
         """A data-only aggregate is fine as a constraint RHS (`SUM(x) <= AVG(p)`), and so is a
         genuine DECIDE aggregate `AVG(x * p)`. (As a coefficient it answers too:
         suites/pipeline/s02_binder/test_algebra_handoff.py.)"""
-        rows, cols = decidb_cli.execute(
-            """
+        rows, cols = decidb_cli.execute("""
             SELECT id, p, x FROM (VALUES (1,10.0),(2,20.0)) t(id, p)
             DECIDE x(BOOL)
             SUCH THAT SUM(x) <= avg(p)
             MAXIMIZE SUM(x)
-        """
-        )
+        """)
         assert rows  # solved, not rejected
-        rows2, cols2 = decidb_cli.execute(
-            """
+        rows2, cols2 = decidb_cli.execute("""
             SELECT id, p, x FROM (VALUES (1,10.0),(2,20.0)) t(id, p)
             DECIDE x(BOOL)
             SUCH THAT AVG(x * p) >= 5
             MAXIMIZE SUM(x)
-        """
-        )
+        """)
         assert rows2
 
         data = duckdb_conn.execute("SELECT id, CAST(p AS DOUBLE) FROM (VALUES (1,10.0),(2,20.0)) t(id, p)").fetchall()
@@ -219,14 +215,12 @@ class TestBinderErrors:
         here). See `suites/language/constraints/test_column_as_bound.py` for the oracle-verified
         proof of that collapse; this pins that BETWEEN composes with it correctly.
         """
-        result, cols = decidb_cli.execute(
-            """
+        result, cols = decidb_cli.execute("""
                 SELECT id, x FROM (VALUES (1, 4), (2, 9), (3, 6)) t(id, cap)
                 DECIDE x(INT)
                 SUCH THAT SUM(x) BETWEEN cap AND 100
                 MINIMIZE SUM(x)
-            """
-        )
+            """)
         # Each row's instance of the clause: cap_i <= SUM(x) <= 100.
         data = [(1, 4.0), (2, 9.0), (3, 6.0)]
         oracle_solver.create_model("sum_between_a_column_and_a_constant")
@@ -242,14 +236,12 @@ class TestBinderErrors:
         """Multi-variable per-row constraints are now supported (e.g. x BETWEEN y AND 1).
         This is needed for ABS linearization which generates constraints like d >= x - c."""
         # This used to be an error; now valid (x >= y AND x <= 1)
-        result, cols = decidb_cli.execute(
-            """
+        result, cols = decidb_cli.execute("""
                 SELECT l_quantity FROM lineitem
                 DECIDE x(INT), y(INT)
                 SUCH THAT x BETWEEN y AND 1
                 MAXIMIZE SUM(x*l_quantity) LIMIT 1
-            """
-        )
+            """)
         assert len(result) > 0
         _assert_decision_free_rows(decidb_cli, result, "SELECT l_quantity FROM lineitem", limit=1)
 
@@ -274,14 +266,12 @@ class TestBinderErrors:
         `suites/pipeline/s04_canonicalizer/test_placement.py::test_row_varying_bound_collapses_to_tightest_on_either_side`
         for the oracle-verified proof of the collapse itself.
         """
-        result, cols = decidb_cli.execute(
-            """
+        result, cols = decidb_cli.execute("""
                 SELECT id, x FROM (VALUES (1, 4), (2, 9), (3, 6)) t(id, cap)
                 DECIDE x(INT)
                 SUCH THAT SUM(x) <= cap
                 MAXIMIZE SUM(x)
-            """
-        )
+            """)
         # Each row's instance of the clause: SUM(x) <= cap_i.
         data = [(1, 4.0), (2, 9.0), (3, 6.0)]
         oracle_solver.create_model("sum_under_a_column")
@@ -297,15 +287,13 @@ class TestBinderErrors:
         This is needed for ABS linearization which generates constraints like d >= x - c."""
         # This used to be an error; now valid (x - y <= 0)
         # Use small dataset + SUM bound (otherwise MAXIMIZE is unbounded)
-        result, cols = decidb_cli.execute(
-            """
+        result, cols = decidb_cli.execute("""
                 SELECT l_quantity FROM lineitem
                 WHERE l_orderkey <= 3
                 DECIDE x(INT), y(INT)
                 SUCH THAT x <= y AND SUM(y) <= 100
                 MAXIMIZE SUM(x*l_quantity)
-            """
-        )
+            """)
         assert len(result) > 0
         _assert_decision_free_rows(decidb_cli, result, "SELECT l_quantity FROM lineitem WHERE l_orderkey <= 3")
 
@@ -330,14 +318,12 @@ class TestBinderErrors:
         preserved on LogicalDecide.objective_constant_offset for any caller
         that later reports the objective value. Previously rejected as a
         "non-aggregate term" by the extractor."""
-        rows, cols = decidb_cli.execute(
-            """
+        rows, cols = decidb_cli.execute("""
                 SELECT l_quantity FROM lineitem
                 DECIDE x(INT)
                 SUCH THAT SUM(x) <= 3
                 MAXIMIZE SUM(x*l_quantity)+3 LIMIT 1
-            """
-        )
+            """)
         # Query runs; row count reflects the LIMIT clause.
         assert len(rows) > 0
         _assert_decision_free_rows(decidb_cli, rows, "SELECT l_quantity FROM lineitem", limit=1)
@@ -384,15 +370,13 @@ class TestBinderErrors:
         """
         # DuckDB raises it as the subquery runs: its message points at no place in the query and quotes its own hint.
         with pytest.raises(DeciDBCliError) as raised:
-            decidb_cli.execute(
-                """
+            decidb_cli.execute("""
                     WITH t AS (SELECT 1 AS l_quantity UNION ALL SELECT 2)
                     SELECT l_quantity FROM t
                     DECIDE x(INT)
                     SUCH THAT SUM(x) <= (SELECT l_quantity FROM t)
                     MAXIMIZE SUM(x)
-                """
-            )
+                """)
         first_line = raised.value.message.splitlines()[0]
         assert first_line.startswith("Invalid Input Error: More than one row returned by a subquery"), first_line
 
@@ -406,15 +390,13 @@ class TestBinderErrors:
         """MIN/MAX on the RHS used to be refused because the left side could only
         reduce a data term by summing it. The reducer evaluator removes that limit,
         so this now solves: MIN(val) caps SUM(x*val)."""
-        rows, cols = decidb_cli.execute(
-            """
+        rows, cols = decidb_cli.execute("""
                 WITH t AS (SELECT 1 AS id, 10 AS val UNION ALL SELECT 2, 20)
                 SELECT id, val, x FROM t
                 DECIDE x(INT)
                 SUCH THAT SUM(x * val) <= MIN(val)
                 MAXIMIZE SUM(x * val)
-            """
-        )
+            """)
         data = [(1, 10.0), (2, 20.0)]
         oracle_solver.create_model("sum_under_a_data_min")
         for i in range(len(data)):
@@ -722,14 +704,12 @@ class TestBinderErrors:
     def test_power_squared_scaled_by_constant_still_accepted(self, decidb_cli):
         """Guard the other side of the degree change: a constant factor adds no
         degree, so `3 * POWER(x, 2)` stays quadratic and must keep working."""
-        rows, _ = decidb_cli.execute(
-            """
+        rows, _ = decidb_cli.execute("""
                 SELECT l_quantity FROM lineitem
                 DECIDE x(REAL)
                 SUCH THAT x <= 5
                 MINIMIZE SUM(3 * POWER(x, 2)) LIMIT 1
-            """
-        )
+            """)
         assert rows
 
     # The NULL bound as written, after the decision's side was rebuilt, and on the left.
@@ -867,14 +847,12 @@ class TestBinderErrors:
 
     def test_not_equal_still_accepted(self, decidb_cli, duckdb_conn, oracle_solver):
         """`<>` is rewritten into an OR only after binding, so the OR check never sees it."""
-        rows, cols = decidb_cli.execute(
-            """
+        rows, cols = decidb_cli.execute("""
                 FROM (VALUES (1, 1.0), (2, 2.0)) t(id, s)
                 DECIDE x(INT)
                 SUCH THAT x BETWEEN 0 AND 3 AND SUM(x) <> 6 AND x <> 3
                 MAXIMIZE SUM(s * x)
-            """
-        )
+            """)
         data = duckdb_conn.execute("SELECT id, CAST(s AS DOUBLE) FROM (VALUES (1, 1.0), (2, 2.0)) t(id, s)").fetchall()
         n = len(data)
         oracle_solver.create_model("not_equal_still_accepted")
@@ -980,11 +958,9 @@ class TestRefusalsInEverySpelling:
 
     def test_volatile_function_in_the_source_is_data(self, decidb_cli, duckdb_conn, oracle_solver):
         """A value computed once per row before DECIDE is ordinary data."""
-        rows = decidb_cli.execute(
-            f"""{TABLES}
+        rows = decidb_cli.execute(f"""{TABLES}
             SELECT id, x FROM (SELECT *, random() * 0 + 4 AS r FROM t) s
-            DECIDE x(INT) SUCH THAT sum(x) <= sum(r) MAXIMIZE SUM(x)"""
-        )[0]
+            DECIDE x(INT) SUCH THAT sum(x) <= sum(r) MAXIMIZE SUM(x)""")[0]
 
         data = duckdb_conn.execute(f"{TABLES} SELECT id, random() * 0 + 4 FROM t").fetchall()
         total = ([1] * len(data), "<=", sum(r for _, r in data))

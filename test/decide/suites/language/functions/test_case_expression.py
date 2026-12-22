@@ -61,13 +61,11 @@ class TestCaseOverDataIsACoefficient:
     """A CASE over data answers as the per-row value it computes."""
 
     def test_case_in_such_that_answers(self, decidb_cli, oracle_solver):
-        rows, cols = decidb_cli.execute(
-            f"""
+        rows, cols = decidb_cli.execute(f"""
             SELECT id, x FROM {_TABLE} DECIDE x(BOOL)
             SUCH THAT SUM(x * CASE WHEN nat = 1 THEN 1 ELSE 0 END) <= 1
             MAXIMIZE SUM(x * bal)
-        """
-        )
+        """)
         result = _solve(
             oracle_solver,
             "case_such_that",
@@ -80,13 +78,11 @@ class TestCaseOverDataIsACoefficient:
 
     def test_simple_case_form_answers(self, decidb_cli, oracle_solver):
         """`CASE expr WHEN val THEN ... END` binds to the same class as the searched form."""
-        rows, cols = decidb_cli.execute(
-            f"""
+        rows, cols = decidb_cli.execute(f"""
             SELECT id, x FROM {_TABLE} DECIDE x(BOOL)
             SUCH THAT SUM(x * CASE nat WHEN 1 THEN 1 ELSE 0 END) <= 1
             MAXIMIZE SUM(x * bal)
-        """
-        )
+        """)
         result = _solve(
             oracle_solver,
             "case_simple",
@@ -101,25 +97,21 @@ class TestCaseOverDataIsACoefficient:
     @pytest.mark.parametrize("sense", [ObjSense.MAXIMIZE, ObjSense.MINIMIZE])
     def test_case_in_the_objective_answers(self, decidb_cli, oracle_solver, sense):
         word, cmp = ("MAXIMIZE", "<=") if sense == ObjSense.MAXIMIZE else ("MINIMIZE", ">=")
-        rows, cols = decidb_cli.execute(
-            f"""
+        rows, cols = decidb_cli.execute(f"""
             SELECT id, x FROM {_TABLE} DECIDE x(BOOL)
             SUCH THAT SUM(x) {cmp} 3
             {word} SUM(x * CASE WHEN nat = 1 THEN 100 ELSE 1 END)
-        """
-        )
+        """)
         weight = lambda r: 100 if r[1] == 1 else 1
         result = _solve(oracle_solver, f"case_obj_{word}", VarType.BINARY, [(_all(), cmp, 3)], _all(weight), sense)
         judge_against_oracle(rows, cols, result, _BY_ROW)
 
     def test_case_inside_avg_answers(self, decidb_cli, oracle_solver):
-        rows, cols = decidb_cli.execute(
-            f"""
+        rows, cols = decidb_cli.execute(f"""
             SELECT id, x FROM {_TABLE} DECIDE x(BOOL)
             SUCH THAT SUM(x) <= 3
             MAXIMIZE AVG(x * {_CASE})
-        """
-        )
+        """)
         n = len(_ROWS)
         result = _solve(
             oracle_solver,
@@ -134,13 +126,11 @@ class TestCaseOverDataIsACoefficient:
     # MIN and MAX are linearized by different encodings (the oracle model below differs for each).
     @pytest.mark.parametrize("agg", ["MIN", "MAX"])
     def test_case_inside_min_max_answers(self, decidb_cli, oracle_solver, agg):
-        rows, cols = decidb_cli.execute(
-            f"""
+        rows, cols = decidb_cli.execute(f"""
             SELECT id, x FROM {_TABLE} DECIDE x(BOOL)
             SUCH THAT SUM(x) <= 3
             MAXIMIZE {agg}(x * {_CASE})
-        """
-        )
+        """)
         # t is the extremum: t <= every member for MIN; for MAX, t <= the member z picks.
         extra = [("t", VarType.CONTINUOUS, 0.0, 2.0)]
         if agg == "MIN":
@@ -159,13 +149,11 @@ class TestCaseOverDataIsACoefficient:
         judge_against_oracle(rows, cols, result, _BY_ROW)
 
     def test_case_inside_per_grouped_constraint_answers(self, decidb_cli, oracle_solver):
-        rows, cols = decidb_cli.execute(
-            f"""
+        rows, cols = decidb_cli.execute(f"""
             SELECT id, x FROM {_TABLE} DECIDE x(BOOL)
             SUCH THAT per nat: SUM(x * {_CASE}) by (nat) <= 2
             MAXIMIZE SUM(x * bal)
-        """
-        )
+        """)
         constraints = []
         for nat in sorted({r[1] for r in _ROWS}):
             constraints.append(({n: float(_case(r[1])) for n, r in zip(_names(), _ROWS) if r[1] == nat}, "<=", 2))
@@ -173,26 +161,22 @@ class TestCaseOverDataIsACoefficient:
         judge_against_oracle(rows, cols, result, _BY_ROW)
 
     def test_case_outside_a_reducer_answers(self, decidb_cli, oracle_solver):
-        rows, cols = decidb_cli.execute(
-            f"""
+        rows, cols = decidb_cli.execute(f"""
             SELECT id, x FROM {_TABLE} DECIDE x(INT)
             SUCH THAT x + {_CASE} <= 5
             MAXIMIZE SUM(x)
-        """
-        )
+        """)
         constraints = [({n: 1.0}, "<=", 5 - _case(r[1])) for n, r in zip(_names(), _ROWS)]
         result = _solve(oracle_solver, "case_per_row", VarType.INTEGER, constraints, _all(), ObjSense.MAXIMIZE)
         judge_against_oracle(rows, cols, result, _BY_ROW)
 
     def test_a_query_wide_case_is_an_objective_constant(self, decidb_cli, oracle_solver):
         """A CASE over no row at all is a constant added to the objective, which moves no decision."""
-        rows, cols = decidb_cli.execute(
-            f"""
+        rows, cols = decidb_cli.execute(f"""
             SELECT id, x FROM {_TABLE} DECIDE x(BOOL)
             SUCH THAT SUM(x) <= 3
             MAXIMIZE SUM(x * bal) + CASE WHEN 1 = 1 THEN 1 ELSE 2 END
-        """
-        )
+        """)
         result = _solve(
             oracle_solver, "case_constant", VarType.BINARY, [(_all(), "<=", 3)], _all(lambda r: r[2]), ObjSense.MAXIMIZE
         )
@@ -294,26 +278,22 @@ class TestCaseAnswersEverywhere:
     @pytest.mark.parametrize("position", list(_ANSWERED))
     def test_case_over_data_answers(self, decidb_cli, oracle_solver, position):
         constraint, oracle_constraints = self._ANSWERED[position]
-        rows, cols = decidb_cli.execute(
-            f"""
+        rows, cols = decidb_cli.execute(f"""
             SELECT id, x FROM {_TABLE} DECIDE x(INT)
             SUCH THAT {constraint}
             MAXIMIZE SUM(x)
-        """
-        )
+        """)
         result = _solve(
             oracle_solver, f"case_{position}", VarType.INTEGER, oracle_constraints, _all(), ObjSense.MAXIMIZE
         )
         judge_against_oracle(rows, cols, result, _BY_ROW)
 
     def test_case_in_the_objective_answers(self, decidb_cli, oracle_solver):
-        rows, cols = decidb_cli.execute(
-            f"""
+        rows, cols = decidb_cli.execute(f"""
             SELECT id, x FROM {_TABLE} DECIDE x(INT)
             SUCH THAT SUM(x) <= 3
             MAXIMIZE SUM(x * {_CASE})
-        """
-        )
+        """)
         result = _solve(
             oracle_solver,
             "case_objective_coefficient",

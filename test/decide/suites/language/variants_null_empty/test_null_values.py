@@ -208,11 +208,9 @@ def test_a_null_bound_in_a_later_window_skips_only_its_own_row(decidb_cli, oracl
     node, not in the window: row 2,500 has no bound of its own and takes 9, and row 452 (2,500 less 2,048) keeps its 5.
     The weights `id + 1` tell the two rows apart, which a swapped mark would leave at the same sum."""
     rows = 3000
-    printed = decidb_cli.execute(
-        f"""SET decide_direct_solve='off';
+    printed = decidb_cli.execute(f"""SET decide_direct_solve='off';
         SELECT id, x FROM (SELECT i AS id, CASE WHEN i = 2500 THEN NULL ELSE 5.0 END AS c FROM range({rows}) r(i)) t
-        DECIDE x(INT) SUCH THAT x <= 9 AND x <= t.c MAXIMIZE SUM((t.id + 1) * x)"""
-    )
+        DECIDE x(INT) SUCH THAT x <= 9 AND x <= t.c MAXIMIZE SUM((t.id + 1) * x)""")
 
     def build(oracle):
         for i in range(rows):

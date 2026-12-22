@@ -235,19 +235,15 @@ class TestResolveObjectColumns(object):
         )
         x.rename(columns={0: 'a'}, inplace=True)
         converted_col = duckdb_cursor.sql("select * from x as 'a'").df()
-        duckdb_cursor.sql(
-            """
+        duckdb_cursor.sql("""
             CREATE TABLE tmp(
                 a MAP(VARCHAR, INTEGER)
             );
-        """
-        )
+        """)
         for _ in range(5):
-            duckdb_cursor.sql(
-                """
+            duckdb_cursor.sql("""
                 INSERT INTO tmp VALUES (MAP(['a', 'b', 'c', 'd'], [1, 3, 3, 7]))
-            """
-            )
+            """)
         duckdb_col = duckdb_cursor.sql("select a from tmp AS '0'").df()
         print(duckdb_col.columns)
         print(converted_col.columns)
@@ -270,14 +266,12 @@ class TestResolveObjectColumns(object):
         df = pandas.DataFrame(data={'col1': [{'a': {'b': {'x': 'A', 'y': 'B'}}}, {'c': {'b': {'x': 'A'}}}]})
 
         rel = duckdb_cursor.sql("select * from df")
-        expected_rel = duckdb_cursor.sql(
-            """
+        expected_rel = duckdb_cursor.sql("""
             select x::map(varchar, struct(b map(varchar, varchar))) col1 from (VALUES
                 ('{a={b: {x=A, y=B}}}'),
                 ('{c={b: {x=A}}}')
             ) t(x)
-        """
-        )
+        """)
 
         res = str(rel)
         expected_res = str(expected_rel)
@@ -296,24 +290,18 @@ class TestResolveObjectColumns(object):
         )
         x.rename(columns={0: 'a'}, inplace=True)
         converted_col = duckdb_cursor.sql("select * from x").df()
-        duckdb_cursor.sql(
-            """
+        duckdb_cursor.sql("""
             CREATE TABLE tmp2(
                 a MAP(VARCHAR, VARCHAR)
             );
-        """
-        )
-        duckdb_cursor.sql(
-            """
+        """)
+        duckdb_cursor.sql("""
             INSERT INTO tmp2 VALUES (MAP(['a', 'b', 'c', 'd'], ['1', '3', '3', 'test']))
-        """
-        )
+        """)
         for _ in range(4):
-            duckdb_cursor.sql(
-                """
+            duckdb_cursor.sql("""
                 INSERT INTO tmp2 VALUES (MAP(['a', 'b', 'c', 'd'], ['1', '3', '3', '7']))
-            """
-            )
+            """)
         duckdb_col = duckdb_cursor.sql("select a from tmp2 AS '0'").df()
         print(duckdb_col.columns)
         print(converted_col.columns)
@@ -471,28 +459,20 @@ class TestResolveObjectColumns(object):
         )
         x.rename(columns={0: 'a'}, inplace=True)
         converted_col = duckdb_cursor.sql("select * from x").df()
-        duckdb_cursor.sql(
-            """
+        duckdb_cursor.sql("""
             CREATE TABLE tmp3(
                 a VARCHAR[]
             );
-        """
-        )
-        duckdb_cursor.sql(
-            """
+        """)
+        duckdb_cursor.sql("""
             INSERT INTO tmp3 VALUES (['1', '25', '300'])
-        """
-        )
-        duckdb_cursor.sql(
-            """
+        """)
+        duckdb_cursor.sql("""
             INSERT INTO tmp3 VALUES (['500', '345', '30'])
-        """
-        )
-        duckdb_cursor.sql(
-            """
+        """)
+        duckdb_cursor.sql("""
             INSERT INTO tmp3 VALUES (['50', 'a', '67'])
-        """
-        )
+        """)
         duckdb_col = duckdb_cursor.sql("select a from tmp3 AS '0'").df()
         print(duckdb_col.columns)
         print(converted_col.columns)
@@ -694,15 +674,13 @@ class TestResolveObjectColumns(object):
             )
         ]
 
-        rel = duckdb_cursor.sql(
-            """
+        rel = duckdb_cursor.sql("""
             select
                 avg(epoch(i)),
                 min(epoch(i)),
                 max(epoch(i))
             from date_df
-        """
-        )
+        """)
         actual_res = rel.fetchall()
         assert expected_res == actual_res
 
@@ -724,15 +702,13 @@ class TestResolveObjectColumns(object):
         date_df['i'] = pandas.to_datetime(res['i']).dt.date
         assert str(date_df['i'].dtype) == 'object'
 
-        actual_res = duckdb_cursor.sql(
-            """
+        actual_res = duckdb_cursor.sql("""
             select
                 avg(epoch(i)),
                 min(epoch(i)),
                 max(epoch(i))
             from date_df
-        """
-        ).fetchall()
+        """).fetchall()
 
         assert expected_res == actual_res
 

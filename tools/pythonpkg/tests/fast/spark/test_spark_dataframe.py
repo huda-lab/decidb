@@ -131,11 +131,9 @@ class TestDataFrame(object):
     @pytest.mark.skipif(USE_ACTUAL_SPARK, reason="We can't create tables with our Spark test setup")
     def test_writing_to_table(self, spark):
         # Create Hive table & query it.
-        spark.sql(
-            """
+        spark.sql("""
             create table sample_table("_1" bool, "_2" integer)
-        """
-        )
+        """)
         spark.sql('insert into sample_table VALUES (True, 42)')
         spark.table("sample_table").write.saveAsTable("sample_hive_table")
         df3 = spark.sql("SELECT _1,_2 FROM sample_hive_table")

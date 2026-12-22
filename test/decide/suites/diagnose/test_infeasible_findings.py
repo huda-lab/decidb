@@ -49,7 +49,6 @@ from testkit.harness.config import Mode, Native
 from testkit.oracle.tolerance import SOLVER
 from testkit.judge.errors import INFEASIBLE, UNBOUNDED, assert_error_text
 
-
 _BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
 
 _UNBOUNDED_SQL = "SELECT id, x FROM (VALUES (1), (2)) t(id) " "DECIDE x(REAL) SUCH THAT x >= 0 MAXIMIZE SUM(x)"

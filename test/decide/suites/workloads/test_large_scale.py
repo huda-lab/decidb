@@ -25,15 +25,13 @@ def test_knapsack_large(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 500
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("knapsack_large")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -68,14 +66,12 @@ def test_order_selection_large(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(o_orderkey AS BIGINT),
                CAST(o_totalprice AS DOUBLE)
         FROM orders
         WHERE o_orderdate >= '1995-01-01' AND o_orderdate < '1996-01-01'
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("order_selection_large")
     vnames = [f"x_{i}" for i in range(len(data))]

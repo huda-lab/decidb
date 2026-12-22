@@ -626,13 +626,11 @@ def test_an_or_with_a_null_part_keeps_the_row_only_where_another_part_is_true(de
 
 def test_an_input_with_no_rows_is_not_an_error(decidb_cli):
     """S9: the result is empty, as today."""
-    rows, _ = decidb_cli.execute(
-        f"""
+    rows, _ = decidb_cli.execute(f"""
         SELECT shipmentID, ship {from_clause()} WHERE S.demand > 1000
         DECIDE ship(INT)
         SUCH THAT when S.status = 'lost': ship <= 1 AND per D.depotID: sum(ship) by (D.depotID) <= 1
-        MAXIMIZE when S.status = 'lost': sum(ship)"""
-    )
+        MAXIMIZE when S.status = 'lost': sum(ship)""")
     assert rows == []
 
 
@@ -688,15 +686,13 @@ def test_a_null_subquery_skips_its_instance(decidb_cli, scope_solver):
 
 
 def test_explain_echoes_the_scope_as_written(decidb_cli):
-    result = decidb_cli.execute_raw(
-        f"""
+    result = decidb_cli.execute_raw(f"""
         EXPLAIN SELECT shipmentID, ship {from_clause()}
         DECIDE ship(INT), per D.depotID: reserve(INT)
         SUCH THAT per D.depotID: reserve <= D.capacity
           AND when S.priority per D.depotID: sum(ship) by (D.depotID) <= D.priorityCapacity
           AND per (): sum(ship) <= 50
-        MAXIMIZE when S.priority: sum(ship)"""
-    )
+        MAXIMIZE when S.priority: sum(ship)""")
     plan = "".join(line.strip("│ ") for line in result.stdout.splitlines())
     for text in (
         "per D.depotID: reserve <= D.capacity",
@@ -715,13 +711,11 @@ COLON_SOURCE = """(VALUES (1, 5, true, 'a'), (2, 4, false, 'b')) t(id, cap, "ok:
 def test_a_key_or_condition_ending_in_a_colon_is_quoted_in_the_echo(decidb_cli):
     """A name that ends in a colon is a quoted identifier inside a scope, and EXPLAIN and
     DIAGNOSE keep the quotes, so the echo reads back as the scope it is."""
-    result = decidb_cli.execute_raw(
-        f"""
+    result = decidb_cli.execute_raw(f"""
         EXPLAIN SELECT id, x FROM {COLON_SOURCE}
         DECIDE x(INT)
         SUCH THAT x <= cap AND when "ok:": sum(x) <= 7 AND per "g:": sum(x) by ("g:") <= 8
-        MAXIMIZE SUM(x)"""
-    )
+        MAXIMIZE SUM(x)""")
     plan = "".join(line.strip("│ ") for line in result.stdout.splitlines()).replace(" ", "")
     for text in ('when "ok:": sum(x) <= 7', 'per "g:": sum(x) by ("g:") <= 8'):
         assert text.replace(" ", "") in plan, f"{text!r} not in:\n{result.stdout}"

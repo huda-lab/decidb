@@ -131,16 +131,14 @@ class PypiCleanup:
 
             if set(pkg_vers) == set(releases_by_date.keys()):
                 print(
-                    dedent(
-                        f"""
+                    dedent(f"""
                 WARNING:
                 \tYou have selected the following patterns: {self.patterns}
                 \tThese patterns would delete all available released versions of `{self.package}`.
                 \tThis will render your project/package permanently inaccessible.
                 \tSince the costs of an error are too high I'm refusing to do this.
                 \tGoodbye.
-                """
-                    ),
+                """),
                     file=sys.stderr,
                 )
 

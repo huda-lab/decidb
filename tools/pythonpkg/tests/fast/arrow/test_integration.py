@@ -200,16 +200,14 @@ class TestArrowIntegration(object):
         df_a = pd.DataFrame({'join_key': [1, 2, 3], 'col_a': ['a', 'b', 'c']})
         df_b = pd.DataFrame({'join_key': [1, 3, 4], 'col_a': ['x', 'y', 'z']})
 
-        res = duckdb_cursor.execute(
-            """
+        res = duckdb_cursor.execute("""
             SELECT *
                 FROM
                     df_a table1
                 JOIN
                     df_b table2 ON
                 table1.join_key = table2.join_key
-        """
-        ).arrow()
+        """).arrow()
         assert res.schema.names == ['join_key', 'col_a', 'join_key', 'col_a']
 
     def test_strings_roundtrip(self, duckdb_cursor):

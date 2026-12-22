@@ -36,7 +36,6 @@ from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import BIG_M, QUADRATIC, SOLVER, WHOLE
 
-
 # ============================================================================
 # 1.1a — `per` + hard MAX(>=K) constraint
 # ============================================================================
@@ -56,8 +55,7 @@ def test_per_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE),
@@ -65,8 +63,7 @@ def test_per_max_geq_constraint(decidb_cli, duckdb_conn, oracle_solver):
                CAST(l_returnflag AS VARCHAR)
         FROM lineitem WHERE l_orderkey <= 10
         ORDER BY l_orderkey, l_linenumber
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
     K = 30.0
 
@@ -133,8 +130,7 @@ def test_per_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE),
@@ -142,8 +138,7 @@ def test_per_min_leq_constraint(decidb_cli, duckdb_conn, oracle_solver):
                CAST(l_returnflag AS VARCHAR)
         FROM lineitem WHERE l_orderkey <= 10
         ORDER BY l_orderkey, l_linenumber
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
     K = 20.0
     X_LB, X_UB = 1, 5
@@ -216,8 +211,7 @@ def test_per_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE),
@@ -225,8 +219,7 @@ def test_per_max_eq_constraint(decidb_cli, duckdb_conn, oracle_solver):
                CAST(l_returnflag AS VARCHAR)
         FROM lineitem WHERE l_orderkey <= 100
         ORDER BY l_orderkey, l_linenumber
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
     K = 30.0
     X_LB, X_UB = 0, 5

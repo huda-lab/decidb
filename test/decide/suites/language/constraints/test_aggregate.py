@@ -26,13 +26,11 @@ def test_q08_marketing_campaign(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(c_custkey AS BIGINT),
                CAST(c_acctbal AS DOUBLE)
         FROM customer WHERE c_nationkey = 1
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("q08_marketing")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -68,14 +66,12 @@ def test_order_selection(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(o_orderkey AS BIGINT),
                CAST(o_totalprice AS DOUBLE)
         FROM orders
         WHERE o_orderdate >= '1995-01-01' AND o_orderdate < '1995-02-01'
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("order_selection")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -111,15 +107,13 @@ def test_sum_gte_with_maximize(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 50
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("sum_gte_maximize")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -169,12 +163,10 @@ def test_aggregate_lhs_with_constant_offset(decidb_cli, duckdb_conn, oracle_solv
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT), CAST(ps_availqty AS DOUBLE)
         FROM partsupp WHERE ps_partkey < 10
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("agg_const_offset")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -249,8 +241,7 @@ def test_aggregate_bound_may_subtract(decidb_cli, oracle_solver):
 @pytest.mark.smoke
 def test_sum_body_data_only_offset_plain(decidb_cli, oracle_solver):
     """`SUM(x + cost) <= K` subtracts SUM(cost), not just the scalar literals."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, cost, value, x
         FROM (
             VALUES (1, 4.0, 10.0), (2, 5.0, 20.0), (3, 2.0, 15.0)
@@ -258,8 +249,7 @@ def test_sum_body_data_only_offset_plain(decidb_cli, oracle_solver):
         DECIDE x(BOOL)
         SUCH THAT SUM(x + cost) <= 12
         MAXIMIZE SUM(x * value)
-    """
-    )
+    """)
     data = [(1, 4.0, 10.0), (2, 5.0, 20.0), (3, 2.0, 15.0)]
     constraints = [({i: 1.0 for i in range(3)}, "<=", 12.0 - sum(row[1] for row in data))]
     _judged_binary(oracle_solver, "sum_body_offset_plain", rows, cols, data, constraints, lambda row: row[2])
@@ -267,8 +257,7 @@ def test_sum_body_data_only_offset_plain(decidb_cli, oracle_solver):
 
 def test_sum_body_data_only_offset_weighted_repro_shape(decidb_cli, oracle_solver):
     """`SUM(q * (price + x))` keeps the data-only `q*price` aggregate offset."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, q, price, x
         FROM (
             VALUES (1, 1.0, 5.0), (2, 2.0, 3.0), (3, 3.0, 1.0)
@@ -276,8 +265,7 @@ def test_sum_body_data_only_offset_weighted_repro_shape(decidb_cli, oracle_solve
         DECIDE x(BOOL)
         SUCH THAT SUM(q * (price + x)) <= 18
         MAXIMIZE SUM(x * q)
-    """
-    )
+    """)
     data = [(1, 1.0, 5.0), (2, 2.0, 3.0), (3, 3.0, 1.0)]
     constraints = [({i: row[1] for i, row in enumerate(data)}, "<=", 18.0 - sum(row[1] * row[2] for row in data))]
     _judged_binary(oracle_solver, "sum_body_offset_weighted", rows, cols, data, constraints, lambda row: row[1])
@@ -285,8 +273,7 @@ def test_sum_body_data_only_offset_weighted_repro_shape(decidb_cli, oracle_solve
 
 def test_sum_body_data_only_offset_bilinear_constraint(decidb_cli, oracle_solver):
     """Bilinear aggregate constraints subtract fixed LHS offsets before model build."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, cost, value, x, y
         FROM (
             VALUES (1, 2.0, 10.0), (2, 3.0, 20.0), (3, 1.0, 15.0)
@@ -294,8 +281,7 @@ def test_sum_body_data_only_offset_bilinear_constraint(decidb_cli, oracle_solver
         DECIDE x(BOOL), y(BOOL)
         SUCH THAT SUM(x * y + cost) <= 8
         MAXIMIZE SUM(x * y * value)
-    """
-    )
+    """)
     data = [(1, 2.0, 10.0), (2, 3.0, 20.0), (3, 1.0, 15.0)]
     oracle_solver.create_model("sum_body_offset_bilinear")
     for i in range(len(data)):
@@ -310,8 +296,7 @@ def test_sum_body_data_only_offset_bilinear_constraint(decidb_cli, oracle_solver
 
 def test_sum_body_data_only_offset_outer_when(decidb_cli, oracle_solver):
     """Outer WHEN filters both decision and data-only aggregate contributions."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, cost, w, value, x
         FROM (
             VALUES (1, 4.0, true, 10.0),
@@ -321,8 +306,7 @@ def test_sum_body_data_only_offset_outer_when(decidb_cli, oracle_solver):
         DECIDE x(BOOL)
         SUCH THAT when w: sum(x + cost) <= 9
         MAXIMIZE SUM(x * value)
-    """
-    )
+    """)
     data = [(1, 4.0, True, 10.0), (2, 4.0, True, 20.0), (3, 100.0, False, 30.0)]
     constraints = [
         ({i: 1.0 for i, row in enumerate(data) if row[2]}, "<=", 9.0 - sum(row[1] for row in data if row[2]))
@@ -332,8 +316,7 @@ def test_sum_body_data_only_offset_outer_when(decidb_cli, oracle_solver):
 
 def test_sum_body_data_only_offset_per_group(decidb_cli, oracle_solver):
     """`per` subtracts the data-only aggregate offset separately for each group."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, grp, cost, value, x
         FROM (
             VALUES (1, 'A', 2.0, 10.0),
@@ -344,8 +327,7 @@ def test_sum_body_data_only_offset_per_group(decidb_cli, oracle_solver):
         DECIDE x(BOOL)
         SUCH THAT per grp: sum(x + cost) by (grp) <= 6
         MAXIMIZE SUM(x * value)
-    """
-    )
+    """)
     data = [(1, "A", 2.0, 10.0), (2, "A", 3.0, 20.0), (3, "B", 1.0, 5.0), (4, "B", 1.0, 6.0)]
     constraints = [
         ({i: 1.0 for i, row in enumerate(data) if row[1] == g}, "<=", 6.0 - sum(row[2] for row in data if row[1] == g))
@@ -356,8 +338,7 @@ def test_sum_body_data_only_offset_per_group(decidb_cli, oracle_solver):
 
 def test_avg_body_data_only_offset(decidb_cli, oracle_solver):
     """AVG applies the denominator to data-only terms before moving them to RHS."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, cost, value, x
         FROM (
             VALUES (1, 2.0, 10.0), (2, 4.0, 20.0)
@@ -365,8 +346,7 @@ def test_avg_body_data_only_offset(decidb_cli, oracle_solver):
         DECIDE x(BOOL)
         SUCH THAT AVG(x + cost) <= 3.5
         MAXIMIZE SUM(x * value)
-    """
-    )
+    """)
     data = [(1, 2.0, 10.0), (2, 4.0, 20.0)]
     constraints = [
         ({i: 1.0 / len(data) for i in range(len(data))}, "<=", 3.5 - sum(row[1] for row in data) / len(data))
@@ -395,12 +375,10 @@ def test_aggregate_sum_divided_by_constant(decidb_cli, duckdb_conn, oracle_solve
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT), CAST(ps_availqty AS DOUBLE)
         FROM partsupp WHERE ps_partkey < 10
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("agg_div_const")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -439,15 +417,13 @@ def test_aggregate_sum_divided_by_data_column(decidb_cli, duckdb_conn, oracle_so
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(id AS BIGINT), CAST(w AS DOUBLE) FROM (
             SELECT 1 AS id, 2.0 AS w UNION ALL
             SELECT 2, 4.0 UNION ALL
             SELECT 3, 0.5
         )
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("agg_div_col")
     vnames = [f"x_{i}" for i in range(len(data))]

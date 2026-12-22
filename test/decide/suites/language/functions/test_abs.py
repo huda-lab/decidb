@@ -47,14 +47,12 @@ def test_abs_objective_basic(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 5
-    """
-    ).fetchall()
+    """).fetchall()
 
     n = len(data)
     oracle_solver.create_model("abs_objective_basic")
@@ -109,15 +107,13 @@ def test_abs_objective_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE),
                l_returnflag
         FROM lineitem WHERE l_orderkey <= 5
-    """
-    ).fetchall()
+    """).fetchall()
 
     n = len(data)
     oracle_solver.create_model("abs_objective_when")
@@ -173,14 +169,12 @@ def test_abs_objective_with_per(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 5
-    """
-    ).fetchall()
+    """).fetchall()
 
     groups = {}
     for i, row in enumerate(data):
@@ -240,15 +234,13 @@ def test_abs_constraint_per_row(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 5
-    """
-    ).fetchall()
+    """).fetchall()
 
     n = len(data)
     oracle_solver.create_model("abs_constraint_perrow")
@@ -303,15 +295,13 @@ def test_abs_constraint_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 5
-    """
-    ).fetchall()
+    """).fetchall()
 
     n = len(data)
     oracle_solver.create_model("abs_constraint_agg")
@@ -375,16 +365,14 @@ def test_abs_constraint_aggregate_with_when(decidb_cli, duckdb_conn, oracle_solv
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE),
                CAST(l_extendedprice AS DOUBLE),
                l_returnflag
         FROM lineitem WHERE l_orderkey <= 5
-    """
-    ).fetchall()
+    """).fetchall()
 
     n = len(data)
     oracle_solver.create_model("abs_constraint_agg_when")
@@ -439,15 +427,13 @@ def test_abs_multiple_terms(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 3
-    """
-    ).fetchall()
+    """).fetchall()
 
     n = len(data)
     oracle_solver.create_model("abs_multiple")
@@ -524,13 +510,11 @@ def test_abs_no_decide_var(decidb_cli, duckdb_conn):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    expected = duckdb_conn.execute(
-        """
+    expected = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                ABS(l_quantity - 25) AS deviation
         FROM lineitem WHERE l_orderkey <= 3
-    """
-    ).fetchall()
+    """).fetchall()
 
     assert len(decidb_result) == len(expected)
     for pr, er in zip(
@@ -553,15 +537,13 @@ def test_abs_mixed_vars(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 5
-    """
-    ).fetchall()
+    """).fetchall()
 
     n = len(data)
     oracle_solver.create_model("abs_mixed")
@@ -631,14 +613,12 @@ def test_real_abs_fractional_target_oracle(decidb_cli, duckdb_conn, oracle_solve
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 20
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("real_abs_fractional")
@@ -696,14 +676,12 @@ def test_abs_maximize_objective_basic(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 3
-    """
-    ).fetchall()
+    """).fetchall()
 
     n = len(data)
     max_qty = max(row[2] for row in data)
@@ -890,12 +868,10 @@ def test_abs_constraint_aggregate_hard_ge(decidb_cli, duckdb_conn, oracle_solver
     must push some ``x_i`` away from their quantities. Oracle mirrors the pinned
     Big-M model from ``test_abs_maximize_objective_basic``.
     """
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 3
-    """
-    ).fetchall()
+    """).fetchall()
     qtys = [r[0] for r in data]
     n = len(qtys)
     ub = 500.0
@@ -977,14 +953,12 @@ def test_abs_min_geq_per_row_hard(decidb_cli, oracle_solver):
     MINIMIZE SUM(x) pins every ``x`` at exactly 8 (``|8 - 5| = 3``). Exercises the
     MIN-strip → per-row Big-M sign-indicator path over ABS auxiliaries.
     """
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, x FROM (VALUES (1),(2),(3)) t(id)
         DECIDE x(REAL)
         SUCH THAT x >= 4 AND x <= 20 AND MIN(ABS(x - 5)) >= 3
         MINIMIZE SUM(x)
-    """
-    )
+    """)
     result = _pinned_abs_optimum(oracle_solver, "abs_min_geq", [5.0] * 3, 20.0, ">=", 3.0, ObjSense.MINIMIZE, lb=4.0)
     judge_against_oracle(rows, cols, result, by_data([(1,), (2,), (3,)], ["x"]))
 
@@ -998,14 +972,12 @@ def test_abs_max_geq_aggregate_hard(decidb_cli, oracle_solver):
     row must reach ``x = 8`` (``|.| = 3``); MINIMIZE SUM(x) keeps the other two at
     4, so SUM = 8 + 4 + 4 = 16 and exactly one row satisfies ``|x - 5| >= 3``.
     """
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, x FROM (VALUES (1),(2),(3)) t(id)
         DECIDE x(REAL)
         SUCH THAT x >= 4 AND x <= 20 AND MAX(ABS(x - 5)) >= 3
         MINIMIZE SUM(x)
-    """
-    )
+    """)
     # Some row's pinned |x - 5| reaches 3: an indicator z_i per row, at least one of them on.
     result = _pinned_abs_optimum(
         oracle_solver, "abs_max_geq", [5.0] * 3, 20.0, "some >=", 3.0, ObjSense.MINIMIZE, lb=4.0
@@ -1021,14 +993,12 @@ def test_abs_between_both_bounds(decidb_cli, oracle_solver):
     ``x in [-3, 3] U [7, 13]``; with ``x <= 20`` and non-negativity, MAXIMIZE
     SUM(x) pins every ``x`` at the top of the upper band, ``x = 13``.
     """
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, x FROM (VALUES (1),(2)) t(id)
         DECIDE x(REAL)
         SUCH THAT x <= 20 AND ABS(x - 5) BETWEEN 2 AND 8
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     result = _pinned_abs_optimum(
         oracle_solver, "abs_between", [5.0] * 2, 20.0, "between", (2.0, 8.0), ObjSense.MAXIMIZE
     )
@@ -1042,14 +1012,12 @@ def test_abs_on_both_sides(decidb_cli, oracle_solver):
     midpoint). MAXIMIZE SUM(x) with ``x <= 20`` pins ``x = 6``
     (``|6 - 3| = |6 - 9| = 3``).
     """
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, x FROM (VALUES (1),(2)) t(id)
         DECIDE x(REAL)
         SUCH THAT x <= 20 AND ABS(x - 3) <= ABS(x - 9)
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     # a_i = |x_i - 3| and b_i = |x_i - 9|, each pinned to its exact value, and a_i <= b_i.
     oracle_solver.create_model("abs_on_both_sides")
     for i in range(2):
@@ -1077,14 +1045,12 @@ def test_abs_data_column_coefficient_may_be_negative(decidb_cli, oracle_solver):
     entirely by letting the auxiliary float, without moving x at all.
     """
     rows_data = [(-1.0, 3.0), (2.0, 1.0)]  # (w, t) per row
-    decidb_rows, cols = decidb_cli.execute(
-        """
+    decidb_rows, cols = decidb_cli.execute("""
         SELECT id, x FROM (VALUES (1, -1, 3), (2, 2, 1)) t(id, w, tgt)
         DECIDE x(REAL)
         SUCH THAT SUM(w * ABS(x - tgt)) <= -5 AND x <= 10 AND x >= 0
         MINIMIZE SUM(x)
-    """
-    )
+    """)
 
     n = len(rows_data)
     big_m = 40.0  # any M >= max|x - t| = 9 over the declared box
@@ -1190,12 +1156,10 @@ def test_abs_constraint_aggregate_hard_ge_with_when(decidb_cli, duckdb_conn, ora
     would add — so an implementation that summed every `d_i` would find the
     constraint already satisfied and leave every `x` at 0.
     """
-    keyed = duckdb_conn.execute(
-        """
+    keyed = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT), CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 3
-    """
-    ).fetchall()
+    """).fetchall()
     data = [row[1:] for row in keyed]
     n = len(data)
     masked = [i for i in range(n) if data[i][0] <= 2]

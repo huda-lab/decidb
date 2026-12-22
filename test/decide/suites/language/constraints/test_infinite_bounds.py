@@ -347,8 +347,7 @@ def test_data_reducer_ignores_an_infinity_it_never_reads(decidb_cli, oracle_solv
     bound for g=0 is ``MAX(2.0) = 2.0``, which one row of the group meets while the
     other floats to 6.
     """
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         WITH data AS (
             SELECT 0 AS g, 1e1000::DOUBLE AS cap, false AS ok UNION ALL
             SELECT 0, 2.0, true UNION ALL
@@ -359,8 +358,7 @@ def test_data_reducer_ignores_an_infinity_it_never_reads(decidb_cli, oracle_solv
         DECIDE x(INT)
         SUCH THAT x >= 0 AND x <= 6 AND per g: min(x) by (g) <= max(when ok: cap) by (g)
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     result = _boxed_optimum(oracle_solver, "data_reducer_masked_infinity", 4, [((0, 1), 2.0), ((2, 3), 3.0)])
     judge_against_oracle(rows, cols, result, _GROUPS, tolerance=SOLVER)
 
@@ -454,14 +452,12 @@ def test_highs_still_solves_a_vacuous_infinity(decidb_cli_highs, oracle_solver):
     vacuous spelling never reaches it — the same rule the rewrite applies upstream. A
     guard that refused every infinite bound would break a query that constrains nothing.
     """
-    rows, cols = decidb_cli_highs.execute(
-        """
+    rows, cols = decidb_cli_highs.execute("""
         SELECT id, x FROM (VALUES (1), (2)) t(id)
         DECIDE x(INT)
         SUCH THAT x >= 0 AND x <= 1e1000::DOUBLE AND SUM(x) <= 7
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     oracle_solver.create_model("highs_vacuous_infinity")
     for i in (1, 2):
         oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0)

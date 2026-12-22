@@ -40,7 +40,6 @@ from testkit.judge.alignment import by_template
 from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 
-
 # Every case below is the same one-row problem — maximize a single INT decision against
 # a limit of 5e9 — differing only in HOW the limit reaches the variable. That is the
 # axis the bug lives on: the value is identical, and what changes is whether anything
@@ -124,14 +123,12 @@ def test_a_large_bound_with_a_small_answer_still_answers(decidb_cli, oracle_solv
     value, and `SUM(x) <= 10` decides that here. Rejecting `x <= 5000000000` on sight
     would refuse a query whose answer is 10.
     """
-    rows, cols = decidb_cli.execute(
-        f"""
+    rows, cols = decidb_cli.execute(f"""
         SELECT id, x FROM (VALUES (1)) t(id)
         DECIDE x(INT)
         SUCH THAT x >= 0 AND x <= {_LIMIT} AND SUM(x) <= 10
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     oracle_solver.create_model("large_bound_small_answer")
     oracle_solver.add_variable("x", VarType.INTEGER, lb=0.0, ub=float(_LIMIT))
     oracle_solver.add_constraint({"x": 1.0}, "<=", 10.0, name="total")
@@ -149,12 +146,10 @@ def test_the_int32_boundary_reads_back_exactly(decidb_cli, oracle_solver):
     that something was clamped.
     """
     boundary = 2147483647
-    rows, cols = decidb_cli.execute(
-        f"""
+    rows, cols = decidb_cli.execute(f"""
         SELECT id, x FROM (VALUES (1)) t(id)
         DECIDE x(INT) SUCH THAT x >= 0 AND x <= {boundary} MAXIMIZE SUM(x)
-    """
-    )
+    """)
     result = _single_int_oracle(oracle_solver, "int32_boundary", boundary)
 
     assert result.status == SolverStatus.OPTIMAL
@@ -164,12 +159,10 @@ def test_the_int32_boundary_reads_back_exactly(decidb_cli, oracle_solver):
 @pytest.mark.smoke
 def test_an_int_decision_is_a_bigint_column(decidb_cli):
     """The widening as the user meets it: `DECIDE x(INT)` yields a BIGINT column."""
-    rows, _ = decidb_cli.execute(
-        """
+    rows, _ = decidb_cli.execute("""
         SELECT id, typeof(x) AS declared FROM (VALUES (1)) t(id)
         DECIDE x(INT) SUCH THAT x <= 3 MAXIMIZE SUM(x)
-    """
-    )
+    """)
 
     assert rows[0][1] == "BIGINT"
 
@@ -182,15 +175,13 @@ def test_a_bool_decision_is_unaffected(decidb_cli, oracle_solver):
     in the same query, because the two sharing a query is what makes the mixed width
     observable at all.
     """
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, typeof(b) AS b_type, typeof(x) AS x_type, b, x
         FROM (VALUES (1)) t(id)
         DECIDE b(BOOL), x(INT)
         SUCH THAT b + x <= 5
         MAXIMIZE SUM(b + x)
-    """
-    )
+    """)
 
     assert rows[0][1] == "INTEGER"
     assert rows[0][2] == "BIGINT"

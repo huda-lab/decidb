@@ -175,28 +175,24 @@ class TestArrowREE(object):
     @pytest.mark.parametrize('projection', ['*', 'a, c, b', 'ree, a, b, c', 'c, b, a, ree', 'c', 'b, ree, c, a'])
     def test_arrow_ree_projections(self, duckdb_cursor, projection):
         # Create the schema
-        duckdb_cursor.query(
-            """
+        duckdb_cursor.query("""
             create table tbl (
                 ree integer,
                 a int,
                 b bool,
                 c varchar
             )
-        """
-        )
+        """)
 
         # Populate the table with data
-        duckdb_cursor.query(
-            """
+        duckdb_cursor.query("""
             insert into tbl select
                 i // 4,
                 i,
                 i % 2 == 0,
                 i::VARCHAR
             from range(100000) t(i)
-        """
-        )
+        """)
 
         # Fetch the result as an Arrow Table
         result = duckdb_cursor.table('tbl').arrow()
@@ -226,13 +222,9 @@ class TestArrowREE(object):
         # Scan the arrow table, making projections that don't cover the entire table
         # This should be pushed down into arrow to only provide us with the necessary columns
 
-        res = duckdb_cursor.query(
-            """
+        res = duckdb_cursor.query("""
             select {} from arrow_tbl
-        """.format(
-                projection
-            )
-        ).arrow()
+        """.format(projection)).arrow()
 
         # Verify correctness by fetching from the original table and the constructed result
         expected = duckdb_cursor.query("select {} from tbl".format(projection)).fetchall()
@@ -242,23 +234,17 @@ class TestArrowREE(object):
     @pytest.mark.parametrize('create_list', list_constructors())
     def test_arrow_ree_list(self, duckdb_cursor, create_list):
         size = 1000
-        duckdb_cursor.query(
-            """
+        duckdb_cursor.query("""
             create table tbl
             as select
                 i // 4 as ree,
             FROM range({}) t(i)
-        """.format(
-                size
-            )
-        )
+        """.format(size))
 
         # Populate the table with data
-        unstructured = duckdb_cursor.query(
-            """
+        unstructured = duckdb_cursor.query("""
             select * from tbl
-        """
-        ).arrow()
+        """).arrow()
 
         columns = unstructured.columns
         # Run-encode the first column ('ree')
@@ -286,8 +272,7 @@ class TestArrowREE(object):
         assert arrow_tbl.to_pylist() == result.to_pylist()
 
     def test_arrow_ree_struct(self, duckdb_cursor):
-        duckdb_cursor.query(
-            """
+        duckdb_cursor.query("""
             create table tbl
             as select
                 i // 4 as ree,
@@ -295,15 +280,12 @@ class TestArrowREE(object):
                 i % 2 == 0 as b,
                 i::VARCHAR as c
             FROM range(1000) t(i)
-        """
-        )
+        """)
 
         # Populate the table with data
-        unstructured = duckdb_cursor.query(
-            """
+        unstructured = duckdb_cursor.query("""
             select * from tbl
-        """
-        ).arrow()
+        """).arrow()
 
         columns = unstructured.columns
         # Run-encode the first column ('ree')
@@ -328,8 +310,7 @@ class TestArrowREE(object):
     def test_arrow_ree_union(self, duckdb_cursor):
         size = 1000
 
-        duckdb_cursor.query(
-            """
+        duckdb_cursor.query("""
             create table tbl
             as select
                 i // 4 as ree,
@@ -337,17 +318,12 @@ class TestArrowREE(object):
                 i % 2 == 0 as b,
                 i::VARCHAR as c
             FROM range({}) t(i)
-        """.format(
-                size
-            )
-        )
+        """.format(size))
 
         # Populate the table with data
-        unstructured = duckdb_cursor.query(
-            """
+        unstructured = duckdb_cursor.query("""
             select * from tbl
-        """
-        ).arrow()
+        """).arrow()
 
         columns = unstructured.columns
         # Run-encode the first column ('ree')
@@ -388,24 +364,18 @@ class TestArrowREE(object):
     def test_arrow_ree_map(self, duckdb_cursor):
         size = 1000
 
-        duckdb_cursor.query(
-            """
+        duckdb_cursor.query("""
             create table tbl
             as select
                 i // 4 as ree,
                 i as a,
             FROM range({}) t(i)
-        """.format(
-                size
-            )
-        )
+        """.format(size))
 
         # Populate the table with data
-        unstructured = duckdb_cursor.query(
-            """
+        unstructured = duckdb_cursor.query("""
             select * from tbl
-        """
-        ).arrow()
+        """).arrow()
 
         columns = unstructured.columns
         # Run-encode the first column ('ree')
@@ -440,23 +410,17 @@ class TestArrowREE(object):
     def test_arrow_ree_dictionary(self, duckdb_cursor):
         size = 1000
 
-        duckdb_cursor.query(
-            """
+        duckdb_cursor.query("""
             create table tbl
             as select
                 i // 4 as ree,
             FROM range({}) t(i)
-        """.format(
-                size
-            )
-        )
+        """.format(size))
 
         # Populate the table with data
-        unstructured = duckdb_cursor.query(
-            """
+        unstructured = duckdb_cursor.query("""
             select * from tbl
-        """
-        ).arrow()
+        """).arrow()
 
         columns = unstructured.columns
         # Run-encode the first column ('ree')

@@ -24,15 +24,13 @@ def test_q02_integer_procurement(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT),
                CAST(ps_suppkey AS BIGINT),
                CAST(ps_supplycost AS DOUBLE),
                CAST(ps_availqty AS DOUBLE)
         FROM partsupp WHERE ps_partkey < 50
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("q02_procurement")
     vnames = [f"x_{i}" for i in range(len(data))]

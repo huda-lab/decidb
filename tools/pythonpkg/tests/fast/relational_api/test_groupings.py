@@ -5,8 +5,7 @@ import pytest
 @pytest.fixture
 def con():
     conn = decidb.connect()
-    conn.execute(
-        """
+    conn.execute("""
 		create table tbl as (SELECT * FROM (VALUES
 			(1, 'a', 12),
 			(1, 'a', 10),
@@ -15,8 +14,7 @@ def con():
 			(3, 'a', 5),
 			(5, 'c', 2)
 		) AS tbl(a, b, c))
-	"""
-    )
+	""")
     yield conn
 
 

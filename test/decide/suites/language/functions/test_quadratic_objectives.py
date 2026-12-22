@@ -37,7 +37,6 @@ from testkit.harness.config import DirectSolve, Mode
 from testkit.oracle.tolerance import QUADRATIC
 from testkit.judge.errors import assert_installation_gap
 
-
 # ---------------------------------------------------------------------------
 # Common plumbing
 # ---------------------------------------------------------------------------
@@ -787,8 +786,7 @@ class TestQuadraticErrors:
 
     def test_qp_two_quadratic_groups_answer(self, decidb_cli, oracle_solver):
         """Two squared groups in one objective are two product groups summed into one Q (CAN-1)."""
-        rows, cols = decidb_cli.execute(
-            """
+        rows, cols = decidb_cli.execute("""
             WITH data AS (
                 SELECT 1 AS id, 1.0 AS a, 2.0 AS b UNION ALL
                 SELECT 2, 3.0, 4.0
@@ -798,8 +796,7 @@ class TestQuadraticErrors:
             DECIDE x(REAL), y(REAL)
             SUCH THAT x >= 0 AND x <= 100 AND y >= 0 AND y <= 100 AND SUM(x + y) <= 6
             MINIMIZE SUM(POWER(x - a, 2)) + SUM(POWER(y - b, 2))
-        """
-        )
+        """)
         data = [(1, 1.0, 2.0), (2, 3.0, 4.0)]
         oracle_solver.create_model("qp_two_groups")
         linear, quadratic = {}, {}
@@ -847,13 +844,11 @@ def test_qp_minimize_squared_deviation_tpch(decidb_cli, duckdb_conn, oracle_solv
         MINIMIZE SUM(POWER(x - ps_supplycost, 2))
     """
     rows, cols = decidb_cli.execute(sql)
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT), CAST(ps_suppkey AS BIGINT),
                CAST(ps_supplycost AS DOUBLE)
         FROM partsupp WHERE ps_partkey <= 10
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("qp_tpch_deviation")
     n = len(data)
@@ -869,12 +864,10 @@ def test_qp_minimize_squared_deviation_tpch(decidb_cli, duckdb_conn, oracle_solv
 
 def test_qp_with_sum_constraint_tpch(decidb_cli, duckdb_conn, oracle_solver):
     """Inflate total cost by 10% via SUM(x) >= 1.1 * total_cost."""
-    total_cost = duckdb_conn.execute(
-        """
+    total_cost = duckdb_conn.execute("""
         SELECT SUM(CAST(ps_supplycost AS DOUBLE))
         FROM partsupp WHERE ps_partkey <= 10
-    """
-    ).fetchone()[0]
+    """).fetchone()[0]
     inflated = round(total_cost * 1.1, 2)
 
     sql = f"""
@@ -886,13 +879,11 @@ def test_qp_with_sum_constraint_tpch(decidb_cli, duckdb_conn, oracle_solver):
         MINIMIZE SUM(POWER(x - ps_supplycost, 2))
     """
     rows, cols = decidb_cli.execute(sql)
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT), CAST(ps_suppkey AS BIGINT),
                CAST(ps_supplycost AS DOUBLE)
         FROM partsupp WHERE ps_partkey <= 10
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("qp_tpch_inflated")
     n = len(data)
@@ -936,16 +927,14 @@ def test_qp_mixed_linear_quadratic(decidb_cli, duckdb_conn, oracle_solver):
         MINIMIZE SUM(POWER(x - target, 2) + penalty * x)
     """
     rows, cols = decidb_cli.execute(sql)
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(id AS BIGINT), CAST(target AS DOUBLE), CAST(penalty AS DOUBLE)
         FROM (
             SELECT 1 AS id, 10.0 AS target, 4.0 AS penalty UNION ALL
             SELECT 2, 20.0, -6.0 UNION ALL
             SELECT 3, 30.0, 0.0
         )
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("qp_mixed_linear_quadratic")
     n = len(data)
@@ -974,16 +963,14 @@ def test_qp_mixed_separate_sums(decidb_cli, duckdb_conn, oracle_solver):
         MINIMIZE SUM(POWER(x - target, 2)) + SUM(penalty * x)
     """
     rows, cols = decidb_cli.execute(sql)
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(id AS BIGINT), CAST(target AS DOUBLE), CAST(penalty AS DOUBLE)
         FROM (
             SELECT 1 AS id, 10.0 AS target, 4.0 AS penalty UNION ALL
             SELECT 2, 20.0, -6.0 UNION ALL
             SELECT 3, 30.0, 0.0
         )
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("qp_mixed_separate_sums")
     n = len(data)
@@ -1012,16 +999,14 @@ def test_qp_mixed_negated_quadratic(decidb_cli, duckdb_conn, oracle_solver):
         MAXIMIZE SUM(-POWER(x - target, 2) + penalty * x)
     """
     rows, cols = decidb_cli.execute(sql)
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(id AS BIGINT), CAST(target AS DOUBLE), CAST(penalty AS DOUBLE)
         FROM (
             SELECT 1 AS id, 10.0 AS target, 4.0 AS penalty UNION ALL
             SELECT 2, 20.0, -6.0 UNION ALL
             SELECT 3, 30.0, 2.0
         )
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("qp_mixed_negated_quadratic")
     n = len(data)
@@ -1075,12 +1060,10 @@ def test_qp_nested_sum_sum_per_binding(decidb_cli, duckdb_conn, oracle_solver):
         MINIMIZE sum(per grp: sum(power(x - target, 2)) by (grp))
     """
     rows, cols = decidb_cli.execute(sql)
-    data = duckdb_conn.execute(
-        f"""
+    data = duckdb_conn.execute(f"""
         SELECT CAST(id AS BIGINT), CAST(grp AS VARCHAR), CAST(target AS DOUBLE)
         FROM ({data_sql})
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("qp_nested_sum_sum_per_binding")
     n = len(data)
@@ -1128,12 +1111,10 @@ def test_qp_nested_sum_sum_per_unconstrained(decidb_cli, duckdb_conn, oracle_sol
         MINIMIZE sum(per grp: sum(power(x - target, 2)) by (grp))
     """
     rows, cols = decidb_cli.execute(sql)
-    data = duckdb_conn.execute(
-        f"""
+    data = duckdb_conn.execute(f"""
         SELECT CAST(id AS BIGINT), CAST(grp AS VARCHAR), CAST(target AS DOUBLE)
         FROM ({data_sql})
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("qp_nested_sum_sum_per_uncon")
     n = len(data)
@@ -1177,12 +1158,10 @@ def test_qp_nested_sum_avg_per_binding(decidb_cli, duckdb_conn, oracle_solver):
         MINIMIZE sum(per grp: avg(power(x - target, 2)) by (grp))
     """
     rows, cols = decidb_cli.execute(sql)
-    data = duckdb_conn.execute(
-        f"""
+    data = duckdb_conn.execute(f"""
         SELECT CAST(id AS BIGINT), CAST(grp AS VARCHAR), CAST(target AS DOUBLE)
         FROM ({data_sql})
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("qp_nested_sum_avg_per_binding")
     n = len(data)
@@ -1234,11 +1213,9 @@ def test_qp_nested_sum_sum_per_constant_free_regression(decidb_cli, duckdb_conn,
         MINIMIZE sum(per grp: sum(power(x, 2)) by (grp))
     """
     rows, cols = decidb_cli.execute(sql)
-    data = duckdb_conn.execute(
-        f"""
+    data = duckdb_conn.execute(f"""
         SELECT CAST(id AS BIGINT), CAST(grp AS VARCHAR) FROM ({data_sql})
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("qp_nested_sum_sum_per_cf")
     n = len(data)
@@ -1363,12 +1340,10 @@ def test_qp_objective_over_a_data_reducer(decidb_cli, duckdb_conn, oracle_solver
         MINIMIZE SUM(POWER(x - avg(score) by (grp), 2))
     """
     rows, cols = decidb_cli.execute(sql)
-    data = duckdb_conn.execute(
-        f"""
+    data = duckdb_conn.execute(f"""
         SELECT CAST(id AS BIGINT), CAST(avg(score) OVER (PARTITION BY grp) AS DOUBLE)
         FROM ({data_sql}) ORDER BY id
-    """
-    ).fetchall()
+    """).fetchall()
     oracle_solver.create_model("qp_objective_over_a_data_reducer")
     names = [f"x_{row[0]}" for row in data]
     for name in names:

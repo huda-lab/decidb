@@ -46,7 +46,7 @@ is the feature that proposes edits.
 ## Style
 
 DuckDB conventions: PascalCase types and methods, snake_case variables and files, tabs (width 4), 120 columns. Follow
-`.editorconfig` and `.clang-format` (clang-format 11.0.1; Black 24+, 120 columns). No unrelated formatting changes.
+`.editorconfig` and `.clang-format` (clang-format 11.0.1; Black 26+, 120 columns). No unrelated formatting changes.
 
 ## Testing
 

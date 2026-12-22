@@ -5,7 +5,6 @@ import decidb
 from pytest import raises
 import pytest
 
-
 pytestmark = pytest.mark.skipif(
     platform.system() == "Emscripten",
     reason="Extensions are not supported on Emscripten",

@@ -351,15 +351,13 @@ class TestQuadraticConstraintCorrectness:
             MAXIMIZE SUM(x)
         """
         answer = answer_of(decidb_cli, sql)
-        data = duckdb_conn.execute(
-            """
+        data = duckdb_conn.execute("""
             SELECT CAST(id AS BIGINT), CAST(weight AS DOUBLE), CAST(target AS DOUBLE) FROM (
                 SELECT 1 AS id, 2.0 AS weight, 10.0 AS target UNION ALL
                 SELECT 2, 1.0, 5.0 UNION ALL
                 SELECT 3, 3.0, 15.0
             )
-        """
-        ).fetchall()
+        """).fetchall()
         n = len(data)
 
         oracle_solver.create_model("qcp_data_dep_coef")
@@ -591,15 +589,13 @@ class TestQuadraticConstraintInteractions:
             MAXIMIZE SUM(x)
         """
         answer = answer_of(decidb_cli, sql)
-        data = duckdb_conn.execute(
-            """
+        data = duckdb_conn.execute("""
             SELECT CAST(id AS BIGINT), CAST(target AS DOUBLE), CAST(active AS BIGINT) FROM (
                 SELECT 1 AS id, 10.0 AS target, 1 AS active UNION ALL
                 SELECT 2, 20.0, 1 UNION ALL
                 SELECT 3, 30.0, 0
             )
-        """
-        ).fetchall()
+        """).fetchall()
         n = len(data)
 
         oracle_solver.create_model("qcp_when")
@@ -650,16 +646,14 @@ class TestQuadraticConstraintInteractions:
             MAXIMIZE SUM(x)
         """
         answer = answer_of(decidb_cli, sql)
-        data = duckdb_conn.execute(
-            """
+        data = duckdb_conn.execute("""
             SELECT CAST(id AS BIGINT), CAST(grp AS VARCHAR), CAST(target AS DOUBLE) FROM (
                 SELECT 1 AS id, 'A' AS grp, 10.0 AS target UNION ALL
                 SELECT 2, 'A', 15.0 UNION ALL
                 SELECT 3, 'B', 30.0 UNION ALL
                 SELECT 4, 'B', 35.0
             )
-        """
-        ).fetchall()
+        """).fetchall()
         n = len(data)
 
         oracle_solver.create_model("qcp_per_group")
@@ -700,16 +694,14 @@ class TestQuadraticConstraintInteractions:
         this model. Not ``@expect_gurobi``, which would accept that error as a pass.
         """
         rows, groups = 2000, 100
-        result_rows, _ = decidb_cli_gurobi.execute(
-            f"""
+        result_rows, _ = decidb_cli_gurobi.execute(f"""
             SELECT SUM(c * x) FROM (
                 SELECT c, x FROM (
                     SELECT ((i * 7919) % 1000) / 10.0 - 20 AS c, i % {groups} AS k FROM range({rows}) t(i))
                 DECIDE x(REAL)
                 SUCH THAT per k: SUM(POWER(x, 2)) by (k) <= 25
                 MAXIMIZE SUM(c * x))
-        """
-        )
+        """)
         oracle_solver.create_model("qcp_many_groups")
         for i in range(rows):
             oracle_solver.add_variable(f"x_{i}", VarType.CONTINUOUS, lb=0.0)
@@ -757,13 +749,11 @@ class TestQuadraticConstraintInteractions:
             MAXIMIZE SUM(x)
         """
         answer = answer_of(decidb_cli, sql)
-        data = duckdb_conn.execute(
-            f"""
+        data = duckdb_conn.execute(f"""
             SELECT CAST(id AS BIGINT), CAST(grp AS VARCHAR),
                    CAST(active AS BIGINT), CAST(target AS DOUBLE)
             FROM ({data_sql})
-        """
-        ).fetchall()
+        """).fetchall()
         n = len(data)
 
         oracle_solver.create_model("qcp_when_per")
@@ -864,15 +854,13 @@ class TestQuadraticConstraintInteractions:
             MINIMIZE SUM(POWER(x - preferred, 2))
         """
         answer = answer_of(decidb_cli, sql)
-        data = duckdb_conn.execute(
-            """
+        data = duckdb_conn.execute("""
             SELECT CAST(id AS BIGINT), CAST(preferred AS DOUBLE), CAST(required AS DOUBLE) FROM (
                 SELECT 1 AS id, 10.0 AS preferred, 20.0 AS required UNION ALL
                 SELECT 2, 50.0, 30.0 UNION ALL
                 SELECT 3, 30.0, 25.0
             )
-        """
-        ).fetchall()
+        """).fetchall()
         n = len(data)
 
         oracle_solver.create_model("qcqp")
@@ -1028,16 +1016,14 @@ class TestQuadraticConstraintVarTypes:
             MAXIMIZE SUM(x)
         """
         answer = answer_of(decidb_cli, sql)
-        data = duckdb_conn.execute(
-            """
+        data = duckdb_conn.execute("""
             SELECT CAST(item AS VARCHAR), CAST(target AS DOUBLE) FROM (
                 SELECT 'A' AS item, 10.0 AS target UNION ALL
                 SELECT 'A', 12.0 UNION ALL
                 SELECT 'B', 20.0 UNION ALL
                 SELECT 'B', 22.0
             )
-        """
-        ).fetchall()
+        """).fetchall()
 
         oracle_solver.create_model("qcp_table_scoped")
         items = sorted({r[0] for r in data})

@@ -26,8 +26,7 @@ def test_q05_join_decide(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(o.o_orderkey AS BIGINT),
                CAST(o.o_totalprice AS DOUBLE),
                c.c_mktsegment
@@ -35,8 +34,7 @@ def test_q05_join_decide(decidb_cli, duckdb_conn, oracle_solver):
         WHERE o.o_custkey = c.c_custkey
           AND c.c_mktsegment = 'BUILDING'
           AND o.o_orderkey < 1000
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("q05_join")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -76,8 +74,7 @@ def test_three_way_join(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l.l_orderkey AS BIGINT),
                CAST(l.l_linenumber AS BIGINT),
                CAST(l.l_extendedprice AS DOUBLE),
@@ -88,8 +85,7 @@ def test_three_way_join(decidb_cli, duckdb_conn, oracle_solver):
           AND o.o_custkey = c.c_custkey
           AND c.c_mktsegment = 'BUILDING'
           AND l.l_orderkey < 100
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("three_way_join")
     vnames = [f"x_{i}" for i in range(len(data))]

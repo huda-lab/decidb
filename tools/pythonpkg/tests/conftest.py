@@ -252,8 +252,7 @@ def duckdb_cursor():
 def integers(duckdb_cursor):
     cursor = duckdb_cursor
     cursor.execute('CREATE TABLE integers (i integer)')
-    cursor.execute(
-        """
+    cursor.execute("""
         INSERT INTO integers VALUES
             (0),
             (1),
@@ -266,8 +265,7 @@ def integers(duckdb_cursor):
             (8),
             (9),
             (NULL)
-    """
-    )
+    """)
     yield
     cursor.execute("drop table integers")
 

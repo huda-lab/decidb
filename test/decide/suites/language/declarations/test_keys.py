@@ -250,12 +250,10 @@ def test_key_column_survives_pruning_on_a_base_table(decidb_cli, duckdb_conn, sc
         ORDER BY c.c_custkey"""
     rows = [
         dict(zip(("c_custkey", "n_regionkey", "c_acctbal"), (key, region, float(balance))))
-        for key, region, balance in duckdb_conn.execute(
-            """
+        for key, region, balance in duckdb_conn.execute("""
                 SELECT c.c_custkey, n.n_regionkey, c.c_acctbal
                 FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
-                WHERE c.c_custkey <= 30 ORDER BY c.c_custkey"""
-        ).fetchall()
+                WHERE c.c_custkey <= 30 ORDER BY c.c_custkey""").fetchall()
     ]
     model = ScopedModel(rows, [Decision("keep", ("n_regionkey",), VarType.BINARY, ub=1.0)])
     clauses = [SumClause(lambda r: {"keep": 1}, "<=", 10)]
@@ -543,13 +541,11 @@ def test_result_types(decidb_cli):
 
 
 def test_explain_a_keyed_query(decidb_cli):
-    result = decidb_cli.execute_raw(
-        f"""
+    result = decidb_cli.execute_raw(f"""
         EXPLAIN SELECT shipmentID, reserve {_from()}
         DECIDE per D.depotID: reserve(INT)
         SUCH THAT reserve <= S.demand
-        MAXIMIZE SUM(reserve)"""
-    )
+        MAXIMIZE SUM(reserve)""")
     assert "Variables: reserve" in result.stdout, result.stderr
     assert_no_internal_leak(result, "EXPLAIN of a keyed declaration")
 
@@ -635,14 +631,12 @@ def test_a_key_expression_is_refused_at_the_element(decidb_cli):
 def test_generated_column_is_not_a_key_column(decidb_cli, tmp_path):
     """A generated column only repeats the stored columns it is computed from: a key may
     not name one, and `per g` leaves it out."""
-    script = textwrap.dedent(
-        """
+    script = textwrap.dedent("""
         CREATE TEMP TABLE g(a INTEGER, b INTEGER GENERATED ALWAYS AS (a * 2));
         INSERT INTO g (a) VALUES (1), (1), (2);
         .mode csv
         SELECT a, x FROM g DECIDE per g: x(INT) SUCH THAT x <= a MAXIMIZE SUM(x) ORDER BY a;
-    """
-    )
+    """)
     decidb_cli.assert_error_at(
         "CREATE TEMP TABLE g(a INTEGER, b INTEGER GENERATED ALWAYS AS (a * 2)); "
         "INSERT INTO g (a) VALUES (1), (1), (2); "

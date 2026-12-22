@@ -30,7 +30,6 @@ import profile_pipeline as pipeline  # noqa: E402
 import run_benchmarks as bench  # noqa: E402
 from profile_direct_s1 import PHASES
 
-
 HERE = Path(__file__).resolve().parent
 DEFAULT_BINARY = HERE.parents[1] / "results" / "profile_direct_s1_api"
 MODES = ("direct", "highs", "gurobi")

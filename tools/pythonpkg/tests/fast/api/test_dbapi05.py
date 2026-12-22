@@ -14,10 +14,8 @@ class TestSimpleDBAPI(object):
         c = duckdb_cursor
 
         # from python docs
-        c.execute(
-            '''CREATE TABLE stocks
-             (date text, trans text, symbol text, qty real, price real)'''
-        )
+        c.execute('''CREATE TABLE stocks
+             (date text, trans text, symbol text, qty real, price real)''')
         c.execute("INSERT INTO stocks VALUES ('2006-01-05','BUY','RHAT',100,35.14)")
 
         t = ('RHAT',)

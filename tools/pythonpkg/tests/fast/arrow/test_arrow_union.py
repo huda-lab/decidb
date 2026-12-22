@@ -27,16 +27,12 @@ def test_unions_inside_lists_structs_maps(duckdb_cursor):
 
 
 def test_unions_with_struct(duckdb_cursor):
-    duckdb_cursor.execute(
-        """
+    duckdb_cursor.execute("""
 		CREATE TABLE tbl (a UNION(a STRUCT(a INT, b BOOL)))
-	"""
-    )
-    duckdb_cursor.execute(
-        """
+	""")
+    duckdb_cursor.execute("""
 		INSERT INTO tbl VALUES ({'a': 42, 'b': true})
-	"""
-    )
+	""")
 
     rel = duckdb_cursor.table('tbl')
     arrow = rel.arrow()

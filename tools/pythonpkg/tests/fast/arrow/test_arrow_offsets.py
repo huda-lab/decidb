@@ -95,14 +95,12 @@ class TestArrowOffsets(object):
             schema=pa.schema([("col1", pa.string()), ("col2", pa.struct({"a": pa.string()}))]),
         )
 
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1,
                 col2.a
             FROM arrow_table offset {MAGIC_ARRAY_SIZE-1}
-        """
-        ).fetchall()
+        """).fetchall()
         assert res == expected_result(col1_null, col2_null, '131072')
 
     @test_nulls()
@@ -121,14 +119,12 @@ class TestArrowOffsets(object):
             schema=pa.schema([("col1", pa.bool_()), ("col2", pa.struct({"a": pa.bool_()}))]),
         )
 
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1,
                 col2.a
             FROM arrow_table offset {MAGIC_ARRAY_SIZE-1}
-        """
-        ).fetchall()
+        """).fetchall()
         assert res == expected_result(col1_null, col2_null, True)
 
     @pytest.mark.parametrize(
@@ -153,14 +149,12 @@ class TestArrowOffsets(object):
             schema=pa.schema([("col1", constructor()), ("col2", pa.struct({"a": constructor()}))]),
         )
 
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1,
                 col2.a
             FROM arrow_table offset {MAGIC_ARRAY_SIZE-1}
-        """
-        ).fetchall()
+        """).fetchall()
         assert res == expected_result(col1_null, col2_null, expected)
 
     @test_nulls()
@@ -180,14 +174,12 @@ class TestArrowOffsets(object):
             {'col1': pa.array(tuples, enum_type), 'col2': pa.array(struct_tuples, pa.struct({"a": enum_type}))},
             schema=pa.schema([("col1", enum_type), ("col2", pa.struct({"a": enum_type}))]),
         )
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1,
                 col2.a
             FROM arrow_table offset {MAGIC_ARRAY_SIZE-1}
-        """
-        ).fetchall()
+        """).fetchall()
         assert res == expected_result(col1_null, col2_null, 'green')
 
     @test_nulls()
@@ -204,14 +196,12 @@ class TestArrowOffsets(object):
             schema=pa.schema([("col1", pa.binary()), ("col2", pa.struct({"a": pa.binary()}))]),
         )
 
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1,
                 col2.a
             FROM arrow_table offset {MAGIC_ARRAY_SIZE-1}
-        """
-        ).fetchall()
+        """).fetchall()
         assert res == expected_result(col1_null, col2_null, b'131072')
 
     @test_nulls()
@@ -242,14 +232,12 @@ class TestArrowOffsets(object):
             schema=pa.schema([("col1", constructor(unit)), ("col2", pa.struct({"a": constructor(unit)}))]),
         )
 
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1,
                 col2.a
             FROM arrow_table offset {size-1}
-        """
-        ).fetchall()
+        """).fetchall()
         assert res == expected_result(col1_null, col2_null, expected)
 
     @test_nulls()
@@ -277,14 +265,12 @@ class TestArrowOffsets(object):
             schema=pa.schema([("col1", constructor()), ("col2", pa.struct({"a": constructor()}))]),
         )
 
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1,
                 col2.a
             FROM arrow_table offset {size-1}
-        """
-        ).fetchall()
+        """).fetchall()
         assert res == expected_result(col1_null, col2_null, expected)
 
     @test_nulls()
@@ -312,14 +298,12 @@ class TestArrowOffsets(object):
             schema=pa.schema([("col1", constructor(unit)), ("col2", pa.struct({"a": constructor(unit)}))]),
         )
 
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1,
                 col2.a
             FROM arrow_table offset {size-1}
-        """
-        ).fetchall()
+        """).fetchall()
         assert res == expected_result(col1_null, col2_null, expected)
 
     @test_nulls()
@@ -350,14 +334,12 @@ class TestArrowOffsets(object):
             ),
         )
 
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1,
                 col2.a
             FROM arrow_table offset {size-1}
-        """
-        ).fetchall()
+        """).fetchall()
         assert res == expected_result(col1_null, col2_null, expected)
 
     @test_nulls()
@@ -374,14 +356,12 @@ class TestArrowOffsets(object):
             schema=pa.schema([("col1", pa.large_binary()), ("col2", pa.struct({"a": pa.large_binary()}))]),
         )
 
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1,
                 col2.a
             FROM arrow_table offset {MAGIC_ARRAY_SIZE-1}
-        """
-        ).fetchall()
+        """).fetchall()
         assert res == expected_result(col1_null, col2_null, b'131072')
 
     @test_nulls()
@@ -415,14 +395,12 @@ class TestArrowOffsets(object):
             ),
         )
 
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1,
                 col2.a
             FROM arrow_table offset {MAGIC_ARRAY_SIZE-1}
-        """
-        ).fetchall()
+        """).fetchall()
         assert res == expected_result(col1_null, col2_null, expected)
 
     @test_nulls()
@@ -438,14 +416,12 @@ class TestArrowOffsets(object):
             {"col1": col1, "col2": col2},
             schema=pa.schema([("col1", pa.string()), ("col2", pa.struct({"a": pa.list_(pa.string())}))]),
         )
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1,
                 col2.a
             FROM arrow_table offset {MAGIC_ARRAY_SIZE-1}
-        """
-        ).fetchall()
+        """).fetchall()
         res1 = None if col1_null else '131072'
         if col2_null:
             res2 = None
@@ -468,14 +444,12 @@ class TestArrowOffsets(object):
             {"col1": col1, "col2": col2},
             schema=pa.schema([("col1", pa.string()), ("col2", pa.struct({"a": pa.list_(pa.string(), 3)}))]),
         )
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1,
                 col2.a
             FROM arrow_table offset {MAGIC_ARRAY_SIZE-1}
-        """
-        ).fetchall()
+        """).fetchall()
         res1 = None if col1_null else '131072'
         if col2_null:
             res2 = None
@@ -499,14 +473,12 @@ class TestArrowOffsets(object):
             schema=pa.schema([("col1", pa.binary()), ("col2", pa.struct({"a": pa.list_(pa.binary(), 3)}))]),
         )
 
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1,
                 col2.a
             FROM arrow_table offset {MAGIC_ARRAY_SIZE-1}
-        """
-        ).fetchall()
+        """).fetchall()
         res1 = None if col1_null else b'131072'
         if col2_null:
             res2 = None
@@ -530,14 +502,12 @@ class TestArrowOffsets(object):
             schema=pa.schema([("col1", pa.binary()), ("col2", pa.struct({"a": pa.list_(pa.binary())}))]),
         )
 
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1,
                 col2.a
             FROM arrow_table offset {MAGIC_ARRAY_SIZE-1}
-        """
-        ).fetchall()
+        """).fetchall()
         res1 = None if col1_null else b'131072'
         if col2_null:
             res2 = None
@@ -561,14 +531,12 @@ class TestArrowOffsets(object):
             # thanks formatter
             schema=pa.schema([("col1", pa.int32()), ("col2", pa.struct({"a": pa.list_(pa.list_(pa.int32()))}))]),
         )
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1,
                 col2.a
             FROM arrow_table offset {MAGIC_ARRAY_SIZE-1}
-        """
-        ).fetchall()
+        """).fetchall()
         res1 = None if col1_null else 131072
         if col2_null:
             res2 = None
@@ -589,13 +557,11 @@ class TestArrowOffsets(object):
             {"col1": tuples},
             schema=pa.schema([("col1", pa.list_(pa.struct({"a": pa.int32()})))]),
         )
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1
             FROM arrow_table
-        """
-        ).fetchall()
+        """).fetchall()
         res = res[0][0]
         for i, x in enumerate(res[:-1]):
             assert x.__class__ == dict
@@ -631,13 +597,11 @@ class TestArrowOffsets(object):
                 ]
             ),
         )
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1
             FROM arrow_table OFFSET {MAGIC_ARRAY_SIZE-1}
-        """
-        ).fetchall()
+        """).fetchall()
         if outer_null:
             assert res == [(None,)]
         else:
@@ -660,13 +624,11 @@ class TestArrowOffsets(object):
         arrow_table = pa.Table.from_pydict(
             {"col1": tuples}, schema=pa.schema([("col1", pa.struct({"a": pa.list_(pa.string())}))])
         )
-        res = duckdb_cursor.sql(
-            f"""
+        res = duckdb_cursor.sql(f"""
             SELECT
                 col1
             FROM arrow_table offset {MAGIC_ARRAY_SIZE-1}
-        """
-        ).fetchone()
+        """).fetchone()
         if col1_null:
             assert res[0] == None
         else:

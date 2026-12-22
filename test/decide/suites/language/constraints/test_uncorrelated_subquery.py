@@ -26,19 +26,15 @@ def test_q04_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver):
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
     # Fetch data + resolve subquery via duckdb
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(o_orderkey AS BIGINT),
                CAST(o_totalprice AS DOUBLE)
         FROM orders WHERE o_orderkey < 100
-    """
-    ).fetchall()
+    """).fetchall()
 
-    rhs_val = duckdb_conn.execute(
-        """
+    rhs_val = duckdb_conn.execute("""
         SELECT CAST(AVG(c_acctbal) AS DOUBLE) FROM customer WHERE c_nationkey = 10
-    """
-    ).fetchone()[0]
+    """).fetchone()[0]
 
     oracle_solver.create_model("q04_subquery")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -76,14 +72,12 @@ def test_per_constraint_with_subquery_rhs(decidb_cli, duckdb_conn, oracle_solver
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 5
-    """
-    ).fetchall()
+    """).fetchall()
     rhs = duckdb_conn.execute("SELECT CAST(30000 AS DOUBLE)").fetchone()[0]
     n = len(data)
 

@@ -45,8 +45,7 @@ def _nation_data(duckdb_conn, where="n.n_regionkey = 0"):
     Returns (nation_ids, row_count, acctbal_total). `row_count` differing across
     nations is what makes the row-weighted and identity-weighted optima diverge.
     """
-    rows = duckdb_conn.execute(
-        f"""
+    rows = duckdb_conn.execute(f"""
         SELECT CAST(n.n_nationkey AS BIGINT),
                COUNT(*),
                SUM(CAST(c.c_acctbal AS DOUBLE))
@@ -54,8 +53,7 @@ def _nation_data(duckdb_conn, where="n.n_regionkey = 0"):
         WHERE {where}
         GROUP BY n.n_nationkey
         ORDER BY 1
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids = [int(r[0]) for r in rows]
     row_count = {int(r[0]): int(r[1]) for r in rows}
     acctbal_total = {int(r[0]): float(r[2]) for r in rows}
@@ -80,8 +78,7 @@ def _pick_chain_nation(duckdb_conn, min_customers=15):
     """Smallest-by-customer-count nation (by customer/orders/lineitem chain size)
     with enough customers for a `>= 10` keep-constraint to be meaningful — keeps
     the MIP this test solves comparable in size to the nation-scoped tests above."""
-    row = duckdb_conn.execute(
-        f"""
+    row = duckdb_conn.execute(f"""
         SELECT c.c_nationkey, COUNT(DISTINCT c.c_custkey) n
         FROM customer c
         JOIN orders o ON o.o_custkey = c.c_custkey
@@ -89,8 +86,7 @@ def _pick_chain_nation(duckdb_conn, min_customers=15):
         GROUP BY c.c_nationkey
         HAVING COUNT(DISTINCT c.c_custkey) >= {min_customers}
         ORDER BY n LIMIT 1
-    """
-    ).fetchone()
+    """).fetchone()
     assert row is not None, "fixture has no nation with enough customers for this test"
     return int(row[0])
 
@@ -526,15 +522,11 @@ def test_foreign_column_inside_qualified_reducer_is_one_value_per_variant(decidb
     """D71: a customer's balance varies within a nation, so `SUM(per n: c.c_acctbal * keepN)`
     reads one value per distinct balance of each nation -- `SUM(DISTINCT c_acctbal)`, as
     DuckDB computes it -- as each nation's weight."""
-    weights = dict(
-        duckdb_conn.execute(
-            """
+    weights = dict(duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT), SUM(DISTINCT CAST(c.c_acctbal AS DOUBLE))
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0
-        GROUP BY n.n_nationkey"""
-        ).fetchall()
-    )
+        GROUP BY n.n_nationkey""").fetchall())
     result = decidb_cli.execute(
         _REJECT_BASE.format(extra_decls="", constraint="SUM(keepN) <= 5", objective="SUM(per n: c.c_acctbal * keepN)")
     )
@@ -711,16 +703,14 @@ def test_aggregate_local_when_filters_inside_a_qualified_reducer(decidb_cli, ora
     profitable choice left is nation 5 — the opposite of the previous test's
     answer, driven purely by the local filter.
     """
-    result = decidb_cli.execute(
-        """
+    result = decidb_cli.execute("""
         SELECT c.c_custkey, n.n_nationkey, keepN
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_nationkey IN (5, 14) AND c.c_custkey <= 200
         DECIDE per n: keepN(BOOL)
         SUCH THAT SUM(per n: keepN) <= 1
         MAXIMIZE when (n.n_nationkey < 10): sum(per n: n.n_nationkey * keepN)
-    """
-    )
+    """)
     names = _keep_model(oracle_solver, "qualified_when_filter", [5, 14])
     oracle_solver.add_constraint({names[5]: 1.0, names[14]: 1.0}, "<=", 1.0, name="budget")
     oracle_solver.set_objective({names[5]: 5.0}, ObjSense.MAXIMIZE)
@@ -740,16 +730,14 @@ def test_qualified_reducer_with_aggregate_local_when_in_constraint(decidb_cli, o
     same budget and get dropped in favor of 16 alone — so nation 5's keep
     value is what distinguishes a correctly scoped WHEN from a broken one.
     """
-    result = decidb_cli.execute(
-        """
+    result = decidb_cli.execute("""
         SELECT c.c_custkey, n.n_nationkey, keepN
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_nationkey IN (5, 14, 15, 16)
         DECIDE per n: keepN(BOOL)
         SUCH THAT sum(when n.n_nationkey > 5 per n: keepN) <= 1
         MAXIMIZE SUM(per n: n.n_nationkey * keepN)
-    """
-    )
+    """)
     nation_ids = [5, 14, 15, 16]
     names = _keep_model(oracle_solver, "qualified_when_constraint", nation_ids)
     oracle_solver.add_constraint({names[n]: 1.0 for n in nation_ids if n > 5}, "<=", 1.0, name="budget")
@@ -848,27 +836,23 @@ def test_qualified_reducer_as_a_bound(decidb_cli, duckdb_conn, oracle_solver):
     is 2; the join repeats each nation once per customer, and the row-weighted sum is
     3057, which would make the bound 122 and let every nation be kept.
     """
-    result, cols = decidb_cli.execute(
-        """
+    result, cols = decidb_cli.execute("""
         SELECT c.c_custkey, n.n_nationkey, keepN
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_nationkey IN (5, 14, 15, 16)
         DECIDE per n: keepN(BOOL)
         SUCH THAT SUM(per n: keepN) <= SUM(per n: n.n_nationkey) / 25
         MAXIMIZE SUM(per n: n.n_nationkey * keepN)
-    """
-    )
+    """)
 
     nation_ids = [5, 14, 15, 16]
-    distinct_sum, row_weighted = duckdb_conn.execute(
-        """
+    distinct_sum, row_weighted = duckdb_conn.execute("""
         SELECT (SELECT SUM(n_nationkey) FROM
                   (SELECT DISTINCT n_nationkey FROM nation WHERE n_nationkey IN (5,14,15,16))),
                (SELECT SUM(n.n_nationkey) FROM customer c
                   JOIN nation n ON c.c_nationkey = n.n_nationkey
                   WHERE n.n_nationkey IN (5,14,15,16))
-    """
-    ).fetchone()
+    """).fetchone()
     assert (
         float(distinct_sum) / 25 < float(row_weighted) / 25
     ), "fixture must make de-duplicated and row-weighted bounds differ"

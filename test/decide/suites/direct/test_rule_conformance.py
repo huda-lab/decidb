@@ -165,16 +165,14 @@ def test_prepared_plan_keeps_its_selection_until_rebound(decidb_cli, fixture):
     ).stdout
     assert "Direct solve rule" in prepared and "require" in prepared
 
-    rebound = decidb_cli.execute_raw(
-        f"""
+    rebound = decidb_cli.execute_raw(f"""
         {fixture.table_setup}
         SET decide_direct_solve='require';
         PREPARE direct_conformance_table AS {fixture.table_applies};
         SET decide_direct_solve='off';
         {fixture.table_change}
         EXPLAIN EXECUTE direct_conformance_table;
-    """
-    ).stdout
+    """).stdout
     assert _has_decide_operator(rebound) and "Direct solve" not in rebound
 
 

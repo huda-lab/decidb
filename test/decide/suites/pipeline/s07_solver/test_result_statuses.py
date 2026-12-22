@@ -15,7 +15,6 @@ from testkit.judge.answer import judge_against_oracle
 from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
-
 _OPTIMAL_SQL = """
     WITH data AS (
         SELECT 1 AS id, 10.0 AS val UNION ALL

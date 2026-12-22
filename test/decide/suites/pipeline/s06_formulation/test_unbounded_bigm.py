@@ -245,14 +245,12 @@ def test_native_path_still_answers_a_bounded_query(decidb_cli_gurobi):
     than on the box being open. Gurobi-pinned for the same reason as above.
     """
     native = decidb_cli_gurobi.under(Mode(native=Native.FORCE))
-    rows, cols = native.execute(
-        f"""
+    rows, cols = native.execute(f"""
         SELECT id, x FROM {_ROWS}
         DECIDE x(INT)
         SUCH THAT x >= 0 AND SUM(x) <> 500
         MINIMIZE SUM(x)
-    """
-    )
+    """)
     # Every x from 0 to 2 on each row: no larger value can lower the sum.
     judge_rows(
         sorted((dict(zip(cols, row)) for row in rows), key=lambda row: row["id"]),
@@ -269,14 +267,12 @@ def test_a_large_user_written_bound_is_not_mistaken_for_the_ceiling(decidb_cli, 
     The ceiling check only fires on a column the query left open. One bounded at
     2e9 is a real optimum at 2e9, not a solver artefact.
     """
-    rows, cols = decidb_cli.execute(
-        f"""
+    rows, cols = decidb_cli.execute(f"""
         SELECT id, x FROM {_ROWS}
         DECIDE x(INT)
         SUCH THAT x >= 0 AND x <= 2000000000
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     oracle_solver.create_model("large_user_written_bound")
     for i in range(len(_IDS)):
         oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=2e9)

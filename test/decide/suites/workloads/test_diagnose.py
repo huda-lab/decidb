@@ -29,7 +29,6 @@ from suites.diagnose import relation as _diagnose_relation
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.oracle.tolerance import SOLVER
 
-
 _BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
 
 

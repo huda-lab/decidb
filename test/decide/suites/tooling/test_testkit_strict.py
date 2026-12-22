@@ -21,7 +21,6 @@ from testkit.oracle.cache import ResultCache
 from testkit.oracle.model import ObjSense, RecordedModel, SolverResult, SolverStatus, SolveSettings, VarType
 from testkit.oracle.recorder import RecordingSolver, observe_solves
 
-
 # --------------------------------------------------------------------------- the judgment
 
 

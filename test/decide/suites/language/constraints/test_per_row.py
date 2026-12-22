@@ -32,13 +32,11 @@ def test_q07_row_wise_bounds(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT),
                CAST(ps_availqty AS DOUBLE)
         FROM partsupp WHERE ps_partkey < 20
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("q07_row_wise")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -76,14 +74,12 @@ def test_per_row_lower_bound(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT),
                CAST(ps_suppkey AS BIGINT),
                CAST(ps_supplycost AS DOUBLE)
         FROM partsupp WHERE ps_partkey < 10
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("perrow_lb")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -110,8 +106,7 @@ def test_reversed_bound_comparisons_are_normalized(decidb_cli, oracle_solver):
     """Equivalent reversed comparisons (`K >= x`, `K <= x`, `K >= SUM(x)`)
     bind as the canonical DECIDE-LHS forms. The answer is judged against the oracle,
     which states each comparison in its canonical direction (`x <= 5`, `x >= 2`, `SUM(x) <= 6`)."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, x
         FROM (VALUES (1), (2)) t(id)
         DECIDE x(INT)
@@ -119,8 +114,7 @@ def test_reversed_bound_comparisons_are_normalized(decidb_cli, oracle_solver):
             AND 2 <= x
             AND 6 >= SUM(x)
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     oracle_solver.create_model("reversed_bounds")
     vnames = [f"x_{i}" for i in range(2)]
     for vn in vnames:
@@ -168,13 +162,11 @@ def test_perrow_linear_lhs_upper_bound(decidb_cli, duckdb_conn, oracle_solver, l
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT),
                CAST(ps_availqty AS DOUBLE)
         FROM partsupp WHERE ps_partkey < 10
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model(f"perrow_linear_{lhs_sql.replace(' ', '')}")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -202,13 +194,11 @@ def test_perrow_unary_minus_lower_bound(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT),
                CAST(ps_supplycost AS DOUBLE)
         FROM partsupp WHERE ps_partkey < 10
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("perrow_unary_minus")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -236,13 +226,11 @@ def test_perrow_data_column_in_lhs(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT),
                CAST(ps_availqty AS DOUBLE)
         FROM partsupp WHERE ps_partkey < 10
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("perrow_data_column")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -278,12 +266,10 @@ def test_perrow_negative_constant_divisor(decidb_cli, duckdb_conn, oracle_solver
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT), CAST(ps_availqty AS DOUBLE)
         FROM partsupp WHERE ps_partkey < 10
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("perrow_neg_divisor")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -341,12 +327,10 @@ def test_perrow_integer_with_fractional_coef(decidb_cli, duckdb_conn, oracle_sol
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT), CAST(ps_availqty AS DOUBLE)
         FROM partsupp WHERE ps_partkey < 10
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("perrow_int_fractional_coef")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -374,12 +358,10 @@ def test_perrow_when_plus_linear_lhs(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT), CAST(ps_availqty AS DOUBLE)
         FROM partsupp WHERE ps_partkey < 10
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("perrow_when_linear")
     vnames = [f"x_{i}" for i in range(len(data))]

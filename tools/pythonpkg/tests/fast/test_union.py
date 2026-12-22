@@ -6,22 +6,18 @@ class TestUnion(object):
     def test_union_by_all(self):
         connection = decidb.connect()
 
-        connection.execute(
-            """
+        connection.execute("""
 			create table tbl1 as select * from (VALUES
 				(1, 2, 3, 4),
 				(2, 3, 4, 5),
 				(3, 4, 5, 6)) as tbl(A, B, C, D)
-		"""
-        )
-        connection.execute(
-            """
+		""")
+        connection.execute("""
 			create table tbl2 as select * from (VALUES
 				(11, 12, 13, 14, 15),
 				(12, 13, 14, 15, 16),
 				(13, 14, 15, 16, 17)) as tbl (A, B, C, D, E)
-		"""
-        )
+		""")
 
         query = """
 			select

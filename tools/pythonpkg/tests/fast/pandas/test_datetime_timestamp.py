@@ -25,11 +25,9 @@ class TestDateTimeTimeStamp(object):
 
     @pytest.mark.parametrize('pandas', [NumpyPandas(), ArrowPandas()])
     def test_timestamp_low(self, pandas, duckdb_cursor):
-        duckdb_time = duckdb_cursor.sql(
-            """
+        duckdb_time = duckdb_cursor.sql("""
             SELECT '1680-01-01 23:59:00.234243'::TIMESTAMP AS '0'
-        """
-        ).df()
+        """).df()
         df_in = pandas.DataFrame(
             {
                 '0': pandas.Series(
@@ -54,11 +52,9 @@ class TestDateTimeTimeStamp(object):
     )
     @pytest.mark.parametrize('pandas', [NumpyPandas(), ArrowPandas()])
     def test_timestamp_timezone_regular(self, pandas, duckdb_cursor):
-        duckdb_time = duckdb_cursor.sql(
-            """
+        duckdb_time = duckdb_cursor.sql("""
             SELECT timestamp '2022-01-01 12:00:00' AT TIME ZONE 'Pacific/Easter' as "0"
-        """
-        ).df()
+        """).df()
 
         offset = datetime.timedelta(hours=-2)
         timezone = datetime.timezone(offset)
@@ -79,11 +75,9 @@ class TestDateTimeTimeStamp(object):
     )
     @pytest.mark.parametrize('pandas', [NumpyPandas(), ArrowPandas()])
     def test_timestamp_timezone_negative_extreme(self, pandas, duckdb_cursor):
-        duckdb_time = duckdb_cursor.sql(
-            """
+        duckdb_time = duckdb_cursor.sql("""
             SELECT timestamp '2022-01-01 12:00:00' AT TIME ZONE 'Chile/EasterIsland' as "0"
-        """
-        ).df()
+        """).df()
 
         offset = datetime.timedelta(hours=-19)
         timezone = datetime.timezone(offset)
@@ -103,11 +97,9 @@ class TestDateTimeTimeStamp(object):
     )
     @pytest.mark.parametrize('pandas', [NumpyPandas(), ArrowPandas()])
     def test_timestamp_timezone_positive_extreme(self, pandas, duckdb_cursor):
-        duckdb_time = duckdb_cursor.sql(
-            """
+        duckdb_time = duckdb_cursor.sql("""
             SELECT timestamp '2021-12-31 23:00:00' AT TIME ZONE 'Etc/GMT-14' as "0"
-        """
-        ).df()
+        """).df()
 
         offset = datetime.timedelta(hours=14)
         timezone = datetime.timezone(offset)

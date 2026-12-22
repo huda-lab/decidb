@@ -14,11 +14,11 @@ from python_helpers import open_utf8
 
 try:
     ver = subprocess.check_output(('black', '--version'), text=True)
-    if int(ver.split(' ')[1].split('.')[0]) < 24:
-        print('you need to run `pip install "black>=24"`', ver)
+    if int(ver.split(' ')[1].split('.')[0]) < 26:
+        print('you need to run `pip install "black>=26"`', ver)
         exit(-1)
 except Exception as e:
-    print('you need to run `pip install "black>=24"`', e)
+    print('you need to run `pip install "black>=26"`', e)
     exit(-1)
 
 try:

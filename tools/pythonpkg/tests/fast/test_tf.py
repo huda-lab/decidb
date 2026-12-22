@@ -1,7 +1,6 @@
 import decidb
 import pytest
 
-
 tf = pytest.importorskip('tensorflow')
 
 

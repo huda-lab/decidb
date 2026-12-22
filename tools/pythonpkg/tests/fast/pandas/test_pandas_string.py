@@ -30,16 +30,9 @@ class TestPandasString(object):
         # Copy Dataframe to DuckDB
         con = decidb.connect()
         con.register("df", df)
-        con.execute(
-            f"""
+        con.execute(f"""
             CREATE TABLE t1 AS SELECT * FROM df
-        """
-        )
-        assert (
-            con.execute(
-                f"""
+        """)
+        assert con.execute(f"""
             SELECT count(*) from t1
-        """
-            ).fetchall()
-            == [(3000000,)]
-        )
+        """).fetchall() == [(3000000,)]

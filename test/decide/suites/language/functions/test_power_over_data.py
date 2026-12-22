@@ -35,7 +35,6 @@ from testkit.oracle.tolerance import QUADRATIC, SOLVER
 from testkit.judge.alignment import by_template
 from testkit.judge.answer import judge_against_oracle
 
-
 # qty^2 = 1, 4, 9, 16 -- with a budget of 10 the best subset is {1, 9}, worth 1+5 = 6.
 # qty   = 1, 2, 3, 4  -- if POWER were dropped, all four rows fit and the answer is 15.
 _ROWS = [(1, 1.0, 1.0), (2, 2.0, 3.0), (3, 3.0, 5.0), (4, 4.0, 6.0)]
@@ -57,14 +56,12 @@ def _solve_oracle(oracle_solver, name, coeffs, cap):
 
 def test_power_over_data_is_a_coefficient(decidb_cli, oracle_solver):
     """``SUM(x * POWER(qty, 2)) <= 10`` — linear in x, coefficients are qty squared."""
-    rows, cols = decidb_cli.execute(
-        f"""
+    rows, cols = decidb_cli.execute(f"""
         SELECT id, w, x FROM {_TABLE}
         DECIDE x(BOOL)
         SUCH THAT SUM(x * POWER(qty, 2)) <= {_CAP}
         MAXIMIZE SUM(x * w)
-    """
-    )
+    """)
 
     result = _solve_oracle(
         oracle_solver,
@@ -83,14 +80,12 @@ def test_power_over_data_matches_explicit_product(decidb_cli, oracle_solver):
     """
     result = _solve_oracle(oracle_solver, "power_over_data", [qty**2 for _, qty, _ in _ROWS], _CAP)
     for coeff in ("POWER(qty, 2)", "qty * qty"):
-        rows, cols = decidb_cli.execute(
-            f"""
+        rows, cols = decidb_cli.execute(f"""
             SELECT id, x FROM {_TABLE}
             DECIDE x(BOOL)
             SUCH THAT SUM(x * {coeff}) <= {_CAP}
             MAXIMIZE SUM(x * w)
-        """
-        )
+        """)
         judge_against_oracle(rows, cols, result, by_template({"x": "x_{id}"}), tolerance=SOLVER)
 
 
@@ -102,14 +97,12 @@ def test_power_over_data_exponent_three(decidb_cli, oracle_solver):
     oracle agree, using coefficients that differ sharply from both qty and qty^2.
     """
     cap = 30.0
-    rows, cols = decidb_cli.execute(
-        f"""
+    rows, cols = decidb_cli.execute(f"""
         SELECT id, w, x FROM {_TABLE}
         DECIDE x(BOOL)
         SUCH THAT SUM(x * POWER(qty, 3)) <= {cap}
         MAXIMIZE SUM(x * w)
-    """
-    )
+    """)
     result = _solve_oracle(
         oracle_solver,
         "power_over_data_cubed",
@@ -130,14 +123,12 @@ def test_power_over_decide_variable_still_gated_in_constraint(decidb_cli_gurobi,
     needs a backend that can accept a quadratic constraint at all. HiGHS declares it
     cannot and the plan-time gate refuses the query before a model exists.
     """
-    rows, cols = decidb_cli_gurobi.execute(
-        f"""
+    rows, cols = decidb_cli_gurobi.execute(f"""
         SELECT id, x FROM {_TABLE}
         DECIDE x(REAL)
         SUCH THAT SUM(POWER(x - 2, 2)) <= 4 AND x <= 9
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     # SUM((x_i - 2)^2) = SUM(x_i^2) - 4 SUM(x_i) + 16 <= 4 over the four rows.
     oracle_solver.create_model("power_over_decision_constraint")
     names = [f"x_{row_id}" for row_id, _, _ in _ROWS]

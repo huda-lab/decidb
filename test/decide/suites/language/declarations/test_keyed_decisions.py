@@ -29,7 +29,6 @@ from testkit.oracle.tolerance import QUADRATIC, SOLVER, TWO_GAPS
 from testkit.judge.alignment import by_data, by_template
 from testkit.judge.answer import judge_against_oracle
 
-
 # ---------------------------------------------------------------------------
 # Test 1: Basic entity-scoped with oracle verification
 # ---------------------------------------------------------------------------
@@ -52,14 +51,12 @@ def test_keyed_nation_selection(decidb_cli, duckdb_conn, oracle_solver):
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
     # Build oracle model: one variable per nation in region 0
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(c.c_custkey AS BIGINT), CAST(n.n_nationkey AS BIGINT),
                CAST(c.c_acctbal AS DOUBLE)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0
-    """
-    ).fetchall()
+    """).fetchall()
 
     nation_ids = sorted(set(int(row[1]) for row in data))
 
@@ -114,25 +111,21 @@ def test_keyed_consistency(decidb_cli, duckdb_conn, oracle_solver):
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
     # SUM(keepN) counts join rows, so each nation weighs its row count.
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT), COUNT(*) as cnt
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0
         GROUP BY n.n_nationkey
-    """
-    ).fetchall()
+    """).fetchall()
 
     nation_ids = sorted(int(r[0]) for r in data)
     nation_count_map = {int(r[0]): int(r[1]) for r in data}
     nation_acctbal = {}
-    for row in duckdb_conn.execute(
-        """
+    for row in duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT), CAST(c.c_acctbal AS DOUBLE)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0
-    """
-    ).fetchall():
+    """).fetchall():
         nkey = int(row[0])
         nation_acctbal[nkey] = nation_acctbal.get(nkey, 0.0) + float(row[1])
 
@@ -173,14 +166,12 @@ def test_keyed_integer(decidb_cli, duckdb_conn, oracle_solver):
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
     # Oracle: INTEGER vars per nation, bounded by 3, aggregate SUM(qty*cnt) <= 10
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT),
                CAST(c.c_acctbal AS DOUBLE)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0 AND n.n_nationkey <= 5
-    """
-    ).fetchall()
+    """).fetchall()
 
     nation_ids = sorted(set(int(row[0]) for row in data))
     nation_count = {}
@@ -231,15 +222,13 @@ def test_keyed_mixed_with_row_scoped(decidb_cli, duckdb_conn, oracle_solver):
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
     # Oracle: binary vars per nation + per customer; x_c <= keepN_{nation(c)}, SUM(x) <= 10
-    raw = duckdb_conn.execute(
-        """
+    raw = duckdb_conn.execute("""
         SELECT CAST(c.c_custkey AS BIGINT),
                CAST(n.n_nationkey AS BIGINT),
                CAST(c.c_acctbal AS DOUBLE)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0 AND c.c_acctbal > 0
-    """
-    ).fetchall()
+    """).fetchall()
     customers = [(int(r[0]), int(r[1]), float(r[2])) for r in raw]
     oracle_nation_ids = sorted(set(nkey for _, nkey, _ in customers))
 
@@ -292,14 +281,12 @@ def test_keyed_with_when(decidb_cli, duckdb_conn, oracle_solver):
 
     # Oracle: WHEN filters which rows contribute to constraint;
     # objective is SUM(keepN) counting all join rows
-    raw = duckdb_conn.execute(
-        """
+    raw = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT),
                CAST(c.c_acctbal AS DOUBLE)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids = sorted(set(int(r[0]) for r in raw))
     nation_count = {}
     nation_acctbal_pos = {}
@@ -370,16 +357,14 @@ def test_keyed_with_per(decidb_cli, duckdb_conn, oracle_solver):
     assert len(decidb_result) > 0
 
     # Oracle: one BINARY var per nation, `per` constraint per region
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT),
                CAST(r.r_name AS VARCHAR),
                CAST(c.c_acctbal AS DOUBLE)
         FROM customer c
         JOIN nation n ON c.c_nationkey = n.n_nationkey
         JOIN region r ON n.n_regionkey = r.r_regionkey
-    """
-    ).fetchall()
+    """).fetchall()
 
     nation_ids = sorted(set(int(row[0]) for row in data))
     nation_region = {}
@@ -438,16 +423,14 @@ def test_keyed_with_max(decidb_cli, duckdb_conn, oracle_solver):
 
     # Oracle: MAX easy case → if any customer in nation n has acctbal > 8000,
     # then keepN_n must be 0. Maximize SUM_n keepN_n * cnt_n.
-    raw = duckdb_conn.execute(
-        """
+    raw = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT),
                MAX(c.c_acctbal) as max_acctbal,
                COUNT(*) as cnt
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0
         GROUP BY n.n_nationkey
-    """
-    ).fetchall()
+    """).fetchall()
     nation_max_acctbal = {int(r[0]): float(r[1]) for r in raw}
     nation_cnt9 = {int(r[0]): int(r[2]) for r in raw}
     nation_ids9 = sorted(nation_max_acctbal.keys())
@@ -489,14 +472,12 @@ def test_keyed_with_avg(decidb_cli, duckdb_conn, oracle_solver):
     decidb_result, decidb_cols = decidb_cli.execute(sql)
     assert len(decidb_result) > 0
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT),
                CAST(c.c_acctbal AS DOUBLE)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0
-    """
-    ).fetchall()
+    """).fetchall()
 
     n_total = len(data)
 
@@ -554,16 +535,14 @@ def test_keyed_when_per_triple(decidb_cli, duckdb_conn, oracle_solver):
     assert len(decidb_result) > 0
 
     # Oracle: BINARY var per nation; constraint uses only high-balance rows (WHEN filter)
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT),
                CAST(r.r_name AS VARCHAR),
                CAST(c.c_acctbal AS DOUBLE)
         FROM customer c
         JOIN nation n ON c.c_nationkey = n.n_nationkey
         JOIN region r ON n.n_regionkey = r.r_regionkey
-    """
-    ).fetchall()
+    """).fetchall()
 
     nation_ids = sorted(set(int(row[0]) for row in data))
     nation_region = {}
@@ -618,12 +597,10 @@ def test_keyed_ne_constraint(decidb_cli, duckdb_conn, oracle_solver):
     result, cols = decidb_cli.execute(sql)
     assert len(result) > 0
 
-    raw = duckdb_conn.execute(
-        """
+    raw = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT)
         FROM nation n WHERE n.n_regionkey = 0
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids = sorted(int(r[0]) for r in raw)
 
     oracle_solver.create_model("keyed_ne_constraint")
@@ -666,16 +643,14 @@ def test_keyed_max_hard_case(decidb_cli, duckdb_conn, oracle_solver):
 
     # Oracle: MAX hard case → at least one nation with max_acctbal >= 5000 selected.
     # SUM(keepN) <= 50 counts join rows. Maximize SUM_n keepN_n * cnt_n.
-    raw = duckdb_conn.execute(
-        """
+    raw = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT),
                MAX(c.c_acctbal) as max_acctbal,
                COUNT(*) as cnt
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0
         GROUP BY n.n_nationkey
-    """
-    ).fetchall()
+    """).fetchall()
     nation_max14 = {int(r[0]): float(r[1]) for r in raw}
     nation_cnt14 = {int(r[0]): int(r[2]) for r in raw}
     nation_ids14 = sorted(nation_max14.keys())
@@ -741,8 +716,7 @@ def test_keyed_mixed_when_per(
     # binary keepN_n per nation, linked by x_i <= keepN_{n(i)}. `per` grouping
     # partitions WHEN-filtered rows by region; the objective sums over all
     # rows (the optimizer will naturally set x_i=0 for negative acctbal).
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(c.c_custkey AS BIGINT),
                CAST(n.n_nationkey AS BIGINT),
                CAST(r.r_name AS VARCHAR),
@@ -750,8 +724,7 @@ def test_keyed_mixed_when_per(
         FROM customer c
         JOIN nation n ON c.c_nationkey = n.n_nationkey
         JOIN region r ON n.n_regionkey = r.r_regionkey
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids = sorted({int(row[1]) for row in data})
 
     oracle_solver.create_model("keyed_mixed_when_per")
@@ -823,13 +796,11 @@ def test_keyed_when_on_objective(decidb_cli, duckdb_conn, oracle_solver):
     assert len(result) > 0
 
     # Oracle: WHEN filters objective; constraint counts all rows
-    raw = duckdb_conn.execute(
-        """
+    raw = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT), CAST(c.c_acctbal AS DOUBLE)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids = sorted(set(int(r[0]) for r in raw))
     nation_count = {}
     nation_acctbal_pos = {}
@@ -882,16 +853,14 @@ def test_keyed_multi_column_per(decidb_cli, duckdb_conn, oracle_solver):
     assert len(result) > 0
 
     # Oracle: per (region, segment) group, SUM_n keepN_n * cnt_{n,seg} <= 30
-    raw = duckdb_conn.execute(
-        """
+    raw = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT),
                CAST(n.n_regionkey AS BIGINT),
                CAST(c.c_mktsegment AS VARCHAR),
                CAST(c.c_acctbal AS DOUBLE)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey < 3
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids = sorted(set(int(r[0]) for r in raw))
     nation_region = {}
     nation_acctbal = {}
@@ -955,16 +924,14 @@ def test_keyed_min_easy_case(decidb_cli, duckdb_conn, oracle_solver):
 
     # Oracle: MIN easy case → nations where any customer has acctbal < 0 are blocked.
     # Maximize SUM_n keepN_n * cnt_n subject to SUM_n keepN_n * cnt_n <= 20.
-    raw19 = duckdb_conn.execute(
-        """
+    raw19 = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT),
                MIN(c.c_acctbal) as min_acctbal,
                COUNT(*) as cnt
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0
         GROUP BY n.n_nationkey
-    """
-    ).fetchall()
+    """).fetchall()
     nation_min19 = {int(r[0]): float(r[1]) for r in raw19}
     nation_cnt19 = {int(r[0]): int(r[2]) for r in raw19}
     nation_ids19 = sorted(nation_min19.keys())
@@ -1012,15 +979,13 @@ def test_keyed_avg_per(decidb_cli, duckdb_conn, oracle_solver):
     assert len(result) > 0
 
     # Oracle: per r_name: avg(...) → per region: SUM_n keepN_n * acctbal_sum_n <= 2000 * n_rows_in_region
-    raw20 = duckdb_conn.execute(
-        """
+    raw20 = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT), CAST(r.r_name AS VARCHAR),
                SUM(c.c_acctbal) as acctbal_sum, COUNT(*) as cnt
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         JOIN region r ON n.n_regionkey = r.r_regionkey
         GROUP BY n.n_nationkey, r.r_name
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids20 = sorted(set(int(r[0]) for r in raw20))
     nation_region20 = {int(r[0]): str(r[1]) for r in raw20}
     nation_acctbal20 = {int(r[0]): float(r[2]) for r in raw20}
@@ -1072,12 +1037,10 @@ def test_keyed_ne_per(decidb_cli, duckdb_conn, oracle_solver):
     result, cols = decidb_cli.execute(sql)
     assert len(result) > 0
 
-    raw = duckdb_conn.execute(
-        """
+    raw = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT), CAST(n.n_regionkey AS BIGINT)
         FROM nation n
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids = sorted(int(r[0]) for r in raw)
     nation_region = {int(r[0]): int(r[1]) for r in raw}
     regions = sorted(set(nation_region.values()))
@@ -1125,12 +1088,10 @@ def test_keyed_between_constraint(decidb_cli, duckdb_conn, oracle_solver):
     result, cols = decidb_cli.execute(sql)
     assert len(result) > 0
 
-    raw = duckdb_conn.execute(
-        """
+    raw = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT)
         FROM nation n WHERE n.n_regionkey = 0
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids = sorted(int(r[0]) for r in raw)
 
     oracle_solver.create_model("keyed_between")
@@ -1173,12 +1134,10 @@ def test_keyed_two_tables(decidb_cli, duckdb_conn, oracle_solver):
 
     # Oracle: binary per nation + binary per region; keepN_n <= keepR_{r(n)};
     # SUM_r keepR_r * 5 <= 10 → at most 2 regions; maximize SUM_n keepN_n.
-    raw22 = duckdb_conn.execute(
-        """
+    raw22 = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT), CAST(n.n_regionkey AS BIGINT)
         FROM nation n JOIN region r ON n.n_regionkey = r.r_regionkey
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids22 = sorted(set(int(r[0]) for r in raw22))
     nation_to_region22 = {int(r[0]): int(r[1]) for r in raw22}
     region_ids22 = sorted(set(nation_to_region22.values()))
@@ -1267,12 +1226,10 @@ def test_keyed_equality_constraint(
     result, cols = decidb_cli.execute(sql)
     assert len(result) > 0
 
-    raw = duckdb_conn.execute(
-        """
+    raw = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT)
         FROM nation n WHERE n.n_regionkey = 0
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids = sorted(int(r[0]) for r in raw)
 
     oracle_solver.create_model("keyed_equality")
@@ -1320,13 +1277,11 @@ def test_keyed_is_real(decidb_cli, duckdb_conn, oracle_solver):
     result, cols = decidb_cli.execute(sql)
 
     # Oracle: one continuous var per nation in region<=2, ub=1000, SUM<=5000
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(n_nationkey AS BIGINT)
         FROM nation WHERE n_regionkey <= 2
         ORDER BY n_nationkey
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids = [int(r[0]) for r in data]
 
     oracle_solver.create_model("keyed_is_real")
@@ -1369,14 +1324,12 @@ def test_keyed_hard_min_max(decidb_cli, duckdb_conn, oracle_solver):
 
     # Oracle: per-nation INTEGER var [0, 10], SUM over join rows >= 60,
     # at least one nation with qty<=3 (Big-M indicator y_n: qty_n <= 3 + M*(1-y_n), SUM(y_n)>=1).
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT), COUNT(*) AS cnt
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0 AND c.c_custkey <= 100
         GROUP BY n.n_nationkey
-    """
-    ).fetchall()
+    """).fetchall()
     nation_cnt = {int(r[0]): int(r[1]) for r in data}
     nation_ids = sorted(nation_cnt.keys())
 
@@ -1437,15 +1390,13 @@ def test_keyed_abs(decidb_cli, duckdb_conn, oracle_solver):
     assert len(result) > 0
 
     # Oracle: one keepN_n per nation; per-row aux_i >= |acctbal_i*keepN_{n(i)} - 3000|
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(c.c_custkey AS BIGINT), CAST(n.n_nationkey AS BIGINT),
                CAST(c.c_acctbal AS DOUBLE)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0 AND c.c_custkey <= 80
         ORDER BY c.c_custkey
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids = sorted(set(int(r[1]) for r in data))
 
     oracle_solver.create_model("keyed_abs")
@@ -1510,14 +1461,12 @@ def test_keyed_abs_over_a_distinct_source(decidb_cli, duckdb_conn, oracle_solver
     result, cols = decidb_cli.execute(sql)
     assert len(result) > 0
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT), CAST(c.c_acctbal AS DOUBLE)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0 AND c.c_custkey <= 80
         ORDER BY c.c_custkey
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids = sorted(set(int(r[0]) for r in data))
 
     oracle_solver.create_model("keyed_abs_distinct_source")
@@ -1564,13 +1513,11 @@ def test_keyed_when_min_max_triple(decidb_cli, duckdb_conn, oracle_solver):
     # Oracle: the WHEN-filtered rows are candidates for the MAX. To satisfy
     # MAX >= 5000 among those rows, at least one (nation, row) with acctbal>2000
     # and acctbal>=5000 must have keepN=1. MAXIMIZE SUM(keepN) over join rows.
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT), CAST(c.c_acctbal AS DOUBLE)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0 AND c.c_custkey <= 80
-    """
-    ).fetchall()
+    """).fetchall()
     nation_cnt = {}
     qualifying_nations = set()
     for nkey, acctbal in data:
@@ -1621,12 +1568,10 @@ def test_keyed_ne_oracle(decidb_cli, duckdb_conn, oracle_solver):
     # Oracle: qty_n ∈ {8, 9}. Maximize SUM(qty_n * n). Optimum qty_n=9 for
     # every nation with n>0; for n=0 the coefficient is 0, so 8 or 9 both
     # optimal there. Implement NE via Big-M disjunction (for code-path parity).
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(n_nationkey AS BIGINT)
         FROM nation WHERE n_regionkey <= 2
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids = sorted(int(r[0]) for r in data)
 
     oracle_solver.create_model("keyed_ne")
@@ -1684,16 +1629,14 @@ def test_row_scoped_vars_on_fanout_join(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(o.o_orderkey AS BIGINT),
                CAST(l.l_linenumber AS BIGINT),
                CAST(l.l_quantity AS DOUBLE),
                CAST(l.l_extendedprice AS DOUBLE)
         FROM orders o JOIN lineitem l ON o.o_orderkey = l.l_orderkey
         WHERE o.o_orderkey <= 10
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("row_scoped_fanout_join")
@@ -1745,12 +1688,10 @@ def test_keyed_subquery_per_three_way(decidb_cli, duckdb_conn, oracle_solver):
 
     rhs_val = duckdb_conn.execute("SELECT CAST(COUNT(*) / 2 AS INTEGER) FROM nation").fetchone()[0]
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT), CAST(n.n_regionkey AS BIGINT)
         FROM nation n WHERE n.n_regionkey IN (0, 1)
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids = sorted(int(r[0]) for r in data)
     nation_region = {int(r[0]): int(r[1]) for r in data}
 
@@ -1854,8 +1795,7 @@ def test_keyed_three_way_join_per_region(decidb_cli, duckdb_conn, oracle_solver)
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
     assert len(decidb_rows) > 0
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(c.c_custkey AS BIGINT),
                CAST(n.n_nationkey AS BIGINT),
                CAST(n.n_regionkey AS BIGINT),
@@ -1864,8 +1804,7 @@ def test_keyed_three_way_join_per_region(decidb_cli, duckdb_conn, oracle_solver)
           JOIN nation n ON c.c_nationkey = n.n_nationkey
           JOIN region r ON n.n_regionkey = r.r_regionkey
         WHERE c.c_custkey <= 300 AND n.n_regionkey IN (0, 1)
-    """
-    ).fetchall()
+    """).fetchall()
 
     # One variable per nation; aggregate join-row coefficients per nation.
     nation_ids = sorted({int(row[1]) for row in data})
@@ -2017,25 +1956,20 @@ def test_keyed_vs_per_null_semantics(decidb_cli, duckdb_conn, oracle_solver, sco
     # --- (A) Entity-scope: one variable per distinct non-NULL rk ---
     # The key is written `per t.rk`: `per t` keys on every column of t, `val`
     # included, which would give every row its own variable.
-    sql_entity = (
-        base_cte
-        + """
+    sql_entity = base_cte + """
         SELECT t.rk, t.val, keep
         FROM t
         DECIDE per t.rk: keep(BOOL)
         SUCH THAT SUM(keep) <= 5
         MAXIMIZE SUM(keep * t.val)
     """
-    )
     rows_entity, cols_entity = decidb_cli.execute(sql_entity)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT NULLIF(n_regionkey, 0),
                CAST(n_nationkey AS DOUBLE)
         FROM nation
-    """
-    ).fetchall()
+    """).fetchall()
     # A NULL rk is no entity.
     entities = {}
     counts = {}
@@ -2069,16 +2003,13 @@ def test_keyed_vs_per_null_semantics(decidb_cli, duckdb_conn, oracle_solver, sco
     judge_against_oracle(rows_entity, cols_entity, res_a, by_template({"keep": "keep_r{rk}"}))
 
     # --- (B) Row-scope + per rk: one picked row per group; the NULL-key rows are in none ---
-    sql_per = (
-        base_cte
-        + """
+    sql_per = base_cte + """
         SELECT t.rk, t.val, keep
         FROM t
         DECIDE keep(BOOL)
         SUCH THAT per rk: SUM(keep) by (rk) <= 1
         MAXIMIZE SUM(keep * t.val)
     """
-    )
     rows_per, cols_per = decidb_cli.execute(sql_per)
 
     # Oracle for (B): the scope oracle over DeciDB's result rows (the same rows as
@@ -2132,14 +2063,12 @@ def test_keyed_perrow_linear_lhs(decidb_cli, duckdb_conn, oracle_solver):
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
     # Oracle comparison: one var per nation with ub=7.
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(c.c_custkey AS BIGINT), CAST(n.n_nationkey AS BIGINT),
                CAST(c.c_acctbal AS DOUBLE)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0
-    """
-    ).fetchall()
+    """).fetchall()
     nation_ids = sorted(set(int(r[1]) for r in data))
     nation_acctbal = {}
     for r in data:

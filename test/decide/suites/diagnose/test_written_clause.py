@@ -148,15 +148,13 @@ def test_explain_leads_with_the_written_clause(decidb_cli):
     are indented ``≡`` continuations of it. What must never happen is the algebra standing
     alone as though the user wrote it.
     """
-    plan = decidb_cli.execute_raw(
-        f"""
+    plan = decidb_cli.execute_raw(f"""
         EXPLAIN SELECT routeID, ship, open
         FROM {_DEPOTS} JOIN {_ROUTES} USING (depotID)
         DECIDE per T: ship(INT), per D: open(BOOL)
         SUCH THAT ship BETWEEN 0 AND capacity * open
         MINIMIZE SUM(ship)
-    """
-    ).stdout
+    """).stdout
     # The box wraps mid-token at a fixed column, so no assertion may depend on where
     # the line breaks fall: drop the box's own edges and the whitespace.
     packed = "".join(plan.replace("│", "").split())

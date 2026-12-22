@@ -52,15 +52,13 @@ def test_signed_linear(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 50
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("signed_linear")
     n = len(data)
@@ -99,14 +97,12 @@ def test_signed_mccormick(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 40
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("signed_mccormick")
     n = len(data)
@@ -145,14 +141,12 @@ def test_signed_lower_bound_only(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 50
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("signed_lower_only")
     n = len(data)
@@ -187,14 +181,12 @@ def test_signed_integer(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 50
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("signed_integer")
     n = len(data)
@@ -232,14 +224,12 @@ def test_signed_default_preserved(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 40
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("signed_default_preserved")
     n = len(data)
@@ -278,14 +268,12 @@ def test_signed_mccormick_asymmetric(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 40
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("signed_mccormick_asym")
     n = len(data)
@@ -359,14 +347,12 @@ def test_signed_strict_integer(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 40
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("signed_strict_integer")
     n = len(data)

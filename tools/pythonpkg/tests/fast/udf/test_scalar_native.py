@@ -72,11 +72,9 @@ class TestNativeUDF(object):
 
         con = decidb.connect()
         con.create_function('py_concatenate', concatenate, None, VARCHAR)
-        res = con.sql(
-            """
+        res = con.sql("""
             select py_concatenate('5','3');
-        """
-        ).fetchall()
+        """).fetchall()
         assert res[0][0] == '53'
 
     def test_detected_return_type(self):
@@ -88,11 +86,9 @@ class TestNativeUDF(object):
 
         con = decidb.connect()
         con.create_function('add_nums', add_nums)
-        res = con.sql(
-            """
+        res = con.sql("""
             select add_nums(5,3,2,1);
-        """
-        ).fetchall()
+        """).fetchall()
         assert res[0][0] == 11
 
     def test_varargs(self):
@@ -181,11 +177,9 @@ class TestNativeUDF(object):
             decidb.struct_type({'a': BIGINT, 'b': BIGINT, 'c': BIGINT}),
         )
 
-        res = con.sql(
-            """
+        res = con.sql("""
             select append_field({'a': i::BIGINT, 'b': 3::BIGINT}) from range_table tbl(i)
-        """
-        )
+        """)
         # added extra column to the struct
         assert len(res.fetchone()[0].keys()) == 3
         # FIXME: this is needed, otherwise the old transaction is still active when we try to start a new transaction inside of 'create_function', which means the call would fail
@@ -210,11 +204,9 @@ class TestNativeUDF(object):
             [con.struct_type({'a': BIGINT, 'b': VARCHAR})],
             con.struct_type({'a': VARCHAR, 'b': BIGINT}),
         )
-        res = con.sql(
-            """
+        res = con.sql("""
         select swap_keys({'a': 42, 'b': 'answer_to_life'})
-        """
-        ).fetchall()
+        """).fetchall()
         assert res == [({'a': 'answer_to_life', 'b': 42},)]
 
     def test_struct_different_field_order(self, duckdb_cursor):

@@ -18,7 +18,6 @@ from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.alignment import by_data
 from testkit.judge.answer import judge_against_oracle
 
-
 # Nations sharing a region with nation 1 (ARGENTINA, AMERICA). `n2` is pinned to
 # a single row, so `n2.n_nationkey` is the constant 1 on every join row while
 # `n1.n_nationkey` varies — the two columns therefore disagree, and a query that

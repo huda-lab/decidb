@@ -36,8 +36,7 @@ class TestPandasMergeSameName(object):
         result_df = con.execute(query).fetchdf()
         expected_result = con.execute(query).fetchall()
         con.register('result_df', result_df)
-        rel = con.sql(
-            """
+        rel = con.sql("""
             select * from result_df order by
                 id_1,
                 agedate,
@@ -46,8 +45,7 @@ class TestPandasMergeSameName(object):
                 id_1_1,
                 agedate_1,
                 v2
-        """
-        )
+        """)
         result = rel.fetchall()
 
         assert result == expected_result
@@ -110,11 +108,9 @@ class TestPandasMergeSameName(object):
         con.register('df1', df1)
         con.register('df2', df2)
 
-        result_df = con.execute(
-            """
+        result_df = con.execute("""
                 SELECT * from df1
                 LEFT OUTER JOIN df2
                 ON (df1.id=df2.id)
-            """
-        ).fetchdf()
+            """).fetchdf()
         pandas.testing.assert_frame_equal(exp_result, result_df)

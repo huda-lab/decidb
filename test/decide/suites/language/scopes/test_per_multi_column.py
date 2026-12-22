@@ -16,12 +16,10 @@ from testkit.oracle.encodings import group_indices
 
 
 def _fetch_lineitem(duckdb_conn, where, cols):
-    return duckdb_conn.execute(
-        f"""
+    return duckdb_conn.execute(f"""
         SELECT {cols}
         FROM lineitem WHERE {where}
-    """
-    ).fetchall()
+    """).fetchall()
 
 
 def test_multi_column_per_basic(decidb_cli, duckdb_conn, oracle_solver):
@@ -77,15 +75,13 @@ def test_multi_column_per_with_when_on_different_column(decidb_cli, duckdb_conn,
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT),
                CAST(l_returnflag AS VARCHAR), CAST(l_linestatus AS VARCHAR),
                CAST(l_extendedprice AS DOUBLE), CAST(l_quantity AS DOUBLE),
                CAST(l_discount AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 200
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("per_multi_col_when_different")
@@ -129,14 +125,12 @@ def test_multi_column_per_when_overlaps_per_column(decidb_cli, duckdb_conn, orac
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT),
                CAST(l_returnflag AS VARCHAR), CAST(l_linestatus AS VARCHAR),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 200
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("per_multi_col_when_overlap")
@@ -180,14 +174,12 @@ def test_multi_column_per_when_eliminates_all_in_group(decidb_cli, duckdb_conn, 
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT),
                CAST(l_returnflag AS VARCHAR), CAST(l_linestatus AS VARCHAR),
                CAST(l_extendedprice AS DOUBLE), CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 100
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("per_multi_col_when_empty_groups")
@@ -240,14 +232,12 @@ def test_multi_column_per_more_groups(decidb_cli, duckdb_conn, oracle_solver):
     rows_single, cols_single = decidb_cli.execute(sql_single)
     rows_multi, cols_multi = decidb_cli.execute(sql_multi)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT),
                CAST(l_returnflag AS VARCHAR), CAST(l_linestatus AS VARCHAR),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 100
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     # Each answer is judged against its own key's model.
@@ -276,14 +266,12 @@ def test_multi_column_per_three_columns(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT),
                CAST(l_returnflag AS VARCHAR), CAST(l_linestatus AS VARCHAR),
                CAST(l_shipmode AS VARCHAR), CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 200
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("per_multi_col_three_cols")
@@ -318,14 +306,12 @@ def test_multi_column_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT),
                CAST(l_returnflag AS VARCHAR), CAST(l_linestatus AS VARCHAR),
                CAST(l_extendedprice AS DOUBLE), CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 100
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("per_multi_col_integer")

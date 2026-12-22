@@ -5,8 +5,7 @@ import pytest
 @pytest.fixture(autouse=True)
 def setup_and_teardown_of_table(duckdb_cursor):
     duckdb_cursor.execute("create table win(id int, v int, t int, f float, s varchar);")
-    duckdb_cursor.execute(
-        """
+    duckdb_cursor.execute("""
         insert into win values
 		(1, 1, 2, 0.54, 'h'),
 		(1, 1, 1, 0.21, 'e'),
@@ -16,8 +15,7 @@ def setup_and_teardown_of_table(duckdb_cursor):
 		(3, -1, 0, 13.32, ','),
 		(3, 5, -2, 9.87, 'wor'),
 		(3, null, 10, 6.56, 'ld'); 
-		"""
-    )
+		""")
     yield
     duckdb_cursor.execute("drop table win")
 

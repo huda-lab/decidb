@@ -37,12 +37,10 @@ def test_modulo_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, oracle_
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
     # Per-row objective coefficient computed independently (model input, not the answer).
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(id AS BIGINT), CAST(((id * 7) % 97) AS DOUBLE)
         FROM range(1, 5) t(id)
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("modulo_data_coeff")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -69,14 +67,12 @@ def test_modulo_data_coefficient_in_constraint_runs(decidb_cli, duckdb_conn, ora
     """A data-only `%` coefficient in a constraint LHS binds cleanly (no crash).
     Every coefficient `((id*7)%97)` exceeds the RHS of 3, so the constraint
     forces all rows off — a valid, checkable feasibility outcome."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, x FROM range(1, 5) t(id)
         DECIDE x(BOOL)
         SUCH THAT SUM(((id * 7) % 97) * x) <= 3
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     data = duckdb_conn.execute(
         "SELECT CAST(id AS BIGINT), CAST(((id * 7) % 97) AS DOUBLE) FROM range(1, 5) t(id)"
     ).fetchall()
@@ -103,12 +99,10 @@ def test_mod_function_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, o
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(id AS BIGINT), CAST(mod(id, 5) AS DOUBLE)
         FROM range(1, 6) t(id)
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("mod_fn_data_coeff")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -132,14 +126,12 @@ def test_mod_function_data_coefficient_matches_oracle(decidb_cli, duckdb_conn, o
 def test_floor_function_data_coefficient_in_constraint(decidb_cli, oracle_solver):
     """`floor(v)` (data-only named function) as a constraint coefficient binds
     cleanly and the returned assignment satisfies the stated bound."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, v, x FROM (VALUES (1, 10.7), (2, 20.3), (3, 5.9)) t(id, v)
         DECIDE x(BOOL)
         SUCH THAT SUM(floor(v) * x) <= 16
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     data = [(1, 10.7, 10.0), (2, 20.3, 20.0), (3, 5.9, 5.0)]  # (id, v, floor(v))
     oracle_solver.create_model("floor_data_coeff_constraint")
     for i in range(len(data)):

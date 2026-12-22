@@ -51,24 +51,20 @@ def test_decimal_filter_pushdown(duckdb_cursor):
 
 
 def numeric_operators(connection, data_type, tbl_name, create_table):
-    connection.execute(
-        f"""
+    connection.execute(f"""
         CREATE TABLE {tbl_name} (
             a {data_type},
             b {data_type},
             c {data_type}
         )
-    """
-    )
-    connection.execute(
-        f"""
+    """)
+    connection.execute(f"""
         INSERT INTO {tbl_name} VALUES
             (1,1,1),
             (10,10,10),
             (100,10,100),
             (NULL,NULL,NULL)
-    """
-    )
+    """)
     duck_tbl = connection.table(tbl_name)
     arrow_table = create_table(duck_tbl)
 
@@ -106,32 +102,26 @@ def numeric_check_or_pushdown(connection, tbl_name, create_table):
     arrow_table = create_table(duck_tbl)
 
     # Multiple column in the root OR node, don't push down
-    query_res = connection.execute(
-        """
+    query_res = connection.execute("""
         EXPLAIN SELECT * FROM arrow_table WHERE
             a = 1 OR b = 2 AND (a > 3 OR b < 5)
-    """
-    ).fetchall()
+    """).fetchall()
     match = re.search(".*ARROW_SCAN.*Filters:.*", query_res[0][1])
     assert not match
 
     # Single column in the root OR node
-    query_res = connection.execute(
-        """
+    query_res = connection.execute("""
         EXPLAIN SELECT * FROM arrow_table WHERE
             a = 1 OR a = 10
-    """
-    ).fetchall()
+    """).fetchall()
     match = re.search(".*ARROW_SCAN.*Filters: a=1 OR a=10.*|$", query_res[0][1])
     assert match
 
     # Single column + root OR node with AND
-    query_res = connection.execute(
-        """
+    query_res = connection.execute("""
         EXPLAIN SELECT * FROM arrow_table
             WHERE a = 1 OR (a > 3 AND a < 5)
-    """
-    ).fetchall()
+    """).fetchall()
     match = re.search(".*ARROW_SCAN.*Filters: a=1 OR a>3 AND a<5.*|$", query_res[0][1])
     assert match
 
@@ -208,24 +198,20 @@ class TestArrowFilterPushdown(object):
 
     @pytest.mark.parametrize('create_table', [create_pyarrow_pandas, create_pyarrow_table])
     def test_filter_pushdown_varchar(self, duckdb_cursor, create_table):
-        duckdb_cursor.execute(
-            """
+        duckdb_cursor.execute("""
             CREATE TABLE test_varchar (
                 a VARCHAR,
                 b VARCHAR,
                 c VARCHAR
             )
-        """
-        )
-        duckdb_cursor.execute(
-            """
+        """)
+        duckdb_cursor.execute("""
             INSERT INTO test_varchar VALUES
                 ('1','1','1'),
                 ('10','10','10'),
                 ('100','10','100'),
                 (NULL, NULL, NULL)
-        """
-        )
+        """)
         duck_tbl = duckdb_cursor.table("test_varchar")
         arrow_table = create_table(duck_tbl)
 
@@ -261,23 +247,19 @@ class TestArrowFilterPushdown(object):
 
     @pytest.mark.parametrize('create_table', [create_pyarrow_pandas, create_pyarrow_table])
     def test_filter_pushdown_bool(self, duckdb_cursor, create_table):
-        duckdb_cursor.execute(
-            """
+        duckdb_cursor.execute("""
             CREATE TABLE test_bool (
                 a BOOL,
                 b BOOL
             )
-        """
-        )
-        duckdb_cursor.execute(
-            """
+        """)
+        duckdb_cursor.execute("""
             INSERT INTO test_bool VALUES
                 (TRUE,TRUE),
                 (TRUE,FALSE),
                 (FALSE,TRUE),
                 (NULL,NULL)
-        """
-        )
+        """)
         duck_tbl = duckdb_cursor.table("test_bool")
         arrow_table = create_table(duck_tbl)
 
@@ -296,24 +278,20 @@ class TestArrowFilterPushdown(object):
 
     @pytest.mark.parametrize('create_table', [create_pyarrow_pandas, create_pyarrow_table])
     def test_filter_pushdown_time(self, duckdb_cursor, create_table):
-        duckdb_cursor.execute(
-            """
+        duckdb_cursor.execute("""
             CREATE TABLE test_time (
                 a TIME,
                 b TIME,
                 c TIME
             )
-        """
-        )
-        duckdb_cursor.execute(
-            """
+        """)
+        duckdb_cursor.execute("""
             INSERT INTO test_time VALUES
                 ('00:01:00','00:01:00','00:01:00'),
                 ('00:10:00','00:10:00','00:10:00'),
                 ('01:00:00','00:10:00','01:00:00'),
                 (NULL,NULL,NULL)
-        """
-        )
+        """)
         duck_tbl = duckdb_cursor.table("test_time")
         arrow_table = create_table(duck_tbl)
 
@@ -354,24 +332,20 @@ class TestArrowFilterPushdown(object):
 
     @pytest.mark.parametrize('create_table', [create_pyarrow_pandas, create_pyarrow_table])
     def test_filter_pushdown_timestamp(self, duckdb_cursor, create_table):
-        duckdb_cursor.execute(
-            """
+        duckdb_cursor.execute("""
             CREATE TABLE test_timestamp (
                 a TIMESTAMP,
                 b TIMESTAMP,
                 c TIMESTAMP
             )
-        """
-        )
-        duckdb_cursor.execute(
-            """
+        """)
+        duckdb_cursor.execute("""
             INSERT INTO test_timestamp VALUES
                 ('2008-01-01 00:00:01','2008-01-01 00:00:01','2008-01-01 00:00:01'),
                 ('2010-01-01 10:00:01','2010-01-01 10:00:01','2010-01-01 10:00:01'),
                 ('2020-03-01 10:00:01','2010-01-01 10:00:01','2020-03-01 10:00:01'),
                 (NULL,NULL,NULL)
-        """
-        )
+        """)
         duck_tbl = duckdb_cursor.table("test_timestamp")
         arrow_table = create_table(duck_tbl)
 
@@ -424,24 +398,20 @@ class TestArrowFilterPushdown(object):
 
     @pytest.mark.parametrize('create_table', [create_pyarrow_pandas, create_pyarrow_table])
     def test_filter_pushdown_timestamp_TZ(self, duckdb_cursor, create_table):
-        duckdb_cursor.execute(
-            """
+        duckdb_cursor.execute("""
             CREATE TABLE test_timestamptz (
                 a TIMESTAMPTZ,
                 b TIMESTAMPTZ,
                 c TIMESTAMPTZ
             )
-        """
-        )
-        duckdb_cursor.execute(
-            """
+        """)
+        duckdb_cursor.execute("""
             INSERT INTO test_timestamptz VALUES
                 ('2008-01-01 00:00:01','2008-01-01 00:00:01','2008-01-01 00:00:01'),
                 ('2010-01-01 10:00:01','2010-01-01 10:00:01','2010-01-01 10:00:01'),
                 ('2020-03-01 10:00:01','2010-01-01 10:00:01','2020-03-01 10:00:01'),
                 (NULL,NULL,NULL)
-            """
-        )
+            """)
         duck_tbl = duckdb_cursor.table("test_timestamptz")
         arrow_table = create_table(duck_tbl)
 
@@ -509,11 +479,9 @@ class TestArrowFilterPushdown(object):
         ],
     )
     def test_filter_pushdown_integers(self, duckdb_cursor, data_type, value, create_table):
-        duckdb_cursor.execute(
-            f"""
+        duckdb_cursor.execute(f"""
             CREATE TABLE tbl as select {value}::{data_type} as i
-        """
-        )
+        """)
         expected = duckdb_cursor.table('tbl').fetchall()
         filter = "i > 0"
         rel = duckdb_cursor.table('tbl')
@@ -559,24 +527,20 @@ class TestArrowFilterPushdown(object):
 
     @pytest.mark.parametrize('create_table', [create_pyarrow_pandas, create_pyarrow_table])
     def test_filter_pushdown_date(self, duckdb_cursor, create_table):
-        duckdb_cursor.execute(
-            """
+        duckdb_cursor.execute("""
             CREATE TABLE test_date (
                 a DATE,
                 b DATE,
                 c DATE
             )
-        """
-        )
-        duckdb_cursor.execute(
-            """
+        """)
+        duckdb_cursor.execute("""
             INSERT INTO test_date VALUES
                 ('2000-01-01','2000-01-01','2000-01-01'),
                 ('2000-10-01','2000-10-01','2000-10-01'),
                 ('2010-01-01','2000-10-01','2010-01-01'),
                 (NULL,NULL,NULL)
-        """
-        )
+        """)
         duck_tbl = duckdb_cursor.table("test_date")
         arrow_table = create_table(duck_tbl)
 
@@ -662,24 +626,20 @@ class TestArrowFilterPushdown(object):
 
     @pytest.mark.parametrize('create_table', [create_pyarrow_pandas, create_pyarrow_table, create_pyarrow_dataset])
     def test_filter_pushdown_no_projection(self, duckdb_cursor, create_table):
-        duckdb_cursor.execute(
-            """
+        duckdb_cursor.execute("""
             CREATE TABLE test_int (
                 a INTEGER,
                 b INTEGER,
                 c INTEGER
             )
-        """
-        )
-        duckdb_cursor.execute(
-            """
+        """)
+        duckdb_cursor.execute("""
             INSERT INTO test_int VALUES
                 (1,1,1),
                 (10,10,10),
                 (100,10,100),
                 (NULL,NULL,NULL)
-        """
-        )
+        """)
         duck_tbl = duckdb_cursor.table("test_int")
         arrow_table = create_table(duck_tbl)
 
@@ -712,24 +672,20 @@ class TestArrowFilterPushdown(object):
     # https://github.com/decidb/decidb/pull/4817/files#r1339973721
     @pytest.mark.parametrize('create_table', [create_pyarrow_pandas, create_pyarrow_table])
     def test_filter_column_removal(self, duckdb_cursor, create_table):
-        duckdb_cursor.execute(
-            """
+        duckdb_cursor.execute("""
             CREATE TABLE test AS SELECT
                 range a,
                 100 - range b
             FROM range(100)
-        """
-        )
+        """)
         duck_test_table = duckdb_cursor.table("test")
         arrow_table = create_table(duck_test_table)
 
         # PR 4817 - remove filter columns that are unused in the remainder of the query plan from the table function
-        query_res = duckdb_cursor.execute(
-            """
+        query_res = duckdb_cursor.execute("""
             EXPLAIN SELECT count(*) FROM arrow_table WHERE
                 a > 25 AND b > 25
-        """
-        ).fetchall()
+        """).fetchall()
 
         # scanned columns that come out of the scan are displayed like this, so we shouldn't see them
         match = re.search("│ +a +│", query_res[0][1])
@@ -740,32 +696,26 @@ class TestArrowFilterPushdown(object):
     @pytest.mark.skipif(sys.version_info < (3, 9), reason="Requires python 3.9")
     @pytest.mark.parametrize('create_table', [create_pyarrow_pandas, create_pyarrow_table])
     def test_struct_filter_pushdown(self, duckdb_cursor, create_table):
-        duckdb_cursor.execute(
-            """
+        duckdb_cursor.execute("""
             CREATE TABLE test_structs (s STRUCT(a integer, b bool))
-        """
-        )
-        duckdb_cursor.execute(
-            """
+        """)
+        duckdb_cursor.execute("""
             INSERT INTO test_structs VALUES
                 ({'a': 1, 'b': true}), 
                 ({'a': 2, 'b': false}), 
                 (NULL),
                 ({'a': 3, 'b': true}), 
                 ({'a': NULL, 'b': NULL});
-        """
-        )
+        """)
 
         duck_tbl = duckdb_cursor.table("test_structs")
         arrow_table = create_table(duck_tbl)
 
         # Ensure that the filter is pushed down
-        query_res = duckdb_cursor.execute(
-            """
+        query_res = duckdb_cursor.execute("""
             EXPLAIN SELECT * FROM arrow_table WHERE
                 s.a < 2
-        """
-        ).fetchall()
+        """).fetchall()
 
         input = query_res[0][1]
         if 'PANDAS_SCAN' in input:
@@ -776,11 +726,9 @@ class TestArrowFilterPushdown(object):
         # Check that the filter is applied correctly
         assert duckdb_cursor.execute("SELECT * FROM arrow_table WHERE s.a < 2").fetchone()[0] == {"a": 1, "b": True}
 
-        query_res = duckdb_cursor.execute(
-            """
+        query_res = duckdb_cursor.execute("""
             EXPLAIN SELECT * FROM arrow_table WHERE s.a < 3 AND s.b = true 
-        """
-        ).fetchall()
+        """).fetchall()
 
         # the explain-output is pretty cramped, so just make sure we see both struct references.
         match = re.search(
@@ -798,12 +746,10 @@ class TestArrowFilterPushdown(object):
         }
 
         # This should not produce a pushdown
-        query_res = duckdb_cursor.execute(
-            """
+        query_res = duckdb_cursor.execute("""
             EXPLAIN SELECT * FROM arrow_table WHERE
                 s.a IS NULL
-        """
-        ).fetchall()
+        """).fetchall()
 
         match = re.search(".*ARROW_SCAN.*Filters: s\\.a IS NULL.*", query_res[0][1], flags=re.DOTALL)
         assert not match
@@ -811,31 +757,25 @@ class TestArrowFilterPushdown(object):
     @pytest.mark.skipif(sys.version_info < (3, 9), reason="Requires python 3.9")
     @pytest.mark.parametrize('create_table', [create_pyarrow_pandas, create_pyarrow_table])
     def test_nested_struct_filter_pushdown(self, duckdb_cursor, create_table):
-        duckdb_cursor.execute(
-            """
+        duckdb_cursor.execute("""
             CREATE TABLE test_nested_structs(s STRUCT(a STRUCT(b integer, c bool), d STRUCT(e integer, f varchar)));
-        """
-        )
-        duckdb_cursor.execute(
-            """
+        """)
+        duckdb_cursor.execute("""
             INSERT INTO test_nested_structs VALUES
                 ({'a': {'b': 1, 'c': false}, 'd': {'e': 2, 'f': 'foo'}}),
                 (NULL),
                 ({'a': {'b': 3, 'c': true}, 'd': {'e': 4, 'f': 'bar'}}),
                 ({'a': {'b': NULL, 'c': true}, 'd': {'e': 5, 'f': 'qux'}}),
                 ({'a': NULL, 'd': NULL});
-        """
-        )
+        """)
 
         duck_tbl = duckdb_cursor.table("test_nested_structs")
         arrow_table = create_table(duck_tbl)
 
         # Ensure that the filter is pushed down
-        query_res = duckdb_cursor.execute(
-            """
+        query_res = duckdb_cursor.execute("""
             EXPLAIN SELECT * FROM arrow_table WHERE s.a.b < 2;
-        """
-        ).fetchall()
+        """).fetchall()
 
         input = query_res[0][1]
         if 'PANDAS_SCAN' in input:
@@ -849,11 +789,9 @@ class TestArrowFilterPushdown(object):
             'd': {'e': 2, 'f': 'foo'},
         }
 
-        query_res = duckdb_cursor.execute(
-            """
+        query_res = duckdb_cursor.execute("""
             EXPLAIN SELECT * FROM arrow_table WHERE s.a.c=true AND s.d.e=5 
-        """
-        ).fetchall()
+        """).fetchall()
 
         # the explain-output is pretty cramped, so just make sure we see both struct references.
         match = re.search(
@@ -870,11 +808,9 @@ class TestArrowFilterPushdown(object):
             'd': {'e': 5, 'f': 'qux'},
         }
 
-        query_res = duckdb_cursor.execute(
-            """
+        query_res = duckdb_cursor.execute("""
             EXPLAIN SELECT * FROM arrow_table WHERE s.d.f = 'bar';
-        """
-        )
+        """)
 
         res = query_res.fetchone()[1]
         match = re.search(
@@ -966,14 +902,12 @@ class TestArrowFilterPushdown(object):
             }
         )
 
-        result = decidb.query(
-            """
+        result = decidb.query("""
             SELECT *
             FROM cardinality_table
             WHERE cardinality > 1
             ORDER BY cardinality ASC
-        """
-        )
+        """)
         res = result.fetchall()
         assert res == [
             ('is_available', 3),
@@ -989,8 +923,7 @@ class TestArrowFilterPushdown(object):
 
     # DuckDB intentionally violates IEEE-754 when it comes to NaNs, ensuring a total ordering where NaN is the greatest value
     def test_nan_filter_pushdown(self, duckdb_cursor):
-        duckdb_cursor.execute(
-            """
+        duckdb_cursor.execute("""
             create table test as select a::DOUBLE a from VALUES
                 ('inf'),
                 ('nan'),
@@ -998,8 +931,7 @@ class TestArrowFilterPushdown(object):
                 ('34234234.00005'),
                 ('-nan')
             t(a);
-        """
-        )
+        """)
 
         def assert_equal_results(con, arrow_table, query):
             duckdb_res = con.sql(query.format(table='test')).fetchall()

@@ -32,15 +32,13 @@ def test_single_row(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey = 1 AND l_linenumber = 1
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("single_row")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -74,15 +72,13 @@ def test_trivial_all_selected(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 20
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("trivial_all")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -116,14 +112,12 @@ def test_rhs_zero_forces_all_zero(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 20
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("rhs_zero")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -157,13 +151,11 @@ def test_negative_objective_coefficients(decidb_cli, duckdb_conn, oracle_solver)
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(c_custkey AS BIGINT),
                CAST(c_acctbal AS DOUBLE)
         FROM customer WHERE c_nationkey <= 3
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("neg_coeffs")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -387,12 +379,10 @@ def test_feasibility_per(decidb_cli, duckdb_conn, oracle_solver):
             AND SUM(x * val) <= 35
     """
     rows, cols = decidb_cli.execute(sql)
-    data = duckdb_conn.execute(
-        f"""
+    data = duckdb_conn.execute(f"""
         SELECT CAST(id AS BIGINT), CAST(grp AS VARCHAR), CAST(val AS DOUBLE)
         FROM ({data_sql})
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("feasibility_per")

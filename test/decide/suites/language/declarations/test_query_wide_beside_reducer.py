@@ -56,14 +56,12 @@ def test_scalar_slack_absorbs_aggregate_shortfall(decidb_cli, duckdb_conn, oracl
     ``SUM(x) - 4s <= 4``, giving s = 2 — a different, smaller answer that still
     looks perfectly reasonable.
     """
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, x, s FROM (VALUES (1), (2), (3), (4)) t(id)
         DECIDE x(INT), per (): s(INT)
         SUCH THAT x >= 3 AND x <= 3 AND SUM(x) - s <= 4
         MINIMIZE s
-    """
-    )
+    """)
     data = duckdb_conn.execute("SELECT id FROM (VALUES (1), (2), (3), (4)) t(id)").fetchall()
     every = [list(range(len(data)))]
     _judge_with_scalar(
@@ -86,14 +84,12 @@ def test_scalar_var_added_to_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     Fanning `s` out over 3 rows would leave ``SUM(x) <= 10 - 12``, i.e. infeasible
     or zero, so the two readings are far apart.
     """
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, x, s FROM (VALUES (1), (2), (3)) t(id)
         DECIDE x(INT), per (): s(INT)
         SUCH THAT x <= 9 AND s >= 4 AND s <= 4 AND SUM(x) + s <= 10
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     data = duckdb_conn.execute("SELECT id FROM (VALUES (1), (2), (3)) t(id)").fetchall()
     every = [list(range(len(data)))]
     _judge_with_scalar(
@@ -119,14 +115,12 @@ def test_scalar_slack_oracle_verified(decidb_cli, oracle_solver):
     """
 
     data = [(1, 3.0), (2, 5.0), (3, 7.0)]
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, v, x, s FROM (VALUES (1, 3.0), (2, 5.0), (3, 7.0)) t(id, v)
         DECIDE x(INT), per (): s(INT)
         SUCH THAT x <= 4 AND s <= 100 AND SUM(x * v) - s <= 20
         MINIMIZE 10 * s - SUM(x)
-    """
-    )
+    """)
 
     oracle_solver.create_model("scalar_slack")
     names = [f"x_{row_id}" for row_id, _ in data]
@@ -154,16 +148,14 @@ def test_scalar_var_in_per_aggregate(decidb_cli, duckdb_conn, oracle_solver):
     Two groups of two rows each, ``s`` pinned to 2: each group gets SUM(x) <= 6.
     Fanning `s` over a group's 2 rows would give SUM(x) <= 4 per group.
     """
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, g, x, s FROM (
             VALUES (1, 'A'), (2, 'A'), (3, 'B'), (4, 'B')
         ) t(id, g)
         DECIDE x(INT), per (): s(INT)
         SUCH THAT x <= 9 AND s >= 2 AND s <= 2 AND per g: sum(x) by (g) + s <= 8
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     data = duckdb_conn.execute("SELECT id, g FROM (VALUES (1, 'A'), (2, 'A'), (3, 'B'), (4, 'B')) t(id, g)").fetchall()
     groups = [[i for i, row in enumerate(data) if row[1] == g] for g in sorted({row[1] for row in data})]
     _judge_with_scalar(

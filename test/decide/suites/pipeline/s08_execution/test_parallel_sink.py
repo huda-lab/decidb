@@ -31,11 +31,9 @@ def _thread_table(tmp_path):
     oracle, read back from the file."""
     path = tmp_path / "rows.parquet"
     connection = duckdb.connect()
-    connection.execute(
-        f"""COPY (SELECT i AS id, i % 100 AS part, i // 100 AS p, (i * 7919) % 13 AS w, i % 40 AS g1,
+    connection.execute(f"""COPY (SELECT i AS id, i % 100 AS part, i // 100 AS p, (i * 7919) % 13 AS w, i % 40 AS g1,
             (i // 40) % 5 AS g2, (i // 200) % 4 AS g3, i % 7 AS k FROM range({THREAD_ROWS}) r(i))
-            TO '{path}' (FORMAT parquet, ROW_GROUP_SIZE {GROUP_ROWS})"""
-    )
+            TO '{path}' (FORMAT parquet, ROW_GROUP_SIZE {GROUP_ROWS})""")
     cursor = connection.execute(f"SELECT * FROM read_parquet('{path}') ORDER BY id")
     names = [column[0] for column in cursor.description]
     rows = [dict(zip(names, row)) for row in cursor.fetchall()]

@@ -13,7 +13,6 @@ from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.judge.alignment import by_template
 from testkit.judge.answer import judge_against_oracle
 
-
 _CONSTRAINT_ROWS = [
     (1, None, 8.0),
     (2, 3.0, 7.0),
@@ -23,8 +22,7 @@ _CONSTRAINT_ROWS = [
 
 def test_coalesce_inside_constraint_reducer_matches_oracle(decidb_cli, oracle_solver):
     """A NULL weight explicitly imputed to zero participates with coefficient 0."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, weight, profit, keep
         FROM (VALUES
             (1, NULL::DOUBLE, 8.0),
@@ -34,8 +32,7 @@ def test_coalesce_inside_constraint_reducer_matches_oracle(decidb_cli, oracle_so
         DECIDE keep(BOOL)
         SUCH THAT SUM(keep * COALESCE(weight, 0)) <= 3
         MAXIMIZE SUM(keep * profit)
-    """
-    )
+    """)
 
     oracle_solver.create_model("coalesce_constraint_reducer")
     for row_id, _, _ in _CONSTRAINT_ROWS:
@@ -59,8 +56,7 @@ def test_coalesce_inside_constraint_reducer_matches_oracle(decidb_cli, oracle_so
 def test_imputation_inside_objective_reducer_matches_oracle(decidb_cli, oracle_solver, imputer):
     """Both spellings bind to a data-only operator coefficient inside SUM."""
     source_rows = [(1, None), (2, 4.0), (3, 9.0)]
-    rows, cols = decidb_cli.execute(
-        f"""
+    rows, cols = decidb_cli.execute(f"""
         SELECT id, score, keep
         FROM (VALUES
             (1, NULL::DOUBLE),
@@ -70,8 +66,7 @@ def test_imputation_inside_objective_reducer_matches_oracle(decidb_cli, oracle_s
         DECIDE keep(BOOL)
         SUCH THAT SUM(keep) <= 1
         MAXIMIZE SUM(keep * {imputer}(score, 0))
-    """
-    )
+    """)
 
     oracle_solver.create_model(f"{imputer.lower()}_objective_reducer")
     for row_id, _ in source_rows:

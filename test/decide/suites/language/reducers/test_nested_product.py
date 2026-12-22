@@ -51,7 +51,6 @@ from testkit.oracle.tolerance import SOLVER
 from testkit.judge.alignment import by_data
 from testkit.judge.answer import judge_against_oracle
 
-
 # The columns are deliberately DECIMAL(2,1): `price + x` widens to DECIMAL(3,1),
 # so the rebuilt `q * price` is handed operands narrower than the original
 # multiply's signature. Wider decimals do not reproduce the bug.
@@ -84,14 +83,12 @@ def test_nested_product_matches_expanded_spelling(decidb_cli, oracle_solver):
     """
     result = _oracle(oracle_solver, "nested_product_spellings", _CAP - _DATA_OFFSET)
     for body in ("q * (price + x)", "q * price + q * x"):
-        rows, cols = decidb_cli.execute(
-            f"""
+        rows, cols = decidb_cli.execute(f"""
             SELECT id, x FROM {_TABLE}
             DECIDE x(BOOL)
             SUCH THAT SUM({body}) <= {_CAP}
             MAXIMIZE SUM(x * q)
-        """
-        )
+        """)
         judge_against_oracle(rows, cols, result, by_data(_ROWS, ["x"]), tolerance=SOLVER)
 
 
@@ -102,14 +99,12 @@ def test_nested_product_oracle(decidb_cli, oracle_solver):
     14, so the model is ``SUM(q*x) <= 4`` with coefficients equal to the q values.
     Oracle-verified because the wrong bound is still a number the solver accepts.
     """
-    rows, cols = decidb_cli.execute(
-        f"""
+    rows, cols = decidb_cli.execute(f"""
         SELECT id, q, x FROM {_TABLE}
         DECIDE x(BOOL)
         SUCH THAT SUM(q * (price + x)) <= {_CAP}
         MAXIMIZE SUM(x * q)
-    """
-    )
+    """)
 
     result = _oracle(oracle_solver, "nested_product_in_reducer", _CAP - _DATA_OFFSET)
     judge_against_oracle(rows, cols, result, by_data(_ROWS, ["x"]), tolerance=SOLVER)
@@ -124,14 +119,12 @@ def test_nested_product_subtraction(decidb_cli, oracle_solver):
     returns garbage would be masked by the sign check passing.
     """
     bound = 11.0
-    rows, cols = decidb_cli.execute(
-        f"""
+    rows, cols = decidb_cli.execute(f"""
         SELECT id, q, x FROM {_TABLE}
         DECIDE x(BOOL)
         SUCH THAT SUM(q * (price - x)) >= {bound}
         MAXIMIZE SUM(x * q)
-    """
-    )
+    """)
 
     # SUM(q*price) - SUM(q*x) >= 11  <=>  SUM(q*x) <= SUM(q*price) - 11
     result = _oracle(oracle_solver, "nested_product_subtraction", _DATA_OFFSET - bound)
@@ -150,14 +143,12 @@ def test_nested_product_scaled_reducer(decidb_cli, oracle_solver):
 
     ``2 * (SUM(q*price) + SUM(q*x)) <= 36`` is ``SUM(q*x) <= 18 - SUM(q*price)``.
     """
-    rows, cols = decidb_cli.execute(
-        f"""
+    rows, cols = decidb_cli.execute(f"""
         SELECT id, q, x FROM {_TABLE}
         DECIDE x(BOOL)
         SUCH THAT 2 * SUM(q * (price + x)) <= 36
         MAXIMIZE SUM(x * q)
-    """
-    )
+    """)
     result = _oracle(oracle_solver, "nested_product_scaled", 36 / 2 - _DATA_OFFSET)
     judge_against_oracle(rows, cols, result, by_data(_ROWS, ["x"]), tolerance=SOLVER)
 
@@ -174,15 +165,13 @@ def test_nested_product_narrow_decimal_widths(decidb_cli, oracle_solver, decl):
     Parametrizing pins the whole range, so a future rebuild that is correct for one
     width cannot quietly break another.
     """
-    rows, cols = decidb_cli.execute(
-        f"""
+    rows, cols = decidb_cli.execute(f"""
         SELECT id, q, x FROM (
             SELECT id, q::{decl} AS q, price::{decl} AS price FROM {_TABLE}
         ) s
         DECIDE x(BOOL)
         SUCH THAT SUM(q * (price + x)) <= {_CAP}
         MAXIMIZE SUM(x * q)
-    """
-    )
+    """)
     result = _oracle(oracle_solver, "nested_product_in_reducer", _CAP - _DATA_OFFSET)
     judge_against_oracle(rows, cols, result, by_data(_ROWS, ["x"]), tolerance=SOLVER)

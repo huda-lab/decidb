@@ -93,13 +93,11 @@ for i in range(NUMBER_REPETITIONS):
     regression_list: List[BenchmarkResult] = []
     if len(benchmark_list) == 0:
         break
-    print(
-        f'''====================================================
+    print(f'''====================================================
 ==============      ITERATION {i}        =============
 ==============      REMAINING {len(benchmark_list)}        =============
 ====================================================
-'''
-    )
+''')
 
     old_results = old_runner.run_benchmarks(benchmark_list)
     new_results = new_runner.run_benchmarks(benchmark_list)
@@ -122,30 +120,24 @@ exit_code = 0
 regression_list.extend(error_list)
 if len(regression_list) > 0:
     exit_code = 1
-    print(
-        '''====================================================
+    print('''====================================================
 ==============  REGRESSIONS DETECTED   =============
 ====================================================
-'''
-    )
+''')
     for regression in regression_list:
         print(f"{regression.benchmark}")
         print(f"Old timing: {regression.old_result}")
         print(f"New timing: {regression.new_result}")
         print("")
-    print(
-        '''====================================================
+    print('''====================================================
 ==============     OTHER TIMINGS       =============
 ====================================================
-'''
-    )
+''')
 else:
-    print(
-        '''====================================================
+    print('''====================================================
 ============== NO REGRESSIONS DETECTED  =============
 ====================================================
-'''
-    )
+''')
 
 other_results.sort(key=lambda x: x.benchmark)
 for res in other_results:

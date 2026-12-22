@@ -75,12 +75,10 @@ def test_abs_negated_term_needs_bigm(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT l_orderkey, l_linenumber, CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 3
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
     assert n > 0
 
@@ -210,14 +208,12 @@ def test_composed_minmax_objective_subtraction(decidb_cli, oracle_solver):
     bounded.
     """
     vals = [10.0, 12.0]
-    decidb_rows, decidb_cols = decidb_cli.execute(
-        """
+    decidb_rows, decidb_cols = decidb_cli.execute("""
         SELECT id, v, x FROM (VALUES (1, 10.0), (2, 12.0)) t(id, v)
         DECIDE x(BOOL)
         SUCH THAT SUM(x) <= 2
         MAXIMIZE MAX(x * v) - MIN(x * v)
-    """
-    )
+    """)
 
     n = len(vals)
     oracle_solver.create_model("composed_minmax_obj_subtraction")

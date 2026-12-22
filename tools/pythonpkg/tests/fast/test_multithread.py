@@ -8,7 +8,6 @@ from conftest import NumpyPandas, ArrowPandas
 import os
 from typing import List
 
-
 pytestmark = pytest.mark.xfail(
     condition=platform.system() == "Emscripten",
     reason="Emscripten builds cannot use threads",
@@ -91,8 +90,7 @@ def execute_many_query(duckdb_conn, queue, pandas):
     duckdb_conn = decidb.connect()
     try:
         # from python docs
-        duckdb_conn.execute(
-            """
+        duckdb_conn.execute("""
                 CREATE TABLE stocks(
                     date text,
                     trans text,
@@ -100,8 +98,7 @@ def execute_many_query(duckdb_conn, queue, pandas):
                     qty real,
                     price real
                 )
-            """
-        )
+            """)
         # Larger example that inserts many records at a time
         purchases = [
             ('2006-03-28', 'BUY', 'IBM', 1000, 45.00),

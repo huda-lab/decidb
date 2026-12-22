@@ -11,8 +11,7 @@ def test_14344(duckdb_cursor):
         {"foo": pa.array([hashlib.sha256("foo".encode()).digest()], type=pa.binary()), "a": ["123"]}
     )
 
-    res = duckdb_cursor.sql(
-        f"""
+    res = duckdb_cursor.sql(f"""
 		SELECT
 			my_table2.* EXCLUDE (foo)
 		FROM
@@ -20,6 +19,5 @@ def test_14344(duckdb_cursor):
 		LEFT JOIN
 			my_table2
 		USING (foo)
-	"""
-    ).fetchall()
+	""").fetchall()
     assert res == [('123',)]

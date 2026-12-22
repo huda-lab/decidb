@@ -369,7 +369,7 @@ class ExtensionData:
         self.stored_settings: Dict[str, List[str]] = {'arrow': [], 'spatial': []}
 
     def set_base(self):
-        (functions, function_overloads) = get_functions()
+        functions, function_overloads = get_functions()
         self.base_functions: Set[Function] = functions
         self.base_settings: Set[str] = get_settings()
 
@@ -386,7 +386,7 @@ class ExtensionData:
             print(f"Load {extension_name} at {extension_path}")
             load = f"LOAD '{extension_path}';"
 
-            (functions, function_overloads) = get_functions(load)
+            functions, function_overloads = get_functions(load)
             extension_functions = list(functions)
             extension_settings = list(get_settings(load))
 
@@ -473,12 +473,10 @@ Please double check if '{args.extension_dir}' is the right location to look for 
 
     def verify_export(self):
         if len(self.function_map) == 0 or len(self.settings_map) == 0:
-            print(
-                """
+            print("""
 The provided configuration produced an empty function map or empty settings map
 This is likely caused by building DuckDB with extensions linked in
-"""
-            )
+""")
             exit(1)
 
     def export_functions(self) -> str:

@@ -36,7 +36,6 @@ from testkit.oracle.encodings import (
     emit_hard_inner_min,
 )
 
-
 # ---------------------------------------------------------------------------
 # Utilities for evaluating nested-aggregate objectives on DeciDB output
 # ---------------------------------------------------------------------------
@@ -71,14 +70,12 @@ def test_sum_per_noop(decidb_cli, duckdb_conn, oracle_solver):
     """
     rows, cols = decidb_cli.execute(sql_per)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(s_suppkey AS BIGINT),
                CAST(s_nationkey AS BIGINT),
                CAST(s_acctbal AS DOUBLE)
         FROM supplier WHERE s_nationkey < 5
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("sum_per_noop")
@@ -101,15 +98,13 @@ def test_sum_per_noop(decidb_cli, duckdb_conn, oracle_solver):
 
 
 def _fetch_lineitem_nested(duckdb_conn, where):
-    return duckdb_conn.execute(
-        f"""
+    return duckdb_conn.execute(f"""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE),
                CAST(l_returnflag AS VARCHAR)
         FROM lineitem WHERE {where}
-    """
-    ).fetchall()
+    """).fetchall()
 
 
 def _group_rows(data, key_idx):
@@ -454,13 +449,11 @@ def test_single_group(decidb_cli, duckdb_conn, oracle_solver):
     """
     rows, cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey = 1
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("single_group")
@@ -496,14 +489,12 @@ def test_sum_avg_per_unequal_groups(decidb_cli, duckdb_conn, oracle_solver):
     """
     rows, cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(s_suppkey AS BIGINT),
                CAST(s_nationkey AS BIGINT),
                CAST(s_acctbal AS DOUBLE)
         FROM supplier WHERE s_nationkey < 5
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
     groups = group_indices(data, lambda r: r[1])
 

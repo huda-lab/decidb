@@ -22,7 +22,6 @@ from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.tolerance import ORACLE_GAP
 
-
 # Deterministic knapsack: 4 unit-weight-10 items, unique optimum in every case.
 #   b = per-item budget contribution (SUM over active rows = the bound)
 _DATA = """

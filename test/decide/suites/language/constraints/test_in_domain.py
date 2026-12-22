@@ -20,15 +20,13 @@ from testkit.harness.config import DirectSolve, Mode
 
 
 def _common_lineitem(duckdb_conn, where_clause):
-    return duckdb_conn.execute(
-        f"""
+    return duckdb_conn.execute(f"""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE {where_clause}
-    """
-    ).fetchall()
+    """).fetchall()
 
 
 def _build_in_domain_model(oracle, test_id, data, domain, big_M, when_mask=None, explicit_bool=False, lb=0.0):
@@ -328,14 +326,12 @@ def test_real_in_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 15
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("real_in_domain")

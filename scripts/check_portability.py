@@ -23,6 +23,7 @@ Usage:
     python3 scripts/check_portability.py             # all checks
     python3 scripts/check_portability.py --fast      # skip standalone compiles
 """
+
 import argparse
 import json
 import pathlib

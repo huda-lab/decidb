@@ -154,18 +154,14 @@ def test_collapsed_and_disjunctive_forms_agree_on_the_optimum(decidb_cli):
     The pair above differ only in whether the floor was written out, which changes the
     encoding but must not change the answer: each is judged against every assignment.
     """
-    collapsed, columns = decidb_cli.execute(
-        """
+    collapsed, columns = decidb_cli.execute("""
         SELECT id, x FROM (VALUES (1), (2), (3), (4)) t(id)
         DECIDE x(INT) SUCH THAT x <= 5 AND SUM(x) <> 0 MINIMIZE SUM(x)
-    """
-    )
-    disjunctive, _ = decidb_cli.execute(
-        """
+    """)
+    disjunctive, _ = decidb_cli.execute("""
         SELECT id, x FROM (VALUES (1), (2), (3), (4)) t(id)
         DECIDE x(INT) SUCH THAT x >= 0 AND x <= 5 AND SUM(x) <> 0 MINIMIZE SUM(x)
-    """
-    )
+    """)
     for rows in (collapsed, disjunctive):
         judge_rows(
             sorted((dict(zip(columns, row)) for row in rows), key=lambda row: row["id"]),

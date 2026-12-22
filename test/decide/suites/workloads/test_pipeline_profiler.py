@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-
 BENCHMARK_DIR = Path(__file__).resolve().parents[4] / "benchmark" / "decide"
 sys.path.insert(0, str(BENCHMARK_DIR))
 SPEC = importlib.util.spec_from_file_location("pipeline_profile", BENCHMARK_DIR / "profile_pipeline.py")

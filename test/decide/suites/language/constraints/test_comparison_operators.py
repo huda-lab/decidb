@@ -45,15 +45,13 @@ def test_sum_equality_constraint(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 50
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("sum_eq")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -92,15 +90,13 @@ def test_sum_strict_less_than(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 50
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("sum_strict_lt")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -135,15 +131,13 @@ def test_sum_strict_greater_than(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 50
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("sum_strict_gt")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -191,14 +185,12 @@ def test_sum_negative_constant_multiplier(decidb_cli, duckdb_conn, oracle_solver
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 20
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("sum_negative_constant_multiplier")
@@ -271,8 +263,7 @@ def test_sum_negative_coeffs_aggregate(decidb_cli, duckdb_conn, oracle_solver):
 @pytest.mark.smoke
 def test_perrow_not_equal(decidb_cli, duckdb_conn, oracle_solver):
     """x <> 3 — per-row not-equal constraint."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT l_orderkey, l_linenumber, x
         FROM lineitem WHERE l_orderkey < 50
         DECIDE x(INT)
@@ -280,15 +271,12 @@ def test_perrow_not_equal(decidb_cli, duckdb_conn, oracle_solver):
             AND x <= 5
             AND SUM(x * l_quantity) <= 500
         MAXIMIZE SUM(x * l_extendedprice)
-    """
-    )
-    data = duckdb_conn.execute(
-        """
+    """)
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE), CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 50
-    """
-    ).fetchall()
+    """).fetchall()
     oracle_solver.create_model("perrow_not_equal")
     for i in range(len(data)):
         oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=5.0)
@@ -303,8 +291,7 @@ def test_perrow_not_equal(decidb_cli, duckdb_conn, oracle_solver):
 def test_sum_not_equal_with_when_binding(decidb_cli, oracle_solver):
     """when cond: sum(x) <> K — a WHEN-scoped constraint where NE is binding.
     Oracle emits an NE indicator over the active-row sum only."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT name, value, active, x FROM (
             VALUES ('a', 10, true),
                    ('b', 5, true),
@@ -315,8 +302,7 @@ def test_sum_not_equal_with_when_binding(decidb_cli, oracle_solver):
         SUCH THAT when active: sum(x) <> 2
             AND SUM(x) <= 3
         MAXIMIZE SUM(x * value)
-    """
-    )
+    """)
 
     data = [("a", 10, True), ("b", 5, True), ("c", 8, False), ("d", 3, True)]
     n = len(data)
@@ -345,8 +331,7 @@ def test_sum_not_equal_with_when_binding(decidb_cli, oracle_solver):
 def test_sum_not_equal_no_when_binding(decidb_cli, oracle_solver):
     """SUM(x) <> K without WHEN where NE is the binding constraint.
     Regression test: aggregate NE without WHEN after the global-z refactor."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT name, value, x FROM (
             VALUES ('a', 10),
                    ('b', 5),
@@ -358,8 +343,7 @@ def test_sum_not_equal_no_when_binding(decidb_cli, oracle_solver):
             AND SUM(x) <= 3
             AND SUM(x * value) <= 21
         MAXIMIZE SUM(x * value)
-    """
-    )
+    """)
 
     data = [("a", 10), ("b", 5), ("c", 8), ("d", 3)]
     n = len(data)
@@ -484,12 +468,10 @@ def test_real_strict_accepted_when_l0_count_is_integral(decidb_cli, duckdb_conn,
     ne_rows, ne_cols = decidb_cli.execute(sql.replace("< 3", "<> 3"))
     assert ne_rows, "norm(..., 0, M) <> 3 over a REAL decision should solve"
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT), CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 10
-    """
-    ).fetchall()
+    """).fetchall()
     capped = _l0_count_oracle(oracle_solver, "l0_count_le_2", data, "<=", 2.0)
     judge_against_oracle(strict_rows, cols, capped, by_data(data, ["new_qty"]))
     judge_against_oracle(stepped_rows, stepped_cols, capped, by_data(data, ["new_qty"]))
@@ -636,12 +618,10 @@ def test_strict_rejected_on_fractional_column_type(decidb_cli, duckdb_conn, orac
     assert rows, "the cast should solve"
 
     # The cast sum is whole, so `< 100` is `<= 99`.
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT), CAST(l_quantity AS BIGINT)
         FROM lineitem WHERE l_orderkey < 50
-    """
-    ).fetchall()
+    """).fetchall()
     oracle_solver.create_model("strict_lt_cast_quantity")
     for i in range(len(data)):
         oracle_solver.add_variable(f"x_{i}", VarType.BINARY)
@@ -656,14 +636,12 @@ def test_decimal_scale_zero_needs_no_cast(decidb_cli, duckdb_conn, oracle_solver
     The counterpart to the test above: the rule is "scale > 0, or a floating type",
     not "any DECIMAL".
     """
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, x FROM (
             VALUES (1, 2::DECIMAL(15,0)), (2, 3::DECIMAL(15,0))
         ) t(id, w)
         DECIDE x(INT) SUCH THAT x <= 4 AND SUM(x * w) < 10 MAXIMIZE SUM(x)
-    """
-    )
+    """)
     assert rows, "a scale-0 DECIMAL coefficient should need no cast"
 
     # The sum is whole, so `< 10` is `<= 9`.
@@ -800,14 +778,12 @@ def test_integer_sum_strict_lt_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """
     rows, cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 20
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("integer_sum_strict_lt")
@@ -877,14 +853,12 @@ def test_integer_perrow_strict_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """
     rows, cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 20
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("integer_perrow_strict")
@@ -925,15 +899,13 @@ def test_real_sum_le_still_works(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 50
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("real_sum_le")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -1029,8 +1001,7 @@ def test_sum_not_equal_mixed_sign_coeffs(decidb_cli, oracle_solver):
     ``>= 1``) must drop exactly one contributing row. A one-sided Big-M would
     let the negative branch slip through.
     """
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, cost, val, x FROM (
             VALUES (1, -3, 10),
                    (2, 3, 10),
@@ -1040,8 +1011,7 @@ def test_sum_not_equal_mixed_sign_coeffs(decidb_cli, oracle_solver):
         DECIDE x(BOOL)
         SUCH THAT SUM(x * cost) <> 0
         MAXIMIZE SUM(x * val)
-    """
-    )
+    """)
 
     data = [(1, -3, 10), (2, 3, 10), (3, -2, 5), (4, 2, 5)]
     n = len(data)
@@ -1088,13 +1058,11 @@ def _gate_optimum(oracle_solver, name, vtype, ub, coeffs, limit):
 def test_strict_over_a_widened_whole_type(decidb_cli, oracle_solver, narrow):
     """A whole-numbered type widened to DOUBLE stays on the lattice, so `< 30` is `<= 29`. The cast to DOUBLE is not a
     whole type, so the test reads the type under it: one case per integer type DecideTypeIsWholeNumbered names."""
-    rows, cols = decidb_cli.execute(
-        f"""
+    rows, cols = decidb_cli.execute(f"""
         SELECT id, x FROM {_GATE_TABLE} DECIDE x(INT)
         SUCH THAT x >= 0 AND x <= 5 AND SUM(x * CAST(CAST(c AS {narrow}) AS DOUBLE)) < 30
         MAXIMIZE SUM(x * w)
-    """
-    )
+    """)
     result = _gate_optimum(oracle_solver, f"strict_{narrow}", VarType.INTEGER, 5, [c for _, c, _ in _GATE_ROWS], 29)
     judge_against_oracle(rows, cols, result, by_data(_GATE_ROWS, ["x"]))
 
@@ -1102,13 +1070,11 @@ def test_strict_over_a_widened_whole_type(decidb_cli, oracle_solver, narrow):
 def test_strict_over_a_power(decidb_cli, oracle_solver):
     """A BOOL decision squared is itself, so `SUM(x ^ 2) < 3` is `SUM(x) <= 2`; the gate reads the function's name, which
     every spelling of the power binds to."""
-    rows, cols = decidb_cli.execute(
-        f"""
+    rows, cols = decidb_cli.execute(f"""
         SELECT id, x FROM {_GATE_TABLE} DECIDE x(BOOL)
         SUCH THAT SUM(x ^ 2) < 3
         MAXIMIZE SUM(x * w)
-    """
-    )
+    """)
     result = _gate_optimum(oracle_solver, "strict_power", VarType.BINARY, 1, [1] * len(_GATE_ROWS), 2)
     judge_against_oracle(rows, cols, result, by_data(_GATE_ROWS, ["x"]))
 

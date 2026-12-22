@@ -299,8 +299,8 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) Â
   Local `master` names it only on the install page, in the three binary downloads and the `git clone` command
   (`release_workflow.md` Â§ Website download links).
 - **Change.** The owner pushes `master`, which publishes the pages.
-- **Done when.** `grep -ro "github.com/huda-lab/decidb" context/website` finds those four and no other, and
-  https://decidb.com/ shows the pages.
+- **Done when.** https://decidb.com/ shows the pages, and GitHub shows no open alert on `black`, which the same push
+  updates.
 
 ## REL-3 â€” Build the draft release
 
@@ -321,11 +321,3 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) Â
 - **Change.** The owner publishes the draft, which sends the wheels to PyPI, and then pushes the site.
 - **Needs.** REL-3 and WEB-6.
 - **Done when.** `pip install decidb` gives the release, and https://decidb.com/ shows the pages of WEB-6.
-
-## REL-5 â€” Update the Python formatter
-
-- **Problem.** GitHub reports two high-severity alerts on `black==24.10.0` in `test/decide/requirements.txt`. Version
-  26.10.1 closes both. The package formats the tests and is in no release.
-- **Change.** Pin 26.10.1, and reformat only the files its newer style changes, in a commit of its own.
-- **Done when.** `make format-check` reports what it reported before, and GitHub shows no open alert after the owner's
-  push.

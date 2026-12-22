@@ -258,11 +258,9 @@ class TestArrowFetchRecordBatch(object):
     def test_many_list_batches(self):
         conn = decidb.connect()
 
-        conn.execute(
-            """
+        conn.execute("""
             create or replace table tbl as select * from (select {'a': [5,4,3,2,1]}), range(10000000)
-        """
-        )
+        """)
 
         query = "SELECT * FROM tbl"
         chunk_size = 1_000_000

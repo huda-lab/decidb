@@ -6,9 +6,8 @@ this file when it is empty.
 Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `operations/release_workflow.md`. Checks:
 `direct_solve/framework/todo.md` § How to work any task in these todo files.
 
-## 1. Quick (parallel: WEB-9 | REL-5)
-- [ ] WEB-9 Publish the site without links to the code — operations/todo.md § WEB-9
-- [ ] REL-5 Update the Python formatter — operations/todo.md § REL-5
+## 1. Quick
+- [ ] WEB-9 Publish the site without links to the code (the owner's push is left) — operations/todo.md § WEB-9
 
 ## 2. A faster, simpler executor (one lane)
 - [ ] EXE-1 Number variants with the hash table — pipeline/08_execution/todo.md § EXE-1

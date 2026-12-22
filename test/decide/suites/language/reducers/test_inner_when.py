@@ -36,7 +36,6 @@ from testkit.oracle.tolerance import ORACLE_GAP
 from testkit.judge.alignment import by_data, by_template
 from testkit.judge.answer import judge_against_oracle
 
-
 # ---------------------------------------------------------------------------
 # Utility: build one merged coefficient dict from several mask-gated terms
 # ---------------------------------------------------------------------------
@@ -1099,16 +1098,14 @@ def test_keyed_aggregate_local_when(decidb_cli, duckdb_conn, oracle_solver):
         MAXIMIZE SUM(keepN)
     """
     rows, cols = decidb_cli.execute(sql)
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(c.c_custkey AS BIGINT),
                CAST(n.n_nationkey AS BIGINT),
                CAST(n.n_name AS VARCHAR),
                CAST(c.c_acctbal AS DOUBLE)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0
-    """
-    ).fetchall()
+    """).fetchall()
     nation_keys = sorted({r[1] for r in data})
 
     oracle_solver.create_model("alw_entity_scoped")

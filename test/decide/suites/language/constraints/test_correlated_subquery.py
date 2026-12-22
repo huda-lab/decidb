@@ -35,8 +35,7 @@ def test_correlated_subquery_perrow_bound(decidb_cli, duckdb_conn, oracle_solver
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT),
                CAST(ps_suppkey AS BIGINT),
                CAST(ps_supplycost AS DOUBLE),
@@ -44,8 +43,7 @@ def test_correlated_subquery_perrow_bound(decidb_cli, duckdb_conn, oracle_solver
         FROM partsupp
         JOIN part ON p_partkey = ps_partkey
         WHERE ps_partkey < 20
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("correlated_subquery_perrow")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -84,8 +82,7 @@ def test_correlated_subquery_boolean_filter(decidb_cli, duckdb_conn, oracle_solv
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT),
                CAST(ps_suppkey AS BIGINT),
                CAST(ps_supplycost AS DOUBLE),
@@ -93,8 +90,7 @@ def test_correlated_subquery_boolean_filter(decidb_cli, duckdb_conn, oracle_solv
         FROM partsupp
         LEFT JOIN supplier ON s_suppkey = ps_suppkey
         WHERE ps_partkey < 10
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("correlated_subquery_boolean")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -136,8 +132,7 @@ def test_correlated_subquery_objective(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT),
                CAST(ps_suppkey AS BIGINT),
                CAST(ps_supplycost AS DOUBLE),
@@ -145,8 +140,7 @@ def test_correlated_subquery_objective(decidb_cli, duckdb_conn, oracle_solver):
         FROM partsupp
         JOIN part ON p_partkey = ps_partkey
         WHERE ps_partkey < 10
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("correlated_subquery_objective")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -188,8 +182,7 @@ def test_correlated_subquery_when_composition(decidb_cli, duckdb_conn, oracle_so
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT),
                CAST(ps_suppkey AS BIGINT),
                CAST(ps_supplycost AS DOUBLE),
@@ -197,8 +190,7 @@ def test_correlated_subquery_when_composition(decidb_cli, duckdb_conn, oracle_so
         FROM partsupp
         LEFT JOIN supplier ON s_suppkey = ps_suppkey
         WHERE ps_partkey < 10
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("correlated_subquery_when")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -245,8 +237,7 @@ def test_correlated_subquery_null_coalesce(decidb_cli, duckdb_conn, oracle_solve
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT),
                CAST(ps_suppkey AS BIGINT),
                CAST(ps_supplycost AS DOUBLE),
@@ -254,8 +245,7 @@ def test_correlated_subquery_null_coalesce(decidb_cli, duckdb_conn, oracle_solve
         FROM partsupp
         JOIN part ON p_partkey = ps_partkey
         WHERE ps_partkey < 20
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("correlated_subquery_null")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -301,8 +291,7 @@ def test_correlated_subquery_is_real(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l.l_orderkey AS BIGINT),
                CAST(l.l_linenumber AS BIGINT),
                CAST(l.l_extendedprice AS DOUBLE),
@@ -315,8 +304,7 @@ def test_correlated_subquery_is_real(decidb_cli, duckdb_conn, oracle_solver):
             GROUP BY l2.l_orderkey
         ) avg_q ON avg_q.l_orderkey = l.l_orderkey
         WHERE l.l_orderkey < 30
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("correlated_subquery_is_real")
@@ -366,8 +354,7 @@ def test_correlated_subquery_aggregate_rhs_tightest_bound(decidb_cli, duckdb_con
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT),
                CAST(ps_suppkey AS BIGINT),
                CAST(ps_supplycost AS DOUBLE),
@@ -375,8 +362,7 @@ def test_correlated_subquery_aggregate_rhs_tightest_bound(decidb_cli, duckdb_con
         FROM partsupp
         JOIN part ON p_partkey = ps_partkey
         WHERE ps_partkey < 10
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("correlated_subquery_agg_rhs_min")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -416,16 +402,14 @@ def test_correlated_subquery_aggregate_per_rhs_tightest_per_group(decidb_cli, du
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT),
                CAST(ps_suppkey AS BIGINT),
                CAST(p_size AS DOUBLE)
         FROM partsupp
         JOIN part ON p_partkey = ps_partkey
         WHERE ps_partkey < 20
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("correlated_subquery_agg_per_rhs_min")
     vnames = [f"x_{i}" for i in range(len(data))]
@@ -475,16 +459,14 @@ def test_correlated_subquery_rhs_ignores_aggregate_local_when(decidb_cli, duckdb
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT),
                CAST(ps_suppkey AS BIGINT),
                CAST(p_size AS DOUBLE)
         FROM partsupp
         JOIN part ON p_partkey = ps_partkey
         WHERE ps_partkey < 10
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("correlated_subquery_rhs_ignores_local_when")
     vnames = [f"x_{i}" for i in range(len(data))]

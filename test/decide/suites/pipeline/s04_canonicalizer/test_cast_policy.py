@@ -52,14 +52,12 @@ def _solve_cast_lid_case(decidb_cli, duckdb_conn, value_sql, limit_sql):
     rows, cols = decidb_cli.execute(sql)
     actual = int(rows[0][cols.index("x")])
 
-    expected = duckdb_conn.execute(
-        f"""
+    expected = duckdb_conn.execute(f"""
         SELECT MAX(candidate)
         FROM range(0, 4) candidates(candidate),
              (VALUES ({value_sql}, {limit_sql})) t(value, lim)
         WHERE candidate + value <= lim
-    """
-    ).fetchone()[0]
+    """).fetchone()[0]
     return actual, int(expected)
 
 
@@ -73,14 +71,12 @@ def _solve_cast_relation_case(decidb_cli, duckdb_conn, value_sql, relation, limi
     """
     rows, cols = decidb_cli.execute(sql)
     actual = int(rows[0][cols.index("x")])
-    expected = duckdb_conn.execute(
-        f"""
+    expected = duckdb_conn.execute(f"""
         SELECT MAX(candidate)
         FROM range({lo}, {hi + 1}) candidates(candidate),
              (VALUES ({value_sql}, {limit_sql})) t(value, lim)
         WHERE candidate + value {relation} lim
-    """
-    ).fetchone()[0]
+    """).fetchone()[0]
     assert expected is not None
     return actual, int(expected)
 
@@ -106,17 +102,13 @@ def test_cast_lid_mixed_placement(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT), CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 5
-    """
-    ).fetchall()
-    bound = duckdb_conn.execute(
-        """
+    """).fetchall()
+    bound = duckdb_conn.execute("""
         SELECT CAST(MAX(l_quantity) AS DOUBLE) FROM lineitem WHERE l_orderkey = 1
-    """
-    ).fetchone()[0]
+    """).fetchone()[0]
     n = len(data)
     assert n > 0
     # The shape is only meaningful if the WHEN filter actually excludes rows.
@@ -157,12 +149,10 @@ def test_cast_lid_negated_reducer(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT), CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey <= 5
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
     assert n > 0
 
@@ -253,8 +243,7 @@ def test_cast_agrees_with_sql_for_every_relation(decidb_cli, duckdb_conn, value_
 
 
 def test_cast_row_varying_bounds(decidb_cli, duckdb_conn):
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, value, lim, x
         FROM (VALUES
             (1, 1000000::BIGINT, 1000002::DOUBLE),
@@ -263,12 +252,10 @@ def test_cast_row_varying_bounds(decidb_cli, duckdb_conn):
         DECIDE x(INT)
         SUCH THAT x >= -2 AND x <= 4 AND x + value <= lim
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     ci = {name: i for i, name in enumerate(cols)}
     actual = {int(row[ci["id"]]): int(row[ci["x"]]) for row in rows}
-    expected_rows = duckdb_conn.execute(
-        """
+    expected_rows = duckdb_conn.execute("""
         SELECT id, MAX(candidate)
         FROM range(-2, 5) c(candidate), (VALUES
             (1, 1000000::BIGINT, 1000002::DOUBLE),
@@ -276,14 +263,12 @@ def test_cast_row_varying_bounds(decidb_cli, duckdb_conn):
         ) t(id, value, lim)
         WHERE candidate + value <= lim
         GROUP BY id
-    """
-    ).fetchall()
+    """).fetchall()
     assert actual == dict(expected_rows)
 
 
 def test_cast_aggregate_per_bounds(decidb_cli, duckdb_conn):
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, grp, value, lim, x
         FROM (VALUES
             (1, 'a', 1000000::BIGINT, 2000004::DOUBLE),
@@ -294,8 +279,7 @@ def test_cast_aggregate_per_bounds(decidb_cli, duckdb_conn):
         DECIDE x(INT)
         SUCH THAT x >= 0 AND x <= 3 AND per grp: sum(x + value) by (grp) <= min(lim) by (grp)
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     # The pairs of each group's two rows that DuckDB evaluates the written clause true for.
     feasible = {}
     for grp, value, lim in [
@@ -338,15 +322,13 @@ def test_explicit_decision_cast_is_rejected_before_model_build(decidb_cli):
 
 def test_decision_free_lossy_cast_uses_duckdb_evaluation(decidb_cli, duckdb_conn, oracle_solver):
     sql_bound = "CAST(1.6 AS INTEGER)"
-    rows, cols = decidb_cli.execute(
-        f"""
+    rows, cols = decidb_cli.execute(f"""
         SELECT x
         FROM (VALUES (1)) t(id)
         DECIDE x(INT)
         SUCH THAT x <= {sql_bound}
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     oracle_solver.create_model("lossy_cast_bound")
     oracle_solver.add_variable(
         "x", VarType.INTEGER, lb=0.0, ub=float(duckdb_conn.execute(f"SELECT {sql_bound}").fetchone()[0])
@@ -397,8 +379,7 @@ def test_mixed_numeric_highs_and_gurobi_match(decidb_cli_highs, decidb_cli_gurob
         ci = {name: i for i, name in enumerate(cols)}
         return sorted((int(row[ci["id"]]), int(row[ci["x"]])) for row in rows)
 
-    expected = duckdb_conn.execute(
-        """
+    expected = duckdb_conn.execute("""
         SELECT id, MAX(candidate)
         FROM range(-2, 5) c(candidate), (VALUES
             (1, 1000000::BIGINT, 1000002::DOUBLE),
@@ -406,8 +387,7 @@ def test_mixed_numeric_highs_and_gurobi_match(decidb_cli_highs, decidb_cli_gurob
         ) t(id, value, lim)
         WHERE candidate + value <> lim
         GROUP BY id ORDER BY id
-    """
-    ).fetchall()
+    """).fetchall()
     assert decisions(highs_rows, highs_cols) == expected
     assert decisions(gurobi_rows, gurobi_cols) == expected
 
@@ -437,13 +417,11 @@ def test_magnitudes_beyond_double_domain_are_a_documented_limit(decidb_cli, duck
     rows, cols = decidb_cli.execute(sql)
     decidb = int(rows[0][cols.index("x")])
 
-    row_wise_sql = duckdb_conn.execute(
-        """
+    row_wise_sql = duckdb_conn.execute("""
         SELECT MAX(candidate)
         FROM range(0, 7) c(candidate)
         WHERE candidate + 9007199254740990::BIGINT <= 9007199254740992::DOUBLE
-    """
-    ).fetchone()[0]
+    """).fetchone()[0]
 
     # The folded bound in exact arithmetic: 9007199254740992 - 9007199254740990.
     oracle_solver.create_model("folded_bound")
@@ -491,15 +469,13 @@ def test_all_explicit_decision_cast_syntax_is_rejected(decidb_cli, cast_expressi
 
 def test_data_cast_in_objective_is_evaluated_before_double_ingress(decidb_cli, duckdb_conn, oracle_solver):
     """Erasing the INTEGER cast would choose id=2; preserving it chooses id=1."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, w, penalty, x
         FROM (VALUES (1, 1.6, 10.0), (2, 2.4, 8.0)) t(id, w, penalty)
         DECIDE x(BOOL)
         SUCH THAT SUM(x) <= 1
         MAXIMIZE SUM(x * CAST(w AS INTEGER) * penalty)
-    """
-    )
+    """)
     weights = duckdb_conn.execute(
         "SELECT id, CAST(w AS INTEGER) * penalty FROM (VALUES (1, 1.6, 10.0), (2, 2.4, 8.0)) t(id, w, penalty)"
     ).fetchall()
@@ -516,15 +492,13 @@ def test_data_cast_in_objective_is_evaluated_before_double_ingress(decidb_cli, d
 @pytest.mark.smoke
 def test_data_cast_in_constraint_coefficient_is_preserved(decidb_cli, duckdb_conn, oracle_solver):
     """Erasing the INTEGER cast would admit both rows instead of only id=2."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, w, x
         FROM (VALUES (1, 1.6), (2, 1.4)) t(id, w)
         DECIDE x(BOOL)
         SUCH THAT x * CAST(w AS INTEGER) <= 1.8
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     coefficients = duckdb_conn.execute(
         "SELECT id, CAST(w AS INTEGER) FROM (VALUES (1, 1.6), (2, 1.4)) t(id, w)"
     ).fetchall()
@@ -540,15 +514,13 @@ def test_data_cast_in_constraint_coefficient_is_preserved(decidb_cli, duckdb_con
 
 def test_select_projection_cast_over_solved_decision_is_allowed(decidb_cli, duckdb_conn, oracle_solver):
     """SELECT is post-solve SQL and is intentionally outside the algebra rule."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, CAST(x AS INTEGER) AS rounded_x
         FROM (VALUES (1)) t(id)
         DECIDE x(REAL)
         SUCH THAT x >= 0 AND x <= 1.5
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     assert cols == ["id", "rounded_x"]
     oracle_solver.create_model("projection_cast")
     oracle_solver.add_variable("x", VarType.CONTINUOUS, lb=0.0, ub=1.5)
@@ -569,15 +541,13 @@ def test_try_cast_of_data_leaves_a_decision_free_gap_for_a_row_it_cannot_cast(de
         duckdb_conn.execute(f"SELECT id, TRY_CAST(w AS INTEGER) FROM (VALUES {values}) t(id, w)").fetchall()
     )
     assert coefficients == {1: 2, 2: None, 3: 4}
-    rows, cols = decidb_cli.execute(
-        f"""
+    rows, cols = decidb_cli.execute(f"""
         SELECT id, x FROM (VALUES {values}) t(id, w)
         DECIDE x(INT)
         SUCH THAT x <= 5 AND SUM(TRY_CAST(w AS INTEGER) * x) <= 14
         MAXIMIZE SUM(x)
         ORDER BY id
-    """
-    )
+    """)
     oracle_solver.create_model("try_cast_gap")
     for i in coefficients:
         oracle_solver.add_variable(f"x_{i}", VarType.INTEGER, lb=0.0, ub=5.0)

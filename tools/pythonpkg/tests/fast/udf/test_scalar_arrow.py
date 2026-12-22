@@ -151,11 +151,9 @@ class TestPyArrowUDF(object):
     def test_return_struct(self):
         def return_struct(col):
             con = decidb.connect()
-            return con.sql(
-                """
+            return con.sql("""
                 select {'a': 5, 'b': 'test', 'c': [5,3,2]}
-            """
-            ).arrow()
+            """).arrow()
 
         con = decidb.connect()
         struct_type = con.struct_type({'a': BIGINT, 'b': VARCHAR, 'c': con.list_type(BIGINT)})
@@ -169,11 +167,9 @@ class TestPyArrowUDF(object):
 
         con = decidb.connect()
         con.create_function('unmodified', return_unmodified, [BIGINT], BIGINT, type='arrow')
-        res = con.sql(
-            """
+        res = con.sql("""
             select unmodified(i) from range(5000) tbl(i)
-        """
-        ).fetchall()
+        """).fetchall()
 
         assert len(res) == 5000
         assert res == con.sql('select * from range(5000)').fetchall()

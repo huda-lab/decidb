@@ -26,7 +26,6 @@ from testkit.oracle.encodings import group_indices
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.alignment import by_data, by_template
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -89,14 +88,12 @@ def test_split_order_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(c.c_custkey AS BIGINT), CAST(c.c_acctbal AS DOUBLE)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0 AND c.c_custkey <= 300
         ORDER BY c.c_custkey
-    """
-    ).fetchall()
+    """).fetchall()
     assert len(data) > 20, "fixture must exceed the cardinality cap to bind"
 
     oracle_solver.create_model("split_clause_order")
@@ -143,13 +140,11 @@ def test_orders_return_the_same_rows(decidb_cli, duckdb_conn, oracle_solver):
         SUCH THAT SUM(x * l_quantity) <= 150
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE), CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 200
-    """
-    ).fetchall()
+    """).fetchall()
     answers = [decidb_cli.execute(split), decidb_cli.execute(single_block)]
     _judged_selection(oracle_solver, "orders_same_rows", data, answers, lambda r: r[3], 150.0, weight=lambda r: r[2])
 
@@ -194,16 +189,14 @@ def test_orders_produce_the_same_plan(decidb_cli):
 def test_scalar_declaration_in_split_slot(decidb_cli, duckdb_conn, oracle_solver):
     """A query-wide declaration parses in the pre-FROM slot and still yields one
     shared column."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT c_custkey, ship, cap
         DECIDE ship(INT), per (): cap(INT)
         FROM customer
         WHERE c_custkey <= 20
         SUCH THAT ship <= cap AND cap <= 4
         MAXIMIZE SUM(ship) - 2 * cap
-    """
-    )
+    """)
 
     # The query-wide cap as one copy per row, every copy equal to the first; the objective reads the first.
     data = duckdb_conn.execute("SELECT CAST(c_custkey AS BIGINT) FROM customer WHERE c_custkey <= 20").fetchall()
@@ -224,8 +217,7 @@ def test_scalar_declaration_in_split_slot(decidb_cli, duckdb_conn, oracle_solver
 def test_keyed_declaration_in_split_slot(decidb_cli, duckdb_conn, oracle_solver):
     """A keyed declaration (`per n:`) parses in the pre-FROM slot and still shares one
     variable per entity across the join's repeated rows."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT n.n_nationkey, keep
         DECIDE per n: keep(BOOL)
         FROM customer c
@@ -233,17 +225,14 @@ def test_keyed_declaration_in_split_slot(decidb_cli, duckdb_conn, oracle_solver)
         WHERE n.n_regionkey = 0 AND c.c_custkey <= 200
         SUCH THAT SUM(per n: keep) <= 2
         MAXIMIZE SUM(per n: n.n_nationkey * keep)
-    """
-    )
+    """)
 
     # The keyed `keep` as one copy per row, every copy equal to its nation's first; the nation's reducers read that one.
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0 AND c.c_custkey <= 200
-    """
-    ).fetchall()
+    """).fetchall()
     first = {}
     oracle_solver.create_model("keyed_declaration_in_split_slot")
     for i, (nkey,) in enumerate(data):
@@ -273,8 +262,7 @@ def test_case_when_in_join_on_between_slots(decidb_cli, duckdb_conn, oracle_solv
     DECIDE lexer context, and everything between it and ``SUCH THAT`` is
     plain SQL that must not see it.
     """
-    answer = decidb_cli.execute(
-        """
+    answer = decidb_cli.execute("""
         SELECT c.c_custkey, x
         DECIDE x(BOOL)
         FROM customer c
@@ -283,37 +271,30 @@ def test_case_when_in_join_on_between_slots(decidb_cli, duckdb_conn, oracle_solv
         WHERE c.c_custkey <= 100
         SUCH THAT SUM(x) <= 3
         MAXIMIZE SUM(x * c.c_acctbal)
-    """
-    )
-    data = duckdb_conn.execute(
-        """
+    """)
+    data = duckdb_conn.execute("""
         SELECT CAST(c.c_custkey AS BIGINT), CAST(c.c_acctbal AS DOUBLE)
         FROM customer c
         JOIN nation n ON (CASE WHEN c.c_acctbal > 0 THEN c.c_nationkey ELSE -1 END) = n.n_nationkey
         WHERE c.c_custkey <= 100
-    """
-    ).fetchall()
+    """).fetchall()
     _judged_selection(oracle_solver, "case_when_in_join_on", data, [answer], lambda r: r[1], 3.0)
 
 
 def test_case_when_in_where_between_slots(decidb_cli, duckdb_conn, oracle_solver):
     """Same hazard, in a ``WHERE`` between the two slots."""
-    answer = decidb_cli.execute(
-        """
+    answer = decidb_cli.execute("""
         SELECT c_custkey, x
         DECIDE x(BOOL)
         FROM customer
         WHERE (CASE WHEN c_acctbal > 0 THEN 1 ELSE 0 END) = 1 AND c_custkey <= 100
         SUCH THAT SUM(x) <= 3
         MAXIMIZE SUM(x * c_acctbal)
-    """
-    )
-    data = duckdb_conn.execute(
-        """
+    """)
+    data = duckdb_conn.execute("""
         SELECT CAST(c_custkey AS BIGINT), CAST(c_acctbal AS DOUBLE)
         FROM customer WHERE (CASE WHEN c_acctbal > 0 THEN 1 ELSE 0 END) = 1 AND c_custkey <= 100
-    """
-    ).fetchall()
+    """).fetchall()
     _judged_selection(oracle_solver, "case_when_in_where", data, [answer], lambda r: r[1], 3.0)
 
 
@@ -385,15 +366,13 @@ def test_split_order_over_subquery_source(decidb_cli, duckdb_conn, oracle_solver
     regressed once before (`testing/coverage.md#keyed-decisions`), so the
     keyed (`per t:`) form is what is exercised here.
     """
-    answer = decidb_cli.execute(
-        """
+    answer = decidb_cli.execute("""
         SELECT t.c_custkey, x
         DECIDE per t: x(BOOL)
         FROM (SELECT c_custkey, c_acctbal FROM customer WHERE c_custkey <= 60) t
         SUCH THAT SUM(x) <= 5
         MAXIMIZE SUM(t.c_acctbal * x)
-    """
-    )
+    """)
     # Each row of `t` is one customer, so the keyed x is one decision per row.
     data = duckdb_conn.execute(_CUSTOMERS).fetchall()
     _judged_selection(oracle_solver, "split_order_subquery", data, [answer], lambda r: r[1], 5.0)
@@ -401,16 +380,14 @@ def test_split_order_over_subquery_source(decidb_cli, duckdb_conn, oracle_solver
 
 def test_split_order_over_cte_source(decidb_cli, duckdb_conn, oracle_solver):
     """Same shape via a `WITH` CTE, where the declaration also precedes its source."""
-    answer = decidb_cli.execute(
-        """
+    answer = decidb_cli.execute("""
         WITH cust AS (SELECT c_custkey, c_acctbal FROM customer WHERE c_custkey <= 60)
         SELECT cust.c_custkey, x
         DECIDE x(BOOL)
         FROM cust
         SUCH THAT SUM(x) <= 5
         MAXIMIZE SUM(cust.c_acctbal * x)
-    """
-    )
+    """)
     data = duckdb_conn.execute(_CUSTOMERS).fetchall()
     _judged_selection(oracle_solver, "split_order_cte", data, [answer], lambda r: r[1], 5.0)
 
@@ -434,8 +411,7 @@ def test_split_order_three_table_fanout_join(decidb_cli, duckdb_conn, oracle_sol
     """
     rows, cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(o.o_orderkey AS BIGINT), CAST(l.l_linenumber AS BIGINT),
                CAST(l.l_quantity AS DOUBLE), CAST(l.l_extendedprice AS DOUBLE)
         FROM customer c
@@ -443,8 +419,7 @@ def test_split_order_three_table_fanout_join(decidb_cli, duckdb_conn, oracle_sol
         JOIN lineitem l ON o.o_orderkey = l.l_orderkey
         WHERE o.o_orderkey < 200
         ORDER BY o.o_orderkey, l.l_linenumber
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("split_three_table")
     obj, budget = {}, {}
@@ -510,12 +485,10 @@ def test_split_order_with_per(decidb_cli, duckdb_conn, oracle_solver):
         MAXIMIZE SUM(x * c_acctbal)
     """
     answers = [decidb_cli.execute(split), decidb_cli.execute(single_block)]
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(c_custkey AS BIGINT), CAST(c_nationkey AS BIGINT), CAST(c_acctbal AS DOUBLE)
         FROM customer WHERE c_custkey <= 60
-    """
-    ).fetchall()
+    """).fetchall()
     _judged_selection(oracle_solver, "split_order_per", data, answers, lambda r: r[2], 2.0, group=lambda r: r[1])
 
 
@@ -542,12 +515,10 @@ def test_split_order_with_nested_per_objective(decidb_cli, duckdb_conn, oracle_s
     single_rows, _ = decidb_cli.execute(single_block)
     assert sorted(split_rows) == sorted(single_rows)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(c_custkey AS BIGINT), CAST(c_nationkey AS BIGINT), CAST(c_acctbal AS DOUBLE)
         FROM customer WHERE c_custkey <= 60
-    """
-    ).fetchall()
+    """).fetchall()
     oracle_solver.create_model("split_order_nested_per_objective")
     for i in range(len(data)):
         oracle_solver.add_variable(f"x_{i}", VarType.BINARY)

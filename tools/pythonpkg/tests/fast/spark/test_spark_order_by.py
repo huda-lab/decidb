@@ -80,8 +80,7 @@ class TestDataFrameOrderBy(object):
         assert res3 == res1
 
         df.createOrReplaceTempView("EMP")
-        df2 = spark.sql(
-            """
+        df2 = spark.sql("""
             select
                 employee_name,
                 department,
@@ -90,8 +89,7 @@ class TestDataFrameOrderBy(object):
                 age,
                 bonus
             from EMP ORDER BY department asc
-        """
-        )
+        """)
         res = df2.collect()
         assert res == [
             Row(employee_name='Maria', department='Finance', state='CA', salary=90000, age=24, bonus=23000),

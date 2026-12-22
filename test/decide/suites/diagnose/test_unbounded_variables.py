@@ -29,7 +29,6 @@ from testkit.judge.errors import UNBOUNDED
 
 from suites.diagnose import relation as _diagnose_relation
 
-
 _BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
 
 

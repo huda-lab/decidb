@@ -180,24 +180,18 @@ def launch_test(test, list_of_tests=False):
         return
 
     print("FAILURE IN RUNNING TEST")
-    print(
-        """--------------------
+    print("""--------------------
 RETURNCODE
---------------------"""
-    )
+--------------------""")
     print(res.returncode)
     if not list_of_tests:
-        print(
-            """--------------------
+        print("""--------------------
 STDOUT
---------------------"""
-        )
+--------------------""")
         print(stdout)
-        print(
-            """--------------------
+        print("""--------------------
 STDERR
---------------------"""
-        )
+--------------------""")
         print(stderr)
 
     # if a test closes unexpectedly (e.g., SEGV), test cleanup doesn't happen,

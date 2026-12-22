@@ -7,25 +7,21 @@ from decidb import ColumnExpression
 def con():
     conn = decidb.connect()
     # Main relation
-    conn.execute(
-        """
+    conn.execute("""
         create table tbl_a as (SELECT * FROM (VALUES
             (1, 1),
             (2, 1),
             (3, 2)
         ) AS t(a, b))
-    """
-    )
+    """)
 
     # Other relation
-    conn.execute(
-        """
+    conn.execute("""
         create table tbl_b as (SELECT * FROM (VALUES
             (1, 4),
             (3, 5),
         ) AS t(a, b))
-    """
-    )
+    """)
     yield conn
 
 

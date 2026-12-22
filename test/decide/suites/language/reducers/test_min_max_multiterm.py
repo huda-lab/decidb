@@ -46,33 +46,28 @@ from testkit.oracle.tolerance import QUADRATIC
 from testkit.judge.alignment import Placed, by_data, by_template, mapped
 from testkit.judge.answer import judge_against_oracle
 
-
 LINEITEM_FILTER = "l_orderkey <= 10"
 
 
 def _fetch_lineitem(conn):
     """Rows of (orderkey, linenumber, quantity) in query order."""
-    return conn.execute(
-        f"""
+    return conn.execute(f"""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE {LINEITEM_FILTER}
-    """
-    ).fetchall()
+    """).fetchall()
 
 
 def _fetch_lineitem_with_flag(conn):
     """Rows of (orderkey, linenumber, quantity, returnflag) in query order."""
-    return conn.execute(
-        f"""
+    return conn.execute(f"""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_quantity AS DOUBLE),
                l_returnflag
         FROM lineitem WHERE {LINEITEM_FILTER}
-    """
-    ).fetchall()
+    """).fetchall()
 
 
 # ===========================================================================
@@ -372,15 +367,13 @@ def test_per_outer_min_entity_scoped(decidb_cli, duckdb_conn, oracle_solver):
     """
     rows, cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(n.n_nationkey AS BIGINT),
                CAST(c.c_acctbal AS DOUBLE),
                CAST(c.c_mktsegment AS VARCHAR)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0
-    """
-    ).fetchall()
+    """).fetchall()
 
     nations = sorted({int(r[0]) for r in data})
     segments = sorted({r[2] for r in data})

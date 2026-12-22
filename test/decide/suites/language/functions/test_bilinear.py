@@ -39,7 +39,6 @@ from testkit.oracle.encodings import add_bool_and
 from testkit.oracle.tolerance import BIG_M, QUADRATIC, SOLVER
 from testkit.judge.errors import assert_installation_gap
 
-
 # ===================================================================
 # Phase 1: Boolean × anything (McCormick linearization, both solvers)
 # ===================================================================
@@ -817,14 +816,12 @@ def test_bilinear_per_group(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE), CAST(l_returnflag AS VARCHAR)
         FROM lineitem WHERE l_orderkey <= 10
         ORDER BY l_orderkey, l_linenumber
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
     U = 50.0
     K = 100.0
@@ -878,15 +875,13 @@ def test_bilinear_when_per_triple(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE), CAST(l_returnflag AS VARCHAR),
                CAST(l_shipmode AS VARCHAR)
         FROM lineitem WHERE l_orderkey <= 10
         ORDER BY l_orderkey, l_linenumber
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
     U = 50.0
     K = 80.0
@@ -942,15 +937,13 @@ def test_bilinear_keyed(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(c.c_custkey AS BIGINT), CAST(n.n_nationkey AS BIGINT),
                CAST(c.c_acctbal AS DOUBLE)
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
         WHERE n.n_regionkey = 0 AND c.c_custkey <= 200
         ORDER BY c.c_custkey, n.n_nationkey
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
     U = 100.0
     K = 1000.0

@@ -3,6 +3,6 @@ pytest>=8.4.0  # 8.4 applies pytest.ini's pythonpath before it imports the -p pl
 pytest-xdist>=3.0
 gurobipy>=12.0
 lizard>=1.17
-black==24.10.0
+black==26.10.1
 clang_format==11.0.1
 cmake-format

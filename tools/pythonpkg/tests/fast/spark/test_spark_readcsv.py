@@ -11,15 +11,11 @@ class TestSparkReadCSV(object):
     def test_read_csv(self, spark, tmp_path):
         file_path = tmp_path / 'basic.csv'
         with open(file_path, 'w+') as f:
-            f.write(
-                textwrap.dedent(
-                    """
+            f.write(textwrap.dedent("""
 				1,2
 				3,4
 				5,6
-			"""
-                )
-            )
+			"""))
         file_path = file_path.as_posix()
         df = spark.read.csv(file_path)
         res = df.collect()

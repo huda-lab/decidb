@@ -11,7 +11,6 @@ import subprocess
 
 from testkit.harness.output import error_message
 
-
 #: The whole line of the error a solve's verdict raises (``language/errors.md`` rule 7: a verdict is the query's answer,
 #: so a test pins its line). Patterns, for ``assert_error(verdict=)``, ``pytest.raises(match=)`` and ``re.search``; each
 #: ends at the line's end, so ``the DECIDE query is infeasible or unbounded`` matches neither.

@@ -11,7 +11,6 @@ import pytest
 from testkit.cases.case import RawCase
 from testkit.cases.engine import run
 
-
 _INTEGER_REAL_PAIRED_DATA = (
     "SELECT * FROM (VALUES " "(1, 3.0, 1.5), (2, 5.0, 2.5), (3, 2.0, 3.0), (4, 4.0, 1.0)" ") t(id, val_a, val_b)"
 )

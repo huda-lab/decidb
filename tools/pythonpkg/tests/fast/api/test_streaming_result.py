@@ -66,11 +66,9 @@ class TestStreamingResult(object):
         lines = [(i, words[i % 4]) for i in range(1000)]
         duckdb_cursor.executemany("INSERT INTO TEST (id, name) VALUES (?, ?)", lines)
 
-        rel1 = duckdb_cursor.sql(
-            """
+        rel1 = duckdb_cursor.sql("""
             SELECT id, name FROM test ORDER BY id ASC
-        """
-        )
+        """)
         result = rel1.fetchmany(size=5)
         counter = 0
         while result != []:

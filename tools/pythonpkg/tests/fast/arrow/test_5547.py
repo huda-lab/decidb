@@ -25,11 +25,9 @@ def test_5547():
 
     con = decidb.connect()
     expected = tbl.to_pandas()
-    result = con.execute(
-        """
+    result = con.execute("""
 		SELECT * FROM tbl
-    """
-    ).df()
+    """).df()
 
     assert_frame_equal(expected, result)
 

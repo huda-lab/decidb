@@ -35,7 +35,6 @@ from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.oracle.tolerance import SOLVER
 
-
 # The inner problem: two integers capped at 4, maximized. The outer problem reads
 # its objective as a budget, and carries a WHEN-gated cap after the subquery.
 _INNER = "SELECT SUM(y) FROM (VALUES (1), (2)) u(uid) " "DECIDE y(INT) SUCH THAT y >= 0 AND y <= 4 MAXIMIZE SUM(y)"

@@ -393,7 +393,7 @@ if len(existing_duckdb_dir) == 0:
         sys.path.append(os.path.join(script_path, '..', '..', 'scripts'))
         import package_build
 
-        (source_list, include_list, original_sources) = package_build.build_package(
+        source_list, include_list, original_sources = package_build.build_package(
             os.path.join(script_path, "duckdb_build"), extensions, False, unity_build, "duckdb_build", short_paths
         )
 

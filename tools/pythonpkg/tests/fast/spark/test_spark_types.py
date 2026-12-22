@@ -48,8 +48,7 @@ from spark_namespace.sql.types import (
 class TestTypes(object):
     def test_all_types_schema(self, spark):
         # Create DataFrame
-        df = spark.sql(
-            """
+        df = spark.sql("""
 			select * EXCLUDE (
 				small_enum,
 				medium_enum,
@@ -65,8 +64,7 @@ class TestTypes(object):
                 list_of_fixed_int_array,
                 varint
 			) from test_all_types()
-		"""
-        )
+		""")
         schema = df.schema
         assert schema == StructType(
             [

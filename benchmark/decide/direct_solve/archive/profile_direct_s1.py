@@ -25,7 +25,6 @@ sys.path.insert(
 import profile_pipeline as pipeline  # noqa: E402
 import run_benchmarks as bench  # noqa: E402
 
-
 HERE = Path(__file__).resolve().parent
 EXE = HERE.parents[3] / "build/release/decidb"
 MODES = ("direct", "highs", "gurobi")

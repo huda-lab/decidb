@@ -15,7 +15,6 @@ import re
 import pytest
 from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
-
 _BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
 
 # Cleanly UNBOUNDED LP on both backends: a free REAL var maximized with no upper cap.

@@ -40,14 +40,12 @@ def test_per_basic(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(s_suppkey AS BIGINT),
                CAST(s_acctbal AS DOUBLE),
                CAST(s_nationkey AS BIGINT)
         FROM supplier
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("per_basic")
     n = len(data)
@@ -80,15 +78,13 @@ def test_per_with_integer_variable(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(ps_partkey AS BIGINT),
                CAST(ps_suppkey AS BIGINT),
                CAST(ps_availqty AS DOUBLE),
                CAST(ps_supplycost AS DOUBLE)
         FROM partsupp WHERE ps_partkey < 50
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("per_integer")
     n = len(data)
@@ -123,16 +119,14 @@ def test_per_combined_with_when(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE),
                CAST(l_quantity AS DOUBLE),
                CAST(l_returnflag AS VARCHAR)
         FROM lineitem WHERE l_orderkey < 100
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("per_when")
     n = len(data)
@@ -172,15 +166,13 @@ def test_per_not_equal(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_returnflag AS VARCHAR),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 50
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("per_ne")
     n = len(data)
@@ -231,8 +223,7 @@ def test_per_not_equal_varying_bound_keeps_every_exclusion(decidb_cli, oracle_so
     The `per grp:` spelling is one instance per variant of the class (D70): the
     class's total excludes 3 and 7 alike, so the same model holds.
     """
-    rows, cols = decidb_cli.execute(
-        f"""
+    rows, cols = decidb_cli.execute(f"""
         SELECT id, grp, x FROM (
             VALUES (1, 'a', 3), (2, 'a', 7)
         ) t(id, grp, cap)
@@ -241,8 +232,7 @@ def test_per_not_equal_varying_bound_keeps_every_exclusion(decidb_cli, oracle_so
             AND SUM(x) >= 3 AND SUM(x) <= 7
             AND {scope}sum(x) by (grp) <> cap
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
 
     oracle_solver.create_model("per_not_equal_varying_bound")
     oracle_solver.add_variable("x_1", VarType.INTEGER, lb=0.0, ub=10.0)
@@ -318,16 +308,14 @@ def test_per_different_grouping_columns(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_returnflag AS VARCHAR),
                CAST(l_linestatus AS VARCHAR),
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 100
-    """
-    ).fetchall()
+    """).fetchall()
 
     oracle_solver.create_model("per_two_groupings")
     n = len(data)
@@ -375,14 +363,12 @@ def test_real_between_per_oracle(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                l_linestatus,
                CAST(l_extendedprice AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 25
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("real_between_per")

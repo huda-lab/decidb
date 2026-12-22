@@ -42,10 +42,8 @@ def test_decision_in_where(decidb_cli, decisions, where, at):
 
 
 def test_data_column_in_where_still_filters(decidb_cli, oracle_solver):
-    rows, cols = decidb_cli.execute(
-        f"""SELECT a, x FROM {DATA} WHERE v > 10
-        DECIDE x(INT) SUCH THAT x <= 3 MAXIMIZE SUM(x)"""
-    )
+    rows, cols = decidb_cli.execute(f"""SELECT a, x FROM {DATA} WHERE v > 10
+        DECIDE x(INT) SUCH THAT x <= 3 MAXIMIZE SUM(x)""")
     # Only the row with v = 20 passes the WHERE.
     oracle_solver.create_model("data_column_in_where")
     oracle_solver.add_variable("x_0", VarType.INTEGER, lb=0.0, ub=3.0)

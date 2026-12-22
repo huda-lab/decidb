@@ -149,14 +149,12 @@ def test_scaled_max_constraint(decidb_cli, oracle_solver):
     Oracle-verified because a wrong scale would still look like a plausible answer.
     """
     data = [(1, 2.0), (2, 3.0), (3, 5.0)]
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, v, x FROM (VALUES (1, 2.0), (2, 3.0), (3, 5.0)) t(id, v)
         DECIDE x(INT)
         SUCH THAT x <= 9 AND 2 * MAX(x * v) <= 10
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
 
     oracle_solver.create_model("scaled_max_constraint")
     names = [f"x_{i}" for i in range(len(data))]
@@ -181,14 +179,12 @@ def test_scaled_max_in_composed_constraint(decidb_cli, oracle_solver):
     builds z >= x_i*v_i per row and the outer row SUM(x) + 2z <= 12.
     """
     data = [(1, 2.0), (2, 3.0)]
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, v, x FROM (VALUES (1, 2.0), (2, 3.0)) t(id, v)
         DECIDE x(INT)
         SUCH THAT x <= 9 AND SUM(x) + 2 * MAX(x * v) <= 12
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
 
     oracle_solver.create_model("scaled_max_composed")
     names = [f"x_{i}" for i in range(len(data))]
@@ -1299,14 +1295,12 @@ def test_a_zero_times_a_column_varies_per_row_as_the_column_does(decidb_cli):
     where `w` has none."""
     refusals = {}
     for factor in ("0 * w", "w"):
-        refusals[factor] = decidb_cli.execute_raw(
-            f"""
+        refusals[factor] = decidb_cli.execute_raw(f"""
             SELECT id, x FROM {_OBJECTIVE_ROWS}
             DECIDE x(INT)
             SUCH THAT x <= 5 AND SUM(x) <= 7
             MAXIMIZE SUM(x) + {factor} * SUM(x)
-        """
-        ).stderr
+        """).stderr
     assert error_kind(refusals["w"]) == "Binder Error", refusals["w"]
     assert error_kind(refusals["0 * w"]) == error_kind(refusals["w"]), refusals
 

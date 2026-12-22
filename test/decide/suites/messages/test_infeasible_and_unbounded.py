@@ -119,12 +119,10 @@ class TestInfeasibleModels:
             verdict=INFEASIBLE,
         )
 
-        data = duckdb_conn.execute(
-            """
+        data = duckdb_conn.execute("""
             SELECT CAST(l_quantity AS DOUBLE)
             FROM lineitem WHERE l_orderkey < 10
-        """
-        ).fetchall()
+        """).fetchall()
         oracle_solver.create_model("infeas_when_forces_zero")
         vnames = [f"x_{i}" for i in range(len(data))]
         for i, v in enumerate(vnames):

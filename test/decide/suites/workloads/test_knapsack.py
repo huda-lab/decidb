@@ -23,15 +23,13 @@ def test_q01_knapsack_binary(decidb_cli, duckdb_conn, oracle_solver):
     decidb_result, decidb_cols = decidb_cli.execute(sql)
 
     # Oracle data
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT),
                CAST(l_linenumber AS BIGINT),
                CAST(l_extendedprice AS DOUBLE),
                CAST(l_quantity AS DOUBLE)
         FROM lineitem WHERE l_orderkey < 100
-    """
-    ).fetchall()
+    """).fetchall()
 
     # Build oracle model
     oracle_solver.create_model("q01_knapsack")

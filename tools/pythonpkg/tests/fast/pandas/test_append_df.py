@@ -35,11 +35,9 @@ class TestAppendDF(object):
     @pytest.mark.parametrize('pandas', [NumpyPandas(), ArrowPandas()])
     def test_append_by_name_quoted(self, pandas):
         con = decidb.connect()
-        con.execute(
-            """
+        con.execute("""
             create table tbl ("needs to be quoted" integer, other varchar)
-        """
-        )
+        """)
         df_in = pandas.DataFrame({"needs to be quoted": [1, 2, 3]})
         con.append('tbl', df_in, by_name=True)
         res = con.table('tbl').fetchall()

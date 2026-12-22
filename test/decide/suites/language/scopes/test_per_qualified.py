@@ -62,15 +62,13 @@ def test_per_single_qualified_column_in_constraint(decidb_cli, duckdb_conn, orac
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(s.s_suppkey AS BIGINT),
                CAST(s.s_acctbal AS DOUBLE),
                CAST(s.s_nationkey AS BIGINT),
                n.n_name
         FROM supplier s JOIN nation n ON s.s_nationkey = n.n_nationkey
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("per_qualified_constraint")
@@ -107,15 +105,13 @@ def test_per_multi_column_all_qualified(decidb_cli, duckdb_conn, oracle_solver):
     """
     decidb_rows, decidb_cols = decidb_cli.execute(sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(s.s_suppkey AS BIGINT),
                CAST(s.s_acctbal AS DOUBLE),
                CAST(s.s_nationkey AS BIGINT),
                CAST(n.n_regionkey AS BIGINT)
         FROM supplier s JOIN nation n ON s.s_nationkey = n.n_nationkey
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
 
     oracle_solver.create_model("per_qualified_multi")
@@ -164,13 +160,11 @@ def test_per_multi_column_mixed_qualified_and_bare(decidb_cli, duckdb_conn, orac
     mixed1_rows, mixed1_cols = decidb_cli.execute(mixed1_sql)
     mixed2_rows, mixed2_cols = decidb_cli.execute(mixed2_sql)
 
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(s.s_suppkey AS BIGINT), CAST(s.s_acctbal AS DOUBLE),
                CAST(s.s_nationkey AS BIGINT), CAST(n.n_regionkey AS BIGINT)
         FROM supplier s JOIN nation n ON s.s_nationkey = n.n_nationkey
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
     oracle_solver.create_model("per_mixed_qualified")
     for i in range(n):

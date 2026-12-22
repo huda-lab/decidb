@@ -49,13 +49,11 @@ def test_when_constraint_ordering_invariance(decidb_cli, duckdb_conn, oracle_sol
             AND SUM(x) <= 20
         MAXIMIZE SUM(x * l_extendedprice)
     """
-    data = duckdb_conn.execute(
-        """
+    data = duckdb_conn.execute("""
         SELECT CAST(l_orderkey AS BIGINT), CAST(l_linenumber AS BIGINT), CAST(l_extendedprice AS DOUBLE),
                CAST(l_quantity AS DOUBLE), l_returnflag
         FROM lineitem WHERE l_orderkey < 100
-    """
-    ).fetchall()
+    """).fetchall()
     n = len(data)
     oracle_solver.create_model("when_ordering_invariance")
     for i in range(n):

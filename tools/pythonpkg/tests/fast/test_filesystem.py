@@ -163,12 +163,10 @@ class TestPythonFilesystem:
 
         # setup a database to attach later
         with decidb.connect(db_path) as conn:
-            conn.execute(
-                '''
+            conn.execute('''
                 CREATE TABLE t (id int);
                 INSERT INTO t VALUES (0)
-            '''
-            )
+            ''')
 
         assert exists(db_path)
 

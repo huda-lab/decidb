@@ -22,7 +22,6 @@ from testkit.cases.scoped import ScopedModel
 from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.tolerance import ORACLE_GAP
 
-
 _S = lambda r: {"s": 1}  # noqa: E731
 _S_CAP = Scoped((_S,), "<=", (lambda r: {CONSTANT: 10},))
 _MAXIMIZE_S = ScopedObjective(ObjSense.MAXIMIZE, (_S,))
@@ -83,15 +82,13 @@ def test_query_wide_decision_beside_per_data_reducer(decidb_cli, scope_solver):
 
 def test_row_scoped_decision_inside_reducer_remains_legal(decidb_cli, duckdb_conn, oracle_solver):
     """Row scope is legal when the reducer owns the row-to-one collapse."""
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, p, x
         FROM (VALUES (1, 1), (2, 2), (3, 3)) t(id, p)
         DECIDE x(INT)
         SUCH THAT SUM(p * x) <= 6 AND x <= 3
         MAXIMIZE SUM(x)
-    """
-    )
+    """)
     data = duckdb_conn.execute("SELECT id, p FROM (VALUES (1, 1), (2, 2), (3, 3)) t(id, p)").fetchall()
     oracle_solver.create_model("row_scoped_inside_reducer")
     for i in range(len(data)):
@@ -129,15 +126,10 @@ def test_row_scoped_decision_beside_data_reducer_answers(decidb_cli, scope_solve
 def test_keyed_decision_beside_global_reducer_answers(decidb_cli, duckdb_conn, scope_solver):
     """``SUM(c.c_acctbal) + y <= 1e9`` with a decision per nation is generated once per row
     (D30): each row bounds its nation's y."""
-    rows = [
-        dict(zip(("c_custkey", "n_nationkey", "c_acctbal"), row))
-        for row in duckdb_conn.execute(
-            """
+    rows = [dict(zip(("c_custkey", "n_nationkey", "c_acctbal"), row)) for row in duckdb_conn.execute("""
         SELECT c.c_custkey, n.n_nationkey, c.c_acctbal
         FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey
-        WHERE c.c_custkey <= 20 ORDER BY c.c_custkey"""
-        ).fetchall()
-    ]
+        WHERE c.c_custkey <= 20 ORDER BY c.c_custkey""").fetchall()]
     model = ScopedModel(rows, [Decision("y", ("n_nationkey",))])
     y = lambda r: {"y": 1}  # noqa: E731
     clauses = [

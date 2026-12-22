@@ -369,14 +369,12 @@ def test_norm_l0_lower_bound_infeasible_highs(decidb_cli_highs):
 def test_norm_l0_maximize_not_inflated(decidb_cli, oracle_solver):
     # MAXIMIZE rewards z=1; with all x pinned to 0 the true max count is 0, so the
     # objective must not be inflated. The solve succeeds, judged against the exact count ...
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, x FROM (VALUES (1), (2), (3)) t(id)
         DECIDE x(REAL)
         SUCH THAT x = 0
         MAXIMIZE norm(x, 0, 100)
-    """
-    )
+    """)
     count = _count_model(oracle_solver, "norm_l0_maximize", 3, ub=0.0)
     oracle_solver.set_objective(count, ObjSense.MAXIMIZE)
     expected = oracle_solver.solve()
@@ -397,14 +395,12 @@ def test_norm_l0_maximize_not_inflated(decidb_cli, oracle_solver):
 def test_norm_l0_lower_bound_feasible_is_honest(decidb_cli, oracle_solver):
     # A genuinely feasible `>= 2`: the returned solution must have at least two
     # actually-nonzero rows (the constraint is met by real nonzeros, not phantom z).
-    rows, cols = decidb_cli.execute(
-        """
+    rows, cols = decidb_cli.execute("""
         SELECT id, x FROM (VALUES (1), (2), (3)) t(id)
         DECIDE x(REAL)
         SUCH THAT x <= 10 AND norm(x, 0, 100) >= 2 AND SUM(x) >= 4
         MINIMIZE SUM(x)
-    """
-    )
+    """)
     count = _count_model(oracle_solver, "norm_l0_honest", 3, ub=10.0)
     oracle_solver.add_constraint(count, ">=", 2.0, name="count")
     oracle_solver.add_constraint({f"x_{i}": 1.0 for i in range(3)}, ">=", 4.0, name="sum")
