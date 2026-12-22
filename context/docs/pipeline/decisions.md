@@ -63,6 +63,11 @@ code. A ruling binds later work. Language rulings are in [`../language/decisions
 | R48 | A clause's emitted rows stay on its record (`EvaluatedConstraint::emitted_rows`): a function of the record and the column space, both fixed before the first read (2026-11-24) |
 | R49 | The objective's coefficients reach stage 06 in one form, a coefficient per instance; a per-row decision's pay a second pass, 5 ms over 2,000,000 rows (2026-11-24) |
 | R50 | R46 settled: the planner keeps two readings of a clause. The tree owns the frame columns and each reader asks it for one; the term half's frame lowering pass and the aggregate kind of frame column go, and the shared splitter is untouched (2026-11-24) |
+| R51 | Evaluation stays on one thread: the work threads could share is at most 14 % of the time outside the solver (`../performance/findings.md`), and sharing it adds code (2026-12-22) |
+| R52 | A change that leaves the design better and adds no complexity is made; one that only adds complexity is not. The backends take the model's matrix whole (2026-12-22) |
+| R53 | No check looks for constraints that can never hold. The solver reports the query infeasible, and `DIAGNOSE` proposes the repair: the refusal of a bound outside a decision's domain goes, for every decision and helper (2026-12-22) |
+| R54 | A reducer over data alone may stand inside `norm`, as a number read from the data; one over decisions stays refused. This narrows language D80 (2026-12-22) |
+| R55 | Every finding of the pipeline review (EXE-5) is resolved before 1.1.0; none is deferred (2026-12-22) |
 
 ## Open decisions
 

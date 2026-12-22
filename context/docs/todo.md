@@ -8,8 +8,16 @@ Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `op
 
 ## 2. A faster, simpler executor (one lane)
 - [ ] EXE-7 Hand the rows to the solver in one call — pipeline/07_solver/todo.md § EXE-7
-- [ ] EXE-6 Decide whether evaluation runs on several threads — pipeline/08_execution/todo.md § EXE-6
-- [ ] EXE-5 Review the pipeline for steps and code to remove — pipeline/todo.md § EXE-5 (needs: EXE-7)
+- [ ] CLN-1 Two gaps in the binder's checks — pipeline/todo.md § CLN-1
+- [ ] CLN-2 No early refusal of a bound outside the domain — pipeline/todo.md § CLN-2
+- [ ] CLN-3 Binder: one dispatch, one walk per rule — pipeline/todo.md § CLN-3
+- [ ] CLN-4 Grammar and transformer: each action once — pipeline/todo.md § CLN-4
+- [ ] CLN-5 One way to canonicalize a clause — pipeline/todo.md § CLN-5
+- [ ] CLN-6 Execution: state and branches nothing reads — pipeline/todo.md § CLN-6
+- [ ] CLN-7 An F node reads each row once — pipeline/todo.md § CLN-7
+- [ ] CLN-8 Formulation: what aliases, carries nothing or predates its replacement — pipeline/todo.md § CLN-8
+- [ ] CLN-9 Solver and elastic engine: one of each — pipeline/todo.md § CLN-9
+- [ ] CLN-10 Docs and comments that state what the code does not — pipeline/todo.md § CLN-10
 
 ## 3. Master matches the paper: language (one lane)
 - [ ] PAP-1 Accept a decision's type without parentheses — operations/todo.md § PAP-1

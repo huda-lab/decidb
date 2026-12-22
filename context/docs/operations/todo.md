@@ -242,9 +242,9 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) Â
 - **Problem.** The page describes 1.0.0, and its testing section describes the suite before its redesign. The server
   sweep it quotes, 7 to 277 times, is not the paper's.
 - **Change.** The testing section from `../testing/README.md`, the benchmark section with the run of PAP-10, and what
-  EXE-5 to EXE-7 change in the pipeline it describes. Wording that says "1.0" names the release the page describes. The
+  EXE-7 and the CLN tasks change in the pipeline it describes. Wording that says "1.0" names the release the page describes. The
   page names no source file.
-- **Needs.** PAP-10 and the EXE tasks.
+- **Needs.** PAP-10, EXE-7 and the CLN tasks.
 - **Done when.** Each number on the page is in a committed result, and the page holds no path into the repository.
 
 ## WEB-5 â€” Rebuild the browser engine from the release
