@@ -482,8 +482,8 @@ source clause (display), the removal group (the atomic DROP identity) and the re
 execution numbers every clause it evaluates -- the lowered clauses, then under DIAGNOSE the folded (singleton-row)
 bounds' clauses -- so no two clauses share one). It is a Value Object, held by composition and copied whole, as LLVM
 copies a `DebugLoc`, so a site that copies an origin cannot drop one of the ids. Every record that describes a row (a
-clause row, a model row, a `GeneralConstraint`, a bilinear link) holds its origin as `provenance.origin` (the
-link, as `origin`). A row's provenance is kept whole under `DIAGNOSE` and cut to the source clause otherwise
+clause row, a model row, a `GeneralConstraint`, a bilinear link) holds its origin, as `provenance.origin` where it
+has a provenance and as `origin` in the link and the native construct. A row's provenance is kept whole under `DIAGNOSE` and cut to the source clause otherwise
 (`ConstraintProvenance::ClauseOnly`).
 
 **A clause row carries its provenance from the emitter.** `EvaluatedConstraint::provenance` holds the origin and the

@@ -788,9 +788,6 @@ static void BuildModelClauseRows(SolverModel &model, SolverInput &input, const V
 		row.provenance = KeptProvenance(input, row.provenance);
 	}
 	model.general_constraints = std::move(input.general_constraints);
-	for (auto &construct : model.general_constraints) {
-		construct.provenance = KeptProvenance(input, construct.provenance);
-	}
 }
 
 SolverModel SolverModel::Build(SolverInput &input, const VarIndexer &indexer) {

@@ -168,23 +168,13 @@ TEST_CASE("DeciDB F2 constraint provenance", "[decidb][query_diagnostics][proven
 		provenance.origin.repair_group_id = 11;
 		input.global_rows.AddTerm(0, 1.0);
 		input.global_rows.EndRow('<', 100.0, input.global_rows.AddOrigin(input.diagnose, provenance));
-		GeneralConstraint general;
-		general.result_column = 1;
-		general.argument_columns = {0};
-		general.provenance.origin.source_clause_id = 9;
-		general.provenance.origin.repair_group_id = 13;
-		input.general_constraints.push_back(std::move(general));
 
 		SolverModel model = BuildModel(input);
 
 		REQUIRE(model.rows.Count() == 2);
 		CHECK(model.rows[0].provenance.origin.source_clause_id == 7);
 		CHECK(model.rows[1].provenance.origin.source_clause_id == 5);
-		REQUIRE(model.general_constraints.size() == 1);
-		CHECK(model.general_constraints[0].provenance.origin.source_clause_id == 9);
-		const duckdb::vector<ConstraintProvenance> kept {model.rows[0].provenance, model.rows[1].provenance,
-		                                                 model.general_constraints[0].provenance};
-		for (auto &prov : kept) {
+		for (auto &prov : model.rows.origins) {
 			CHECK(prov.origin.repair_group_id == DConstants::INVALID_INDEX);
 			CHECK(prov.kind == ConstraintKind::USER_PARAMETER);
 			CHECK(prov.shape == ElasticShape::UNSET);
@@ -202,7 +192,7 @@ TEST_CASE("DeciDB F2 constraint provenance", "[decidb][query_diagnostics][proven
 		GeneralConstraint general;
 		general.result_column = 1;
 		general.argument_columns = {0};
-		general.provenance.origin.repair_group_id = 13;
+		general.origin.repair_group_id = 13;
 		input.general_constraints.push_back(std::move(general));
 
 		SolverModel model = BuildModel(input);
@@ -213,8 +203,7 @@ TEST_CASE("DeciDB F2 constraint provenance", "[decidb][query_diagnostics][proven
 		CHECK(prov.typed_k == 10.0);
 		CHECK(prov.is_aggregate);
 		REQUIRE(model.general_constraints.size() == 1);
-		CHECK(model.general_constraints[0].provenance.kind == ConstraintKind::STRUCTURAL);
-		CHECK(model.general_constraints[0].provenance.origin.repair_group_id == 13);
+		CHECK(model.general_constraints[0].origin.repair_group_id == 13);
 	}
 
 	SECTION("the constant of a row's left side moves to its bound") {

@@ -236,6 +236,8 @@ double ReadAbsArgument(const AbsLinkSpec &link, const VarIndexer &indexer, idx_t
 			             records.coefficients[t]);
 		}
 	}
+	columns.clear();
+	coefficients.clear();
 	argument.Flush(columns, coefficients);
 	return records.EffectiveBound(e);
 }
@@ -259,9 +261,9 @@ void ExpandAbs(SolverInput &input, const VarIndexer &indexer, const AbsLinkSpec 
 	const double relax_neg = 2.0 * std::max(0.0, -link.inner_lo); // A1
 	const double relax_pos = 2.0 * std::max(0.0, link.inner_hi);  // A2
 	SparseCoeffAccumulator argument;
+	vector<int> columns;
+	vector<double> coefficients;
 	for (idx_t e = 0; e < operand.records.Count(); e++) {
-		vector<int> columns;
-		vector<double> coefficients;
 		const double k = ReadAbsArgument(link, indexer, e, written, argument, columns, coefficients);
 		const int aux =
 		    static_cast<int>(indexer.InstanceColumn(link.aux_idx, operand.records.InstanceOf(e, link.aux_idx)));
@@ -296,6 +298,9 @@ void StateAbsNatively(SolverInput &input, const VarIndexer &indexer, const Insta
 	const idx_t row_origin =
 	    rows.AddOrigin(input.diagnose, ConstraintProvenance::Structural(operand.provenance.origin));
 	SparseCoeffAccumulator argument;
+	vector<int> columns;
+	vector<double> coefficients;
+	input.general_constraints.reserve(input.general_constraints.size() + operand.records.Count());
 	for (idx_t e = 0; e < operand.records.Count(); e++) {
 		// `t = inner`, boxed by THIS ROW's own reach -- the same per-row walk native MIN/MAX boxes its argument
 		// columns with, rather than one table-wide magnitude reused for every row. The wider box is not free: a slack
@@ -306,8 +311,6 @@ void StateAbsNatively(SolverInput &input, const VarIndexer &indexer, const Insta
 		// walk swaps its two ends. Skipping the auxiliary is what makes this the range of the expression rather than
 		// of the row.
 		auto vars = DecideRowSignedRange(operand, e, input.lower_bounds, input.upper_bounds, link.aux_idx, &instances);
-		vector<int> columns;
-		vector<double> coefficients;
 		const double k = ReadAbsArgument(link, indexer, e, written, argument, columns, coefficients);
 		// Each end on its own. A row open on one side still contributes its closed side, and a row whose contributors
 		// are all bounded gets a real box even when some other row's are not -- which the one interval could not
@@ -338,7 +341,7 @@ void StateAbsNatively(SolverInput &input, const VarIndexer &indexer, const Insta
 		gc.result_column =
 		    static_cast<int>(indexer.InstanceColumn(link.aux_idx, operand.records.InstanceOf(e, link.aux_idx)));
 		gc.argument_columns.push_back(static_cast<int>(t_idx));
-		gc.provenance.origin = operand.provenance.origin;
+		gc.origin = operand.provenance.origin;
 		input.general_constraints.push_back(std::move(gc));
 	}
 }

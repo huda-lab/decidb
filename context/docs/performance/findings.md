@@ -119,6 +119,11 @@ runs, Q4 of two), alternating the builds; the peak includes Gurobi's own model:
 
 `GRBaddconstr` per row is unchanged (Q10, 670 → 680 ms).
 
+**A native ABS's rows** (`formulation.abs`, Q10's 2M ABS constraints, three runs): 250 → 130 ms and 6.2 → 5.9 GB at the
+peak, from a `GeneralConstraint` that holds its origin's ids instead of a whole `ConstraintProvenance`, their vector
+reserved once, and one pair of scratch vectors for the argument. What is left is the walk of each row's reach.
+Reserving the new columns and rows as well gained about 5 %, inside the noise, and is not in the code.
+
 **A helper decision's box, per instance.** Two groups of 200 rows, `x(REAL)` in [0, 10]; group 1 `v` in [1, 10],
 group 2 in [1e4, 1e5], so the MAX helper's reach is [0, 99.2] and [0, 988,340]. The cover model comes from an
 uncommitted switch that sets every instance's reach to the cover (its model dump shows a helper's `ub` 99.2 → 988,340

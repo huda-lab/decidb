@@ -645,9 +645,9 @@ struct GeneralConstraint {
 	int result_column = -1;
 	//! Flat columns of the construct's arguments. ABS takes exactly one.
 	vector<int> argument_columns;
-	//! Clause origin. A native construct has no matrix row for the elastic engine to slacken, but it still has to be
-	//! nameable.
-	ConstraintProvenance provenance = ConstraintProvenance::Structural();
+	//! The clause it came from. A native construct has no matrix row for the elastic engine to slacken, but a diagnosis
+	//! still names it and omits it with the clause.
+	DecideRowOrigin origin;
 };
 
 //! One end of an instance's reach (`SolverInput::instance_reach_lower` / `instance_reach_upper`): the value stored for

@@ -91,8 +91,17 @@ DecideDiagnostic DiagnoseUnbounded(const UnboundedDiagnosisInput &input) {
 	return BuildUnboundedDiagnostic(escapes);
 }
 
-static bool IsDropped(const ConstraintProvenance &provenance, const std::set<idx_t> &dropped) {
-	auto group_id = provenance.origin.removal_group_id;
+static const DecideRowOrigin &OriginOf(const GeneralConstraint &construct) {
+	return construct.origin;
+}
+
+template <class ROW>
+static const DecideRowOrigin &OriginOf(const ROW &row) {
+	return row.provenance.origin;
+}
+
+static bool IsDropped(const DecideRowOrigin &origin, const std::set<idx_t> &dropped) {
+	auto group_id = origin.removal_group_id;
 	return group_id != DConstants::INVALID_INDEX && dropped.find(group_id) != dropped.end();
 }
 
@@ -101,7 +110,7 @@ static void DropTaggedEntries(vector<T> &entries, const std::set<idx_t> &dropped
 	vector<T> retained;
 	retained.reserve(entries.size());
 	for (auto &entry : entries) {
-		if (!IsDropped(entry.provenance, dropped)) {
+		if (!IsDropped(OriginOf(entry), dropped)) {
 			retained.push_back(std::move(entry));
 		}
 	}
@@ -114,7 +123,7 @@ SolverModel DropRemovalGroups(const SolverModel &base, const std::set<idx_t> &re
 	retained.origins = base.rows.origins;
 	for (idx_t r = 0; r < base.rows.Count(); r++) {
 		const auto row = base.rows[r];
-		if (!IsDropped(row.provenance, removal_group_ids)) {
+		if (!IsDropped(OriginOf(row), removal_group_ids)) {
 			retained.AddTerms(row.terms);
 			retained.KeepRow(row.sense, row.rhs, base.rows.origin_of[r]);
 		}
@@ -741,24 +750,24 @@ struct RemovalGroupInfo {
 
 static vector<RemovalGroupInfo> CollectRemovalGroups(const SolverModel &model) {
 	std::map<idx_t, RemovalGroupInfo> by_group;
-	auto record = [&](const ConstraintProvenance &prov) {
-		if (prov.origin.removal_group_id == DConstants::INVALID_INDEX) {
+	auto record = [&](const DecideRowOrigin &origin) {
+		if (origin.removal_group_id == DConstants::INVALID_INDEX) {
 			return;
 		}
-		auto entry = by_group.emplace(prov.origin.removal_group_id,
-		                              RemovalGroupInfo {prov.origin.removal_group_id, prov.origin.source_clause_id});
+		auto entry = by_group.emplace(origin.removal_group_id,
+		                              RemovalGroupInfo {origin.removal_group_id, origin.source_clause_id});
 		if (!entry.second && entry.first->second.source_clause_id == DConstants::INVALID_INDEX) {
-			entry.first->second.source_clause_id = prov.origin.source_clause_id;
+			entry.first->second.source_clause_id = origin.source_clause_id;
 		}
 	};
 	for (idx_t r = 0; r < model.rows.Count(); r++)
-		record(model.rows[r].provenance);
+		record(OriginOf(model.rows[r]));
 	for (const auto &row : model.quadratic_constraints)
-		record(row.provenance);
+		record(OriginOf(row));
 	for (const auto &row : model.indicator_constraints)
-		record(row.provenance);
+		record(OriginOf(row));
 	for (const auto &row : model.general_constraints)
-		record(row.provenance);
+		record(OriginOf(row));
 	vector<RemovalGroupInfo> result;
 	for (const auto &entry : by_group) {
 		result.push_back(entry.second);

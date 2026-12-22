@@ -912,7 +912,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		model.indicator_constraints.push_back(IndicatorConstraint());
 
 		GeneralConstraint general;
-		general.provenance.origin.removal_group_id = 7;
+		general.origin.removal_group_id = 7;
 		model.general_constraints.push_back(general);
 		model.general_constraints.push_back(GeneralConstraint());
 

@@ -123,6 +123,7 @@ void FormulateModel(SolverInput &input, const FormulationBox &box, VarIndexer &v
 	DeriveBilinearAuxiliaryBounds(input, box, decide_var_names);
 	DeriveAbsAuxiliaryBounds(input, var_indexer, decide_var_names, !native_abs.available);
 
+	phase.Next("formulation.abs");
 	EmitAbsConstraints(input, var_indexer, native_abs);
 
 	// The helper decisions' definitions: an equality row per group for SUM/AVG, an
