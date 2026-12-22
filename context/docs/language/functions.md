@@ -195,8 +195,9 @@ mechanics (Big-M constants, envelope rows, McCormick corners) belong to stages 0
   decision under anything else is an opaque term or a shape-check refusal, never read as a plain variable. Tests:
   `suites/language/constraints/test_per_row.py`.
 - **`IN` on a decision** binds as a marker; `RewriteInDomain` (`decide_rewrite_norm_in.cpp`) lowers it to K binaries
-  with `Σ z = 1` and `x = Σ v·z`. `x IN (0, 1)` on a `BOOL` is dropped; `x IN (v)` becomes `x = v`. Large K grows the
-  model; a range is cheaper when it fits.
+  with `Σ z = 1` and `x = Σ v·z`. `x IN (0, 1)` on a `BOOL` is dropped; `x IN (v)` becomes `x = v`. A NULL
+  value written in the list is refused as any written NULL bound is; a NULL read from data skips the row. Large K
+  grows the model; a range is cheaper when it fits.
 - **`norm`.** The binder keeps it as a marker (a reducer with no function); canonicalization replaces orders 1, 2 and
   `'inf'` with their
   definitions (keeping the order in the reducer's `norm` field so text reads `norm(...)`), and `RewriteNorm` lowers

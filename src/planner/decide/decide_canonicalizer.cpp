@@ -1043,8 +1043,15 @@ void DecideCanonicalizer::CanonicalizeClause(BoundDecideClause &clause) const {
 	clause.EnumerateExpressions([&](unique_ptr<Expression> &expression) { DesugarNorms(expression); });
 	NormalizeProducts(context, decide_index, clause.body);
 	if (clause.body->GetExpressionClass() == ExpressionClass::BOUND_COMPARISON) {
-		CanonicalizeComparison(clause.body->Cast<BoundComparisonExpression>());
-		RefuseNullBound(clause);
+		auto &comparison = clause.body->Cast<BoundComparisonExpression>();
+		CanonicalizeComparison(comparison);
+		RefuseNullBound(clause, *comparison.right);
+	} else if (clause.body->type == ExpressionType::COMPARE_IN) {
+		// Each value of an IN is a bound: `x IN (1, v)` is `x = 1` or `x = v`.
+		auto &in = clause.body->Cast<BoundOperatorExpression>();
+		for (idx_t i = 1; i < in.children.size(); i++) {
+			RefuseNullBound(clause, *in.children[i]);
+		}
 	}
 	clause.query_wide_bound = BoundIsQueryWide(*clause.body);
 	ClassifyClause(clause);
@@ -1328,11 +1335,10 @@ void DecideCanonicalizer::ClassifyClause(BoundDecideClause &clause) const {
 	clause.group_key = group_key;
 }
 
-void DecideCanonicalizer::RefuseNullBound(const BoundDecideClause &clause) const {
+void DecideCanonicalizer::RefuseNullBound(const BoundDecideClause &clause, const Expression &right) const {
 	// A foldable bound is the one case whose NULL result is knowable at planning
 	// time. Do not execute subqueries or speculate about nullable data columns here:
 	// execution refuses those.
-	auto &right = *clause.body->Cast<BoundComparisonExpression>().right;
 	Value value;
 	if (!right.IsFoldable() || !ExpressionExecutor::TryEvaluateScalar(context, right, value) || !value.IsNull()) {
 		return;

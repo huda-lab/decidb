@@ -404,8 +404,8 @@ private:
 	Placement Classify(const Expression &expr) const;
 
 	bool ReferencesDecideVar(const Expression &expr) const;
-	//! Refuse a comparison whose bound is NULL before the query runs.
-	void RefuseNullBound(const BoundDecideClause &clause) const;
+	//! Refuse `right`, a bound of `clause`, where it is NULL before the query runs.
+	void RefuseNullBound(const BoundDecideClause &clause, const Expression &right) const;
 	//! Replace every norm marker with an expression for a definition by that definition.
 	void DesugarNorms(unique_ptr<Expression> &expr) const;
 	unique_ptr<Expression> BindAggregate(DecideReducerKind kind, unique_ptr<Expression> child) const;

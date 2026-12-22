@@ -721,6 +721,8 @@ class TestBinderErrors:
             # A bound canonicalization rebuilt has no place of its own: the error points at the clause.
             ("x + 3 <= CAST(NULL AS DOUBLE)", "<="),
             ("CAST(NULL AS DOUBLE) >= x + 3", ">="),
+            # A value of an `IN` list is a bound as well (`CanonicalizeClause`, the COMPARE_IN branch).
+            ("x IN (1, NULL)", "NULL"),
         ],
     )
     def test_perrow_null_rhs_rejected(self, decidb_cli, constraint, at):
