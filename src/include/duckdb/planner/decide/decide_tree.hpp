@@ -78,9 +78,6 @@ struct DecideGroupSites {
 	vector<DecideTermSite> left, right;
 };
 
-//! The stage-05 list a body was copied from (DecideBody::kind); NONE for a node of entries.
-enum class DecideBodyKind : uint8_t { NONE, CONSTRAINT, OBJECTIVE, VALUE_LINK };
-
 //! f(e1..ep, G1..Gq): the records stage 05's lowering (DecideTermLowering) writes for what a node holds, so a term
 //! keeps its identity, order, label and inputs; and where each is computed, parallel to its term vectors.
 struct DecideBody {
@@ -115,9 +112,6 @@ struct DecideBody {
 	//! A G over data's operand: its function's arguments, programs on it, which the G folds per slot; empty for any
 	//! other.
 	vector<idx_t> arguments;
-	//! The stage-05 list the body was copied from, and its place there: constraints by their place, the objective.
-	DecideBodyKind kind = DecideBodyKind::NONE;
-	idx_t order = DConstants::INVALID_INDEX;
 };
 
 //! Composite: E owns entries, G groups an operand E, and O holds ordered positions.
@@ -308,10 +302,8 @@ struct DecideTree {
 	vector<DecideKey> keys;
 	vector<KeyedScopeInfo> keyed_scopes;
 	vector<DecideVarScopeInfo> variable_scopes;
-	//! The G/O defining each helper decision, INVALID for a user decision.
+	//! The G, O or F holding each helper decision's value, INVALID for a user decision.
 	vector<idx_t> value_nodes;
-	//! Nodes defining ABS/body/indicator helpers, in written order; F nodes join the clause roots here.
-	vector<vector<idx_t>> definition_nodes;
 	//! Per keyed scope, the operand of the reducer or link it qualifies, whose instances are its classes split by what
 	//! its body reads (KeyedScopeInfo::signature); INVALID for a scope that qualifies none.
 	vector<idx_t> qualified_operands;

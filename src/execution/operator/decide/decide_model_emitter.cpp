@@ -484,41 +484,21 @@ void DecideModelEmitter::ReadAbsence(vector<KeyedMapping> &mappings) {
 		link.origin = product->origin;
 		input.bilinear_links.push_back(link);
 	}
-	// The rows defining each auxiliary (DecideConstraint::defined_var) and each helper's G, in the tree's order, which
-	// puts what defines a decision before what reads it (D88): an auxiliary or a helper a definition or a helper's
-	// member reads has its absence by then, whatever order the rewrites numbered them in.
-	vector<idx_t> position(tree.nodes.size());
-	for (idx_t i = 0; i < tree.eval_order.size(); i++) {
-		position[tree.eval_order[i]] = i;
-	}
-	auto definitions = ClauseRoots();
-	definitions.resize(tree.constraint_count);
-	definitions.insert(definitions.end(), tree.function_nodes.begin(), tree.function_nodes.end());
+	// Each auxiliary's F node and its rows, and each helper's G or O, in the tree's order, which puts what defines a
+	// decision before what reads it (D88): an auxiliary or a helper a definition or a helper's member reads has its
+	// absence by then, whatever order the rewrites numbered them in.
 	link_members.assign(tree.nodes.size(), LinkMembers());
-	for (auto node : tree.eval_order) {
-		if (tree.nodes[node]->Linked()) {
-			definitions.push_back(node);
-		}
-	}
-	std::sort(definitions.begin(), definitions.end(),
-	          [&](idx_t left, idx_t right) { return position[left] < position[right]; });
-	for (auto root : definitions) {
-		auto &node = *tree.nodes[root];
+	for (auto index : tree.eval_order) {
+		auto &node = *tree.nodes[index];
 		if (node.kind == DecideNodeKind::FUNCTION) {
-			FunctionAbsence(root);
+			FunctionAbsence(index);
 			for (auto row : node.Cast<DecideFunctionNode>().rows) {
 				DefinitionAbsence(row, tree.ValueVar(node));
 			}
-		} else if (tree.OwnedBy(node, DecideHelperKind::L0_INDICATOR) ||
-		           tree.OwnedBy(node, DecideHelperKind::DEFINITION)) {
-			// The owning F node resolves absence from its linked rows.
 		} else if (node.Linked()) {
 			const auto scope = tree.variable_scopes[tree.ValueVar(node)].keyed_scope_idx;
-			scope_rows[scope] = HelperRows(root);
+			scope_rows[scope] = HelperRows(index);
 			mappings[scope] = scope_rows[scope].Close(num_rows);
-		} else if (node.compiled.clause && node.compiled.clause->defined_var != DConstants::INVALID_INDEX &&
-		           !tree.OwnedBy(node, DecideHelperKind::ABS)) {
-			DefinitionAbsence(root, node.compiled.clause->defined_var);
 		}
 	}
 	// A product's auxiliary has none where a factor has none (DecideAbsence::At), which stage 06 reads too. One per
@@ -552,18 +532,17 @@ void DecideModelEmitter::FunctionAbsence(idx_t function) {
 	if (variable < tree.variable_scopes.size() && tree.variable_scopes[variable].IsGlobal()) {
 		return;
 	}
-	auto &absent = absent_reads[variable];
-	vector<bool> present(num_rows, false);
+	vector<bool> absent(num_rows, true);
 	const auto &container = descent.Containers()[function];
 	for (idx_t entry = 0; entry < container.Count(); entry++) {
 		const auto row = container.rows[entry];
 		if (row < num_rows && container.groups.InAClass(container.Slot(entry))) {
-			present[row] = true;
+			absent[row] = false;
 		}
 	}
-	absent.assign(num_rows, false);
-	for (idx_t row = 0; row < num_rows; row++) {
-		absent[row] = !present[row];
+	const std::vector<bool> &flags = absent;
+	if (std::find(flags.begin(), flags.end(), true) != flags.end()) {
+		absent_reads[variable] = std::move(absent);
 	}
 }
 
@@ -741,7 +720,7 @@ void DecideModelEmitter::Route(EmittedClause &&clause, bool folded) {
 				if (!clause.no_exclusion.empty() && clause.no_exclusion[place]) {
 					continue;
 				}
-				const double value = clause.row.rhs_values.Get(place) * scale;
+				const double value = clause.row.rhs_values[place] * scale;
 				if (std::find(not_equal.excluded.begin() + first, not_equal.excluded.end(), value) ==
 				    not_equal.excluded.end()) {
 					not_equal.excluded.push_back(value);
@@ -862,7 +841,7 @@ EmittedClause DecideModelEmitter::Rows(idx_t root, bool counted) {
 	auto &records = evaluated.records;
 	const auto written = Written(clause);
 	const auto &variables = evaluated.term_variables;
-	const bool admits = evaluated.admitted_lower.logical_size != 0;
+	const bool admits = !evaluated.admitted_lower.empty();
 	// Read through raw pointers: the loop runs once per kept row, and each index is a place or an entry of the lists
 	// it walks.
 	const auto groups = evaluated.row_group_ids.empty() ? nullptr : evaluated.row_group_ids.data();
@@ -897,12 +876,12 @@ EmittedClause DecideModelEmitter::Rows(idx_t root, bool counted) {
 		}
 		records.term_begin.push_back(records.variables.size());
 		records.constants.push_back(constant);
-		records.bounds.push_back(!bound_is_read ? evaluated.rhs_values.Get(place) : read ? bounds[entry] : 0.0);
+		records.bounds.push_back(!bound_is_read ? evaluated.rhs_values[place] : read ? bounds[entry] : 0.0);
 		records.groups.push_back(groups ? groups[place] : DConstants::INVALID_INDEX);
 		records.data_rows.push_back(row);
 		if (admits) {
-			records.admitted_lower.push_back(evaluated.admitted_lower.Get(place));
-			records.admitted_upper.push_back(evaluated.admitted_upper.Get(place));
+			records.admitted_lower.push_back(evaluated.admitted_lower[place]);
+			records.admitted_upper.push_back(evaluated.admitted_upper[place]);
 		}
 		// A row's product groups are read at its place.
 		if (!result.products.empty()) {
@@ -1190,7 +1169,7 @@ vector<double> DecideModelEmitter::Numbers(const Part &part, const vector<bool> 
 }
 
 void DecideModelEmitter::ReadBesideReducers(const Part &part, const vector<pair<idx_t, idx_t>> &rows,
-                                            CoefficientColumn &column, vector<bool> &null_rows) {
+                                            vector<double> &column, vector<bool> &null_rows) {
 	const auto root = part.site.node;
 	const auto &tested = columns.Tested(root);
 	vector<bool> nulls(tested.size(), false);
@@ -1199,11 +1178,11 @@ void DecideModelEmitter::ReadBesideReducers(const Part &part, const vector<pair<
 	if (part.term) {
 		absent_reads.Add(*part.term);
 	}
-	column.AssignDense(rows.size());
+	column.assign(rows.size(), 0.0);
 	for (idx_t place = 0; place < rows.size(); place++) {
 		const auto read = rows[place];
 		if (tested[read.second]) {
-			column.Set(place, numbers[read.second]);
+			column[place] = numbers[read.second];
 		}
 		null_rows[place] = null_rows[place] || nulls[read.second] || absent_reads.At(read.first);
 	}
@@ -1215,7 +1194,7 @@ vector<pair<idx_t, idx_t>> DecideModelEmitter::ReadRows(idx_t site, const vector
 	return rows;
 }
 
-vector<bool> DecideModelEmitter::ReadInReducer(const Part &part, CoefficientColumn &column, TermFilterState &filter,
+vector<bool> DecideModelEmitter::ReadInReducer(const Part &part, vector<double> &column, TermFilterState &filter,
                                                vector<bool> &null_rows) {
 	auto &site = part.site;
 	// Its member tests are its filter's NULL tests of what its body reads and of its decisions' keys, so every
@@ -1232,8 +1211,8 @@ vector<bool> DecideModelEmitter::ReadInReducer(const Part &part, CoefficientColu
 	// still raises here.
 	const auto numbers = Numbers(part, present, &nulls);
 	vector<bool> members;
-	column.AssignDense(placed);
-	const auto coefficients = column.MutableDense().data();
+	column.assign(placed, 0.0);
+	const auto coefficients = column.data();
 	const auto values = numbers.data();
 	const std::vector<bool> &null_entries = nulls;
 	std::vector<bool> &nulled = null_rows;
@@ -1417,7 +1396,7 @@ EmittedClause DecideModelEmitter::Groups(idx_t root, bool counted) {
 		TakeTightestFrameBound(evaluated.comparison_type, RenderDecideSource(*clause.rhs_expr, names),
 		                       DecideSpanLocation(op.display.source_text, clause.rhs_expr->GetQueryLocation()),
 		                       bound_null, kept_row_group_ids, evaluated.row_group_ids, evaluated.num_groups,
-		                       evaluated.group_names, input.key_values, evaluated.rhs_values.MutableDense(), null_rows);
+		                       evaluated.group_names, input.key_values, evaluated.rhs_values, null_rows);
 	}
 	DecideAbsence::SkipNullInstances(null_rows, true, kept, evaluated.row_group_ids, evaluated.num_groups);
 	if (counted) {
@@ -1454,8 +1433,8 @@ vector<bool> DecideModelEmitter::GroupBound(idx_t root, const vector<pair<idx_t,
 	}
 	vector<bool> nulls(container.Count(), false);
 	auto bound = columns.Numbers(root, body.rhs, reads, &nulls);
-	evaluated.rhs_values.AssignDense(kept);
-	const auto values = evaluated.rhs_values.MutableDense().data();
+	evaluated.rhs_values.assign(kept, 0.0);
+	const auto values = evaluated.rhs_values.data();
 	const auto computed = bound.data();
 	// A grouped `<>` excludes each value its rows' bounds take (language/guide.md §6.4): a NULL one excludes none, and
 	// its row stays a member of the group's sum. Every `<>` here is one (a MIN or MAX under `<>` is refused), and keeps
@@ -1507,13 +1486,13 @@ void DecideModelEmitter::Admit(const DecideBody &body, EvaluatedClauseColumns &e
 	auto &members = columns.Tested(site);
 	const auto lower = columns.Numbers(site, body.lower, members, nullptr);
 	const auto upper = columns.Numbers(site, body.upper, members, nullptr);
-	evaluated.admitted_lower.AssignDense(placed);
-	evaluated.admitted_upper.AssignDense(placed);
+	evaluated.admitted_lower.assign(placed, 0.0);
+	evaluated.admitted_upper.assign(placed, 0.0);
 	for (auto read : DecideEntryRows(tree, descent, site)) {
 		const auto place = place_of_row[read.first];
 		if (place != DConstants::INVALID_INDEX) {
-			evaluated.admitted_lower.Set(place, lower[read.second]);
-			evaluated.admitted_upper.Set(place, upper[read.second]);
+			evaluated.admitted_lower[place] = lower[read.second];
+			evaluated.admitted_upper[place] = upper[read.second];
 		}
 	}
 }
@@ -1532,7 +1511,7 @@ void DecideModelEmitter::Polynomial(idx_t root, const vector<pair<idx_t, idx_t>>
 		out.weight_sign = group.weight_sign;
 		// Its weight, 0 on a row it does not read, then each form term's coefficient, each read as a term in its
 		// place is: beside the reducers, or in one.
-		auto read = [&](const Part &part, CoefficientColumn &column) {
+		auto read = [&](const Part &part, vector<double> &column) {
 			if (part.site.node == root) {
 				ReadBesideReducers(part, rows, column, null_rows);
 			} else {
@@ -1542,7 +1521,7 @@ void DecideModelEmitter::Polynomial(idx_t root, const vector<pair<idx_t, idx_t>>
 		};
 		read(Part(sites.weight, group.qualifier_scope_idx, group.sign), out.weight);
 		auto read_form = [&](const vector<DecideTerm> &terms, const vector<DecideTermSite> &form,
-		                     vector<idx_t> &variables, vector<CoefficientColumn> &coefficients,
+		                     vector<idx_t> &variables, vector<vector<double>> &coefficients,
 		                     vector<TermInstances> &instances) {
 			for (idx_t t = 0; t < terms.size(); t++) {
 				auto &term = terms[t];
@@ -1655,7 +1634,7 @@ void DecideModelEmitter::ReadObjective(vector<TermFilterState> &linear_filters,
 		std::vector<bool> &read_rows = filter.mask;
 		vector<bool> part_rows;
 		auto read_form = [&](const vector<DecideTerm> &terms, const vector<DecideTermSite> &form,
-		                     vector<idx_t> &variables, vector<CoefficientColumn> &columns_out,
+		                     vector<idx_t> &variables, vector<vector<double>> &columns_out,
 		                     vector<TermInstances> &instances) {
 			columns_out.resize(terms.size());
 			for (idx_t t = 0; t < terms.size(); t++) {
@@ -1672,7 +1651,7 @@ void DecideModelEmitter::ReadObjective(vector<TermFilterState> &linear_filters,
 		read_form(group.right, sites.right, out.right_variables, out.right_coefficients, out.right_instances);
 		for (idx_t row = 0; row < num_rows; row++) {
 			if (!read_rows[row]) {
-				out.weight.Set(row, 0.0);
+				out.weight[row] = 0.0;
 			}
 		}
 		AvgGroups(group.avg_scale, group.avg_group_key, group.child, site, filter);
@@ -1681,10 +1660,10 @@ void DecideModelEmitter::ReadObjective(vector<TermFilterState> &linear_filters,
 	CountProductsOnce(groups, input.objective_product_groups, &kept, num_rows);
 }
 
-void DecideModelEmitter::ObjectivePart(const Part &part, CoefficientColumn &column, vector<bool> &read_rows) {
+void DecideModelEmitter::ObjectivePart(const Part &part, vector<double> &column, vector<bool> &read_rows) {
 	auto &site = part.site;
 	read_rows.assign(num_rows, false);
-	column.AssignDense(num_rows);
+	column.assign(num_rows, 0.0);
 	// Stage 05 read a NULL coefficient as 0 (DropNullObjectiveTerms), so none is read here. An entry that reads no
 	// instance of the part's decision gives it no value, so the part is dropped there and its coefficient never read
 	// (D84). The coefficient is still evaluated on the rows the part's own scope keeps before the relation qualifier
@@ -1695,7 +1674,7 @@ void DecideModelEmitter::ObjectivePart(const Part &part, CoefficientColumn &colu
 	const auto &reads = ReadEntriesOf(site, part.qualifier_scope, present, first, selected_rows);
 	const auto numbers = Numbers(part, present, nullptr);
 	std::vector<bool> &mask = read_rows;
-	const auto values = column.MutableDense().data();
+	const auto values = column.data();
 	const auto computed = numbers.data();
 	// A part outside every reducer is read on each row the objective keeps, at its variant's entry; one in a reducer
 	// on each member of the G it ranges over, an entry of its operand, which the reducer's `when` routed and its
@@ -1711,7 +1690,7 @@ void DecideModelEmitter::ObjectivePart(const Part &part, CoefficientColumn &colu
 
 vector<TermFilterState> DecideModelEmitter::ObjectiveTerms(const vector<DecideTerm> &terms,
                                                            const vector<DecideTermSite> &sites,
-                                                           vector<CoefficientColumn> &coefficients,
+                                                           vector<vector<double>> &coefficients,
                                                            vector<idx_t> &variables) {
 	vector<TermFilterState> filters(terms.size());
 	coefficients.resize(terms.size());
@@ -1754,14 +1733,14 @@ void DecideModelEmitter::FrameMembers(idx_t node, ReducerValueMembers &out) {
 		for (idx_t e = 0; e < entries.size(); e++) {
 			reads[e] = rows[entries[e]];
 		}
-		vector<CoefficientColumn> coefficients(terms.size());
+		vector<vector<double>> coefficients(terms.size());
 		for (idx_t t = 0; t < terms.size(); t++) {
 			variable_ids.push_back(terms[t].variable_index);
 			auto numbers = columns.Numbers(node, sites[t].program, reads, nullptr);
-			coefficients[t].AssignDense(num_rows);
+			coefficients[t].assign(num_rows, 0.0);
 			for (idx_t e = 0; e < entries.size(); e++) {
 				if (reads[e]) {
-					coefficients[t].Set(entries[e], numbers[e]);
+					coefficients[t][entries[e]] = numbers[e];
 				}
 			}
 		}
@@ -2116,7 +2095,7 @@ void DecideModelEmitter::ObjectiveCoefficients() {
 		written_in[t] = true;
 		const auto &instance = objective_instances[t];
 		for (idx_t row = 0; row < num_rows; row++) {
-			const double coefficient = term_columns[t].Get(row);
+			const double coefficient = term_columns[t][row];
 			if (coefficient != 0.0) {
 				variables.push_back(variable);
 				instances.push_back(instance.At(row));
@@ -2135,20 +2114,20 @@ void DecideModelEmitter::ObjectiveCoefficients() {
 		auto &column = term_columns[t];
 		if (variable == DConstants::INVALID_INDEX) {
 			for (idx_t row = 0; row < num_rows; row++) {
-				input.objective_constant += column.Get(row);
+				input.objective_constant += column[row];
 			}
 		} else if (!written_in[t]) {
 			// Every row's coefficient counts. A term beside the reducers counts once: its coefficient is kept on
 			// one row and is 0 on the others (CountTupleTermsOnce).
 			const auto &instance = objective_instances[t];
 			for (idx_t row = 0; row < num_rows; row++) {
-				const double coefficient = column.Get(row);
+				const double coefficient = column[row];
 				if (coefficient != 0.0) {
 					add(variable, instance.At(row), coefficient);
 				}
 			}
 		}
-		column = CoefficientColumn();
+		column = vector<double>();
 	}
 	for (idx_t u = 0; u < variables.size(); u++) {
 		add(variables[u], instances[u], coefficients[u]);

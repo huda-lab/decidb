@@ -1255,7 +1255,7 @@ columns still name a decide variable in that message.
 | `ExtremumLinkSpec`, `ExtremumMemberSource` — what a link is stated from | `src/include/duckdb/decidb/formulation/ilp_linearization.hpp` |
 | `BilinearLinkSpec`, `AbsLinkSpec`, `ReducerValueLinkSpec` — the formulation tags | `src/include/duckdb/decidb/formulation/solver_input.hpp` |
 | `VarIndexer`, `SolverModel` | `src/include/duckdb/decidb/formulation/ilp_model.hpp` |
-| `SolverInput`, `ModelRows`, `EvaluatedConstraint`, `NotEqualClause`, `QuadraticClause`, `ConstraintProvenance`, `CoefficientColumn` | `src/include/duckdb/decidb/formulation/solver_input.hpp` |
+| `SolverInput`, `ModelRows`, `EvaluatedConstraint`, `NotEqualClause`, `QuadraticClause`, `ConstraintProvenance` | `src/include/duckdb/decidb/formulation/solver_input.hpp` |
 | `DecideRowOrigin` | `src/include/duckdb/common/decide_source_info.hpp` |
 | Golden model corpus (the characterization oracle) | `test/decide/golden/` |
 

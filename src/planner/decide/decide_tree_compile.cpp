@@ -115,8 +115,6 @@ static void NumberClauses(DecideTree &tree) {
 			continue;
 		}
 		body.clause_index = DecideIsFolded(node) ? tree.constraint_count + tree.singleton_row_count++ : constraint++;
-		body.kind = DecideBodyKind::CONSTRAINT;
-		body.order = body.clause_index;
 		SiteClause(tree, root, body);
 	}
 	// A recorded bound's repair rows come from its clause, so the repair model would open its column with nothing
@@ -128,18 +126,13 @@ static void NumberClauses(DecideTree &tree) {
 	}
 }
 
-//! Each REDUCER_VALUE helper's G or O holds its reducer's members and a frame's else terms, numbered in the order the
-//! definitions were made.
+//! Each REDUCER_VALUE helper's G or O holds its reducer's members and a frame's else terms.
 static void LinkBodies(const LogicalDecide &op, DecideTree &tree, const vector<idx_t> &definition_nodes) {
-	idx_t link = 0;
 	for (idx_t i = 0; i < definition_nodes.size(); i++) {
 		if (op.helper_definitions[i]->kind != DecideHelperKind::REDUCER_VALUE) {
 			continue;
 		}
-		auto &body = tree.nodes[definition_nodes[i]]->compiled;
-		body.kind = DecideBodyKind::VALUE_LINK;
-		body.order = link++;
-		SiteMembers(tree, definition_nodes[i], body);
+		SiteMembers(tree, definition_nodes[i], tree.nodes[definition_nodes[i]]->compiled);
 	}
 }
 
@@ -156,15 +149,11 @@ public:
 	//! A program on `site` computing `expression`, of `owner`'s body; returns its index on the site. A message about a
 	//! value that is not finite names `written`, and points at it when it has a location of its own.
 	idx_t Add(idx_t site, DecideProgramRole role, const Expression &expression, idx_t owner, int sign = 1) {
-		DecideProgram program;
-		program.role = role;
-		program.expression = Translate(site, expression);
-		program.written = expression.Copy();
+		const auto index = Push(site, role, Translate(site, expression), expression);
+		auto &program = tree.nodes[site]->programs[index];
 		program.sign = sign;
 		program.owner = owner;
-		auto &programs = tree.nodes[site]->programs;
-		programs.push_back(std::move(program));
-		return programs.size() - 1;
+		return index;
 	}
 
 	//! A term's coefficient on its site.
@@ -232,12 +221,9 @@ public:
 	void AddTests(idx_t index) {
 		auto &node = *tree.nodes[index];
 		for (idx_t i = 0; i < node.member_tests.size(); i++) {
-			DecideProgram program;
-			program.role = DecideProgramRole::TEST;
-			program.expression = TranslateTree(index, *node.member_tests[i], "a member test");
-			program.written = node.member_tests[i]->Copy();
-			node.tests.push_back(node.programs.size());
-			node.programs.push_back(std::move(program));
+			node.tests.push_back(Push(index, DecideProgramRole::TEST,
+			                          TranslateTree(index, *node.member_tests[i], "a member test"),
+			                          *node.member_tests[i]));
 		}
 	}
 
@@ -264,15 +250,20 @@ private:
 	const LogicalDecide &op;
 	DecideTree &tree;
 	const vector<idx_t> &record_nodes;
+	//! Adds to `index` the program `computed`, which `written` reads as; returns its index there.
+	idx_t Push(idx_t index, DecideProgramRole role, unique_ptr<Expression> computed, const Expression &written) {
+		DecideProgram program;
+		program.role = role;
+		program.expression = std::move(computed);
+		program.written = written.Copy();
+		auto &programs = tree.nodes[index]->programs;
+		programs.push_back(std::move(program));
+		return programs.size() - 1;
+	}
+
 	//! A program of `index`'s own computing `expression`, in the tree's terms.
 	idx_t AddValue(idx_t index, const Expression &expression, const char *what) {
-		auto &node = *tree.nodes[index];
-		DecideProgram program;
-		program.role = DecideProgramRole::VALUE;
-		program.expression = TranslateTree(index, expression, what);
-		program.written = expression.Copy();
-		node.programs.push_back(std::move(program));
-		return node.programs.size() - 1;
+		return Push(index, DecideProgramRole::VALUE, TranslateTree(index, expression, what), expression);
 	}
 
 	//! A source column's place in `site`'s layout: among its carried columns, else among its program columns, added.
@@ -391,13 +382,7 @@ public:
 			auto &programs = tree.frame_columns[j];
 			programs.node = tree.frame_nodes[column.frame];
 			auto add = [&](const Expression &expression) {
-				DecideProgram program;
-				program.role = DecideProgramRole::VALUE;
-				program.expression = Translate(programs.node, expression);
-				program.written = expression.Copy();
-				auto &node = *tree.nodes[programs.node];
-				node.programs.push_back(std::move(program));
-				return node.programs.size() - 1;
+				return Push(programs.node, DecideProgramRole::VALUE, Translate(programs.node, expression), expression);
 			};
 			if (column.kind == DecideFrameColumn::Kind::REDUCED) {
 				for (auto &argument : column.value->Cast<BoundAggregateExpression>().children) {
@@ -555,8 +540,6 @@ void CompileDecideTree(ClientContext &context, const LogicalDecide &op, DecideTr
 	for (idx_t i = 0; i < tree.nodes.size(); i++) {
 		auto &body = tree.nodes[i]->compiled;
 		if (body.objective) {
-			body.kind = DecideBodyKind::OBJECTIVE;
-			body.order = 0;
 			decide_tree_compile::SiteObjective(tree, i, body);
 		}
 	}
@@ -569,19 +552,6 @@ namespace decide_tree_compile {
 
 static string Signed(idx_t value) {
 	return value == DConstants::INVALID_INDEX ? "-1" : to_string(value);
-}
-
-static string BodyKindName(DecideBodyKind kind) {
-	switch (kind) {
-	case DecideBodyKind::CONSTRAINT:
-		return "constraints";
-	case DecideBodyKind::OBJECTIVE:
-		return "objective";
-	case DecideBodyKind::VALUE_LINK:
-		return "links";
-	default:
-		return "other";
-	}
 }
 
 static string RoleName(DecideProgramRole role) {
@@ -627,14 +597,10 @@ static void Groups(std::ostringstream &out, const vector<DecideProductGroup> &gr
 //! What a node's block holds: a clause, the objective, a G's members, or entries with programs.
 static string Head(const DecideNode &node) {
 	auto &body = node.compiled;
-	string head = body.clause                         ? "clause " + to_string(body.clause_index)
-	              : body.objective                    ? "objective"
-	              : body.kind == DecideBodyKind::NONE ? "entries"
-	                                                  : "members";
-	if (body.kind != DecideBodyKind::NONE) {
-		head += " body=" + BodyKindName(body.kind) + ":" + to_string(body.order);
-	}
-	return head;
+	return body.clause      ? "clause " + to_string(body.clause_index)
+	       : body.objective ? "objective"
+	       : node.Linked()  ? "members"
+	                        : "entries";
 }
 
 static void ClauseLines(std::ostringstream &out, const DecideConstraint &clause, const DecideBody &body) {
@@ -707,7 +673,7 @@ string DecideTree::BodiesToString() const {
 	for (idx_t i = 0; i < nodes.size(); i++) {
 		auto &node = *nodes[i];
 		auto &body = node.compiled;
-		if (body.kind == DecideBodyKind::NONE && node.programs.empty()) {
+		if (!body.clause && !body.objective && !node.Linked() && node.programs.empty()) {
 			continue;
 		}
 		out << "node " << i << " " << decide_tree_compile::Head(node) << "\n";

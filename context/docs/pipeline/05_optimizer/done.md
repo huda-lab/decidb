@@ -382,7 +382,7 @@ second. So is a term that holds a decision under anything but a bare reference
 (term extraction, `DecideLinearFormBuilder`): no rewrite lowered it, and reading it as its decision would drop the
 construct without a word.
 
-The objective's `scope.when` gives `DecideObjective::when_condition`. An AVG term with a `by` key -- a
+An AVG term with a `by` key -- a
 `sum(per K: avg(e) by (G))` the value rewrite read in place -- carries it as `avg_group_key`, so execution divides each
 row by its `G` group's count; like terms merge only with the same one (`TermsAreLike`). A decision outside the
 objective's reducers — query-wide or not — is a `NONE` term, counted once at execution, and so is a product or a square

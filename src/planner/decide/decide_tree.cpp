@@ -162,7 +162,6 @@ public:
 		tree->variable_scopes = op.bound.variable_scopes;
 		tree->keyed_scopes = op.bound.keyed_scopes;
 		tree->value_nodes.assign(op.bound.variables.size(), DConstants::INVALID_INDEX);
-		tree->definition_nodes.resize(op.bound.variables.size());
 		tree->qualified_operands.assign(op.bound.keyed_scopes.size(), DConstants::INVALID_INDEX);
 		tree->singleton_row_boxes = op.singleton_row_boxes;
 		tree->user_singleton_row_bounds = op.user_singleton_row_bounds;
@@ -323,8 +322,6 @@ public:
 		}
 	}
 
-	//! The F node of helper definition `definition_index`: a hidden root holding the helper's value, one per instance
-	//! of the helper's scope, named as a plan names the helper.
 	//! Whether `node` is a row the F node of a definition of `kind` owns (DecideTree::OwnedBy, before the tree holds
 	//! the definitions).
 	bool OwnedByFunction(const DecideNode &node, DecideHelperKind kind) const {
@@ -335,11 +332,14 @@ public:
 		return parent.kind == DecideNodeKind::FUNCTION && op.helper_definitions[parent.definition]->kind == kind;
 	}
 
+	//! The F node of helper definition `definition_index`: a hidden root holding the helper's value, one per instance
+	//! of the helper's scope, named as a plan names the helper.
 	DecideNode &FunctionNode(idx_t definition_index) {
 		const auto helper = op.helper_definitions[definition_index]->helper;
 		auto label = std::find_if(op.aux_var_expressions.begin(), op.aux_var_expressions.end(),
 		                          [&](const pair<idx_t, string> &entry) { return entry.first == helper; });
-		if (helper >= tree->variable_scopes.size() || label == op.aux_var_expressions.end()) {
+		if (helper >= tree->variable_scopes.size() || helper >= tree->value_nodes.size() ||
+		    label == op.aux_var_expressions.end()) {
 			throw InternalException("DECIDE tree: helper %llu has no scope or no label", helper);
 		}
 		auto index = NewNode<DecideFunctionNode>();
@@ -358,6 +358,7 @@ public:
 		} else if (variable_scope.IsGlobal()) {
 			node.per = DecideTreePer::ONE;
 		}
+		tree->value_nodes[helper] = index;
 		tree->function_nodes.push_back(index);
 		tree->roots.push_back(index);
 		return node;
@@ -1099,17 +1100,9 @@ private:
 		return node.compiled.clause ? node.compiled.clause->defined_var : DConstants::INVALID_INDEX;
 	}
 
+	//! What each node's own expressions read of the decisions. A reader of a helper decision waits for the node holding
+	//! its value (D88).
 	void Definitions() {
-		auto &definitions = tree->definition_nodes;
-		for (idx_t i = 0; i < tree->nodes.size(); i++) {
-			auto &node = *tree->nodes[i];
-			auto variable = DefinedVar(node);
-			if (variable < definitions.size() && !OwnedByFunction(node, DecideHelperKind::ABS) &&
-			    !OwnedByFunction(node, DecideHelperKind::L0_INDICATOR) &&
-			    !OwnedByFunction(node, DecideHelperKind::DEFINITION)) {
-				definitions[variable].push_back(i);
-			}
-		}
 		for (idx_t i = 0; i < tree->nodes.size(); i++) {
 			auto &node = *tree->nodes[i];
 			auto &variables = node.decisions;
@@ -1125,28 +1118,11 @@ private:
 				}
 			}
 			for (auto variable : variables) {
-				if (variable != DefinedVar(node)) {
-					Sources(variable, i);
+				const auto value = tree->value_nodes[variable];
+				if (variable != DefinedVar(node) && value != DConstants::INVALID_INDEX) {
+					AddIndex(node.dependencies, value);
 				}
 			}
-		}
-	}
-
-	//! A reader of a decision waits for what the decision is defined from (D88): the roots defining it, the G or O
-	//! holding its value, and for a product (BilinearLinkSpec) what each factor is defined from.
-	void Sources(idx_t variable, idx_t reader) {
-		if (variable >= tree->definition_nodes.size()) {
-			return;
-		}
-		auto &dependencies = tree->nodes[reader]->dependencies;
-		for (auto definition : tree->definition_nodes[variable]) {
-			if (definition != reader) {
-				AddIndex(dependencies, definition);
-			}
-		}
-		const auto value = tree->value_nodes[variable];
-		if (value != DConstants::INVALID_INDEX) {
-			AddIndex(dependencies, value);
 		}
 	}
 
@@ -1236,18 +1212,6 @@ void DecideTree::Verify() const {
 			if (invalid) {
 				throw InternalException("DECIDE tree has an invalid function node %llu", i);
 			}
-			DecideVarScopeInfo scope;
-			if (!variable_scopes.empty()) {
-				scope = variable_scopes[value_var];
-			}
-			const bool keyed = scope.IsKeyed();
-			const auto expected_per = scope.IsGlobal() ? DecideTreePer::ONE
-			                          : keyed          ? DecideTreePer::KEY
-			                                           : DecideTreePer::ROW;
-			const auto expected_key = keyed ? keyed_scopes[scope.keyed_scope_idx].key : DConstants::INVALID_INDEX;
-			if (node.per != expected_per || node.key != expected_key) {
-				throw InternalException("DECIDE tree function node %llu does not match its helper's scope", i);
-			}
 		}
 		if (node.key != DConstants::INVALID_INDEX && node.key >= keys.size()) {
 			throw InternalException("DECIDE tree node %llu has an invalid key", i);
@@ -1260,12 +1224,6 @@ void DecideTree::Verify() const {
 			const auto qualifier = node.Cast<DecideReducerNode>().qualifier_scope;
 			if (qualifier != DConstants::INVALID_INDEX && qualifier >= keyed_scopes.size()) {
 				throw InternalException("DECIDE tree node %llu has an invalid reducer qualifier", i);
-			}
-		}
-		for (auto child : node.children) {
-			if (child >= nodes.size() ||
-			    std::find(node.dependencies.begin(), node.dependencies.end(), child) == node.dependencies.end()) {
-				throw InternalException("DECIDE tree node %llu has an invalid child", i);
 			}
 		}
 		for (auto dependency : node.dependencies) {
@@ -1317,19 +1275,6 @@ void DecideTree::Verify() const {
 				ExpressionIterator::EnumerateChildren(expression, check);
 			};
 			check(*program.expression);
-		}
-	}
-	vector<bool> listed_functions(nodes.size(), false);
-	for (auto function : function_nodes) {
-		if (function >= nodes.size() || nodes[function]->kind != DecideNodeKind::FUNCTION ||
-		    listed_functions[function]) {
-			throw InternalException("DECIDE tree has an invalid or repeated function node");
-		}
-		listed_functions[function] = true;
-	}
-	for (idx_t i = 0; i < nodes.size(); i++) {
-		if ((nodes[i]->kind == DecideNodeKind::FUNCTION) != listed_functions[i]) {
-			throw InternalException("DECIDE tree function-node index is incomplete");
 		}
 	}
 	for (auto root : roots) {

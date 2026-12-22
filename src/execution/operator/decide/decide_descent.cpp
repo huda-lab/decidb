@@ -1116,17 +1116,15 @@ vector<idx_t> DecideDescent::DecisionClasses(idx_t variable, DataChunk &chunk, c
 		}
 	}
 	if (!missing.empty()) {
-		idx_t definition = DConstants::INVALID_INDEX;
-		if (variable < tree.definition_nodes.size() && !tree.definition_nodes[variable].empty()) {
-			definition = tree.definition_nodes[variable][0];
-		}
+		const auto definition = tree.value_nodes[variable];
+		const bool function =
+		    definition != DConstants::INVALID_INDEX && tree.nodes[definition]->kind == DecideNodeKind::FUNCTION;
 		DataChunk keys;
 		unsafe_vector<bool> present;
-		Key(definition != DConstants::INVALID_INDEX ? tree.nodes[definition]->key : tree.keyed_scopes[scope].key, chunk,
-		    missing, keys, present);
+		Key(tree.keyed_scopes[scope].key, chunk, missing, keys, present);
 		// A definition's classes are its key's, split by its signature.
 		DataChunk variants;
-		if (definition != DConstants::INVALID_INDEX) {
+		if (function) {
 			Signature(definition, chunk, missing, row_base, variants);
 		}
 		auto types = keys.GetTypes();
@@ -1321,10 +1319,8 @@ void DecideDescent::Store(idx_t node_index, DataChunk &chunk, const Reach &store
 		FrameOrder(node.Cast<DecideFrameNode>(), layout, chunk, stored, values);
 	}
 	values.SetCardinality(stored.size());
-	// An entry per row.
-	const SelectionVector *kept = FlatVector::IncrementalSelectionVector();
-	const idx_t kept_count = stored.size();
-	if (kept_count == 0) {
+	const idx_t count = stored.size();
+	if (count == 0) {
 		return;
 	}
 	if (IsSetNode(node)) {
@@ -1333,44 +1329,33 @@ void DecideDescent::Store(idx_t node_index, DataChunk &chunk, const Reach &store
 		pending.push_back(make_uniq<Pending>());
 		auto &batch = *pending.back();
 		batch.node = node_index;
-		batch.rows.rows.resize(kept_count);
-		batch.rows.parents.resize(kept_count);
-		batch.slots.resize(kept_count);
-		for (idx_t k = 0; k < kept_count; k++) {
-			const auto i = kept->get_index(k);
-			batch.rows.rows[k] = stored.rows[i];
-			batch.rows.parents[k] = stored.parents[i];
-			batch.slots[k] = slots[i];
-		}
+		batch.rows = stored;
+		batch.slots = slots;
 		if (layout.end > 0) {
-			batch.values.InitializeEmpty(container.values.Types());
-			batch.values.Slice(values, *kept, kept_count);
+			batch.values.Move(values);
 		}
 		return;
 	}
 	// Each entry is an instance of its own; a node per row's entry is its own slot too (DecideNodeGroups::per_row).
 	// Gathered a window at a time and appended whole, so the arrays' new room is written once.
 	idx_t gathered[STANDARD_VECTOR_SIZE];
-	for (idx_t k = 0; k < kept_count; k++) {
-		gathered[k] = row_base + stored.rows[kept->get_index(k)];
+	for (idx_t k = 0; k < count; k++) {
+		gathered[k] = row_base + stored.rows[k];
 	}
-	container.rows.insert(container.rows.end(), gathered, gathered + kept_count);
+	container.rows.insert(container.rows.end(), gathered, gathered + count);
 	// A slot of two nodes' is told apart by neither, and no reader reads it: only a reducer's operand's are, an E
 	// whose rows arrive in its reducer's slots alone. None is kept.
 	const auto mixed = enclosing[node_index] == MIXED_ENCLOSING;
-	for (idx_t k = 0; k < kept_count; k++) {
-		gathered[k] = mixed ? DConstants::INVALID_INDEX : stored.parents[kept->get_index(k)];
+	for (idx_t k = 0; k < count; k++) {
+		gathered[k] = mixed ? DConstants::INVALID_INDEX : stored.parents[k];
 	}
-	container.parent_slots.insert(container.parent_slots.end(), gathered, gathered + kept_count);
+	container.parent_slots.insert(container.parent_slots.end(), gathered, gathered + count);
 	if (container.groups.per_row) {
-		container.groups.per_row_slots += kept_count;
+		container.groups.per_row_slots += count;
 	} else {
-		for (idx_t k = 0; k < kept_count; k++) {
-			gathered[k] = slots[kept->get_index(k)];
-		}
-		container.slots.insert(container.slots.end(), gathered, gathered + kept_count);
+		container.slots.insert(container.slots.end(), slots.begin(), slots.begin() + count);
 	}
-	container.values.Append(values, *kept, kept_count);
+	container.values.Append(values, *FlatVector::IncrementalSelectionVector(), count);
 }
 
 const DecideDescent::Reach *DecideDescent::Gate(const DecideNode &node, DataChunk &chunk, const Reach *reaching,

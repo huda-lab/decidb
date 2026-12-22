@@ -26,11 +26,6 @@ the same unless it says otherwise; a golden that changes is read before it is re
   `BoundDecide` alone. `PlanDecide` collects through `EnumerateExpressions`. The shape has one enum.
 - Helpers that copy another go (`ReferencesDecideVariable`, `HasDecision`, `StripCasts`), and parameters only passed on.
 
-### CLN-6 — Execution: state and branches nothing reads
-- `ReadAbsence`'s unreachable branches and the list of lists with one entry; `when_condition`; `DecideBody::kind` and
-  `order`; the identity selection in `Store`; four hand-written program pushes; a full mask where nothing is absent;
-  `CoefficientColumn`, a `vector<double>` in every use but one; the restatements in `DecideTree::Verify`.
-
 ### CLN-7 — An F node reads each row once
 - A row reaches an F node as a root and again under each reader, so `sum(abs(x - 15)) by (g)` over 4 rows holds 8
   entries. The reader's edge becomes a dependency. Then per-row nodes store no signature, the signature's layout is

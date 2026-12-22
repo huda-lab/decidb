@@ -747,9 +747,9 @@ DecideScopeRows DecideFrameWindowRows(const DecideFrameMap &map) {
 }
 
 void DecideListFrameMembers(const DecideFrameMap &map, DecideReducerKind aggregate, const DecideClauseRef &clause,
-                            const string &frame_text, const vector<CoefficientColumn> &payload,
+                            const string &frame_text, const vector<vector<double>> &payload,
                             const vector<idx_t> &payload_vars, const vector<DecideInstanceOfRow> &payload_instances,
-                            const vector<CoefficientColumn> &fallback, const vector<idx_t> &fallback_vars,
+                            const vector<vector<double>> &fallback, const vector<idx_t> &fallback_vars,
                             const vector<DecideInstanceOfRow> &fallback_instances, ReducerValueMembers &out) {
 	const bool extremum = IsDecideExtremum(aggregate);
 	const bool is_avg = aggregate == DecideReducerKind::AVG;

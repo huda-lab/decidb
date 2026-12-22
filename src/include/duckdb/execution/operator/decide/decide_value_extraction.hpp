@@ -164,13 +164,13 @@ void ExtractDoubleColumn(Vector &result_vec, idx_t count, double sign, vector<do
 idx_t FirstKeptRow(const vector<bool> *kept, idx_t num_rows);
 
 //! Keeps the coefficient a term has on each row of `counted`, and zeroes every other row.
-void CountOnce(CoefficientColumn &coefficients, const vector<idx_t> &counted);
+void CountOnce(vector<double> &values, const vector<idx_t> &counted);
 
 //! Whether a term stands outside every reducer, which counts once.
 bool CountsOnce(const DecideTerm &term);
 
 //! The objective's terms outside its reducers, counted on its first kept row.
-void CountTupleTermsOnce(const vector<DecideTerm> &terms, vector<CoefficientColumn> &coefficients,
+void CountTupleTermsOnce(const vector<DecideTerm> &terms, vector<vector<double>> &coefficients,
                          const vector<bool> *kept, idx_t num_rows);
 
 //! A clause as the emitter evaluates it over the rows it keeps, before its records are written
@@ -183,12 +183,12 @@ struct EvaluatedClauseColumns : EvaluatedConstraint {
 	}
 	//! Per term, its decision (INVALID_INDEX for a term that reads none) and its coefficient column.
 	vector<idx_t> term_variables;
-	vector<CoefficientColumn> row_coefficients;
-	CoefficientColumn rhs_values; // RHS column (logical size = the kept rows)
+	vector<vector<double>> row_coefficients;
+	vector<double> rhs_values; // RHS column (logical size = the kept rows)
 	//! A per-row bound on one decision: the values it admits on each row (ClauseRecords::admitted_lower). Logical
 	//! size 0 for any other constraint.
-	CoefficientColumn admitted_lower;
-	CoefficientColumn admitted_upper;
+	vector<double> admitted_lower;
+	vector<double> admitted_upper;
 	//! Each kept row's group, 0..num_groups-1: the clause's `by` groups or classes, or the one group of a clause with
 	//! neither. DConstants::INVALID_INDEX = row excluded (outside every group, or its instance has no value).
 	//! An aggregate clause always holds one entry per kept row. A per-row clause leaves it empty where every kept
@@ -278,7 +278,7 @@ idx_t GroupRowsByShape(const DecideConstraint &constraint, idx_t num_rows, bool 
 //! AVG denominator scaling, shared by the constraint and objective sides: a linear term's coefficient, or a product
 //! group's weight, which multiplies the whole product. The rows a term reads are its filter: a clause's `when` is
 //! folded into it upstream.
-void ScaleAvgRows(CoefficientColumn &col, bool has_filter, const vector<bool> &filter_mask, idx_t num_rows,
+void ScaleAvgRows(vector<double> &coefficients, bool has_filter, const vector<bool> &filter_mask, idx_t num_rows,
                   const vector<idx_t> &row_group_ids, idx_t num_groups);
 
 //! Each AVG term of `constraint` divided by the rows its filter reads in its group (ScaleAvgRows).
@@ -345,7 +345,7 @@ void DecideNameVariants(const vector<DecideSignatureField> &fields, idx_t class_
 //! One member: the terms whose coefficients `columns` and variables `variables` are read at `row`, each on the
 //! instance `instances` gives there and its coefficient times `scale`, those of no decision its constant. A constant
 //! past a DOUBLE points at `clause`, the one that reads the helper.
-void DecideListMember(const vector<CoefficientColumn> &columns, const vector<idx_t> &variables,
+void DecideListMember(const vector<vector<double>> &columns, const vector<idx_t> &variables,
                       const vector<DecideInstanceOfRow> &instances, idx_t row, double scale,
                       const DecideClauseRef &clause, ReducerValueMembers &out);
 

@@ -153,11 +153,9 @@ DUMP_SHAPES = {
     ),
     # An F node of an ABS that needs no Big-M: ToString's FUNCTION and ABS arms, no indicator.
     "an-abs": ("DECIDE x(REAL), y(REAL)", "x <= 9 AND x >= abs(y)"),
-    # An F node of a Boolean product: ToString's BOOLEAN_PRODUCT arm; the helper of a sum under it, BodyKindName's
-    # VALUE_LINK.
+    # An F node of a Boolean product: ToString's BOOLEAN_PRODUCT arm; the helper of a sum under it, Head's
+    # members.
     "a-boolean-product": ("DECIDE x(INT), b(BOOL)", "x <= 9 AND x + b * sum(when t.p: x) by (t.g) <= 5"),
-    # A composed MIN/MAX clause: BodyKindName's COMPOSED and Head's root.
-    "a-composed-clause": ("DECIDE x(REAL)", "x <= 4 AND sum(x) + max(ln(t.c) * x) <= 100"),
     # A query-wide scale, read as a program column of its operand: ProgramLines' columns.
     "a-program-column": ("DECIDE x(REAL)", "x <= 9 AND (SELECT 2.0) * sum(t.c * x) by (t.g) <= 5"),
     # A key of two columns: the containers' and Step's keys printed with a value after the first.
@@ -191,10 +189,6 @@ DUMP_ORACLES = {
             clause(le(X, 9)),
             clause(le(reduce("sum", X, by=("g",)), At(previous(), Col("c"), Over("id", within=("g",)), lift(10)))),
         ],
-    ),
-    "a-composed-clause": (
-        _REAL_X,
-        [clause(le(X, 4)), clause(le(reduce("sum", X) + reduce("max", Col("lnc") * X), 100))],
     ),
     "a-program-column": (_REAL_X, [clause(le(X, 9)), clause(le(2.0 * reduce("sum", Col("c") * X, by=("g",)), 5))]),
     "a-key-of-two-columns": (X_INT, [clause(le(X, 9)), clause(le(reduce("sum", X), 3), per=("g", "p"))]),

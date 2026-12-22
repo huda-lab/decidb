@@ -149,7 +149,7 @@ private:
 	vector<vector<bool>> absent_reads;
 	//! The objective's linear terms as they are read, a column over the input's rows each, with the decision each
 	//! reads, which ObjectiveCoefficients sums and frees.
-	vector<CoefficientColumn> objective_columns;
+	vector<vector<double>> objective_columns;
 	vector<idx_t> objective_variables;
 	//! The objective's linear terms and its product groups, each on the rows it reads, and each one's filter of those
 	//! rows, which its AVGs read; none without an objective.
@@ -283,6 +283,7 @@ private:
 	void ReadAbsence(vector<KeyedMapping> &mappings);
 	//! The rows at which the auxiliary `root`'s clause defines has no value.
 	void DefinitionAbsence(idx_t root, idx_t variable);
+	//! The rows at which F node `function` holds no entry in a class.
 	void FunctionAbsence(idx_t function);
 	LinkMembers Members(idx_t node);
 	//! A helper's classes: the groups of its `by` key that hold a member, each read by the rows of its group the
@@ -314,7 +315,7 @@ private:
 	//! The objective's linear terms `terms` at their sites `sites`: each its decision, its column and its filter, the
 	//! rows it is read on (ObjectivePart).
 	vector<TermFilterState> ObjectiveTerms(const vector<DecideTerm> &terms, const vector<DecideTermSite> &sites,
-	                                       vector<CoefficientColumn> &coefficients, vector<idx_t> &variables);
+	                                       vector<vector<double>> &coefficients, vector<idx_t> &variables);
 	//! An objective AVG of a `by` key (`avg_group_key`, D81), in the G `child`, its site `site`: each member's group
 	//! there, which its 1/n divides by (TermFilterState::avg_group_ids).
 	void AvgGroups(bool avg_scale, idx_t avg_group_key, idx_t child, idx_t site, TermFilterState &filter);
@@ -380,15 +381,15 @@ private:
 	//! each class (language/guide.md §5.1).
 	//!
 	//! A part beside a grouped clause's reducers, on each of `rows` (the kept rows and their root's entries).
-	void ReadBesideReducers(const Part &part, const vector<pair<idx_t, idx_t>> &rows, CoefficientColumn &column,
+	void ReadBesideReducers(const Part &part, const vector<pair<idx_t, idx_t>> &rows, vector<double> &column,
 	                        vector<bool> &null_rows);
 	//! A part in a reducer, on each member of the G it ranges over: an entry of its operand, which the reducer's `when`
 	//! routed and its member tests keep, a kept row in no group among them, since the part is computed on every kept
 	//! row. Returns the rows its filter keeps.
-	vector<bool> ReadInReducer(const Part &part, CoefficientColumn &column, TermFilterState &filter,
+	vector<bool> ReadInReducer(const Part &part, vector<double> &column, TermFilterState &filter,
 	                           vector<bool> &null_rows);
 	//! A part of the objective by data row, and the rows it is read on.
-	void ObjectivePart(const Part &part, CoefficientColumn &column, vector<bool> &read_rows);
+	void ObjectivePart(const Part &part, vector<double> &column, vector<bool> &read_rows);
 	//! The grouped root's G of its `by` key.
 	idx_t ByReducer(idx_t root) const;
 	//! Each group of the G `by`, named by its key's values.

@@ -165,7 +165,7 @@ private:
 	//! with no column at all replaces its plan line (ParamsToString), which says it becomes one.
 	void ReportInlinedHelpers(const SolverInput &input) const;
 
-	//! The evaluation (language/guide.md §6.4): the tree's descent over the input (`gstate.descent`), each node's
+	//! The evaluation (language/guide.md §6.4): the tree's descent over the input, each node's
 	//! programs over its entries, and the model emitter, which writes what the model reads of the data into `input`.
 	//! Nothing it writes depends on a variable bound, which is what lets the formulation pass run twice against two
 	//! boxes from the same evaluated clauses.

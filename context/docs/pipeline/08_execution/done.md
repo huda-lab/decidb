@@ -406,7 +406,7 @@ term and its site. Evaluation gets term order, scales, scope, source identity an
 builds stage 06's member formulas from their term records, node-owned helper direction, qualification scope and labels.
 Multi-member MIN/MAX results keep value columns, while SUM/AVG formulas can expand into their parent expressions; a
 singleton MIN/MAX group remains a direct member read, as on deck p. 112. F output links and Boolean-product factors are
-the F node's own fields (`value_var`, `product_bool_var`, `product_other_var`). The numeric model path lowers formulas
+read from the F node's definition. The numeric model path lowers formulas
 into solver rows.
 
 **Departure from the deck: formulation is stage 06's.** The deck formulates node by node (pp. 111-119); here the emitter
@@ -910,7 +910,7 @@ implied bounds and the builder's clause rows.
 
 ### RHS
 
-- **Constant** — extracted once and broadcast.
+- **Constant** — read once and written for every row.
 - **Expression** — evaluated per row, giving row-varying bounds.
 - **Reducer** — a side-table column of the source by now (`RewriteRhsAggregates`),
   read like an expression.
@@ -1198,11 +1198,6 @@ addition to** `terms`, not instead of: the linear terms are read as columns and 
 for the quadratic half. Each term's filter — its own
 `when` with the objective's folded in — applies to each list independently.
 
-`CoefficientColumn` keeps this compact: a column that is uniform across rows — a
-broadcast Big-M coefficient, a constant RHS, a McCormick constant — stores one
-scalar rather than `vector<double>(num_rows, K)`. Reads via `Get(row)` are
-branchless on the storage kind, and mutation lazily promotes Scalar → Dense.
-
 ---
 
 ## 6. PHASE 3 — build and solve
@@ -1397,7 +1392,7 @@ Each is a guard the type system or a stage boundary needs, or a path only a nond
 | Operator fields | `src/include/duckdb/execution/operator/decide/physical_decide.hpp` |
 | `DecideTerm`, `DecideConstraint`, `DecideObjective` | `src/include/duckdb/planner/decide/decide_tree_terms.hpp` |
 | The pass that fills them | `src/optimizer/decide/decide_linear_form.cpp` |
-| `SolverInput`, `EvaluatedConstraint`, `CoefficientColumn` | `src/include/duckdb/decidb/formulation/solver_input.hpp` |
+| `SolverInput`, `EvaluatedConstraint` | `src/include/duckdb/decidb/formulation/solver_input.hpp` |
 | Logical → physical, key indices | `src/execution/physical_plan/plan_decide.cpp` |
 | Binding resolution shielding | `src/execution/column_binding_resolver.cpp` |
 | The `DIAGNOSE` operator (sink the rows, emit the findings) | `src/execution/operator/decide/physical_decide_diagnose.cpp` |

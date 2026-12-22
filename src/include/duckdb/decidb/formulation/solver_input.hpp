@@ -30,94 +30,6 @@
 
 namespace duckdb {
 
-//! Compact per-row coefficient/value column.
-//!
-//! Many constraint columns are *broadcast* — every row gets the same value
-//! (e.g., the M coefficient on a hard MIN/MAX indicator term, the constant RHS
-//! on most aggregate constraints, McCormick L1–L4 constants). Allocating a
-//! `vector<double>(num_rows, K)` for these wastes memory bandwidth and
-//! allocation pressure scaling with `num_rows × num_terms × num_constraints`.
-//!
-//! `CoefficientColumn` stores either a single scalar or a dense `vector<double>`
-//! of length `logical_size`. Reads via `Get(row)` are branchless on the storage
-//! kind. Mutation lazily promotes Scalar → Dense — once a row needs a unique
-//! value, the underlying vector is materialized and subsequent ops are O(1).
-//!
-//! Invariants:
-//!   - `logical_size` always equals num_rows for the constraint that owns the column.
-//!   - When `kind == Dense`, `dense_values.size() == logical_size`.
-struct CoefficientColumn {
-	enum class Kind : uint8_t { Scalar, Dense };
-	Kind kind = Kind::Dense;
-	double scalar_value = 0.0;
-	vector<double> dense_values;
-	idx_t logical_size = 0;
-
-	CoefficientColumn() = default;
-
-	static CoefficientColumn MakeScalar(double v, idx_t n) {
-		CoefficientColumn c;
-		c.kind = Kind::Scalar;
-		c.scalar_value = v;
-		c.logical_size = n;
-		return c;
-	}
-	inline double Get(idx_t row) const {
-		return kind == Kind::Scalar ? scalar_value : dense_values[row];
-	}
-	inline double operator[](idx_t row) const {
-		return Get(row);
-	}
-	idx_t Size() const {
-		return logical_size;
-	}
-	//! Force Dense storage (allocates if currently Scalar).
-	//! After this, dense_values.size() == logical_size.
-	void EnsureDense() {
-		if (kind == Kind::Scalar) {
-			dense_values.assign(logical_size, scalar_value);
-			kind = Kind::Dense;
-		}
-	}
-
-	//! Set one row to v. Promotes Scalar → Dense if needed.
-	inline void Set(idx_t row, double v) {
-		EnsureDense();
-		dense_values[row] = v;
-	}
-
-	//! Bulk replace with a uniform scalar broadcast.
-	void AssignScalar(idx_t n, double v) {
-		kind = Kind::Scalar;
-		scalar_value = v;
-		logical_size = n;
-		// Drop any prior dense allocation
-		vector<double>().swap(dense_values);
-	}
-	//! Bulk replace with a dense column of zeros.
-	void AssignDense(idx_t n) {
-		kind = Kind::Dense;
-		dense_values.assign(n, 0.0);
-		logical_size = n;
-	}
-	//! Reserve dense capacity for upcoming fills.
-	void Reserve(idx_t n) {
-		EnsureDense();
-		dense_values.reserve(n);
-	}
-	//! Mutable access to the underlying dense vector. Forces Dense kind.
-	//! After mutating size externally (push_back/resize), call SyncSize().
-	vector<double> &MutableDense() {
-		EnsureDense();
-		return dense_values;
-	}
-	//! Refresh logical_size after external mutation through MutableDense().
-	void SyncSize() {
-		D_ASSERT(kind == Kind::Dense);
-		logical_size = dense_values.size();
-	}
-};
-
 //! What names a group in a message (`t.g = 'a'`, or `D.region = 'EU', D.year = 2024` for a composite key): the
 //! representative values of its key (SolverInput::key_values) and the group's number among them. Its text is
 //! formatted only where a message prints it; a group of no key (the empty key, a `when` alone) has no name. The number
@@ -164,12 +76,12 @@ struct TermInstances {
 //! decisions, each term on the instance its row reads. A square has no right form and multiplies `left` by itself.
 struct EvaluatedProductGroup {
 	//! The group's sign times its weight, 0 on a row the group does not read.
-	CoefficientColumn weight;
-	vector<idx_t> left_variables;                // [term_idx], INVALID_INDEX for a constant
-	vector<CoefficientColumn> left_coefficients; // [term_idx]
-	vector<TermInstances> left_instances;        // [term_idx]
+	vector<double> weight;
+	vector<idx_t> left_variables;             // [term_idx], INVALID_INDEX for a constant
+	vector<vector<double>> left_coefficients; // [term_idx]
+	vector<TermInstances> left_instances;     // [term_idx]
 	vector<idx_t> right_variables;
-	vector<CoefficientColumn> right_coefficients;
+	vector<vector<double>> right_coefficients;
 	vector<TermInstances> right_instances;
 	bool square = false;
 	//! DecideProductGroup::weight_sign: what the plan knew of the weight's sign, for convexity.

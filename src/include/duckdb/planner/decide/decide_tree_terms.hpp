@@ -309,12 +309,9 @@ struct DecideConstraint : DecideTermLists {
 	DecideConstraint() = default;
 };
 
-//! The objective, flattened into terms: linear terms and product groups.
-//! The objective: its terms, the product groups summed into one Q. It reads only the rows its `when` keeps, and a
-//! term beside its reducers counts once, read on the first kept row.
-struct DecideObjective : DecideTermLists {
-	unique_ptr<Expression> when_condition; // the objective's `when` (nullptr = every row)
-};
+//! The objective: its terms, the product groups summed into one Q. A term beside its reducers counts once, read on the
+//! first row the objective keeps.
+struct DecideObjective : DecideTermLists {};
 
 //! A value a frame selector reads, which stage 08 computes as a column beside the input's:
 //! every expression that reads a frame reads it as chunk column

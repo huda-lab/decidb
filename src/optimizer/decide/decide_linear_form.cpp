@@ -691,7 +691,6 @@ private:
 	unique_ptr<DecideObjective> AnalyzeObjective(const BoundDecideClause &clause,
 	                                             const vector<DecideLoweredAtom> &atoms) {
 		auto *expr = UnwrapDecideCasts(*clause.body, decide_index);
-		auto when_cond = clause.scope.when ? clause.scope.when->Copy() : nullptr;
 		unique_ptr<DecideObjective> lowered;
 
 		if (IsReducer(*expr)) {
@@ -704,14 +703,12 @@ private:
 			// A bare reducer is the body's one atom.
 			ExtractReducerTerms(agg, atoms[0].reducer, *lowered, 1, true);
 
-			lowered->when_condition = std::move(when_cond);
 		} else if (DecideCanonicalizer::ContainsReducer(*expr) ||
 		           FindDecideVariable(*expr) != DConstants::INVALID_INDEX) {
 			// The second arm covers an objective with no aggregate at all: decisions
 			// outside every reducer (e.g. `minimize max_shortfall`), read once.
 			lowered = make_uniq<DecideObjective>();
 			ExtractAtomTerms(atoms, *lowered, true);
-			lowered->when_condition = std::move(when_cond);
 		}
 		return lowered;
 	}

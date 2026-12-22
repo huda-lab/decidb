@@ -245,11 +245,9 @@ SinkFinalizeType PhysicalDecide::Finalize(Pipeline &pipeline, Event &event, Clie
 	if (num_rows == 0) {
 		return SinkFinalizeType::READY;
 	}
-	// The evaluation writes what the model reads of the data into the solver input, so the node containers go now
-	// rather than with the global state.
+	// The evaluation writes what the model reads of the data into the solver input, so its node containers go with it.
 	SolverInput solver_input;
 	EvaluateTree(context, gstate, num_rows, solver_input);
-	gstate.descent.reset();
 
 	// BuildSolverInput: the plan's facts and the column box. Nothing below this line touches the data again.
 	DecideProfileScope phase("execution.assemble_input");
@@ -286,11 +284,10 @@ SinkFinalizeType PhysicalDecide::Finalize(Pipeline &pipeline, Event &event, Clie
 
 void PhysicalDecide::EvaluateTree(ClientContext &context, DecideGlobalSinkState &gstate, idx_t num_rows,
                                   SolverInput &input) const {
-	auto &descent = gstate.descent;
 	// Top-down: one descent reads the buffer a chunk at a time, each numbered by the rows before it, and the buffer is
 	// never scanned again to evaluate a row.
 	DecideProfileScope phase("execution.tree_descent");
-	gstate.descent = RouteDecideRows(*tree, debug, context, gstate.data);
+	auto descent = RouteDecideRows(*tree, debug, context, gstate.data);
 	descent->Finish();
 	DecideProfileScope::Counter("execution.descent_rows", static_cast<double>(gstate.data.Count()));
 	if (debug.bodies) {
@@ -381,9 +378,9 @@ void PhysicalDecide::ReportAnEmptyObjective(const SolverInput &input) const {
 	if (tree->written_sense == DecideSense::FEASIBILITY) {
 		return;
 	}
-	auto reads = [&](const CoefficientColumn &column) {
-		for (idx_t row = 0; row < column.Size(); row++) {
-			if (column.Get(row) != 0.0) {
+	auto reads = [&](const vector<double> &column) {
+		for (idx_t row = 0; row < column.size(); row++) {
+			if (column[row] != 0.0) {
 				return true;
 			}
 		}

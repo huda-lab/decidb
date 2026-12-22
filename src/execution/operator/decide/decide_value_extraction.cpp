@@ -225,8 +225,7 @@ idx_t FirstKeptRow(const vector<bool> *kept, idx_t num_rows) {
 	return DConstants::INVALID_INDEX;
 }
 
-void CountOnce(CoefficientColumn &coefficients, const vector<idx_t> &counted) {
-	auto &values = coefficients.MutableDense();
+void CountOnce(vector<double> &values, const vector<idx_t> &counted) {
 	vector<double> kept(values.size(), 0.0);
 	for (auto row : counted) {
 		if (row < values.size()) {
@@ -234,14 +233,13 @@ void CountOnce(CoefficientColumn &coefficients, const vector<idx_t> &counted) {
 		}
 	}
 	values = std::move(kept);
-	coefficients.SyncSize();
 }
 
 bool CountsOnce(const DecideTerm &term) {
 	return term.reduction == LinearTermReduction::NONE;
 }
 
-void CountTupleTermsOnce(const vector<DecideTerm> &terms, vector<CoefficientColumn> &coefficients,
+void CountTupleTermsOnce(const vector<DecideTerm> &terms, vector<vector<double>> &coefficients,
                          const vector<bool> *kept, idx_t num_rows) {
 	idx_t first_kept = FirstKeptRow(kept, num_rows);
 	vector<idx_t> counted;
@@ -358,7 +356,7 @@ void DecideWriteClauseRecords(EvaluatedClauseColumns &evaluated, const ClauseRow
                               const vector<DecideInstanceOfRow> &instances, const DecideClauseRef &written) {
 	auto &records = evaluated.records;
 	const idx_t count = sets.groups.size();
-	const bool admits = evaluated.admitted_lower.logical_size != 0;
+	const bool admits = !evaluated.admitted_lower.empty();
 	records.groups = sets.groups;
 	records.constants.assign(count, 0.0);
 	records.bounds.reserve(count);
@@ -371,7 +369,7 @@ void DecideWriteClauseRecords(EvaluatedClauseColumns &evaluated, const ClauseRow
 			auto &column = evaluated.row_coefficients[t];
 			const idx_t variable = evaluated.term_variables[t];
 			for (idx_t k = begin; k < end; k++) {
-				const double coefficient = column.Get(sets.rows[k]);
+				const double coefficient = column[sets.rows[k]];
 				if (variable == DConstants::INVALID_INDEX) {
 					AddCoefficient(records.constants[e], coefficient, written);
 				} else if (coefficient != 0.0) {
@@ -386,14 +384,14 @@ void DecideWriteClauseRecords(EvaluatedClauseColumns &evaluated, const ClauseRow
 		const idx_t first = sets.rows[begin];
 #ifdef DEBUG
 		for (idx_t k = begin; evaluated.comparison_type != ExpressionType::COMPARE_NOTEQUAL && k < end; k++) {
-			D_ASSERT(evaluated.rhs_values.Get(sets.rows[k]) == evaluated.rhs_values.Get(first));
+			D_ASSERT(evaluated.rhs_values[sets.rows[k]] == evaluated.rhs_values[first]);
 		}
 #endif
 		records.data_rows.push_back(rows[first]);
-		records.bounds.push_back(evaluated.rhs_values.Get(first));
+		records.bounds.push_back(evaluated.rhs_values[first]);
 		if (admits) {
-			records.admitted_lower.push_back(evaluated.admitted_lower.Get(first));
-			records.admitted_upper.push_back(evaluated.admitted_upper.Get(first));
+			records.admitted_lower.push_back(evaluated.admitted_lower[first]);
+			records.admitted_upper.push_back(evaluated.admitted_upper[first]);
 		}
 	}
 }
@@ -438,7 +436,7 @@ bool DescribeBound(const DecideConstraint &constraint, idx_t num_rows, bool diag
 	if (constraint.rhs_expr->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
 		auto &const_expr = constraint.rhs_expr->Cast<BoundConstantExpression>();
 		double rhs_constant = const_expr.value.GetValue<double>();
-		evaluated.rhs_values.AssignScalar(num_rows, rhs_constant);
+		evaluated.rhs_values.assign(num_rows, rhs_constant);
 		// A constant RHS is one editable scalar shared across every row this
 		// clause emits, so the elastic engine collapses them to one shared slack.
 		// A constant canonicalization left of a written bound that reads data
@@ -461,7 +459,7 @@ bool DescribeBound(const DecideConstraint &constraint, idx_t num_rows, bool diag
 	if (diagnose && evaluated.provenance.shape != ElasticShape::SHARED_SCALAR && !constraint.bound_holds_subquery) {
 		evaluated.provenance.rhs_label = RenderDecideSource(*constraint.rhs_expr, source_text, keyed_scopes, &keys);
 	}
-	evaluated.rhs_values.Reserve(num_rows);
+	evaluated.rhs_values.reserve(num_rows);
 	return true;
 }
 
@@ -526,9 +524,8 @@ idx_t GroupRowsByShape(const DecideConstraint &constraint, idx_t num_rows, bool 
 	return NumericCast<idx_t>(held + std::count(class_marks.begin(), class_marks.end(), HOLDS_ROW));
 }
 
-void ScaleAvgRows(CoefficientColumn &col, bool has_filter, const vector<bool> &filter_mask, idx_t num_rows,
+void ScaleAvgRows(vector<double> &coefficients, bool has_filter, const vector<bool> &filter_mask, idx_t num_rows,
                   const vector<idx_t> &row_group_ids, idx_t num_groups) {
-	auto &coefficients = col.MutableDense();
 	if (row_group_ids.empty()) {
 		idx_t denominator = 0;
 		for (idx_t row = 0; row < num_rows; row++) {
@@ -747,13 +744,13 @@ idx_t DecideScopeRows::At(idx_t row) const {
 	return found != listed.end() && found->first == row ? found->second : absent_class;
 }
 
-void DecideListMember(const vector<CoefficientColumn> &columns, const vector<idx_t> &variables,
+void DecideListMember(const vector<vector<double>> &columns, const vector<idx_t> &variables,
                       const vector<DecideInstanceOfRow> &instances, idx_t row, double scale,
                       const DecideClauseRef &clause, ReducerValueMembers &out) {
 	double constant = 0.0;
 	for (idx_t t = 0; t < variables.size(); t++) {
 		if (variables[t] == DConstants::INVALID_INDEX) {
-			constant += columns[t].Get(row) * scale;
+			constant += columns[t][row] * scale;
 		}
 	}
 	if (!std::isfinite(constant)) {
@@ -761,7 +758,7 @@ void DecideListMember(const vector<CoefficientColumn> &columns, const vector<idx
 	}
 	out.AddMember(constant);
 	for (idx_t t = 0; t < variables.size(); t++) {
-		const double c = columns[t].Get(row) * scale;
+		const double c = columns[t][row] * scale;
 		if (variables[t] != DConstants::INVALID_INDEX && c != 0.0) {
 			out.AddTerm(variables[t], instances[t].At(row), c);
 		}

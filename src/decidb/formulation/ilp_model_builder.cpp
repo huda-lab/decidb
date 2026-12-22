@@ -29,14 +29,14 @@ struct FormRow {
 	double constant = 0.0;
 };
 
-static FormRow ReadFormRow(const vector<idx_t> &variables, const vector<CoefficientColumn> &columns,
+static FormRow ReadFormRow(const vector<idx_t> &variables, const vector<vector<double>> &columns,
                            const vector<TermInstances> &instances, idx_t place, idx_t row, const VarIndexer &indexer,
                            const DecideClauseRef &written) {
 	FormRow form;
 	// `variables` and `columns` are pushed together (DecideModelEmitter), and each column holds the data row `row` at
 	// `place`.
 	for (idx_t t = 0; t < variables.size(); t++) {
-		double a = columns[t].Get(place);
+		double a = columns[t][place];
 		if (a == 0.0) {
 			continue;
 		}
@@ -106,7 +106,7 @@ template <class ADD_LINEAR>
 static void AddProductGroupRow(const EvaluatedProductGroup &group, idx_t place, idx_t row, const VarIndexer &indexer,
                                std::unordered_map<uint64_t, double> &q, ADD_LINEAR &&add_linear, double &constant,
                                const DecideClauseRef &written) {
-	double w = group.weight.Get(place);
+	double w = group.weight[place];
 	if (w == 0.0) {
 		return;
 	}

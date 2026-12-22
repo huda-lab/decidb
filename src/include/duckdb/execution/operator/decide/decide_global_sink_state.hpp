@@ -30,9 +30,6 @@ public:
 	}
 
 	mutex lock;
-	//! The tree's descent (language/guide.md §6.1): Finalize routes the buffer below through it once, then releases it
-	//! once the evaluation has returned.
-	unique_ptr<DecideDescent> descent;
 	//! Every row the child operator produced, each thread's rows in the order it received them, placed one thread after
 	//! another as the threads combine; the descent numbers a row by its place here.
 	ColumnDataCollection data;
