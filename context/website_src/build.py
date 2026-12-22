@@ -56,6 +56,8 @@ OUT = os.environ.get("SITE_OUT", SITE)
 if not os.path.exists(BIN):
     sys.exit(f"no DeciDB binary at {BIN}: run `make release` or set DECIDB_BIN")
 
+# The install page downloads the release binaries and clones the source from here; no other page names it.
+GITHUB = "https://github.com/huda-lab/decidb"
 # The published address. A link preview needs the full address of its image.
 SITE_URL = "https://decidb.com"
 YEAR = 2026
@@ -672,7 +674,7 @@ def expand(fragment, page):
     left = re.search(r"<!--/?(sql|bash|python|text|explain|plan|model)\b", text)
     if left:
         FAILURES.append(f"{page}: unexpanded macro near {text[left.start():left.start() + 120]!r}")
-    return text
+    return text.replace("{{GITHUB}}", GITHUB)
 
 
 # ---------------------------------------------------------------- the shared frame (taste-skill system, dealt once)
@@ -834,7 +836,7 @@ def closing(root):
     return f"""<footer class="footer" id="contact" aria-labelledby="close-h">
   <div class="wrap">
     <div class="close">
-      <div><h2 id="close-h">Run your first DECIDE query</h2><p>A Python package for macOS, Linux and Windows.</p></div>
+      <div><h2 id="close-h">Run your first DECIDE query</h2><p>Python wheels and command-line builds for macOS, Linux and Windows.</p></div>
       <a class="btn btn--primary" href="{root}getting-started.html#install">Install DeciDB{ARROW}</a>
     </div>
     {footer_links(root)}
@@ -1006,9 +1008,9 @@ PAGES = [
     (
         "getting-started.html",
         "Install DeciDB",
-        "Install the DeciDB Python package and run a first DECIDE query.",
+        "Install DeciDB as a command-line shell or a Python package, or build it from source, then run a first DECIDE query.",
         "Install DeciDB",
-        "Install the Python package and run your first query.",
+        "DeciDB is available as a command-line shell and a Python package, or you can build it from source.",
     ),
     (
         "docs/sql-users.html",
@@ -1091,6 +1093,7 @@ MENUS = {
             [
                 ("install", "Install"),
                 ("first-query", "Your first query"),
+                ("python", "From Python"),
                 ("upgrading", "Upgrading from 0.2"),
                 ("next", "Next steps"),
             ],

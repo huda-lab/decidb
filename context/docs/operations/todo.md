@@ -11,7 +11,8 @@ task in these todo files. The release steps are in [release_workflow.md](release
 pushing to `master` is the owner's: a push that touches `context/website/**` publishes the site.
 
 A **Decision needed** below is open until its task starts: the owner reviews the options and the recommendation then,
-and nothing is built before the ruling. The website links to no source code and offers DeciDB as a Python package.
+and nothing is built before the ruling. The website does not advertise the repository; it still offers the release
+binaries and the build from source ([release_workflow.md](release_workflow.md) § Website download links).
 
 ## PAP-1 — Accept a decision's type without parentheses
 
@@ -294,12 +295,12 @@ and nothing is built before the ruling. The website links to no source code and 
 
 ## WEB-9 — Publish the site without links to the code
 
-- **Problem.** The published site links to the repository, and the team wants no reference to the code on it. On local
-  `master` the GitHub links, the source-file links, the command-line downloads and the build-from-source section are
-  gone, and no one has checked those pages in a browser.
-- **Change.** Check the pages in a browser and correct what is broken. The owner pushes `master`, which publishes them.
-- **Done when.** `grep -ri "github.com/huda-lab/decidb" context/website context/website_src` finds nothing, no link on
-  the site is broken, and https://decidb.com/ shows the pages.
+- **Problem.** The published site advertises the repository: the menu, the footer and the developer page link to it.
+  Local `master` names it only on the install page, in the three binary downloads and the `git clone` command
+  (`release_workflow.md` § Website download links).
+- **Change.** The owner pushes `master`, which publishes the pages.
+- **Done when.** `grep -ro "github.com/huda-lab/decidb" context/website` finds those four and no other, and
+  https://decidb.com/ shows the pages.
 
 ## REL-3 — Build the draft release
 

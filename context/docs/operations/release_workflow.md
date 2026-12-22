@@ -82,6 +82,9 @@ website's download buttons. Change both together, or not at all. Draft releases
 are not "latest", so the links keep serving the previous version until you
 publish.
 
+The site does not advertise the repository. These downloads and the `git clone` command under "Build from source" are
+the only places that name it: no menu, footer, issue or source-file link does.
+
 ## Key Environment Variables
 
 | Variable | Purpose |
