@@ -127,7 +127,7 @@ struct DecideNode {
 	const DecideNodeKind kind;
 	idx_t parent = DConstants::INVALID_INDEX;
 	vector<idx_t> children;
-	//! Children and non-routing dependencies (shared helpers and definitions).
+	//! Children and non-routing dependencies: the F nodes it reads, shared helpers and definitions.
 	vector<idx_t> dependencies;
 	string text;
 	vector<unique_ptr<Expression>> when;

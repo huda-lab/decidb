@@ -152,9 +152,10 @@ columns in a scan of their own.
 - *Top-down* (`decide_descent.hpp`): one descent reads the buffered rows in `EvaluateTree`, a chunk at a time, and
   numbers each row by its place in the buffer; the buffer is never scanned again to evaluate a row
   (`execution.descent_rows` the rows read). A set E is an E per K or per () alone (`IsSetNode`): every other node, an F
-  among them, keeps an entry per row it holds, each an instance of its own. An F reached along several paths within
-  another F's slots (an L0 indicator over an ABS, each per class) numbers its slots path by path within each chunk, so
-  its numbering follows how the rows are cut, at chunk size 1 or 2,048 alike; the model does not.
+  among them, keeps an entry per row it holds, each an instance of its own. An F is a root, and a dependency of the
+  nodes that read it, which route it no rows (`DecideTreeBuilder::Read`): it and the rows it owns read each input row
+  once, however many clauses use it. A G or an O takes each row once too, from the first of its readers to reach it
+  (`DecideDescent::seen`), and an E has one parent, so no node holds a row twice.
   `suites/pipeline/s08_execution/test_parallel_sink.py` runs eight shapes on real threads (a Parquet file of five row
   groups of 2,048 rows, the writer's smallest, read on four threads), whose rows reach the buffer in an order that
   changes from run to run, and asserts that every run's answer reaches its solver model's optimum. The descent is a
@@ -173,8 +174,9 @@ columns in a scan of their own.
   own `when` parts, keys and bare input columns: a carried column, a program column and a σ value are each an input
   column. A node's entries are columns (`DecideNodeContainer`): per entry its row, its enclosing slot, its slot and, for
   a set E alone, its instance, and its values in `DecideColumns`, chunks of 2,048 rows held in memory, so that a window
-  of entries is one chunk an executor reads in place. An entry that stands for its row alone holds no decision's
-  instance (`DecideEntryLayout::signature`), which its row gives; a node per row keeps no slot arrays, since its entries
+  of entries is one chunk an executor reads in place. A set E's entry holds its σ, which tells
+  its instances apart, and an O's its payload's, which tells whether a position conflicts (`HoldsSignature`); no other
+  node's does, since nothing asks it, and a decision's instance there is its row's. A node per row keeps no slot arrays, since its entries
   are its slots; a constant program column is held once. A G's or O's groups lie in no enclosing slot, because the
   rewrites already make a reducer's key its whole path key (`language/guide.md` §5.5): only a `by` opens a level, and an
   E's classes lie within the G or O they feed. A collated key folds each read's spelling into its group's least, one
@@ -876,7 +878,7 @@ builder subtracts from the RHS.
 ### A clause is read over the rows it keeps
 
 `DecideModelEmitter::Keep` lists the rows a clause's root reached, each once and in row order, with the entry of the
-root's container that holds it (a row routed to a root twice is read at the entry that reached it last). A row's
+root's container that holds it. A row's
 **place** is its position in that list. Everything the emitter evaluates for the clause is as long as the list, never
 as long as the input: a reducer's filter masks, the group of each row, the coefficient columns of an aggregate
 clause. One scratch vector as long as the input (`place_of_row`) maps a data row to its place while the clause is

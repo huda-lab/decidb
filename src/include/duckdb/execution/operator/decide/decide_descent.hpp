@@ -122,11 +122,11 @@ struct DecideNodeTimelines {
 };
 
 //! Where an entry's values lie among its node's columns (DecideNodeContainer::values): its signature's values
-//! (DecideDescent::Signature), its carried columns, its program columns, and an O's order value, its comparison bytes,
-//! its D75 partition's values -- which can be wider than its timeline -- and whether a class of it holds the entry.
+//! (DecideDescent::Signature) for a set E or an O, its carried columns, its program columns, and an O's order value,
+//! its comparison bytes, its D75 partition's values -- which can be wider than its timeline -- and whether a class of
+//! it holds the entry.
 struct DecideEntryLayout {
-	//! Per value of the signature, its column, or INVALID for a decision's of an entry that stands for its row alone,
-	//! which its row gives (DecideDescent::Signature): the decision and its instance there.
+	//! Per field of the signature, its first value's column; one more for the end.
 	vector<idx_t> signature;
 	idx_t columns = 0;
 	idx_t program_columns = 0;
@@ -219,9 +219,6 @@ public:
 	//! The instance of decision `variable` that `row` reads: a keyed decision's class there, a query-wide one's one, a
 	//! row's own.
 	idx_t Instance(idx_t variable, idx_t row) const;
-	//! Entry `entry` of `node`'s signature values (Signature), a decision's instance read off its row where the entry
-	//! holds none.
-	vector<Value> Signature(idx_t node, idx_t entry) const;
 	//! The label a message quotes for group `group` of key `key` (D69): a collated column at its
 	//! least spelling over every row the query read the key on, as GROUP BY shows a collated group, and any other
 	//! column as it groups. Complete once every row is appended.
@@ -335,14 +332,14 @@ private:
 	vector<unique_ptr<DecideKeyMap>> instance_maps;
 	//! Per node, the types of its signature's values (Signature).
 	vector<vector<LogicalType>> signature_types;
-	//! Per node, whether more than one path of the tree reaches it: only then may a window's row arrive twice with one
-	//! enclosing slot, and only its first arrival is read.
+	//! Per G or O, whether several nodes read it: only then may a window's row arrive twice, and only its first arrival
+	//! is read.
 	vector<bool> shared;
 	//! Per node, whether its rows can arrive in an enclosing slot: an E some node routes rows to. Only then is the
 	//! slot part of its key's dictionary.
 	vector<bool> enclosed;
-	//! Per shared node and window, the (row, enclosing slot) pairs that arrived.
-	vector<std::set<pair<idx_t, idx_t>>> seen;
+	//! Per shared node and window, whether each row has arrived.
+	vector<vector<bool>> seen;
 	//! Per G or O and window: where each row it reaches reads its value (DecideNodeContainer::routed), INVALID where it
 	//! reaches none.
 	vector<vector<idx_t>> landed;
@@ -354,10 +351,6 @@ private:
 	vector<vector<idx_t>> decision_rows;
 	vector<vector<bool>> decision_recorded;
 	vector<vector<DecisionLayout>> decision_layouts;
-	//! Per node, the G or O whose slots its rows arrive in (DecideNodeContainer::parent_slots), INVALID for none and
-	//! MIXED_ENCLOSING for several.
-	vector<idx_t> enclosing;
-	static constexpr idx_t MIXED_ENCLOSING = DConstants::INVALID_INDEX - 1;
 	//! Per key, its groups' spellings; empty for a key with no collated column.
 	vector<unordered_map<hash_t, vector<KeySpelling>>> spellings;
 	//! One executor per expression the descent reads, kept across windows as DuckDB's operators keep theirs.
@@ -386,6 +379,9 @@ private:
 	void ReadKey(idx_t key, DataChunk &chunk, const Reach &missing, DataChunk &values, KeySpellings &spelled);
 	void Spell(idx_t key, const vector<vector<Value>> &groups, const vector<vector<Value>> &spelled,
 	           const vector<vector<string>> &sort_keys);
+	//! What a dump prints of entry `entry` of `node` as its signature: the values it holds, or, where it holds none,
+	//! its carried columns and each decision's instance at its row.
+	vector<Value> Sigma(idx_t node, idx_t entry) const;
 	//! `node`'s signature on `rows`, its values' columns (signature_types) into `values`.
 	void Signature(idx_t node, DataChunk &chunk, const Reach &rows, idx_t row_base, DataChunk &values);
 	//! The slot each of `rows` lies in, `selected` of them by their key `keys`, created in row order.

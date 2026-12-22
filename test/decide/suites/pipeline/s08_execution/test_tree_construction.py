@@ -89,3 +89,27 @@ def test_deck_data_reducer_retains_six_values_in_two_mode_groups(decidb_cli):
     # The stored columns still contain the six input demands, not Air=75/Ground=15.
     data = re.findall(r"data=\(([^)]*)\)", operand[0]["body"])
     assert data == ["20", "15", "10", "5", "25", "15"], containers
+
+
+def test_an_abs_and_its_rows_read_each_row_once(decidb_cli):
+    """An F node is a root and a dependency of its readers, which route it no rows (DecideTreeBuilder::Read): beneath a
+    sum by group, the ABS's two rows hold an entry per input row, not one per reader more."""
+    _, containers = construction(
+        decidb_cli,
+        "SELECT * FROM (VALUES (1, 'a'), (2, 'a'), (3, 'b'), (4, 'b')) t(id, g) DECIDE x(INT) "
+        "SUCH THAT x <= 20 AND sum(abs(x - 15)) by (g) <= 6 MAXIMIZE sum(x)",
+    )
+    written = [n for n in nodes(containers) if n["kind"] == "E" and n["text"] == "sum(abs(x - 15)) by (g) <= 6"]
+    # The clause's root, an entry per group, and the ABS's two rows.
+    assert sorted((n["incoming"], n["entries"]) for n in written) == [(4, 2), (4, 4), (4, 4)], containers
+
+
+def test_a_total_two_clauses_read_takes_each_row_once(decidb_cli):
+    """Two clauses route the one G the same rows, and DecideDescent::Visit keeps each row's first arrival alone."""
+    _, containers = construction(
+        decidb_cli,
+        "SELECT * FROM (VALUES (1, 'a', 1.0), (2, 'a', 2.0), (3, 'b', 3.0)) t(id, g, c) DECIDE x(REAL) "
+        "SUCH THAT x <= sum(t.c) by (t.g) AND 2 * x <= 3 * sum(t.c) by (t.g) MAXIMIZE sum(x)",
+    )
+    total = [n for n in nodes(containers) if n["text"].startswith("sum(t.c) by (t.g)")]
+    assert [(n["kind"], n["incoming"], n["entries"]) for n in total] == [("G", 3, 3), ("E", 3, 3)], containers

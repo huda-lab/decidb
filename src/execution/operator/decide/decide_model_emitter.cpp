@@ -39,15 +39,10 @@ DecideModelEmitter::DecideModelEmitter(const PhysicalDecide &op, ClientContext &
 vector<pair<idx_t, idx_t>> DecideModelEmitter::Keep(idx_t root, vector<idx_t> &rows) {
 	vector<pair<idx_t, idx_t>> kept;
 	DecideEntryRows(tree, descent, root).ForEach([&](idx_t row, idx_t entry) {
-		auto &place = place_of_row[row];
-		if (place == DConstants::INVALID_INDEX) {
-			place = kept.size();
-			kept.emplace_back(row, entry);
-			rows.push_back(row);
-		} else {
-			// A row routed to the root twice is read at the entry it reached last.
-			kept[place].second = entry;
-		}
+		D_ASSERT(place_of_row[row] == DConstants::INVALID_INDEX);
+		place_of_row[row] = kept.size();
+		kept.emplace_back(row, entry);
+		rows.push_back(row);
 	});
 	D_ASSERT(std::is_sorted(rows.begin(), rows.end()));
 	placed = kept.size();
@@ -203,27 +198,6 @@ vector<KeyedMapping> DecideDeclaredMappings(const DecideDescent &descent) {
 	return mappings;
 }
 
-//! Where each field's values start in an entry's signature (DecideDescent::Signature), and where they end: a value, a
-//! decision and its instance, a key's elements, a frame's timeline and, read relative to the anchor, its order key.
-static vector<idx_t> SignatureStarts(const DecideTree &tree, const DecideNode &node) {
-	vector<idx_t> starts {0};
-	for (auto &field : node.signature) {
-		auto start = starts.back();
-		if (field.kind == DecideSignatureFieldKind::VALUE) {
-			start++;
-		} else if (field.kind == DecideSignatureFieldKind::DECISION) {
-			start += 2;
-		} else if (field.kind == DecideSignatureFieldKind::BY_KEY) {
-			start += DecideKeyElements(tree.keys, field.key).size();
-		} else {
-			auto &frame = tree.nodes[tree.frame_nodes[field.frame]]->Cast<DecideFrameNode>();
-			start += DecideKeyElements(tree.keys, frame.key).size() + (tree.frames[frame.frame].Relative() ? 1 : 0);
-		}
-		starts.push_back(start);
-	}
-	return starts;
-}
-
 vector<Value> DecideModelEmitter::Fallback(idx_t frame, idx_t row) const {
 	const bool reaches = tree.frames[frame].fallback && gstate.frame_maps[frame].Missing(row);
 	vector<Value> read {Value::BOOLEAN(reaches)};
@@ -242,15 +216,15 @@ vector<Value> DecideModelEmitter::Fallback(idx_t frame, idx_t row) const {
 DecideVariantDifference DecideModelEmitter::ObjectiveDifference(idx_t root, const vector<idx_t> &surviving) const {
 	auto &node = *tree.nodes[root];
 	auto &container = descent.Containers()[root];
-	const auto starts = SignatureStarts(tree, node);
+	const auto &starts = container.layout.signature;
 	auto varies = [&](idx_t column, string &values) {
-		if (column >= container.layout.signature.size()) {
+		if (column >= container.layout.columns) {
 			return false;
 		}
 		// The range holds the values it is given, so they outlive it.
 		vector<Value> read;
 		for (auto entry : surviving) {
-			read.push_back(descent.Signature(root, entry)[column]);
+			read.push_back(container.values.GetValue(column, entry));
 		}
 		DecideValueRange range;
 		for (auto &value : read) {
@@ -1040,7 +1014,7 @@ DecideModelEmitter::IdentityColumns(idx_t node_index, const vector<idx_t> &class
 	if (!DecideMergesClasses(node)) {
 		add_ids([&](idx_t entry) { return class_of_entry[entry]; });
 	}
-	const auto starts = SignatureStarts(tree, node);
+	const auto &starts = container.layout.signature;
 	for (idx_t i = 0; i < node.signature.size(); i++) {
 		auto &field = node.signature[i];
 		if (field.kind == DecideSignatureFieldKind::FRAME) {
@@ -1069,14 +1043,7 @@ DecideModelEmitter::IdentityColumns(idx_t node_index, const vector<idx_t> &class
 			}
 			continue;
 		}
-		for (auto value = starts[i]; value < starts[i + 1]; value++) {
-			const auto column = container.layout.signature[value];
-			if (column == DConstants::INVALID_INDEX) {
-				// A decision and its instance, which the entry's row gives; the decision is the field's.
-				const auto decision = field.decision;
-				add_ids([&, decision](idx_t entry) { return descent.Instance(decision, container.rows[entry]); });
-				break;
-			}
+		for (auto column = starts[i]; column < starts[i + 1]; column++) {
 			result.push_back({container.values.Types()[column],
 			                  [&container, column](const idx_t *entries, idx_t count, Vector &keys) {
 				                  container.values.Read(column, entries, count, keys);

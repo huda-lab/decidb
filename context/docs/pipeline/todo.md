@@ -26,11 +26,6 @@ the same unless it says otherwise; a golden that changes is read before it is re
   `BoundDecide` alone. `PlanDecide` collects through `EnumerateExpressions`. The shape has one enum.
 - Helpers that copy another go (`ReferencesDecideVariable`, `HasDecision`, `StripCasts`), and parameters only passed on.
 
-### CLN-7 — An F node reads each row once
-- A row reaches an F node as a root and again under each reader, so `sum(abs(x - 15)) by (g)` over 4 rows holds 8
-  entries. The reader's edge becomes a dependency. Then per-row nodes store no signature, the signature's layout is
-  worked out once, and the constructor of `DecideDescent` takes one walk. Measured on Q10.
-
 ### CLN-8 — Formulation: what aliases, carries nothing or predates its replacement
 - `FormulationBox`; the column labels, `indicator_col` and the binary of a collapsed `<>` (a golden loses a column);
   `global_obj_coeffs` and `global_bounds_unbounded`; the ABS operand rows held twice; the third derivation pass that

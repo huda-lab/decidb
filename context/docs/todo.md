@@ -10,7 +10,6 @@ Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `op
 - [ ] CLN-3 Binder: one dispatch, one walk per rule — pipeline/todo.md § CLN-3
 - [ ] CLN-4 Grammar and transformer: each action once — pipeline/todo.md § CLN-4
 - [ ] CLN-5 One way to canonicalize a clause — pipeline/todo.md § CLN-5
-- [ ] CLN-7 An F node reads each row once — pipeline/todo.md § CLN-7
 - [ ] CLN-8 Formulation: what aliases, carries nothing or predates its replacement — pipeline/todo.md § CLN-8
 - [ ] CLN-9 Solver and elastic engine: one of each — pipeline/todo.md § CLN-9
 - [ ] CLN-10 Docs and comments that state what the code does not — pipeline/todo.md § CLN-10

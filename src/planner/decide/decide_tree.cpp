@@ -674,7 +674,12 @@ private:
 	}
 
 	unique_ptr<Expression> Read(idx_t owner, idx_t child, const LogicalType &type, const string &alias) {
-		Edge(owner, child);
+		if (tree->nodes[child]->kind == DecideNodeKind::FUNCTION) {
+			// An F is a root, which every row its `when` keeps reaches: its reader waits for it and routes it none.
+			AddIndex(tree->nodes[owner]->dependencies, child);
+		} else {
+			Edge(owner, child);
+		}
 		auto &node = *tree->nodes[owner];
 		const idx_t column = tree->input_column_count + child;
 		node.decision_value = node.decision_value || tree->nodes[child]->decision_value;

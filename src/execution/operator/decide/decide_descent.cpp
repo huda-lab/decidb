@@ -96,61 +96,37 @@ static vector<LogicalType> DescentKeyTypes(const DecideTree &tree, idx_t key) {
 	return types;
 }
 
-//! The O of frame `frame`, null if none holds it.
-static optional_ptr<const DecideFrameNode> DescentFrameNode(const DecideTree &tree, idx_t frame) {
-	for (auto &candidate : tree.nodes) {
-		auto node = candidate->TryCast<DecideFrameNode>();
-		if (node && node->frame == frame) {
-			return node;
-		}
-	}
-	return nullptr;
+//! Whether `node`'s entries hold their signature's values: a set E's are told apart by them, and an O's at one position
+//! conflict where they differ. No reader asks any other node's.
+static bool HoldsSignature(const DecideNode &node) {
+	return IsSetNode(node) || node.kind == DecideNodeKind::FRAME;
 }
 
-//! Whether a frame field of a signature reads its order key: relative to the anchor.
-static bool DescentFrameReadsOrder(const DecideTree &tree, const DecideFrameNode &frame) {
-	return tree.frames[frame.frame].Relative();
+//! The O a signature's FRAME field reads.
+static const DecideFrameNode &DescentFrameNode(const DecideTree &tree, const DecideSignatureField &field) {
+	return tree.nodes[tree.frame_nodes[field.frame]]->Cast<DecideFrameNode>();
 }
 
-//! The columns of `node`'s signature values, as Signature computes them: a value, a decision and its instance, a
-//! key's elements, a frame's timeline and, read relative to the anchor, its order key.
-static vector<LogicalType> DescentSignatureTypes(const DecideTree &tree, const DecideNode &node,
-                                                 const DecideSignatureField *one = nullptr) {
-	vector<LogicalType> types;
-	for (auto &field : node.signature) {
-		if (one && &field != one) {
-			continue;
+//! The columns of `field`'s values, as Signature computes them: a value, a decision and its instance, a key's
+//! elements, a frame's timeline and, read relative to the anchor, its order key.
+static vector<LogicalType> DescentFieldTypes(const DecideTree &tree, const DecideSignatureField &field) {
+	switch (field.kind) {
+	case DecideSignatureFieldKind::VALUE:
+		return {field.value->return_type};
+	case DecideSignatureFieldKind::BY_KEY:
+		return DescentKeyTypes(tree, field.key);
+	case DecideSignatureFieldKind::DECISION:
+		return {LogicalType::UBIGINT, LogicalType::UBIGINT};
+	case DecideSignatureFieldKind::FRAME: {
+		auto &frame = DescentFrameNode(tree, field);
+		auto types = DescentKeyTypes(tree, frame.key);
+		if (tree.frames[field.frame].Relative()) {
+			types.push_back(frame.over->return_type);
 		}
-		switch (field.kind) {
-		case DecideSignatureFieldKind::VALUE:
-			if (field.value) {
-				types.push_back(field.value->return_type);
-			}
-			break;
-		case DecideSignatureFieldKind::BY_KEY: {
-			auto key = DescentKeyTypes(tree, field.key);
-			types.insert(types.end(), key.begin(), key.end());
-			break;
-		}
-		case DecideSignatureFieldKind::DECISION:
-			types.push_back(LogicalType::UBIGINT);
-			types.push_back(LogicalType::UBIGINT);
-			break;
-		case DecideSignatureFieldKind::FRAME: {
-			auto frame = DescentFrameNode(tree, field.frame);
-			if (!frame || !frame->over) {
-				break;
-			}
-			auto key = DescentKeyTypes(tree, frame->key);
-			types.insert(types.end(), key.begin(), key.end());
-			if (DescentFrameReadsOrder(tree, *frame)) {
-				types.push_back(frame->over->return_type);
-			}
-			break;
-		}
-		}
+		return types;
 	}
-	return types;
+	}
+	throw InternalException("DECIDE tree: a signature field of an unknown kind");
 }
 
 static vector<LogicalType> DescentTypes(const vector<unique_ptr<Expression>> &expressions) {
@@ -320,51 +296,15 @@ DecideDescent::DecideDescent(const DecideTree &tree_p, ClientContext &context_p)
       seen(tree.nodes.size()), landed(tree.nodes.size()), decision_groups(tree.keyed_scopes.size()),
       decision_sort_keys(tree.keyed_scopes.size()), decision_key_values(tree.keyed_scopes.size()),
       decision_rows(tree.keyed_scopes.size()), decision_recorded(tree.keyed_scopes.size()),
-      decision_layouts(tree.keyed_scopes.size()), enclosing(tree.nodes.size(), DConstants::INVALID_INDEX),
-      spellings(tree.keys.size()) {
-	// The paths that reach each node, roots first: a node reached by one reads each of a window's rows once.
-	vector<idx_t> paths(tree.nodes.size(), 0);
-	std::function<void(idx_t)> reach = [&](idx_t node) {
-		paths[node]++;
-		for (auto child : tree.nodes[node]->children) {
-			if (paths[child] < 2) {
-				reach(child);
-			}
-		}
-	};
-	for (auto root : tree.roots) {
-		reach(root);
-	}
-	// The G or O whose slots a node's rows arrive in, `arriving` along one path: its parent's own, or the one its
-	// parent's arrive in (HoldKeyed); MIXED_ENCLOSING where paths differ, as for an O two reducers' operands read.
-	std::set<pair<idx_t, idx_t>> enclosed_paths;
-	std::function<void(idx_t, idx_t)> enclose = [&](idx_t node, idx_t arriving) {
-		if (!enclosed_paths.emplace(node, arriving).second) {
-			return;
-		}
-		if (arriving != DConstants::INVALID_INDEX) {
-			enclosing[node] = enclosing[node] == DConstants::INVALID_INDEX || enclosing[node] == arriving
-			                      ? arriving
-			                      : MIXED_ENCLOSING;
-		}
-		const auto &parent_node = *tree.nodes[node];
-		const auto own = (parent_node.kind == DecideNodeKind::SCOPE ||
-		                  (parent_node.kind == DecideNodeKind::FUNCTION && parent_node.per == DecideTreePer::ROW))
-		                     ? arriving
-		                     : node;
-		for (auto child : tree.nodes[node]->children) {
-			enclose(child, own);
-		}
-	};
-	for (auto root : tree.roots) {
-		enclose(root, DConstants::INVALID_INDEX);
-	}
-	// An E no node routes rows to is reached as a root alone, so its rows lie in no enclosing slot.
+      decision_layouts(tree.keyed_scopes.size()), spellings(tree.keys.size()) {
+	// An E's rows arrive in the slots of the G, O or keyed F it stands beneath, and once: it has one parent, or is a
+	// root. A G's or O's are its key's alone, and arrive once per reader.
+	vector<idx_t> readers(tree.nodes.size(), 0);
 	for (auto &node : tree.nodes) {
+		const auto rows_alone = node->kind == DecideNodeKind::SCOPE || node->per == DecideTreePer::ROW;
 		for (auto child : node->children) {
-			const auto &parent = *node;
-			enclosed[child] = IsScopeNode(*tree.nodes[child]) &&
-			                  !(parent.kind == DecideNodeKind::FUNCTION && parent.per == DecideTreePer::ROW);
+			readers[child]++;
+			enclosed[child] = IsScopeNode(*tree.nodes[child]) && !(IsScopeNode(*node) && rows_alone);
 		}
 	}
 	auto &allocator = Allocator::Get(context);
@@ -372,23 +312,21 @@ DecideDescent::DecideDescent(const DecideTree &tree_p, ClientContext &context_p)
 		auto &node = *tree.nodes[n];
 		auto &container = containers[n];
 		container.when_rows.assign(node.when.size(), 0);
-		shared[n] = paths[n] > 1;
-		signature_types[n] = DescentSignatureTypes(tree, node);
-		// An entry's values: its signature's, its carried and program columns, and an O's order key and partition. An
-		// entry standing for its row alone holds no decision's instance, which the row gives.
-		const auto set = IsSetNode(node);
+		shared[n] = readers[n] > 1;
+		// An entry's values: its signature's where it holds them, its carried and program columns, and an O's order
+		// key and partition.
 		auto &layout = container.layout;
-		vector<LogicalType> types;
-		idx_t value = 0;
+		bool numbered = true;
 		for (auto &field : node.signature) {
-			const auto width = DescentSignatureTypes(tree, node, &field).size();
-			for (idx_t w = 0; w < width; w++, value++) {
-				const auto held = set || field.kind != DecideSignatureFieldKind::DECISION;
-				layout.signature.push_back(held ? types.size() : DConstants::INVALID_INDEX);
-				if (held) {
-					types.push_back(signature_types[n][value]);
-				}
-			}
+			layout.signature.push_back(signature_types[n].size());
+			auto field_types = DescentFieldTypes(tree, field);
+			numbered = numbered && (field.kind == DecideSignatureFieldKind::DECISION || field_types.empty());
+			signature_types[n].insert(signature_types[n].end(), field_types.begin(), field_types.end());
+		}
+		layout.signature.push_back(signature_types[n].size());
+		vector<LogicalType> types;
+		if (HoldsSignature(node)) {
+			types = signature_types[n];
 		}
 		layout.columns = types.size();
 		auto columns = DescentTypes(node.columns);
@@ -436,11 +374,6 @@ DecideDescent::DecideDescent(const DecideTree &tree_p, ClientContext &context_p)
 		// of the descent's own numbers alone -- a signature whose values are decisions' instances, no carried column --
 		// is remembered by its slot (DecideKeyMap's memo).
 		container.shares_instances = true;
-		bool numbered = true;
-		for (auto &field : node.signature) {
-			numbered = numbered && (field.kind == DecideSignatureFieldKind::DECISION ||
-			                        DescentSignatureTypes(tree, node, &field).empty());
-		}
 		vector<LogicalType> instance {LogicalType::UBIGINT};
 		instance.insert(instance.end(), signature_types[n].begin(), signature_types[n].end());
 		instance_maps[n] = make_uniq<DecideKeyMap>(context, instance, numbered && !DecideMergesClasses(node));
@@ -797,9 +730,6 @@ void DecideDescent::Signature(idx_t node_index, DataChunk &chunk, const Reach &r
 	for (auto &field : node.signature) {
 		switch (field.kind) {
 		case DecideSignatureFieldKind::VALUE: {
-			if (!field.value) {
-				throw InternalException("DECIDE tree: a signature value has no expression");
-			}
 			Evaluate(*field.value, chunk, rows, values.data[column++]);
 			break;
 		}
@@ -811,10 +741,7 @@ void DecideDescent::Signature(idx_t node_index, DataChunk &chunk, const Reach &r
 			// language/guide.md §5.6).
 			optional_ptr<const DecideFrameNode> frame;
 			if (field.kind == DecideSignatureFieldKind::FRAME) {
-				frame = DescentFrameNode(tree, field.frame);
-				if (!frame || !frame->over) {
-					throw InternalException("DECIDE tree: signature names missing frame %llu", field.frame);
-				}
+				frame = DescentFrameNode(tree, field);
 			}
 			DataChunk keys;
 			unsafe_vector<bool> present;
@@ -822,7 +749,7 @@ void DecideDescent::Signature(idx_t node_index, DataChunk &chunk, const Reach &r
 			for (idx_t c = 0; c < keys.ColumnCount(); c++) {
 				values.data[column++].Reference(keys.data[c]);
 			}
-			if (frame && DescentFrameReadsOrder(tree, *frame)) {
+			if (frame && tree.frames[field.frame].Relative()) {
 				Evaluate(*frame->over, chunk, rows, values.data[column++]);
 			}
 			break;
@@ -1082,22 +1009,17 @@ idx_t DecideDescent::Instance(idx_t variable, idx_t row) const {
 	return scope < tree.keyed_scopes.size() ? decision_rows[scope][row] : (global ? 0 : row);
 }
 
-vector<Value> DecideDescent::Signature(idx_t node_index, idx_t entry) const {
+vector<Value> DecideDescent::Sigma(idx_t node_index, idx_t entry) const {
 	auto &node = *tree.nodes[node_index];
 	auto &container = containers[node_index];
-	auto &layout = container.layout;
-	vector<Value> values;
-	idx_t value = 0;
+	if (HoldsSignature(node)) {
+		return container.values.GetValues(entry, 0, container.layout.columns);
+	}
+	auto values = container.Columns(entry);
 	for (auto &field : node.signature) {
-		if (field.kind == DecideSignatureFieldKind::DECISION && layout.signature[value] == DConstants::INVALID_INDEX) {
+		if (field.kind == DecideSignatureFieldKind::DECISION) {
 			values.push_back(Value::UBIGINT(field.decision));
 			values.push_back(Value::UBIGINT(Instance(field.decision, container.rows[entry])));
-			value += 2;
-			continue;
-		}
-		const auto width = DescentSignatureTypes(tree, node, &field).size();
-		for (idx_t w = 0; w < width; w++, value++) {
-			values.push_back(container.values.GetValue(layout.signature[value], entry));
 		}
 	}
 	return values;
@@ -1302,11 +1224,11 @@ void DecideDescent::Store(idx_t node_index, DataChunk &chunk, const Reach &store
 	if (layout.end > 0) {
 		values.Initialize(Allocator::Get(context), container.values.Types());
 	}
-	DataChunk signatures;
-	Signature(node_index, chunk, stored, row_base, signatures);
-	for (idx_t c = 0; c < layout.signature.size(); c++) {
-		if (layout.signature[c] != DConstants::INVALID_INDEX) {
-			values.data[layout.signature[c]].Reference(signatures.data[c]);
+	if (HoldsSignature(node)) {
+		DataChunk signatures;
+		Signature(node_index, chunk, stored, row_base, signatures);
+		for (idx_t c = 0; c < layout.columns; c++) {
+			values.data[c].Reference(signatures.data[c]);
 		}
 	}
 	for (idx_t c = 0; c < node.columns.size(); c++) {
@@ -1343,11 +1265,8 @@ void DecideDescent::Store(idx_t node_index, DataChunk &chunk, const Reach &store
 		gathered[k] = row_base + stored.rows[k];
 	}
 	container.rows.insert(container.rows.end(), gathered, gathered + count);
-	// A slot of two nodes' is told apart by neither, and no reader reads it: only a reducer's operand's are, an E
-	// whose rows arrive in its reducer's slots alone. None is kept.
-	const auto mixed = enclosing[node_index] == MIXED_ENCLOSING;
 	for (idx_t k = 0; k < count; k++) {
-		gathered[k] = mixed ? DConstants::INVALID_INDEX : stored.parents[k];
+		gathered[k] = enclosed[node_index] ? stored.parents[k] : DConstants::INVALID_INDEX;
 	}
 	container.parent_slots.insert(container.parent_slots.end(), gathered, gathered + count);
 	if (container.groups.per_row) {
@@ -1468,13 +1387,13 @@ void DecideDescent::Visit(idx_t node_index, DataChunk &chunk, idx_t row_base, co
 		throw InterruptException();
 	}
 	auto &container = containers[node_index];
-	// Shared DAG edges may route the same row and context twice. Its input value is inserted once, independently of
-	// which reader visits first.
+	// Several readers route a G or an O the same row. It is inserted once, whichever reader visits first.
 	Reach own;
 	const Reach *reaching = &incoming;
 	if (shared[node_index]) {
 		for (idx_t i = 0; i < incoming.size(); i++) {
-			if (seen[node_index].emplace(incoming.rows[i], incoming.parents[i]).second) {
+			if (!seen[node_index][incoming.rows[i]]) {
+				seen[node_index][incoming.rows[i]] = true;
 				own.Add(incoming.rows[i], incoming.parents[i]);
 			}
 		}
@@ -1551,7 +1470,9 @@ void DecideDescent::Append(DataChunk &chunk, idx_t row_base) {
 	}
 	// Seen and landed are window-local: containers retain values, not an input-sized visited set.
 	for (idx_t n = 0; n < tree.nodes.size(); n++) {
-		seen[n].clear();
+		if (shared[n]) {
+			seen[n].assign(chunk.size(), false);
+		}
 		if (!IsScopeNode(*tree.nodes[n])) {
 			landed[n].assign(chunk.size(), DConstants::INVALID_INDEX);
 		}
@@ -1630,9 +1551,10 @@ void DecideDescent::Timelines(idx_t node_index) {
 					spelled.push_back(container.Order(*e));
 				}
 				const auto sort_keys = SpellingKeys(spelled, node.Cast<DecideFrameNode>().over->return_type);
-				const auto signature = Signature(node_index, *at);
+				const auto signature = container.values.GetValues(*at, 0, layout.columns);
 				for (idx_t k = 1; k < sort_keys.size(); k++) {
-					conflict = conflict || !DescentEqual(signature, Signature(node_index, at[k]));
+					conflict =
+					    conflict || !DescentEqual(signature, container.values.GetValues(at[k], 0, layout.columns));
 					if (sort_keys[k] < sort_keys[least]) {
 						least = k;
 					}
@@ -1687,7 +1609,7 @@ string DecideDescent::Step() const {
 			// An E per row: its entries, each its row and signature (p. 91's `(1, x1)`).
 			for (idx_t e = 0; e < container.Count(); e++) {
 				out << " " << container.rows[e] << ":";
-				print(Signature(n, e));
+				print(Sigma(n, e));
 			}
 			out << "\n";
 			continue;
@@ -1711,7 +1633,7 @@ string DecideDescent::Step() const {
 					out << "@" << container.Order(e).ToString();
 				} else if (IsScopeNode(node)) {
 					out << ":";
-					print(Signature(n, e));
+					print(Sigma(n, e));
 				}
 				first = false;
 			}
@@ -1784,7 +1706,7 @@ string DecideDescent::Dump() const {
 		for (idx_t e = 0; e < container.Count(); e++) {
 			out << "  row " << container.rows[e] << " parent " << container.parent_slots[e] << " slot "
 			    << container.Slot(e) << " instance " << container.Instance(e) << " (";
-			print(Signature(n, e));
+			print(Sigma(n, e));
 			out << ") data=(";
 			print(container.Columns(e));
 			out << ")";
