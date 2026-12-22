@@ -707,16 +707,18 @@ _TOTALS = [(1, 1, 1, 2, 1), (2, 1, 2, 2, 2), (3, 2, 1, 3, 4), (4, 2, 2, 1, 3), (
 
 @pytest.mark.parametrize("by", ["", " by (h)"], ids=["whole", "by"])
 @pytest.mark.parametrize(
-    "order, norm, caps",
+    "mode_cli, order, norm, caps",
     [
-        ("1", lambda values: sum(abs(value) for value in values), (20, 8)),
-        ("2", lambda values: sum(value**2 for value in values), (100, 40)),
-        ("'inf'", lambda values: max(abs(value) for value in values), (8, 4)),
-        ("0", lambda values: sum(value != 0 for value in values), (1, 1)),
+        ("decidb_cli", "1", lambda values: sum(abs(value) for value in values), (20, 8)),
+        # A quadratic constraint, which HiGHS does not take.
+        ("decidb_cli_gurobi", "2", lambda values: sum(value**2 for value in values), (100, 40)),
+        ("decidb_cli", "'inf'", lambda values: max(abs(value) for value in values), (8, 4)),
+        ("decidb_cli", "0", lambda values: sum(value != 0 for value in values), (1, 1)),
     ],
     ids=["l1", "l2", "linf", "l0"],
+    indirect=["mode_cli"],
 )
-def test_norm_of_a_total_of_data(decidb_cli, order, norm, caps, by):
+def test_norm_of_a_total_of_data(mode_cli, order, norm, caps, by):
     """`norm(12 - x * sum(v) by (g), p)`: a reducer over data alone is a number inside a norm, the total of its path's
     group, `g` and the norm's own `by` together. Judged against every assignment.
 
@@ -739,7 +741,7 @@ def test_norm_of_a_total_of_data(decidb_cli, order, norm, caps, by):
         return all(norm([value for value, own in zip(reached, group) if own == g]) <= cap for g in set(group))
 
     judge_rows(
-        answer(decidb_cli, sql),
+        answer(mode_cli, sql),
         {f"x{i}": range(7) for i in range(len(_TOTALS))},
         holds,
         lambda a: sum(row[4] * a[f"x{i}"] for i, row in enumerate(_TOTALS)),
