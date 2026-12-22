@@ -386,15 +386,15 @@ def test_a_grouped_root_is_one_instance_per_group(decidb_cli, scope_solver, case
 
 @pytest.mark.timing
 def test_an_interrupt_stops_the_bottom_up_evaluation(decidb_cli):
-    """Twelve frames over data, each read at 5,000 anchors over windows of about 4,000 positions: listing their windows
-    holds the tree's evaluation for about 6 s, as it holds flat's. The tree lists them through flat's block
-    (SelectDecideFramePeers, ListRangeWindows), which polls the query's interrupt at each timeline and position, so a
-    Ctrl-C 1.5 s in stops the query with DuckDB's interrupt."""
-    frames = " AND ".join(f"x <= sum(from {k} previous to {k} next: t.v) over (t.i)" for k in range(2000, 2012))
+    """Twenty-four frames over data, each read at 5,000 anchors over windows of about 4,000 positions: listing their
+    windows holds the tree's evaluation for about 2.5 s. The listing (SelectDecideFramePeers, ListRangeWindows) polls
+    the query's interrupt at each timeline and position, so a Ctrl-C 1 s in stops the query with DuckDB's interrupt;
+    one the listing missed would be read by the solve, which words it differently."""
+    frames = " AND ".join(f"x <= sum(from {k} previous to {k} next: t.v) over (t.i)" for k in range(2000, 2024))
     sql = f"""SET threads=1; SET decide_direct_solve='off'; SET decide_frame_limit=1000000000;
         SELECT count(*) FROM (SELECT i, x FROM (SELECT i, (i * 7919) % 100 AS v FROM range(5000) r(i)) t
         DECIDE x(REAL) SUCH THAT {frames} MAXIMIZE sum(x))"""
-    result, _ = decidb_cli.execute_interrupted(sql, after=1.5, timeout=60)
+    result, _ = decidb_cli.execute_interrupted(sql, after=1.0, timeout=60)
     assert "Interrupted!" in result.stderr, result.stderr[:800]
 
 
