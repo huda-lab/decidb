@@ -403,9 +403,10 @@ the model is provably the one the rewrites were selected against. In order:
    to load them, and no solver contract says one must accept them (HiGHS errors hard
    on an inverted box or an infinite row bound): this short-circuits to `INFEASIBLE`,
    retaining the model, so Gurobi and HiGHS give the same answer. With diagnosis off
-   the retained model is simply discarded. `SolvePreparedModel` runs the same check.
-7. Solve on a live session.
-8. `DisambiguateInfOrUnbd`.
+   the retained model is simply discarded.
+7. Solve on a live session. `SolveOnce` is this step and the one before it, for the query's solve and for every
+   diagnostic one (`SolvePreparedModel`).
+8. `DisambiguateInfOrUnbd`, then `RejectIntegerCeilingOptimum`. Both settle the result in place.
 9. `AttachUnboundedRayIfRequested`.
 10. Hand back the session, then the model, to whoever asked.
 

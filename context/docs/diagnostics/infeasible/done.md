@@ -215,7 +215,7 @@ the rest of the engine are unchanged. `BuildElasticModel(base, slack_scope)`:
   A row that stands for its group's classes (`class_set`, an easy MIN/MAX's member rows
   included) folds within its group in both modes; a per-row row of a clause with no `per`
   key (`per_kept_row`) keeps its own slack in expanded mode whatever its shape.
-- **`block_key()`** — query mode keys a block by `repair_group_id` alone (so all groups and
+- **The block key** — query mode keys a block by `repair_group_id` alone (so all groups and
   classes of a clause collapse into one slack = the single literal edit); expanded mode
   keys by `(repair_group_id, group_key)` (so each `by` group or `per` class is its own slack). A
   folded data block still belongs to the data-offset lexicographic tier in both modes —
@@ -320,16 +320,16 @@ there, and so does `cap * o >= x`, whose edit reads `cap * o >= x - d`. Other bo
 `PER_ROW_DATA`; a folded bound's clause rows carry its literal, so `SHARED_SCALAR`.
 
 **Grouping (mode-aware — see "Slack-scope policy" above).** `BuildElasticModel` groups
-relaxable rows into blocks via `folds()` + `block_key()`. A `SHARED_SCALAR` block gets **one
+relaxable rows, linear then quadratic in one list, into blocks via `folds()` and the block key. A `SHARED_SCALAR` block gets **one
 shared slack** wired into all N rows (`=` blocks get one shared `s⁺` and one shared `s⁻`); with
 `eᵢ − s ≤ K` on every row the single `s` is driven to the **max overshoot**, so the reported
 edit is the max (not the per-row sum) and the "which clause to relax" race is not skewed ≈N×.
 This covers **easy MIN/MAX** (`max(e) ≤ K` → per-member `eᵢ ≤ K`), **per-row literal**
 constraints, and **multi-instance bounds** (`x ≤ K` over N instances, through its clause's
 rows). For a clause over **`per` classes or `by` groups** the block key depends on the
-mode, as `block_key()` above states.
+mode, as the block key above states.
 
-**Every clause has its own grouping id.** `block_key()` groups by `repair_group_id`, so
+**Every clause has its own grouping id.** The block key groups by `repair_group_id`, so
 two clauses sharing an id share a slack — and a slack spanning two unrelated clauses can be
 spent on one of them and billed to the other: a repair that does not repair
 (`SUM(y) >= 100` loosened to `>= 81.6` on a query where `y <= 2` caps `SUM(y)` at 8,

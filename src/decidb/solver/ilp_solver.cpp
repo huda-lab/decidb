@@ -319,52 +319,52 @@ SolverBackend SelectSolverBackend() {
 	throw InternalException("No DECIDE solver backend is available on this build");
 }
 
-//! One backend solve of a prepared model, its status as the backend states it.
-static SolverResult SolveOnce(const SolverModel &model, SolverBackend backend, const SolveModelOptions &options) {
+//! One backend solve of a model, its status as the backend states it. A model that proves itself infeasible
+//! (ProvesInfeasible) is answered here rather than handed to a backend. `session`, when given, receives the live
+//! session, and nothing when no backend ran.
+static SolverResult SolveOnce(const SolverModel &model, SolverBackend backend, const SolveModelOptions &options,
+                              unique_ptr<SolverSession> *session = nullptr) {
 	if (model.ProvesInfeasible()) {
 		SolverResult result;
 		result.status = SolverStatus::INFEASIBLE;
 		return result;
 	}
 	double time_limit = options.time_limit_seconds > 0.0 ? options.time_limit_seconds : ResolveDecideTimeLimit();
-	auto session = backend.CreateSession();
-	session->SetMipGap(options.mip_gap);
+	auto live = backend.CreateSession();
+	live->SetMipGap(options.mip_gap);
+	// Installed before the first solve so a user Ctrl-C cuts the *initial* solve short, not only a continuation. The
+	// poll is a session member, so it carries into every later Continue().
 	if (options.interrupt_poll) {
-		session->SetInterruptPoll(options.interrupt_poll);
+		live->SetInterruptPoll(options.interrupt_poll);
 	}
-	return session->Solve(model, time_limit);
+	auto result = live->Solve(model, time_limit);
+	if (session) {
+		*session = std::move(live);
+	}
+	return result;
 }
 
 //! Settle a solve's status: the one route every solve takes once its backend answers (SolveModel and
 //! SolvePreparedModel). A backend that cannot tell infeasible from unbounded says INF_OR_UNBD; the same model with
-//! no objective cannot be unbounded, so the status of that probe is final and says which one it is.
-static SolverResult DisambiguateInfOrUnbd(const SolverModel &model, SolverBackend backend,
-                                          const SolveModelOptions &options, const SolverResult &original) {
-	if (original.status != SolverStatus::INF_OR_UNBD) {
-		return original;
+//! no objective cannot be unbounded, so the status of that probe is final and says which one it is. A probe that
+//! settles nothing leaves the status as it was.
+static void DisambiguateInfOrUnbd(const SolverModel &model, SolverBackend backend, const SolveModelOptions &options,
+                                  SolverResult &result) {
+	if (result.status != SolverStatus::INF_OR_UNBD) {
+		return;
 	}
-
-	SolverModel probe_model = MakeZeroObjectiveProbeModel(model);
-	SolverResult probe_result = SolveOnce(probe_model, backend, MakeDiagnosticSolveOptions(options));
-
-	SolverResult disambiguated = original;
-	if (DidDiagnosticSolveStopEarly(probe_result)) {
-		return disambiguated;
-	}
-	switch (probe_result.status) {
-	case SolverStatus::OPTIMAL:
-		disambiguated.status = SolverStatus::UNBOUNDED;
-		return disambiguated;
-	case SolverStatus::INFEASIBLE:
-		disambiguated.status = SolverStatus::INFEASIBLE;
-		return disambiguated;
-	default:
-		return original;
+	auto probe = SolveOnce(MakeZeroObjectiveProbeModel(model), backend, MakeDiagnosticSolveOptions(options));
+	if (probe.status == SolverStatus::OPTIMAL) {
+		result.status = SolverStatus::UNBOUNDED;
+	} else if (probe.status == SolverStatus::INFEASIBLE) {
+		result.status = SolverStatus::INFEASIBLE;
 	}
 }
 
 SolverResult SolvePreparedModel(const SolverModel &model, SolverBackend backend, const SolveModelOptions &options) {
-	return DisambiguateInfOrUnbd(model, backend, options, SolveOnce(model, backend, options));
+	auto result = SolveOnce(model, backend, options);
+	DisambiguateInfOrUnbd(model, backend, options, result);
+	return result;
 }
 
 //! No MIP solver can represent an unbounded integer. Both backends silently cap an
@@ -379,9 +379,9 @@ SolverResult SolvePreparedModel(const SolverModel &model, SolverBackend backend,
 //! ray diagnosis and the "add an upper bound" message like any other unbounded solve.
 //! Deliberately shared rather than per-adapter — the limitation is arithmetic, not
 //! vendor behaviour, and a new backend inherits the guard for free.
-static SolverResult RejectIntegerCeilingOptimum(const SolverModel &model, const SolverResult &result) {
+static void RejectIntegerCeilingOptimum(const SolverModel &model, SolverResult &result) {
 	if (result.status != SolverStatus::OPTIMAL || result.solution.empty()) {
-		return result;
+		return;
 	}
 	for (idx_t col = 0; col < model.num_vars && col < result.solution.size(); col++) {
 		if (!model.is_integer[col] || model.is_binary[col]) {
@@ -394,11 +394,10 @@ static SolverResult RejectIntegerCeilingOptimum(const SolverModel &model, const 
 		bool open_above = DecideIsOpenAbove(model.col_upper[col]);
 		bool open_below = DecideIsOpenBelow(model.col_lower[col]);
 		if ((open_above && value >= INTEGER_SOLVER_CEILING) || (open_below && value <= -INTEGER_SOLVER_CEILING)) {
-			SolverResult unbounded = result;
-			unbounded.status = SolverStatus::UNBOUNDED;
-			unbounded.solution.clear();
-			unbounded.objective_value = 0.0;
-			unbounded.has_solution = false;
+			result.status = SolverStatus::UNBOUNDED;
+			result.solution.clear();
+			result.objective_value = 0.0;
+			result.has_solution = false;
 			// The pinned column IS the escaping direction, so hand the ray over rather
 			// than making the fallback re-derive it. It cannot: the constructs that get
 			// a query into this state (a native `<>`, its indicator rows) are exactly
@@ -406,12 +405,11 @@ static SolverResult RejectIntegerCeilingOptimum(const SolverModel &model, const 
 			// sits in one of them, so the diagnosis would otherwise fall back to "a
 			// non-linear term prevents naming the variable" while we are holding the
 			// variable's name.
-			unbounded.ray.assign(model.num_vars, 0.0);
-			unbounded.ray[col] = open_above ? 1.0 : -1.0;
-			return unbounded;
+			result.ray.assign(model.num_vars, 0.0);
+			result.ray[col] = open_above ? 1.0 : -1.0;
+			return;
 		}
 	}
-	return result;
 }
 
 //! Layer 8 does not repair what an earlier stage decided; it checks it. Both halves of
@@ -474,44 +472,15 @@ SolverResult SolveModel(SolverInput &input, const VarIndexer &indexer, SolverBac
 	// before any `std::move(model)` below.
 	idx_t built_constraint_rows = model.rows.Count() + model.quadratic_constraints.size() +
 	                              model.general_constraints.size() + model.indicator_constraints.size();
-	// A model with no solution is answered here, retaining it for diagnosis, rather than
-	// handed to a backend (SolverModel::ProvesInfeasible). On an unprefixed statement the
-	// retained model is simply discarded and the operator throws its static error.
-	if (model.ProvesInfeasible()) {
-		SolverResult result;
-		result.status = SolverStatus::INFEASIBLE;
-		result.model_constraint_rows = built_constraint_rows;
-		if (retained_model) {
-			*retained_model = std::move(model);
-		}
-		return result;
-	}
-	// Solve on a live session (the warm-continuation substrate). The first chunk
-	// uses the caller's requested limit, or the shared default when unset (<0).
-	double time_limit = options.time_limit_seconds > 0.0 ? options.time_limit_seconds : ResolveDecideTimeLimit();
 	SolveModelOptions diagnostic_options = MakeDiagnosticSolveOptions(options);
-	phase.Next("solver.session_create");
-	auto session = backend.CreateSession();
-	session->SetMipGap(options.mip_gap);
-	// Install the interrupt poll before the first solve so a user Ctrl-C cuts the
-	// *initial* solve short (not just continuation chunks). The poll is a session
-	// member, so it carries into every later Continue() when the session is retained.
-	if (options.interrupt_poll) {
-		session->SetInterruptPoll(options.interrupt_poll);
-	}
 	phase.Next("solver.session_solve");
-	SolverResult result = session->Solve(model, time_limit);
+	// The live session goes to the continuation loop if one asked for it, so a time-limit stop can Continue() the same
+	// warm solver. It keeps its own copy of the model data.
+	SolverResult result = SolveOnce(model, backend, options, retained_session);
 	phase.Next("solver.postsolve");
-	result = DisambiguateInfOrUnbd(model, backend, options, result);
-	result = RejectIntegerCeilingOptimum(model, result);
+	DisambiguateInfOrUnbd(model, backend, options, result);
+	RejectIntegerCeilingOptimum(model, result);
 	AttachUnboundedRayIfRequested(model, backend, options, diagnostic_options, result);
-	// Hand the live session to the continuation loop if one asked for it, so a
-	// time-limit stop can Continue() the same warm solver. Done before moving the
-	// model (the session keeps its own copy of the model data, so the two are
-	// independent), but the model move must still come last for the helpers above.
-	if (retained_session) {
-		*retained_session = std::move(session);
-	}
 	// Hand the built model to a diagnosis engine if one asked for it (it is
 	// otherwise discarded here). Done last: the helpers above still need it alive.
 	if (retained_model) {

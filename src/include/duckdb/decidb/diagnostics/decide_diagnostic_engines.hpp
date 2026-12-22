@@ -63,7 +63,7 @@ struct BlockSlackRef {
 	ElasticRepairTier tier = ElasticRepairTier::EDITABLE_LOOSEN;
 	double weight = 1.0;
 	//! When true, `rows` index `model.quadratic_constraints` (slack on the linear
-	//! RHS only, never Q — I2.d); otherwise they index `model.constraints`.
+	//! RHS only, never Q — I2.d); otherwise they index `model.rows`.
 	bool quadratic = false;
 };
 

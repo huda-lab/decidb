@@ -7,7 +7,6 @@ Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `op
 `direct_solve/framework/todo.md` § How to work any task in these todo files.
 
 ## 2. A faster, simpler executor (one lane)
-- [ ] CLN-9 Solver and elastic engine: one of each — pipeline/todo.md § CLN-9
 - [ ] CLN-10 Docs and comments that state what the code does not — pipeline/todo.md § CLN-10
 
 ## 3. Master matches the paper: language (one lane)

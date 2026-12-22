@@ -7,11 +7,13 @@
 #include "duckdb/decidb/diagnostics/diagnostic_constants.hpp"
 #include "duckdb/decidb/solver/probe_models.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <limits>
 #include <map>
 #include <set>
+#include <tuple>
 
 namespace duckdb {
 
@@ -131,6 +133,11 @@ SolverModel DropRemovalGroups(const SolverModel &base, const std::set<idx_t> &re
 	return result;
 }
 
+//! Whether a diagnosis may loosen the row: a rule the user can edit, and not one it can only drop.
+static bool TakesSlack(const ConstraintProvenance &provenance) {
+	return provenance.origin.removal_group_id == DConstants::INVALID_INDEX && IsRelaxableForElastic(provenance.kind);
+}
+
 ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scope) {
 	ElasticModel out;
 	out.model = base;
@@ -162,26 +169,50 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 		return c;
 	};
 
-	// A relaxable row whose RHS is per-row data (`x <= col`) cannot be edited by the
-	// user; loosening it is a conflict, not a source-literal edit. It gets its own
-	// lexicographic tier. Shared/aggregate/literal knobs are editable.
-	auto has_explicit_shape = [](const ConstraintProvenance &p) {
-		return p.shape == ElasticShape::PER_ROW_DATA || p.shape == ElasticShape::SHARED_SCALAR;
+	// The rows that take a slack, linear and quadratic: only the relaxable ones (USER_PARAMETER). STRUCTURAL and
+	// USER_MECHANISM rows stay rigid. Linear rows come first, then quadratic ones, each in row order: a slack's
+	// position is its repair rank.
+	struct SlackedRow {
+		const ConstraintProvenance &provenance;
+		char sense;
+		RowTerms terms; // the linear part, before any slack
+		bool quadratic;
+		idx_t index; // in `rows`, or in `quadratic_constraints`
 	};
-	// Everything a blamable row must carry. A relaxable row is one the diagnosis may
-	// tell the user to edit, so besides an explicit shape it has to be able to name
-	// WHICH clause of theirs it is (SourceAwareLhs). A row that encodes
-	// a construct's mechanism rather than its bound is USER_MECHANISM and never gets
-	// here -- which is also the honest answer when no editable form exists, since
-	// "relax the definition of MIN" is not a change anyone can make to their SQL.
-	auto assert_blamable_row = [&](const ConstraintProvenance &p) {
+	const auto &rows = base.rows;
+	vector<SlackedRow> slacked;
+	auto add_row = [&](const SlackedRow &row) {
+		// Everything a blamable row must carry. A relaxable row is one the diagnosis may
+		// tell the user to edit, so besides an explicit shape it has to be able to name
+		// WHICH clause of theirs it is (SourceAwareLhs). A row that encodes a construct's
+		// mechanism rather than its bound is USER_MECHANISM and never gets here -- which is
+		// also the honest answer when no editable form exists, since "relax the definition
+		// of MIN" is not a change anyone can make to their SQL.
+		const auto &p = row.provenance;
 		if (IsRelaxableForElastic(p.kind) && p.origin.repair_group_id != DConstants::INVALID_INDEX) {
-			D_ASSERT(has_explicit_shape(p));
+			D_ASSERT(p.shape == ElasticShape::PER_ROW_DATA || p.shape == ElasticShape::SHARED_SCALAR);
 			D_ASSERT(p.origin.source_clause_id != DConstants::INVALID_INDEX);
 		}
+		if (TakesSlack(p)) {
+			slacked.push_back(row);
+		}
 	};
-	auto is_data_offset = [](const ConstraintProvenance &p) {
-		return p.shape == ElasticShape::PER_ROW_DATA && p.origin.repair_group_id != DConstants::INVALID_INDEX;
+	for (idx_t r = 0; r < rows.Count(); r++) {
+		const auto row = rows[r];
+		add_row({row.provenance, row.sense, row.terms, false, r});
+	}
+	for (idx_t r = 0; r < base.quadratic_constraints.size(); r++) {
+		const auto &row = base.quadratic_constraints[r];
+		add_row({row.provenance, row.sense, RowTerms(row.linear_indices, row.linear_coefficients), true, r});
+	}
+
+	// A relaxable row whose RHS is per-row data (`x <= col`) cannot be edited by the
+	// user; loosening it is a conflict, not a source-literal edit. It gets its own
+	// lexicographic tier. Shared/aggregate/literal knobs are editable, and so is every
+	// quadratic clause: the conflict summary covers linear data-RHS rows only.
+	auto is_data_offset = [](const SlackedRow &row) {
+		return !row.quadratic && row.provenance.shape == ElasticShape::PER_ROW_DATA &&
+		       row.provenance.origin.repair_group_id != DConstants::INVALID_INDEX;
 	};
 
 	// Scale-normalized editable slack weights (T1). The stage-1 objective sums slacks
@@ -200,67 +231,24 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 	// tier is normalized; data offsets and removals are separate lexicographic tiers. RMS
 	// is over the ORIGINAL row coefficients (before slack columns). A slack shared by several
 	// rows is one knob over all of them, so its RMS pools every coefficient of every row.
-	auto rms_norm = [](const RowTerms &terms) {
-		if (terms.count == 0) {
-			return 0.0;
+	auto rms = [&](const vector<idx_t> &members) {
+		double squares = 0.0;
+		idx_t count = 0;
+		for (idx_t member : members) {
+			const auto &terms = slacked[member].terms;
+			for (idx_t i = 0; i < terms.count; i++) {
+				squares += terms.coefficients[i] * terms.coefficients[i];
+			}
+			count += terms.count;
 		}
-		double s = 0.0;
-		for (idx_t i = 0; i < terms.count; i++) {
-			s += terms.coefficients[i] * terms.coefficients[i];
-		}
-		return std::sqrt(s / static_cast<double>(terms.count));
+		return count ? std::sqrt(squares / static_cast<double>(count)) : 0.0;
 	};
-	const auto &rows = base.rows;
-	vector<double> lin_norm(rows.Count(), 0.0);
-	vector<double> qc_norm(elastic.quadratic_constraints.size(), 0.0);
-	vector<idx_t> lin_terms(rows.Count(), 0);
-	vector<idx_t> qc_terms(elastic.quadratic_constraints.size(), 0);
-	double ref_norm = 0.0;
-	bool have_ref = false;
-	auto consider_ref = [&](double n) {
-		if (n > 0.0 && (!have_ref || n < ref_norm)) {
-			ref_norm = n;
-			have_ref = true;
-		}
-	};
-	for (idx_t r = 0; r < rows.Count(); r++) {
-		const auto row = rows[r];
-		assert_blamable_row(row.provenance);
-		lin_norm[r] = rms_norm(row.terms);
-		lin_terms[r] = row.terms.count;
-		if (row.provenance.origin.removal_group_id == DConstants::INVALID_INDEX &&
-		    IsRelaxableForElastic(row.provenance.kind) && !is_data_offset(row.provenance)) {
-			consider_ref(lin_norm[r]);
-		}
+	double ref_norm = std::numeric_limits<double>::infinity();
+	for (idx_t i = 0; i < slacked.size(); i++) {
+		const double norm = is_data_offset(slacked[i]) ? 0.0 : rms({i});
+		ref_norm = norm > 0.0 ? std::min(ref_norm, norm) : ref_norm;
 	}
-	for (idx_t qr = 0; qr < elastic.quadratic_constraints.size(); qr++) {
-		const auto &qc = elastic.quadratic_constraints[qr];
-		assert_blamable_row(qc.provenance);
-		qc_norm[qr] = rms_norm(RowTerms(qc.linear_indices, qc.linear_coefficients));
-		qc_terms[qr] = qc.linear_coefficients.size();
-		if (qc.provenance.origin.removal_group_id == DConstants::INVALID_INDEX &&
-		    IsRelaxableForElastic(qc.provenance.kind)) {
-			consider_ref(qc_norm[qr]);
-		}
-	}
-	if (!have_ref) {
-		ref_norm = 1.0;
-	}
-	// ref / rms(Aᵢ), guarding a degenerate all-zero row.
-	auto editable_weight = [&](double norm) {
-		return norm > 0.0 ? ref_norm / norm : 1.0;
-	};
 
-	// The slack columns of each linear row, wired as the rows are written again at the end.
-	vector<std::pair<idx_t, idx_t>> row_slacks(rows.Count(), {DConstants::INVALID_INDEX, DConstants::INVALID_INDEX});
-
-	// Slack only the relaxable rows (USER_PARAMETER), linear and quadratic. STRUCTURAL /
-	// USER_MECHANISM rows stay rigid (ABS pin rows are already USER_PARAMETER and are
-	// picked up here, their envelopes are STRUCTURAL and stay rigid). A quadratic row
-	// takes its slack on the linear RHS only, never on Q (I2.d). One slack per row for
-	// `<` / `>`; two for `=` (decision 3) so it can be violated in either direction
-	// while staying linear.
-	//
 	// T3 folding policy. A user knob fans into N rows; the minimal loosening is the max
 	// overshoot (a single `s` with `eᵢ − s ≤ K` is driven to the max), not the sum.
 	//   - SHARED_SCALAR (a query-wide cap, an aggregate group row): always folds.
@@ -288,100 +276,62 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 		}
 		return fold_data && p.shape == ElasticShape::PER_ROW_DATA;
 	};
-	// The block key decides how far a knob folds. In query mode a grouped clause is ONE SQL
-	// literal the user edits, so all its groups fold into a single slack (key ignores
-	// group_key). In expanded mode each group is its own slack (key includes it), so
-	// the profile breaks out per group.
-	auto block_key = [&](const ConstraintProvenance &p) -> std::pair<idx_t, idx_t> {
-		return fold_data ? std::make_pair(p.origin.repair_group_id, static_cast<idx_t>(0))
-		                 : std::make_pair(p.origin.repair_group_id, p.group_key);
-	};
-	// Linear rows come first, then quadratic ones, each in row order: a slack's position is its repair rank.
-	for (bool quadratic : {false, true}) {
-		auto row_count = quadratic ? elastic.quadratic_constraints.size() : rows.Count();
-		auto provenance_of = [&](idx_t r) -> const ConstraintProvenance & {
-			return quadratic ? elastic.quadratic_constraints[r].provenance : rows[r].provenance;
-		};
-		auto sense_of = [&](idx_t r) {
-			return quadratic ? elastic.quadratic_constraints[r].sense : rows.senses[r];
-		};
-		// The pooled RMS of a block's rows: each row's sum of squares is its RMS² times its
-		// coefficient count.
-		auto norm_of = [&](const vector<idx_t> &members) {
-			double squares = 0.0;
-			idx_t count = 0;
-			for (idx_t member : members) {
-				double norm = quadratic ? qc_norm[member] : lin_norm[member];
-				idx_t terms = quadratic ? qc_terms[member] : lin_terms[member];
-				squares += norm * norm * static_cast<double>(terms);
-				count += terms;
+
+	// The rows that share each slack, in the order of their first rows. The key decides how far a
+	// knob folds. In query mode a grouped clause is ONE SQL literal the user edits, so all its
+	// groups fold into a single slack (the key ignores group_key). In expanded mode each group is
+	// its own slack, so the profile breaks out per group.
+	vector<vector<idx_t>> blocks;
+	std::map<std::tuple<bool, idx_t, idx_t>, idx_t> block_of;
+	for (idx_t i = 0; i < slacked.size(); i++) {
+		const auto &p = slacked[i].provenance;
+		if (folds(p)) {
+			auto key = std::make_tuple(slacked[i].quadratic, p.origin.repair_group_id, fold_data ? 0 : p.group_key);
+			auto found = block_of.emplace(key, blocks.size());
+			if (!found.second) {
+				auto &block = blocks[found.first->second];
+				// Rows that share a slack are one clause's: a repair id two clauses hold welds them
+				// into one edit.
+				D_ASSERT(slacked[block.front()].provenance.origin.source_clause_id == p.origin.source_clause_id);
+				block.push_back(i);
+				continue;
 			}
-			return count ? std::sqrt(squares / static_cast<double>(count)) : 0.0;
-		};
-		auto wire_row = [&](idx_t r, idx_t pos_col, idx_t neg_col) {
-			if (!quadratic) {
-				row_slacks[r] = {pos_col, neg_col};
-				return;
+		}
+		blocks.push_back({i});
+	}
+
+	// One slack per block for `<` / `>`; two for `=` (decision 3) so it can be violated in either
+	// direction while staying linear. A quadratic row takes its slack on the linear RHS only, never
+	// on Q (I2.d); a linear row's slack columns are wired as the rows are written again at the end.
+	// A block is one editable literal knob, scale-normalized by its RMS (so the weight does not
+	// depend on which row comes first), or one data offset.
+	vector<std::pair<idx_t, idx_t>> row_slacks(rows.Count(), {DConstants::INVALID_INDEX, DConstants::INVALID_INDEX});
+	for (const auto &block : blocks) {
+		const auto &first = slacked[block.front()];
+		const bool data_offset = is_data_offset(first);
+		const double norm = rms(block);
+		const double weight = data_offset || norm == 0.0 ? 1.0 : ref_norm / norm;
+		const idx_t pos_col = add_slack();
+		const idx_t neg_col = first.sense == '=' ? add_slack() : DConstants::INVALID_INDEX;
+		vector<idx_t> members;
+		for (idx_t i : block) {
+			const auto &row = slacked[i];
+			members.push_back(row.index);
+			if (!row.quadratic) {
+				row_slacks[row.index] = {pos_col, neg_col};
+				continue;
 			}
-			auto &qc = elastic.quadratic_constraints[r];
+			auto &qc = elastic.quadratic_constraints[row.index];
 			qc.linear_indices.push_back(static_cast<int>(pos_col));
 			qc.linear_coefficients.push_back(qc.sense == '>' ? 1.0 : -1.0);
 			if (qc.sense == '=') {
 				qc.linear_indices.push_back(static_cast<int>(neg_col));
 				qc.linear_coefficients.push_back(1.0);
 			}
-		};
-		auto relaxable = [&](idx_t r) {
-			const auto &p = provenance_of(r);
-			return p.origin.removal_group_id == DConstants::INVALID_INDEX && IsRelaxableForElastic(p.kind);
-		};
-		// A quadratic clause is always an editable literal, never a data offset: the conflict summary covers
-		// linear data-RHS rows only.
-		auto data_offset_of = [&](idx_t r) {
-			return !quadratic && is_data_offset(provenance_of(r));
-		};
-
-		std::map<std::pair<idx_t, idx_t>, vector<idx_t>> blocks;
-		for (idx_t r = 0; r < row_count; r++) {
-			if (!relaxable(r) || !folds(provenance_of(r))) {
-				continue;
-			}
-			auto &block = blocks[block_key(provenance_of(r))];
-			// Rows that share a slack are one clause's: a repair id two clauses hold welds them
-			// into one edit.
-			D_ASSERT(block.empty() ||
-			         provenance_of(block.front()).origin.source_clause_id == provenance_of(r).origin.source_clause_id);
-			block.push_back(r);
 		}
-
-		// Emit in row order: a shared block is emitted once, at its first row (its rows
-		// are collected in ascending order, so `front()` is the first we reach); every
-		// other relaxable row gets its own size-1 block.
-		for (idx_t r = 0; r < row_count; r++) {
-			if (!relaxable(r)) {
-				continue;
-			}
-			vector<idx_t> members {r};
-			if (folds(provenance_of(r))) {
-				members = blocks[block_key(provenance_of(r))];
-				if (members.front() != r) {
-					continue; // already emitted at the block's first row
-				}
-			}
-			// A shared block is one editable literal knob, scale-normalized by the pooled RMS
-			// of all its rows (so the weight does not depend on which row comes first), or one
-			// folded data offset in query mode.
-			char sense = sense_of(r);
-			bool data_offset = data_offset_of(r);
-			ElasticRepairTier tier = data_offset ? ElasticRepairTier::DATA_OFFSET : ElasticRepairTier::EDITABLE_LOOSEN;
-			double w = data_offset ? 1.0 : editable_weight(norm_of(members));
-			idx_t pos_col = add_slack();
-			idx_t neg_col = (sense == '=') ? add_slack() : DConstants::INVALID_INDEX;
-			for (idx_t member : members) {
-				wire_row(member, pos_col, neg_col);
-			}
-			out.slacks.push_back({members, pos_col, neg_col, sense, tier, w, quadratic});
-		}
+		out.slacks.push_back({std::move(members), pos_col, neg_col, first.sense,
+		                      data_offset ? ElasticRepairTier::DATA_OFFSET : ElasticRepairTier::EDITABLE_LOOSEN, weight,
+		                      first.quadratic});
 	}
 
 	// Each (possibly shared) slack enters its row by the row's sense. `<` loosens upward
@@ -553,7 +503,6 @@ static bool HasObjective(const SolverModel &model) {
 struct TierBudget {
 	ElasticRepairTier tier;
 	double value = 0.0;
-	bool active = false;
 };
 
 static double SlackTierCoefficient(const BlockSlackRef &sl, ElasticRepairTier tier) {
@@ -604,15 +553,7 @@ static double ComputeTierValue(const vector<double> &solution, const vector<Bloc
 	return std::max(0.0, value);
 }
 
-static TierBudget MakeTierBudget(const vector<double> &solution, const vector<BlockSlackRef> &slacks,
-                                 ElasticRepairTier tier) {
-	return {tier, ComputeTierValue(solution, slacks, tier), TierHasTerms(slacks, tier)};
-}
-
 static void AddTierBudgetRow(SolverModel &model, const vector<BlockSlackRef> &slacks, const TierBudget &budget) {
-	if (!budget.active) {
-		return;
-	}
 	for (const auto &sl : slacks) {
 		double coeff = SlackTierCoefficient(sl, budget.tier);
 		if (coeff == 0.0) {
@@ -849,7 +790,7 @@ static RemovalCandidate SolveRemovalCandidate(const InfeasibleDiagnosisInput &in
 		if (!solve_pass(stage1_model, pass)) {
 			return result;
 		}
-		TierBudget budget = MakeTierBudget(pass.solution, slacks, tier);
+		TierBudget budget {tier, ComputeTierValue(pass.solution, slacks, tier)};
 		AddTierBudgetRow(stage1_model, slacks, budget);
 		budgets.push_back(budget);
 		stage1 = std::move(pass);
@@ -933,6 +874,16 @@ static RemovalCandidate SolveRemovalCandidate(const InfeasibleDiagnosisInput &in
 	return result;
 }
 
+static bool AnyRowTakesSlack(const SolverModel &model) {
+	for (idx_t r = 0; r < model.rows.Count(); r++) {
+		if (TakesSlack(model.rows[r].provenance)) {
+			return true;
+		}
+	}
+	return std::any_of(model.quadratic_constraints.begin(), model.quadratic_constraints.end(),
+	                   [](const SolverModel::QuadraticConstraint &row) { return TakesSlack(row.provenance); });
+}
+
 static int CompareDisplayed(double lhs, double rhs) {
 	double a = SnapDiagnosticValue(lhs);
 	double b = SnapDiagnosticValue(rhs);
@@ -987,7 +938,7 @@ DecideDiagnostic DiagnoseInfeasible(const InfeasibleDiagnosisInput &input) {
 	}
 
 	vector<RemovalGroupInfo> groups = CollectRemovalGroups(input.model);
-	if (groups.empty() && BuildElasticModel(input.model, input.params.slack_scope).slacks.empty()) {
+	if (groups.empty() && !AnyRowTakesSlack(input.model)) {
 		return DecideDiagnostic();
 	}
 	for (idx_t cardinality = 0; cardinality <= groups.size(); cardinality++) {
