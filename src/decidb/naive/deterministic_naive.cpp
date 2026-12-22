@@ -408,22 +408,20 @@ bool HighsSession::Load(const SolverModel &model, SolverResult &not_loaded) {
 	auto &matrix = lp.a_matrix_;
 	matrix.format_ = MatrixFormat::kRowwise;
 	const auto &rows = model.rows;
-	matrix.start_.reserve(rows.Count() + 1);
-	matrix.index_.reserve(rows.columns.size());
-	matrix.value_.reserve(rows.columns.size());
-	lp.row_lower_.reserve(rows.Count());
-	lp.row_upper_.reserve(rows.Count());
-	matrix.start_.assign(1, 0);
+	matrix.start_.assign(rows.starts.begin(), rows.starts.end());
+	matrix.index_ = rows.columns;
+	matrix.value_ = rows.coefficients;
+	for (idx_t k = 0; k < matrix.value_.size(); k++) {
+		matrix.value_[k] = std::ldexp(matrix.value_[k], column_exponent[matrix.index_[k]]);
+	}
+	lp.row_lower_ = rows.bounds;
+	lp.row_upper_ = rows.bounds;
 	for (idx_t r = 0; r < rows.Count(); r++) {
-		const auto constr = rows[r];
-		for (idx_t j = 0; j < constr.terms.count; j++) {
-			const int column = constr.terms.columns[j];
-			matrix.index_.push_back(column);
-			matrix.value_.push_back(std::ldexp(constr.terms.coefficients[j], column_exponent[column]));
+		if (rows.senses[r] == '<') {
+			lp.row_lower_[r] = -DECIDE_SOLVER_INFINITY;
+		} else if (rows.senses[r] == '>') {
+			lp.row_upper_[r] = DECIDE_SOLVER_INFINITY;
 		}
-		matrix.start_.push_back(static_cast<HighsInt>(matrix.index_.size()));
-		lp.row_lower_.push_back(constr.sense == '<' ? -DECIDE_SOLVER_INFINITY : constr.rhs);
-		lp.row_upper_.push_back(constr.sense == '>' ? DECIDE_SOLVER_INFINITY : constr.rhs);
 	}
 
 	// Bring every row inside HiGHS's coefficient window. Each out-of-window row is multiplied

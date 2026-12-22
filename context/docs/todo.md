@@ -7,7 +7,6 @@ Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `op
 `direct_solve/framework/todo.md` § How to work any task in these todo files.
 
 ## 2. A faster, simpler executor (one lane)
-- [ ] EXE-7 Hand the rows to the solver in one call — pipeline/07_solver/todo.md § EXE-7
 - [ ] CLN-1 Two gaps in the binder's checks — pipeline/todo.md § CLN-1
 - [ ] CLN-2 No early refusal of a bound outside the domain — pipeline/todo.md § CLN-2
 - [ ] CLN-3 Binder: one dispatch, one walk per rule — pipeline/todo.md § CLN-3

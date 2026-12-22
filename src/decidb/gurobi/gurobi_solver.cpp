@@ -229,14 +229,15 @@ void GurobiSession::Load(const SolverModel &ilp) {
 	//===--------------------------------------------------------------------===//
 
 	phase.Next("gurobi.linear_rows");
-	for (idx_t r = 0; r < ilp.rows.Count(); r++) {
-		const auto row = ilp.rows[r];
-		error = api.addconstr(guard.model, (int)row.terms.count, const_cast<int *>(row.terms.columns),
-		                      const_cast<double *>(row.terms.coefficients), row.sense, row.rhs, nullptr);
-		if (error) {
-			// A query never causes a load failure.
-			throw InternalException("Failed to add constraint to Gurobi: %s", api.geterrormsg(guard.env));
-		}
+	const auto &rows = ilp.rows;
+	static_assert(sizeof(size_t) == sizeof(idx_t), "Gurobi reads the row starts in place");
+	error = api.Xaddconstrs(guard.model, (int)rows.Count(), rows.columns.size(),
+	                        reinterpret_cast<size_t *>(const_cast<idx_t *>(rows.starts.data())),
+	                        const_cast<int *>(rows.columns.data()), const_cast<double *>(rows.coefficients.data()),
+	                        const_cast<char *>(rows.senses.data()), const_cast<double *>(rows.bounds.data()), nullptr);
+	if (error) {
+		// A query never causes a load failure.
+		throw InternalException("Failed to add the constraints to Gurobi: %s", api.geterrormsg(guard.env));
 	}
 
 	// 3b. Add quadratic constraints (QCQP)

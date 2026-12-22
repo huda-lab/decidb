@@ -484,7 +484,7 @@ path, exceptions included.
 | Environment | `GRBemptyenvinternal()` then `GRBstartenv()`, `OutputFlag = 0` (1 under `DECIDB_PROFILE_SOLVER_LOG`) |
 | Variables | one `GRBnewmodel()` with type/bound/objective arrays — `GRB_BINARY`, `GRB_INTEGER`, `GRB_CONTINUOUS` |
 | Sense | none set: Gurobi's default `ModelSense` minimizes, and every model is a minimization |
-| Constraints | `GRBaddconstr()` per row, taking COO directly |
+| Constraints | One `GRBXaddconstrs()`, reading the arrays of `ModelRows` in place |
 | Quadratic objective | `GRBaddqpterms()` (COO). Gurobi supports continuous QP **and** MIQP |
 
 Solution values come from `GRBgetdblattrarray(GRB_DBL_ATTR_X, ...)` and each is

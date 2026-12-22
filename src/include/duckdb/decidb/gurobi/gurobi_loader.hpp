@@ -71,7 +71,8 @@ struct GurobiAPI {
 
 	// Model building
 	int (*setintattr)(void *model, const char *attrname, int newvalue);
-	int (*addconstr)(void *model, int numnz, int *cind, double *cval, char sense, double rhs, const char *constrname);
+	int (*Xaddconstrs)(void *model, int numconstrs, size_t numnz, size_t *cbeg, int *cind, double *cval, char *sense,
+	                   double *rhs, char **constrnames);
 	int (*addqpterms)(void *model, int numqnz, int *qrow, int *qcol, double *qval);
 	int (*addqconstr)(void *model, int numlnz, int *lind, double *lval, int numqnz, int *qrow, int *qcol, double *qval,
 	                  char sense, double rhs, const char *name);

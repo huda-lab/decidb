@@ -117,8 +117,6 @@ runs, Q4 of two), alternating the builds; the peak includes Gurobi's own model:
 | Q10 (6M rows, 14M nonzeros) | 357 → 127 | 404 → 142 | 7.91 → 6.57 |
 | Q4 (1M rows, 6M nonzeros) | 85 → 21 | 21 → 1 | 2.54 → 2.04 |
 
-`GRBaddconstr` per row is unchanged (Q10, 670 → 680 ms).
-
 **A native ABS's rows** (`formulation.abs`, Q10's 2M ABS constraints, three runs): 250 → 130 ms and 6.2 → 5.9 GB at the
 peak, from a `GeneralConstraint` that holds its origin's ids instead of a whole `ConstraintProvenance`, their vector
 reserved once, and one pair of scratch vectors for the argument. What is left is the walk of each row's reach.
@@ -163,7 +161,7 @@ With the solve counted, the share is under 1 % on each of Q1 to Q7, Q9 and Q10.
 
 ## Backend loading
 
-Gurobi spans cover environment creation, variable arrays, model creation, individual linear-row submission, quadratic/general/indicator rows and quadratic objectives. No loading strategy is changed.
+Gurobi spans cover environment creation, variable arrays, model creation, the linear rows, quadratic/general/indicator rows and quadratic objectives.
 
 HiGHS spans cover variable types, the rows packed into HiGHS's compressed row matrix (`highs.pack_rows`), coefficient
 scaling (`highs.scale_rows`), the columns (`highs.pack_columns`), `passModel` (`highs.pass_model`) and the Hessian
@@ -172,15 +170,14 @@ scaling (`highs.scale_rows`), the columns (`highs.pack_columns`), `passModel` (`
 independently from optimization.
 
 **Gurobi** (*2026-10-30 sweep*, medians). Environment 0.6-0.8 ms per query. `GRBnewmodel` about 85 ns per column (P1,
-1M columns, 85 ms; Q10, 5M, 416 ms). One `GRBaddconstr` per row, about 110 ns per row (Q4, 1M rows, 121 ms; Q6, 2.3M,
+1M columns, 85 ms; Q10, 5M, 416 ms). The rows, then one `GRBaddconstr` each, about 110 ns per row (Q4, 1M rows, 121 ms; Q6, 2.3M,
 267 ms; Q10, 6M, 660 ms); general constraints Q10 192 ms; indicators Q2 74 ms. Load is under 2 % of the solve on every
 query that solves in over 5 s. On the fast ones (P1 91 ms against a 34 ms solve, P4 121 against 216) `GRBnewmodel`
 dominates, and it is already one call.
 
-**The rows in one call**, against one per row and HiGHS's packing loop (Q10, `large`, 3 s limit, medians of three runs
-of a prototype): `GRBXaddconstrs` on `ModelRows`'s arrays takes `gurobi.linear_rows` from 714 to 526 ms, and copying
-the arrays into the `HighsLp` takes `highs.pack_rows` from 87 to 59 ms. The goldens are the same on both backends, the
-peak memory is unchanged, and the loaders come out the same length (24 lines for 24). Q10's solve takes 69 s.
+**The rows in one call.** `GRBXaddconstrs` reads the arrays of `ModelRows` in place, and the `HighsLp` takes copies of
+them. Against one `GRBaddconstr` per row and a packing loop (Q10, `large`, 3 s limit, medians of three runs):
+`gurobi.linear_rows` 714 → 526 ms, `highs.pack_rows` 87 → 59 ms, the peak memory unchanged.
 
 **HiGHS**, dc809bdb5f → 49bf2dfb1c (the single row pack above), forced HiGHS, 3 s limit, load 2.5-5.2. The same model
 on both builds: goldens identical on both backends.
