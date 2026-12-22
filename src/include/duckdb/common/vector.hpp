@@ -17,6 +17,9 @@
 
 namespace duckdb {
 
+//! Out of line, so that the check itself is small enough to inline into the loops that index a vector.
+[[noreturn]] DUCKDB_API void ThrowVectorIndexOutOfBounds(idx_t index, idx_t size);
+
 template <class DATA_TYPE, bool SAFE = true>
 class vector : public std::vector<DATA_TYPE, std::allocator<DATA_TYPE>> { // NOLINT: matching name of std
 public:
@@ -32,7 +35,7 @@ private:
 		return;
 #else
 		if (DUCKDB_UNLIKELY(index >= size)) {
-			throw InternalException("Attempted to access index %ld within vector of size %ld", index, size);
+			ThrowVectorIndexOutOfBounds(index, size);
 		}
 #endif
 	}

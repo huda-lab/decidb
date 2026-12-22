@@ -13,4 +13,8 @@ void DuckDBAssertInternal(bool condition, const char *condition_name, const char
 	throw InternalException("Assertion triggered in file \"%s\" on line %d: %s", file, linenr, condition_name);
 }
 
+void ThrowVectorIndexOutOfBounds(idx_t index, idx_t size) {
+	throw InternalException("Attempted to access index %ld within vector of size %ld", index, size);
+}
+
 } // namespace duckdb
