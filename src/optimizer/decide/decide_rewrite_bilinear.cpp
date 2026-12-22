@@ -54,7 +54,7 @@ bool decide_rewrite::BilinearReadsBody(const LogicalDecide &decide, const Decide
 void DecideOptimizer::RewriteBilinear(LogicalDecide &decide) {
 	// The one pass over the bodies as they stand when the McCormick rows are decided. A product that appears later is
 	// kept where it appears, through FindAndReplaceBilinear: the value rewrite hands over the products its helpers
-	// expose (RewriteScopedReducers), and RewriteAbs those that read an ABS helper (AbsProductWorklist).
+	// expose (RewriteScopedReducers), and RewriteAbs those that read an ABS helper.
 	//
 	// The bodies that stand outside the written clauses have the same bilinear semantics as any other row: L0's three
 	// structural links, which the indicator F node owns and lowers later; and definition bodies, which survive outside

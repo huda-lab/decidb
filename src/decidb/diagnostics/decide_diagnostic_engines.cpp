@@ -148,7 +148,7 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 	bool fold_data = slack_scope != "expanded";
 
 	// Rebuild the objective as an empty repair objective: zero the user's objective over
-	// the existing columns first (slack/removal columns are appended with 0 here), and
+	// the existing columns first (slack columns are appended with 0 here), and
 	// drop any quadratic objective. DiagnoseInfeasible sets one tier objective per
 	// lexicographic pass.
 	elastic.ClearObjective();
@@ -228,7 +228,7 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 	// `ref` = the smallest editable RMS — a common factor (so it never changes *which* row
 	// is chosen, only conditioning) that keeps every editable weight in (0,1], and leaves
 	// all-equal-coefficient models (the usual case, RMS=1) at weight 1. Only the EDITABLE
-	// tier is normalized; data offsets and removals are separate lexicographic tiers. RMS
+	// tier is normalized; data offsets are a separate lexicographic tier. RMS
 	// is over the ORIGINAL row coefficients (before slack columns). A slack shared by several
 	// rows is one knob over all of them, so its RMS pools every coefficient of every row.
 	auto rms = [&](const vector<idx_t> &members) {
@@ -605,7 +605,7 @@ static SolverModel BuildStage2Model(const SolverModel &elastic, const vector<Blo
 //! objective at its stage-2a optimum (when there is one), then, among all repairs that
 //! still hit it under the frozen tier budgets, minimize a rank-weighted repair sum — every
 //! knob keeps its tier coefficient (editable slacks: the T1 scale weight) scaled by its
-//! 1-based rank in emission order (`removals` ascend by indicator column and `slacks` by
+//! 1-based rank in emission order (`slacks` ascend by
 //! row: matrix rows in declaration order, then re-emitted singleton-row bounds, whose original
 //! declaration position is not recorded). Under a pinned tier budget, concentrating the
 //! repair on the lowest-ranked clause is then the unique optimum, so both backends report

@@ -55,7 +55,7 @@ AVG-denominator division (`ScaleAvgRows`, `ScaleAvgTerms`) and the tightest fram
 
 | # | Where | What |
 |---|---|---|
-| 1 | `GetGlobalSinkState` → `DecideGlobalSinkState` ctor | Read the folded variable box and the tree's lowered clauses |
+| 1 | `GetGlobalSinkState` → `DecideGlobalSinkState` ctor | Check that what the descent reads is a function of the arriving row alone, then set up the buffer |
 | 2 | `Sink` | Materialize every surviving tuple into the thread's `ColumnDataCollection` |
 | 2a | `Combine` | Place the thread's rows after those placed before |
 | 3 | `Finalize` → `EvaluateTree` → `DecideDescent` | Read the buffer top-down, a chunk at a time: each node's `when` parts, keys and σ fields on the rows that reach it, into the containers (§1a); then settle them (`DecideDescent::Finish`: ranks, timelines) |
@@ -137,7 +137,7 @@ columns in a scan of their own.
   its clause as written. The same walk hands each clause, as its root is made, to stage 05's term half, which lowers it
   into that root, the objective into its root and each helper's terms into its G or O (`DecideTermLowering`, one IR:
   the records stage 08 reads are the ones it writes), naming on each reducer's terms the G they range over
-  (`DecideTerm::child`, read from the walk's map of the clause in hand);
+  (`DecideTerm::child`, from `DecideLoweredAtom::reducer`);
   the solver gate reads the model class off them; then `decide_tree_compile.cpp` numbers the clause roots, finds the
   node each term is computed on, and compiles each coefficient, bound, admitted end and member test into a program over
   that node's layout, by the rules of `ToChunkReferences`: its carried columns, then the program columns its programs
@@ -232,7 +232,7 @@ columns in a scan of their own.
   never raised. An O's programs that read its own frame's columns, a range over decisions' `else`
   terms, are computed after them (`FramePrograms`). A frame refuses in this order: its range's limit after
   the reads of its rows, then its partition (D75), frame after frame; then a position of two payloads it reads (D73,
-  the descent's `DecideDescentPosition::conflict`), named by its timeline's and its order key's least spellings (D69).
+  the descent's `DecideNodeTimelines::conflict`), named by its timeline's and its order key's least spellings (D69).
   Each message points at the frame (`DecideFrameSpec::location`). Its maps (`DecideGlobalSinkState::frame_maps`) give the row a term read through the frame names its
   instance at. A node is computed when it is first read, a hole's G before the node that reads it, rather than in an
   `eval_order` walk. The descent's reads that route the rows (a `when`, a key that is no grouped clause's `by` key)
@@ -258,7 +258,7 @@ columns in a scan of their own.
   decision has no instance (D84). A relation-qualified reducer reads the first entry of each instance of its operand,
   its first row, however many spellings split the class into entries, so its columns hold each instance once, and AVG
   then divides them (`DecideModelEmitter::Objective`; by the G's slots for an AVG read in place, D81). An objective with a second
-  variant over its kept rows raises the message `DecideObjectiveTwiceMessage` builds (D72), reading the signature's
+  variant over its kept rows raises one message (D72), reading the signature's
   fields from its root's entries (`ObjectiveDifference`), and a frame field's reason with `DecideFrameDifference`: two
   positions of one timeline, two timelines (which D75 refuses first), or two values its `else` reads, a NULL one value
   (the tree compares the reads as `IdentityColumns` does). A clause in the per-row shape under `per K:` emits
@@ -394,7 +394,7 @@ any body is lowered (`RegisterHelperDefinitions`; declare, then define): an ABS,
 and a definition each get one, found by the entry's index (`definition_nodes`). A `PRODUCT` is read where it is kept,
 as its expansion, and a `REDUCER_VALUE` gets its G or O where it is first read (`Link`). The rows the definitions own
 (an L0 indicator's links, an ABS's envelope rows) are rooted after the written clauses in the same order. An F node
-holds those roots in one list (`DecideNode::rows`), and such a root's `parent` is its F node, set before the row is
+holds those roots in one list (`DecideFunctionNode::rows`), and such a root's `parent` is its F node, set before the row is
 lowered so that the row reads its helper as a decision. The finished tree holds the definitions
 (`DecideTree::definitions`, moved from the plan as the frames are), and an F node or a linked G or O names its own by
 index (`DecideNode::definition`): the helper's kind, decision, label, origin, a product's factors and the way an
@@ -726,7 +726,7 @@ and every row of a per-row one, splits its group again. Three readers:
   variant is the data check of [`../../language/guide.md`](../../language/guide.md) §7.3 (*"the objective would be
   produced more than once"*), naming the first field that takes two values with its least and greatest one (NULL last; a
   frame's two positions read first and last in its own order, `DecideFrameDifference`) or a decision with two instances,
-  in one message (`DecideObjectiveTwiceMessage`).
+  in one message.
 - The model emitter (`Classes`) emits a per-row clause under `per K:` (`ONE_ROW_PER_CLASS`) once per variant of each
   class, at the variant's first row, which stands for the variant's rows: they agree on every field. A clause with no
   `per` (or `per row:`) that reads no per-row decision is read as `per ()` is, once per distinct signature over the kept
@@ -1368,11 +1368,11 @@ The slow-solve path is deliberately outside all of this: see `slow_solves.md`.
 
 Each is a guard the type system or a stage boundary needs, or a path only a nondeterministic run takes:
 
-- **Typed reads and stage handoffs.** A NULL `Value` before `GetValue<double>` (`IsFiniteOnRow`); `ExtractDoubleColumn`
+- **Typed reads and stage handoffs.** `ExtractDoubleColumn`
   without `null_rows` (the canonicalizer promises no NULL there); the backend the plan
   names by string (`PlannedSolverBackend`); a bound side that must be foldable (the optimizer asserts it); the solution
-  index read from a backend (`GetData`); the sink state's `written_bound` fallback and its
-  `bound.origin.source_clause_id < constraint_sources.size()` test (a recorded singleton-row bound indexes
+  index read from a backend (`GetData`); the
+  `source_clause_id < constraint_sources.size()` test (a recorded singleton-row bound indexes
   `constraint_sources` through the source clause in its clause's origin, which the binder writes on every written row and rewrites
   copy; a bound with no source names the variable and its value).
 - **Loops.** The settling loop's pass bound, and the fixed-point comparison that must read every value it writes.

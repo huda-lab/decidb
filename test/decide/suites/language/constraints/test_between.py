@@ -187,7 +187,7 @@ def _two_sided(form, lhs, lower, upper):
 # CollectWrittenRows reads a BETWEEN as the two rows `lhs >= lower` and `lhs <= upper` that the parenthesised form
 # writes (only the tags that name the clause differ), and BindClause gives each row the whole
 # scope by the same code, so MINIMIZE (the lower half) on "between" reaches what it would on "parenthesised". "nested"
-# binds its second half to a conjunction of its own, which the scope wraps as one child, so it keeps both senses.
+# is flattened by the walk's recursion, which is what its cases reach.
 _FORM_SENSES = [
     (form, sense)
     for form in ("between", "parenthesised", "nested")

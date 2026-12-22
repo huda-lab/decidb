@@ -322,7 +322,7 @@ private:
 			}
 			auto &binding = leaf_expression.Cast<BoundColumnRefExpression>().binding;
 			if (binding.table_index == DConstants::INVALID_INDEX) {
-				// An admitted end's input, bound once the node's layout is known (BindAdmittedInputs).
+				// An admitted end's input, bound once the node's layout is known (DecideBindAdmittedInputs).
 				return leaf_expression.Copy();
 			}
 			if (binding.table_index == op.decide_index) {

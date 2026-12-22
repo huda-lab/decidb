@@ -106,8 +106,6 @@ static unique_ptr<DecideConstraint> ReadDecideClauseFacts(ClientContext &context
 	return facts;
 }
 
-//! The construction's helpers, in a namespace of their own rather than an anonymous one: the header's
-//! DecideTreeConstruction::Builder derives from DecideTreeBuilder.
 idx_t DecideFrameReads::Slot(DecideFrameColumn::Kind kind, idx_t frame, const Expression *value,
                              const Expression *fallback) {
 	for (idx_t i = 0; i < columns.size(); i++) {
@@ -131,6 +129,8 @@ idx_t DecideFrameReads::Slot(DecideFrameColumn::Kind kind, idx_t frame, const Ex
 	return columns.size() - 1;
 }
 
+//! The construction's helpers, in a namespace of their own rather than an anonymous one: the header's
+//! DecideTreeConstruction::Builder derives from DecideTreeBuilder.
 namespace decide_tree_build {
 
 static unique_ptr<Expression> CopyOrNull(const unique_ptr<Expression> &expression) {
@@ -387,8 +387,6 @@ private:
 	vector<idx_t> definition_nodes;
 	vector<idx_t> frame_nodes;
 	vector<idx_t> record_nodes;
-	//! The G each reducer of the clause in hand became, by its address in that clause: cleared at each root, read by
-	//! the term half as it splits the same clause.
 	//! The term half of the walk: stage 05's split of each canonical clause into its root's records.
 	DecideTermLowering terms;
 

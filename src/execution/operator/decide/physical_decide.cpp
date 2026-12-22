@@ -140,10 +140,6 @@ InsertionOrderPreservingMap<string> PhysicalDecide::ParamsToString() const {
 }
 
 //===--------------------------------------------------------------------===//
-// Multi-variable per-row constraint helpers
-//===--------------------------------------------------------------------===//
-
-//===--------------------------------------------------------------------===//
 // Sink (Collecting Data)
 //===--------------------------------------------------------------------===//
 
@@ -460,10 +456,6 @@ void PhysicalDecide::RecordRunTimeAccount(idx_t source_clause_id, string subject
 }
 
 //===--------------------------------------------------------------------===//
-// EvaluateTree: the objective's AVG scale
-//===--------------------------------------------------------------------===//
-
-//===--------------------------------------------------------------------===//
 // Finalize: BuildSolverInput
 //===--------------------------------------------------------------------===//
 
@@ -514,7 +506,7 @@ void PhysicalDecide::BuildSolverInput(idx_t num_rows, SolverInput &solver_input,
 	solver_input.use_native_constructs = use_native_constructs;
 	solver_input.force_native_constructs = force_native_constructs;
 
-	// Bounds were folded in the gstate constructor from simple `x OP const` / BETWEEN constraints; the lowering walk
+	// Stage 05 folded simple `x OP const` / BETWEEN constraints into the column boxes; the lowering walk
 	// skips those comparisons, so they are not emitted again as per-row model rows.
 	solver_input.constraint_sources = display.constraint_sources;
 	solver_input.source_text = display.source_text;
@@ -536,7 +528,7 @@ void PhysicalDecide::BuildSolverInput(idx_t num_rows, SolverInput &solver_input,
 	// direction re-opened. What is left is the intrinsic domain alone — the only part of
 	// the column box that survives infeasibility diagnosis unchanged, and therefore the
 	// only part a structural rewrite may rely on. The re-opening mirrors the folded
-	// bounds' clauses in the repair model (`singleton_row_constraints`), which relax the same
+	// bounds' clauses in the repair model, which relax the same
 	// directions for the same reason.
 	solver_input.rigid_lower_bounds = solver_input.lower_bounds;
 	solver_input.rigid_upper_bounds = solver_input.upper_bounds;

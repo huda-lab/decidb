@@ -31,7 +31,7 @@ re-canonicalize and re-verify that one record and give it its shape. A clause a 
 objective reducer is refused when its walk ends. `RewriteNorm`, `RewriteScopedReducers` and `RewriteFrameRanges` mark
 the same way. A pass that only names a definition on a kept call or sets a clause fact (a product's or an ABS's kept
 call, the relation of an easy extremum's other half, a folded bound's mark) replaces nothing and marks nothing.
-`DefineReducerBodies` names its definitions after its walk, so it reinstalls the objective itself. A debug build
+`PrepareDefinitionFunctions` names its definitions after its walk, so it reinstalls the objective itself. A debug build
 verifies every clause when the plan is made (`VerifyCanonical`).
 
 ---
@@ -451,7 +451,7 @@ frame as data and none learns what one is: `READ` is `c` at the selected row, 0 
 and NULL where it has none; `FALLBACK` is `c'` at a row whose position is missing, 0 elsewhere. NULL is no value
 (D84): a comparison reading it skips that instance, the objective drops the term (`DropNullObjectiveTerms`). The
 payload's terms are the frame's `READ` columns, and a position whose rows hold two payloads is refused at execution
-(D73, `DecideDescentPosition::conflict`); the decisions its `else` reads are recorded per frame
+(D73, `DecideNodeTimelines::conflict`); the decisions its `else` reads are recorded per frame
 (`DecideFrameReads::fallback_decisions`, for D82).
 
 The tree owns the frame columns (`DecideTree::frame_reads`), and whoever reads a frame asks it for the column
@@ -728,7 +728,7 @@ The pass reads a product in the canonical spelling (`ReadDecideProduct`, `../04_
 data coefficient and sign scale every term it builds, and its two sides are the two decision-bearing factors, or one
 factor squared.
 
-The pass records a `BilinearLink` for both Boolean rows and emits none itself; stage 06 emits the rows once per
+The pass records a `DecideBooleanProductDefinition` for both Boolean rows and emits none itself; stage 06 emits the rows once per
 instance of the auxiliary (`LinearizeBilinear`, `../06_model_formulation/done.md`).
 
 **Each factor is read as an affine expression in the decisions**, through the term splitter
@@ -1037,9 +1037,9 @@ A continuous auxiliary always stands for the extremum of a known family of row
 expressions, so its box is derivable at the moment it is created — and the same walk
 over the data that produces the Big-M constant produces it. `AuxRange` is that walk's
 return value: `lo`/`hi` bracket the expression, constants included, since the auxiliary
-is pinned against the whole thing. `Span()` — the bracket's own width, and the only
-Big-M an extremum link may use — is derived from the range rather than the other way
-round, which is what keeps the endpoints from being computed and discarded. There is
+is pinned against the whole thing. An extremum link's Big-M is derived from the range's
+ends rather than the other way round, which is what keeps the endpoints from being
+computed and discarded. There is
 deliberately no constant-free counterpart: it would be invalid wherever a family's rows
 carry different constants (`../06_model_formulation/done.md`
 §9).
@@ -1157,7 +1157,7 @@ interval over the row says. A comparison a rewrite left holding an auxiliary alo
 (...)) <= K` as `a <= K`) does fold: where the frame has no value the auxiliary's definition is skipped, so the box
 binds nothing there (D88).
 
-**A helper stands in for its function with the function's type** (`DecideTermSplitter::ReplaceTaggedFunctions`,
+**A helper stands in for its function with the function's type** (`DecideTermSplitter::ReplaceKeptCalls`,
 which singleton-row folding and `IsLinear` call). A function the optimizer gave a helper (an ABS, a definition) is
 read as its helper cast to the function's type: the casts around the function are bound to that type, and a
 helper's is its decision's, so an INT decision's `abs(x - 2)` is a BIGINT and its helper an INTEGER.
@@ -1368,9 +1368,9 @@ Each is a precondition on an earlier stage's promise ([`../architecture.md`](../
 - **The shape check.** A side of a degree-2 product is affine and no divisor holds a decision
   (`DecideTermSplitter::Split`); a factor's form is linear (`AppendLinearTerms`); a data factor has power 1
   (`FindAndReplaceBilinear`).
-- **The canonicalizer.** A NORM marker is closed (`TryParseNormMarker`); the IN marker is built over a decision with a
+- **The canonicalizer.** A NORM marker is closed; the IN marker is built over a decision with a
   domain (`RewriteInDomain`); a canonical class is never `INVALID`.
-- **Earlier rewrites.** Every reducer is a SUM before extraction; the value rewrite replaces every `VALUE` clause;
+- **Earlier rewrites.** The value rewrite replaces every `VALUE` clause;
   `RewriteMinMax` keeps an easy clause's reducer; no NORM marker and no non-linear extremum member leave stage 05
   (`VerifyNormMarkersLowered`, `VerifyExtremumBodiesLinear`); the singleton-row bounds parallel the prepared
   constraints; `AddLowered` is asked for

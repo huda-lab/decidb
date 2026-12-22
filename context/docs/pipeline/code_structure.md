@@ -32,14 +32,23 @@ Stage numbers refer to the stage table in [`../README.md`](../README.md).
 | `planner/expression/bound_decide_reducer_expression.hpp` | 02 to 05 | `BoundDecideReducerExpression` — a reducer, with its facts as fields; `DecideNorm` |
 | `planner/expression/bound_decide_frame_expression.hpp` | 02 to 05 | `BoundDecideFrameExpression` — a frame: its index in the frames table and its payload |
 | `planner/expression/bound_decide_null_test_expression.hpp` | 04 to 08 | `BoundDecideNullTestExpression` — an `IS NOT NULL` test a reducer's rows gain beside its written `when` |
+| `planner/decide/decide_tree.hpp` | 05/08 | `DecideTree` — the executable graph of the one-pass algorithm: its nodes, and the builder that makes them |
 | `planner/decide/decide_tree_nodes.hpp` | 03 to 05 | What reads a reducer's facts off any expression (`IsDecideNormMarker`), `DecideWrittenName`, and `DecideComputedValue` with its two lookups |
 | `optimizer/decide/decide_optimizer.hpp` | 05 | The rewrite passes |
-| `optimizer/decide/decide_linear_form.hpp` | 05 | Flattening into `decide.prepared`; the last DECIDE optimization pass |
+| `optimizer/decide/decide_linear_form.hpp` | 05 | `DecideTermLowering` — a canonical clause's atoms split into the term records of the tree, at physical planning |
 | `optimizer/decide/decide_solver_gate.hpp` | 05 | Backend choice, the native-construct mask, and the plan-time model-class gate |
 | `optimizer/decide/decide_expression_builder.hpp` | 05 | `ExpressionBuilder`: bound expressions as values, for the passes and the direct rules |
 | `optimizer/decide/decide_value_checks.hpp` | 05 | The rows a `when` keeps and the check of a number the solver refuses, for value checks and direct plans |
 | `optimizer/decide/decide_optimizer_internal.hpp` | 05 | Helpers shared by the `decide_rewrite_*.cpp` passes; internal to `src/optimizer/decide/` |
 | `execution/operator/decide/physical_decide.hpp` | 08 | `PhysicalDecide`, `Term`, `DecideConstraint`, `Objective` |
+| `execution/operator/decide/decide_descent.hpp` | 08 | `DecideDescent` — the top-down half: each row routed to the containers of the nodes it reaches |
+| `execution/operator/decide/decide_tree_columns.hpp` | 08 | The bottom-up half: each node's programs computed over its entries |
+| `execution/operator/decide/decide_model_emitter.hpp` | 08 | `DecideModelEmitter` — the computed containers as the input stage 06 reads |
+| `execution/operator/decide/decide_absence.hpp` | 08 | The one "no value" rule of the bottom-up pass |
+| `execution/operator/decide/decide_key_map.hpp` | 08 | A key's dictionary: its values to dense slots |
+| `execution/operator/decide/decide_value_extraction.hpp` | 08 | A value computed over the input's rows, and the refusal of one the model cannot read |
+| `execution/operator/decide/decide_global_sink_state.hpp` | 08 | What the sink collects and its evaluation leaves for the model |
+| `execution/operator/decide/decide_debug.hpp` | 08 | `SET decide_debug`: the evaluator's dumps and test hooks |
 | `execution/operator/decide/decide_frame_map.hpp` | 08 | `DecideFrameMap` — a frame's timelines, the row each anchor selects, a range's windows |
 | `decidb/formulation/solver_input.hpp` | 06/08 | `SolverInput`, `ModelRows`, `ConstraintProvenance`, `EvaluatedConstraint`, `EvaluatedProductGroup`, `KeyedMapping` |
 | `decidb/formulation/ilp_model.hpp` | 06 | `VarIndexer`, `SolverModel`, `SparseCoeffAccumulator` |
@@ -61,7 +70,10 @@ Stage numbers refer to the stage table in [`../README.md`](../README.md).
 |---|---|---|
 | `parser/decide/parsed_decide.cpp` | 01 | The parsed DECIDE part: its text, copy, equality and `EnumerateExpressions` |
 | `parser/expression/decide_reducer_expression.cpp` | 01 | A scoped reducer's parsed form: equality, hash, copy and its text |
-| `parser/expression/decide_frame_expression.cpp` | 01 | A frame selector's parsed form: equality, copy, its text and serialization |
+| `parser/expression/decide_frame_expression.cpp` | 01 | A frame selector's parsed form: equality, hash, copy and its text |
+| `parser/transform/statement/transform_decide_clause.cpp` | 01 | The clause's parse nodes into `ParsedDecide`, and the assembly of its `DecideSourceText` |
+| `parser/transform/expression/transform_decide_reducer.cpp`, `transform_decide_frame.cpp` | 01 | Scopes, constraint items and scoped reducers; frame selectors |
+| `parser/transform/statement/transform_select_node.cpp`, `parser/transform/expression/transform_expression.cpp` | 01 | Their DECIDE parts: the clause attached to its `SelectNode`; each expression's span keyed by its query location |
 | `planner/expression_binder/decide/decide_binder.cpp` | 02 | The operand dispatch, reducers, a reducer's own scope and `by`, frames, keys and key scopes, where `when` / `per` / `by` may stand |
 | `planner/expression_binder/decide/decide_clause_binder.cpp` | 02 | The rows of `SUCH THAT`, the objective, and their scopes |
 | `planner/expression_binder/decide/decide_declarations_binder.cpp` | 02 | DECIDE declarations and their scopes, and the order the tail is checked and bound in |
@@ -73,6 +85,7 @@ Stage numbers refer to the stage table in [`../README.md`](../README.md).
 | `planner/decide/decide_product_form.cpp` | 04 | `NormalizeProducts` and the readers of the product spelling, `DecideDegreeOf` |
 | `planner/decide/decide_shape_check.cpp` | 04 | `DecideShapeCheck`: reads-a-decision, vocabulary, exponents, divisors, `CASE`, degree, frames and the integer step, run once in `Binder::PlanDecide` |
 | `planner/decide/decide_term_split.cpp` | 04/05 | `DecideTermSplitter` |
+| `planner/decide/decide_tree.cpp`, `decide_tree_compile.cpp`, `decide_tree_nodes.cpp` | 05/08 | The tree's construction, its bodies compiled into programs, and the facts of a reducer read whole |
 | `planner/decide/decide_reducer_path.cpp` | 04 | The path rule (`DecideReducerPath`, `FindOrCreateDecidePathKey`) |
 | `planner/decide/decide_source_provenance.cpp` | 03 | Source display capture and rendering |
 | `planner/decide/decide_cast_policy.cpp` | 04 | Cast unwrapping |
@@ -84,12 +97,13 @@ Stage numbers refer to the stage table in [`../README.md`](../README.md).
 | `optimizer/decide/decide_rewrite_abs.cpp` | 05 | `RewriteAbs`: which ABS is exact, and the record stage 06 and the tree read |
 | `optimizer/decide/decide_rewrite_minmax.cpp` | 05 | The easy identity of a MIN or MAX |
 | `optimizer/decide/decide_rewrite_bilinear.cpp` | 05 | Bilinear McCormick |
+| `optimizer/decide/decide_rewrite_square.cpp` | 05 | The square lift, for a backend that declares no singular quadratic |
 | `optimizer/decide/decide_tree_definition.cpp` | 05 | `PrepareDefinitionFunctions`: helpers for non-linear bodies |
 | `optimizer/decide/decide_rewrite_scoped.cpp` | 05 | The value rewrite (`RewriteScopedReducers`): each decision reducer of a VALUE-shape comparison, and every other MIN or MAX over decisions, becomes a helper decision per `by` group |
 | `optimizer/decide/decide_rewrite_frames.cpp` | 05 | `RewriteFrameRanges`: a range frame over decisions becomes a helper decision per window, before any rewrite copies it |
 | `optimizer/decide/decide_helper_form.cpp` | 05 | The form of each reducer helper (`ChooseHelperForms`): a column, or written into its readers |
 | `optimizer/decide/decide_singleton_row_folding.cpp` | 05 | Literal bounds folded into column boxes |
-| `optimizer/decide/decide_linear_form.cpp` | 05 | Flattens every constraint and the objective into `decide.prepared`; must run last |
+| `optimizer/decide/decide_linear_form.cpp` | 05 | The term half of the lowering walk, which the tree's construction drives at physical planning, after every rewrite |
 | `optimizer/decide/decide_answer_choice.cpp` | 05 | `ChooseDecideAnswer`: tries the direct-solve rules; when none applies, records the backend for the formulation passes (`ChooseDecideSolver`) |
 | `optimizer/decide/decide_solver_gate.cpp` | 05 | `DeriveDecideModelClass`, `RequireDecideSolverSupport` |
 | `execution/column_binding_resolver.cpp` | 03 | The `LOGICAL_DECIDE` case, with `ignored_bindings` |
@@ -101,6 +115,7 @@ Stage numbers refer to the stage table in [`../README.md`](../README.md).
 | `execution/physical_plan/plan_decide.cpp` | 03/08 | Logical → physical, entity key indices, verification |
 | `execution/operator/decide/physical_decide.cpp` | 08 | Materialization, evaluation, emission, assembly, the switch over the solve's outcome, readback |
 | `execution/operator/decide/physical_decide_frames.cpp` | 08 | The frame maps: each frame's timelines and the values it reads |
+| `execution/operator/decide/decide_descent.cpp`, `decide_tree_columns.cpp`, `decide_model_emitter.cpp`, `decide_absence.cpp`, `decide_key_map.cpp`, `decide_value_extraction.cpp`, `decide_debug.cpp` | 08 | The bodies of the headers of the same names |
 | `decidb/formulation/formulate_model.cpp` | 06 | `PrepareModel`: the rows that need no box and the settled column box, once per query. `FormulateModel`: the constants and rows against a box, a function of `SolverInput` alone |
 | `decidb/formulation/ilp_model_builder.cpp` | 06 | `SolverModel::Build`: columns, objective, raw rows, clause rows |
 | `decidb/formulation/ilp_linearization.cpp` | 06 | `LowerDecideConstructs`, global-auxiliary allocation |
@@ -108,6 +123,7 @@ Stage numbers refer to the stage table in [`../README.md`](../README.md).
 | `decidb/formulation/linearization_minmax.cpp` | 06 | MIN/MAX: the extremum link of every helper |
 | `decidb/formulation/linearization_not_equal.cpp` | 06 | `<>` collapse and Big-M disjunction |
 | `decidb/formulation/linearization_bilinear_abs.cpp` | 06 | McCormick and ABS rows |
+| `decidb/formulation/instance_floors.cpp` | 06 | The instances whose default floor of 0 a constant lower bound under a `when` replaces |
 | `decidb/formulation/linearization_reducer_value.cpp` | 06 | The value rewrite's helpers that keep a column: their boxes and definitions |
 | `decidb/solver/decide_solve.cpp` | 07 | `SolveDecide`: the solve options, the solve, and a time limit's prompt to continue or incumbent |
 | `decidb/solver/ilp_solver.cpp` | 07 | Dispatch, INF_OR_UNBD probe, ray attachment |
@@ -124,7 +140,7 @@ Stage numbers refer to the stage table in [`../README.md`](../README.md).
 | `third_party/libpg_query/grammar/statements/select.y` | Every DECIDE production |
 | `third_party/libpg_query/grammar/grammar.y` | The `%expect 4` conflict budget and its rationale; the DECIDE token declarations |
 | `third_party/libpg_query/grammar/keywords/reserved_keywords.list` | `DECIDE`, `MAXIMIZE`, `MINIMIZE`, `SUCH` |
-| `third_party/libpg_query/src_backend_parser_parser.cpp` | `base_yylex` — the DECIDE keyword tokens (`WHEN_DECIDE`, `PER_DECIDE`, `PER_DECIDE_PAREN`, `PER_DECIDE_ROW`, `BY_DECIDE`) |
+| `third_party/libpg_query/src_backend_parser_parser.cpp` | `base_yylex` — the DECIDE keyword tokens (`WHEN_DECIDE`, `PER_DECIDE`, `PER_DECIDE_PAREN`, `PER_DECIDE_ROW`, `BY_DECIDE`, `AT_DECIDE`, `OVER_DECIDE`, `WITHIN_DECIDE`) |
 
 ---
 
@@ -188,7 +204,7 @@ classDiagram
     }
     class SolverModel {
         +col_lower / col_upper
-        +constraints
+        +rows
         +Build(SolverInput, VarIndexer)$
     }
     class SolverSession {
@@ -266,8 +282,8 @@ classDiagram
   `decide_optimizer_internal.hpp`.
 
 ### `src/execution/operator/decide/physical_decide.cpp` — stage 08
-- **`GetGlobalSinkState()`** — constructs the sink state, which checks each decision's
-  folded box against its domain before any data arrives.
+- **`GetGlobalSinkState()`** — checks that what the descent reads is a function of the arriving
+  row alone, then constructs the sink state.
 - **`Sink()` / `Combine()`** — materialize into a `ColumnDataCollection`.
 - **`Finalize()`** — the descent over the buffered rows, the evaluation, assembly, then `FormulateModel` and
   `SolveDecide`, and a switch over the outcome.
@@ -276,7 +292,7 @@ classDiagram
 ### `src/decidb/formulation/ilp_model_builder.cpp` — stage 06
 - **`SolverModel::Build(SolverInput &, const VarIndexer &)`** — four steps in order:
   the columns, the objective, the raw rows (a helper's rows ahead of the clause rows that read it), and the clause
-  rows: three linear constraint paths plus the quadratic builder, then the two native lists (general and indicator
+  rows, linear and quadratic, then the two native lists (general and indicator
   constraints) carried across in flat columns. Takes
   `SolverInput` by non-const reference so raw global constraints can be moved.
 - **`SolverModel::ModelClass()`** — what the built model demands of a solver; the
@@ -293,11 +309,11 @@ classDiagram
   name, availability probe, capabilities, session factory. Adding a backend is adding a
   row; nothing else in the tree branches on which one is in play.
 - **`SolverBackend`** — the handle the pipeline passes around, and
-  **`SolverRegistry::Find` / `Backends` / `BackendsSupporting`**.
+  **`SolverRegistry::Find` / `Backends`**.
 
 ### `src/optimizer/decide/decide_solver_gate.cpp` — stage 05
 - **`DeriveDecideModelClass()` / `RequireDecideSolverSupport()`** — the plan-time model-class gate
-  (`ClassifyDecideModel` over the prepared groups). Refuses, before a row is read, a query whose model class the chosen
+  (`ClassifyDecideModel`). Refuses, before a row is read, a query whose model class the chosen
   backend cannot take.
 
 ---
@@ -319,15 +335,15 @@ The path:
    builds a `PGDecideDeclaration` with the `per` as its scope.
 2. **Binder** — `DecideBinder::BindKeyScope` resolves each key element (a column, or a
    relation standing for its stored columns), finds or creates the key's entry of the
-   key table and the one scope for that key, and `DecideVarScopeInfo::Keyed(idx, K)` records it (an `ENTITY`
+   key table and the one scope for that key, and `DecideVarScopeInfo::Keyed(idx, K)` records it (a `KEYED`
    scope with its key as written).
 3. **Logical plan** — the key table's elements keep the key columns alive through
    column pruning (`LogicalDecide::EnumerateExpressions`).
 4. **Plan creation** — binding resolution turns each key element into a chunk position,
    as it does every expression the operator owns.
 5. **Optimizer** — a helper decision of the value rewrite over a `by` key (every MIN or MAX over decisions among them)
-   is an `ENTITY` decision too: its scope names its link (`value_link`) instead of key
-   columns, and its entities are the `by` groups among the rows the link's clause keeps
+   is a `KEYED` decision too: its scope has no key columns (`DecideValueHelperOfScope` finds the helper from the
+   scope), and its entities are the `by` groups among the rows the link's clause keeps
    (over `by ()` it is query-wide). The other rewrites' auxiliaries are row-scoped; the indicators of a
    MIN/MAX closing side are global auxiliaries stage 06 allocates.
 6. **Execution PHASE 1.5** — composite NULL-safe key → class id → `row_to_class`;

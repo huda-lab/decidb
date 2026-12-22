@@ -50,7 +50,7 @@ using namespace decide_rewrite; // NOLINT: internal DECIDE rewrite helpers
 // factor whose sign only the rows decide), `t = q`. A convex `q` pushed down stays convex.
 //
 // One reducer over one set of rows is defined once (structural sharing): an earlier rewrite
-// may have copied it into several rows of a clause (RewriteAbs's two envelope rows), and the
+// may have copied it into several rows of a clause, and the
 // copies must keep reading one value, so they share one helper whose row holds in every
 // direction a copy is pushed. Clauses and the objective holding the same reducer share it the
 // same way. The definition belongs to no clause (owner ruling B10, as for the value

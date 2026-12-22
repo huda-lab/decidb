@@ -423,9 +423,9 @@ struct ExtremumMemberSource {
 //! differs and is not a property of the construct:
 //!
 //!   - The **envelope** (`result >= member` for MAX) holds `result` at or above every
-//!     member. An objective that minimizes `result` supplies it for free.
+//!     member. An objective that maximizes `result` supplies it for free.
 //!   - The **closing** side pins `result` down onto some member: one Big-M row per
-//!     member and a `SUM(y) >= 1` that makes one bind. An objective that maximizes
+//!     member and a `SUM(y) >= 1` that makes one bind. An objective that minimizes
 //!     `result` supplies it for free.
 //!
 //! A helper needs the side its readers push it against, and both when they push it nowhere (`=`, `<>`, a

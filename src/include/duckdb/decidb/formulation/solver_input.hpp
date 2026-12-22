@@ -583,7 +583,7 @@ struct SolverInput {
 	//! intrinsic domain, user bounds folded into the box by stage 05, and implied
 	//! tightenings derived by `DecidePropagateImpliedBounds`. The last two are backed by
 	//! rows the elastic engine may loosen, and it reverts them for exactly that reason
-	//! (a folded bound's clause reaches the repair model as rows, `singleton_row_constraints`), so a
+	//! (a folded bound's clause reaches the repair model as rows of its own), so a
 	//! rewrite that bakes one into a constraint's *structure* cannot be reverted with it
 	//! and would misstate the query under repair.
 	//!
@@ -683,8 +683,7 @@ struct SolverInput {
 	//! Every ABS, in the order stage 05 allocated their auxiliaries (innermost first).
 	vector<AbsLinkSpec> abs_links;
 	//! The value rewrite's helper decisions that keep a column, each with its evaluated definition: the groups stage
-	//! 08 did not write where they are read. Consumed (moved into `constraints` or emitted as extremum links) by the
-	//! formulation pass.
+	//! 08 did not write where they are read. The formulation pass states each in `global_rows`.
 	vector<ReducerValueLinkSpec> reducer_value_links;
 	//! The objective's linear part: per decision, the
 	//! coefficient of each of its instances, and none for a decision the objective reads no instance of. The objective
@@ -700,7 +699,7 @@ struct SolverInput {
 	vector<EvaluatedProductGroup> objective_product_groups;
 
 	// Global auxiliary variables (exist once, not replicated per row)
-	// Appended after the per-row grid at indices num_rows * num_decide_vars + i
+	// Appended after the decisions' columns, at indices VarIndexer::global_block_start + i
 	idx_t num_global_vars = 0;
 	vector<LogicalType> global_variable_types;
 	vector<double> global_lower_bounds;

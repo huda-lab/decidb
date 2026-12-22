@@ -13,16 +13,15 @@ walked end to end see [`trace_life_of_a_query.md`](trace_life_of_a_query.md).
 DeciDB extends DuckDB's parser and planner to inject a new operator. It registers:
 
 - **Reserved keywords** — `DECIDE`, `SUCH` (as in `SUCH THAT`), `MAXIMIZE`, `MINIMIZE`.
-- **Gated tokens** — `WHEN_DECIDE`, `PER_DECIDE`,
-  `PER_DECIDE_PAREN`, `PER_DECIDE_ROW` and `BY_DECIDE`, which the lexer emits only
-  inside a DECIDE clause, so the clause's `when`, `per` and `by` never collide with
-  SQL's `CASE ... WHEN`, a column named `per`, or `GROUP BY`.
+- **Gated tokens** — `WHEN_DECIDE`, `PER_DECIDE`, `PER_DECIDE_PAREN`, `PER_DECIDE_ROW`, `BY_DECIDE`, `AT_DECIDE`,
+  `OVER_DECIDE` and `WITHIN_DECIDE`, which the lexer emits only inside a DECIDE clause, so the clause's words never
+  collide with SQL's `CASE ... WHEN`, a column named `per`, `GROUP BY`, `AT TIME ZONE` or a window's `OVER`.
 - **Grammar productions** — `decide_clause`, `decide_declaration`, `decide_body`,
   `decide_tail`, `decide_constraint_item`, `decide_objective_item`, `decide_scope`,
   `decide_by`.
 - **Transformer rules** — parsed nodes into the `SelectNode`'s `ParsedDecide` and a
   scoped reducer's `DecideReducerExpression`.
-- **A logical operator** — `LogicalDecide`, with hand-written serialization.
+- **A logical operator** — `LogicalDecide`, serialized by generated code.
 - **An optimizer pass** — `DecideOptimizer`.
 - **A physical operator** — `PhysicalDecide`.
 
@@ -139,7 +138,7 @@ took one empty poll as the end of the queue spun on the completed count while th
 workers slept, so the batch never finished. DuckDB's `main` drains until the count is reached as well, through a
 rewritten scheduler. No test forces the race; a stress run is clean before and after.
 
-Four edits let an error point at the place in the query it is about, as DuckDB's `BinderException` does. Each helps
+Three edits let an error point at the place in the query it is about, as DuckDB's `BinderException` does. Each helps
 any query that raises through them, and a standard query returns the same rows:
 
 - **`NotImplementedException` takes a position (`common/exception.hpp`, `common/exception.cpp`).** Constructors take the
@@ -151,7 +150,7 @@ any query that raises through them, and a standard query returns the same rows:
   at the query.
 - **`CorrelatedColumnInfo::query_location` (`planner/binder.hpp`).** The structure copies the `query_location` of the
   `BoundColumnRefExpression` it records, so the refusal of a correlated column that survives binding points at the
-    column. Reason: the column is a core binder record, and DuckDB's own correlated-column handling reads none of the new
+  column. Reason: the column is a core binder record, and DuckDB's own correlated-column handling reads none of the new
   field.
 
 
@@ -170,7 +169,7 @@ graph TD
     O --> PH[Physical plan: verify canonical once more]
     PH --> S[08 Sink: materialize surviving rows]
     S --> F[08 Finalize: entity mappings, scope checks, extraction, coefficients]
-    F --> M[06 Model formulation: VarIndexer, COO, Q matrix]
+    F --> M[06 Model formulation: VarIndexer, rows, Q matrix]
     M --> SV[07 Solver: Gurobi preferred / HiGHS fallback]
     SV --> R[08 GetData: project values back onto rows by scope]
     R --> Out[Result rows]
@@ -187,7 +186,7 @@ stage that owns the behavior, not the one that calls it first. Two things to rea
 
 ---
 
-## 3. Four structural decisions
+## 3. Structural decisions
 
 ### The operator sits above the scan and the filter
 
@@ -238,9 +237,9 @@ depends on the entire dataset, so the operator must consume all of its input
 before producing a row:
 
 1. **Sink** — buffer every tuple into a `ColumnDataCollection`.
-2. **Sink, then Finalize** — the deck's one-pass algorithm: each thread's descent reads
-   each row as it arrives, filling the tree's containers, and `Finalize` evaluates the
-   nodes bottom-up with no scan of the buffer ([`08_execution/done.md`](08_execution/done.md) §1a). Then
+2. **Finalize** — the deck's one-pass algorithm: one descent scans the buffer once,
+   filling the tree's containers, and the nodes are then evaluated bottom-up with no
+   further scan ([`08_execution/done.md`](08_execution/done.md) §1a). Then
    build entity mappings, run the scope checks, evaluate every coefficient from that
    pass — over each clause's kept rows (`when`), its classes (`per`) and its reducers'
    groups (`by`) — build the solver-neutral model, solve.

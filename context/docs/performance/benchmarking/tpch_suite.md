@@ -138,7 +138,7 @@ in each query file record its measured curve.
 | Q7 | `q7_nonconvex.sql` | MIQP + non-convex QP + non-convex bilinear; per-row quadratic constraint (full `orders` scale, Gurobi `NonConvex=2`) |
 | Q8 | `q8_feasibility_join.sql` | Feasibility (no objective); keyed decision `per o: assign(BOOL)` over a join; multi-column `per` key; `when` + `per`; IS NOT NULL in a `when` |
 | Q9 | `q9_maximize_max.sql` | MAXIMIZE MAX (hard, Big-M); equality constraint (row-limited; the tier is not yet re-chosen) |
-| Q10 | `q10_maximize_abs.sql` | MAXIMIZE SUM(ABS) + ABS Path-B `>=` constraint (Big-M; full scale; sign binaries independent per row, 5M vars at 1M rows; heaviest query in the suite) |
+| Q10 | `q10_maximize_abs.sql` | MAXIMIZE SUM(ABS) + a `>=` constraint on a SUM of ABS (native ABS on Gurobi, sign binaries and Big-M rows on HiGHS; independent per row; full scale; heaviest query in the suite) |
 | Q11 | `q11_lp_allocation.sql` | Pure LP continuous allocation; MAXIMIZE AVG |
 
 ### Coefficients

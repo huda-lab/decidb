@@ -46,7 +46,7 @@ enum class SolverStatus {
 struct SolverResult {
 	//! Normalized terminal status of the solve.
 	SolverStatus status = SolverStatus::OTHER;
-	//! Solution vector (size = num_rows * num_decide_vars). Populated at
+	//! Solution vector, one value per model column. Populated at
 	//! `status == OPTIMAL` (the proven optimum), at `status == TIME_LIMIT` when the
 	//! backend found a feasible incumbent (`has_solution`), and at
 	//! `status == SUBOPTIMAL` (feasible but unproven); empty otherwise. Callers must
@@ -83,16 +83,16 @@ struct SolverResult {
 	//! meaningful when `has_solution`; NaN whenever `best_bound` is unavailable
 	//! (same cases as above). Report writers must skip it when `!std::isfinite`.
 	double gap = std::numeric_limits<double>::quiet_NaN();
-	//! TIME_LIMIT only: true when the stop was a user Ctrl-C (`GRB_INTERRUPTED`),
+	//! TIME_LIMIT only: true when the stop was a user Ctrl-C,
 	//! not the wall-clock limit. Drives report wording ("you stopped it" vs "hit
 	//! the … time limit"), not routing — an interrupt reuses the whole TIME_LIMIT
-	//! terminal. Gurobi-only; HiGHS has no thread-safe terminate, so it never sets it.
+	//! terminal.
 	bool user_interrupted = false;
 	//! Benchmark instrumentation: the number of constraint rows `SolverModel::Build`
-	//! actually handed the backend, linear + quadratic. This is the post-expansion
+	//! made: linear, quadratic, general and indicator. This is the post-expansion
 	//! count — a per-row clause spec becomes one row per data row and a grouped spec one row
-	//! per group — so it is the only figure comparable across queries. Set even when the
-	//! solve fails; 0 when Build proved infeasibility and no model was ever produced.
+	//! per group — so it is the only figure comparable across queries. Set whatever
+	//! the solve's outcome, an infeasibility the model itself proves included.
 	idx_t model_constraint_rows = 0;
 };
 

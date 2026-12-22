@@ -124,13 +124,12 @@ vector<ReducerSite> CollectReducerSites(ClientContext &context, const BooleanDec
 	return sites;
 }
 
-//! The pass's access to the helper decisions made so far (LogicalDecide::helper_definitions), each holding its
-//! reducer as written. One reducer over one set of rows is one helper, however many rows read it: an ABS splits a
-//! clause into an envelope pair, each row holding a copy of the reducer, and two helpers pinned on different sides
-//! would let the pair drift apart; two clauses holding the same reducer (`x <= 0.5 * sum(x) AND x >= 0.1 * sum(x)`)
-//! say the same thing twice. The definition belongs to no clause (owner ruling B10): it is part of the fixed model,
-//! so a DROP of a clause that reads the helper leaves it, and an equality on a helper nothing else reads always
-//! holds.
+//! The pass's access to the helper decisions made so far (LogicalDecide::helper_definitions), each holding its reducer
+//! as written. One reducer over one set of rows is one helper, however many rows read it: two helpers pinned on
+//! different sides would let their readers drift apart, and two clauses holding the same reducer (`x <= 0.5 * sum(x)
+//! AND x >= 0.1 * sum(x)`) say the same thing twice. The definition belongs to no clause (owner ruling B10): it is part
+//! of the fixed model, so a DROP of a clause that reads the helper leaves it, and an equality on a helper nothing else
+//! reads always holds.
 struct Helpers {
 	ClientContext &context;
 	LogicalDecide &decide;

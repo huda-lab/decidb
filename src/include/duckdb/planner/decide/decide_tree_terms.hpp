@@ -69,7 +69,7 @@ struct DecideTerm {
 
 //! A term of degree 2: `sign * weight * l * r` on each row its reducer reads, where `l` and `r` are linear forms in
 //! the row's decisions. The model builder adds it to Q as the rank-one update `weight * l * rᵀ`, symmetrized, and its
-//! cross terms with a form's constant to the linear part (ilp_model_builder.cpp, AddProductGroup).
+//! cross terms with a form's constant to the linear part (ilp_model_builder.cpp, AddProductGroupRow).
 //!
 //! A square `w * POWER(f, 2)` is `l = f, r = f`, flagged `square` with `right` empty: Q gets `w * f * fᵀ`, which is
 //! positive semi-definite when `w` is positive. `w * x * y` is `l = x, r = y`. One struct carries both, in a
@@ -251,7 +251,6 @@ struct BoundDecideClause {
 	static BoundDecideClause Deserialize(Deserializer &deserializer);
 };
 
-//! One canonical comparison, flattened into terms.
 //! The decision terms a clause's left side or the objective holds: the linear ones, and one group per product of
 //! degree 2. One extraction fills both (DecideTermLowering).
 struct DecideTermLists {

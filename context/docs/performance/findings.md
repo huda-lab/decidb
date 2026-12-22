@@ -270,7 +270,7 @@ interleaved runs beside other work (load 8-18, single spans swing up to 3x).
   member as it emits the row, into one reused scratch row, and reads a member's range only where the native arm pins
   a column (late materialization). Against building each member as an object of its own (two vectors and a copied
   `AuxRange`) and copying it into the row, Q4 (load 15): `execution.formulate` 167 → 122 ms; same model. The dense
-  accumulator `BuildMinMaxGroups` assigns per call costs 1.4 ms cold, 0.12 ms warm: left as is.
+  accumulator assigned per call costs 1.4 ms cold, 0.12 ms warm: left as is.
 - **`SparseCoeffAccumulator::Flush` reserves nothing; the vectors grow geometrically.** `ClauseEmittedRows` appends
   every row of a clause into one CSR buffer, so a reserve of exactly `size + touched` per flush reallocates and copies
   the whole buffer each time: quadratic in the clause's rows. d1 (1M-row join, `per l.l_orderkey` over 250k kept rows)

@@ -42,8 +42,8 @@ struct SolveModelOptions {
 	//! Installed on the session before the first solve, so a user Ctrl-C interrupts
 	//! the *initial* solve — not only continuation chunks after a timeout. The poll
 	//! is a session member, so it persists across Continue() automatically. Empty =
-	//! boundary-only (no mid-solve interrupt). Gurobi honors it via a watcher thread;
-	//! HiGHS (no thread-safe terminate) ignores it.
+	//! boundary-only (no mid-solve interrupt). Gurobi honors it via a watcher thread,
+	//! HiGHS via its interrupt callbacks.
 	std::function<bool()> interrupt_poll;
 	//! Says the query's number-range warning (DecideNumberWarningState::Say) when the model, once built, holds a number
 	//! out of range. Empty = no check (diagnostic follow-up solves, which hold no model of the query's own).
@@ -79,8 +79,8 @@ SolverBackend SelectSolverBackend();
 SolverResult SolvePreparedModel(const SolverModel &model, SolverBackend backend, const SolveModelOptions &options);
 
 //! Builds a SolverModel from the given SolverInput, solves it on `backend`, and
-//! returns a SolverResult: the terminal status plus, when optimal, the solution vector of
-//! size (num_rows * num_decide_vars). A non-optimal status is returned, not
+//! returns a SolverResult: the terminal status plus, when optimal, the solution vector,
+//! one value per model column. A non-optimal status is returned, not
 //! thrown — the operator decides whether an unprefixed statement surfaces the
 //! default error or DIAGNOSE routes to a diagnosis terminal.
 //!
@@ -98,8 +98,8 @@ SolverResult SolvePreparedModel(const SolverModel &model, SolverBackend backend,
 //!
 //! `retained_model` (optional): when non-null, the built SolverModel is moved
 //! into it after the solve so a diagnosis engine can transform and re-solve it
-//! (the model is otherwise a local and discarded once the solve returns). Left
-//! untouched when Build() proves infeasibility before a model exists.
+//! (the model is otherwise a local and discarded once the solve returns), a model
+//! that proves its own infeasibility included.
 //!
 //! `retained_session` (optional): when non-null, the live solver session used for
 //! the solve is moved into it so the slow-solve continuation loop can Continue()

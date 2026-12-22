@@ -236,10 +236,10 @@ private:
 	//! A clause in the per-row shape: one model row per kept row of its root, or under `per K:` one per variant of
 	//! each class among them (Classes). Its records are written from the root's entries, with no column between.
 	EmittedClause Rows(idx_t root, bool counted);
-	//! Puts an evaluated clause in the list of its kind: a folded bound's among the repair model's rows, a `<>` in
-	//! SolverInput::not_equals, one with terms of degree 2 in ::quadratics, any other in ::constraints.
 	//! `clause` as a message refers to it, for a sum past a DOUBLE.
 	DecideClauseRef Written(const DecideConstraint &clause) const;
+	//! Puts an evaluated clause in the list of its kind: a folded bound's among the repair model's rows, a `<>` in
+	//! SolverInput::not_equals, one with terms of degree 2 in ::quadratics, any other in ::constraints.
 	void Route(EmittedClause &&clause, bool folded);
 	//! One of an ABS F node's two envelope rows, evaluated by the existing row evaluator, which supplies the scoped
 	//! instances, into the node's record (SolverInput::abs_links).

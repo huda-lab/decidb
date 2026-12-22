@@ -1250,8 +1250,9 @@ typedef enum PGObjectiveSense {
 
 /*
  * DeciDB: where a DECIDE construct sits in the query text, so the transformer can keep the text the user wrote.
- * `anchor` is the location of the construct's own token (a comparison's operator, WHEN, PER, BY), the same offset
- * the transformer gives the parsed node as its query location; start/end bound the text (end is just past it).
+ * `anchor` is the location of the construct's own token (PER, BY) or the start of the tail for the objective, and for
+ * an expression the offset the transformer gives the parsed node as its query location;
+ * start/end bound the text (end is just past it).
  */
 typedef enum PGDecideSpanRole {
 	PG_DECIDE_SPAN_PER,            /* a `per` key */

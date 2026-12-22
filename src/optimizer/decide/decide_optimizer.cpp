@@ -321,12 +321,9 @@ static bool ContainsNormMarker(const Expression &expr) {
 
 //! Layer 5's exit contract: a NORM marker is lowered here or nowhere.
 //!
-//! The marker is not a node downstream can recognise and reject -- the binder builds it
-//! as a real `SUM` aggregate and records the order in the alias, so a marker that reaches
-//! extraction is read as the plain `SUM(e)` it is made of. The norm silently disappears
-//! and the query answers a different question, which is how a marker under arithmetic
-//! (`norm(e, 1) + 0.5 * SUM(x)`) went unnoticed. Fail where the owning pass can be named
-//! instead of returning a number nothing marks as wrong.
+//! The marker is a reducer (DecideReducerKind::NORM), so one that reached the term lowering
+//! would be read as a sum of its body and answer a different question. Fail where the owning
+//! pass can be named instead of returning a number nothing marks as wrong.
 static void VerifyNormMarkersLowered(LogicalDecide &decide) {
 	decide.EnumerateExpressions([](unique_ptr<Expression> *expr) {
 		if (ContainsNormMarker(**expr)) {

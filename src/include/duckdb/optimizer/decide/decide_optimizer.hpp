@@ -26,16 +26,20 @@ class Optimizer;
 //! scattered across the binder and physical operator.
 //!
 //! OptimizeDecide runs, per DECIDE node:
+//!   - SwapObjectiveSummation: the objective's sum of group sums of a square, summed in the other order
 //!   - RewriteRhsAggregates (pass 0, every path): the bound-side evaluator, whose output the rules and the solver read.
 //!     It computes nothing: the reducers a bound reads are recorded, and the path builds their side tables
 //!     (DirectSourceReader::AddSideTable)
 //!   - ChooseDecideAnswer (decide_answer_choice.hpp): a direct-solve rule replaces the node, else a solver is chosen
 //! and, when a solver is, the formulation passes of RewriteForSolver, in this order:
+//!   - TagAtomicRemovalGroups: which clauses a repair may only remove whole
+//!   - RewriteFrameRanges: each range frame over decisions becomes a helper decision
 //!   - RewriteNorm: lowers the bound NORM marker, including L0 indicators/links
 //!   - RewriteInDomain: lowers DECIDE variable IN lists to indicator formulations
 //!   - RewriteBilinear: McCormick linearization for Boolean × anything products
 //!   - RewriteMinMax: the easy identity of a MIN/MAX constraint (`max(e) <= K` holds when every member does), and
 //!     an equality's split into its two relations. Runs before the passes that read a clause's direction
+//!   - PrepareDefinitionFunctions (DecideTreeConstruction): a helper for each body the model states by a definition
 //!   - RewriteScopedReducers: each decision reducer of a VALUE-shape comparison, and every other MIN/MAX in a
 //!     constraint or the objective, becomes a helper decision defined per group
 //!   - RewriteNotEqual: creates indicator variables for <> constraints
@@ -46,7 +50,8 @@ class Optimizer;
 //!   - LiftSharedSquares: on a backend that declares no singular quadratic, a square of the objective over decisions
 //!     shared by rows is read through a helper defined by its form (decide_rewrite_square.cpp)
 //!   - FoldSingletonRows: folds simple `x OP const` bounds into the column box.
-//!     Must run LAST — see its declaration.
+//!     Must run after every pass above — see its declaration.
+//!   - ChooseHelperForms: each reducer helper a column of its own, or written into its readers
 //!
 class DecideOptimizer {
 public:
@@ -67,9 +72,9 @@ private:
 
 	//! The bound-side evaluator: replaces each reducer on a bound by a placeholder column that stands for the same
 	//! aggregate over its groups (LogicalDecide::bound_aggregates), reduces the bound of an aggregate-shape clause to
-	//! its group's tightest value, and appends the VALUE_IS_VALID checks of what those windows read. The solver and the
-	//! direct-solve rules then read one number that DuckDB computed. Runs first, in every mode, because both paths must
-	//! see it.
+	//! its group's tightest value, and appends the checks of the values those windows read
+	//! (LogicalDecide::value_checks). The solver and the direct-solve rules then read one number that DuckDB computed.
+	//! Runs in every mode, before the choice of answer, because both paths must see it.
 	void RewriteRhsAggregates(LogicalDecide &decide);
 
 	//! Optimize the DECIDE node held by `op`, which sits inside the plan held by `root`: pass 0, the choice of how it
@@ -98,10 +103,10 @@ private:
 	//! term extraction skips them; a recorded one (`user_singleton_row_bounds`) also keeps its
 	//! clause rows (folded_clause_rows), so its clause is flattened for the repair model.
 	//!
-	//! MUST RUN LAST, after every other pass. RewriteInDomain emits a floor-lowering
+	//! MUST RUN AFTER every pass that adds a clause or a decision. RewriteInDomain emits a floor-lowering
 	//! `x >= min_value` for a negative all-constant IN domain, which is itself a singleton-row bound;
 	//! run earlier and that floor stays at 0 and the negative domain value silently
-	//! becomes unreachable. Running last also guarantees every auxiliary variable already
+	//! becomes unreachable. Running then also guarantees every auxiliary variable already
 	//! exists, so `is_boolean_var` is complete.
 	//!
 	//! Declines rather than throws. A strict `<` / `>` on a REAL variable has no valid
@@ -121,16 +126,14 @@ private:
 	//! linear form scales its terms by its row count.
 	void AccountAvg(LogicalDecide &decide);
 
-	//! The value rewrite (language/guide.md §6.4): a decision reducer of a comparison in
-	//! the VALUE shape (BoundDecideClause::shape) becomes a helper decision defined once per `by`
-	//! group (LogicalDecide::helper_definitions), and the comparison is then one row per
-	//! class. A direct, unfiltered outer SUM with the same key as its clause stays in the
-	//! tree; its nested reducers still become helpers, innermost first, keyed by their path
-	//! (language/guide.md §5.5). Objective reducers marked for holding one become helpers,
-	//! except the group-sum rewrite (D81). Runs after ABS and bilinear, whose auxiliaries may
-	//! stand inside a reducer's body, and before the MIN/MAX passes, which never see these
-	//! reducers. A product of decisions left inside such a reducer is refused
-	//! (language/errors.md §2).
+	//! The value rewrite (language/guide.md §6.4): a decision reducer of a comparison in the VALUE shape
+	//! (BoundDecideClause::shape) becomes a helper decision defined once per `by` group
+	//! (LogicalDecide::helper_definitions), and the comparison is then one row per class. A direct, unfiltered outer
+	//! SUM with the same key as its clause stays in the tree; its nested reducers still become helpers, innermost
+	//! first, keyed by their path (language/guide.md §5.5). Objective reducers marked for holding one become helpers,
+	//! except the group-sum rewrite (D81). Runs after bilinear, whose auxiliaries may stand inside a reducer's body,
+	//! and after RewriteMinMax, which marks the MIN/MAX that keep their reducer, and before RewriteAbs, which reads the
+	//! helpers' readers. A product of decisions left inside such a reducer is refused (language/errors.md §2).
 	void RewriteScopedReducers(LogicalDecide &decide);
 
 	//! The objective's `sum(inner(e) by (G))`, the outer sum with no `per` and `e` not linear, summed in the other
@@ -168,9 +171,8 @@ private:
 
 	//! Annotate bilinear products (x * y) where at least one factor is Boolean, retaining the written expression for
 	//! the tree and the shared term splitter while allocating helper columns. Boolean × Boolean: w = b1 * b2,
-	//! AND-linearization (w <= b1, w <= b2, w >= b1+b2-1). Boolean × Other: w = b * x, partial McCormick (w <= x at
-	//! plan time,
-	//!   w <= U*b and w >= x-U*(1-b) at execution time via BilinearLinkSpec).
+	//! AND-linearization (w <= b1, w <= b2, w >= b1+b2-1). Boolean × Other: w = b * x, McCormick rows
+	//! against x's box, sized at execution time (BilinearLinkSpec).
 	//! Non-Boolean × Non-Boolean: left in place for Q matrix handling in physical operator.
 	void RewriteBilinear(LogicalDecide &decide);
 

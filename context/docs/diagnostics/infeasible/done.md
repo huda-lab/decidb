@@ -453,7 +453,7 @@ preferred when it can restore feasibility.
   `provenance.strict` + `provenance.typed_k` (the user's literal: a constant moved off the body,
   as in `SUM(x - 5) < 3`, is added back). `MakeLoosenEdit` re-quotes the
   suggestion against `typed_k` and renders `<` / `>`, e.g. `x < 10` → `x < 16`.
-- **Quadratic.** `BuildElasticModel` loops `model.quadratic_constraints` and slacks the **linear RHS only** (never the
+- **Quadratic.** `BuildElasticModel` lists the quadratic rows after the linear ones and slacks the **linear RHS only** (never the
   Q matrix): `e(x) + xᵀQx ≤ K` loosens to `… ≤ K + s`. The `BlockSlackRef` carries a `quadratic` flag (its `rows` then
   index `quadratic_constraints`); a quadratic row is quoted as written, as a linear one is. Quadratic slacks are always
   editable-weighted (a quadratic is always a `change literal` edit, never a data conflict). QCQP is Gurobi-only. A

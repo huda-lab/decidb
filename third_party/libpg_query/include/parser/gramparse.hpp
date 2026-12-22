@@ -76,8 +76,7 @@ typedef struct base_yy_extra_type {
 	/*
 	 * DeciDB: CASE...END nesting depth while inside a DECIDE clause. WHEN is
 	 * only rewritten to a DECIDE token at depth 0; a WHEN belonging to a CASE
-	 * inside a DECIDE expression must stay a normal WHEN so the CASE parses
-	 * (and is then rejected by the binder with a friendly error).
+	 * inside a DECIDE expression must stay a normal WHEN so the CASE parses.
 	 */
 	int decide_case_depth;
 
@@ -123,7 +122,7 @@ typedef struct base_yy_extra_type {
 	bool decide_in_body;
 
 	/*
-	 * DeciDB: saved copies of the four clause fields above, one per DECIDE clause
+	 * DeciDB: saved copies of the clause fields above, one per DECIDE clause
 	 * currently open. Pushed by base_yylex() when it arms a clause on DECIDE
 	 * or SUCH; popped by the decide_clause, decide_declaration and decide_tail
 	 * grammar actions, which is what makes a nested DECIDE restore its parent

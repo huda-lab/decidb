@@ -25,7 +25,7 @@
 // takes its group's tightest value execution takes too (BoundDecideClause::tightest_frame_bound, D85), and a reducer
 // over data whose argument reads one execution computes (MakeFrameAggregate, LogicalDecide::frame_aggregates).
 //
-// The values the side tables hold are checked by VALUE_IS_VALID checks appended to the DECIDE node's scope checks, so a
+// The values the side tables hold are checked by the DECIDE node's value checks (LogicalDecide::value_checks), so a
 // NaN, or an `=` bound with two values in a group, is reported after the scope checks, as the bound's reader would
 // report it. A NULL bound is no value: the reducer skips it as SQL's does, and a group whose tightest bound
 // is NULL has no instance, which the bound's reader skips. A side table itself raises nothing.

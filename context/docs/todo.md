@@ -6,9 +6,6 @@ this file when it is empty.
 Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `operations/release_workflow.md`. Checks:
 `direct_solve/framework/todo.md` § How to work any task in these todo files.
 
-## 2. A faster, simpler executor (one lane)
-- [ ] CLN-10 Docs and comments that state what the code does not — pipeline/todo.md § CLN-10
-
 ## 3. Master matches the paper: language (one lane)
 - [ ] PAP-1 Accept a decision's type without parentheses — operations/todo.md § PAP-1
 - [ ] PAP-2 Accept the paper's key spellings — operations/todo.md § PAP-2 (needs: PAP-1)
@@ -18,7 +15,7 @@ Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `op
 
 ## 4. Master matches the paper: everything else (parallel: PAP-7 | PAP-8 | PAP-10)
 - [ ] PAP-7 Move DECIDE below a join, or record the gap — operations/todo.md § PAP-7
-- [ ] PAP-8 Check the paper's sections 4 and 5 against the code — operations/todo.md § PAP-8 (needs: 2)
+- [ ] PAP-8 Check the paper's sections 4 and 5 against the code — operations/todo.md § PAP-8
 - [ ] PAP-10 Commit the results behind the paper's speed figures — operations/todo.md § PAP-10
 
 ## 5. Clean up the settings (needs: 3, 4) (one lane)
@@ -26,14 +23,14 @@ Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `op
 - [ ] SET-2 One setting for how a query is answered — operations/todo.md § SET-2 (needs: SET-1)
 - [ ] SET-3 Bound a frame by memory, not by a count — operations/todo.md § SET-3
 
-## 6. Pin it (needs: 2, 5) (one lane)
+## 6. Pin it (needs: 5) (one lane)
 - [ ] PAP-9 Put the paper's queries in the test suite — operations/todo.md § PAP-9
 - [ ] PAP-11 Bring the docs to the final paper — operations/todo.md § PAP-11
 
 ## 7. Build the release (needs: 6) (one lane)
 - [ ] REL-3 Build the draft release — operations/todo.md § REL-3
 
-## 8. The website matches the release (needs: 2, 3, 4, 5) (one lane)
+## 8. The website matches the release (needs: 3, 4, 5) (one lane)
 - [ ] WEB-8 Lead the home page with decision-making — operations/todo.md § WEB-8
 - [ ] WEB-1 Show the DIAGNOSE relation of the release — operations/todo.md § WEB-1
 - [ ] WEB-2 Describe the fourteen problem classes — operations/todo.md § WEB-2

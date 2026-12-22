@@ -40,7 +40,7 @@ public:
 	// Evaluated Coefficients (Phase 2)
 	//===--------------------------------------------------------------------===//
 
-	//! `singleton_row_constraints`, evaluated under DIAGNOSE for the repair model alone.
+	//! The folded bounds' clauses, evaluated under DIAGNOSE for the repair model alone.
 	vector<EvaluatedConstraint> evaluated_singleton_row_constraints;
 
 	vector<double> ilp_solution;

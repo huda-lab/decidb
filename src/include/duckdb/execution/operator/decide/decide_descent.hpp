@@ -156,7 +156,7 @@ struct DecideNodeContainer {
 	//! A set E keeps one entry per distinct slot, signature, carried columns and reads -- where its row reads each node
 	//! it depends on: a G's group, an O's timeline, or the row where the O has an `else` (D88) -- at least one per
 	//! variant and fewer than its rows (DecideDescent::InsertDistinct): each row it keeps, with the entry standing for
-	//! it, a pair per row for every set E, though only the objective's root reads them yet. Empty for a node per row,
+	//! it, a pair per row for every set E (DecideEntryRows). Empty for a node per row,
 	//! whose entries are its rows.
 	unsafe_vector<pair<idx_t, idx_t>> routed;
 	DecideNodeGroups groups;

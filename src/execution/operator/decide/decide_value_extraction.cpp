@@ -447,7 +447,7 @@ bool DescribeBound(const DecideConstraint &constraint, idx_t num_rows, bool diag
 	}
 	// A bound of data, read per row. The optimizer's bound-side window rewrite made each reducer on it a
 	// column, and the bound of a clause in the aggregate shape its group's tightest value, already checked by
-	// the VALUE_IS_VALID scope checks. A row-wise bound is checked here, as it is read.
+	// the node's value checks. A row-wise bound is checked here, as it is read.
 	// Canonicalization classifies the complete rebuilt bound. This is what
 	// keeps forward/reversed subquery spellings and arithmetic over query-wide
 	// values equivalent without re-deciding shape in the physical layer.

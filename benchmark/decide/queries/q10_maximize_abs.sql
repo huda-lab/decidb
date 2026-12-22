@@ -1,9 +1,9 @@
--- Q10  MAXIMIZE ABS + ABS Path-B constraint (Big-M; full lineitem scale)
--- NOTE: the ABS sign binaries scale with rows (5 vars/row → 5M vars at 1M rows), but they
---       are per-row independent, so cost stays near-linear. Measured 2026-07-26: 500K rows
---       30.3s, 1M rows 73.3s — the heaviest query in the suite.
+-- Q10  MAXIMIZE ABS + a lower bound on a SUM of ABS (full lineitem scale)
+-- NOTE: Gurobi takes each ABS natively; on HiGHS each is lowered to a sign binary and Big-M
+--       rows. Either way the constructs scale with rows but are per-row independent, so cost
+--       stays near-linear. The heaviest query in the suite.
 -- TAGS: type=REAL; class=MILP; obj=MAXIMIZE-SUM(ABS);
---       func=ABS-in-MAXIMIZE(Big-M),ABS-PathB(Big-M >= constraint)
+--       func=ABS-in-MAXIMIZE,ABS-in-SUM(>= constraint)
 SELECT l_orderkey, l_linenumber, l_quantity, adj
 FROM (SELECT l_orderkey, l_linenumber, l_quantity FROM lineitem ORDER BY l_orderkey, l_linenumber LIMIT ${Q10_ROW_LIMIT}) lineitem
 DECIDE adj(REAL)

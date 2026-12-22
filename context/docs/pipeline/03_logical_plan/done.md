@@ -387,9 +387,6 @@ otherwise silently opts them out, and the operator then reads a logical index as
 chunk position. A single-table source hides the bug entirely, because the two
 indexings coincide there; it surfaces only once a join reorders columns.
 
-Arm kept as a guard (BLOAT-28): `EnumerateExpressions`' null `constraints` check (the rewrites detach the clause and
-reinstall it). No query reaches it.
-
 ---
 
 ## 4b. The `DIAGNOSE` flag, and the operator that reads it

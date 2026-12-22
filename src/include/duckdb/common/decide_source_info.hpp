@@ -48,8 +48,8 @@ enum class DecideBinding : uint8_t {
 //! the FROM and WHERE text between the declarations and `SUCH THAT`; no span lies in it and nothing cuts it. A
 //! construct is named by the query location of its parsed node, which a bound node keeps (a copy and a serialization
 //! carry it), so a message cuts the text of a node it holds without the node carrying any. Every expression of the
-//! clause has an EXPR span; the other roles are the constructs that are no expression (a key, a BETWEEN's sides, the
-//! objective with its scope). Not compared by `SelectNode::Equals`, as the query location is not.
+//! clause has an EXPR span; the other roles are the constructs that are no expression (a key, the objective
+//! with its scope). Not compared by `SelectNode::Equals`, as the query location is not.
 struct DecideSourceText {
 	//! The clause, verbatim, from `DECIDE` through the objective. Empty for a statement built without the parser's
 	//! text.

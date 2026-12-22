@@ -554,11 +554,10 @@ Sense characters convert to HiGHS's range rows:
 | `'<'` | `-1e30` | `rhs` |
 | `'='` | `rhs` | `rhs` |
 
-`SolverModel` stores the matrix in COO; HiGHS needs CSR (`MatrixFormat::kRowwise`).
-The conversion counts non-zeros per row, prefix-sums to row starts, then scatters
-COO entries using a `current_pos` tracker. A quadratic objective goes through
-`passHessian()`, which wants CSC for the lower triangle — same three-step
-conversion by column, plus a rescale.
+`SolverModel` stores the rows in CSR, which is HiGHS's `MatrixFormat::kRowwise`, so they
+are packed in order with no conversion. A quadratic objective goes through
+`passHessian()`, which wants CSC for the lower triangle: Q is held in COO, so its entries
+are counted per column, prefix-summed to column starts and scattered, plus a rescale.
 
 That rescale is the one place HiGHS and Gurobi genuinely disagree. `SolverModel`
 stores Q as the plain coefficient of each monomial, which is what
@@ -681,7 +680,8 @@ stays written for the general case against the day the flag is lifted. The backe
 contains no model-class check: refusing at plan time saves a full scan and build, and
 `SolveModel` asserts the built model's class (§3, step 2).
 
-HiGHS has no thread-safe terminate, so it never sets `user_interrupted`.
+A Ctrl-C reaches HiGHS through its interrupt callbacks, and sets `user_interrupted` as on
+Gurobi.
 
 ---
 
@@ -706,7 +706,7 @@ A/B harness for free. If a fourth step ever appears — an `if` on the backend's
 `SolverConstructSupport` or `SolverModelClass` instead.
 
 `SolverModel` provides everything needed: variable bounds and types, linear and
-quadratic objective, and constraints in COO. No change to extraction, coefficient
+quadratic objective, and constraint rows in CSR. No change to extraction, coefficient
 evaluation, or model building is required.
 
 ---

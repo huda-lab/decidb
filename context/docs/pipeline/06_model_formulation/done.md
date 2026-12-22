@@ -1,7 +1,7 @@
 # Stage 06 — Model formulation
 
 Translates the evaluated, solver-neutral `SolverInput` into a `SolverModel`: flat
-variable arrays, constraints in COO, and an optional Q matrix. It owns the
+variable arrays, constraint rows in CSR (`ModelRows`), and an optional Q matrix. It owns the
 variable layout, coefficient accumulation, bounds and indexing, and it owns the
 **linearization** of the formulations stage 05 chose — the rows that encode a
 tagged construct and the Big-M constants that scale them. It does no
@@ -35,7 +35,7 @@ can be moved rather than copied, plus a pre-built `VarIndexer` threaded in from
 
 ```
 Block 1: per-row vars (ROW)        [0, num_rows * num_row_vars)
-Block 2: keyed vars (ENTITY)       sum of num_entities per scope
+Block 2: keyed vars (KEYED)        sum of num_classes per scope
 Block 3: query-wide vars (GLOBAL)  one column each
 Block 4: global auxiliaries        ABS / MIN-MAX / McCormick auxiliaries
 ```
@@ -61,7 +61,7 @@ Three accessors matter:
 
 Construction and ownership:
 
-- **`VarIndexer::Build()`** copies the keyed mappings so the indexer owns every part of
+- **`VarIndexer::Build()`** takes the keyed mappings over, so the indexer owns every part of
   its lookup state and can outlive the `SolverInput`. It is built once early in
   `Finalize`, threaded through `SolveModel` and `Build`, then moved onto
   `gstate.var_indexer` for readback in `GetData`. `total_vars` is refreshed just
@@ -336,10 +336,9 @@ its group: the kept rows of its `by` group, less those its own `when` drops, one
 under its own `per` (`../08_execution/done.md` §5). The builder consumes the evaluated
 coefficients directly.
 
-Every term, in the three paths (through `ClauseEmittedRows`) and in the linear objective, is written through one
-function (`ForEachTermColumn`): a decision at its column, or an inlined helper as the members of the instance its row
+Every term, in a clause's rows (`ClauseEmittedRows`) and in the linear objective, is written one way: a decision at its column, or an inlined helper as the members of the instance its row
 reads, each member term at its own row's column, times the term's coefficient, accumulated with the row's other terms.
-The members' constants, scaled, join the row's fixed LHS terms (`EmittedRows::constants`), moved to the bound and
+The members' constants, scaled, join the row's fixed LHS terms (`ClauseRecords::constants`), moved to the bound and
 recorded in `rhs_mechanism_offset` as those are (§7), so a diagnosis quotes the bound as written; in the objective they
 join its constant (`obj_constant`), as a kept helper's definition carried them into it. A clause skipped the rows
 reading an absent instance (stage 08), so one reaching the builder is an internal error; the objective reads one as
@@ -352,8 +351,8 @@ A term that names an instance with no column is an internal error, whatever the 
 
 Clauses with product groups (a square or a product of two decisions) are in `SolverInput::quadratics`. The builder
 reads that list in a loop of its own, through the quadratic constraint builder, into
-`model.quadratic_constraints`. Linear fixed LHS terms use the same `INVALID_INDEX` convention and are subtracted from
-the RHS over the selected row set before the quadratic constraint is finalized. A decision beside the reducers enters
+`model.quadratic_constraints`. The fixed LHS terms (`ClauseRecords::constants`) are subtracted from
+the RHS before the quadratic constraint is finalized. A decision beside the reducers enters
 once per row set, because execution left it on one row (`CountOnce`): `SUM(POWER(x, 2)) + s <= 30` is not
 `... + n*s`.
 
@@ -487,15 +486,15 @@ name, the class set, the LHS offset, the data row, whether the LHS was an aggreg
 original literal (so a suggestion can be re-quoted against it). Outside `DIAGNOSE` the row starts from the source clause
 alone.
 
-Six emission sites build a row from its clause's provenance -- linear and quadratic, each in ungrouped
-aggregate / grouped aggregate / per-row shape -- and one free function in `ilp_model_builder.cpp` places the row, so
-that no site stamps a group without its name:
+Two loops build rows from their clause's provenance, one over the linear clauses and one over the quadratic, whatever
+the clause's shape, and one free function in `ilp_model_builder.cpp` places the row, so that neither stamps a group
+without its name:
 
 - `StampConstraintProvenance(provenance, eval_const, e, comparison, lhs_offset)` sets, for the clause's row `e`, the `group_key` and the
   `group_name` derived from it, `is_aggregate`, the folded LHS offset (`rhs_mechanism_offset`), and `class_set` from
-  `EvaluatedConstraint::group_class_set` (`ClassSetOf`), the index of the group's classes in
+  `EvaluatedConstraint::group_class_set`, the index of the group's classes in
   `SolverModel::class_sets` (moved from `SolverInput::class_sets` by `Build`; D28), each of a `Kind`: `KEY_VALUES` (a
-  `per K:`'s values), `KEPT_ROWS` (no `per` key) or `WHOLE_CLAUSE` (`per ()`, one class with no key value). The
+  `per K:`'s values), `WHOLE_GROUP` (no `per` key: the group is one class) or `WHOLE_CLAUSE` (`per ()`, one class with no key value). The
   per-row sites pass the row they emit: an easy MIN/MAX's member rows take their class set from their group and a
   `per K:` clause's row from its class, and the row sets `data_row` (the row it was emitted at, DIAGNOSE's `row`) and
   `per_kept_row` (a row with no class set: each kept row is a class of its own). A clause that reads a MIN/MAX helper
@@ -505,25 +504,23 @@ No site stamps the clause's `when c per K:` qualifier: a diagnosis reads it from
 source registry by `source_clause_id` (`FindConstraintSource`,
 `decide_diagnostic_render.cpp`), the one place it lives.
 
-The comment marking the six sites numbers them 1-6 in emission order. No site stamps a term's coefficient or name:
+No site stamps a term's coefficient or name:
 a diagnosis quotes the clause as written (`SourceAwareLhs`, `../../diagnostics/infeasible/done.md`).
 
 ---
 
 ## 8. Sanity checks
 
-After building:
+After building, `Build` checks that every number it computed is finite, and names the clause a number past a DOUBLE
+comes from:
 
-1. **Bounds** — every variable must have finite bounds. An inverted box
+1. **Bounds** — every column's box. An inverted box
    (`lower > upper`) is kept, so the model survives for the elastic engine;
    stage 07 short-circuits to `INFEASIBLE` without handing it to a backend.
 2. **Objective coefficients** — every entry finite.
-3. **Constraints** — `indices` and `coefficients` the same size, every index in
-   `[0, total_vars)`, every coefficient finite, RHS not NaN (infinity is allowed
-   for range representations).
+3. **Rows** — every coefficient finite. A right-hand side may be infinite.
 
-These catch evaluation and model-building bugs where the message can still name
-the column, rather than at the solver where it cannot.
+The message can still name the clause here; at the solver it cannot.
 
 ---
 
@@ -553,7 +550,7 @@ proves the model infeasible, and the solver says so (the model builder closes on
 the floor by rounding alone). The pass reads each clause's rows as the builder
 emits them (`ClauseEmittedRows`, also read by the `<>` expansion), so a bound and the rows it is derived from
 cannot disagree. Whether a clause bounds every instance of a decision is asked of the decision's instances
-(`VarIndexer::TermInstances`), never of the input's rows, so a clause costs what it emits.
+(`VarIndexer::NumInstances`), never of the input's rows, so a clause costs what it emits.
 
 `a_r` is the variable's **combined** coefficient at that row. A variable can hold
 several additive terms of one constraint (`2*ship + 3*ship <= 10`, or two reducers
@@ -577,7 +574,7 @@ Every constant this stage derives — a Big-M, a McCormick envelope — is valid
 against a specific column box: the `lower_bounds` / `upper_bounds` of the `SolverInput` it is derived from
 (`DecideTightPerRowBigM()`, `LowerDecideConstructs()` through `FlatRowReach` / `FlatColumnBox`, and
 `LinearizeBilinear()`, each instance through `InstanceBoxLower` / `InstanceBoxUpper`). An infeasibility diagnosis needs
-a wider box, so it widens the box of a copy of the input (`OpenElasticColumnBox`, stage 08) and formulates the copy:
+a wider box, so it widens the box of a copy of the input (`OpenElasticColumnBox`, `decide_diagnostic_terminals.cpp`) and formulates the copy:
 no constant outlives its box. See
 [`../../diagnostics/infeasible/done.md`](../../diagnostics/infeasible/done.md)
 "The elastic model is a formulation, not a matrix patch".
@@ -609,7 +606,7 @@ box derives but whose value overflows a DOUBLE is not open: it is a number too l
 auxiliary's box as an infinity, and the hand-off names the clause that reads it, on every path and both backends, as it
 names every sum past a DOUBLE. Reading it as open would make one number an error in one clause and the solver's to judge
 in another.
-`AuxRange::Span()` is the auxiliary-family twin, for the MIN/MAX auxiliaries that are
+`AuxRange` is the auxiliary-family twin, for the MIN/MAX auxiliaries that are
 pinned against a whole expression rather than compared to a fixed bound. An
 `AuxRange` covers its members and nothing else: each end starts at the first member
 that reaches it, so a family over [100, 200] spans 100. A family that covers no row
@@ -621,15 +618,15 @@ its own, whatever M is; that is precision in the user's numbers, and the number-
 warning (`../07_solver/done.md` §3) names it.
 
 **There is no fixed Big-M.** When a contributing variable has no finite bound, no
-constant dominates its range, and the query is **refused** — naming a column to
-bound and the edit that bounds it. It is not given a large constant instead. That is
+constant dominates its range, and the query is **refused** — naming the column that
+has no bound. It is not given a large constant instead. That is
 the one failure mode worth designing against: a guessed `M` the true range exceeds
 does not error, it silently cuts the feasible region and returns a confidently wrong
 optimum. ABS, `<>` and MIN/MAX all refuse; none falls back to a fixed large constant.
 
-The refusal applies on **both** backends. Leaving one on the floor would mean the
-same query answers correctly on Gurobi and wrongly on HiGHS, with no story for the
-divergence — and a query's legality is not a property of the machine it runs on.
+The refusal applies wherever a construct is lowered, on either backend. A construct the
+backend states natively needs no constant, so it is not refused (§9a): Gurobi answers
+some queries HiGHS refuses, and neither ever answers one wrongly.
 
 It fires only when the bound is genuinely unknowable. A box from implied-bound
 propagation counts, and so does an ABS auxiliary's box: `DeriveAbsAuxiliaryBounds`
@@ -639,11 +636,8 @@ linearizer after it derives its `M` from column boxes, so an auxiliary they read
 already be boxed. Run them in the other order and `MAX(ABS(x - 5)) >= 3` over a
 bounded `x` is refused for a bound that was there to be computed.
 
-A non-finite effective bound is refused here, in SQL terms, rather than reaching
-the model validator as an internal error. Callers that can read an infinity by
-direction classify it first, so what still arrives is a bound with no reading at
-all — NaN — and the auto-`M` `norm(e, 0)` links, whose `M` bounds an expression
-rather than answering a comparison.
+`DecideTightPerRowBigM()` is called with a finite bound only (asserted): a row whose
+bound is infinite is read by its direction before any constant is sized.
 
 ### Extremum links — the one place a MIN/MAX auxiliary is pinned
 
@@ -714,7 +708,7 @@ than one row. Every caller passes the family its own members live in, and the Bi
 the blame column both come from it, so a link cannot be scaled off one family while its
 members sit in another.
 
-**The value is always `AuxRange::Span()` — the family's full reach, constants
+**The value always covers the family's full reach, constants
 INCLUDED.** A deactivated member row reads `z - expr_var <= M + const`, whose worst case
 is `family.hi - member.lo`; `family.hi` belongs to whichever row reaches highest, so one
 row's constant is measured against a *different* row's. Only within a single row does a
@@ -776,17 +770,16 @@ group written into its readers -- neither tightens it nor is bounded by it: its 
 its member directly.
 So a nested MIN/MAX whose closing side needs a Big-M finds one in a bound written only at the
 root (`per t.g: sum(max(x) by (t.g, t.h)) by (t.g) = 10`). Every derivation only tightens.
-The loop stops when no box moves; at the first box that crosses, which proves the model
-infeasible (the solver then reports it as for any empty box); or after twice as many passes
-as there are ABS, product and helper links plus one, a box still closing in by ever smaller
-steps then standing as it is. Each ABS derivation starts afresh
+The loop stops when no box moves, or after twice as many passes as there are ABS, product
+and helper links plus one, a box still closing in by ever smaller steps then standing as it
+is. A box that crosses proves the model infeasible; the passes go on, and the solver reports
+it as any empty box. Each ABS derivation starts afresh
 (`range_unbounded` is reset), so a range open on one pass may close on the next. The backward half passes over a group
 none of whose terms is a helper -- every group of a reducer over decisions alone -- unread: only a helper's column takes
 a bound there.
 
-`LinearizeReducerValueLinks` then states each definition over the groups
-`BuildMinMaxGroups` splits the evaluated rows into (each group's rows; a member is built only
-when a row is emitted, `MinMaxRowMembers`, late materialization). A SUM/AVG
+`LinearizeReducerValueLinks` then states each definition over its groups' members (a member
+is built only when a row is emitted, late materialization). A SUM/AVG
 helper gets one flat row per group in `global_rows`, on the side stage 05 recorded
 (the epigraph form): `value - members' expressions >= members' constants` when the clauses
 push the value down (`need_envelope`), `<=` when up (`need_closing`), `=` when both. The
@@ -1131,7 +1124,7 @@ bound where a Big-M would.
 `hi_unbounded`, not one flag, because the two ends fail independently: `x >= 0` with no
 ceiling has a derived floor and no derivable roof, and the auxiliary over it is emitted
 `[0, 1e30]`. Only a Big-M needs both ends, since a constant has to dominate the whole
-span — `Span()` asserts `!Unbounded()` and every refusal site tests the same. Boxing
+span. Boxing
 is the one caller entitled to read the ends apart, because half a box is still a box,
 and it is strictly better than none for the root simplex.
 

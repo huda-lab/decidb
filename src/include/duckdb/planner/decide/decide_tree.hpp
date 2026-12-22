@@ -355,7 +355,7 @@ struct DecideTree {
 	const DecideHelperDefinition *Definition(const DecideNode &node) const {
 		return node.definition == DConstants::INVALID_INDEX ? nullptr : definitions[node.definition].get();
 	}
-	//! Whether `root` is a row the F node of a definition of `kind` owns (DecideNode::rows).
+	//! Whether `root` is a row the F node of a definition of `kind` owns (DecideFunctionNode::rows).
 	bool OwnedBy(const DecideNode &root, DecideHelperKind kind) const {
 		return root.parent != DConstants::INVALID_INDEX && IsFunction(*nodes[root.parent], kind);
 	}

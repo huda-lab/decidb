@@ -4,11 +4,4 @@ Changes that cross every stage. The rulings in force are in [`decisions.md`](dec
 checks: [`../direct_solve/framework/todo.md`](../direct_solve/framework/todo.md) § How to work any task in these todo
 files.
 
-## The pipeline review's findings (CLN)
-
-A review of the eight stages listed what can go. R51 to R55 of [`decisions.md`](decisions.md) rule on it: all of it is
-done before 1.1.0. Each task is one commit or a few, with its tests and docs. A task keeps the answers and the models
-the same unless it says otherwise; a golden that changes is read before it is regenerated.
-
-### CLN-10 — Docs and comments that state what the code does not
-- The review's lists, checked one by one, after the code tasks.
+No task is open.

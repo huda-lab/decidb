@@ -35,8 +35,7 @@ The transformer builds one `ParsedDecide` on the `SelectNode` (`decide`): `varia
 (one `DecideClause` with no scope), and `objective`, with `sense = MAXIMIZE`.
 
 Parsed-tree validation, at the binder's entry: nothing fires. No decision named
-through a relation, no scope to place, no cast over a decision, no scalar function
-over one. The constraint reaches the binder exactly as written.
+through a relation, no scope to place, no cast over a decision. The constraint reaches the binder exactly as written.
 
 ## Stage 02 — Binder
 

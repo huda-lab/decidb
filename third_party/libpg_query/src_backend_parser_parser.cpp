@@ -298,8 +298,7 @@ int base_yylex(YYSTYPE *lvalp, YYLTYPE *llocp, core_yyscan_t yyscanner) {
 	} else if (yyextra->in_decide_clause) {
 		/*
 		 * Keep WHENs that belong to a CASE...END as ordinary WHEN so the CASE
-		 * still parses (DeciDB rejects CASE-in-DECIDE later, with a friendly
-		 * error). Only a bare DECIDE WHEN (depth 0) is rewritten.
+		 * still parses. Only a bare DECIDE WHEN (depth 0) is rewritten.
 		 */
 		if (cur_token == CASE)
 			yyextra->decide_case_depth++;

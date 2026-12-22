@@ -484,7 +484,7 @@ a reducer with no `by` is `by ()` (../../language/guide.md §1.1).
   table, with every other key of those elements: equal as bound expressions, or, for a key
   holding a subquery, written alike — a bound subquery equals nothing, not even itself.
 - `BindReducer` binds the inner `per`/`when` (§3); the reducer may take a `by`.
-- `BindObjective`: `per ()` adds nothing; a `when` wraps the body. A nested reducer
+- `BindObjective`: `per ()` adds nothing; a `when` goes to the record's scope. A nested reducer
   binds as in a constraint. A decision outside the objective's
   reducers binds: a query-wide one is one column, and any other must have one instance
   over the kept rows, a run-time check. The objective's

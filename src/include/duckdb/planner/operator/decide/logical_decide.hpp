@@ -101,9 +101,9 @@ struct KeyedScopeInfo {
 	static KeyedScopeInfo Deserialize(Deserializer &deserializer);
 };
 
-//! A frame selector (language/guide.md §5.6), named by the aggregate it binds to (BoundDecideReducerExpression::frame):
-//! `first(e)` for a point frame, the frame's reducer for a range. At an anchor row it reads the anchor's timeline --
-//! the rows sharing its `within` key, ordered by `order` -- at the positions it selects.
+//! A frame selector (language/guide.md §5.6), named by the node it binds to (BoundDecideFrameExpression). At an anchor
+//! row it reads the anchor's timeline -- the rows sharing its `within` key, ordered by `order` -- at the positions it
+//! selects.
 struct DecideFrameSpec {
 	//! A range, agg(from F1 to F2 ...: e); else a point, at(F: e)
 	bool range = false;
@@ -276,9 +276,9 @@ struct DecideHelperDefinition {
 	//! The bodies a rewrite reads or replaces (LogicalDecide::EnumerateBodies), `index` being the definition's own.
 	//! None by default: a copy of what a clause's body holds is no body.
 	virtual void Bodies(idx_t index, const std::function<void(DecideOwnedBody &)> &callback);
-	//! The rows the definition states for its helper, in the order its F node holds them (DecideNode::rows): a row's
-	//! role is its owner's kind and its place in that order. Each is rigid, and the helper has no value where what
-	//! the row reads has none (D88). None by default.
+	//! The rows the definition states for its helper, in the order its F node holds them (DecideFunctionNode::rows): a
+	//! row's role is its owner's kind and its place in that order. Each is rigid, and the helper has no value where
+	//! what the row reads has none (D88). None by default.
 	virtual void Rows(ClientContext &context, const LogicalDecide &decide,
 	                  const std::function<void(const BoundDecideClause &)> &callback) const;
 	//! Whether the helper holds a value of either sign (`sum(x - 5)`, `power(x, 2) - 10 * x`, `b * x` with x >= -5),
@@ -535,7 +535,7 @@ struct BoundDecide {
 	//! or reducer is keyed.
 	vector<KeyedScopeInfo> keyed_scopes;
 
-	//! Every frame selector written in the clause, indexed by BoundDecideReducerExpression::frame.
+	//! Every frame selector written in the clause, which a BoundDecideFrameExpression names by index.
 	vector<DecideFrameSpec> frames;
 
 	//! The bound SUCH THAT clauses, one record per row, in the order written; a row a rewrite adds follows them.
@@ -629,8 +629,8 @@ public:
 
 	//! Every construct a rewrite kept, each with its helper decision (DecideHelperDefinition), in the order made:
 	//! innermost first, so a definition reads only helpers of definitions before it -- a range's, made first, and the
-	//! reducers nested in it -- which stage 06's inlining relies on. A kept call's reference,
-	//! KeyedScopeInfo::value_link and DecideOwnedBody::index index it. Each entry is held by pointer: a pass appends a
+	//! reducers nested in it -- which stage 06's inlining relies on. A kept call's reference and
+	//! DecideOwnedBody::index index it. Each entry is held by pointer: a pass appends a
 	//! definition while it holds the body of another (EnumerateBodies).
 	vector<unique_ptr<DecideHelperDefinition>> helper_definitions;
 	//! Makes `call`, the function a rewrite kept where it is written, name `helper_definitions[index]`

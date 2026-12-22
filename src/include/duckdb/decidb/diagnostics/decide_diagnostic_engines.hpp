@@ -90,7 +90,7 @@ struct ElasticModel {
 ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scope = "query");
 
 //! Return an exact model copy with every row/native construct in `removal_group_ids`
-//! physically omitted, then recompute build-time infeasibility from retained rows.
+//! physically omitted.
 SolverModel DropRemovalGroups(const SolverModel &base, const std::set<idx_t> &removal_group_ids);
 
 //! Build the infeasible diagnosis (the elastic least-change fix): build the elastic

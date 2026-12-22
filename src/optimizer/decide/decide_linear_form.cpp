@@ -488,11 +488,9 @@ private:
 	}
 
 	//! Multiply everything the aggregate under a peeled scale just produced by that
-	//! scale. Folding the factor into the reducer's body is what the canonicalizer
-	//! refuses to do, because at the parsed level the aggregate may still be MIN/MAX
-	//! and `MAX(-2x)` is `-2*MIN(x)`, not `-2*MAX(x)`. Here it is safe and exact: the
-	//! optimizer has already rewritten every MIN/MAX to SUM (asserted below), and a
-	//! sum distributes over any factor regardless of sign.
+	//! scale. A sum distributes over any factor regardless of sign. A MIN or MAX does not
+	//! (`MAX(-2x)` is `-2*MIN(x)`), so the canonicalizer keeps the factor outside; one that
+	//! reaches here kept its reducer and is one row per member, each scaled by itself.
 	void ApplyScaleToExtracted(const BoundFunctionExpression &scale_func, const Expression &scale, bool divides,
 	                           DecideTermLists &into, const Mark &since) {
 		for (idx_t i = since.terms; i < into.terms.size(); i++) {

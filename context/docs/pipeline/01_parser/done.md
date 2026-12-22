@@ -292,7 +292,7 @@ The binder binds the scopes and reducers into the bound clause records and the r
 **Source spans.** The grammar wraps every expression of a DECIDE clause in one decorator reduction
 (`a_expr: a_expr_body` and `b_expr: b_expr_body` call `noteDecideExpr`), the one place that sees an expression with its
 text. It records `{node, start, end}` with the role `EXPR`; `noteDecideParen` leaves the parentheses of `( e )` out of
-`e`'s span. The other roles are the constructs that are no expression: `PER`, `BY`, the two halves of a `BETWEEN` and
+`e`'s span. The other roles are the constructs that are no expression: `PER`, `BY` and
 the objective. The interceptor `Transformer::TransformExpression` (Clang's
 SourceManager idea: one store of text, a location per node) keys each `EXPR` span by the query location its parsed
 expression took, innermost first, together with a `DecideBinding`: how tightly the node's own text binds (`WHOLE` for a
@@ -309,7 +309,7 @@ which no span covers and nothing cuts. A parameter takes its location too, so `$
 
 ## 4. Parsed-tree validation
 
-These run on the parsed tree before any DECIDE expression binds, at the top of
+These run on the parsed tree after the declarations' `per` keys bind and before any expression of the tail does, in
 `DecideDeclarationsBinder::BindDeclarations`
 (`src/planner/expression_binder/decide/decide_declarations_binder.cpp`), the first
 consumer of the clause. The DECIDE section of `BindSelectNode`
@@ -402,7 +402,7 @@ Non-DECIDE queries retain DuckDB's existing parsed-result comparison.
 | Frame carrier and helpers | `parsenodes.hpp` (`PGDecideFrame`), `grammar/grammar.cpp` (`makeDecideFrameOver`, `makeDecideFramePoint`, `makeDecideFrameRange`) |
 | Frame parsed expression and its transform | `src/parser/expression/decide_frame_expression.cpp`, `src/parser/transform/expression/transform_decide_frame.cpp` |
 | Scope, item, declaration and reducer carriers and helpers | `third_party/libpg_query/include/nodes/parsenodes.hpp` (`PGDecideScope`, `PGDecideItem`, `PGDecideDeclaration`, `PGDecideReducer`), `grammar/grammar.cpp` (`makeDecideScope`, `makeDecideItem`, `makeDecideDeclaration`, `makeDecideReducer`, `makeDecideVariableType`) |
-| Source spans (one per expression of the clause, a `per`/`by` key, a BETWEEN's halves, the objective) | `grammar/grammar.cpp` (`noteDecideExpr`, `noteDecideParen`, `noteDecideReducerKey`, `noteDecideSpan`), called from the `a_expr` and `b_expr` decorator reductions in `select.y`; the roles are `PGDecideSpanRole` and `DecideSpanRole`, and `language/explain.md` describes how they are used |
+| Source spans (one per expression of the clause, a `per`/`by` key, the objective) | `grammar/grammar.cpp` (`noteDecideExpr`, `noteDecideParen`, `noteDecideReducerKey`, `noteDecideSpan`), called from the `a_expr` and `b_expr` decorator reductions in `select.y`; the roles are `PGDecideSpanRole` and `DecideSpanRole`, and `language/explain.md` describes how they are used |
 | Span keyed by query location, with its `DecideBinding` | `src/parser/transform/expression/transform_expression.cpp` (the interceptor `Transformer::TransformExpression`), `transform_decide_clause.cpp` (`TransformDecideSourceText` assembles `DecideSourceText`) |
 | Clause → `SelectNode::decide` | `src/parser/transform/statement/transform_decide_clause.cpp` |
 | `DIAGNOSE` → `ShowRef` | `src/parser/transform/statement/transform_show_select.cpp` |
