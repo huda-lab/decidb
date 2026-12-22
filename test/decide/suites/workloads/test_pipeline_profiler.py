@@ -16,7 +16,7 @@ SPEC.loader.exec_module(PROFILE)
 
 def test_discovers_every_benchmark_query_in_order():
     found = PROFILE.discover()
-    assert list(found) == [f"Q{n}" for n in range(1, 12)] + [f"P{n}" for n in range(1, 5)]
+    assert list(found) == [f"Q{n}" for n in range(1, 12)] + [f"P{n}" for n in range(1, 6)]
     assert all(path.exists() for path in found.values())
 
 
