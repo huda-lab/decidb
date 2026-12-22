@@ -1318,7 +1318,7 @@ typedef enum PGDecideVariableType {
 	PG_DECIDE_TYPE_BOOL
 } PGDecideVariableType;
 
-/* DeciDB: one declaration, [PER key:] name(TYPE). */
+/* DeciDB: one declaration, [PER key:] name TYPE. */
 typedef struct PGDecideDeclaration {
 	PGNodeTag type;
 	char *name;

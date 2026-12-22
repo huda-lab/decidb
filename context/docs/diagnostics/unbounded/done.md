@@ -81,8 +81,8 @@ BOOLEAN `[0,1]`. So skipping them loses no runaway in practice.
 `BuildUnboundedDiagnostic` writes one row per escaping decision (columns in `../../language/guide.md` §8.1):
 
 - `clause` is the decision's declaration, rebuilt by `PhysicalDecide::BuildVarDeclarations` in the echo style of a
-  clause: `per routeID: ship(INT)` with the key as written after `per`, `per (): x(REAL)` for one decision for the
-  query, `x(BOOL)` for one per row. The type prints `BOOL`, `REAL` or `INT`.
+  clause: `per routeID: ship INT` with the key as written after `per`, `per (): x REAL` for one decision for the
+  query, `x BOOL` for one per row. The type prints `BOOL`, `REAL` or `INT`.
 - `repair` is the bound to add, under the same `per`, without an invented value: `per routeID: ship <= <cap>` for a
   decision that rises, `buy >= <floor>` for one that falls.
 - `kind` is `add bound`; `objective` is NULL; no final row follows.

@@ -82,7 +82,7 @@ class TestSolidBranches:
             "MAXIMIZE SUM(buy * l_extendedprice)"
         )
         flat = _flat(_diagnose(cli, sql))
-        assert [(f["clause"], f["repair"], f["applies_to"]) for f in flat] == [("buy(REAL)", "buy <= <cap>", air)]
+        assert [(f["clause"], f["repair"], f["applies_to"]) for f in flat] == [("buy REAL", "buy <= <cap>", air)]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_C_unbounded_total_escape_at_scale(self, mode_cli):
@@ -97,7 +97,7 @@ class TestSolidBranches:
         assert int(n) > 1000
         flat = _flat(_diagnose(cli, sql))
         # Every row escapes, so one finding applies to all of them.
-        assert [(f["clause"], f["applies_to"]) for f in flat] == [("buy(REAL)", "all")]
+        assert [(f["clause"], f["applies_to"]) for f in flat] == [("buy REAL", "all")]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_D_per_group_query_folds_expanded_breaks_out(self, mode_cli, duckdb_conn, oracle_solver):

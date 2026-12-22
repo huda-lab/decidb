@@ -172,18 +172,24 @@ variable_type:
 				{ $$ = makeDecideVariableType($1, @1, yyscanner); }
 		;
 
+/* The type after a decision's name: "x INT". "x(INT)" is the spelling of 1.0. */
+decide_type:
+			variable_type							{ $$ = $1; }
+			| '(' variable_type ')'					{ $$ = $2; }
+		;
+
 /* A single typed variable declaration. The type is mandatory:
- *   "x(INT)"                  -- one decision per result row
- *   "PER key: x(INT)"         -- keyed (one per distinct key; PER () for one in all)
+ *   "x INT"                   -- one decision per result row
+ *   "PER key: x INT"          -- keyed (one per distinct key; PER () for one in all)
  */
 typed_decide_variable:
-			ColId '(' variable_type ')'
-				{ $$ = makeDecideDeclaration(NULL, $1, $3, @2); }
-			| decide_per ':' ColId '(' variable_type ')'
-				{ $$ = makeDecideDeclaration($1, $3, $5, @4); }
+			ColId decide_type
+				{ $$ = makeDecideDeclaration(NULL, $1, $2, @1); }
+			| decide_per ':' ColId decide_type
+				{ $$ = makeDecideDeclaration($1, $3, $4, @3); }
 			/* A declaration with no type. Bison reduces by default, so an action here runs before the
 			 * parser reads the token after the name: an error raised here would hide the syntax error
-			 * there (DECIDE t.x(INT) ...). The declaration is built with no type, which the transformer
+			 * there (DECIDE t.x INT ...). The declaration is built with no type, which the transformer
 			 * refuses once the whole query has parsed. */
 			| ColId
 				{ $$ = makeDecideDeclaration(NULL, $1, PG_DECIDE_TYPE_NONE, @1); }
@@ -191,7 +197,7 @@ typed_decide_variable:
 				{ $$ = makeDecideDeclaration($1, $3, PG_DECIDE_TYPE_NONE, @3); }
 		;
 
-/* The declarators of a DECIDE: "x(INT), per K: y(BOOL)" */
+/* The declarators of a DECIDE: "x INT, per K: y BOOL" */
 typed_decide_variable_list:
 			typed_decide_variable
 				{ $$ = list_make1($1); }

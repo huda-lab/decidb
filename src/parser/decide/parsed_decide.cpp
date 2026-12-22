@@ -60,7 +60,7 @@ void DecideScope::EnumerateExpressions(const std::function<void(unique_ptr<Parse
 //===--------------------------------------------------------------------===//
 string DecideDeclaration::ToString() const {
 	auto prefix = scope.IsEmpty() ? string() : scope.ToString() + ": ";
-	return prefix + KeywordHelper::WriteOptionallyQuoted(name) + "(" + EnumUtil::ToString(type) + ")";
+	return prefix + KeywordHelper::WriteOptionallyQuoted(name) + " " + EnumUtil::ToString(type);
 }
 
 DecideDeclaration DecideDeclaration::Copy() const {

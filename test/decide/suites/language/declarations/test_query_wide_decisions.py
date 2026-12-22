@@ -656,7 +656,7 @@ def test_unbounded_scalar_reports_a_single_instance(decidb_cli):
 
     assert rows and {r["outcome"] for r in rows} == {"unbounded"}
     assert [(r["clause"], r["repair"], r["kind"], r["applies_to"]) for r in rows] == [
-        ("per (): cap(INT)", "per (): cap <= <cap>", "add bound", "all")
+        ("per (): cap INT", "per (): cap <= <cap>", "add bound", "all")
     ]
 
 

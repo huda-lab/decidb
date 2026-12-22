@@ -40,7 +40,7 @@ _rows = _diagnose_relation.rows
 
 def _finding(rows, name):
     """The one row that names decision `name` by its declaration."""
-    found = [r for r in rows if r["clause"].startswith(f"{name}(")]
+    found = [r for r in rows if r["clause"].startswith(f"{name} ")]
     assert len(found) == 1, rows
     return found[0]
 
@@ -65,7 +65,7 @@ class TestUnboundedVariableDiagnostics:
         assert {r["outcome"] for r in rows} == {"unbounded"}
         # A4: it prescribes the forced remedy (add a bound) without inventing the cap.
         assert [(f["clause"], f["repair"], f["kind"], f["applies_to"]) for f in rows] == [
-            ("x(REAL)", "x <= <cap>", "add bound", "all")
+            ("x REAL", "x <= <cap>", "add bound", "all")
         ]
 
     _SLICE_ROWS = "(VALUES (11, 'b'), (12, 'b'), (2, 'a'), (5, 'a')) t(id, g)"
@@ -80,7 +80,7 @@ class TestUnboundedVariableDiagnostics:
             "DECIDE x(REAL) SUCH THAT x >= 0 AND when t.id < 11 AND t.g = 'a': x <= 5 MAXIMIZE SUM(x)"
         )
         flat = _diagnose_relation.rows(_diagnose(cli, sql))
-        assert [(f["clause"], f["repair"], f["applies_to"]) for f in flat] == [("x(REAL)", "x <= <cap>", "1, 2")], flat
+        assert [(f["clause"], f["repair"], f["applies_to"]) for f in flat] == [("x REAL", "x <= <cap>", "1, 2")], flat
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_unbounded_integer_var_named(self, mode_cli):
@@ -109,7 +109,7 @@ class TestUnboundedVariableDiagnostics:
         # Every instance of each escapes, so each applies to all of its rows.
         assert _finding(rows, "x")["applies_to"] == "all"
         assert _finding(rows, "y")["applies_to"] == "all"
-        assert sorted(r["clause"] for r in rows) == ["x(REAL)", "y(REAL)"]
+        assert sorted(r["clause"] for r in rows) == ["x REAL", "y REAL"]
         assert {r["outcome"] for r in rows} == {"unbounded"}
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
@@ -135,7 +135,7 @@ class TestUnboundedVariableDiagnostics:
         rows = _rows(result)
         assert {r["outcome"] for r in rows} == {"unbounded"}
         assert [(f["clause"], f["repair"], f["kind"], f["applies_to"]) for f in rows] == [
-            ("buy(REAL)", "buy >= <floor>", "add bound", "all")
+            ("buy REAL", "buy >= <floor>", "add bound", "all")
         ]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
@@ -223,7 +223,7 @@ class TestUnboundedKeyedDecision:
         )
         rows = _rows(_diagnose(mode_cli, _ROUTES.format(extra="")))
         assert [tuple(r.values()) for r in rows] == [
-            ("unbounded", "per routeID: ship(INT)", "per routeID: ship <= <cap>", "add bound", "all", "NULL")
+            ("unbounded", "per routeID: ship INT", "per routeID: ship <= <cap>", "add bound", "all", "NULL")
         ], rows
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
@@ -236,7 +236,7 @@ class TestUnboundedKeyedDecision:
         )
         rows = _rows(_diagnose(mode_cli, _ROUTES.format(extra="AND when routeID = 'T2': ship <= 5 ")))
         assert [(r["clause"], r["repair"], r["applies_to"]) for r in rows] == [
-            ("per routeID: ship(INT)", "per routeID: ship <= <cap>", "T1, T3")
+            ("per routeID: ship INT", "per routeID: ship <= <cap>", "T1, T3")
         ], rows
 
     @pytest.mark.parametrize(
@@ -263,7 +263,7 @@ class TestUnboundedKeyedDecision:
             "SUCH THAT x >= 0 AND when t.g = 'cap': x <= 1 MAXIMIZE SUM(x)"
         )
         rows = _rows(_diagnose(decidb_cli, sql))
-        assert [(r["clause"], r["applies_to"]) for r in rows] == [("per t.g: x(REAL)", listed)], rows
+        assert [(r["clause"], r["applies_to"]) for r in rows] == [("per t.g: x REAL", listed)], rows
 
     def test_a_number_key_is_bare(self, decidb_cli, oracle_solver):
         """A number reads as itself, so a numeric key is never quoted. The oracle finds the classes other than 9
@@ -310,7 +310,7 @@ class TestUnboundedWithNonLinearParts:
             "DECIDE x(REAL) SUCH THAT SUM(POWER(x, 2)) BY (k) <= 25 MAXIMIZE SUM(s * x)"
         )
         flat = _flat(_diagnose(decidb_cli_gurobi, sql))
-        assert _named(flat) == [("unbounded", "x(REAL)", "x <= <cap>")]
+        assert _named(flat) == [("unbounded", "x REAL", "x <= <cap>")]
         assert flat[0]["applies_to"] == "3"
 
     def test_the_linear_part_of_a_square_row_limits_the_ray(self, decidb_cli_gurobi, oracle_solver):
@@ -340,7 +340,7 @@ class TestUnboundedWithNonLinearParts:
             "DECIDE x(REAL), y(REAL), z(REAL) SUCH THAT POWER(x, 2) + y <= 25 "
             "AND x >= 0 AND y >= 0 AND z >= 0 MAXIMIZE SUM(y + z)"
         )
-        assert _named(_flat(_diagnose(decidb_cli_gurobi, sql))) == [("unbounded", "z(REAL)", "z <= <cap>")]
+        assert _named(_flat(_diagnose(decidb_cli_gurobi, sql))) == [("unbounded", "z REAL", "z <= <cap>")]
 
     def test_a_runaway_inside_a_square_stays_undiagnosed(self, decidb_cli_gurobi, oracle_solver):
         """Branch: a column of the objective's quadratic part is held still, so a runaway that sits only there finds
@@ -410,7 +410,7 @@ class TestUnboundedWithNonLinearParts:
         assert status("native_max_free_y", None) == SolverStatus.UNBOUNDED
         assert status("native_max_capped_y", 10.0) == SolverStatus.OPTIMAL
 
-        assert _named(_flat(_diagnose(decidb_cli_gurobi, sql))) == [("unbounded", "y(REAL)", "y <= <cap>")]
+        assert _named(_flat(_diagnose(decidb_cli_gurobi, sql))) == [("unbounded", "y REAL", "y <= <cap>")]
 
     def test_a_runaway_inside_a_native_max_stays_undiagnosed(self, decidb_cli_gurobi):
         """Branch: the argument column of a native MAX is held still, so a runaway `x` there finds no ray and the
@@ -450,7 +450,7 @@ class TestUnboundedWithNonLinearParts:
         assert status("indicator_free_y", None) == SolverStatus.UNBOUNDED
         assert status("indicator_capped_y", 10.0) == SolverStatus.OPTIMAL
 
-        assert _named(_flat(_diagnose(decidb_cli_gurobi, sql))) == [("unbounded", "y(REAL)", "y <= <cap>")]
+        assert _named(_flat(_diagnose(decidb_cli_gurobi, sql))) == [("unbounded", "y REAL", "y <= <cap>")]
 
     def test_a_runaway_through_an_indicator_column_stays_undiagnosed(self, decidb_cli_gurobi, oracle_solver):
         """Branch: the columns of an indicator row stay still, so a ray that needs `x` (here `y <= x`, with `x`

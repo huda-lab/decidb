@@ -6,7 +6,7 @@ Each item is planned transition work, not a bug: today's behavior is deliberate,
 either refuses a query with a message or answers it correctly. None is scheduled; when one is, its work moves to the
 todo of the area that owns it.
 
-Already implemented from the deck: keyed declarations (`per K: x(TYPE)`, pp. 6–7), the prefix `when`/`per` and the
+Already implemented from the deck: keyed declarations (`per K: x TYPE`, pp. 6–7), the prefix `when`/`per` and the
 postfix `by` with their defaults (p. 16), variant signatures (pp. 34–40), deck examples 1–9 (pp. 17–25), NULL keys
 and empty groups (pp. 30, 50, 56), reducers nested to any depth (pp. 25, 28–32), the two-level objective
 `outer(per k: inner(e) by (k))` among them, frame selectors, points and ranges (pp. 42–56), each with the limits
@@ -26,11 +26,11 @@ which replaces it.
 
 ### A qualified decision name (p. 7)
 
-- **Today:** a declaration `DECIDE T.ship(INT)` and a reference `D.open` in `SUCH THAT` are refused; a decision is
-  declared and referenced by its bare name (`T.x(TYPE)` is a syntax error, D56; `DecideBinder::ValidateClause`, D43, S2).
+- **Today:** a declaration `DECIDE T.ship INT` and a reference `D.open` in `SUCH THAT` are refused; a decision is
+  declared and referenced by its bare name (`T.x TYPE` is a syntax error, D56; `DecideBinder::ValidateClause`, D43, S2).
 - **Why today:** so a qualifier is never read as a scope.
-- **Deck:** "Reason 3": a qualifier keeps its SQL role and only resolves the name; with the same scope, `T.ship(INT)`
-  and `ship(INT)` differ only in name resolution.
+- **Deck:** "Reason 3": a qualifier keeps its SQL role and only resolves the name; with the same scope, `T.ship INT`
+  and `ship INT` differ only in name resolution.
 
 ## Frame selectors (pp. 42–56, 66–69)
 
@@ -69,7 +69,7 @@ data; `if` guards with an unknown. Requires `R_θ ⊨ κ → b`. Example: enforc
 
 ## Declaration bounds and domains (pp. 9, 11)
 
-- **Bounds at the declaration:** `decide ship(INT) between 0 and T.capacity per T.routeID`, or `x(TYPE) <= e`, where
+- **Bounds at the declaration:** `decide ship INT between 0 and T.capacity per T.routeID`, or `x TYPE <= e`, where
   `e` is a constant or a column determined by the declaration's key. Today bounds are written in `SUCH THAT` and
   folded into the box.
 - **Semi-continuous and semi-integer:** `SEMIREAL` / `SEMIINT` with a required `between x and y`: the value is 0 or

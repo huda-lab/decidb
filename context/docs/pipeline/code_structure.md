@@ -320,7 +320,7 @@ classDiagram
 
 ## 4. Keyed variables end to end
 
-`per K: x(TYPE)` from the grammar to readback. A reducer's own `per K'` uses the same key scopes; only a declaration owns solver columns.
+`per K: x TYPE` from the grammar to readback. A reducer's own `per K'` uses the same key scopes; only a declaration owns solver columns.
 
 | Struct | Where | What |
 |---|---|---|
@@ -331,7 +331,7 @@ classDiagram
 
 The path:
 
-1. **Grammar** — `decide_per ':' ColId '(' variable_type ')'` in `select.y`, which
+1. **Grammar** — `decide_per ':' ColId decide_type` in `select.y`, which
    builds a `PGDecideDeclaration` with the `per` as its scope.
 2. **Binder** — `DecideBinder::BindKeyScope` resolves each key element (a column, or a
    relation standing for its stored columns), finds or creates the key's entry of the

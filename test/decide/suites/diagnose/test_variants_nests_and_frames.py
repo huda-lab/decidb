@@ -127,7 +127,7 @@ def test_the_unbounded_remedy_names_decisions_and_reducers(decidb_cli, clause_sq
         {objective_sql}"""
     findings = _findings(run_diagnose(decidb_cli, sql), sql)
     assert {row["outcome"] for row in findings} == {"unbounded"}, findings
-    assert [(row["clause"], row["repair"]) for row in findings] == [("x(INT)", "x <= <cap>")], findings
+    assert [(row["clause"], row["repair"]) for row in findings] == [("x INT", "x <= <cap>")], findings
 
 
 def test_f1_with_its_limits_lowered(decidb_cli, scope_solver):

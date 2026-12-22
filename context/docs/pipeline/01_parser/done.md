@@ -24,8 +24,8 @@ Both build the identical `PGDecideClause` through `makeDecideClause()`:
 
 | Order | Shape | Nonterminals |
 |---|---|---|
-| Single block | `SELECT ... FROM ... WHERE ... DECIDE x(INT) SUCH THAT ... MAXIMIZE ...` | `decide_clause` → `DECIDE typed_decide_variable_list opt_decide_tail` |
-| Split (paper's) | `SELECT ... DECIDE x(INT) ... FROM ... SUCH THAT ... MAXIMIZE ...` | `decide_declaration` (after `into_clause`) + `decide_body` |
+| Single block | `SELECT ... FROM ... WHERE ... DECIDE x INT SUCH THAT ... MAXIMIZE ...` | `decide_clause` → `DECIDE typed_decide_variable_list opt_decide_tail` |
+| Split (paper's) | `SELECT ... DECIDE x INT ... FROM ... SUCH THAT ... MAXIMIZE ...` | `decide_declaration` (after `into_clause`) + `decide_body` |
 
 `decide_declared_before_from` records that the declaration slot fired, so a
 second `DECIDE` arriving through `decide_body` reports *"DECIDE appears twice"*, at the second `DECIDE`, instead of
@@ -34,7 +34,7 @@ a generic syntax error. A `SUCH THAT` with no declaration is *"SUCH THAT has no 
 A declaration with no `SUCH THAT` is refused by the transformer
 (`DECIDE_NO_CONSTRAINTS_MESSAGE`: *"DECIDE has no SUCH THAT clause"*, at the `DECIDE`), not by a grammar action: Bison reduces by default, so
 an action runs before the parser reads the next token, and an error raised there would
-hide a syntax error at that token. `DECIDE x(INT) y(INT) FROM t SUCH THAT ...` therefore
+hide a syntax error at that token. `DECIDE x INT y INT FROM t SUCH THAT ...` therefore
 reports `syntax error at or near "y"`. Only an objective where the constraints belong is
 refused in the grammar, by `decide_tail`'s alternative that is a `decide_sense` alone, since
 without them it would be a syntax error at the word the message can explain.
@@ -42,13 +42,14 @@ without them it would be a syntax error at the word the message can explain.
 ### Variable declarations
 
 `typed_decide_variable` accepts a name with its type, alone or behind a `per` scope;
-the type is mandatory:
+the type (`decide_type`) is mandatory, bare or in the parentheses of 1.0 (`x(TYPE)`,
+D94). Both build the same node, so nothing after the parser knows which was written:
 
 ```
-x(TYPE)             one decision per result row
-per row: x(TYPE)    the same, the default written out
-per K: x(TYPE)      keyed — one decision per class of the key K
-per (): x(TYPE)     query-wide — one decision for the whole query
+x TYPE             one decision per result row
+per row: x TYPE    the same, the default written out
+per K: x TYPE      keyed — one decision per class of the key K
+per (): x TYPE     query-wide — one decision for the whole query
 ```
 
 Each builds a `PGDecideDeclaration` (`makeDecideDeclaration`, `grammar.cpp`): the name, the type as a
@@ -57,12 +58,12 @@ Each builds a `PGDecideDeclaration` (`makeDecideDeclaration`, `grammar.cpp`): th
 A name with no type (`x`, or `per K: x`) is the same declaration node with the type `PG_DECIDE_TYPE_NONE`, as DuckDB's
 `CREATE TABLE` builds a column with no type. Bison reduces by default,
 so an action in that production would run before the parser reads the token after the
-name, and its error would hide a syntax error there (`DECIDE t.x(INT) ...`). The
+name, and its error would hide a syntax error there (`DECIDE t.x INT ...`). The
 transformer refuses that type once the whole query has parsed, at the name: `decision
 'x' has no type` (`../../language/errors.md`). `scalar` is an ordinary name, so it names
-a column or a decision (`DECIDE scalar(INT)`).
+a column or a decision (`DECIDE scalar INT`).
 
-The type in the parentheses is a `ColId`, which `makeDecideVariableType` (`grammar.cpp`)
+The type is a `ColId`, which `makeDecideVariableType` (`grammar.cpp`)
 reads as `INT`, `REAL` or `BOOL` in any case and returns as a `PGDecideVariableType`; any other name is a syntax
 error at it.
 DECIDE adds no keyword for a type: DuckDB quotes every keyword when it prints a name, so
@@ -218,8 +219,8 @@ the lexer emits DECIDE-only tokens inside the clause:
   name comes before the `(` (`sum(from first ...)` is a range frame, `(FROM t ...)` a query). `decide_over_parens`
   has bit d set while the parenthesis at depth d is a frame's `OVER_DECIDE` one, so a window or frame inside an order
   key leaves the outer `within` its own. A clause nested in a subquery saves and restores its subquery depth and
-  `decide_in_body` with the rest of its state. A declaration with no `FROM` after it (`FROM t DECIDE x(INT) SUCH
-  THAT ...`, `SELECT x DECIDE x(INT) SUCH THAT ...`) reduces only once `SUCH` is read as its lookahead, which has
+  `decide_in_body` with the rest of its state. A declaration with no `FROM` after it (`FROM t DECIDE x INT SUCH
+  THAT ...`, `SELECT x DECIDE x INT SUCH THAT ...`) reduces only once `SUCH` is read as its lookahead, which has
   opened the body already: its action drops the state it saved instead of restoring it (`PGDecideDropLexState`), or
   the body would lex as the declaration list and read no frame. So a window, a named window or a `WITHIN GROUP` inside a subquery
   written in the clause keeps its SQL meaning, and so does a function called `at` there; at the clause's level it is
@@ -336,8 +337,8 @@ Each parsed DECIDE type prints, copies and compares itself, and its serializatio
 `DecideDeclaration`, `DecideClause` and `ParsedDecide` from `nodes.json`, `DecideReducerExpression` from
 `parsed_expression.json`.
 
-`SelectNode::ToString()` prints `ParsedDecide::ToString()` after the `WHERE`. It emits `x(INT)`, `PER key: x(INT)`,
-`PER (): x(REAL)` and `PER ROW: x(BOOL)`, then the tail as the user wrote it when the text is kept, else the
+`SelectNode::ToString()` prints `ParsedDecide::ToString()` after the `WHERE`. It emits `x INT`, `PER key: x INT`,
+`PER (): x REAL` and `PER ROW: x BOOL`, then the tail as the user wrote it when the text is kept, else the
 constraints joined with `AND`, each as `WHEN condition PER key: body`, and the objective after its direction.
 `DecideReducerExpression::ToString()` prints the call with the scope in front of its first argument and
 `BY (key)` after it. Ordinary parsed functions keep DuckDB's generic renderer.

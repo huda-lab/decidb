@@ -673,8 +673,8 @@ SinkFinalizeType PhysicalDecide::FinalizeSolveResult(ClientContext &context, Dec
 }
 
 //! Each user decision's declaration as the unbounded diagnosis quotes it, in the echo style of a clause (language/
-//! guide.md §9): `per routeID: ship(INT)`, its key as written after `per`, `per (): x(REAL)` for one decision for the
-//! query and `x(BOOL)` for one per row. Beside it, the left side of a bound on it under the same `per`
+//! guide.md §9): `per routeID: ship INT`, its key as written after `per`, `per (): x REAL` for one decision for the
+//! query and `x BOOL` for one per row. Beside it, the left side of a bound on it under the same `per`
 //! (`per routeID: ship`). Empty for an auxiliary, which has no declaration.
 void PhysicalDecide::BuildVarDeclarations(vector<string> &declarations, vector<string> &bound_lhs) const {
 	idx_t nvars = tree->decide_variables.size();
@@ -688,7 +688,7 @@ void PhysicalDecide::BuildVarDeclarations(vector<string> &declarations, vector<s
 		auto name = KeywordHelper::WriteOptionallyQuoted(tree->decide_variables[i]->GetName());
 		auto &type = tree->decide_variables[i]->return_type;
 		string written_type = tree->is_boolean_var[i] ? "BOOL" : type == LogicalType::DOUBLE ? "REAL" : "INT";
-		declarations[i] = per + name + "(" + written_type + ")";
+		declarations[i] = per + name + " " + written_type;
 		bound_lhs[i] = per + name;
 	}
 }

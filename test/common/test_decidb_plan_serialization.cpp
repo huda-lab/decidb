@@ -249,11 +249,11 @@ TEST_CASE("Parsed DECIDE scope spellings survive ToString and binary round trips
 		return statement;
 	};
 	REQUIRE(ParseSelect("SELECT a FROM t DECIDE x(INT) SUCH THAT when a = 1: x <= 1 AND x >= 0")->ToString() ==
-	        "SELECT a FROM t DECIDE x(INT) SUCH THAT when a = 1: x <= 1 AND x >= 0");
+	        "SELECT a FROM t DECIDE x INT SUCH THAT when a = 1: x <= 1 AND x >= 0");
 
 	// A scope covers exactly one constraint: x >= 0 stays outside the WHEN.
 	REQUIRE(without_text(ParseSelect("SELECT a FROM t DECIDE x(INT) SUCH THAT when a = 1: x <= 1 AND x >= 0"))
-	            ->ToString() == "SELECT a FROM t DECIDE x(INT) SUCH THAT WHEN (a = 1): (x <= 1) AND (x >= 0)");
+	            ->ToString() == "SELECT a FROM t DECIDE x INT SUCH THAT WHEN (a = 1): (x <= 1) AND (x >= 0)");
 
 	// per row is the default written out, and a spelling of the scoping language like the
 	// others (D19): it keeps a node of its own, prints back as written, and is not the

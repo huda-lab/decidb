@@ -84,16 +84,17 @@ inside an ordinary SQL subquery written in the clause is refused.
 
 ## 2. Decision variables
 
-- Declared in the `DECIDE` list with a **mandatory** type: `x(INT)`, `x(BOOL)` or `x(REAL)`.
+- Declared in the `DECIDE` list with a **mandatory** type: `x INT`, `x BOOL` or `x REAL`. The spelling of 1.0,
+  `x(INT)`, declares the same decision (D94).
 - Referenced by the **bare name** in `SUCH THAT`, the objective, the `SELECT` list and `ORDER BY`; `D.x` is refused. The deck allows a qualifier
   ([roadmap](roadmap.md#a-qualified-decision-name-p-7)).
 - The declaration's **key** sets how many solver columns it yields:
 
   | Spelling | Scope | Columns |
   |---|---|---|
-  | `x(INT)`, `per row: x(INT)` | per row (default) | one per result row (§2.1) |
-  | `per K: x(INT)` | keyed | one per class of `K` among the result rows (§2.3) |
-  | `per (): x(INT)` | query-wide | exactly one (§2.2) |
+  | `x INT`, `per row: x INT` | per row (default) | one per result row (§2.1) |
+  | `per K: x INT` | keyed | one per class of `K` among the result rows (§2.3) |
+  | `per (): x INT` | query-wide | exactly one (§2.2) |
 
 - **Domains.** `BOOL` is `{0, 1}`; `INT` is `{0, 1, 2, …}` and `REAL` is `[0, ∞)` by default.
 - **Result types.** `INT` returns `BIGINT`, `BOOL` returns `INTEGER` (0/1), `REAL` returns `DOUBLE`. `INT` is 64-bit
@@ -111,8 +112,8 @@ inside an ordinary SQL subquery written in the clause is refused.
   variable has a finite lower bound unless the query writes `-1e30` or below, which is no bound (D41).
 
 ```sql
-DECIDE x(BOOL), y(INT), z(REAL)
-DECIDE adj(REAL)   -- ... SUCH THAT adj BETWEEN -10 AND 10   -> adj in [-10, 10]
+DECIDE x BOOL, y INT, z REAL
+DECIDE adj REAL   -- ... SUCH THAT adj BETWEEN -10 AND 10   -> adj in [-10, 10]
 ```
 
 ### 2.1 One decision per row (default)
@@ -126,12 +127,12 @@ A declarator without `per` makes one decision per **result row**. Over a join, e
 ```sql
 SELECT n.name, s.shift_date, keepN
 FROM nurses n JOIN shifts s ON n.id = s.nurse_id
-DECIDE per n: keepN(BOOL)
+DECIDE per n: keepN BOOL
 SUCH THAT sum(keepN * s.hours) <= 100             -- one term per shift row
 MAXIMIZE sum(per n: keepN * n.skill_score)        -- each nurse's score once
 ```
 
-### 2.2 Query-wide — `per (): x(TYPE)`
+### 2.2 Query-wide — `per (): x TYPE`
 
 One decision for the whole query, whatever the input size.
 
@@ -139,7 +140,7 @@ One decision for the whole query, whatever the input size.
 -- The paper's Example 1: no region falls short of demand by more than max_shortfall.
 SELECT r.routeID, r.regionID, ship, max_shortfall
 FROM routes r
-DECIDE ship(INT), per (): max_shortfall(INT)
+DECIDE ship INT, per (): max_shortfall INT
 SUCH THAT ship <= r.capacity AND sum(ship) <= 40
       AND per r.regionID: r.demand - sum(ship) by (r.regionID) <= max_shortfall
 MINIMIZE max_shortfall
@@ -160,13 +161,13 @@ MINIMIZE max_shortfall
 
 Tests: `test/decide/suites/language/declarations/test_query_wide_decisions.py`.
 
-### 2.3 Keyed — `per K: x(TYPE)`
+### 2.3 Keyed — `per K: x TYPE`
 
 ```sql
-DECIDE per D.depotID: reserve(REAL)              -- one per distinct depotID
-DECIDE per D: open(BOOL)                         -- one per distinct tuple of D
-DECIDE per D.region, S.shipmentID: alloc(INT)    -- one per distinct pair, across relations
-DECIDE ship(INT), per D: open(BOOL), per (): cap(INT)   -- each declarator its own key
+DECIDE per D.depotID: reserve REAL              -- one per distinct depotID
+DECIDE per D: open BOOL                         -- one per distinct tuple of D
+DECIDE per D.region, S.shipmentID: alloc INT    -- one per distinct pair, across relations
+DECIDE ship INT, per D: open BOOL, per (): cap INT   -- each declarator its own key
 ```
 
 - **Key elements** are columns and relations of the `FROM` clause, spelled as anywhere in the query (`region`,
@@ -175,7 +176,7 @@ DECIDE ship(INT), per D: open(BOOL), per (): cap(INT)   -- each declarator its o
   generated columns are left out, since they only repeat the columns they are computed from. Expressions, decisions,
   `rowid` and generated columns are not key elements; expressions belong in `by`.
 - **A key is a set**: `per a, b` and `per b, a` are one key, and declarators with equal keys share one grouping.
-- **Each declarator has its own key**: `per D: open(BOOL), ship(INT)` leaves `ship` per row.
+- **Each declarator has its own key**: `per D: open BOOL, ship INT` leaves `ship` per row.
 - **Count**: one decision per distinct key value among the result rows. A row whose written key column is NULL is in
   no class and has no decision (D5): it shows NULL, a reducer skips it, and an unreduced use skips that instance. A
   relation element compares NULL as a value: `per D` gives a NULL in D's columns a class.
@@ -723,7 +724,7 @@ and `test/common/test_decidb_helper_inlining.cpp`.
 ### 6.5 Deck examples 1–8
 
 From the language proposal ([`context/reference/New_syntax.pdf`](../../reference/New_syntax.pdf), pp. 17–24). All run as written and fully
-explicit, over `FROM Shipment S JOIN Depot D USING (depotID)` with `DECIDE ship(INT), per D.depotID: reserve(REAL)`:
+explicit, over `FROM Shipment S JOIN Depot D USING (depotID)` with `DECIDE ship INT, per D.depotID: reserve REAL`:
 
 | # | As written | Constraints | Reducer reads | A variant per distinct |
 |---|---|---|---|---|
@@ -855,7 +856,7 @@ and stops: *"the DECIDE query is infeasible"*. Where no solver on the installati
 with no Gurobi licence), `DIAGNOSE` is refused as the plain query is (*"... is not supported on this installation"*).
 
 ```sql
-DIAGNOSE SELECT id, x FROM t DECIDE x(INT) SUCH THAT x <= 5 AND x >= 8 MAXIMIZE SUM(x);
+DIAGNOSE SELECT id, x FROM t DECIDE x INT SUCH THAT x <= 5 AND x >= 8 MAXIMIZE SUM(x);
 SELECT clause, repair FROM (DIAGNOSE SELECT ...) WHERE kind = 'change literal';
 ```
 
@@ -945,7 +946,7 @@ met:
 ```sql
 DIAGNOSE
 SELECT routeID, depotID, regionID, open, ship
-DECIDE per depotID: open(BOOL), per routeID: ship(INT)
+DECIDE per depotID: open BOOL, per routeID: ship INT
 FROM (VALUES ('D1', 800, 12000), ('D2', 500, 8000)) Depots(depotID, stock, opening_cost)
 JOIN (VALUES ('T1', 'D1', 'R1', 500, 4), ('T2', 'D1', 'R2', 250, 6), ('T3', 'D2', 'R2', 300, 3))
     Routes(routeID, depotID, regionID, capacity, unit_cost) USING (depotID)
@@ -973,7 +974,7 @@ Figure 8 drops every limit on `ship`, keeps the regions' demands and maximizes w
 
 ```sql
 DIAGNOSE
-SELECT routeID, regionID, ship DECIDE per routeID: ship(INT)
+SELECT routeID, regionID, ship DECIDE per routeID: ship INT
 FROM (VALUES ('T1', 'D1', 'R1', 500, 4), ('T2', 'D1', 'R2', 250, 6), ('T3', 'D2', 'R2', 300, 3))
     Routes(routeID, depotID, regionID, capacity, unit_cost)
 JOIN (VALUES ('R1', 450, 'critical'), ('R2', 600, 'critical')) Regions(regionID, demand, priority) USING (regionID)
@@ -987,7 +988,7 @@ Nothing caps `ship` on any route, so one row asks for a cap on all of them:
 ┌───────────┬────────────────────────┬────────────────────────────┬───────────┬────────────┬───────────┐
 │  outcome  │         clause         │           repair           │    kind   │ applies_to │ objective │
 ├───────────┼────────────────────────┼────────────────────────────┼───────────┼────────────┼───────────┤
-│ unbounded │ per routeID: ship(INT) │ per routeID: ship <= <cap> │ add bound │ all        │ NULL      │
+│ unbounded │ per routeID: ship INT  │ per routeID: ship <= <cap> │ add bound │ all        │ NULL      │
 └───────────┴────────────────────────┴────────────────────────────┴───────────┴────────────┴───────────┘
 ```
 
@@ -1041,7 +1042,7 @@ of calling a solver; a query it cannot prove takes the solver path unchanged. No
 
   ```sql
   SELECT name, x FROM players
-  DECIDE x(REAL)
+  DECIDE x REAL
   SUCH THAT sum(power(x, 2)) <= 25
   MAXIMIZE sum(score * x);
   ```

@@ -295,7 +295,7 @@ class TestDiagnoseRelationShape:
         flat = _flat(result)
         assert len(flat) == 1
         assert flat[0]["outcome"] == "unbounded"
-        assert flat[0]["clause"] == "x(REAL)"
+        assert flat[0]["clause"] == "x REAL"
         assert flat[0]["repair"] == "x <= <cap>"
         assert flat[0]["kind"] == "add bound"
         # Both instances of x escape, so the bound applies to all of them.

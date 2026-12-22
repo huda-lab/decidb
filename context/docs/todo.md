@@ -7,9 +7,8 @@ Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `op
 `direct_solve/framework/todo.md` § How to work any task in these todo files.
 
 ## 3. Master matches the paper: language (one lane)
-- [ ] PAP-1 Accept a decision's type without parentheses — operations/todo.md § PAP-1
-- [ ] PAP-2 Accept the paper's key spellings — operations/todo.md § PAP-2 (needs: PAP-1)
-- [ ] PAP-5 Accept an expression as a frame's offset and stride — operations/todo.md § PAP-5 (needs: PAP-1)
+- [ ] PAP-2 Accept the paper's key spellings — operations/todo.md § PAP-2
+- [ ] PAP-5 Accept an expression as a frame's offset and stride — operations/todo.md § PAP-5
 - [ ] PAP-6 Accept COUNT over decisions — operations/todo.md § PAP-6
 - [ ] PAP-3 Say how many constraint instances a NULL omitted — operations/todo.md § PAP-3
 

@@ -148,7 +148,7 @@ none is paid for.
 SELECT p_partkey, p_retailprice, buy
 FROM part
 WHERE p_partkey <= 8
-DECIDE buy(BOOL)
+DECIDE buy BOOL
 SUCH THAT SUM(buy * p_retailprice) <= 3000
 MAXIMIZE SUM(buy * p_retailprice);
 ```
@@ -191,14 +191,14 @@ number is yours to choose (`<cap>`).
 
 ```sql
 DIAGNOSE SELECT id, x FROM (VALUES (1), (2)) t(id)
-DECIDE x(REAL) SUCH THAT x >= 0 MAXIMIZE SUM(x);
+DECIDE x REAL SUCH THAT x >= 0 MAXIMIZE SUM(x);
 ```
 
 ```
 ┌───────────┬─────────┬────────────┬───────────┬────────────┬───────────┐
 │  outcome  │  clause │   repair   │    kind   │ applies_to │ objective │
 ├───────────┼─────────┼────────────┼───────────┼────────────┼───────────┤
-│ unbounded │ x(REAL) │ x <= <cap> │ add bound │ all        │ NULL      │
+│ unbounded │ x REAL  │ x <= <cap> │ add bound │ all        │ NULL      │
 └───────────┴─────────┴────────────┴───────────┴────────────┴───────────┘
 ```
 
@@ -211,7 +211,7 @@ drives it down) asks for a floor instead:
 ┌───────────┬───────────┬────────────────┬───────────┬────────────┬───────────┐
 │  outcome  │   clause  │     repair     │    kind   │ applies_to │ objective │
 ├───────────┼───────────┼────────────────┼───────────┼────────────┼───────────┤
-│ unbounded │ buy(REAL) │ buy >= <floor> │ add bound │ all        │ NULL      │
+│ unbounded │ buy REAL  │ buy >= <floor> │ add bound │ all        │ NULL      │
 └───────────┴───────────┴────────────────┴───────────┴────────────┴───────────┘
 ```
 
@@ -224,14 +224,14 @@ those run away. `applies_to` lists them, counted from 1 in the query's row order
 
 ```sql
 DIAGNOSE SELECT t.id, t.g, x FROM (VALUES (11, 'b'), (12, 'b'), (2, 'a'), (5, 'a')) t(id, g)
-DECIDE x(REAL) SUCH THAT x >= 0 AND when t.id < 11 AND t.g = 'a': x <= 5 MAXIMIZE SUM(x);
+DECIDE x REAL SUCH THAT x >= 0 AND when t.id < 11 AND t.g = 'a': x <= 5 MAXIMIZE SUM(x);
 ```
 
 ```
 ┌───────────┬─────────┬────────────┬───────────┬────────────┬───────────┐
 │  outcome  │  clause │   repair   │    kind   │ applies_to │ objective │
 ├───────────┼─────────┼────────────┼───────────┼────────────┼───────────┤
-│ unbounded │ x(REAL) │ x <= <cap> │ add bound │ 1, 2       │ NULL      │
+│ unbounded │ x REAL  │ x <= <cap> │ add bound │ 1, 2       │ NULL      │
 └───────────┴─────────┴────────────┴───────────┴────────────┴───────────┘
 ```
 
@@ -247,7 +247,7 @@ key values. Figure 8 of guide §8.4 with a cap on route T2 alone:
 ┌───────────┬────────────────────────┬────────────────────────────┬───────────┬────────────┬───────────┐
 │  outcome  │         clause         │           repair           │    kind   │ applies_to │ objective │
 ├───────────┼────────────────────────┼────────────────────────────┼───────────┼────────────┼───────────┤
-│ unbounded │ per routeID: ship(INT) │ per routeID: ship <= <cap> │ add bound │ T1, T3     │ NULL      │
+│ unbounded │ per routeID: ship INT  │ per routeID: ship <= <cap> │ add bound │ T1, T3     │ NULL      │
 └───────────┴────────────────────────┴────────────────────────────┴───────────┴────────────┴───────────┘
 ```
 
@@ -260,7 +260,7 @@ returns its outcome alone rather than an empty relation or another error:
 
 ```sql
 DIAGNOSE SELECT id, x FROM (VALUES (1), (2)) t(id)
-DECIDE x(REAL) SUCH THAT x >= -10 MAXIMIZE SUM(POWER(x, 2) + x);
+DECIDE x REAL SUCH THAT x >= -10 MAXIMIZE SUM(POWER(x, 2) + x);
 ```
 
 ```
@@ -291,7 +291,7 @@ that raises the objective:
 
 ```sql
 DIAGNOSE SELECT x FROM (VALUES (1)) t(id)
-DECIDE x(REAL) SUCH THAT x <= 5 AND 2 * x >= 30 MAXIMIZE SUM(x);
+DECIDE x REAL SUCH THAT x <= 5 AND 2 * x >= 30 MAXIMIZE SUM(x);
 ```
 
 ```
@@ -313,7 +313,7 @@ repair is an offset over the column (`add offset`), one for the clause:
 
 ```sql
 DIAGNOSE SELECT id, x FROM (VALUES (1, 5), (2, 5)) t(id, hi)
-DECIDE x(BOOL) SUCH THAT x >= hi MAXIMIZE SUM(x);
+DECIDE x BOOL SUCH THAT x >= hi MAXIMIZE SUM(x);
 ```
 
 ```
@@ -351,7 +351,7 @@ worst group needs:
 
 ```sql
 DIAGNOSE SELECT id, x FROM (VALUES (1, 'a'), (2, 'a'), (3, 'b'), (4, 'b'), (5, 'b')) t(id, grp)
-DECIDE x(BOOL) SUCH THAT per grp: sum(x) by (grp) >= 5 MAXIMIZE SUM(x);
+DECIDE x BOOL SUCH THAT per grp: sum(x) by (grp) >= 5 MAXIMIZE SUM(x);
 ```
 
 ```
@@ -389,7 +389,7 @@ one that leaves the better objective:
 
 ```sql
 DIAGNOSE SELECT x FROM (VALUES (1)) t(id)
-DECIDE x(BOOL) SUCH THAT x <> 0 AND x <> 1 MINIMIZE SUM(x);
+DECIDE x BOOL SUCH THAT x <> 0 AND x <> 1 MINIMIZE SUM(x);
 ```
 
 ```
@@ -410,7 +410,7 @@ still stands; the last row says the objective then has no limit:
 
 ```sql
 DIAGNOSE SELECT id, x, y FROM (VALUES (1), (2), (3)) t(id)
-DECIDE x(BOOL), y(REAL) SUCH THAT SUM(x) >= 50 MAXIMIZE SUM(x + y);
+DECIDE x BOOL, y REAL SUCH THAT SUM(x) >= 50 MAXIMIZE SUM(x + y);
 ```
 
 ```
@@ -432,7 +432,7 @@ smaller number to suggest. DeciDB names the clause and leaves the bound to you
 
 ```sql
 DIAGNOSE SELECT id, x FROM (VALUES (1), (2), (3)) t(id)
-DECIDE x(INT) SUCH THAT x >= 0 AND x <= 6 AND SUM(x) >= 1e1000::DOUBLE MAXIMIZE SUM(x);
+DECIDE x INT SUCH THAT x >= 0 AND x <= 6 AND SUM(x) >= 1e1000::DOUBLE MAXIMIZE SUM(x);
 ```
 
 ```
@@ -482,7 +482,7 @@ to the prefix (`suites/diagnose/test_trigger.py`).
 SELECT p_partkey, buy
 FROM part
 WHERE p_partkey <= 8
-DECIDE buy(REAL)
+DECIDE buy REAL
 SUCH THAT buy >= 0
 MAXIMIZE SUM(buy * p_retailprice);
 ```

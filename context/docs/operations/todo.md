@@ -14,21 +14,6 @@ A **Decision needed** below is open until its task starts: the owner reviews the
 and nothing is built before the ruling. The website does not advertise the repository; it still offers the release
 binaries and the build from source ([release_workflow.md](release_workflow.md) Â§ Website download links).
 
-## PAP-1 â€” Accept a decision's type without parentheses
-
-- **Problem.** The paper writes `decide per depotID: open BOOL` in every query and in its grammar (Â§3.1). Master
-  accepts only `open(BOOL)` and raises a syntax error. The queries of Figures 1, 2 and 11 and all 22 in `conciseness/`
-  fail for this reason. With `(TYPE)` written in, the three figures run and the 22 parse.
-- **Ruling (owner).** `x BOOL` is the spelling of the language, and in the end the only one. 1.1.0 also accepts
-  `x(BOOL)`, so queries written for 1.0 run; SYN-1 in `../pipeline/01_parser/todo.md` takes it out in a later release.
-- **Change.** The declarator in `third_party/libpg_query/grammar/statements/select.y`, rebuilt with
-  `make grammar-build`. Both clause orders, every `per` form and several declarators in one list take it. Both
-  spellings build the same parse node, so nothing after the parser knows which was written. Messages, `EXPLAIN` and
-  `DIAGNOSE` quote the user's text; text DeciDB composes itself uses `x BOOL`. The ruling goes into
-  `../language/decisions.md`.
-- **Done when.** A test runs each spelling in both clause orders and under each key form, and ordinary SQL that
-  aliases a column in those places is unaffected: `./test/decide/run_tests.sh -n 2 -k "clause_order or declarations"`.
-
 ## PAP-2 â€” Accept the paper's key spellings
 
 - **Decision needed.** It reverses ruling S6, and adds a spelling beside ruling S1 (`../language/decisions.md`).
@@ -40,7 +25,6 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) Â
   2. Accept only `per *`, which the paper explains and uses in running text; parentheses appear only in its grammar.
 - **Recommendation.** Option 1: both name a key master already has, so each is one grammar alternative.
 - **Change.** The `per` key of a declaration, a constraint and a reducer's argument, all three.
-- **Needs.** PAP-1, which edits the same grammar rules.
 - **Done when.** Each spelling gives the same model as the one it stands for, at all three places, and S1 and S6 state
   the ruling: `./test/decide/run_tests.sh -n 2 -k "declarations or scopes"`.
 
@@ -72,7 +56,6 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) Â
   expression for a range. If it does not fit one sitting, split the range's ends into a task of their own.
 - **Change.** The frame grammar, its binder and `physical_decide_frames.cpp`. A NULL, negative or fractional offset has
   one ruling each, recorded in `../language/decisions.md`.
-- **Needs.** PAP-1, which rebuilds the same grammar.
 - **Done when.** The language oracle judges each form, with open and cyclic orders:
   `./test/decide/run_tests.sh -n 2 -k frames`.
 
@@ -124,7 +107,6 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) Â
   queries over small tables built for them, read from `conciseness/`. Figure 1
   prints `open` as `true` and `false` where DeciDB returns 1 and 0 (D93). Figure 2 has several best answers, so its
   objective is judged and not its rows.
-- **Needs.** PAP-1.
 - **Done when.** The module passes on both solvers, and a query that fails for a reason no task covers is a strict
   xfail with a bug of its own.
 
@@ -149,7 +131,7 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) Â
 - **Change.** Figure, table and section numbers across `context/docs/` and the test docstrings; the guide, errors and
   decisions pages for each language task that ships; every query in `context/docs/`, `README.md` and
   `tools/pythonpkg/README.md` in the `x BOOL` spelling; `README.md`'s list of papers, which lacks this one.
-- **Needs.** PAP-1, PAP-2, PAP-3, PAP-5, PAP-6 and PAP-7 decided and shipped.
+- **Needs.** PAP-2, PAP-3, PAP-5, PAP-6 and PAP-7 decided and shipped.
 - **Done when.** `grep -rnE "paper's|Figure [0-9]+|Table [0-9]+" context/docs test/decide/suites` names nothing the
   final paper does not hold, and every example in `README.md` runs.
 
@@ -234,7 +216,7 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) Â
   `pages/docs/sql-users.html` that owns it, with one query the build runs. The upgrading section of
   `pages/getting-started.html` says what differs from 1.0, and that `x(BOOL)` still runs and will go. Every query on the
   site, the runnable ones included, writes `x BOOL`.
-- **Needs.** PAP-1, PAP-2, PAP-3, PAP-5 and PAP-6.
+- **Needs.** PAP-2, PAP-3, PAP-5 and PAP-6.
 - **Done when.** Every form the guide shows is in a block the build runs.
 
 ## WEB-4 â€” Bring the developer page to the release
