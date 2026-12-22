@@ -41,8 +41,7 @@ using namespace decide_linearize; // NOLINT: internal DECIDE linearization helpe
 //! `link` holds member `i`'s `(result - expr)`, so a renaming reads as the single coefficient `-1`. The member's reach
 //! is asked of `members` only once it is known to need a column.
 static int ExtremumArgumentColumn(SolverInput &input, const VarIndexer &indexer, const MinMaxLinkRow &link,
-                                  const ExtremumMemberSource &members, idx_t i, const string &label,
-                                  idx_t source_clause_id) {
+                                  const ExtremumMemberSource &members, idx_t i, const string &label, idx_t row_origin) {
 	int sole_column = -1;
 	double sole_coefficient = 0.0;
 	idx_t surviving = 0;
@@ -58,12 +57,8 @@ static int ExtremumArgumentColumn(SolverInput &input, const VarIndexer &indexer,
 		return sole_column;
 	}
 	idx_t t_idx = AddGlobalContinuousAux(input, indexer, members.range(i), 0.0, label);
-	auto pin = link.LeftHandSide((int)t_idx);
-	pin.sense = '=';
-	pin.rhs = link.constant;
-	pin.provenance.kind = ConstraintKind::STRUCTURAL;
-	pin.provenance.origin.source_clause_id = source_clause_id;
-	input.global_constraints.push_back(std::move(pin));
+	link.WriteLeftHandSide(input.global_rows, (int)t_idx);
+	input.global_rows.EndRow('=', link.constant, row_origin);
 	return (int)t_idx;
 }
 
@@ -74,7 +69,8 @@ void EmitExtremumLink(SolverInput &input, const VarIndexer &indexer, const Extre
 		return;
 	}
 	int result_col = (int)spec.result_column;
-	// One scratch row serves every member: each is built into it, copied into the row the model receives, and
+	auto &rows = input.global_rows;
+	// One scratch row serves every member: each is built into it, appended to the matrix, and
 	// overwritten by the next.
 	MinMaxLinkRow link;
 	auto fill_member = [&](idx_t i) -> const MinMaxLinkRow & {
@@ -89,12 +85,8 @@ void EmitExtremumLink(SolverInput &input, const VarIndexer &indexer, const Extre
 	// indicator and no Big-M -- so a side no box bounds needs none.
 	if (members.count == 1) {
 		auto &member = fill_member(0);
-		auto rc = member.LeftHandSide(result_col);
-		rc.sense = '=';
-		rc.rhs = member.constant;
-		rc.provenance.kind = ConstraintKind::STRUCTURAL;
-		rc.provenance.origin.source_clause_id = spec.source_clause_id;
-		input.global_constraints.push_back(std::move(rc));
+		member.WriteLeftHandSide(rows, result_col);
+		rows.EndRow('=', member.constant, spec.row_origin);
 		return;
 	}
 
@@ -106,12 +98,8 @@ void EmitExtremumLink(SolverInput &input, const VarIndexer &indexer, const Extre
 		char sense = spec.is_max ? '>' : '<';
 		for (idx_t i = 0; i < members.count; i++) {
 			auto &member = fill_member(i);
-			auto rc = member.LeftHandSide(result_col);
-			rc.sense = sense;
-			rc.rhs = member.constant;
-			rc.provenance.kind = ConstraintKind::STRUCTURAL;
-			rc.provenance.origin.source_clause_id = spec.source_clause_id;
-			input.global_constraints.push_back(std::move(rc));
+			member.WriteLeftHandSide(rows, result_col);
+			rows.EndRow(sense, member.constant, spec.row_origin);
 		}
 	}
 	if (!spec.need_closing) {
@@ -127,7 +115,7 @@ void EmitExtremumLink(SolverInput &input, const VarIndexer &indexer, const Extre
 		args.reserve(members.count);
 		for (idx_t i = 0; i < members.count; i++) {
 			args.push_back(
-			    ExtremumArgumentColumn(input, indexer, fill_member(i), members, i, spec.label, spec.source_clause_id));
+			    ExtremumArgumentColumn(input, indexer, fill_member(i), members, i, spec.label, spec.row_origin));
 		}
 		GeneralConstraint gc;
 		gc.kind = spec.is_max ? GeneralConstraintKind::MAX : GeneralConstraintKind::MIN;
@@ -148,29 +136,21 @@ void EmitExtremumLink(SolverInput &input, const VarIndexer &indexer, const Extre
 	double M = spec.closing_big_m;
 	double m_coeff = spec.is_max ? M : -M;
 	char sense = spec.is_max ? '<' : '>';
-	ModelConstraint sum_y;
-	sum_y.indices.reserve(members.count);
-	sum_y.coefficients.reserve(members.count);
+	vector<int> indicators;
+	indicators.reserve(members.count);
 	for (idx_t i = 0; i < members.count; i++) {
 		auto &member = fill_member(i);
 		idx_t y_idx = AddGlobalBinaryAux(input, indexer, 0.0, spec.label);
-		sum_y.indices.push_back((int)y_idx);
-		sum_y.coefficients.push_back(1.0);
+		indicators.push_back((int)y_idx);
 
-		auto rc = member.LeftHandSide(result_col, 1);
-		rc.indices.push_back((int)y_idx);
-		rc.coefficients.push_back(m_coeff);
-		rc.sense = sense;
-		rc.rhs = m_coeff + member.constant;
-		rc.provenance.kind = ConstraintKind::STRUCTURAL;
-		rc.provenance.origin.source_clause_id = spec.source_clause_id;
-		input.global_constraints.push_back(std::move(rc));
+		member.WriteLeftHandSide(rows, result_col);
+		rows.AddTerm((int)y_idx, m_coeff);
+		rows.EndRow(sense, m_coeff + member.constant, spec.row_origin);
 	}
-	sum_y.sense = '>';
-	sum_y.rhs = 1.0;
-	sum_y.provenance.kind = ConstraintKind::STRUCTURAL;
-	sum_y.provenance.origin.source_clause_id = spec.source_clause_id;
-	input.global_constraints.push_back(std::move(sum_y));
+	for (auto y_idx : indicators) {
+		rows.AddTerm(y_idx, 1.0);
+	}
+	rows.EndRow('>', 1.0, spec.row_origin);
 }
 
 } // namespace duckdb

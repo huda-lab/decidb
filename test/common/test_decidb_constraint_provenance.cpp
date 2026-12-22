@@ -82,11 +82,11 @@ TEST_CASE("DeciDB F2 constraint provenance", "[decidb][query_diagnostics][proven
 
 		SolverModel model = BuildModel(input);
 
-		REQUIRE(model.constraints.size() == 1);
-		CHECK(model.constraints[0].provenance.origin.repair_group_id == 0);
-		CHECK(model.constraints[0].provenance.group_key == DConstants::INVALID_INDEX);
-		CHECK(model.constraints[0].provenance.kind == ConstraintKind::USER_PARAMETER);
-		CHECK(IsRelaxableForElastic(model.constraints[0].provenance.kind));
+		REQUIRE(model.rows.Count() == 1);
+		CHECK(model.rows[0].provenance.origin.repair_group_id == 0);
+		CHECK(model.rows[0].provenance.group_key == DConstants::INVALID_INDEX);
+		CHECK(model.rows[0].provenance.kind == ConstraintKind::USER_PARAMETER);
+		CHECK(IsRelaxableForElastic(model.rows[0].provenance.kind));
 	}
 
 	SECTION("aggregate + PER stamps one row per group with distinct group keys") {
@@ -96,14 +96,15 @@ TEST_CASE("DeciDB F2 constraint provenance", "[decidb][query_diagnostics][proven
 
 		SolverModel model = BuildModel(input);
 
-		REQUIRE(model.constraints.size() == 2);
-		for (auto &c : model.constraints) {
+		REQUIRE(model.rows.Count() == 2);
+		for (idx_t r = 0; r < model.rows.Count(); r++) {
+			const auto c = model.rows[r];
 			CHECK(c.provenance.origin.repair_group_id == 0);
 			CHECK(c.provenance.kind == ConstraintKind::USER_PARAMETER);
 		}
 		// Groups emit in order g = 0, 1.
-		CHECK(model.constraints[0].provenance.group_key == 0);
-		CHECK(model.constraints[1].provenance.group_key == 1);
+		CHECK(model.rows[0].provenance.group_key == 0);
+		CHECK(model.rows[1].provenance.group_key == 1);
 	}
 
 	SECTION("per-row stamps the clause id on every emitted row") {
@@ -114,8 +115,9 @@ TEST_CASE("DeciDB F2 constraint provenance", "[decidb][query_diagnostics][proven
 
 		SolverModel model = BuildModel(input);
 
-		REQUIRE(model.constraints.size() == 3);
-		for (auto &c : model.constraints) {
+		REQUIRE(model.rows.Count() == 3);
+		for (idx_t r = 0; r < model.rows.Count(); r++) {
+			const auto c = model.rows[r];
 			CHECK(c.provenance.origin.repair_group_id == 0);
 			CHECK(c.provenance.group_key == DConstants::INVALID_INDEX);
 			CHECK(c.provenance.kind == ConstraintKind::USER_PARAMETER);
@@ -125,42 +127,33 @@ TEST_CASE("DeciDB F2 constraint provenance", "[decidb][query_diagnostics][proven
 	SECTION("raw global constraints are tagged STRUCTURAL with no clause") {
 		SolverInput input = MakeBaseInput(2, 2);
 		input.constraints.push_back(MakeAggregate({0, 1}, 2, 10.0)); // clause 0
-		ModelConstraint raw;
-		raw.indices = {0};
-		raw.coefficients = {1.0};
-		raw.sense = '<';
-		raw.rhs = 100.0;
-		input.global_constraints.push_back(std::move(raw));
+		AddModelRow(input.global_rows, {0}, {1.0}, '<', 100.0);
 
 		SolverModel model = BuildModel(input);
 
-		REQUIRE(model.constraints.size() == 2);
+		REQUIRE(model.rows.Count() == 2);
 		// The structural global row comes first, the user clause after it.
-		CHECK(model.constraints[0].provenance.kind == ConstraintKind::STRUCTURAL);
-		CHECK(model.constraints[0].provenance.origin.repair_group_id == DConstants::INVALID_INDEX);
-		CHECK(!IsRelaxableForElastic(model.constraints[0].provenance.kind));
-		CHECK(model.constraints[1].provenance.kind == ConstraintKind::USER_PARAMETER);
+		CHECK(model.rows[0].provenance.kind == ConstraintKind::STRUCTURAL);
+		CHECK(model.rows[0].provenance.origin.repair_group_id == DConstants::INVALID_INDEX);
+		CHECK(!IsRelaxableForElastic(model.rows[0].provenance.kind));
+		CHECK(model.rows[1].provenance.kind == ConstraintKind::USER_PARAMETER);
 	}
 
 	SECTION("raw rows preserve source identity separately from repair grouping") {
 		SolverInput input = MakeBaseInput(1, 1);
-		ModelConstraint raw;
-		raw.indices = {0};
-		raw.coefficients = {1.0};
-		raw.sense = '<';
-		raw.rhs = 5.0;
-		raw.provenance.kind = ConstraintKind::USER_PARAMETER;
-		raw.provenance.shape = ElasticShape::SHARED_SCALAR;
-		raw.provenance.origin.source_clause_id = 7;
-		raw.provenance.origin.repair_group_id = 11;
-		input.global_constraints.push_back(std::move(raw));
+		auto provenance = ConstraintProvenance::Structural();
+		provenance.kind = ConstraintKind::USER_PARAMETER;
+		provenance.shape = ElasticShape::SHARED_SCALAR;
+		provenance.origin.source_clause_id = 7;
+		provenance.origin.repair_group_id = 11;
+		AddModelRow(input.global_rows, {0}, {1.0}, '<', 5.0, provenance);
 
 		SolverModel model = BuildModel(input);
 
-		REQUIRE(model.constraints.size() == 1);
-		CHECK(model.constraints[0].provenance.origin.source_clause_id == 7);
-		CHECK(model.constraints[0].provenance.origin.repair_group_id == 11);
-		CHECK(model.constraints[0].provenance.shape == ElasticShape::SHARED_SCALAR);
+		REQUIRE(model.rows.Count() == 1);
+		CHECK(model.rows[0].provenance.origin.source_clause_id == 7);
+		CHECK(model.rows[0].provenance.origin.repair_group_id == 11);
+		CHECK(model.rows[0].provenance.shape == ElasticShape::SHARED_SCALAR);
 	}
 
 	SECTION("an ordinary query's rows name their clause and carry nothing else") {
@@ -170,14 +163,11 @@ TEST_CASE("DeciDB F2 constraint provenance", "[decidb][query_diagnostics][proven
 		aggregate.provenance.origin.repair_group_id = 3;
 		aggregate.comparison_type = ExpressionType::COMPARE_LESSTHAN; // a strict bound remembers the typed K
 		input.constraints.push_back(std::move(aggregate));
-		ModelConstraint raw;
-		raw.indices = {0};
-		raw.coefficients = {1.0};
-		raw.sense = '<';
-		raw.rhs = 100.0;
-		raw.provenance.origin.source_clause_id = 7;
-		raw.provenance.origin.repair_group_id = 11;
-		input.global_constraints.push_back(std::move(raw));
+		auto provenance = ConstraintProvenance::Structural();
+		provenance.origin.source_clause_id = 7;
+		provenance.origin.repair_group_id = 11;
+		input.global_rows.AddTerm(0, 1.0);
+		input.global_rows.EndRow('<', 100.0, input.global_rows.AddOrigin(input.diagnose, provenance));
 		GeneralConstraint general;
 		general.result_column = 1;
 		general.argument_columns = {0};
@@ -187,19 +177,20 @@ TEST_CASE("DeciDB F2 constraint provenance", "[decidb][query_diagnostics][proven
 
 		SolverModel model = BuildModel(input);
 
-		REQUIRE(model.constraints.size() == 2);
-		CHECK(model.constraints[0].provenance.origin.source_clause_id == 7);
-		CHECK(model.constraints[1].provenance.origin.source_clause_id == 5);
+		REQUIRE(model.rows.Count() == 2);
+		CHECK(model.rows[0].provenance.origin.source_clause_id == 7);
+		CHECK(model.rows[1].provenance.origin.source_clause_id == 5);
 		REQUIRE(model.general_constraints.size() == 1);
 		CHECK(model.general_constraints[0].provenance.origin.source_clause_id == 9);
-		for (auto *prov : {&model.constraints[0].provenance, &model.constraints[1].provenance,
-		                   &model.general_constraints[0].provenance}) {
-			CHECK(prov->origin.repair_group_id == DConstants::INVALID_INDEX);
-			CHECK(prov->kind == ConstraintKind::USER_PARAMETER);
-			CHECK(prov->shape == ElasticShape::UNSET);
-			CHECK(!prov->strict);
-			CHECK(prov->rhs_label.empty());
-			CHECK(!prov->is_aggregate);
+		const duckdb::vector<ConstraintProvenance> kept {model.rows[0].provenance, model.rows[1].provenance,
+		                                                 model.general_constraints[0].provenance};
+		for (auto &prov : kept) {
+			CHECK(prov.origin.repair_group_id == DConstants::INVALID_INDEX);
+			CHECK(prov.kind == ConstraintKind::USER_PARAMETER);
+			CHECK(prov.shape == ElasticShape::UNSET);
+			CHECK(!prov.strict);
+			CHECK(prov.rhs_label.empty());
+			CHECK(!prov.is_aggregate);
 		}
 	}
 
@@ -216,8 +207,8 @@ TEST_CASE("DeciDB F2 constraint provenance", "[decidb][query_diagnostics][proven
 
 		SolverModel model = BuildModel(input);
 
-		REQUIRE(model.constraints.size() == 1);
-		auto &prov = model.constraints[0].provenance;
+		REQUIRE(model.rows.Count() == 1);
+		auto &prov = model.rows[0].provenance;
 		CHECK(prov.strict);
 		CHECK(prov.typed_k == 10.0);
 		CHECK(prov.is_aggregate);
@@ -233,8 +224,8 @@ TEST_CASE("DeciDB F2 constraint provenance", "[decidb][query_diagnostics][proven
 		valid.constraints.push_back(std::move(ec));
 
 		SolverModel model = BuildModel(valid);
-		REQUIRE(model.constraints.size() == 1);
-		CHECK(model.constraints[0].rhs == 4.0);
+		REQUIRE(model.rows.Count() == 1);
+		CHECK(model.rows[0].rhs == 4.0);
 	}
 }
 

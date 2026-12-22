@@ -1,4 +1,5 @@
 #include "catch.hpp"
+#include "decidb_clause_records.hpp"
 
 #include "duckdb/common/decide_numeric_policy.hpp"
 #include "duckdb/decidb/solver/probe_models.hpp"
@@ -82,12 +83,7 @@ TEST_CASE("DeciDB query diagnostics unbounded ray fallback", "[decidb][query_dia
 
 	SECTION("bounded feasible shape yields no improving ray") {
 		SolverModel model = MakeLinearModel({-1.0, -1.0});
-		ModelConstraint constraint;
-		constraint.indices = {0, 1};
-		constraint.coefficients = {1.0, 1.0};
-		constraint.sense = '<';
-		constraint.rhs = 10.0;
-		model.constraints.push_back(std::move(constraint));
+		AddModelRow(model.rows, {0, 1}, {1.0, 1.0}, '<', 10.0);
 
 		duckdb::vector<double> ray = SolveFallbackRayWithHighs(model);
 
@@ -100,12 +96,7 @@ TEST_CASE("DeciDB query diagnostics unbounded ray fallback", "[decidb][query_dia
 		// A flipped sense ('<=') would leave d1 free to stay at 0, so asserting
 		// d1 == 1 guards against the wrong-sign branch.
 		SolverModel model = MakeLinearModel({-1.0, 0.0});
-		ModelConstraint constraint;
-		constraint.indices = {0, 1};
-		constraint.coefficients = {-1.0, 1.0};
-		constraint.sense = '>';
-		constraint.rhs = 0.0;
-		model.constraints.push_back(std::move(constraint));
+		AddModelRow(model.rows, {0, 1}, {-1.0, 1.0}, '>', 0.0);
 
 		duckdb::vector<double> ray = SolveFallbackRayWithHighs(model);
 
@@ -118,12 +109,7 @@ TEST_CASE("DeciDB query diagnostics unbounded ray fallback", "[decidb][query_dia
 		// Objective on x0 only, with x0 == x1. The '=' row ties d1 to d0, so the
 		// ray names both even though only x0 carries objective weight.
 		SolverModel model = MakeLinearModel({-1.0, 0.0});
-		ModelConstraint constraint;
-		constraint.indices = {0, 1};
-		constraint.coefficients = {1.0, -1.0};
-		constraint.sense = '=';
-		constraint.rhs = 0.0;
-		model.constraints.push_back(std::move(constraint));
+		AddModelRow(model.rows, {0, 1}, {1.0, -1.0}, '=', 0.0);
 
 		duckdb::vector<double> ray = SolveFallbackRayWithHighs(model);
 

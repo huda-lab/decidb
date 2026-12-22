@@ -164,7 +164,7 @@ the ambiguous status is real (HiGHS MILP), so the feasibility probe stays first.
 Every emitted matrix row records where it came from, so diagnosis reports at the
 user-clause level instead of raw rows.
 
-- **`ConstraintProvenance`** on `ModelConstraint` and `SolverModel::QuadraticConstraint`
+- **`ConstraintProvenance`** of a matrix row (`ModelRows::origins`) and of a `SolverModel::QuadraticConstraint`
   (`src/include/duckdb/decidb/formulation/solver_input.hpp`). Three separate identities, held as one value
   (`origin`, a `DecideRowOrigin`): `source_clause_id` indexes the source display registry
   `SolverModel::constraint_sources`, `repair_group_id` is the elastic grouping identity, and `removal_group_id` the
@@ -192,10 +192,10 @@ user-clause level instead of raw rows.
   to `USER_PARAMETER` unless the planner/operator stamps a rigid role; raw generated
   constraints default to `STRUCTURAL` unless explicitly marked as user mechanism or
   user parameter. The six evaluated-constraint sites start each row from the record the emitter filled
-  (`ClauseProvenance`: `origin`, `kind`, `shape`, `rhs_label`) and place it through one free function,
+  (`EvaluatedConstraint::provenance`: `origin`, `kind`, `shape`, `rhs_label`) and place it through one free function,
   `StampConstraintProvenance` (`group_key`/`group_name` where grouped, `is_aggregate`, `rhs_mechanism_offset`,
   `class_set`, and for the per-row sites `data_row` and `per_kept_row`). A raw row and a native construct carry a
-  provenance of their own, which the builder keeps whole (`KeepProvenance`). The builder stamps no clause text:
+  provenance of their own, which is kept whole. The builder stamps no clause text:
   a clause's `when c per K:` qualifier lives in the source registry alone (`ConstraintSourceInfo::qualifier`, built by
   `InitializeConstraintSourceInfo` in `decide_source_provenance.cpp`), and the
   diagnosis renderer reads it there through `FindConstraintSource`.

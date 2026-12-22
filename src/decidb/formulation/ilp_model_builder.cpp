@@ -287,100 +287,74 @@ const EmittedRows &ClauseEmittedRows(const EvaluatedConstraint &ec, const VarInd
 	return out;
 }
 
-//! F2: the provenance a row of `eval_const` starts from, whether linear or quadratic, aggregate or per-row. Every row
-//! names its clause (`source_clause_id`): an error about a number the model computes quotes it. Everything else is what
-//! a diagnosis reads and is stamped only under DIAGNOSE (SolverInput::diagnose): an ordinary query leaves it at its
-//! default. Under DIAGNOSE the row starts as a copy of the record the emitter filled (EvaluatedConstraint::provenance).
-//! A site builds the row from it, which may remember a typed K (`remember_typed_k`), and then places the row
-//! (StampConstraintProvenance).
-static ConstraintProvenance ClauseProvenance(const SolverInput &input, const EvaluatedConstraint &eval_const) {
-	if (input.diagnose) {
-		return eval_const.provenance;
-	}
-	ConstraintProvenance provenance;
-	provenance.origin.source_clause_id = eval_const.provenance.origin.source_clause_id;
-	return provenance;
+//! What a row keeps of `provenance`: all of it under DIAGNOSE, its clause otherwise.
+static ConstraintProvenance KeptProvenance(const SolverInput &input, const ConstraintProvenance &provenance) {
+	return input.diagnose ? provenance : provenance.ClauseOnly();
 }
 
-//! F2: what only the builder knows of a row it states, stamped only under DIAGNOSE: the group the row sits in and its
-//! name, the classes it stands for, the constant of the LHS the site folded into the RHS, and the data row.
-//! `group_key` defaults to INVALID_INDEX for an ungrouped aggregate row; pass the `when`/`by` group id for a grouped
-//! aggregate row, or the row's group for a per-row row. `row` is the data row a per-row row was emitted at (DIAGNOSE's
-//! `row`); a row that stands for no class set is a kept row, a class of its own (D28). The group's name is the
-//! clause's for `group_key` (EvaluatedConstraint::NameOf), so no site names a group apart from placing a row in it.
+//! What a clause's comparison says of its rows: their sense, and whether a strict `<` / `>` steps their bound to the
+//! next integer, which is exact because the bind-time type gate (DecideShapeCheck::CheckIntegerStep) admits only an
+//! integer-valued left side.
+struct RowComparison {
+	explicit RowComparison(ExpressionType comparison) {
+		switch (comparison) {
+		case ExpressionType::COMPARE_LESSTHAN:
+			strict = true;
+			DUCKDB_EXPLICIT_FALLTHROUGH;
+		case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+			sense = '<';
+			break;
+		case ExpressionType::COMPARE_GREATERTHAN:
+			strict = true;
+			DUCKDB_EXPLICIT_FALLTHROUGH;
+		case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+			sense = '>';
+			break;
+		case ExpressionType::COMPARE_EQUAL:
+			sense = '=';
+			break;
+		default:
+			throw InternalException("Unsupported comparison type in ILP model builder");
+		}
+	}
+	double Bound(double rhs) const {
+		return strict ? DecideStrictBound(sense == '>', rhs) : rhs;
+	}
+
+	char sense;
+	bool strict = false;
+};
+
+//! F2: what only the builder knows of row `e` a clause emits, stamped only under DIAGNOSE.
+//!
 //! `lhs_offset` is the constant part of the LHS that this site folded into the RHS
 //! (`SUM(x + c) >= K` is emitted as `SUM(x) >= K - Sum(c)`). The reconstructed clause
 //! label still renders the LHS the user wrote, constant included, so the RHS it is
 //! quoted against has to be the user's `K` and not the folded one — otherwise the report
 //! names a bound nobody typed. It rides on `rhs_mechanism_offset` alongside whatever a
-//! lowering added, because the reader needs their sum and neither alone.
-static void StampConstraintProvenance(const SolverInput &input, ConstraintProvenance &provenance,
-                                      const EvaluatedConstraint &eval_const,
-                                      idx_t group_key = DConstants::INVALID_INDEX, double lhs_offset = 0.0,
-                                      idx_t row = DConstants::INVALID_INDEX) {
-	if (!input.diagnose) {
-		return;
-	}
+//! lowering added, because the reader needs their sum and neither alone. A strict bound is
+//! remembered as typed for the same reason: a suggestion is quoted against `> K`, not the stepped bound.
+static void StampConstraintProvenance(ConstraintProvenance &provenance, const EvaluatedConstraint &eval_const, idx_t e,
+                                      const RowComparison &comparison, double lhs_offset) {
+	auto &records = eval_const.records;
 	provenance.rhs_mechanism_offset = -lhs_offset;
-	provenance.group_key = group_key;
-	provenance.group_name = eval_const.NameOf(group_key);
+	if (comparison.strict) {
+		provenance.strict = true;
+		provenance.typed_k = records.bounds[e];
+	}
+	const idx_t group_key = records.groups[e];
+	eval_const.StampGroup(provenance, group_key);
 	// Reducer-placement metadata for the diagnosis renderer's SUM(...)-wrapping (Facet B).
 	provenance.is_aggregate = eval_const.lhs_is_aggregate;
-	// The class set group `group_key`'s rows stand for (D28); an ungrouped clause has the one group 0.
+	// The class set group `group_key`'s rows stand for (D28); an ungrouped clause has the one group 0. A scoped easy
+	// MIN/MAX's member row stands for its `by` group's classes, a `per K:` clause's row for its class.
 	idx_t group = group_key == DConstants::INVALID_INDEX ? 0 : group_key;
 	provenance.class_set =
 	    group < eval_const.group_class_set.size() ? eval_const.group_class_set[group] : DConstants::INVALID_INDEX;
-	if (row != DConstants::INVALID_INDEX) {
-		provenance.data_row = row;
+	if (!eval_const.lhs_is_aggregate) {
+		// DIAGNOSE's `row`. A row that stands for no class set is a kept row, a class of its own (D28).
+		provenance.data_row = records.data_rows[e];
 		provenance.per_kept_row = provenance.class_set == DConstants::INVALID_INDEX;
-	}
-}
-
-//! A row a lowering states in flat columns, or a native construct, arrives with its provenance, which states what an
-//! EvaluatedConstraint's sites derive from their group columns, so a clause reads the same in a diagnosis whichever
-//! shape its rows took. Under DIAGNOSE it is kept whole (the `<>` disjunction binary's column too, so the infeasible
-//! removal dial groups the two rows of an aggregate `<>` as a per-row one's); an ordinary query's row names its clause
-//! and carries nothing else, as ClauseProvenance has it.
-static void KeepProvenance(const SolverInput &input, ConstraintProvenance &provenance) {
-	if (input.diagnose) {
-		return;
-	}
-	ConstraintProvenance clause_only;
-	clause_only.origin.source_clause_id = provenance.origin.source_clause_id;
-	provenance = std::move(clause_only);
-}
-
-//! The sense and bound `comparison` gives `row`, whose bound `rhs` has the constant `lhs_offset` of its left side
-//! moved off it already. A strict `<` / `>` steps the bound to the next integer, which is exact because the bind-time
-//! type gate (DecideShapeCheck::CheckIntegerStep) admits only an integer-valued left side; under DIAGNOSE the row
-//! remembers the K the user typed, so a suggestion is quoted against `> K` and not the stepped bound.
-template <class ROW>
-static void ApplyComparison(const SolverInput &input, ROW &row, ExpressionType comparison, double rhs,
-                            double lhs_offset) {
-	bool strict = false;
-	switch (comparison) {
-	case ExpressionType::COMPARE_LESSTHAN:
-		strict = true;
-		DUCKDB_EXPLICIT_FALLTHROUGH;
-	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-		row.sense = '<';
-		break;
-	case ExpressionType::COMPARE_GREATERTHAN:
-		strict = true;
-		DUCKDB_EXPLICIT_FALLTHROUGH;
-	case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-		row.sense = '>';
-		break;
-	case ExpressionType::COMPARE_EQUAL:
-		row.sense = '=';
-		break;
-	default:
-		throw InternalException("Unsupported comparison type in ILP model builder");
-	}
-	row.rhs = strict ? DecideStrictBound(row.sense == '>', rhs) : rhs;
-	if (strict && input.diagnose) {
-		row.provenance.strict = true;
-		row.provenance.typed_k = rhs + lhs_offset;
 	}
 }
 
@@ -411,8 +385,8 @@ SolverModelClass SolverModel::ModelClass() const {
 }
 
 bool SolverModel::ProvesInfeasible() const {
-	for (const auto &row : constraints) {
-		if ((row.indices.empty() && row.constant_fails) || IsUnreachableBound(row.sense, row.rhs)) {
+	for (idx_t r = 0; r < rows.Count(); r++) {
+		if (rows[r].terms.count == 0 || IsUnreachableBound(rows.senses[r], rows.bounds[r])) {
 			return true;
 		}
 	}
@@ -606,34 +580,48 @@ static void BuildModelObjective(SolverModel &model, SolverInput &input, const Va
 	}
 }
 
-// Handle constraints whose LHS reduced to 0 (all coefficients cancelled or
-// all variables folded into column bounds). A tautology is dropped; a
-// violated constant constraint (`0 <= -1`) is KEPT as a coefficient-free row,
-// so the whole model still gets built and retained.
-// Keeping the row is what lets the infeasible-diagnosis engine name and relax
-// the offending clause — it stays a USER_PARAMETER row with its own source
-// provenance, and the elastic weighting already guards an all-zero row. No
-// backend ever sees it: SolverModel::ProvesInfeasible answers the model first.
-static void PushNormalizedConstraint(SolverModel &model, ModelConstraint &&constr) {
-	// A coefficient-free row that fails is kept, with its provenance, so ProvesInfeasible
-	// answers the model and diagnosis can relax the row; one that holds is a tautology.
-	constr.constant_fails = constr.indices.empty() && ConstantRowFails(constr.sense, constr.rhs);
-	if (!constr.indices.empty() || constr.constant_fails) {
-		model.constraints.push_back(std::move(constr));
+idx_t ModelRows::RowOfEntry(idx_t entry) const {
+	return NumericCast<idx_t>(std::upper_bound(starts.begin(), starts.end(), entry) - starts.begin()) - 1;
+}
+
+void ModelRows::Reserve(idx_t rows, idx_t terms) {
+	starts.reserve(starts.size() + rows);
+	senses.reserve(senses.size() + rows);
+	bounds.reserve(bounds.size() + rows);
+	origin_of.reserve(origin_of.size() + rows);
+	columns.reserve(columns.size() + terms);
+	coefficients.reserve(coefficients.size() + terms);
+}
+
+idx_t ModelRows::AddOrigin(bool diagnose, const ConstraintProvenance &provenance) {
+	if (diagnose) {
+		origins.push_back(provenance);
+	} else if (origins.empty() || origins.back().origin.source_clause_id != provenance.origin.source_clause_id) {
+		origins.push_back(provenance.ClauseOnly());
+	}
+	return origins.size() - 1;
+}
+
+void ModelRows::AddTerms(const RowTerms &terms) {
+	columns.insert(columns.end(), terms.columns, terms.columns + terms.count);
+	coefficients.insert(coefficients.end(), terms.coefficients, terms.coefficients + terms.count);
+}
+
+// A clause's left side can reduce to nothing: every coefficient cancelled, or 0 on its rows. The failing row
+// (`0 <= -1`) is kept, not refused here, so the whole model still gets built and retained: the row stays a
+// USER_PARAMETER row with its own provenance, which lets a diagnosis name and relax the clause, and the elastic
+// weighting guards a row of no coefficients. No backend sees it: SolverModel::ProvesInfeasible answers the model first.
+void ModelRows::EndRow(char sense, double rhs, idx_t origin) {
+	if (columns.size() > starts.back() || ConstantRowFails(sense, rhs)) {
+		KeepRow(sense, rhs, origin);
 	}
 }
 
-//! Build, step 3: the raw rows.
-static void BuildModelRawRows(SolverModel &model, SolverInput &input, DecideProfileScope &phase) {
-	// Raw rows: the helpers' definitions, ABS and bilinear links, `<>` disjunctions. They stand before the clauses that
-	// read what they define (a helper's rows before the clause that reads it, an inner helper's before an outer's), the
-	// order the solver reads them in: the same model with a clause's row ahead of its helper's envelope rows solves
-	// two orders of magnitude slower.
-	phase.Next("model.global_rows");
-	for (auto &row : input.global_constraints) {
-		KeepProvenance(input, row.provenance);
-		PushNormalizedConstraint(model, std::move(row));
-	}
+void ModelRows::KeepRow(char sense, double rhs, idx_t origin) {
+	starts.push_back(columns.size());
+	senses.push_back(sense);
+	bounds.push_back(rhs);
+	origin_of.push_back(origin);
 }
 
 //! Build, step 4: the clause rows: the linear rows, the quadratic rows, then the conditional and native rows the
@@ -659,28 +647,14 @@ static void BuildModelClauseRows(SolverModel &model, SolverInput &input, const V
 	// A coefficient of 0 on a row (`cap * x <= -1e-10` where `cap` is 0) leaves the comparison of a constant, which
 	// holds for every value or for none. DuckDB's comparison says which (the admitted ends are all or nothing), not
 	// the builder's tolerance, under diagnosis too; a row that fails is kept for ProvesInfeasible.
-	auto TryFoldPerRowBound = [&](const EvaluatedConstraint &ec, idx_t e, ModelConstraint &constr) -> bool {
-		if (ec.records.admitted_lower.empty()) {
-			return false;
-		}
-		double lower = ec.records.admitted_lower[e];
-		double upper = ec.records.admitted_upper[e];
-		if (constr.indices.empty()) {
-			constr.constant_fails = lower > upper;
-			if (constr.constant_fails) {
-				model.constraints.push_back(std::move(constr));
-			}
-			return true;
-		}
-		if (input.diagnose) {
-			return false;
-		}
-		D_ASSERT(constr.indices.size() == 1); // a bound on one decision: one term, merged by the canonicalizer
+	auto &rows = model.rows;
+	auto FoldPerRowBound = [&](const RowTerms &terms, double lower, double upper) -> bool {
+		D_ASSERT(terms.count == 1); // a bound on one decision: one term, merged by the canonicalizer
 		if (lower == std::numeric_limits<double>::infinity() || upper == -std::numeric_limits<double>::infinity()) {
 			return false;
 		}
 		// The column's box is finite, so an open end (±infinity) leaves it as it is.
-		idx_t col = (idx_t)constr.indices[0];
+		idx_t col = (idx_t)terms.columns[0];
 		model.col_lower[col] = std::max(model.col_lower[col], lower);
 		model.col_upper[col] = std::min(model.col_upper[col], upper);
 		return true;
@@ -690,33 +664,44 @@ static void BuildModelClauseRows(SolverModel &model, SolverInput &input, const V
 	for (auto &eval_const : input.constraints) {
 		const auto written = DecideWrittenClause(input, eval_const.provenance.origin.source_clause_id);
 		auto &records = eval_const.records;
+		const RowComparison comparison(eval_const.comparison_type);
+		const bool bounds_one_decision = !eval_const.lhs_is_aggregate && !records.admitted_lower.empty();
 
 		// The rows the clause emits, read once (ClauseEmittedRows). The builder is their last reader, so it takes them
 		// from the clause, and they are freed with this iteration.
 		ClauseEmittedRows(eval_const, indexer, written);
 		auto emitted = std::move(eval_const.emitted_rows);
+		// An ordinary query's rows share the clause's origin; under DIAGNOSE each row has one of its own.
+		idx_t origin = input.diagnose ? DConstants::INVALID_INDEX : rows.AddOrigin(false, eval_const.provenance);
 		for (idx_t e = 0; e < records.Count(); e++) {
-			ModelConstraint constr;
-			constr.provenance = ClauseProvenance(input, eval_const);
-			auto begin = NumericCast<int64_t>(emitted.offsets[e]);
-			auto end = NumericCast<int64_t>(emitted.offsets[e + 1]);
-			constr.indices.assign(emitted.columns.begin() + begin, emitted.columns.begin() + end);
-			constr.coefficients.assign(emitted.values.begin() + begin, emitted.values.begin() + end);
+			const idx_t begin = emitted.offsets[e];
+			const RowTerms terms(emitted.columns.data() + begin, emitted.values.data() + begin,
+			                     emitted.offsets[e + 1] - begin);
 			// What the left side holds beside its decisions moves to the bound, not dropped: its terms that read no
 			// decision (the `+ 3` of `x + 3 <= K`, the `c` of `SUM(x + c) >= K`) and the constants of the helpers
 			// written into the row.
-			double lhs_offset = records.constants[e];
-			ApplyComparison(input, constr, eval_const.comparison_type, records.bounds[e] - lhs_offset, lhs_offset);
-			// F2: the group is stamped so a diagnosis over a grouped clause names the group its failure sits in
-			// (CollectUnreachableClauses reports one finding per clause, group and row). A per-row row stands for its
-			// data row: a scoped easy MIN/MAX's member row for its `by` group's classes, a `per K:` clause's row for
-			// its class, any other for the row itself.
-			StampConstraintProvenance(input, constr.provenance, eval_const, records.groups[e], lhs_offset,
-			                          eval_const.lhs_is_aggregate ? DConstants::INVALID_INDEX : records.data_rows[e]);
-			if (!eval_const.lhs_is_aggregate && TryFoldPerRowBound(eval_const, e, constr)) {
-				continue;
+			const double lhs_offset = records.constants[e];
+			const double rhs = comparison.Bound(records.bounds[e] - lhs_offset);
+			if (input.diagnose) {
+				auto provenance = eval_const.provenance;
+				StampConstraintProvenance(provenance, eval_const, e, comparison, lhs_offset);
+				origin = rows.AddOrigin(true, provenance);
 			}
-			PushNormalizedConstraint(model, std::move(constr));
+			if (bounds_one_decision) {
+				const double lower = records.admitted_lower[e];
+				const double upper = records.admitted_upper[e];
+				if (terms.count == 0) {
+					if (lower > upper) {
+						rows.KeepRow(comparison.sense, rhs, origin);
+					}
+					continue;
+				}
+				if (!input.diagnose && FoldPerRowBound(terms, lower, upper)) {
+					continue;
+				}
+			}
+			rows.AddTerms(terms);
+			rows.EndRow(comparison.sense, rhs, origin);
 		}
 	}
 
@@ -727,10 +712,11 @@ static void BuildModelClauseRows(SolverModel &model, SolverInput &input, const V
 	// lhs_constant: out, the constant part of the LHS folded into the bound (the linear
 	// path's `lhs_offset`), for the stamp call. written: the clause, for a sum past a DOUBLE.
 	auto BuildQuadraticConstraint = [&](const QuadraticClause &clause, idx_t e, double &lhs_constant,
+	                                    const RowComparison &comparison,
 	                                    const DecideClauseRef &written) -> SolverModel::QuadraticConstraint {
 		const auto &ec = clause.row;
 		SolverModel::QuadraticConstraint qc;
-		qc.provenance = ClauseProvenance(input, ec);
+		qc.provenance = KeptProvenance(input, ec.provenance);
 		std::unordered_map<int, double> linear_accum;
 		std::unordered_map<uint64_t, double> q_accum;
 		auto &records = ec.records;
@@ -772,7 +758,8 @@ static void BuildModelClauseRows(SolverModel &model, SolverInput &input, const V
 
 		// RHS and sense (move constant terms to RHS). A strict `< K` / `> K` steps the bound as the linear path does.
 		lhs_constant = rhs_adjustment;
-		ApplyComparison(input, qc, ec.comparison_type, records.bounds[e] - rhs_adjustment, rhs_adjustment);
+		qc.sense = comparison.sense;
+		qc.rhs = comparison.Bound(records.bounds[e] - rhs_adjustment);
 		return qc;
 	};
 
@@ -780,28 +767,29 @@ static void BuildModelClauseRows(SolverModel &model, SolverInput &input, const V
 	for (auto &quadratic : input.quadratics) {
 		auto &eval_const = quadratic.row;
 		const auto written = DecideWrittenClause(input, eval_const.provenance.origin.source_clause_id);
+		const RowComparison comparison(eval_const.comparison_type);
 		// One QuadraticConstraint per row the clause emits, stamped as a linear row is.
 		for (idx_t e = 0; e < eval_const.records.Count(); e++) {
 			double lhs_constant;
-			auto qc = BuildQuadraticConstraint(quadratic, e, lhs_constant, written);
-			StampConstraintProvenance(input, qc.provenance, eval_const, eval_const.records.groups[e], lhs_constant,
-			                          eval_const.lhs_is_aggregate ? DConstants::INVALID_INDEX
-			                                                      : eval_const.records.data_rows[e]);
+			auto qc = BuildQuadraticConstraint(quadratic, e, lhs_constant, comparison, written);
+			if (input.diagnose) {
+				StampConstraintProvenance(qc.provenance, eval_const, e, comparison, lhs_constant);
+			}
 			model.quadratic_constraints.push_back(std::move(qc));
 		}
 	}
 
 	// The conditional rows and the constructs the chosen backend states itself. Whatever `LowerDecideConstructs` did
-	// not lower arrives here still conditioned; everything it did lower is an ordinary row in `global_constraints`
+	// not lower arrives here still conditioned; everything it did lower is an ordinary row of `global_rows`
 	// above. A model holds one or the other for a given clause, never both.
 	phase.Next("model.general_constraints");
 	model.indicator_constraints = std::move(input.indicator_constraints);
 	for (auto &row : model.indicator_constraints) {
-		KeepProvenance(input, row.provenance);
+		row.provenance = KeptProvenance(input, row.provenance);
 	}
 	model.general_constraints = std::move(input.general_constraints);
 	for (auto &construct : model.general_constraints) {
-		KeepProvenance(input, construct.provenance);
+		construct.provenance = KeptProvenance(input, construct.provenance);
 	}
 }
 
@@ -828,16 +816,19 @@ SolverModel SolverModel::Build(SolverInput &input, const VarIndexer &indexer) {
 
 	phase.Next("model.constraints");
 
-	// The rows the clauses emit, and the raw rows appended after them, reserved once.
-	{
-		idx_t est_rows = input.global_constraints.size();
-		for (auto &ec : input.constraints) {
-			est_rows += ec.records.Count();
-		}
-		model.constraints.reserve(model.constraints.size() + est_rows);
+	// The lowerings' rows: the helpers' definitions, ABS and bilinear links, `<>` disjunctions. They stand before the
+	// clauses that read what they define (a helper's rows before the clause that reads it, an inner helper's before an
+	// outer's), the order the solver reads them in: the same model with a clause's row ahead of its helper's envelope
+	// rows solves two orders of magnitude slower. The clauses' rows are appended, their room made once.
+	model.rows = std::move(input.global_rows);
+	idx_t clause_rows = 0;
+	idx_t clause_terms = 0;
+	for (auto &ec : input.constraints) {
+		clause_rows += ec.records.Count();
+		clause_terms += ec.records.variables.size();
 	}
+	model.rows.Reserve(clause_rows, clause_terms);
 
-	BuildModelRawRows(model, input, phase);
 	BuildModelClauseRows(model, input, indexer, phase);
 
 	// A box inverted by rounding alone is one point. Boxes are derived in floating point from several sources -- a
@@ -866,13 +857,14 @@ SolverModel SolverModel::Build(SolverInput &input, const VarIndexer &indexer) {
 	auto too_large = [&](idx_t source_clause_id) {
 		return DecideTooLargeError(DecideWrittenClause(input, source_clause_id));
 	};
+	auto &rows = model.rows;
+	auto entry_clause = [&](idx_t entry) {
+		return rows[rows.RowOfEntry(entry)].provenance.origin.source_clause_id;
+	};
 	auto column_clause = [&](idx_t col) {
-		for (auto &constr : model.constraints) {
-			if (std::find(constr.indices.begin(), constr.indices.end(), (int)col) != constr.indices.end()) {
-				return constr.provenance.origin.source_clause_id;
-			}
-		}
-		return DConstants::INVALID_INDEX;
+		auto entry = std::find(rows.columns.begin(), rows.columns.end(), (int)col);
+		return entry == rows.columns.end() ? DConstants::INVALID_INDEX
+		                                   : entry_clause(NumericCast<idx_t>(entry - rows.columns.begin()));
 	};
 	for (idx_t i = 0; i < total_vars; i++) {
 		if (!std::isfinite(model.col_lower[i]) || !std::isfinite(model.col_upper[i])) {
@@ -883,11 +875,9 @@ SolverModel SolverModel::Build(SolverInput &input, const VarIndexer &indexer) {
 		}
 	}
 
-	for (auto &constr : model.constraints) {
-		for (auto coefficient : constr.coefficients) {
-			if (!std::isfinite(coefficient)) {
-				throw too_large(constr.provenance.origin.source_clause_id);
-			}
+	for (idx_t i = 0; i < rows.coefficients.size(); i++) {
+		if (!std::isfinite(rows.coefficients[i])) {
+			throw too_large(entry_clause(i));
 		}
 	}
 

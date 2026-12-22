@@ -142,23 +142,18 @@ static void EmitNotEqualRows(SolverInput &input, const VarIndexer &indexer, cons
 
 		// The provenance every shape of this clause carries. `indicator_col` is both the
 		// marker that says "remove-only `<>`" and the key that groups the clause's rows.
-		auto stamp = [&](ModelConstraint &rc) {
-			rc.provenance.kind = ConstraintKind::USER_MECHANISM;
-			rc.provenance.shape = ElasticShape::PER_ROW_DATA;
-			rc.provenance.origin = ec.provenance.origin;
-			rc.provenance.indicator_col = z_col;
-			rc.StampGroup(ec, records.groups[e]);
-		};
+		ConstraintProvenance provenance;
+		provenance.kind = ConstraintKind::USER_MECHANISM;
+		provenance.shape = ElasticShape::PER_ROW_DATA;
+		provenance.origin = ec.provenance.origin;
+		provenance.indicator_col = z_col;
+		ec.StampGroup(provenance, records.groups[e]);
 
 		if (collapse != NECollapse::DISJUNCTION) {
 			bool lower = collapse == NECollapse::LOWER_ONLY;
-			ModelConstraint rc;
-			rc.indices = std::move(indices);
-			rc.coefficients = std::move(coefficients);
-			rc.sense = lower ? '<' : '>';
-			rc.rhs = lower ? k - 1.0 : k + 1.0;
-			stamp(rc);
-			input.global_constraints.push_back(std::move(rc));
+			auto &rows = input.global_rows;
+			rows.AddTerms(RowTerms(indices, coefficients));
+			rows.EndRow(lower ? '<' : '>', lower ? k - 1.0 : k + 1.0, rows.AddOrigin(input.diagnose, provenance));
 			continue;
 		}
 
@@ -176,7 +171,7 @@ static void EmitNotEqualRows(SolverInput &input, const VarIndexer &indexer, cons
 			ic.coefficients = std::move(row_values);
 			ic.sense = sense;
 			ic.rhs = rhs;
-			stamp(ic);
+			ic.provenance = provenance;
 			input.indicator_constraints.push_back(std::move(ic));
 		};
 		// z = 0  =>  LHS <= K - 1
@@ -321,24 +316,20 @@ static void ExpandAggregateNotEqual(SolverInput &input, const VarIndexer &var_in
 				vector<double> coefs = last_value ? std::move(group_coefs) : group_coefs;
 
 				// The provenance both halves carry, whichever shape they end up in.
-				auto stamp = [&](ModelConstraint &rc) {
-					rc.provenance.kind = ConstraintKind::USER_MECHANISM;
-					rc.provenance.origin = ec.provenance.origin;
-					rc.provenance.indicator_col = z_idx;
-					rc.StampGroup(ec, records.groups[g]);
-					rc.provenance.is_aggregate = true;
-				};
+				ConstraintProvenance provenance;
+				provenance.kind = ConstraintKind::USER_MECHANISM;
+				provenance.origin = ec.provenance.origin;
+				provenance.indicator_col = z_idx;
+				ec.StampGroup(provenance, records.groups[g]);
+				provenance.is_aggregate = true;
 
 				// Collapsed: one plain inequality, no indicator and no disjunction left.
 				if (collapse != NECollapse::DISJUNCTION) {
 					bool lower = collapse == NECollapse::LOWER_ONLY;
-					ModelConstraint rc;
-					rc.sense = lower ? '<' : '>';
-					rc.rhs = lower ? rhs - 1.0 : rhs + 1.0;
-					rc.indices = std::move(indices);
-					rc.coefficients = std::move(coefs);
-					stamp(rc);
-					input.global_constraints.push_back(std::move(rc));
+					auto &rows = input.global_rows;
+					rows.AddTerms(RowTerms(indices, coefs));
+					rows.EndRow(lower ? '<' : '>', lower ? rhs - 1.0 : rhs + 1.0,
+					            rows.AddOrigin(input.diagnose, provenance));
 					continue;
 				}
 
@@ -359,7 +350,7 @@ static void ExpandAggregateNotEqual(SolverInput &input, const VarIndexer &var_in
 					ic.coefficients = std::move(row_coefs);
 					ic.sense = sense;
 					ic.rhs = bound;
-					stamp(ic);
+					ic.provenance = provenance;
 					input.indicator_constraints.push_back(std::move(ic));
 				};
 				emit(indices, coefs, 0, '<', rhs - 1.0);

@@ -571,7 +571,7 @@ SinkFinalizeType PhysicalDecide::FinalizeSolveResult(ClientContext &context, Dec
 	// row per group, so this is not a matrix row count — the row count is read back off
 	// the built model (`solve_result.model_constraint_rows`) after the solve below.
 	size_t constraint_specs = solver_input.constraints.size() + solver_input.not_equals.size() +
-	                          solver_input.quadratics.size() + solver_input.global_constraints.size();
+	                          solver_input.quadratics.size() + solver_input.global_rows.Count();
 
 	// H5: slow-solve continuation is ordinary execution behaviour, not diagnosis, so it
 	// runs with or without the prefix. The interactive prompt needs a human, so it falls

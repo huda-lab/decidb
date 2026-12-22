@@ -106,10 +106,18 @@ Formulation families by cost: ABS > composed MIN/MAX > bilinear > `<>` > MIN/MAX
 
 **Memory jumps** (RSS change across the span; *2026-10-30 sweep*, repeat 0, dc809bdb5f in brackets): Q10 formulate
 +939 MiB, build +2,114, Gurobi load +696; Q6 formulate +1,308, build +570; Q3 build +460; Q2 formulate +217, build
-+304; Q4 formulate (+366), build (+264); Q8 keyed mapping (+386, the key `Value`s of § Input and extraction). Q10's
-build adds about 340 bytes per model row beyond 12 bytes per nonzero, so the per-row structure (`ModelConstraint`: two
-heap vectors and a `ConstraintProvenance` with strings and vectors) holds the memory, not the coefficients. Not
-measured further.
++304; Q4 formulate (+366), build (+264); Q8 keyed mapping (+386, the key `Value`s of § Input and extraction). The
+builds of that sweep held each row as an object of about 340 bytes beside its terms.
+
+**The rows as one matrix** (`ModelRows`), against one object per row. Gurobi, `large`, 3 s limit, medians (Q10 of three
+runs, Q4 of two), alternating the builds; the peak includes Gurobi's own model:
+
+| Query | `model.build` (ms) | `solver.cleanup` (ms) | Peak memory (GB) |
+|---|---|---|---|
+| Q10 (6M rows, 14M nonzeros) | 357 → 127 | 404 → 142 | 7.91 → 6.57 |
+| Q4 (1M rows, 6M nonzeros) | 85 → 21 | 21 → 1 | 2.54 → 2.04 |
+
+`GRBaddconstr` per row is unchanged (Q10, 670 → 680 ms).
 
 **A helper decision's box, per instance.** Two groups of 200 rows, `x(REAL)` in [0, 10]; group 1 `v` in [1, 10],
 group 2 in [1e4, 1e5], so the MAX helper's reach is [0, 99.2] and [0, 988,340]. The cover model comes from an

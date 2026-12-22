@@ -396,6 +396,8 @@ void LinearizeReducerValueLinks(SolverInput &input, const VarIndexer &indexer, c
 		const idx_t value_var = link.value_var;
 		// The clause as the user wrote it, quoted once for every group's refusal.
 		const auto written = DecideWrittenClause(input, link.source_clause_id);
+		const idx_t row_origin = input.global_rows.AddOrigin(
+		    input.diagnose, ConstraintProvenance::Structural(DecideRowOrigin::OfClause(link.source_clause_id)));
 		auto &members = link.members;
 		// A member is its expression negated with its constant apart, the shape the extremum link takes; the equality
 		// reads it the same way. Its columns are accumulated: a keyed decision may stand in several terms, and a row
@@ -437,12 +439,9 @@ void LinearizeReducerValueLinks(SolverInput &input, const VarIndexer &indexer, c
 				}
 				MinMaxLinkRow sum;
 				sum_terms.Flush(sum.indices, sum.coefficients);
-				auto rc = sum.LeftHandSide(static_cast<int>(indexer.InstanceColumn(value_var, instance)));
-				rc.sense = link.need_envelope && link.need_closing ? '=' : link.need_envelope ? '>' : '<';
-				rc.rhs = constants;
-				rc.provenance.kind = ConstraintKind::STRUCTURAL;
-				rc.provenance.origin.source_clause_id = link.source_clause_id;
-				input.global_constraints.push_back(std::move(rc));
+				sum.WriteLeftHandSide(input.global_rows, static_cast<int>(indexer.InstanceColumn(value_var, instance)));
+				const char sense = link.need_envelope && link.need_closing ? '=' : link.need_envelope ? '>' : '<';
+				input.global_rows.EndRow(sense, constants, row_origin);
 				RefuseOverflowedReach(input, link, group, instance);
 				continue;
 			}
@@ -470,6 +469,7 @@ void LinearizeReducerValueLinks(SolverInput &input, const VarIndexer &indexer, c
 				spec.blame_var = FirstUnboundedMemberVariable(members, input.lower_bounds, input.upper_bounds);
 			}
 			spec.source_clause_id = link.source_clause_id;
+			spec.row_origin = row_origin;
 			spec.label = link.label;
 			ExtremumMemberSource source;
 			source.count = span.last - span.first;

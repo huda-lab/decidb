@@ -1,4 +1,5 @@
 #include "catch.hpp"
+#include "decidb_clause_records.hpp"
 
 #include "duckdb/common/decide_numeric_policy.hpp"
 #include "duckdb/decidb/diagnostics/decide_diagnostic_engines.hpp"
@@ -43,24 +44,20 @@ SolverModel MakeSingleVarModel(const duckdb::vector<SingleVarRow> &rows) {
 	m.is_binary = {false};
 	m.obj_coeffs = {0.0};
 	for (idx_t i = 0; i < rows.size(); i++) {
-		ModelConstraint c;
-		c.indices = {0};
-		c.coefficients = {rows[i].coeff};
-		c.sense = rows[i].sense;
-		c.rhs = rows[i].rhs;
+		auto provenance = ConstraintProvenance::Structural();
 		// These model query-wide RHS bounds (`x <= 5`), so they are SHARED_SCALAR — a
 		// single editable knob — not per-row data (which routes to a conflict summary).
-		c.provenance.origin.repair_group_id = i;
-		c.provenance.kind = rows[i].kind;
-		c.provenance.shape = ElasticShape::SHARED_SCALAR;
+		provenance.origin.repair_group_id = i;
+		provenance.kind = rows[i].kind;
+		provenance.shape = ElasticShape::SHARED_SCALAR;
 		if (IsRelaxableForElastic(rows[i].kind)) {
 			// Test-built rows must satisfy the same provenance contract as rows emitted
 			// by the physical model builder. Source identity is a separate namespace
 			// from repair grouping even when both happen to be one-to-one here.
-			c.provenance.origin.source_clause_id = m.constraint_sources.size();
+			provenance.origin.source_clause_id = m.constraint_sources.size();
 			m.constraint_sources.push_back(ConstraintSourceInfo());
 		}
-		m.constraints.push_back(std::move(c));
+		AddModelRow(m.rows, {0}, {rows[i].coeff}, rows[i].sense, rows[i].rhs, provenance);
 	}
 	return m;
 }
@@ -91,16 +88,12 @@ SolverModel MakeModel(idx_t num_vars, const duckdb::vector<MultiVarRow> &rows) {
 	m.obj_coeffs.assign(num_vars, 0.0);
 	std::map<idx_t, idx_t> source_by_repair_group;
 	for (const auto &r : rows) {
-		ModelConstraint c;
-		c.indices = {r.var};
-		c.coefficients = {r.coeff};
-		c.sense = r.sense;
-		c.rhs = r.rhs;
-		c.provenance.origin.repair_group_id = r.repair_group_id;
-		c.provenance.kind = r.kind;
-		c.provenance.shape = r.shape;
-		c.provenance.group_key = r.group_key;
-		c.provenance.rhs_label = r.rhs_label;
+		auto provenance = ConstraintProvenance::Structural();
+		provenance.origin.repair_group_id = r.repair_group_id;
+		provenance.kind = r.kind;
+		provenance.shape = r.shape;
+		provenance.group_key = r.group_key;
+		provenance.rhs_label = r.rhs_label;
 		if (IsRelaxableForElastic(r.kind) && r.repair_group_id != DConstants::INVALID_INDEX) {
 			auto source = source_by_repair_group.find(r.repair_group_id);
 			if (source == source_by_repair_group.end()) {
@@ -108,9 +101,9 @@ SolverModel MakeModel(idx_t num_vars, const duckdb::vector<MultiVarRow> &rows) {
 				m.constraint_sources.push_back(ConstraintSourceInfo());
 				source = source_by_repair_group.emplace(r.repair_group_id, source_id).first;
 			}
-			c.provenance.origin.source_clause_id = source->second;
+			provenance.origin.source_clause_id = source->second;
 		}
-		m.constraints.push_back(std::move(c));
+		AddModelRow(m.rows, {r.var}, {r.coeff}, r.sense, r.rhs, provenance);
 	}
 	return m;
 }
@@ -147,10 +140,10 @@ idx_t CountSuggestions(const DecideDiagnostic &diag) {
 }
 
 //! The coefficient on column `col` in `row` (0 if the column is absent).
-double CoeffOn(const ModelConstraint &row, idx_t col) {
-	for (idx_t k = 0; k < row.indices.size(); k++) {
-		if (static_cast<idx_t>(row.indices[k]) == col) {
-			return row.coefficients[k];
+double CoeffOn(const ModelRows::Row &row, idx_t col) {
+	for (idx_t k = 0; k < row.terms.count; k++) {
+		if (static_cast<idx_t>(row.terms.columns[k]) == col) {
+			return row.terms.coefficients[k];
 		}
 	}
 	return 0.0;
@@ -169,16 +162,12 @@ SolverModel MakeNotEqualModel() {
 	m.is_binary = {false, true};
 	m.obj_coeffs = {0.0, 0.0};
 	for (char sense : {'<', '>'}) {
-		ModelConstraint c;
-		c.indices = {0, 1};
-		c.coefficients = {1.0, -14.0};
-		c.sense = sense;
-		c.rhs = sense == '<' ? 2.0 : -10.0;
-		c.provenance.kind = ConstraintKind::USER_MECHANISM;
-		c.provenance.indicator_col = 1;
-		c.provenance.origin.source_clause_id = 0;
-		c.provenance.origin.removal_group_id = 0;
-		m.constraints.push_back(std::move(c));
+		auto provenance = ConstraintProvenance::Structural();
+		provenance.kind = ConstraintKind::USER_MECHANISM;
+		provenance.indicator_col = 1;
+		provenance.origin.source_clause_id = 0;
+		provenance.origin.removal_group_id = 0;
+		AddModelRow(m.rows, {0, 1}, {1.0, -14.0}, sense, sense == '<' ? 2.0 : -10.0, provenance);
 	}
 	ConstraintSourceInfo source;
 	source.canonical_lhs = "x";
@@ -454,15 +443,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		// The shared slack column appears in all three rows of clause 0.
 		idx_t shared_col = elastic.slacks[0].pos_col;
 		for (idx_t r : {0u, 1u, 2u}) {
-			const auto &row = elastic.model.constraints[r];
-			bool found = false;
-			for (idx_t k = 0; k < row.indices.size(); k++) {
-				if (static_cast<idx_t>(row.indices[k]) == shared_col) {
-					found = true;
-					CHECK(row.coefficients[k] == -1.0); // `<` loosens upward (Ax − s ≤ b)
-				}
-			}
-			CHECK(found);
+			CHECK(CoeffOn(elastic.model.rows[r], shared_col) == -1.0); // `<` loosens upward (Ax − s ≤ b)
 		}
 	}
 
@@ -620,8 +601,8 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		                                     {1, 1.0, '>', 12.0, ConstraintKind::STRUCTURAL},
 		                                 });
 		// Each data row's model row is emitted at that row.
-		model.constraints[0].provenance.data_row = 0;
-		model.constraints[1].provenance.data_row = 1;
+		model.rows.origins[0].data_row = 0;
+		model.rows.origins[1].data_row = 1;
 		DecideDiagParams expanded_params = params;
 		expanded_params.slack_scope = "expanded";
 		InfeasibleDiagnosisInput diag_input {model,           row_indexer,     row_labels, row_aux,
@@ -644,8 +625,8 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		    {1.0, '<', 4.0, ConstraintKind::USER_PARAMETER},
 		    {1.0, '>', 10.0, ConstraintKind::STRUCTURAL},
 		});
-		model.constraints[0].provenance.strict = true;
-		model.constraints[0].provenance.typed_k = 5.0;
+		model.rows.origins[0].strict = true;
+		model.rows.origins[0].typed_k = 5.0;
 		InfeasibleDiagnosisInput diag_input {model, indexer, labels, is_aux, kNoGlobalLabels, params, solve_highs};
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
@@ -658,8 +639,8 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		    {1.0, '<', 5.0, ConstraintKind::USER_PARAMETER},
 		    {1.0, '>', 8.0, ConstraintKind::STRUCTURAL},
 		});
-		model.constraints[0].provenance.origin.source_clause_id = 0;
-		model.constraints[0].provenance.shape = ElasticShape::PER_ROW_DATA;
+		model.rows.origins[0].origin.source_clause_id = 0;
+		model.rows.origins[0].shape = ElasticShape::PER_ROW_DATA;
 		ConstraintSourceInfo source;
 		source.canonical_lhs = "CAST(real_x AS DOUBLE)";
 		source.canonical_rhs = "capacity";
@@ -778,13 +759,8 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		                     {0, 1.0, '<', 0.0, ConstraintKind::USER_PARAMETER, 0, ElasticShape::SHARED_SCALAR},
 		                     {1, 1.0, '<', 0.0, ConstraintKind::USER_PARAMETER, 1, ElasticShape::SHARED_SCALAR},
 		                 });
-		ModelConstraint floor; // rigid x + y >= 10
-		floor.indices = {0, 1};
-		floor.coefficients = {1.0, 1.0};
-		floor.sense = '>';
-		floor.rhs = 10.0;
-		floor.provenance.kind = ConstraintKind::STRUCTURAL;
-		model.constraints.push_back(std::move(floor));
+		// rigid x + y >= 10
+		AddModelRow(model.rows, {0, 1}, {1.0, 1.0}, '>', 10.0);
 		model.obj_coeffs = {-1.0, 0.0}; // MAXIMIZE x, minimized as -x
 		const bool written_maximize = true;
 
@@ -904,11 +880,11 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		ElasticModel elastic = BuildElasticModel(model);
 		CHECK(elastic.slacks.empty());
 		CHECK(elastic.model.num_vars == model.num_vars);
-		CHECK(elastic.model.constraints.size() == 2);
+		CHECK(elastic.model.rows.Count() == 2);
 
 		SolverModel dropped = DropRemovalGroups(model, std::set<idx_t> {0});
 		CHECK(dropped.num_vars == model.num_vars);
-		CHECK(dropped.constraints.empty());
+		CHECK(dropped.rows.Count() == 0);
 	}
 
 	SECTION("atomic removal reaches every solver constraint representation") {
@@ -920,10 +896,10 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		model.is_binary = {false, true};
 		model.obj_coeffs = {0.0, 0.0};
 
-		ModelConstraint linear;
-		linear.provenance.origin.removal_group_id = 7;
-		model.constraints.push_back(linear);
-		model.constraints.push_back(ModelConstraint()); // retained control row
+		auto provenance = ConstraintProvenance::Structural();
+		provenance.origin.removal_group_id = 7;
+		AddModelRow(model.rows, {}, {}, '<', 0.0, provenance);
+		AddModelRow(model.rows, {}, {}, '<', 0.0); // retained control row
 
 		SolverModel::QuadraticConstraint quadratic;
 		quadratic.provenance.origin.removal_group_id = 7;
@@ -941,7 +917,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		model.general_constraints.push_back(GeneralConstraint());
 
 		SolverModel dropped = DropRemovalGroups(model, std::set<idx_t> {7});
-		CHECK(dropped.constraints.size() == 1);
+		CHECK(dropped.rows.Count() == 1);
 		CHECK(dropped.quadratic_constraints.size() == 1);
 		CHECK(dropped.indicator_constraints.size() == 1);
 		CHECK(dropped.general_constraints.size() == 1);
@@ -949,45 +925,37 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 
 	SECTION("atomic removal of the row that proved infeasibility leaves a solvable model") {
 		SolverModel model = MakeNotEqualModel();
-		model.constraints.clear();
-		ModelConstraint impossible;
-		impossible.sense = '<';
-		impossible.rhs = -1.0;
-		impossible.constant_fails = true;
-		impossible.provenance.origin.source_clause_id = 0;
-		impossible.provenance.origin.removal_group_id = 0;
-		model.constraints.push_back(std::move(impossible));
+		model.rows = ModelRows();
+		auto provenance = ConstraintProvenance::Structural();
+		provenance.origin.source_clause_id = 0;
+		provenance.origin.removal_group_id = 0;
+		AddModelRow(model.rows, {}, {}, '<', -1.0, provenance);
 		CHECK(model.ProvesInfeasible());
 		SolverModel dropped = DropRemovalGroups(model, std::set<idx_t> {0});
-		CHECK(dropped.constraints.empty());
+		CHECK(dropped.rows.Count() == 0);
 		CHECK(!dropped.ProvesInfeasible());
 	}
 
 	SECTION("a model proves itself infeasible by a failing empty row, an unreachable bound or an inverted box") {
 		const double inf = std::numeric_limits<double>::infinity();
 		SolverModel model = MakeNotEqualModel();
-		model.constraints.clear();
+		model.rows = ModelRows();
 		REQUIRE(!model.ProvesInfeasible());
 
-		ModelConstraint holds; // 0 <= 1
-		holds.sense = '<';
-		holds.rhs = 1.0;
-		model.constraints.push_back(holds);
-		ModelConstraint vacuous; // x <= +inf
-		vacuous.indices = {0};
-		vacuous.coefficients = {1.0};
-		vacuous.sense = '<';
-		vacuous.rhs = inf;
-		model.constraints.push_back(vacuous);
+		const idx_t origin = model.rows.AddOrigin(true, ConstraintProvenance::Structural());
+		model.rows.EndRow('<', 1.0, origin); // 0 <= 1 holds, so it is no row
+		CHECK(model.rows.Count() == 0);
+		// x <= +inf
+		AddModelRow(model.rows, {0}, {1.0}, '<', inf);
 		CHECK(!model.ProvesInfeasible());
 
-		SolverModel failing = model; // 0 <= -1, judged as it was built
-		failing.constraints[0].rhs = -1.0;
-		failing.constraints[0].constant_fails = true;
+		SolverModel failing = model;
+		failing.rows.EndRow('<', -1.0, origin); // 0 <= -1
+		CHECK(failing.rows.Count() == 2);
 		CHECK(failing.ProvesInfeasible());
 
 		SolverModel unreachable = model; // x >= +inf
-		unreachable.constraints[1].sense = '>';
+		unreachable.rows.senses[0] = '>';
 		CHECK(unreachable.ProvesInfeasible());
 
 		SolverModel quadratic = model; // x^2 = -inf
@@ -1018,13 +986,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		// so the only fix is to drop the `<>` — reported as a DROP edit.
 		SolverModel model = MakeNotEqualModel();
 		for (char sense : {'<', '>'}) { // rigid x <= 3 AND x >= 3  → x == 3
-			ModelConstraint pin;
-			pin.indices = {0};
-			pin.coefficients = {1.0};
-			pin.sense = sense;
-			pin.rhs = 3.0;
-			pin.provenance.kind = ConstraintKind::STRUCTURAL;
-			model.constraints.push_back(std::move(pin));
+			AddModelRow(model.rows, {0}, {1.0}, sense, 3.0);
 		}
 		InfeasibleDiagnosisInput diag_input {model,           ne_indexer, ne_labels,  ne_aux,
 		                                     kNoGlobalLabels, params,     solve_highs};
@@ -1041,21 +1003,13 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		// it. Loosening the cap or dropping the `<>` both work, so the engine loosens
 		// and never drops because the minimum removal count is zero.
 		SolverModel model = MakeNotEqualModel();
-		ModelConstraint cap; // editable x <= 3
-		cap.indices = {0};
-		cap.coefficients = {1.0};
-		cap.sense = '<';
-		cap.rhs = 3.0;
-		cap.provenance.kind = ConstraintKind::USER_PARAMETER;
-		cap.provenance.shape = ElasticShape::SHARED_SCALAR;
-		model.constraints.push_back(std::move(cap));
-		ModelConstraint floor; // rigid x >= 3
-		floor.indices = {0};
-		floor.coefficients = {1.0};
-		floor.sense = '>';
-		floor.rhs = 3.0;
-		floor.provenance.kind = ConstraintKind::STRUCTURAL;
-		model.constraints.push_back(std::move(floor));
+		// editable x <= 3
+		auto provenance = ConstraintProvenance::Structural();
+		provenance.kind = ConstraintKind::USER_PARAMETER;
+		provenance.shape = ElasticShape::SHARED_SCALAR;
+		AddModelRow(model.rows, {0}, {1.0}, '<', 3.0, provenance);
+		// rigid x >= 3
+		AddModelRow(model.rows, {0}, {1.0}, '>', 3.0);
 
 		InfeasibleDiagnosisInput diag_input {model,           ne_indexer, ne_labels,  ne_aux,
 		                                     kNoGlobalLabels, params,     solve_highs};
@@ -1089,13 +1043,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		SolverModel model = MakeNotEqualModel(); // col 1 = disjunction binary, indicator_col = 1
 		model.constraint_sources[0].canonical_lhs = "SUM(x)";
 		for (char sense : {'<', '>'}) { // pin x == 3 (the forbidden value)
-			ModelConstraint pin;
-			pin.indices = {0};
-			pin.coefficients = {1.0};
-			pin.sense = sense;
-			pin.rhs = 3.0;
-			pin.provenance.kind = ConstraintKind::STRUCTURAL;
-			model.constraints.push_back(std::move(pin));
+			AddModelRow(model.rows, {0}, {1.0}, sense, 3.0);
 		}
 		InfeasibleDiagnosisInput diag_input {model,  agg_indexer, agg_labels, agg_aux, agg_input.global_variable_labels,
 		                                     params, solve_highs};

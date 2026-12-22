@@ -16,7 +16,6 @@ any task in these todo files.
   2. Leave both loaders as they are, reading rows out of the matrix.
 - **Recommendation.** Option 1, if the loaders get shorter. The case is less code; the time is a side effect.
 - **Change.** `GurobiSession::Load` and the HiGHS loader, and the paragraph of `findings.md`.
-- **Needs.** EXE-3.
 - **Done when.** Both loaders are shorter, the goldens are unchanged on both backends, and the tests pass:
   `./test/decide/run_tests.sh -n 2 -k s07_solver`.
 

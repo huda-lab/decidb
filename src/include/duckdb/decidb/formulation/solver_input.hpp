@@ -235,9 +235,17 @@ struct ConstraintProvenance {
 
 	//! The provenance of a row the model states for its own sake: a mechanism's row or a native construct, which no
 	//! parameter of the user's clause repairs.
-	static ConstraintProvenance Structural() {
+	static ConstraintProvenance Structural(DecideRowOrigin origin = DecideRowOrigin()) {
 		ConstraintProvenance provenance;
 		provenance.kind = ConstraintKind::STRUCTURAL;
+		provenance.origin = origin;
+		return provenance;
+	}
+	//! What an ordinary query keeps of a row's provenance: the clause it came from, which an error names. The rest is
+	//! for a diagnosis.
+	ConstraintProvenance ClauseOnly() const {
+		ConstraintProvenance provenance;
+		provenance.origin.source_clause_id = origin.source_clause_id;
 		return provenance;
 	}
 };
@@ -336,6 +344,13 @@ struct EvaluatedConstraint {
 	//! The name of group `group` (INVALID_INDEX: none), none for a group of no key.
 	GroupName NameOf(idx_t group) const {
 		return group < group_names.size() ? group_names[group] : GroupName();
+	}
+
+	//! Place a row of this clause in group `group` (INVALID_INDEX: none), so that a diagnosis names it. Every row a
+	//! repair can reach is placed here, whichever shape a lowering gave it.
+	void StampGroup(ConstraintProvenance &provenance, idx_t group) const {
+		provenance.group_key = group;
+		provenance.group_name = NameOf(group);
 	}
 };
 
@@ -539,28 +554,68 @@ inline bool DeclaresGeneralConstraint(const SolverConstructSupport &constructs, 
 	return false;
 }
 
-//! A linear row in flat columns: sum(coefficients[i] * x[indices[i]]) <sense> rhs. A lowering states its rows in this
-//! form (SolverInput::global_constraints) and the model holds every row in it (SolverModel::constraints).
-struct ModelConstraint {
-	vector<int> indices;
-	vector<double> coefficients;
-	char sense = '<'; //!< '<' (<=), '>' (>=), '=' (==)
-	double rhs = 0.0;
-	//! Which clause the row came from. A row built from an `EvaluatedConstraint` gets its group from the record's
-	//! `groups` / `group_names`; a row a lowering states has to state them (StampGroup), so that changing a row's shape
-	//! never changes what a diagnosis calls it. `indicator_col` is the `<>` disjunction binary the row belongs to. A
-	//! row no clause owns is STRUCTURAL.
-	ConstraintProvenance provenance = ConstraintProvenance::Structural();
-	//! A row with no terms is the constant comparison `0 <sense> rhs`, judged once as the model is built
-	//! (ConstantRowFails, or DuckDB's own comparison for a bound on one decision): the builder keeps it only
-	//! when it fails, and SolverModel::ProvesInfeasible reads this verdict.
-	bool constant_fails = false;
-
-	//! Place this row in group `group` of `ec`'s clause (INVALID_INDEX: none), named as `ec` names it.
-	void StampGroup(const EvaluatedConstraint &ec, idx_t group) {
-		provenance.group_key = group;
-		provenance.group_name = ec.NameOf(group);
+//! The terms of one row, read in place: coefficients[i] * x[columns[i]] for each i < count.
+struct RowTerms {
+	RowTerms(const int *columns, const double *coefficients, idx_t count)
+	    : columns(columns), coefficients(coefficients), count(count) {
 	}
+	RowTerms(const vector<int> &columns, const vector<double> &coefficients)
+	    : columns(columns.data()), coefficients(coefficients.data()), count(columns.size()) {
+	}
+
+	const int *columns;
+	const double *coefficients;
+	idx_t count;
+};
+
+//! Linear rows in flat columns, in compressed sparse row form: row r is sum(coefficients[i] * x[columns[i]]) <sense>
+//! rhs over the i in [starts[r], starts[r + 1]). The lowerings append theirs to SolverInput::global_rows, and the
+//! model takes that matrix and appends the clauses' rows (SolverModel::rows). A row is written once, its terms and then
+//! its end; to change the terms of a finished one, write the matrix again.
+struct ModelRows {
+	struct Row {
+		RowTerms terms;
+		char sense; //!< '<' (<=), '>' (>=), '=' (==)
+		double rhs;
+		const ConstraintProvenance &provenance;
+	};
+
+	vector<idx_t> starts {0};
+	vector<int> columns;
+	vector<double> coefficients;
+	vector<char> senses;
+	vector<double> bounds;
+	//! Where the rows came from, and each row's entry (AddOrigin).
+	vector<ConstraintProvenance> origins;
+	vector<idx_t> origin_of;
+
+	idx_t Count() const {
+		return senses.size();
+	}
+	Row operator[](idx_t r) const {
+		const idx_t begin = starts[r];
+		return {RowTerms(columns.data() + begin, coefficients.data() + begin, starts[r + 1] - begin), senses[r],
+		        bounds[r], origins[origin_of[r]]};
+	}
+	//! The row that holds entry `entry` of `columns`.
+	idx_t RowOfEntry(idx_t entry) const;
+
+	//! Make room for `rows` more rows of `terms` terms in all.
+	void Reserve(idx_t rows, idx_t terms);
+	//! The entry of a row that comes from `provenance`. An ordinary query reads only the clause, so there the rows of
+	//! one clause share an entry; under DIAGNOSE the entry holds all of it.
+	idx_t AddOrigin(bool diagnose, const ConstraintProvenance &provenance);
+	//! Add a term to the row being written.
+	void AddTerm(int column, double coefficient) {
+		columns.push_back(column);
+		coefficients.push_back(coefficient);
+	}
+	void AddTerms(const RowTerms &terms);
+	//! End the row being written. One with no terms is the constant comparison `0 <sense> rhs`: it is kept when it
+	//! fails (ConstantRowFails) and dropped when it holds, so a row of the model with no terms is one that fails.
+	void EndRow(char sense, double rhs, idx_t origin);
+	//! End the row being written and keep it, whatever terms it has.
+	void KeepRow(char sense, double rhs, idx_t origin);
 };
 
 //! A row, conditioned: it holds whenever `binary_column == binary_value`, and says nothing otherwise. This is the
@@ -571,7 +626,12 @@ struct ModelConstraint {
 //! written; on one that does not, `LowerDecideConstructs` keeps the row and adds a Big-M term that switches it. It is
 //! a row, so a diagnosis reaches it: exact grouped omission filters these alongside matrix rows, quadratic rows and
 //! native general constraints.
-struct IndicatorConstraint : public ModelConstraint {
+struct IndicatorConstraint {
+	vector<int> indices;
+	vector<double> coefficients;
+	char sense = '<';
+	double rhs = 0.0;
+	ConstraintProvenance provenance = ConstraintProvenance::Structural();
 	int binary_column = -1;
 	int binary_value = 1;
 };
@@ -754,8 +814,8 @@ struct SolverInput {
 	//! McCormick, …). Surfaced via BuildColumnProvenance onto the global column.
 	vector<string> global_variable_labels;
 
-	//! The rows a lowering states, in flat columns (the global variables' included).
-	vector<ModelConstraint> global_constraints;
+	//! The rows the lowerings state, in flat columns (the global variables' included).
+	ModelRows global_rows;
 
 	//! The classes a scoped clause's group stands for (language/guide.md §8.1, D28),
 	//! referenced by `EvaluatedConstraint::group_class_set`.

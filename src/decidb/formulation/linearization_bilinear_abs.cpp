@@ -89,15 +89,11 @@ void LinearizeBilinear(SolverInput &input, const VarIndexer &indexer, const Form
 		const idx_t absent = mapping_scope == DecideVarScope::KEYED
 		                         ? indexer.keyed_mappings[indexer.var_keyed_mapping_idx[link.aux_idx]].absent_class
 		                         : DConstants::INVALID_INDEX;
-		auto emit = [&](vector<int> indices, vector<double> coefficients, char sense, double rhs) {
-			ModelConstraint row;
-			row.indices = std::move(indices);
-			row.coefficients = std::move(coefficients);
-			row.sense = sense;
-			row.rhs = rhs;
-			row.provenance.kind = ConstraintKind::STRUCTURAL;
-			row.provenance.origin = link.origin;
-			input.global_constraints.push_back(std::move(row));
+		auto &rows = input.global_rows;
+		const idx_t row_origin = rows.AddOrigin(input.diagnose, ConstraintProvenance::Structural(link.origin));
+		auto emit = [&](const vector<int> &indices, const vector<double> &coefficients, char sense, double rhs) {
+			rows.AddTerms(RowTerms(indices, coefficients));
+			rows.EndRow(sense, rhs, row_origin);
 		};
 		vector<ProductInstance> products;
 		for (idx_t instance = 0; instance < indexer.NumInstances(link.aux_idx); instance++) {
@@ -244,13 +240,6 @@ double ReadAbsArgument(const AbsLinkSpec &link, const VarIndexer &indexer, idx_t
 	return records.EffectiveBound(e);
 }
 
-//! The row's provenance, which every row of an ABS carries as the clause it was written in does.
-void StampAbsRow(ModelConstraint &row, const EvaluatedConstraint &operand, idx_t e) {
-	row.provenance.kind = ConstraintKind::STRUCTURAL;
-	row.provenance.origin = operand.provenance.origin;
-	row.StampGroup(operand, operand.records.groups[e]);
-}
-
 //! The lowered form: a sign indicator `y` per instance of the auxiliary and two Big-M rows that pin `aux = |inner|`
 //! from above, which the lower envelope (EmitAbsEnvelopes) pins from below:
 //!   aux - inner <= A1 * (1 - y)     (y = 1 pins aux = inner)
@@ -264,6 +253,9 @@ void ExpandAbs(SolverInput &input, const VarIndexer &indexer, const AbsLinkSpec 
 	D_ASSERT(!link.range_unbounded);
 	const auto &operand = link.operand;
 	const auto written = DecideWrittenClause(input, operand.provenance.origin.source_clause_id);
+	auto &rows = input.global_rows;
+	const idx_t row_origin =
+	    rows.AddOrigin(input.diagnose, ConstraintProvenance::Structural(operand.provenance.origin));
 	const double relax_neg = 2.0 * std::max(0.0, -link.inner_lo); // A1
 	const double relax_pos = 2.0 * std::max(0.0, link.inner_hi);  // A2
 	SparseCoeffAccumulator argument;
@@ -276,32 +268,18 @@ void ExpandAbs(SolverInput &input, const VarIndexer &indexer, const AbsLinkSpec 
 		const int sign = static_cast<int>(AddGlobalBinaryAux(input, indexer, 0.0, link.label));
 
 		// `aux + sum c x + A1 * y <= k + A1`, which is `aux - inner <= A1 * (1 - y)`.
-		ModelConstraint pin_inner;
-		pin_inner.indices.push_back(aux);
-		pin_inner.coefficients.push_back(1.0);
-		pin_inner.indices.insert(pin_inner.indices.end(), columns.begin(), columns.end());
-		pin_inner.coefficients.insert(pin_inner.coefficients.end(), coefficients.begin(), coefficients.end());
-		pin_inner.indices.push_back(sign);
-		pin_inner.coefficients.push_back(relax_neg);
-		pin_inner.sense = '<';
-		pin_inner.rhs = k + relax_neg;
-		StampAbsRow(pin_inner, operand, e);
-		input.global_constraints.push_back(std::move(pin_inner));
+		rows.AddTerm(aux, 1.0);
+		rows.AddTerms(RowTerms(columns, coefficients));
+		rows.AddTerm(sign, relax_neg);
+		rows.EndRow('<', k + relax_neg, row_origin);
 
 		// `aux - sum c x - A2 * y <= -k`, which is `aux + inner <= A2 * y`.
-		ModelConstraint pin_negated;
-		pin_negated.indices.push_back(aux);
-		pin_negated.coefficients.push_back(1.0);
+		rows.AddTerm(aux, 1.0);
 		for (idx_t t = 0; t < columns.size(); t++) {
-			pin_negated.indices.push_back(columns[t]);
-			pin_negated.coefficients.push_back(-coefficients[t]);
+			rows.AddTerm(columns[t], -coefficients[t]);
 		}
-		pin_negated.indices.push_back(sign);
-		pin_negated.coefficients.push_back(-relax_pos);
-		pin_negated.sense = '<';
-		pin_negated.rhs = -k;
-		StampAbsRow(pin_negated, operand, e);
-		input.global_constraints.push_back(std::move(pin_negated));
+		rows.AddTerm(sign, -relax_pos);
+		rows.EndRow('<', -k, row_origin);
 	}
 }
 
@@ -314,6 +292,9 @@ void StateAbsNatively(SolverInput &input, const VarIndexer &indexer, const Insta
                       const AbsLinkSpec &link) {
 	const auto &operand = link.operand;
 	const auto written = DecideWrittenClause(input, operand.provenance.origin.source_clause_id);
+	auto &rows = input.global_rows;
+	const idx_t row_origin =
+	    rows.AddOrigin(input.diagnose, ConstraintProvenance::Structural(operand.provenance.origin));
 	SparseCoeffAccumulator argument;
 	for (idx_t e = 0; e < operand.records.Count(); e++) {
 		// `t = inner`, boxed by THIS ROW's own reach -- the same per-row walk native MIN/MAX boxes its argument
@@ -347,16 +328,9 @@ void StateAbsNatively(SolverInput &input, const VarIndexer &indexer, const Insta
 			t_idx = AddGlobalContinuousAux(input, indexer, inner_range, 0.0);
 
 			// `t - inner = 0` with `inner = k - sum c_t x_t` is `t + sum c_t x_t = k`.
-			ModelConstraint link_row;
-			link_row.indices.push_back(static_cast<int>(t_idx));
-			link_row.coefficients.push_back(1.0);
-			link_row.indices.insert(link_row.indices.end(), columns.begin(), columns.end());
-			link_row.coefficients.insert(link_row.coefficients.end(), coefficients.begin(), coefficients.end());
-			link_row.sense = '=';
-			link_row.rhs = k;
-			link_row.provenance.kind = ConstraintKind::STRUCTURAL;
-			link_row.provenance.origin = operand.provenance.origin;
-			input.global_constraints.push_back(std::move(link_row));
+			rows.AddTerm(static_cast<int>(t_idx), 1.0);
+			rows.AddTerms(RowTerms(columns, coefficients));
+			rows.EndRow('=', k, row_origin);
 		}
 
 		GeneralConstraint gc;

@@ -99,14 +99,14 @@ void AppendDouble(std::string &out, double v) {
 	out += buf;
 }
 
-void AppendSparseRow(std::string &out, const vector<int> &indices, const vector<double> &coefficients) {
-	vector<std::pair<int, double>> terms;
-	terms.reserve(indices.size());
-	for (idx_t i = 0; i < indices.size() && i < coefficients.size(); i++) {
-		terms.emplace_back(indices[i], coefficients[i]);
+void AppendSparseRow(std::string &out, const RowTerms &terms) {
+	vector<std::pair<int, double>> sorted;
+	sorted.reserve(terms.count);
+	for (idx_t i = 0; i < terms.count; i++) {
+		sorted.emplace_back(terms.columns[i], terms.coefficients[i]);
 	}
-	std::sort(terms.begin(), terms.end());
-	for (auto &term : terms) {
+	std::sort(sorted.begin(), sorted.end());
+	for (auto &term : sorted) {
 		out += " " + std::to_string(term.first) + ":";
 		AppendDouble(out, term.second);
 	}
@@ -150,7 +150,7 @@ void DumpSolverModel(const SolverModel &model) {
 	std::string out = "=== DECIDB MODEL DUMP ===\n";
 	out += "sense: minimize\n";
 	out += "num_vars: " + std::to_string(model.num_vars) + "\n";
-	out += "num_rows: " + std::to_string(model.constraints.size()) + "\n";
+	out += "num_rows: " + std::to_string(model.rows.Count()) + "\n";
 	out += "num_qrows: " + std::to_string(model.quadratic_constraints.size()) + "\n";
 	out += "num_genconstrs: " + std::to_string(model.general_constraints.size()) + "\n";
 	out += "num_indconstrs: " + std::to_string(model.indicator_constraints.size()) + "\n";
@@ -182,12 +182,12 @@ void DumpSolverModel(const SolverModel &model) {
 		}
 	}
 
-	for (idx_t r = 0; r < model.constraints.size(); r++) {
-		auto &constr = model.constraints[r];
+	for (idx_t r = 0; r < model.rows.Count(); r++) {
+		const auto constr = model.rows[r];
 		out += "row " + std::to_string(r) + ": sense=" + std::string(1, constr.sense) + " rhs=";
 		AppendDouble(out, constr.rhs);
-		out += " nnz=" + std::to_string(constr.indices.size()) + " |";
-		AppendSparseRow(out, constr.indices, constr.coefficients);
+		out += " nnz=" + std::to_string(constr.terms.count) + " |";
+		AppendSparseRow(out, constr.terms);
 		out += "\n";
 	}
 
@@ -196,7 +196,7 @@ void DumpSolverModel(const SolverModel &model) {
 		out += "qrow " + std::to_string(r) + ": sense=" + std::string(1, qc.sense) + " rhs=";
 		AppendDouble(out, qc.rhs);
 		out += " |";
-		AppendSparseRow(out, qc.linear_indices, qc.linear_coefficients);
+		AppendSparseRow(out, RowTerms(qc.linear_indices, qc.linear_coefficients));
 		out += " |";
 		vector<std::pair<std::pair<int, int>, double>> q_terms;
 		q_terms.reserve(qc.q_coefficients.size());
@@ -233,7 +233,7 @@ void DumpSolverModel(const SolverModel &model) {
 		       "==" + std::to_string(ic.binary_value) + " sense=" + std::string(1, ic.sense) + " rhs=";
 		AppendDouble(out, ic.rhs);
 		out += " |";
-		AppendSparseRow(out, ic.indices, ic.coefficients);
+		AppendSparseRow(out, RowTerms(ic.indices, ic.coefficients));
 		out += "\n";
 	}
 
@@ -262,10 +262,9 @@ bool ModelHoldsNumberOutOfRange(const SolverModel &model) {
 	    std::any_of(model.col_upper.begin(), model.col_upper.end(), IsLargeUpperBound)) {
 		return true;
 	}
-	for (auto &row : model.constraints) {
-		if (IsLargeTotal(row.rhs) || AnyLargeCoefficient(row.coefficients)) {
-			return true;
-		}
+	if (std::any_of(model.rows.bounds.begin(), model.rows.bounds.end(), IsLargeTotal) ||
+	    AnyLargeCoefficient(model.rows.coefficients)) {
+		return true;
 	}
 	for (auto &row : model.quadratic_constraints) {
 		if (IsLargeTotal(row.rhs) || AnyLargeCoefficient(row.linear_coefficients) ||
@@ -454,13 +453,9 @@ SolverResult SolveModel(SolverInput &input, const VarIndexer &indexer, SolverBac
 	phase.Next("solver.validate_and_dump");
 	AssertBackendAcceptsBuiltModel(model, backend);
 	if (DecideProfileScope::Enabled()) {
-		idx_t nonzeros = 0;
-		for (const auto &row : model.constraints) {
-			nonzeros += row.indices.size();
-		}
 		DecideProfileScope::Counter("model.variables", model.num_vars);
-		DecideProfileScope::Counter("model.linear_rows", model.constraints.size());
-		DecideProfileScope::Counter("model.linear_nonzeros", nonzeros);
+		DecideProfileScope::Counter("model.linear_rows", model.rows.Count());
+		DecideProfileScope::Counter("model.linear_nonzeros", model.rows.columns.size());
 		DecideProfileScope::Counter("model.quadratic_rows", model.quadratic_constraints.size());
 		DecideProfileScope::Counter("model.objective_q_nonzeros", model.q_vals.size());
 		DecideProfileScope::Counter("model.general_constraints", model.general_constraints.size());
@@ -477,7 +472,7 @@ SolverResult SolveModel(SolverInput &input, const VarIndexer &indexer, SolverBac
 	// off the built model because the pre-expansion inputs are not a row count at all: one
 	// per-row spec becomes a row per data row, one grouped spec a row per group. Captured here,
 	// before any `std::move(model)` below.
-	idx_t built_constraint_rows = model.constraints.size() + model.quadratic_constraints.size() +
+	idx_t built_constraint_rows = model.rows.Count() + model.quadratic_constraints.size() +
 	                              model.general_constraints.size() + model.indicator_constraints.size();
 	// A model with no solution is answered here, retaining it for diagnosis, rather than
 	// handed to a backend (SolverModel::ProvesInfeasible). On an unprefixed statement the

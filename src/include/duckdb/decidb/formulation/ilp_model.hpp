@@ -305,8 +305,8 @@ struct SolverModel {
 	vector<GeneralConstraint> general_constraints;
 	vector<IndicatorConstraint> indicator_constraints;
 
-	//! Constraints (linear)
-	vector<ModelConstraint> constraints;
+	//! The linear rows: the lowerings' (SolverInput::global_rows), then the clauses'.
+	ModelRows rows;
 
 	//! The classes a scoped clause's group stands for, by ConstraintProvenance::class_set
 	//! (SolverInput::class_sets, moved here by Build).
@@ -335,8 +335,8 @@ struct SolverModel {
 	};
 	vector<QuadraticConstraint> quadratic_constraints;
 
-	//! True when the model has no solution and needs no solver to say so: a coefficient-free
-	//! row that fails (ConstantRowFails), a row no finite assignment reaches
+	//! True when the model has no solution and needs no solver to say so: a row with no
+	//! terms, which is kept only when it fails (ModelRows::EndRow), a row no finite assignment reaches
 	//! (IsUnreachableBound), or an inverted column box. Such a model is not hard, it is
 	//! empty, and no backend contract says it must accept one (HiGHS errors on load). Every
 	//! solve asks this first and answers INFEASIBLE without a backend; the rows stay in the
@@ -348,8 +348,7 @@ struct SolverModel {
 	void ClearObjective();
 
 	//! Build a SolverModel from a SolverInput (the shared model-building logic).
-	//! Takes a non-const reference because raw global constraints are moved out of `input`
-	//! into `model.constraints` to avoid deep copies.
+	//! Takes a non-const reference because the lowerings' rows are moved out of `input` into `model.rows`.
 	//! `indexer` must already be constructed for `input` (typically built once in
 	//! PhysicalDecide::Finalize() and threaded through).
 	static SolverModel Build(SolverInput &input, const VarIndexer &indexer);

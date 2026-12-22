@@ -19,6 +19,6 @@ files.
   saves, and its risk. Correct the docs that are wrong as part of this task.
 - **Recommendation.** The owner picks from the list. Each pick becomes a task in the todo of the stage that owns it, one
   sitting each, and joins the queue before the tests are pinned.
-- **Needs.** EXE-3, EXE-4 and EXE-7, which change the code it reads.
+- **Needs.** EXE-4 and EXE-7, which change the code it reads.
 - **Done when.** The owner has ruled on each finding, the picks are tasks in the queue, and `architecture.md` matches
   the code.

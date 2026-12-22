@@ -135,18 +135,17 @@ static void FlatColumnBox(const SolverInput &input, const FormulationBox &box, c
 //! and names the offending column when the box that end depends on is open — there is no
 //! Big-M then, and the query is refused rather than given a constant.
 static bool FlatRowReach(const SolverInput &input, const FormulationBox &box, const VarIndexer &indexer,
-                         const vector<int> &indices, const vector<double> &coefficients, bool hi_end, double &reach,
-                         idx_t &blame_col) {
+                         const RowTerms &terms, bool hi_end, double &reach, idx_t &blame_col) {
 	reach = 0.0;
-	for (idx_t k = 0; k < indices.size(); k++) {
-		double c = coefficients[k]; // nonzero: an emitted row states only nonzero coefficients
+	for (idx_t k = 0; k < terms.count; k++) {
+		double c = terms.coefficients[k]; // nonzero: an emitted row states only nonzero coefficients
 		double lo, hi;
-		FlatColumnBox(input, box, indexer, indices[k], lo, hi);
+		FlatColumnBox(input, box, indexer, terms.columns[k], lo, hi);
 		// A negative coefficient swaps which end of the box feeds which end of the term,
 		// so the sign has to be respected before an end is blamed.
 		double end = (c > 0.0) == hi_end ? hi : lo;
 		if (DecideIsOpenAbove(end) || DecideIsOpenBelow(end)) {
-			blame_col = static_cast<idx_t>(indices[k]);
+			blame_col = static_cast<idx_t>(terms.columns[k]);
 			return false;
 		}
 		reach += c * end;
@@ -159,7 +158,9 @@ void LowerDecideConstructs(SolverInput &input, const VarIndexer &indexer, const 
 	if (constructs.not_equal || input.indicator_constraints.empty()) {
 		return;
 	}
+	auto &rows = input.global_rows;
 	for (auto &row : input.indicator_constraints) {
+		const RowTerms terms(row.indices, row.coefficients);
 		D_ASSERT(row.sense == '<' || row.sense == '>');
 		// The Big-M is the distance from the row's bound to the far end of its own
 		// reach: relaxed by exactly that much, the row admits everything the columns can
@@ -168,7 +169,7 @@ void LowerDecideConstructs(SolverInput &input, const VarIndexer &indexer, const 
 		bool hi_end = row.sense == '<';
 		double reach = 0.0;
 		idx_t blame_col = DConstants::INVALID_INDEX;
-		if (!FlatRowReach(input, box, indexer, row.indices, row.coefficients, hi_end, reach, blame_col)) {
+		if (!FlatRowReach(input, box, indexer, terms, hi_end, reach, blame_col)) {
 			// No finite M exists over an open box. Refuse, naming a column the user can
 			// bound — which is what `OwnerOf` is for: this layer works in flat columns
 			// and still has to speak the user's language. A product's auxiliary is open
@@ -188,17 +189,15 @@ void LowerDecideConstructs(SolverInput &input, const VarIndexer &indexer, const 
 		M = MaxValue<double>(M, 0.0) + 1.0;
 
 		// The row itself, with the term that switches it.
-		ModelConstraint lowered = std::move(row);
+		//
 		// `z == v` implies the row, so the row must be slackened by M exactly when `z != v`. The `<>` rewrite states
 		// two halves: `z == 0 => LHS <= K-1`, slackened by `M*z`, and `z == 1 => LHS >= K+1`, slackened by `M*(1-z)`,
 		// which moves the bound as well as adding the term.
 		D_ASSERT((row.binary_value == 0) == hi_end);
-		if (row.binary_value == 1) {
-			lowered.rhs -= M;
-		}
-		lowered.indices.push_back(row.binary_column);
-		lowered.coefficients.push_back(-M);
-		input.global_constraints.push_back(std::move(lowered));
+		rows.AddTerms(terms);
+		rows.AddTerm(row.binary_column, -M);
+		rows.EndRow(row.sense, row.binary_value == 1 ? row.rhs - M : row.rhs,
+		            rows.AddOrigin(input.diagnose, row.provenance));
 	}
 	input.indicator_constraints.clear();
 }

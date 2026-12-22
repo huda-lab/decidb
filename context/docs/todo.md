@@ -7,9 +7,8 @@ Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `op
 `direct_solve/framework/todo.md` § How to work any task in these todo files.
 
 ## 2. A faster, simpler executor (one lane)
-- [ ] EXE-3 Store the model's rows as one matrix — pipeline/06_model_formulation/todo.md § EXE-3
-- [ ] EXE-4 Write a native ABS's rows in bulk — pipeline/06_model_formulation/todo.md § EXE-4 (needs: EXE-3)
-- [ ] EXE-7 Hand the rows to the solver in one call — pipeline/07_solver/todo.md § EXE-7 (needs: EXE-3)
+- [ ] EXE-4 Write a native ABS's rows in bulk — pipeline/06_model_formulation/todo.md § EXE-4
+- [ ] EXE-7 Hand the rows to the solver in one call — pipeline/07_solver/todo.md § EXE-7
 - [ ] SOL-5 Stop Gurobi near the time limit — pipeline/07_solver/todo.md § SOL-5
 - [ ] EXE-6 Decide whether evaluation runs on several threads — pipeline/08_execution/todo.md § EXE-6
 - [ ] EXE-5 Review the pipeline for steps and code to remove — pipeline/todo.md § EXE-5 (needs: EXE-4, EXE-7)

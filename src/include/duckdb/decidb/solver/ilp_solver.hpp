@@ -86,7 +86,7 @@ SolverResult SolvePreparedModel(const SolverModel &model, SolverBackend backend,
 //!
 //! `input` is taken by non-const reference because the raw global constraints
 //! are moved (not copied) into the SolverModel during Build(). Callers must not
-//! read `input.global_constraints` after this call returns.
+//! read `input.global_rows` after this call returns.
 //!
 //! `indexer` is the VarIndexer constructed once in Finalize() and threaded
 //! through here to avoid duplicate construction inside SolverModel::Build().

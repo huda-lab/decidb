@@ -229,9 +229,10 @@ void GurobiSession::Load(const SolverModel &ilp) {
 	//===--------------------------------------------------------------------===//
 
 	phase.Next("gurobi.linear_rows");
-	for (auto &constr : ilp.constraints) {
-		error = api.addconstr(guard.model, (int)constr.indices.size(), const_cast<int *>(constr.indices.data()),
-		                      const_cast<double *>(constr.coefficients.data()), constr.sense, constr.rhs, nullptr);
+	for (idx_t r = 0; r < ilp.rows.Count(); r++) {
+		const auto row = ilp.rows[r];
+		error = api.addconstr(guard.model, (int)row.terms.count, const_cast<int *>(row.terms.columns),
+		                      const_cast<double *>(row.terms.coefficients), row.sense, row.rhs, nullptr);
 		if (error) {
 			// A query never causes a load failure.
 			throw InternalException("Failed to add constraint to Gurobi: %s", api.geterrormsg(guard.env));

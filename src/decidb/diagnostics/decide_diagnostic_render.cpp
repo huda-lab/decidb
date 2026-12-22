@@ -101,12 +101,11 @@ static string ColLabel(const vector<ColumnProvenance> &cols, int col) {
 //! Reconstruct a linear combination as algebra over user-facing column names
 //! (e.g. "x", "2*x + 3*y"). Coefficient ±1 is elided to keep the rendering close
 //! to what the user wrote.
-static string FormatTerms(const vector<int> &indices, const vector<double> &coeffs,
-                          const vector<ColumnProvenance> &cols) {
+static string FormatTerms(const RowTerms &terms, const vector<ColumnProvenance> &cols) {
 	string out;
-	for (idx_t i = 0; i < indices.size(); i++) {
-		double c = coeffs[i];
-		string var = ColLabel(cols, indices[i]);
+	for (idx_t i = 0; i < terms.count; i++) {
+		double c = terms.coefficients[i];
+		string var = ColLabel(cols, terms.columns[i]);
 		if (out.empty()) {
 			if (c == 1.0) {
 				out += var;
@@ -128,7 +127,7 @@ static string FormatTerms(const vector<int> &indices, const vector<double> &coef
 //! `POWER(x, 2)` (diagonal) or `x*y` (off-diagonal). Best-effort labelling; the
 //! slack only ever touches the linear RHS (I2.d).
 static string FormatQuadraticLhs(const SolverModel::QuadraticConstraint &qc, const vector<ColumnProvenance> &cols) {
-	string out = FormatTerms(qc.linear_indices, qc.linear_coefficients, cols);
+	string out = FormatTerms(RowTerms(qc.linear_indices, qc.linear_coefficients), cols);
 	if (out == "0") {
 		out.clear();
 	}
@@ -159,15 +158,15 @@ const ConstraintSourceInfo *FindConstraintSource(const SolverModel &model, const
 	return &model.constraint_sources[source_id];
 }
 
-string SourceAwareLhs(const SolverModel &model, const ModelConstraint &row, const vector<ColumnProvenance> &columns) {
+string SourceAwareLhs(const SolverModel &model, const ModelRows::Row &row, const vector<ColumnProvenance> &columns) {
 	auto source = FindConstraintSource(model, row.provenance);
 	if (!source) {
-		return FormatTerms(row.indices, row.coefficients, columns);
+		return FormatTerms(row.terms, columns);
 	}
 	// The written spelling wins when canonicalization merged the sides of the clause (`source_lhs`), so a diagnosis
 	// names a clause the user can find in their query rather than the algebra stage 04 produced.
 	return !source->canonical_lhs.empty() ? QuoteClauseLhs(*source, model.source_text)
-	                                      : FormatTerms(row.indices, row.coefficients, columns);
+	                                      : FormatTerms(row.terms, columns);
 }
 
 //! The bound to quote beside SourceAwareLhs. When the written spelling is in play the
@@ -423,7 +422,8 @@ vector<ClauseEdit> CollectUnreachableClauses(const SolverModel &model, const vec
 			}
 		}
 	};
-	for (const auto &row : model.constraints) {
+	for (idx_t r = 0; r < model.rows.Count(); r++) {
+		const auto row = model.rows[r];
 		if (row.provenance.kind == ConstraintKind::STRUCTURAL ||
 		    row.provenance.origin.removal_group_id != DConstants::INVALID_INDEX ||
 		    !IsUnreachableBound(row.sense, row.rhs)) {

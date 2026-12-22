@@ -299,7 +299,7 @@ class TestDegenerateConstraintRows:
             verdict=INFEASIBLE,
         )
 
-    # Every spelling ends as one kept coefficient-free row (`PushNormalizedConstraint`, `TryFoldPerRowBound`), and
+    # Every spelling ends as one kept coefficient-free row (`ModelRows::EndRow`, `ModelRows::KeepRow`), and
     # the first test above runs all of them. The diagnosis the regression crashed in reads that row: one per
     # construction site (per-row bound, reducer) and one per sense `ConstantRowFails` judges (`<=`, `>=`, `=`).
     @pytest.mark.parametrize("clause", ["0 * x <= -1", "SUM(0 * x) <= -1", "0 * x >= 1", "x - x = 1"])

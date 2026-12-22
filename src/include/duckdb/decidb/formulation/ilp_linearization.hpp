@@ -405,22 +405,14 @@ struct MinMaxLinkRow {
 	vector<double> coefficients;
 	double constant = 0.0;
 
-	//! The left-hand side `1 * column + (this row)` of a solver row, sized for `extra` more columns so that nothing
-	//! reallocates as the caller adds them.
-	ModelConstraint LeftHandSide(int column, idx_t extra = 0) const {
-		ModelConstraint rc;
-		rc.indices.reserve(1 + indices.size() + extra);
-		rc.coefficients.reserve(1 + indices.size() + extra);
-		rc.indices.push_back(column);
-		rc.coefficients.push_back(1.0);
+	//! Write the left-hand side `1 * column + (this row)` into the row `rows` is being given.
+	void WriteLeftHandSide(ModelRows &rows, int column) const {
+		rows.AddTerm(column, 1.0);
 		for (idx_t i = 0; i < indices.size(); i++) {
-			if (std::abs(coefficients[i]) < 1e-15) {
-				continue;
+			if (std::abs(coefficients[i]) >= 1e-15) {
+				rows.AddTerm(indices[i], coefficients[i]);
 			}
-			rc.indices.push_back(indices[i]);
-			rc.coefficients.push_back(coefficients[i]);
 		}
-		return rc;
 	}
 };
 
@@ -464,9 +456,10 @@ struct ExtremumLinkSpec {
 	double closing_big_m = 0.0;
 	bool closing_underivable = false;
 	idx_t blame_var = DConstants::INVALID_INDEX;
-	//! The clause that first reads the helper (INVALID_INDEX: the objective). Every row the link writes takes it as its
-	//! origin, so a refusal of one names that clause.
+	//! The clause that first reads the helper (INVALID_INDEX: the objective), which a refusal names, and the entry of
+	//! `global_rows` that says so of every row the link writes (ModelRows::AddOrigin).
 	idx_t source_clause_id = DConstants::INVALID_INDEX;
+	idx_t row_origin = DConstants::INVALID_INDEX;
 	//! Names every column and binary this emits, through the global label channel, so a
 	//! diagnosis renders `MAX(x)` rather than an internal column.
 	string label;

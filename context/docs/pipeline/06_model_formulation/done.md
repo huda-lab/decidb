@@ -17,7 +17,7 @@ SQL-expression canonicalization and knows nothing about any backend.
   `linearization_bilinear_abs.cpp`
 - `src/include/duckdb/decidb/formulation/ilp_linearization_internal.hpp` — the helpers
   those files share
-- `src/include/duckdb/decidb/formulation/ilp_model.hpp` — `VarIndexer`, `SolverModel`, `ModelConstraint`
+- `src/include/duckdb/decidb/formulation/ilp_model.hpp` — `VarIndexer`, `SolverModel`
 - `src/include/duckdb/decidb/formulation/solver_input.hpp` — the input contract
 
 Stage 06 has two entry points (`formulate_model.cpp`), and `PhysicalDecide` calls the pair. `PrepareModel` runs once
@@ -134,7 +134,7 @@ decision (a Flyweight), and `instance_lower_bounds[v]` refines it:
   instance follows the decision's box. An instance's floor is
   `max(instance_lower_bounds[v][i], box[v])`.
 - The exact value of a lowered instance (−5, or −3 where two bounds keep a row) comes from
-  the clause's own row, which `TryFoldPerRowBound` folds into the column, and which a
+  the clause's own row, which `FoldPerRowBound` folds into the column, and which a
   diagnosis can loosen.
 - `rigid_lower_bounds[v]` is re-opened, as for a folded user bound. A default instance
   stays at 0 through its refinement, so a diagnosis widens only the lowered instances and
@@ -195,7 +195,23 @@ negation, carried by every term's sign and the constant offset (`DecideCanonical
 
 ## 4. Constraints
 
-Each `EvaluatedConstraint` becomes one or more `ModelConstraint`s.
+Each `EvaluatedConstraint` becomes one or more rows of the model's matrix.
+
+### The rows are one matrix
+
+The linear rows are held in compressed sparse row form (`ModelRows`), the layout LP solvers take: one array each for the
+row starts, columns, coefficients, senses and bounds. The lowerings append theirs to `SolverInput::global_rows`; the
+builder moves that matrix into `SolverModel::rows` and appends the clauses' rows. The backends, the model dump and the
+diagnosis read a row in place (`ModelRows::Row`). A row costs about 25 bytes beside its terms, and freeing the model
+frees a few arrays.
+
+A row's provenance is an entry of `ModelRows::origins`, and `origin_of` gives each row's entry. An ordinary query reads
+only the clause a row came from, so there the rows of a clause share one entry; under `DIAGNOSE` a clause's row has an
+entry of its own, since its group, data row, typed bound and constant differ by row (`ModelRows::AddOrigin`). The rows
+that define a helper, a product or an ABS share one entry per link under `DIAGNOSE` too, because no repair edits them.
+
+A finished row takes no more terms. The elastic engine is the one reader that adds some, a slack per relaxed row, so it
+notes each row's slack and writes the matrix again once (`BuildElasticModel`).
 
 ### One list per kind of row
 
@@ -283,14 +299,14 @@ reads an array as long as the input or regroups one. The emitter writes them (`D
 per-row clause, `DecideWriteClauseRecords` for an aggregate one; `../08_execution/done.md` § A clause is read over the
 rows it keeps).
 
-The builder states one `ModelConstraint` per record: the terms resolved to solver columns (`ClauseEmittedRows`), and
+The builder states one row per record: the terms resolved to solver columns (`ClauseEmittedRows`), and
 the bound less the record's constant and the constants of the inlined helpers the row reads.
 
 A quadratic clause's linear part is read the same way; its product groups are evaluated over the rows the clause
 keeps, so the clause lists, for each row it emits, the places its products are read at (`QuadraticClause::rows`) and
 the data rows they stand for (`data_rows`).
 
-**A row that bounds one decision goes into its column box instead** (`TryFoldPerRowBound`).
+**A row that bounds one decision goes into its column box instead** (`FoldPerRowBound`).
 When the clause is a bound on one decision (`x <= cap`, `2 * x >= lo`, `cap * x <= 10`,
 `0.1 * x = c`), stage 08 has already evaluated, on each row, the values of `x` the comparison
 admits (`EvaluatedConstraint::admitted_lower` / `admitted_upper`, from the classifier
@@ -351,17 +367,16 @@ once per row set, because execution left it on one row (`CountOnce`): `SUM(POWER
 
 ### Normalization on emission
 
-Every path pushes through `PushNormalizedConstraint()` rather than
-`model.constraints.push_back()`. It drops empty-LHS tautologies (`0 <= k` for
-`k>=0`, `0 >= k` for `k<=0`, `0 = 0`).
+`ModelRows::EndRow` ends every row, a lowering's and a clause's. It drops empty-LHS
+tautologies (`0 <= k` for `k>=0`, `0 >= k` for `k<=0`, `0 = 0`).
 
 A *violated* empty-LHS row — `0 <= -1` after bounds folding and term
 cancellation, as written by `SUM(0 * x) <= -1` or `x - x <= -1` — is **kept**
 (`ConstantRowFails`, which allows 1e-9 for the cancellation). A singleton row whose
 coefficient is 0 on a data row (`cap * x <= -1e-10` where `cap` is 0) is judged by
 DuckDB's own comparison instead, through the values the classifier admits (all or
-none), so `-1e-10` fails as SQL says. The verdict is stored on the row
-(`ModelConstraint::constant_fails`) and read by `ProvesInfeasible`. The row stays
+none), so `-1e-10` fails as SQL says (`ModelRows::KeepRow`). A row with no terms is
+therefore one that fails, which is what `ProvesInfeasible` reads. The row stays
 coefficient-free and keeps its own
 `origin.source_clause_id`, which is what lets the infeasible-diagnosis engine name the
 clause and report a least-change repair (`SUM(0 * x) <= 0`) instead of a bare
@@ -374,7 +389,7 @@ later consumer, diagnosis included, then has no model to read.
 
 ### Row order
 
-The builder states every raw row (`SolverInput::global_constraints`: the helpers' definitions, the ABS and bilinear
+The model holds every row a lowering states (`SolverInput::global_rows`: the helpers' definitions, the ABS and bilinear
 links, the `<>` disjunctions) before the clause rows that read what they define. `LinearizeReducerValueLinks` writes the
 links in the order they are stored, an inner helper's before an outer one's, so a definition stands before every use.
 The order is for the solver: Gurobi solves the identical 20K-row Q4 model
@@ -383,15 +398,14 @@ first, and the column order makes no difference.
 
 ### Reservation
 
-Before the loop the builder sums an upper bound on `model.constraints.size()`
-(aggregate → 1 or `num_groups`, per-row → `num_rows`) and reserves once. The HiGHS
-backend does the same for its COO arrays.
+Before the loop the builder sums the clauses' records and their terms, an upper bound on the rows and
+terms they add, and reserves once (`ModelRows::Reserve`).
 
 ---
 
-## 5. `ApplyComparison()`
+## 5. `RowComparison`
 
-One function maps a comparison to a row's sense and bound, for a linear row and a quadratic one alike.
+One value, read once per clause, maps a comparison to a row's sense and bound, for a linear row and a quadratic one alike.
 
 | `ExpressionType` | Sense | RHS |
 |---|---|---|
@@ -468,15 +482,15 @@ source clause (display), the removal group (the atomic DROP identity) and the re
 execution numbers every clause it evaluates -- the lowered clauses, then under DIAGNOSE the folded (singleton-row)
 bounds' clauses -- so no two clauses share one). It is a Value Object, held by composition and copied whole, as LLVM
 copies a `DebugLoc`, so a site that copies an origin cannot drop one of the ids. Every record that describes a row (a
-clause row, a `ModelConstraint`, a `GeneralConstraint`, a bilinear link) holds its origin as `provenance.origin` (the
-link, as `origin`). A row a lowering states and a native construct are moved into the model with their provenance,
-which is kept whole under `DIAGNOSE` and cut to the source clause otherwise (`KeepProvenance`).
+clause row, a model row, a `GeneralConstraint`, a bilinear link) holds its origin as `provenance.origin` (the
+link, as `origin`). A row's provenance is kept whole under `DIAGNOSE` and cut to the source clause otherwise
+(`ConstraintProvenance::ClauseOnly`).
 
 **A clause row carries its provenance from the emitter.** `EvaluatedConstraint::provenance` holds the origin and the
 clause-level facts execution reads off the clause: the `kind` (user parameter vs rigid mechanism row), the elastic
 `shape` (does this row share one slack with its siblings or get its own; `DescribeBound` sets it, from whether the
 clause's whole right side is one query-wide scalar), and the `rhs_label` of a data-backed bound. Under `DIAGNOSE` the
-builder starts each row it states from that record (`ClauseProvenance`) and adds what only it knows: the group's key and
+builder starts each row it states from that record and adds what only it knows: the group's key and
 name, the class set, the LHS offset, the data row, whether the LHS was an aggregate, and the strict comparison's
 original literal (so a suggestion can be re-quoted against it). Outside `DIAGNOSE` the row starts from the source clause
 alone. The flat column of the `<>` disjunction binary the row belongs to (`indicator_col`) is stated by the lowering
@@ -486,7 +500,7 @@ Six emission sites build a row from its clause's provenance -- linear and quadra
 aggregate / grouped aggregate / per-row shape -- and one free function in `ilp_model_builder.cpp` places the row, so
 that no site stamps a group without its name:
 
-- `StampConstraintProvenance(provenance, eval_const, group_key, lhs_offset, row)` sets the `group_key` and the
+- `StampConstraintProvenance(provenance, eval_const, e, comparison, lhs_offset)` sets, for the clause's row `e`, the `group_key` and the
   `group_name` derived from it, `is_aggregate`, the folded LHS offset (`rhs_mechanism_offset`), and `class_set` from
   `EvaluatedConstraint::group_class_set` (`ClassSetOf`), the index of the group's classes in
   `SolverModel::class_sets` (moved from `SolverInput::class_sets` by `Build`; D28), each of a `Kind`: `KEY_VALUES` (a
@@ -792,7 +806,7 @@ a bound there.
 `LinearizeReducerValueLinks` then states each definition over the groups
 `BuildMinMaxGroups` splits the evaluated rows into (each group's rows; a member is built only
 when a row is emitted, `MinMaxRowMembers`, late materialization). A SUM/AVG
-helper gets one flat row per group in `global_constraints`, on the side stage 05 recorded
+helper gets one flat row per group in `global_rows`, on the side stage 05 recorded
 (the epigraph form): `value - members' expressions >= members' constants` when the clauses
 push the value down (`need_envelope`), `<=` when up (`need_closing`), `=` when both. The
 members' columns are accumulated first, in one scratch row every group of every helper reuses
@@ -1172,11 +1186,9 @@ the same `origin.removal_group_id` used for matrix, quadratic, and native-genera
 That is why the two native lists remain separate: one relates columns, the other conditions
 a row.
 
-An `IndicatorConstraint` therefore **is a `ModelConstraint`** with a condition, rather than a
-restatement of its fields. A conditional row and the matrix row it lowers to are the same row
-with the same provenance: the lowering keeps the row and adds the term that switches it. The
-input and the model hold one type for each of a row, a conditional row and a native construct,
-so the builder moves them and copies no field.
+An `IndicatorConstraint` holds a row, its provenance and the condition. The matrix row it lowers to
+is the same row with the same provenance and the term that switches it. The input and the model hold
+one type for each of the matrix, a conditional row and a native construct, so the builder moves them.
 
 `z == 0 => LHS <= K-1` and `z == 1 => LHS >= K+1` say what a Big-M pair says, with no
 constant to dominate the row — so no contributing variable needs a finite bound.
@@ -1242,8 +1254,8 @@ columns still name a decide variable in that message.
 | Helpers shared across those files | `src/include/duckdb/decidb/formulation/ilp_linearization_internal.hpp` |
 | `ExtremumLinkSpec`, `ExtremumMemberSource` — what a link is stated from | `src/include/duckdb/decidb/formulation/ilp_linearization.hpp` |
 | `BilinearLinkSpec`, `AbsLinkSpec`, `ReducerValueLinkSpec` — the formulation tags | `src/include/duckdb/decidb/formulation/solver_input.hpp` |
-| `VarIndexer`, `SolverModel`, `ModelConstraint` | `src/include/duckdb/decidb/formulation/ilp_model.hpp` |
-| `SolverInput`, `EvaluatedConstraint`, `NotEqualClause`, `QuadraticClause`, `ConstraintProvenance`, `CoefficientColumn` | `src/include/duckdb/decidb/formulation/solver_input.hpp` |
+| `VarIndexer`, `SolverModel` | `src/include/duckdb/decidb/formulation/ilp_model.hpp` |
+| `SolverInput`, `ModelRows`, `EvaluatedConstraint`, `NotEqualClause`, `QuadraticClause`, `ConstraintProvenance`, `CoefficientColumn` | `src/include/duckdb/decidb/formulation/solver_input.hpp` |
 | `DecideRowOrigin` | `src/include/duckdb/common/decide_source_info.hpp` |
 | Golden model corpus (the characterization oracle) | `test/decide/golden/` |
 

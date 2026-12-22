@@ -1,5 +1,5 @@
 //===----------------------------------------------------------------------===//
-// Hand-built clause rows for the stage 06 tests (ClauseRecords).
+// Hand-built clause rows (ClauseRecords) and model rows (ModelRows).
 //===----------------------------------------------------------------------===//
 
 #pragma once
@@ -28,6 +28,13 @@ inline void AddRecord(EvaluatedConstraint &ec, const vector<RecordTerm> &terms, 
 	records.bounds.push_back(bound);
 	records.groups.push_back(group);
 	records.data_rows.push_back(terms.empty() ? 0 : std::get<1>(terms[0]));
+}
+
+//! Appends the row `terms <sense> rhs` with everything `provenance` says in an entry of its own, whatever terms it has.
+inline void AddModelRow(ModelRows &rows, const vector<int> &columns, const vector<double> &coefficients, char sense,
+                        double rhs, const ConstraintProvenance &provenance = ConstraintProvenance::Structural()) {
+	rows.AddTerms(RowTerms(columns, coefficients));
+	rows.KeepRow(sense, rhs, rows.AddOrigin(true, provenance));
 }
 
 } // namespace duckdb

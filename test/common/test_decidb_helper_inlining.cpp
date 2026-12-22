@@ -71,11 +71,10 @@ EvaluatedConstraint XLessH() {
 }
 
 //! A row as `(column, coefficient)` pairs in column order.
-duckdb::vector<std::pair<int, double>> Terms(const duckdb::vector<int> &indices,
-                                             const duckdb::vector<double> &coefficients) {
+duckdb::vector<std::pair<int, double>> Terms(const RowTerms &row) {
 	duckdb::vector<std::pair<int, double>> terms;
-	for (idx_t i = 0; i < indices.size(); i++) {
-		terms.emplace_back(indices[i], coefficients[i]);
+	for (idx_t i = 0; i < row.count; i++) {
+		terms.emplace_back(row.columns[i], row.coefficients[i]);
 	}
 	std::sort(terms.begin(), terms.end());
 	return terms;
@@ -95,7 +94,7 @@ TEST_CASE("Stage 06 lays out and defines the helper instances that keep a column
 		VarIndexer indexer = VarIndexer::Build(input);
 		CHECK(indexer.total_vars == ROWS + 2);
 		LinearizeReducerValueLinks(input, indexer, names, lowering);
-		CHECK(input.global_constraints.size() == 2); // h_g - members = constants
+		CHECK(input.global_rows.Count() == 2); // h_g - members = constants
 	}
 
 	SECTION("a keyed helper written where it is read has no column") {
@@ -116,9 +115,9 @@ TEST_CASE("Stage 06 lays out and defines the helper instances that keep a column
 		CHECK(indexer.ColumnOrNone(1, 3) == DConstants::INVALID_INDEX);
 
 		SolverModel model = SolverModel::Build(input, indexer);
-		REQUIRE(model.constraints.size() == 1);
-		auto &row = model.constraints[0];
-		CHECK(Terms(row.indices, row.coefficients) == duckdb::vector<std::pair<int, double>> {{1, -2.0}});
+		REQUIRE(model.rows.Count() == 1);
+		const auto row = model.rows[0];
+		CHECK(Terms(row.terms) == duckdb::vector<std::pair<int, double>> {{1, -2.0}});
 		CHECK(row.rhs == Approx(10.5));
 	}
 
@@ -175,12 +174,12 @@ TEST_CASE("Stage 06 lays out and defines the helper instances that keep a column
 		VarIndexer indexer = VarIndexer::Build(input);
 		LinearizeReducerValueLinks(input, indexer, names, lowering);
 		// h_0 - x0 = 0, then h_1's envelope: h_1 - x2 >= 0, h_1 - x3 >= 0.
-		REQUIRE(input.global_constraints.size() == 3);
-		auto &equality = input.global_constraints[0];
+		REQUIRE(input.global_rows.Count() == 3);
+		const auto equality = input.global_rows[0];
 		CHECK(equality.sense == '=');
-		CHECK(Terms(equality.indices, equality.coefficients) ==
+		CHECK(Terms(equality.terms) ==
 		      duckdb::vector<std::pair<int, double>> {{0, -1.0}, {static_cast<int>(indexer.Get(1, 0)), 1.0}});
-		CHECK(input.global_constraints[1].sense == '>');
-		CHECK(input.global_constraints[2].sense == '>');
+		CHECK(input.global_rows[1].sense == '>');
+		CHECK(input.global_rows[2].sense == '>');
 	}
 }

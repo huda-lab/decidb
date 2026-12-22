@@ -140,9 +140,9 @@ bool ChooseHighsScale(double lo, double hi, double bound, int &exponent) {
 //! Refuse a row no power of two places. A row a rewrite added for a clause (an ABS, a product, a MIN, MAX or reducer
 //! helper's definition) takes that clause; a row no clause claims is one the objective's rewrites added
 //! (DecideClauseRefOf).
-[[noreturn]] void ThrowUnscalableRow(const SolverModel &model, const ModelConstraint &constr) {
-	ThrowOutsideHighsWindow(
-	    DecideClauseRefOf(model.constraint_sources, model.source_text, constr.provenance.origin.source_clause_id));
+[[noreturn]] void ThrowUnscalableRow(const SolverModel &model, idx_t row) {
+	ThrowOutsideHighsWindow(DecideClauseRefOf(model.constraint_sources, model.source_text,
+	                                          model.rows[row].provenance.origin.source_clause_id));
 }
 
 //! Multiply each out-of-window row of the constraint matrix through by its own power of
@@ -186,10 +186,10 @@ void ScaleRowsIntoHighsWindow(const SolverModel &model, const std::vector<HighsI
 		// vacuous infinity (SolverModel::ProvesInfeasible answers the other direction before
 		// HiGHS sees the model) — HiGHS reads it as no bound at all, and it is not a number
 		// to scale.
-		const auto &constr = model.constraints[r];
-		double bound = std::isfinite(constr.rhs) ? std::fabs(constr.rhs) : 0.0;
+		const double rhs = model.rows.bounds[r];
+		double bound = std::isfinite(rhs) ? std::fabs(rhs) : 0.0;
 		if (!ChooseHighsScale(lo[r], hi[r], bound, exponent[r])) {
-			ThrowUnscalableRow(model, constr);
+			ThrowUnscalableRow(model, r);
 		}
 		any = any || exponent[r] != 0;
 	}
@@ -204,14 +204,15 @@ void ScaleRowsIntoHighsWindow(const SolverModel &model, const std::vector<HighsI
 		for (auto i = start[r]; i < start[r + 1]; i++) {
 			value[i] = std::ldexp(value[i], exponent[r]);
 		}
-		const auto &constr = model.constraints[r];
-		if (!std::isfinite(constr.rhs)) {
+		const double rhs = model.rows.bounds[r];
+		if (!std::isfinite(rhs)) {
 			continue;
 		}
-		double scaled = std::ldexp(constr.rhs, exponent[r]);
-		if (constr.sense == '>') {
+		double scaled = std::ldexp(rhs, exponent[r]);
+		const char sense = model.rows.senses[r];
+		if (sense == '>') {
 			row_lower[r] = scaled;
-		} else if (constr.sense == '<') {
+		} else if (sense == '<') {
 			row_upper[r] = scaled;
 		} else {
 			row_lower[r] = scaled;
@@ -406,20 +407,19 @@ bool HighsSession::Load(const SolverModel &model, SolverResult &not_loaded) {
 	HighsLp lp;
 	auto &matrix = lp.a_matrix_;
 	matrix.format_ = MatrixFormat::kRowwise;
-	idx_t total_nnz = 0;
-	for (auto &constr : model.constraints) {
-		total_nnz += constr.indices.size();
-	}
-	matrix.start_.reserve(model.constraints.size() + 1);
-	matrix.index_.reserve(total_nnz);
-	matrix.value_.reserve(total_nnz);
-	lp.row_lower_.reserve(model.constraints.size());
-	lp.row_upper_.reserve(model.constraints.size());
+	const auto &rows = model.rows;
+	matrix.start_.reserve(rows.Count() + 1);
+	matrix.index_.reserve(rows.columns.size());
+	matrix.value_.reserve(rows.columns.size());
+	lp.row_lower_.reserve(rows.Count());
+	lp.row_upper_.reserve(rows.Count());
 	matrix.start_.assign(1, 0);
-	for (auto &constr : model.constraints) {
-		for (idx_t j = 0; j < constr.indices.size(); j++) {
-			matrix.index_.push_back(constr.indices[j]);
-			matrix.value_.push_back(std::ldexp(constr.coefficients[j], column_exponent[constr.indices[j]]));
+	for (idx_t r = 0; r < rows.Count(); r++) {
+		const auto constr = rows[r];
+		for (idx_t j = 0; j < constr.terms.count; j++) {
+			const int column = constr.terms.columns[j];
+			matrix.index_.push_back(column);
+			matrix.value_.push_back(std::ldexp(constr.terms.coefficients[j], column_exponent[column]));
 		}
 		matrix.start_.push_back(static_cast<HighsInt>(matrix.index_.size()));
 		lp.row_lower_.push_back(constr.sense == '<' ? -DECIDE_SOLVER_INFINITY : constr.rhs);
@@ -438,7 +438,7 @@ bool HighsSession::Load(const SolverModel &model, SolverResult &not_loaded) {
 
 	phase.Next("highs.pack_columns");
 	lp.num_col_ = total_vars;
-	lp.num_row_ = model.constraints.size();
+	lp.num_row_ = rows.Count();
 	lp.sense_ = ObjSense::kMinimize;
 	lp.offset_ = 0.0;
 	lp.col_lower_ = model.col_lower;

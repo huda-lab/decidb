@@ -76,24 +76,18 @@ SolverModel BuildUnboundedRayFallbackModel(const SolverModel &model) {
 	// negative.
 	ray_model.obj_coeffs = model.obj_coeffs;
 
-	ray_model.constraints.reserve(model.constraints.size());
-	for (const auto &constraint : model.constraints) {
-		ModelConstraint ray_constraint;
-		ray_constraint.indices = constraint.indices;
-		ray_constraint.coefficients = constraint.coefficients;
-		ray_constraint.sense = constraint.sense;
-		ray_constraint.rhs = 0.0;
-		ray_model.constraints.push_back(std::move(ray_constraint));
+	auto &rows = ray_model.rows;
+	const idx_t origin = rows.AddOrigin(false, ConstraintProvenance::Structural());
+	rows.Reserve(model.rows.Count(), model.rows.columns.size());
+	for (idx_t r = 0; r < model.rows.Count(); r++) {
+		rows.AddTerms(model.rows[r].terms);
+		rows.EndRow(model.rows.senses[r], 0.0, origin);
 	}
 
 	// The linear part of each quadratic row. Its quadratic part is constant along the ray.
 	for (const auto &quadratic : model.quadratic_constraints) {
-		ModelConstraint ray_constraint;
-		ray_constraint.indices = quadratic.linear_indices;
-		ray_constraint.coefficients = quadratic.linear_coefficients;
-		ray_constraint.sense = quadratic.sense;
-		ray_constraint.rhs = 0.0;
-		ray_model.constraints.push_back(std::move(ray_constraint));
+		rows.AddTerms(RowTerms(quadratic.linear_indices, quadratic.linear_coefficients));
+		rows.EndRow(quadratic.sense, 0.0, origin);
 	}
 
 	return ray_model;

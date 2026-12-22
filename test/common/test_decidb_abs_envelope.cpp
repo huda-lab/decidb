@@ -94,7 +94,7 @@ TEST_CASE("DeciDB ABS rows are stated from the envelope rows", "[decidb][formula
 		CHECK(input.abs_links[0].inner_hi == 2.0);
 		EmitAbsConstraints(input, indexer, NativeConstructPolicy {true, false, false});
 		CHECK(input.general_constraints.size() == ABS_ROWS);
-		CHECK(input.global_constraints.empty());
+		CHECK(input.global_rows.Count() == 0);
 		CHECK(BinaryColumns(input) == 0);
 	}
 
@@ -104,7 +104,7 @@ TEST_CASE("DeciDB ABS rows are stated from the envelope rows", "[decidb][formula
 		auto indexer = VarIndexer::Build(input);
 		DeriveAbsAuxiliaryBounds(input, indexer, names, /*refuse_when_unbounded=*/false);
 		EmitAbsConstraints(input, indexer, NativeConstructPolicy {false, false, false});
-		CHECK(input.global_constraints.size() == 2 * ABS_ROWS);
+		CHECK(input.global_rows.Count() == 2 * ABS_ROWS);
 		CHECK(BinaryColumns(input) == ABS_ROWS);
 		CHECK(input.general_constraints.empty());
 	}
@@ -115,7 +115,7 @@ TEST_CASE("DeciDB ABS rows are stated from the envelope rows", "[decidb][formula
 		auto indexer = VarIndexer::Build(input);
 		DeriveAbsAuxiliaryBounds(input, indexer, names, /*refuse_when_unbounded=*/false);
 		EmitAbsConstraints(input, indexer, NativeConstructPolicy {true, false, true});
-		CHECK(input.global_constraints.size() == 2 * ABS_ROWS);
+		CHECK(input.global_rows.Count() == 2 * ABS_ROWS);
 		CHECK(input.general_constraints.empty());
 
 		SolverInput open = AbsInput(false, 1e30);
@@ -136,7 +136,7 @@ TEST_CASE("DeciDB ABS rows are stated from the envelope rows", "[decidb][formula
 		EmitAbsConstraints(input, indexer, NativeConstructPolicy {true, false, false});
 		// `t = x` restates a column that exists, so each row is the general constraint alone.
 		CHECK(input.general_constraints.size() == ABS_ROWS);
-		CHECK(input.global_constraints.empty());
+		CHECK(input.global_rows.Count() == 0);
 		CHECK(BinaryColumns(input) == 0);
 
 		SolverInput lowered_only = AbsInput(false, 1e30);
@@ -179,7 +179,7 @@ TEST_CASE("DeciDB ABS rows are stated from the envelope rows", "[decidb][formula
 		auto indexer = VarIndexer::Build(input);
 		EmitAbsConstraints(input, indexer, NativeConstructPolicy {true, true, true});
 		CHECK(input.constraints.size() == 2);
-		CHECK(input.global_constraints.empty());
+		CHECK(input.global_rows.Count() == 0);
 		CHECK(input.general_constraints.empty());
 	}
 }

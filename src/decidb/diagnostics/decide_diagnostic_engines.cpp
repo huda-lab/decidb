@@ -91,13 +91,17 @@ DecideDiagnostic DiagnoseUnbounded(const UnboundedDiagnosisInput &input) {
 	return BuildUnboundedDiagnostic(escapes);
 }
 
+static bool IsDropped(const ConstraintProvenance &provenance, const std::set<idx_t> &dropped) {
+	auto group_id = provenance.origin.removal_group_id;
+	return group_id != DConstants::INVALID_INDEX && dropped.find(group_id) != dropped.end();
+}
+
 template <class T>
 static void DropTaggedEntries(vector<T> &entries, const std::set<idx_t> &dropped) {
 	vector<T> retained;
 	retained.reserve(entries.size());
 	for (auto &entry : entries) {
-		auto group_id = entry.provenance.origin.removal_group_id;
-		if (group_id == DConstants::INVALID_INDEX || dropped.find(group_id) == dropped.end()) {
+		if (!IsDropped(entry.provenance, dropped)) {
 			retained.push_back(std::move(entry));
 		}
 	}
@@ -106,7 +110,16 @@ static void DropTaggedEntries(vector<T> &entries, const std::set<idx_t> &dropped
 
 SolverModel DropRemovalGroups(const SolverModel &base, const std::set<idx_t> &removal_group_ids) {
 	SolverModel result = base;
-	DropTaggedEntries(result.constraints, removal_group_ids);
+	ModelRows retained;
+	retained.origins = base.rows.origins;
+	for (idx_t r = 0; r < base.rows.Count(); r++) {
+		const auto row = base.rows[r];
+		if (!IsDropped(row.provenance, removal_group_ids)) {
+			retained.AddTerms(row.terms);
+			retained.KeepRow(row.sense, row.rhs, base.rows.origin_of[r]);
+		}
+	}
+	result.rows = std::move(retained);
 	DropTaggedEntries(result.quadratic_constraints, removal_group_ids);
 	DropTaggedEntries(result.indicator_constraints, removal_group_ids);
 	DropTaggedEntries(result.general_constraints, removal_group_ids);
@@ -184,19 +197,20 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 	// tier is normalized; data offsets and removals are separate lexicographic tiers. RMS
 	// is over the ORIGINAL row coefficients (before slack columns). A slack shared by several
 	// rows is one knob over all of them, so its RMS pools every coefficient of every row.
-	auto rms_norm = [](const vector<double> &coeffs) {
-		if (coeffs.empty()) {
+	auto rms_norm = [](const RowTerms &terms) {
+		if (terms.count == 0) {
 			return 0.0;
 		}
 		double s = 0.0;
-		for (double v : coeffs) {
-			s += v * v;
+		for (idx_t i = 0; i < terms.count; i++) {
+			s += terms.coefficients[i] * terms.coefficients[i];
 		}
-		return std::sqrt(s / static_cast<double>(coeffs.size()));
+		return std::sqrt(s / static_cast<double>(terms.count));
 	};
-	vector<double> lin_norm(elastic.constraints.size(), 0.0);
+	const auto &rows = base.rows;
+	vector<double> lin_norm(rows.Count(), 0.0);
 	vector<double> qc_norm(elastic.quadratic_constraints.size(), 0.0);
-	vector<idx_t> lin_terms(elastic.constraints.size(), 0);
+	vector<idx_t> lin_terms(rows.Count(), 0);
 	vector<idx_t> qc_terms(elastic.quadratic_constraints.size(), 0);
 	double ref_norm = 0.0;
 	bool have_ref = false;
@@ -206,11 +220,11 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 			have_ref = true;
 		}
 	};
-	for (idx_t r = 0; r < elastic.constraints.size(); r++) {
-		const auto &row = elastic.constraints[r];
+	for (idx_t r = 0; r < rows.Count(); r++) {
+		const auto row = rows[r];
 		assert_blamable_row(row.provenance);
-		lin_norm[r] = rms_norm(row.coefficients);
-		lin_terms[r] = row.coefficients.size();
+		lin_norm[r] = rms_norm(row.terms);
+		lin_terms[r] = row.terms.count;
 		if (row.provenance.origin.removal_group_id == DConstants::INVALID_INDEX &&
 		    IsRelaxableForElastic(row.provenance.kind) && !is_data_offset(row.provenance)) {
 			consider_ref(lin_norm[r]);
@@ -219,7 +233,7 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 	for (idx_t qr = 0; qr < elastic.quadratic_constraints.size(); qr++) {
 		const auto &qc = elastic.quadratic_constraints[qr];
 		assert_blamable_row(qc.provenance);
-		qc_norm[qr] = rms_norm(qc.linear_coefficients);
+		qc_norm[qr] = rms_norm(RowTerms(qc.linear_indices, qc.linear_coefficients));
 		qc_terms[qr] = qc.linear_coefficients.size();
 		if (qc.provenance.origin.removal_group_id == DConstants::INVALID_INDEX &&
 		    IsRelaxableForElastic(qc.provenance.kind)) {
@@ -234,22 +248,8 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 		return norm > 0.0 ? ref_norm / norm : 1.0;
 	};
 
-	// Wire a (possibly shared) slack into one row by its sense. `<` loosens upward
-	// (Ax − s ≤ b), `>` downward (Ax + s ≥ b), `=` both ways (Ax − s⁺ + s⁻ = b).
-	auto wire = [&](idx_t r, idx_t pos_col, idx_t neg_col) {
-		auto &row = elastic.constraints[r];
-		if (row.sense == '>') {
-			row.indices.push_back(static_cast<int>(pos_col));
-			row.coefficients.push_back(1.0);
-		} else { // '<' and '='
-			row.indices.push_back(static_cast<int>(pos_col));
-			row.coefficients.push_back(-1.0);
-		}
-		if (row.sense == '=') {
-			row.indices.push_back(static_cast<int>(neg_col));
-			row.coefficients.push_back(1.0);
-		}
-	};
+	// The slack columns of each linear row, wired as the rows are written again at the end.
+	vector<std::pair<idx_t, idx_t>> row_slacks(rows.Count(), {DConstants::INVALID_INDEX, DConstants::INVALID_INDEX});
 
 	// Slack only the relaxable rows (USER_PARAMETER), linear and quadratic. STRUCTURAL /
 	// USER_MECHANISM rows stay rigid (ABS pin rows are already USER_PARAMETER and are
@@ -295,12 +295,12 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 	};
 	// Linear rows come first, then quadratic ones, each in row order: a slack's position is its repair rank.
 	for (bool quadratic : {false, true}) {
-		auto row_count = quadratic ? elastic.quadratic_constraints.size() : elastic.constraints.size();
+		auto row_count = quadratic ? elastic.quadratic_constraints.size() : rows.Count();
 		auto provenance_of = [&](idx_t r) -> const ConstraintProvenance & {
-			return quadratic ? elastic.quadratic_constraints[r].provenance : elastic.constraints[r].provenance;
+			return quadratic ? elastic.quadratic_constraints[r].provenance : rows[r].provenance;
 		};
 		auto sense_of = [&](idx_t r) {
-			return quadratic ? elastic.quadratic_constraints[r].sense : elastic.constraints[r].sense;
+			return quadratic ? elastic.quadratic_constraints[r].sense : rows.senses[r];
 		};
 		// The pooled RMS of a block's rows: each row's sum of squares is its RMS² times its
 		// coefficient count.
@@ -317,7 +317,7 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 		};
 		auto wire_row = [&](idx_t r, idx_t pos_col, idx_t neg_col) {
 			if (!quadratic) {
-				wire(r, pos_col, neg_col);
+				row_slacks[r] = {pos_col, neg_col};
 				return;
 			}
 			auto &qc = elastic.quadratic_constraints[r];
@@ -380,6 +380,24 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 			out.slacks.push_back({members, pos_col, neg_col, sense, tier, w, quadratic});
 		}
 	}
+
+	// Each (possibly shared) slack enters its row by the row's sense. `<` loosens upward
+	// (Ax − s ≤ b), `>` downward (Ax + s ≥ b), `=` both ways (Ax − s⁺ + s⁻ = b).
+	ModelRows relaxed;
+	relaxed.origins = rows.origins;
+	relaxed.Reserve(rows.Count(), rows.columns.size() + elastic.num_vars - base.num_vars);
+	for (idx_t r = 0; r < rows.Count(); r++) {
+		const auto row = rows[r];
+		relaxed.AddTerms(row.terms);
+		if (row_slacks[r].first != DConstants::INVALID_INDEX) {
+			relaxed.AddTerm(static_cast<int>(row_slacks[r].first), row.sense == '>' ? 1.0 : -1.0);
+		}
+		if (row_slacks[r].second != DConstants::INVALID_INDEX) {
+			relaxed.AddTerm(static_cast<int>(row_slacks[r].second), 1.0);
+		}
+		relaxed.KeepRow(row.sense, row.rhs, rows.origin_of[r]);
+	}
+	elastic.rows = std::move(relaxed);
 
 	return out;
 }
@@ -473,7 +491,7 @@ static vector<ClauseEdit> ReadElasticEdits(const vector<BlockSlackRef> &slacks, 
 			}
 			continue;
 		}
-		const ModelConstraint &orig = orig_model.constraints[sl.rows.front()];
+		const auto orig = orig_model.rows[sl.rows.front()];
 		const ConstraintProvenance &prov = orig.provenance;
 		const ConstraintSourceInfo *source = FindConstraintSource(orig_model, prov);
 		string display_lhs = SourceAwareLhs(orig_model, orig, columns);
@@ -547,22 +565,6 @@ static double SlackTierCoefficient(const BlockSlackRef &sl, ElasticRepairTier ti
 	return 1.0;
 }
 
-static bool AppendTierTerms(ModelConstraint &row, const vector<BlockSlackRef> &slacks, ElasticRepairTier tier) {
-	for (const auto &sl : slacks) {
-		double coeff = SlackTierCoefficient(sl, tier);
-		if (coeff == 0.0) {
-			continue;
-		}
-		row.indices.push_back(static_cast<int>(sl.pos_col));
-		row.coefficients.push_back(coeff);
-		if (sl.neg_col != DConstants::INVALID_INDEX) {
-			row.indices.push_back(static_cast<int>(sl.neg_col));
-			row.coefficients.push_back(coeff);
-		}
-	}
-	return !row.indices.empty();
-}
-
 //! True iff `tier` owns at least one repair knob. An empty tier contributes nothing to the
 //! lexicographic ladder, so its pass is skipped entirely (no solve, no budget row).
 static bool TierHasTerms(const vector<BlockSlackRef> &slacks, ElasticRepairTier tier) {
@@ -576,14 +578,12 @@ static bool TierHasTerms(const vector<BlockSlackRef> &slacks, ElasticRepairTier 
 
 static void SetTierObjective(SolverModel &model, const vector<BlockSlackRef> &slacks, ElasticRepairTier tier) {
 	model.ClearObjective();
-
-	ModelConstraint objective_terms;
-	if (!AppendTierTerms(objective_terms, slacks, tier)) {
-		return;
-	}
-	for (idx_t i = 0; i < objective_terms.indices.size(); i++) {
-		idx_t col = static_cast<idx_t>(objective_terms.indices[i]);
-		model.obj_coeffs[col] = objective_terms.coefficients[i];
+	for (const auto &sl : slacks) {
+		double coeff = SlackTierCoefficient(sl, tier);
+		model.obj_coeffs[sl.pos_col] = coeff;
+		if (sl.neg_col != DConstants::INVALID_INDEX) {
+			model.obj_coeffs[sl.neg_col] = coeff;
+		}
 	}
 }
 
@@ -605,21 +605,25 @@ static double ComputeTierValue(const vector<double> &solution, const vector<Bloc
 
 static TierBudget MakeTierBudget(const vector<double> &solution, const vector<BlockSlackRef> &slacks,
                                  ElasticRepairTier tier) {
-	ModelConstraint terms;
-	bool active = AppendTierTerms(terms, slacks, tier);
-	return {tier, active ? ComputeTierValue(solution, slacks, tier) : 0.0, active};
+	return {tier, ComputeTierValue(solution, slacks, tier), TierHasTerms(slacks, tier)};
 }
 
 static void AddTierBudgetRow(SolverModel &model, const vector<BlockSlackRef> &slacks, const TierBudget &budget) {
 	if (!budget.active) {
 		return;
 	}
-	ModelConstraint row;
-	AppendTierTerms(row, slacks, budget.tier);
-	row.sense = '<';
-	row.rhs = budget.value;
-	row.provenance.kind = ConstraintKind::STRUCTURAL; // rigid: never slacked or edited
-	model.constraints.push_back(std::move(row));
+	for (const auto &sl : slacks) {
+		double coeff = SlackTierCoefficient(sl, budget.tier);
+		if (coeff == 0.0) {
+			continue;
+		}
+		model.rows.AddTerm(static_cast<int>(sl.pos_col), coeff);
+		if (sl.neg_col != DConstants::INVALID_INDEX) {
+			model.rows.AddTerm(static_cast<int>(sl.neg_col), coeff);
+		}
+	}
+	// rigid: never slacked or edited
+	model.rows.EndRow('<', budget.value, model.rows.AddOrigin(true, ConstraintProvenance::Structural()));
 }
 
 //! Stage-2 freeze-budget model (I3): start from the elastic model (repair knobs already
@@ -694,21 +698,21 @@ static bool BuildTieBreakModel(SolverModel &tiebreak, const vector<BlockSlackRef
 		// point attains it to machine precision, well inside both backends' feasibility
 		// tolerance; if a rounding pathology ever makes the row unattainable the pass just
 		// returns non-optimal and the caller keeps the stage-2a repair.
-		ModelConstraint freeze;
-		freeze.rhs = 0.0;
+		auto &rows = tiebreak.rows;
+		double rhs = 0.0;
+		bool has_objective = false;
 		for (idx_t j = 0; j < tiebreak.obj_coeffs.size(); j++) {
 			if (tiebreak.obj_coeffs[j] != 0.0) {
-				freeze.indices.push_back(static_cast<int>(j));
-				freeze.coefficients.push_back(tiebreak.obj_coeffs[j]);
-				freeze.rhs += tiebreak.obj_coeffs[j] * (*frozen_point)[j];
+				rows.AddTerm(static_cast<int>(j), tiebreak.obj_coeffs[j]);
+				has_objective = true;
+				rhs += tiebreak.obj_coeffs[j] * (*frozen_point)[j];
 			}
 		}
-		if (freeze.indices.empty()) {
+		if (!has_objective) {
 			return false; // constant objective: nothing to preserve, nothing to tie-break against
 		}
-		freeze.sense = '<';
-		freeze.provenance.kind = ConstraintKind::STRUCTURAL; // rigid: never slacked or edited
-		tiebreak.constraints.push_back(std::move(freeze));
+		// rigid: never slacked or edited
+		rows.EndRow('<', rhs, rows.AddOrigin(true, ConstraintProvenance::Structural()));
 	}
 
 	// New objective: minimize the rank-weighted repair sum. Each tier's total is already
@@ -747,8 +751,8 @@ static vector<RemovalGroupInfo> CollectRemovalGroups(const SolverModel &model) {
 			entry.first->second.source_clause_id = prov.origin.source_clause_id;
 		}
 	};
-	for (const auto &row : model.constraints)
-		record(row.provenance);
+	for (idx_t r = 0; r < model.rows.Count(); r++)
+		record(model.rows[r].provenance);
 	for (const auto &row : model.quadratic_constraints)
 		record(row.provenance);
 	for (const auto &row : model.indicator_constraints)
