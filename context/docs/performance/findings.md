@@ -142,6 +142,25 @@ tighter box. Objectives agree across boxes and backends within 1e-6. On this pai
 benefit in nodes or time; one pair is not evidence against it, and a model where the closing Big-M decides the
 relaxation (many groups, an objective on the helper) is not measured.
 
+## The share of evaluation threads could take
+
+The programs' windows of 2,048 entries (`DecideTreeColumns::ComputeNode`) and the reads of their values as doubles
+(`Numbers`) are the work that could run on several threads. Gurobi, `large`, medians of three runs, with a temporary
+span around each loop. "Outside the solver" is the whole process less `gurobi.optimize`.
+
+| Query | Windows (ms) | Outside the solver (ms) | Share |
+|---|---|---|---|
+| P5 | 63 | 457 | 13.8 % |
+| P1 | 39 | 293 | 13.2 % |
+| Q4 | 73 | 846 | 8.6 % |
+| Q11 | 5 | 68 | 6.6 % |
+| Q2 | 33 | 599 | 5.5 % |
+| Q1 | 25 | 462 | 5.4 % |
+| Q10 | 87 | 3,088 | 2.8 % |
+| the other nine | 0-22 | 39-755 | 0.6-3.5 % |
+
+With the solve counted, the share is under 1 % on each of Q1 to Q7, Q9 and Q10.
+
 ## Backend loading
 
 Gurobi spans cover environment creation, variable arrays, model creation, individual linear-row submission, quadratic/general/indicator rows and quadratic objectives. No loading strategy is changed.
@@ -156,8 +175,12 @@ independently from optimization.
 1M columns, 85 ms; Q10, 5M, 416 ms). One `GRBaddconstr` per row, about 110 ns per row (Q4, 1M rows, 121 ms; Q6, 2.3M,
 267 ms; Q10, 6M, 660 ms); general constraints Q10 192 ms; indicators Q2 74 ms. Load is under 2 % of the solve on every
 query that solves in over 5 s. On the fast ones (P1 91 ms against a 34 ms solve, P4 121 against 216) `GRBnewmodel`
-dominates, and it is already one call. Bulk `GRBaddconstrs` could touch only the per-row part (at most 660 ms, Q10,
-against a 72 s solve), so no change is proposed.
+dominates, and it is already one call.
+
+**The rows in one call**, against one per row and HiGHS's packing loop (Q10, `large`, 3 s limit, medians of three runs
+of a prototype): `GRBXaddconstrs` on `ModelRows`'s arrays takes `gurobi.linear_rows` from 714 to 526 ms, and copying
+the arrays into the `HighsLp` takes `highs.pack_rows` from 87 to 59 ms. The goldens are the same on both backends, the
+peak memory is unchanged, and the loaders come out the same length (24 lines for 24). Q10's solve takes 69 s.
 
 **HiGHS**, dc809bdb5f → 49bf2dfb1c (the single row pack above), forced HiGHS, 3 s limit, load 2.5-5.2. The same model
 on both builds: goldens identical on both backends.
