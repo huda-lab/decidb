@@ -64,7 +64,7 @@ how many constraints it makes (one per distinct value of the key).
 | **Variable types**       | `BOOL` (0/1), `INT` (non-negative), `REAL` (continuous) |
 | **Constraint operators** | `=`, `<`, `<=`, `>`, `>=`, `<>`, `BETWEEN`, `IN`                                 |
 | **Variable scopes**      | `x(T)` one per result row, `per key: x(T)` one per distinct key value (a relation name keys on all its columns), `per (): x(T)` one for the whole query |
-| **Aggregates**           | `SUM()`, `AVG()`, `MIN()`, `MAX()` — `COUNT()` over a decision is rejected; use `SUM(x)` |
+| **Aggregates**           | `SUM()`, `AVG()`, `MIN()`, `MAX()`, `COUNT()` — `COUNT(x)` counts rows, as in SQL; the number of chosen rows is `SUM(x)` |
 | **Beyond linear**        | bilinear `x * y`, quadratic `POWER(expr, 2)` objectives (some forms Gurobi-only) |
 | **Conditional**          | `when condition: constraint`, `MAXIMIZE when condition: objective`, `sum(when condition: expr)` inside one aggregate |
 | **Grouping**             | `per column: sum(expr) by (column) op rhs` — `per` makes one constraint per distinct group, `by` makes the sum read only that group's rows |

@@ -128,22 +128,21 @@ static DecideReducerKind ReducerKindOf(const string &name) {
 	                            : EnumUtil::FromString<DecideReducerKind>(StringUtil::Upper(name));
 }
 
-//! SUM, AVG, MIN or MAX: the reducers a scope may stand inside.
+//! SUM, AVG, MIN, MAX or COUNT (`count(*)` is parsed as `count_star()`): the reducers a scope may stand inside.
 static bool IsDecideAggregateName(const string &name) {
 	auto lname = StringUtil::Lower(name);
-	return lname == "sum" || lname == "avg" || lname == "min" || lname == "max";
+	return lname == "sum" || lname == "avg" || lname == "min" || lname == "max" || lname == "count" ||
+	       lname == "count_star";
 }
 
-//! A call a `by` may follow: a reducer, `norm` (lowered onto one, which keeps the key) or `count` (D34, D35).
+//! A call a `by` may follow: a reducer, or `norm`, which is lowered onto one and keeps the key (D34, D35).
 static bool TakesReducerBy(const ParsedExpression &expr) {
 	if (expr.GetExpressionClass() != ExpressionClass::FUNCTION) {
 		return false;
 	}
 	auto &func = expr.Cast<FunctionExpression>();
 	return !func.is_operator &&
-	       (IsDecideAggregateName(func.function_name) || StringUtil::CIEquals(func.function_name, "norm") ||
-	        StringUtil::CIEquals(func.function_name, "count") ||
-	        StringUtil::CIEquals(func.function_name, "count_star"));
+	       (IsDecideAggregateName(func.function_name) || StringUtil::CIEquals(func.function_name, "norm"));
 }
 
 //! The call of a reducer written with a scope or a `by`, else `expr` itself.
@@ -612,17 +611,7 @@ bool DecideBinder::IsRowInvariantExpression(const ParsedExpression &expr) const 
 }
 
 void DecideBinder::ValidateReducer(const FunctionExpression &call, const string &name) const {
-	if (name == "count") {
-		// COUNT over a DECIDE variable is degenerate: decision variables are never null, so
-		// COUNT(x) is identically the row count and does not constrain x. Reject it with a
-		// semantic-specific message rather than silently letting it bind to a no-op constraint.
-		for (auto &child : call.children) {
-			if (ExpressionContainsDecideVariable(*child, variables)) {
-				throw NotImplementedException(call, "COUNT over a decision is not supported");
-			}
-		}
-	}
-	if (!IsDecideAggregateName(name)) {
+	if (name == "count_star") {
 		return;
 	}
 	// A reducer takes one argument: MAX(x, n) and MIN(x, n) are DuckDB's top-n aggregates, which return a list.
@@ -659,8 +648,8 @@ unique_ptr<BoundDecideReducerExpression> DecideBinder::BindReducerOver(Aggregate
 BindResult DecideBinder::BindAggregate(FunctionExpression &aggr, AggregateFunctionCatalogEntry &func, idx_t depth) {
 	// DECIDE clauses only accept SUM, AVG, MIN, MAX, and COUNT as aggregates. Reject anything
 	// else (STRING_AGG, BIT_AND, MEDIAN, HISTOGRAM, etc.) at the canonical DuckDB hook,
-	// mirroring WhereBinder::UnsupportedAggregateMessage. `count(*)` is parsed as `count_star()`.
-	const bool reducer = IsDecideAggregateName(func.name) || func.name == "count" || func.name == "count_star";
+	// mirroring WhereBinder::UnsupportedAggregateMessage.
+	const bool reducer = IsDecideAggregateName(func.name);
 	if (reducer) {
 		ValidateReducer(aggr, func.name);
 	}
@@ -768,7 +757,7 @@ BindResult DecideBinder::BindDecideFrame(DecideFrameExpression &frame) {
 
 	auto name = StringUtil::Lower(frame.reducer);
 	if (spec.range) {
-		if (!IsDecideAggregateName(name) && name != "count") {
+		if (!IsDecideAggregateName(name)) {
 			throw NotImplementedException(frame, "a range frame reducing with '%s' is not supported", frame.reducer);
 		}
 		vector<unique_ptr<ParsedExpression>> arguments;
@@ -955,7 +944,7 @@ BindResult DecideBinder::BindOperandNode(unique_ptr<ParsedExpression> &expr_ptr,
 	case ExpressionClass::FUNCTION:
 		return BindFunction(expr_ptr, depth);
 	case ExpressionClass::DECIDE_REDUCER:
-		// ValidateClause has already refused a scope on anything but SUM, AVG, MIN and MAX, and a `by` after anything
+		// ValidateClause has already refused a scope on anything but a reducer, and a `by` after anything
 		// but a reducer.
 		return BindReducer(expr.Cast<DecideReducerExpression>(), depth);
 	case ExpressionClass::DECIDE_FRAME:

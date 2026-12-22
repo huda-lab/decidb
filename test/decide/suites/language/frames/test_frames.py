@@ -1790,13 +1790,6 @@ class TestRangeDeck:
 
 
 class TestRangeErrors:
-    def test_count_over_decisions_is_refused(self, decidb_cli):
-        decidb_cli.assert_error_at(
-            _edge("x <= count(from first to last: x) over (t.period)"),
-            kind="Not implemented Error",
-            at="count(from first to last: x) over (t.period)",
-        )
-
     def test_an_objective_range_that_reads_nothing(self, decidb_cli, scope_solver):
         """D84: a reversed range in the objective reads nothing, so its term is dropped."""
         _judged(

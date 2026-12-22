@@ -167,7 +167,7 @@ Four layers refuse a DECIDE query, each for what only it can see:
   (§3, §4a, §4);
 - an operand over a decision that is no number (*"'x > 1' reads a decision and is not a number"*), and an `OR` between
   constraints (§4);
-- the *"is not supported"* shapes of binding: an aggregate that is not a reducer, `COUNT` over a decision, a constraint
+- the *"is not supported"* shapes of binding: an aggregate that is not a reducer, a constraint
   that is no comparison, `IN` on a reducer, a norm order, a scope inside a subquery (§3, §4, §4a).
 
 **Why the algebra is not judged here.** The binder sees the tree as the user wrote it, and one polynomial has many
@@ -257,7 +257,7 @@ position, a constraint side, beside another term, under a `by` or in the objecti
   for `norm(e, 0, M)`, its bound; its body is a number.
   Stage 04 replaces the orders 1, 2 and 'inf', and an L0 norm of data, by their definitions, and stage 05 lowers an L0
   norm of a decision. The node takes the location of the `norm(...)` call, so an error at it points there. `COUNT`
-  binds as data only: `COUNT(x)` over a decision is refused (*"COUNT over a decision is not supported"*).
+  binds as any reducer, and stage 04 gives one over decisions its definition over data.
 
 ### A reducer's own `when` and `per`
 
@@ -438,8 +438,8 @@ a reducer with no `by` is `by ()` (../../language/guide.md §1.1).
 - a scope or `by` inside an ordinary SQL subquery written in the clause, a `when`
   condition or a key: *"'per' inside a subquery is not supported"* (or `per ()`,
   `per row`, `when`, `by`, whichever was written), at the scope's keyword;
-- a scope inside a call other than `SUM`/`AVG`/`MIN`/`MAX`: *"when or per inside
-  'q', which is not a reducer"* (D15); a `by` after anything but those four, `norm` or `count`:
+- a scope inside a call other than `SUM`/`AVG`/`MIN`/`MAX`/`COUNT`: *"when or per inside
+  'q', which is not a reducer"* (D15); a `by` after anything but those five or `norm`:
   *"by (...) does not follow a reducer"* (D34, D35). After a special form (`COALESCE`, `NULLIF`, `CAST`) or a parenthesized
   expression a `by` is a syntax error, as the grammar admits it only after a function
   call;

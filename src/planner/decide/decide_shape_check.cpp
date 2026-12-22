@@ -347,16 +347,28 @@ void DecideShapeCheck::CheckIntegerStep(const BoundComparisonExpression &compari
 	throw NotImplementedException(comparison, "%s", FractionalComparisonMessage(op, operand));
 }
 
-void DecideShapeCheck::CheckClause(const BoundDecideClause &clause, const vector<const Expression *> &sides) const {
-	bool reads_decision = false;
-	for (auto side : sides) {
-		reads_decision = reads_decision || BoundExpressionReferencesDecide(*side, decide_index);
+void DecideShapeCheck::CheckCounts(const Expression &expr) const {
+	if (!IsDecideCount(expr, bound)) {
+		ExpressionIterator::EnumerateChildren(expr, [&](const Expression &child) { CheckCounts(child); });
+		return;
 	}
-	if (!reads_decision) {
-		throw BinderException(*clause.body, "'%s' reads no decision", RenderDecideClauseBody(clause, names));
+	CheckFrames(expr);
+	ExpressionIterator::EnumerateChildren(expr, [&](const Expression &child) { CheckVocabulary(child); });
+}
+
+void DecideShapeCheck::CheckWritten() const {
+	auto check = [&](const BoundDecideClause &clause) {
+		if (!BoundExpressionReferencesDecide(*clause.body, decide_index)) {
+			throw BinderException(*clause.body, "'%s' reads no decision", RenderDecideClauseBody(clause, names));
+		}
+		CheckCounts(*clause.body);
+	};
+	for (auto &clause : bound.clauses) {
+		check(clause);
 	}
-	for (auto side : sides) {
-		CheckSide(*side);
+	if (bound.objective.body) {
+		// The objective is the body of its clause: a `when` only chooses the rows.
+		check(bound.objective);
 	}
 }
 
@@ -367,12 +379,12 @@ void DecideShapeCheck::Check() const {
 			continue;
 		}
 		auto &comparison = clause.body->Cast<BoundComparisonExpression>();
-		CheckClause(clause, {comparison.left.get(), comparison.right.get()});
+		CheckSide(*comparison.left);
+		CheckSide(*comparison.right);
 		CheckIntegerStep(comparison);
 	}
 	if (bound.objective.body) {
-		// The objective is the body of its clause: a `when` only chooses the rows.
-		CheckClause(bound.objective, {bound.objective.body.get()});
+		CheckSide(*bound.objective.body);
 	}
 }
 

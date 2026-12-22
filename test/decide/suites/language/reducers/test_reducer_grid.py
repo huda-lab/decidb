@@ -11,7 +11,7 @@ DeciDB's rows satisfy every instance the language generates and reach the optimu
 ``test_the_catalog_and_the_grid_name_the_same_reducers`` asks DeciDB which aggregates of the catalog it takes, so a
 reducer it starts to take, or to refuse by name, without an entry here fails.
 
-Cites: guide §5, guide §5.2, guide §5.3, guide §5.5, guide §5.6, D3, D15, D35.
+Cites: guide §5, guide §5.2, guide §5.3, guide §5.5, guide §5.6, D3, D15, D35, D95.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ import pytest
 from suites.messages import documented_errors
 from testkit.harness.output import error_message
 from testkit.judge.answer import judge_language
+from testkit.judge.errors import INFEASIBLE
 from testkit.oracle.language import (
     Abs,
     AnrModel,
@@ -156,13 +157,6 @@ def _scope_inside(at: str) -> Refusal:
     )
 
 
-_COUNT = Refusal(
-    row="COUNT over a decision is not supported",
-    kind="Not implemented Error",
-    at="count(",
-    word="COUNT over a decision is not supported",
-)
-
 #: A norm's own refusals: a scope inside it, a norm inside a reducer, and a range frame over its two arguments.
 _NORM_REFUSES = {
     "inner_when": _scope_inside("norm("),
@@ -215,21 +209,8 @@ ENTRIES = (
     ),
     Entry(name="min", sql="min({operand})", oracle=_plain("min"), cites=("guide §5", "D3")),
     Entry(name="max", sql="max({operand})", oracle=_plain("max"), cites=("guide §5", "D3")),
-    # Refused at every place: as COUNT over a decision, or by a refusal found before that one, the place's own or that
-    # of a scope inside a call that is no reducer.
-    Entry(
-        name="count",
-        sql="count({operand})",
-        oracle=_plain("count"),
-        refuses={
-            **dict.fromkeys(
-                "lhs rhs beside by by2 per scaled nested obj_max obj_min not_equal range qwide".split(), _COUNT
-            ),
-            "inner_when": _scope_inside("count("),
-            "inner_per": _scope_inside("count("),
-        },
-        cites=("D15",),
-    ),
+    # A number the decisions do not move: 3 rows at ``lhs``, so ``count(x) <= 2`` is infeasible.
+    Entry(name="count", sql="count({operand})", oracle=_plain("count"), cites=("guide §5", "D95")),
     # norm is syntax, not an aggregate of the catalog.
     Entry(
         name="norm1",
@@ -398,9 +379,13 @@ def _render(entry: Entry) -> Render:
 
 
 def _judged(decidb_cli, oracle_solver, sql: str, clauses: Sequence[Scope], objective: Objective) -> None:
-    """DeciDB's answer to ``sql`` holds every instance the oracle generates and reaches the oracle's optimum."""
+    """DeciDB's answer to ``sql`` holds every instance the oracle generates and reaches the oracle's optimum; a model
+    the oracle finds infeasible is one DeciDB finds infeasible."""
     model = AnrModel(_ROWS, [_X])
     optimum = model.solve(oracle_solver, clauses, objective)
+    if optimum.status == SolverStatus.INFEASIBLE:
+        decidb_cli.assert_error(sql, verdict=INFEASIBLE)
+        return
     assert optimum.status == SolverStatus.OPTIMAL, optimum.status
     rows, columns = decidb_cli.execute(sql, expect_warnings=model.warnings(clauses, objective))
     reached = judge_language(model, [dict(zip(columns, row)) for row in rows], clauses, objective)

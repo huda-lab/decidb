@@ -24,6 +24,15 @@ bool TryGetDecideFrame(const Expression &expr, idx_t &frame) {
 	return true;
 }
 
+bool IsDecideCount(const Expression &expr, const BoundDecide &bound) {
+	idx_t frame;
+	if (TryGetDecideFrame(expr, frame)) {
+		return bound.frames[frame].range && bound.frames[frame].reducer == DecideReducerKind::COUNT;
+	}
+	return expr.GetExpressionClass() == ExpressionClass::BOUND_DECIDE_REDUCER &&
+	       expr.Cast<BoundDecideReducerExpression>().kind == DecideReducerKind::COUNT;
+}
+
 unique_ptr<Expression> DecideFrameFold(const DecideFrameSpec &spec, const BoundDecideFrameExpression &frame) {
 	if (!spec.reduce) {
 		return nullptr;

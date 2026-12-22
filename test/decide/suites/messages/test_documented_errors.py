@@ -149,9 +149,6 @@ CASES: dict[str, ErrorCase] = {
     "'q' is not supported in a DECIDE clause": ErrorCase(
         _query("median(x) <= 2"), at="median(x)", word="is not supported in a DECIDE clause"
     ),
-    "COUNT over a decision is not supported": ErrorCase(
-        _query("COUNT(x) <= 2"), at="COUNT(x)", word="COUNT over a decision is not supported"
-    ),
     "'sum()' has 0 arguments": ErrorCase(_query("x <= max(t.v, 2)"), at="max(t.v, 2)", word="has 2 arguments"),
     "a window function is not allowed in a DECIDE clause": ErrorCase(
         _query("x <= row_number() OVER ()"),

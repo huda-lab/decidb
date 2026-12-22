@@ -75,7 +75,10 @@ unique_ptr<LogicalOperator> Binder::PlanDecide(BoundSelectNode &statement, uniqu
 	// right). Runs here rather than during binding because it needs bound expressions -- a decision
 	// variable is exactly a BoundColumnRefExpression on decide_index -- and
 	// because it must see the flattened form PlanSubqueries just produced.
+	DecideShapeCheck shape_check(context, statement.decide_index, decide);
+	shape_check.CheckWritten();
 	DecideCanonicalizer canonicalizer(context, statement.decide_index, decide);
+	canonicalizer.DefineCounts(decide);
 	for (auto &clause : decide.clauses) {
 		auto written = clause.body->Copy();
 		canonicalizer.CanonicalizeClause(clause);
@@ -102,7 +105,7 @@ unique_ptr<LogicalOperator> Binder::PlanDecide(BoundSelectNode &statement, uniqu
 	}
 	// The algebra of every clause, judged once on the one spelling canonicalization wrote, and before the walks below,
 	// which read a comparison that holds a decision.
-	DecideShapeCheck(context, statement.decide_index, decide).Check();
+	shape_check.Check();
 	canonicalizer.PlaceFrames(decide);
 	canonicalizer.BuildSignatures(decide);
 	for (auto &clause : decide.clauses) {

@@ -132,14 +132,13 @@ def test_positions_and_steps_are_positive_whole_numbers():
 
 
 def test_the_refused_constructs_have_no_answer():
-    """D80: a reducer inside a frame payload, a product of decisions, COUNT over a decision."""
+    """D80: a reducer inside a frame payload, a product of decisions."""
     rows = table_rows(("id", "period"), ((1, 1), (2, 2)))
     model = AnrModel(rows, [Decision("x"), Decision("y")])
     over = Over("period")
     refused = (
         le(X, At(previous(), reduce("sum", X), over)),
         le(X * Var("y"), 3),
-        le(X, reduce("count", X)),
     )
     for body in refused:
         with pytest.raises(Unsupported):

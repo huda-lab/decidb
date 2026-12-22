@@ -293,13 +293,9 @@ static string RenderReducer(const BoundDecideReducerExpression &agg, const strin
 		}
 	}
 	auto order = NormOrder(agg);
-	if (order.empty() && agg.children.empty()) {
-		// `count(*)` binds as `count_star()`; it takes no scope inside it.
-		const idx_t group_key = agg.by;
-		bool has_by = ctx.keys && group_key != DConstants::INVALID_INDEX;
-		return "count(*)" + (has_by ? " by (" + ByText(agg, ctx, group_key) + ")" : string());
-	}
-	string result = (order.empty() ? StringUtil::Lower(agg.WrittenName()) : string("norm")) + "(";
+	// `count(*)` binds as `count_star()`.
+	const bool star = order.empty() && agg.children.empty();
+	string result = (star ? "count" : order.empty() ? StringUtil::Lower(agg.WrittenName()) : string("norm")) + "(";
 	if (ctx.keys && agg.per != DConstants::INVALID_INDEX) {
 		// The key as this reducer wrote it, else as the key was first written.
 		string key_text;
@@ -308,7 +304,7 @@ static string RenderReducer(const BoundDecideReducerExpression &agg, const strin
 		}
 		scope += (scope.empty() ? "per " : " per ") + key_text;
 	}
-	result += (scope.empty() ? "" : scope + ": ") + body + (order.empty() ? "" : ", " + order) + ")";
+	result += (scope.empty() ? "" : scope + ": ") + (star ? "*" : body) + (order.empty() ? "" : ", " + order) + ")";
 	const idx_t group_key = agg.by;
 	if (ctx.keys && group_key != DConstants::INVALID_INDEX) {
 		result += " by (" + ByText(agg, ctx, group_key) + ")";

@@ -155,7 +155,7 @@ canonical layers side by side, takes the written one before the call: `canonical
 | ID | Rule |
 |---|---|
 | **C0** | The clauses are a list of records (`BoundDecideClause`), each canonicalized by itself: its comparison is rebuilt, and its `when` is copied unchanged but for a norm of data, which is replaced by its definition. A body that is no comparison (a bound `IN`, a `TRUE` placeholder) is copied unchanged. |
-| **C1** | Each DECIDE comparison has at least one decision-bearing term. |
+| **C1** | Each DECIDE comparison has at least one decision-bearing term on its left, or a left side of 0 where every decision of the clause stood under a `COUNT` (§3.3d). |
 | **C2** | The right side contains no decision-variable reference. |
 | **C3** | Every top-level decision-bearing additive term is on the left; every top-level decision-free additive term is on the right. Data inside a reducer body stays inside that reducer. |
 | **C4** | Both additive spines contain only `+`, binary `-`, unary `-`, and binder-generated casts over decision algebra. Data casts are atoms. A factor known before the query runs distributes over an additive child (`2 * (min(x) - 1)` is `2 * min(x) - 2 * 1`), as a negation does; a row-varying factor or a subquery over a sum stays one atom. Like decision terms under such factors merge into one, over products as over atoms (`x + x` is `2 * x`, `2 * min(x) + min(x)` is `3 * min(x)`, `x*x + x*x` is `2 * POWER(x, 2)`); a group whose factors cancel is left as written. A `MIN` or `MAX` term hands its constant addends to the side (§3.3); otherwise the pass never opens an atom or distributes a cast. |
@@ -278,6 +278,20 @@ before any check reads a name (`../02_binder/done.md` § One spelling per functi
 match one name per function: the primary. A call keeps the name the user wrote in a display field
 (`written_name`), which only rendering reads, as a desugared norm keeps its written form (§3.3a). A node this
 stage builds for the user's call passes the written name to `BindOp`: a norm's definition prints `power` and `abs`.
+
+### 3.3d One spelling per meaning: `COUNT` over decisions
+
+`COUNT` reads one thing of its argument, whether it is NULL, and everything the model's vocabulary builds over a
+decision is NULL exactly where one of its operands is. So `DefineCounts` replaces each decision under a `COUNT`, in a
+reducer's argument or a range's payload and `else`, with its presence: `1`, or for a keyed decision `1` where the
+written columns of its key are not NULL and NULL where one is. What is left is a `COUNT` over data, which every later
+stage reads as it reads any. `count(per K: e)` counts one member per class of `K` and instance of each decision in `e`
+(D70), which data cannot tell apart, so its key takes in the keys of those decisions; beside a per-row decision every
+row of a class is a member, and the `per` goes (`KeepInstances`). It runs in `Binder::PlanDecide` before the clauses are canonicalized.
+
+A clause may hold no other decision (`count(x) <= 3`). Its canonical form is `0 <= 3 - count(x)`: all its terms are
+data, on the right, and the solver judges the row. This is why the shape check asks what the clause reads before
+`DefineCounts` runs (§3.11).
 
 ### 3.4 Placement
 
@@ -608,6 +622,9 @@ sees (`../02_binder/done.md` §2), and what remains is whether the model has a r
 §3.3b, so a shape has one reading whichever way the user wrote it, and it runs only on what the user wrote. A
 comparison the canonicalizer rebuilds (a side swap, a moved term) keeps the location of the one it replaces, so a
 refusal keeps its caret.
+
+What canonicalization leaves no trace of is judged just before it (`CheckWritten`): refusal 1, and the vocabulary and
+frames of a `COUNT`'s argument, of which only the NULLs are kept (§3.3d).
 
 For each comparison, and for the objective's body under its `when`, it refuses:
 

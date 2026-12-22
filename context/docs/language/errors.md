@@ -73,7 +73,6 @@ keeps ([guide.md §5.5](guide.md#55-reducers-inside-reducers--the-path-rule)).
 | `IN` on a reducer | NI | `IN on 'q' is not supported` | the `IN` |
 | An `IN` list that reads a decision | Binder | `an IN list reads a decision` | the `IN` |
 | A reducer that is not `SUM`, `AVG`, `MIN`, `MAX`, `norm` or `COUNT`, or one with `FILTER` | NI | `'q' is not supported in a DECIDE clause` | the aggregate |
-| `COUNT` over a decision | NI | `COUNT over a decision is not supported` | the call |
 | A reducer or `norm` with the wrong number of arguments, at any position (`x <= max(v, 2)`: DuckDB's two-argument `MAX` is not a reducer) | Binder | `'sum()' has 0 arguments` (`1 argument`; `'max(v, 2)' has 2 arguments`) | the call |
 | A window function anywhere in a clause | Binder | `a window function is not allowed in a DECIDE clause` | the window call |
 | A `norm` whose body is not a number (text, a truth value, `NULL`) | Binder | `'q' is not a number` | the body |

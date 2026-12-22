@@ -885,8 +885,6 @@ class AnrModel:
         except ``count``, which is 0."""
         values = [value for value in values if value is not ABSENT]
         if kind == "count":
-            if any(not _is_constant(value) for value in values):
-                raise Unsupported("count over decisions")  # COUNT is data only
             return {CONSTANT: float(len(values))}
         if not values:
             return ABSENT

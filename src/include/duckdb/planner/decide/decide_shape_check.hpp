@@ -6,9 +6,10 @@
 // The one place the algebra of a DECIDE clause is judged.
 //===----------------------------------------------------------------------===//
 //
-// DecideShapeCheck runs once, in Binder::PlanDecide, right after canonicalization: every
+// DecideShapeCheck runs in Binder::PlanDecide, right after canonicalization: every
 // clause and the objective are in the one spelling (decide_product_form.hpp), so a
-// shape has one reading here, whatever way the user wrote it. It is the semantic-analysis
+// shape has one reading here, whatever way the user wrote it. What canonicalization takes
+// out of a clause, a COUNT over decisions, is judged just before it (CheckWritten). It is the semantic-analysis
 // pass of a compiler front end, after the parser and the binder have refused only what
 // they alone can see. It refuses, for each clause as written:
 //   - a function or operator over a decision outside the model's vocabulary (+, -, *,
@@ -48,13 +49,16 @@ class DecideShapeCheck {
 public:
 	DecideShapeCheck(ClientContext &context, idx_t decide_index, const BoundDecide &bound);
 
+	//! Judge the clauses and the objective as bound, for what canonicalization leaves no trace of: that each reads a
+	//! decision, and the argument of each COUNT, of which it keeps only the NULLs
+	//! (DecideCanonicalizer::DefineCounts).
+	void CheckWritten() const;
 	//! Judge every comparison of the canonical clauses, then the canonical objective.
 	void Check() const;
 
 private:
-	//! One clause of the query, `whole`, read as `sides`: a comparison and its two sides, or the objective's body. It
-	//! raises when no side reads a decision, then judges each side.
-	void CheckClause(const BoundDecideClause &clause, const vector<const Expression *> &sides) const;
+	//! The arguments of the COUNTs under `expr`: their vocabulary and their frames.
+	void CheckCounts(const Expression &expr) const;
 	//! A `<`, `>` or `<>` compares a side that is whole-numbered by declared types, else it is refused.
 	void CheckIntegerStep(const BoundComparisonExpression &comparison) const;
 	//! One side of a comparison, or the objective: its vocabulary, its frames, then the degree of each term.

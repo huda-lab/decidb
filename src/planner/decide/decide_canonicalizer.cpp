@@ -10,12 +10,14 @@
 #include "duckdb/common/enums/expression_type.hpp"
 #include "duckdb/planner/decide/decide_cast_policy.hpp"
 #include "duckdb/planner/decide/decide_product_form.hpp"
+#include "duckdb/planner/decide/decide_reducer_path.hpp"
 #include "duckdb/planner/decide/decide_source_provenance.hpp"
 #include "duckdb/planner/decide/decide_term_split.hpp"
 #include "duckdb/function/function_binder.hpp"
 #include "duckdb/common/string_util.hpp"
 #include "duckdb/execution/expression_executor.hpp"
 #include "duckdb/planner/expression/bound_aggregate_expression.hpp"
+#include "duckdb/planner/expression/bound_case_expression.hpp"
 #include "duckdb/planner/expression/bound_cast_expression.hpp"
 #include "duckdb/planner/expression/bound_columnref_expression.hpp"
 #include "duckdb/planner/expression/bound_comparison_expression.hpp"
@@ -860,6 +862,97 @@ void DecideCanonicalizer::DesugarNorms(unique_ptr<Expression> &expr) const {
 	expr = std::move(definition);
 }
 
+//! `value` on the rows in a class of `key`, and NULL on the others: those with a NULL in a written column of it (D5).
+static unique_ptr<Expression> InClassOf(unique_ptr<Expression> value, const vector<DecideKey> &keys, idx_t key) {
+	const auto type = value->return_type;
+	for (auto &element : DecideKeyElements(keys, key)) {
+		if (element.null_mode != DecideKeyNullMode::NO_GROUP) {
+			continue;
+		}
+		auto in_class = make_uniq<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, LogicalType::BOOLEAN);
+		in_class->children.push_back(element.expression->Copy());
+		value = make_uniq<BoundCaseExpression>(std::move(in_class), std::move(value),
+		                                       make_uniq<BoundConstantExpression>(Value(type)));
+	}
+	return value;
+}
+
+//! A value of `decision`'s type that is NULL exactly on the rows where the decision has no value.
+static unique_ptr<Expression> DecisionPresence(const BoundColumnRefExpression &decision, const BoundDecide &bound) {
+	unique_ptr<Expression> result =
+	    make_uniq<BoundConstantExpression>(Value::INTEGER(1).DefaultCastAs(decision.return_type));
+	auto &scope = bound.variable_scopes[decision.binding.column_index];
+	if (scope.IsKeyed()) {
+		result = InClassOf(std::move(result), bound.keys, bound.keyed_scopes[scope.keyed_scope_idx].key);
+	}
+	DecideReplaces(*result, decision);
+	return result;
+}
+
+//! Reads each decision of `expr`, a frame's `else` included, as its presence.
+static void ReadPresence(unique_ptr<Expression> &expr, idx_t decide_index, BoundDecide &decide) {
+	if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
+	    expr->Cast<BoundColumnRefExpression>().binding.table_index == decide_index) {
+		expr = DecisionPresence(expr->Cast<BoundColumnRefExpression>(), decide);
+		return;
+	}
+	idx_t frame;
+	if (TryGetDecideFrame(*expr, frame) && decide.frames[frame].fallback) {
+		ReadPresence(decide.frames[frame].fallback, decide_index, decide);
+	}
+	ExpressionIterator::EnumerateChildren(
+	    *expr, [&](unique_ptr<Expression> &child) { ReadPresence(child, decide_index, decide); });
+}
+
+void DecideCanonicalizer::KeepInstances(BoundDecideReducerExpression &count, BoundDecide &decide) const {
+	if (count.per == DConstants::INVALID_INDEX || count.children.empty()) {
+		return;
+	}
+	const idx_t key = decide.keyed_scopes[count.per].key;
+	vector<DecideSignatureField> fields;
+	CollectSignatureFields(*count.children[0], key, fields);
+	vector<idx_t> keys {key};
+	for (auto &field : fields) {
+		if (field.kind != DecideSignatureFieldKind::DECISION) {
+			continue;
+		}
+		auto &scope = decide.variable_scopes[field.decision];
+		if (!scope.IsKeyed()) {
+			count.children[0] = InClassOf(std::move(count.children[0]), decide.keys, key);
+			count.per = DConstants::INVALID_INDEX;
+			return;
+		}
+		keys.push_back(decide.keyed_scopes[scope.keyed_scope_idx].key);
+	}
+	if (keys.size() > 1) {
+		KeyedScopeInfo instances;
+		instances.key = FindOrCreateDecidePathKey(keys, decide.keys);
+		count.per = decide.keyed_scopes.size();
+		decide.keyed_scopes.push_back(std::move(instances));
+	}
+}
+
+void DecideCanonicalizer::DefineCountsIn(unique_ptr<Expression> &expr, BoundDecide &decide) const {
+	if (!IsDecideCount(*expr, decide)) {
+		ExpressionIterator::EnumerateChildren(*expr,
+		                                      [&](unique_ptr<Expression> &child) { DefineCountsIn(child, decide); });
+		return;
+	}
+	if (expr->GetExpressionClass() == ExpressionClass::BOUND_DECIDE_REDUCER) {
+		KeepInstances(expr->Cast<BoundDecideReducerExpression>(), decide);
+	}
+	ReadPresence(expr, decide_index, decide);
+}
+
+void DecideCanonicalizer::DefineCounts(BoundDecide &decide) const {
+	for (auto &clause : decide.clauses) {
+		DefineCountsIn(clause.body, decide);
+	}
+	if (decide.objective.body) {
+		DefineCountsIn(decide.objective.body, decide);
+	}
+}
+
 unique_ptr<Expression> DecideCanonicalizer::BindAggregate(DecideReducerKind kind, unique_ptr<Expression> child) const {
 	return BindReducer(context, kind, std::move(child));
 }
@@ -1057,6 +1150,12 @@ void DecideCanonicalizer::CanonicalizeClause(BoundDecideClause &clause) const {
 	ClassifyClause(clause);
 }
 
+//! The decision side of a comparison that holds no decision, as CanonicalizeComparison writes it.
+static bool IsZeroConstant(const Expression &side) {
+	return side.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
+	       side.Cast<BoundConstantExpression>().value == Value::INTEGER(0);
+}
+
 void DecideCanonicalizer::CanonicalizeComparison(BoundComparisonExpression &cmp) const {
 	DecideProfileScope profile("canonicalize.comparison");
 	// A term's sign is its own, never a factor: `-max(e)` stays a negated reducer, and `-(-max(e))` is
@@ -1085,9 +1184,10 @@ void DecideCanonicalizer::CanonicalizeComparison(BoundComparisonExpression &cmp)
 		return false;
 	};
 
-	// No decision content anywhere. Not a shape this pass owns; leave it exactly as
-	// it is and let the shape check speak.
-	if (!Has(left_atoms, Placement::LEFT) && !Has(right_atoms, Placement::LEFT)) {
+	// The decisions of a clause may all stand under COUNTs, which are data (DefineCounts): its decision side is then 0,
+	// and `count(x) <= 3` a row that holds or not whatever the decisions are, for the solver to judge.
+	const bool holds_decision = Has(left_atoms, Placement::LEFT) || Has(right_atoms, Placement::LEFT);
+	if (!holds_decision && IsZeroConstant(*cmp.left)) {
 		return;
 	}
 
@@ -1095,7 +1195,7 @@ void DecideCanonicalizer::CanonicalizeComparison(BoundComparisonExpression &cmp)
 	// the relation rather than negating both sides. Signs are preserved, which is
 	// what keeps a MIN/MAX's easy-vs-hard classification stable -- negating a reducer
 	// would silently turn a cheap per-row rewrite into a Big-M encoding.
-	if (!Has(left_atoms, Placement::LEFT)) {
+	if (holds_decision && !Has(left_atoms, Placement::LEFT)) {
 		std::swap(cmp.left, cmp.right);
 		std::swap(left_atoms, right_atoms);
 		cmp.type = FlipComparisonExpression(cmp.type);
@@ -1156,7 +1256,7 @@ void DecideCanonicalizer::CanonicalizeComparison(BoundComparisonExpression &cmp)
 	// The comparison stays the node the user's was: it keeps its alias and its location.
 	auto new_lhs = BuildAdditive(new_left);
 	auto new_rhs = BuildAdditive(new_right);
-	cmp.left = std::move(new_lhs);
+	cmp.left = new_lhs ? std::move(new_lhs) : make_uniq<BoundConstantExpression>(Value::INTEGER(0));
 	cmp.right = new_rhs ? std::move(new_rhs) : make_uniq<BoundConstantExpression>(Value::DOUBLE(0));
 }
 
@@ -1353,6 +1453,9 @@ void DecideCanonicalizer::RefuseNullBound(const BoundDecideClause &clause, const
 void DecideCanonicalizer::VerifyCanonicalComparison(const BoundComparisonExpression &comparison) const {
 	if (!comparison.left || !comparison.right) {
 		CanonicalInvariantFailure("C1", "comparison is missing an operand", comparison);
+	}
+	if (IsZeroConstant(*comparison.left)) {
+		return; // its decisions stood under COUNTs
 	}
 	if (!ReferencesDecideVar(*comparison.left)) {
 		CanonicalInvariantFailure("C1", "comparison has no decision-bearing left side", comparison);

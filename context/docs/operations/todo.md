@@ -45,21 +45,6 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) Â
 - **Done when.** The language oracle judges each form, with open and cyclic orders:
   `./test/decide/run_tests.sh -n 2 -k frames`.
 
-## PAP-6 â€” Accept COUNT over decisions
-
-- **Decision needed.** What `COUNT` of a decision means.
-- **Problem.** The paper lists `count` with `sum`, `avg`, `min` and `max`, over a group and over a range (Â§3.3.1,
-  Â§3.3.2). Master refuses it: *"COUNT over a decision is not supported"*, and *"which is not a reducer"* for
-  `count(per K: x)`.
-- **Options.**
-  1. SQL's meaning: the number of rows where the argument is not NULL. A decision always has a value, so it is a count
-     of the rows that hold one, known before the solve.
-  2. Keep the refusal and record it in `../language/roadmap.md`.
-- **Recommendation.** Option 1. DECIDE functions follow SQL, and it needs no solver variable. A reader who wants the
-  number of chosen rows writes `SUM(x)`, and the guide says so.
-- **Done when.** `COUNT` agrees with the language oracle per group, over a range and with `when` and `per` inside it:
-  `./test/decide/run_tests.sh -n 2 -k "reducers or frames"`.
-
 ## PAP-7 â€” Move DECIDE below a join, or record that master does not
 
 - **Decision needed.**
@@ -113,11 +98,11 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) Â
 
 - **Problem.** The docs call the paper's figures and tables by an earlier draft's numbers (the unbounded `DIAGNOSE`
   example is Figure 11, and `../diagnostics/unbounded/done.md` calls it Figure 8), and the language guide describes
-  the spellings of before PAP-1, PAP-2, PAP-3, PAP-5 and PAP-6.
+  the language of before PAP-1, PAP-2, PAP-3, PAP-5 and PAP-6.
 - **Change.** Figure, table and section numbers across `context/docs/` and the test docstrings; the guide, errors and
   decisions pages for each language task that ships; every query in `context/docs/`, `README.md` and
   `tools/pythonpkg/README.md` in the `x BOOL` spelling; `README.md`'s list of papers, which lacks this one.
-- **Needs.** PAP-2, PAP-3, PAP-5, PAP-6 and PAP-7 decided and shipped.
+- **Needs.** PAP-3, PAP-5 and PAP-7 decided and shipped.
 - **Done when.** `grep -rnE "paper's|Figure [0-9]+|Table [0-9]+" context/docs test/decide/suites` names nothing the
   final paper does not hold, and every example in `README.md` runs.
 
@@ -202,7 +187,7 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) Â
   `pages/docs/sql-users.html` that owns it, with one query the build runs. The upgrading section of
   `pages/getting-started.html` says what differs from 1.0, and that `x(BOOL)` still runs and will go. Every query on the
   site, the runnable ones included, writes `x BOOL`.
-- **Needs.** PAP-2, PAP-3, PAP-5 and PAP-6.
+- **Needs.** PAP-3 and PAP-5.
 - **Done when.** Every form the guide shows is in a block the build runs.
 
 ## WEB-4 â€” Bring the developer page to the release

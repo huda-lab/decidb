@@ -421,19 +421,6 @@ class TestBinderErrors:
             at="BIT_AND(x)",
         )
 
-    def test_count_over_decide_variable_rejected(self, decidb_cli):
-        """COUNT(x) where x is a DECIDE variable is degenerate (always = row count)."""
-        decidb_cli.assert_error_at(
-            """
-                SELECT l_quantity FROM lineitem
-                DECIDE x(INT)
-                SUCH THAT COUNT(x) >= 5
-                MAXIMIZE SUM(x * l_quantity) LIMIT 1
-            """,
-            kind="Not implemented Error",
-            at="COUNT(x)",
-        )
-
     # --- Non-linear scalar functions wrapping a DECIDE variable ---
 
     # Any function outside `+ - * / abs` and the `__` markers takes the one branch of `CheckVocabulary`, so one name
@@ -1298,8 +1285,6 @@ class TestBinderRefusalBranches:
     @pytest.mark.parametrize(
         "objective, message",
         [
-            # A COUNT over a decision inside a nest.
-            ("sum(per k: count(x) by (k))", At("Not implemented Error", "count(x)")),
             # A nested reducer with no argument: BindAggregate's argument count.
             ("sum(per k: max() by (k))", At("Binder Error", "sum(per k: max() by (k))")),
             # An aggregate with arguments no function takes.

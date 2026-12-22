@@ -122,8 +122,11 @@ mechanics (Big-M constants, envelope rows, McCormick corners) belong to stages 0
 
 ## Reducers
 
-- **Accepted reducers.** The binders accept `SUM`, `AVG`, `MIN`, `MAX` (and `count(*)`, `norm` with a `by`); others
+- **Accepted reducers.** The binders accept `SUM`, `AVG`, `MIN`, `MAX`, `COUNT` (and `norm` with a `by`); others
   (`STDDEV`, `BIT_AND`) are refused in `BindAggregate`.
+- **`COUNT` over a decision** is a `COUNT` over data (D95): `DecideCanonicalizer::DefineCounts` reads each decision in
+  its argument as a constant that is NULL where the decision has no value, so no later stage sees one over decisions
+  (`../pipeline/04_canonicalizer/done.md` §3.3d). Tests: `suites/language/reducers/test_count.py`.
 - **Data terms inside `SUM`/`AVG`** are evaluated over the same rows as the decision terms (kept rows, `by` group, own
   `when`, own `per`, `AVG` scaling) and subtracted from the bound.
 - **Reducers as a bound.** Any reducer may be a bound, evaluated to one value per group by its own evaluator, so

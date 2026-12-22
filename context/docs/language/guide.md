@@ -45,7 +45,7 @@ region's demand" generates per depot but reads per region (deck example 6, §6.5
 
 Terms:
 
-- **Reducer**: `SUM`, `AVG`, `MIN` or `MAX` over rows (`norm` and `count(*)` take a `by` too).
+- **Reducer**: `SUM`, `AVG`, `MIN`, `MAX` or `COUNT` over rows (`norm` takes a `by` too).
 - **Tuple term**: any part of a clause outside a reducer — a column, a decision, arithmetic over them.
 - **Key / class**: a key lists columns and relations (for `by`, also expressions); rows with equal key values form one
   class.
@@ -60,7 +60,7 @@ constraint  ::= [scope ':'] comparison             -- AND separates constraints;
 objective   ::= (MAXIMIZE | MINIMIZE) [scope ':'] expression     -- per must be '()' or absent
 scope       ::= ['when' condition] ['per' key]                   -- at least one of the two
 reducer     ::= agg '(' [scope ':'] expression ')' ['by' '(' [expression, ...] ')']
-agg         ::= SUM | AVG | MIN | MAX              -- norm(e, p) and count(*) take a by, no scope
+agg         ::= SUM | AVG | MIN | MAX | COUNT      -- norm(e, p) takes a by, no scope
 key         ::= '(' ')'  |  '*'  |  'row'  |  elements  |  '(' elements ')'
 elements    ::= element (',' element)*
 element     ::= column | relation                  -- a relation stands for all its stored columns
@@ -365,6 +365,10 @@ Tests: `test/decide/suites/language/objectives/test_produced_once.py`. Problem c
     side, with a `by`, under `<` and `<>`. In the objective one with no `by` is one value
     (`MAXIMIZE sum(x) * avg(v)`); one with a `by` varies per row, so it cannot scale a reducer there
     (*"'avg(v) by (g)' varies per row, which cannot scale a reducer in the objective"*).
+- **`COUNT` counts rows, not chosen rows.** `count(e)` is the number of rows where `e` has a value, as in SQL, and
+  `count(*)` the number of rows (D95). A decision has a value on every row, 0 included, so `count(pick)` counts the
+  rows, chosen or not: over 10 rows `count(pick) <= 3` is infeasible. The number of chosen rows is `sum(pick)`. A row
+  where `e` reads a NULL, or a keyed decision whose key is NULL there, is not counted.
 - **Either side may carry the decision.** `5 >= x` and `x <= 5` are one constraint, and a reducer may sit on both
   sides (`SUM(x*v) <= SUM(y*v)`). A query-wide decision may be an additive term (`sum(ship) - max_shortfall <= cap`)
   or the bound; a per-row or keyed decision beside a reducer gives the helper-decision shape (§6.4).
@@ -403,7 +407,7 @@ sum(ship) by (D.depotID)                                  -- rows of the current
 sum(ship) by (D.depotID, S.dispatchDay + S.transitDays)   -- an expression in the key
 ```
 
-- Applies to `SUM`, `AVG`, `MIN`, `MAX`, `norm` and `count(*)`, on either side, with or without a decision inside.
+- Applies to `SUM`, `AVG`, `MIN`, `MAX`, `COUNT` and `norm`, on either side, with or without a decision inside.
 - `Γ` lists columns, relations and data expressions; never a decision. A key with one value everywhere (`by (1)`) is
   `by ()`.
 - Reads every kept row whose `Γ` equals the current row's, including rows outside the current class (§6.1).
@@ -469,8 +473,8 @@ per t.id: sum(when t.p per t.cid: max(ship) by (t.cid)) by (t.rid) + 0.10 * sum(
 per t.g: sum(per t.h: max(per t.k: sum(x) by (t.g, t.h, t.k)) by (t.g, t.h)) by (t.g) <= t.cap
 ```
 
-- **Any depth, any kind**: `SUM`, `AVG`, `MIN` and `MAX` nest to any depth, with `when`, `per` and `by` at every
-  level, on either side of a constraint and in the objective. `count` nests over data only.
+- **Any depth, any kind**: `SUM`, `AVG`, `MIN`, `MAX` and `COUNT` nest to any depth, with `when`, `per` and `by` at
+  every level, on either side of a constraint and in the objective.
 - **The path rule.** A nested reducer reads, at the row it stands for, the kept rows that every enclosing reducer's
   own `when` keeps and that agree with that row on every enclosing `by` key and on its own. In `sum(max(x) by (g)) by
   (h)` the inner maximum is one per `(h, g)` pair, not one per `g` across the `h` groups. Those keys together are the
@@ -538,7 +542,7 @@ sum(from first to 2 next: delivery) over (d.dayno within d.contract) <= 10
 - **Positions** count peers (rows with equal `S`), not distances: `first` and `last` are the timeline's ends,
   `k previous` / `k next` the k-th peer before or after the anchor's. A range takes every `d`-th position from `F1` to
   `F2`, inclusive. `cyclic` wraps a position around the timeline (D76).
-- **The parts**: `agg` is `sum`, `avg`, `min`, `max` or `count` (over data). `k` and `d` are positive whole numbers
+- **The parts**: `agg` is `sum`, `avg`, `min`, `max` or `count`. `k` and `d` are positive whole numbers
   (D77). `S` takes data and no reducer, and orders peers as `ORDER BY` does (D74); `K` lists columns and relations, as a
   `per` key does, and a row whose written `within` column is NULL is in no timeline (D5, D75). `e` is read at the
   selected row, `v` at the anchor row; `v` is a number (`else true`, `else 0.5`, `else c` all are), and keeps its own
@@ -562,7 +566,7 @@ sum(from first to 2 next: delivery) over (d.dayno within d.contract) <= 10
   anchor of the reducer's own type (`max` of a DATE is a DATE). Over decisions it is a helper decision per window (D78)
   -- the range several anchors share: one per timeline when neither end depends on the anchor, one per position
   otherwise -- defined once, so `x <= sum(from first to last: x) over (t.period)` over n rows is one definition of n
-  terms. `count` over decisions is refused, as `count(x)` is. One frame may read at most `decide_frame_limit` values
+  terms. `count` over decisions is a value, as `count(x)` is (§5). One frame may read at most `decide_frame_limit` values
   over its ranges (default 10,000,000; `SET decide_frame_limit = n`), else *"the frame reads more than 4 values over its ranges, above decide_frame_limit (4)"*, at the frame
 - **One row per position** (D73): the rows of a position a frame reads -- a point's selected one, each one a range
   visits -- must hold one signature of the payload, as the deck's frame container holds one per position (p. 110):
@@ -815,7 +819,7 @@ fixtures), `suites/language/variants_null_empty/test_variant_bounds_both_paths.p
 | a key value has no kept row | no class, no constraint |
 | a reducer reads no row of a group (its own `when`, NULL data, an absent decision) | the reducer is NULL: that group's instance is skipped (D68) |
 | an objective reducer reads no row | the term is dropped (D68) |
-| `count(*)` over no rows | 0, as in SQL |
+| `count` over no rows | 0, as in SQL |
 | the input has no rows | empty result |
 
 ### 7.3 Data checks

@@ -74,10 +74,9 @@ public:
 
 	//! Where `when`, `per` and `by` may stand, checked on one parsed clause (a constraint or the
 	//! objective) before binding. `[when c] [per K]:` stands in front of a clause or
-	//! of a SUM/AVG/MIN/MAX argument, `by (key)` right after a SUM/AVG/MIN/MAX, `norm` or
-	//! `count`; a condition, a key and a `by` key take data only. A reducer may hold reducers
-	//! to any depth (§5.5), but not a norm (D80). Anything else -- a scope inside a condition, a key or an ordinary
-	//! subquery -- is refused.
+	//! of a SUM/AVG/MIN/MAX/COUNT argument, `by (key)` right after one of them or `norm`; a
+	//! condition, a key and a `by` key take data only. A reducer may hold reducers to any depth (§5.5), but not a norm
+	//! (D80). Anything else -- a scope inside a condition, a key or an ordinary subquery -- is refused.
 	void ValidateClause(const DecideClause &clause);
 	//! Binds SUCH THAT into `decide.clauses`: one clause record per row, in the order written.
 	void BindConstraints(vector<DecideClause> &constraints);
@@ -130,7 +129,7 @@ private:
 	bool ReadsRowDecision(const ParsedExpression &expr) const;
 
 	//! Refuses what no reducer reads, of `call`, SUM, AVG, MIN, MAX or COUNT as written or as a range writes it:
-	//! another argument, a body with no rows to reduce, a COUNT over a decision.
+	//! another argument, a body with no rows to reduce.
 	void ValidateReducer(const FunctionExpression &call, const string &name) const;
 	//! The overload of reducer `func` that takes `children`, over them; its error names `location`.
 	unique_ptr<BoundDecideReducerExpression> BindReducerOver(AggregateFunctionCatalogEntry &func,

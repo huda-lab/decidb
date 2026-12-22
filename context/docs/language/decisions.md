@@ -12,7 +12,7 @@ A number not in the table is retired and is not reused. Add a new ruling with th
 | D5 | A NULL in a written key column (a declaration's `per`, a constraint's `per`, `by`, a `per` inside a reducer) puts the row in no class or group of that key, as SQL's `=` has it (deck p. 30). The row keeps every other key's groups. A keyed decision has no value on that row: the output is NULL, a reducer skips it, an unreduced use skips the instance. A relation element (`per D`) compares NULL as a value. SQL's `GROUP BY` keeps NULL as one group; DECIDE does not, because a limit for an unknown group means nothing (owner, 2026-10-27/28) |
 | D6 | `per g: sum(x) <= 10` is accepted; no `by` means `by ()` |
 | D7 | Each declarator has its own key; a `per` does not carry over |
-| D15 | A scope or `by` on a call other than `SUM`/`AVG`/`MIN`/`MAX` is refused with a message (D34 and D35 admit `by` on `count` and `norm`) |
+| D15 | A scope or `by` on a call other than `SUM`/`AVG`/`MIN`/`MAX`/`COUNT` is refused with a message (D35 admits `by` on `norm`) |
 | D19 | A written `per row:`, in front of a constraint, inside a reducer or before a declaration, is the default written out (`PG_DECIDE_PER_ROW`, `DecidePer::ROW`) |
 | D22 | A reducer or `norm` with no argument gets a binder message (`'sum()' has 0 arguments`) |
 | D24 | The value rewrite handles exactly: a decision beside a reducer, different `by` keys, a row-varying factor, a reducer inside another expression, a `MIN`/`MAX` beside another term with a `by` or a non-constant bound, a decision beside a `MIN`/`MAX` in a constraint, a query-wide product beside a reducer |
@@ -72,6 +72,7 @@ A number not in the table is retired and is not reused. Add a new ruling with th
 | D92 | A range whose ends come in reverse order on the timeline (`from last to first`, `from next to previous`) reads nothing, so each of its instances has no value and is skipped, with D90's warning; the deck does not define it (owner, 2026-11-07) |
 | D93 | A `BOOL` decision returns `INTEGER` 1 or 0, not `true` or `false`, so `SUM(x)` and `x = 1` read it without a cast; the paper's Figure 1 prints the same values as `true` and `false` (owner, 2026-12-16) |
 | D94 | A declaration is written `x BOOL`, as the paper writes it. `x(BOOL)`, the spelling of 1.0, declares the same decision in 1.1.0 and is taken out in a later release (`../pipeline/01_parser/todo.md` SYN-1). DeciDB quotes the user's own text and writes `x BOOL` in text it composes, such as the declaration `DIAGNOSE` names (owner) |
+| D95 | `COUNT` over a decision has SQL's meaning, the number of rows where its argument has a value (D67), so the decisions do not move it: `count(pick)` counts the rows, chosen or not, and the chosen ones are `sum(pick)`. A clause whose decisions all stand under a `COUNT` is a constraint, which holds or is infeasible whatever the decisions are; no message singles it out (owner) |
 
 ## Spelling calls
 

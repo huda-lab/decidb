@@ -8,7 +8,6 @@ Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `op
 
 ## 3. Master matches the paper: language (one lane)
 - [ ] PAP-5 Accept an expression as a frame's offset and stride — operations/todo.md § PAP-5
-- [ ] PAP-6 Accept COUNT over decisions — operations/todo.md § PAP-6
 - [ ] PAP-3 Say how many constraint instances a NULL omitted — operations/todo.md § PAP-3
 
 ## 4. Master matches the paper: everything else (parallel: PAP-7 | PAP-8 | PAP-10)

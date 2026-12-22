@@ -225,16 +225,11 @@ SELECT id, x FROM T DECIDE x(INT) SUCH THAT x <= 9 AND T.price * at(previous: x)
 2	9
 3	9
 
-# a range reduces with SUM, AVG, MIN, MAX or COUNT, and COUNT over data
+# a range reduces with SUM, AVG, MIN, MAX or COUNT
 statement error
 SELECT id, x FROM T DECIDE x(REAL) SUCH THAT abs(from first to last: x) over (T.period) <= 3 MAXIMIZE sum(x);
 ----
 Not implemented Error: a range frame reducing with 'abs' is not supported
-
-statement error
-SELECT id, x FROM T DECIDE x(REAL) SUCH THAT count(from first to last: x) over (T.period) <= 3 MAXIMIZE sum(x);
-----
-Not implemented Error: COUNT over a decision is not supported
 
 # a fallback is a number, of any numeric or boolean type
 statement error

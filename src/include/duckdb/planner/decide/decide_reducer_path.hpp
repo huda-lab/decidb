@@ -54,6 +54,8 @@ idx_t FindOrCreateDecidePathKey(const vector<idx_t> &path_keys, vector<DecideKey
 //! read at another row (language/guide.md §5.6): no layer reads its marker as a reducer,
 //! and its payload holds none (D80).
 bool TryGetDecideFrame(const Expression &expr, idx_t &frame);
+//! Whether `expr` is a COUNT: the reducer, or a range that counts.
+bool IsDecideCount(const Expression &expr, const BoundDecide &bound);
 //! Whether `expr` holds a frame marker anywhere, itself included.
 bool ContainsDecideFrame(const Expression &expr);
 //! The aggregate that folds a window of `frame`'s range over data: the range's reducer (DecideFrameSpec::reduce) over

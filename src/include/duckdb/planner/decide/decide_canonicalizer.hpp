@@ -176,6 +176,12 @@ public:
 	//! being per-row by construction.
 	DecideCanonicalizer(ClientContext &context, idx_t decide_index, const BoundDecide &bound);
 
+	//! Gives every COUNT whose argument reads a decision its definition: the same COUNT over data, a value like any
+	//! other. COUNT reads only whether its argument is NULL, and the model's vocabulary (DecideShapeCheck::CheckWritten
+	//! has judged the argument) is NULL exactly when an operand is, so each decision is read as its presence. Called
+	//! once, by the planner, before any clause is canonicalized: a COUNT over decisions exists in no later stage.
+	void DefineCounts(BoundDecide &decide) const;
+
 	//! Canonicalize a clause of SUCH THAT, or a row a helper definition owns (an ABS envelope, an L0 link), in place:
 	//! its body, its `query_wide_bound`, its shape and its `group_key`. A `when` carries no algebra and is only
 	//! rewritten to the one spelling. Refuses a bound that is NULL before the query runs.
@@ -275,6 +281,13 @@ private:
 	//! constraint, whose comparison then takes the VALUE shape) or refused (the objective,
 	//! produced once).
 	enum class Clause : uint8_t { CONSTRAINT, OBJECTIVE };
+
+	//! DefineCounts for the COUNTs under `expr`.
+	void DefineCountsIn(unique_ptr<Expression> &expr, BoundDecide &decide) const;
+	//! `count(per K: e)` counts one member per class of K and instance of each decision `e` reads (D70), which a count
+	//! over data cannot tell apart. So its key takes in those decisions' keys; beside a per-row decision every row of a
+	//! class is a member, and it needs no key.
+	void KeepInstances(BoundDecideReducerExpression &count, BoundDecide &decide) const;
 
 	//! Where a term is required to sit.
 	//!   LEFT    decision-bearing -- must be on the model side
