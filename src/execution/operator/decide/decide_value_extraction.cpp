@@ -403,7 +403,6 @@ EvaluatedClauseColumns InitializeEvaluatedConstraint(const DecideConstraint &con
 	evaluated.provenance.origin.repair_group_id = repair_group_id;
 	// Preserve whether the original LHS was an aggregate (e.g., SUM(...))
 	evaluated.lhs_is_aggregate = constraint.lhs_is_aggregate;
-	evaluated.defined_var = constraint.defined_var;
 	evaluated.lifted_floor = constraint.lifted_floor;
 	evaluated.provenance.kind = constraint.kind;
 

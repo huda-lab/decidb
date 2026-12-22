@@ -219,18 +219,6 @@ DecideSolveOutcome SolveDecide(ClientContext &context, SolverInput &input, const
 	outcome.diagnostic_options.time_limit_seconds = ResolveDecideDiagnosticTimeLimit(solve_options.time_limit_seconds);
 	outcome.diagnostic_options.interrupt_poll = solve_options.interrupt_poll;
 
-	// Reconcile the `<>` label channel with the final global-var count. Only the
-	// aggregate-`<>` site labels its global z (for the infeasible removal dial),
-	// and those z's are allocated first (the deferred-NE loop runs before all
-	// MIN/MAX linking), so the labels form a contiguous prefix; pad the trailing
-	// unlabeled MIN/MAX globals with "" to keep the vector parallel with
-	// global_variable_types. (Invariant: never shrinks — only labeled globals
-	// precede the resize point.) An ordinary query keeps no labels.
-	if (diagnosis_armed) {
-		D_ASSERT(input.global_variable_labels.size() <= input.num_global_vars);
-		input.global_variable_labels.resize(input.num_global_vars);
-	}
-
 	// Retained only when a continue-capable timeout mode is active: the live warm
 	// solver, so the TIME_LIMIT terminal can Continue() it for more wall-clock.
 	unique_ptr<SolverSession> retained_session;

@@ -25,17 +25,15 @@ struct ElasticFormulation {
 };
 
 //! The unbounded terminal: the diagnosis of an unbounded `result` from its ray; the outcome alone when the engine names
-//! no decision. `var_labels` and `var_is_aux` name each decision, `var_declarations` and `var_bound_lhs` quote a user
-//! decision's declaration and the left side of a bound on it.
+//! no decision. `var_declarations` and `var_bound_lhs` quote a user decision's declaration and the left side of a bound
+//! on it, empty for an auxiliary.
 DecideDiagnostic UnboundedTerminal(const SolverResult &solve_result, const VarIndexer &var_indexer,
-                                   const vector<string> &var_labels, const vector<bool> &var_is_aux,
                                    const vector<string> &var_declarations, const vector<string> &var_bound_lhs);
 
 //! The infeasible terminal: formulate the repair model from `elastic` against the widened box, solve it on `backend`
 //! under `diagnostic_solve_options`, and read the least-change repair off it; the outcome alone when there is none.
 //! `backend` is the one the primary solve ran on, named at plan time. `negate_objective`: the query says MAXIMIZE.
 DecideDiagnostic InfeasibleTerminal(ClientContext &context, const ElasticFormulation &elastic,
-                                    const vector<string> &var_labels, const vector<bool> &var_is_aux,
                                     SolverBackend backend, const SolveModelOptions &diagnostic_solve_options,
                                     bool negate_objective);
 

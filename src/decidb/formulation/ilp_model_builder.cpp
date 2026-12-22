@@ -496,12 +496,8 @@ static void BuildModelColumns(SolverModel &model, SolverInput &input, const VarI
 
 	// Append global auxiliary variables after row+keyed blocks.
 	//
-	// Stage 05 derives every auxiliary's box from the expression it stands for, so an
-	// infinite bound here means one of two things: the expression genuinely reaches an
-	// unbounded decision variable (flagged, and legitimate), or a creation site skipped
-	// the derivation. The second is a silent performance cliff rather than a wrong
-	// answer — a free continuous column leaves the root simplex without a box and it
-	// crawls — so it is asserted (after the sanity checks) rather than left to a benchmark to notice.
+	// Each one's box is derived from the expression it stands for, so an end is infinite only where that expression
+	// reaches a decision with none (AddGlobalContinuousAux).
 	for (idx_t g = 0; g < input.num_global_vars; g++) {
 		idx_t var_idx = indexer.global_block_start + g;
 		auto gtype = input.global_variable_types[g];
@@ -525,11 +521,6 @@ static void BuildModelObjective(SolverModel &model, SolverInput &input, const Va
 	phase.Next("model.linear_objective");
 	model.obj_coeffs.resize(total_vars, 0.0);
 
-	// Set objective coefficients for global variables
-	for (idx_t g = 0; g < input.num_global_vars; g++) {
-		idx_t var_idx = indexer.global_block_start + g;
-		model.obj_coeffs[var_idx] = input.global_obj_coeffs[g];
-	}
 	model.obj_constant = input.objective_constant;
 
 	// Its linear part, a coefficient per instance (SolverInput::objective_coefficients), each instance a column.
@@ -878,56 +869,10 @@ SolverModel SolverModel::Build(SolverInput &input, const VarIndexer &indexer) {
 		}
 	}
 
-	// An auxiliary's box is open and says so, or it is derived. A reach that overflowed a DOUBLE is neither: it is the
-	// user's error raised above, which this check must not pre-empt.
-	for (idx_t g = 0; g < input.num_global_vars; g++) {
-		D_ASSERT(g >= input.global_bounds_unbounded.size() || input.global_bounds_unbounded[g] ||
-		         (input.global_lower_bounds[g] > -DECIDE_EFFECTIVE_INFINITY &&
-		          input.global_upper_bounds[g] < DECIDE_EFFECTIVE_INFINITY));
-	}
-
 	// Moved last: every row above names its clause from them (DecideWrittenClause).
 	model.constraint_sources = std::move(input.constraint_sources);
 	model.source_text = std::move(input.source_text);
 	return model;
-}
-
-vector<ColumnProvenance> BuildColumnProvenance(const VarIndexer &indexer, const vector<string> &var_labels,
-                                               const vector<bool> &var_is_aux,
-                                               const vector<string> &global_var_labels) {
-	// Every flat column defaults to an unnamed global-block auxiliary; the row /
-	// keyed blocks are then overwritten below. Columns in [global_block_start,
-	// total_vars) (internal global auxiliaries) keep the default unless named via
-	// global_var_labels (an aggregate `<>` indicator — see below).
-	vector<ColumnProvenance> provenance(indexer.total_vars);
-
-	idx_t num_decide_vars = var_labels.size();
-	for (idx_t var = 0; var < num_decide_vars; var++) {
-		ColumnKind kind = var_is_aux[var] ? ColumnKind::AUX : ColumnKind::USER;
-		// Each instance with a column: a row for a row-scoped variable, a class for a keyed one, the one instance of a
-		// query-wide one.
-		for (idx_t inst = 0; inst < indexer.NumInstances(var); inst++) {
-			if (!indexer.HasColumn(var, inst)) {
-				continue;
-			}
-			ColumnProvenance &slot = provenance[indexer.InstanceColumn(var, inst)];
-			slot.kind = kind;
-			slot.label = var_labels[var];
-			slot.decide_var_idx = var;
-			slot.instance = inst;
-		}
-	}
-	// Name any labeled global-block columns (today: aggregate `<>` indicators).
-	// global_var_labels is parallel to the global block at [global_block_start, ...);
-	// empty entries leave the default unnamed GLOBAL_AUX. Kind stays GLOBAL_AUX —
-	// only the label is consumed (the removal dial reads columns[indicator_col].label).
-	for (idx_t g = 0; g < global_var_labels.size(); g++) {
-		if (global_var_labels[g].empty()) {
-			continue;
-		}
-		provenance[indexer.global_block_start + g].label = global_var_labels[g];
-	}
-	return provenance;
 }
 
 //===----------------------------------------------------------------------===//

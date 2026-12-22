@@ -208,26 +208,11 @@ Tested in `test/common/test_decidb_constraint_provenance.cpp`. There is no separ
 clause → row index: the elastic engine walks `provenance` directly, and a consumer that
 needs the lookup groups by `provenance.origin.source_clause_id`.
 
-## Variable provenance (column → name / instance)
+## Column to decision
 
-The column-side complement: map every solver column back to the user-facing thing
-it represents, so the unbounded diagnosis names escaping variables.
-
-- **Aux→source-expression capture.** `LogicalDecide::aux_var_expressions` maps an
-  auxiliary variable's index to the user's original expression string, stamped by
-  `decide_rewrite::AddAuxiliaryDecision` (`decide_optimizer.cpp`), which every
-  aux-creating rewrite calls, and threaded to `PhysicalDecide`.
-- **`ColumnProvenance` + `BuildColumnProvenance`** (`ilp_model.hpp` /
-  `ilp_model_builder.cpp`). `ColumnKind{USER, AUX, GLOBAL_AUX}`. The builder is
-  pure (caller pre-extracts per-decide-var labels + an is-aux flag) and walks every
-  decision's instances that hold a column (`VarIndexer::InstanceColumn`) to produce a `flat column →
-  ColumnProvenance` map. The provenance retains the variable's **instance**
-  identity (the class id for a keyed decision, the row for a decision per row), which
-  the unbounded diagnosis lists in `applies_to` (`../unbounded/done.md`). Global-block columns default to
-  GLOBAL_AUX (unnamed) unless named through `SolverInput::global_variable_labels` (aggregate `<>`
-  indicators, an extremum link's binaries and member columns — see `../infeasible/done.md`).
-
-Tested in `test/common/test_decidb_variable_provenance.cpp`.
+Only the unbounded diagnosis reads solver columns back: `DiagnoseUnbounded` walks each user decision's instances and
+their columns (`VarIndexer`), so it names a decision and the instances that escape with no map from columns to names
+(`../unbounded/done.md`). An infeasible diagnosis names clauses, by `source_clause_id`, and reads no column.
 
 ## The trigger — the `DIAGNOSE` prefix
 
@@ -272,11 +257,10 @@ inline branches in `PhysicalDecide::Finalize`.
 - **Unbounded engine:** `DiagnoseUnbounded(const UnboundedDiagnosisInput&)`
   (`src/include/duckdb/decidb/diagnostics/decide_diagnostic_engines.hpp`,
   `src/decidb/diagnostics/decide_diagnostic_engines.cpp`). The input carries the
-  `SolverResult`, `VarIndexer`, user labels, aux flags, and each decision's declaration and bound left side as
+  `SolverResult`, the `VarIndexer`, and each user decision's declaration and bound left side as
   `PhysicalDecide::BuildVarDeclarations` spells them.
 - **Boundary:** the engine is free of DuckDB execution/operator types. It reads the
-  ray, maps columns through variable provenance, groups escaping instances by
-  DECIDE variable, and returns a `DecideDiagnostic` only when the ray names a user decision.
+  ray at each user decision's columns, collects the instances that escape, and returns a `DecideDiagnostic` only when the ray names a user decision.
 - **`Finalize` owns orchestration:** read the statement's armed flag, call the matching
   terminal for the routed status, and write its findings to the statement-scoped handoff.
   If an engine names nothing, the terminal (`decide_diagnostic_terminals.cpp`) writes one row holding only the

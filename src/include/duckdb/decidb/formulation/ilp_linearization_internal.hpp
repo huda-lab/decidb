@@ -21,12 +21,10 @@ namespace duckdb {
 namespace decide_linearize {
 
 //! Append a continuous auxiliary to the flat global block and return its index.
-idx_t AddGlobalContinuousAux(SolverInput &input, const VarIndexer &indexer, const AuxRange &range, double obj_coeff,
-                             const string &label = string());
+idx_t AddGlobalContinuousAux(SolverInput &input, const VarIndexer &indexer, const AuxRange &range);
 
 //! Append a binary auxiliary to the flat global block and return its index.
-idx_t AddGlobalBinaryAux(SolverInput &input, const VarIndexer &indexer, double obj_coeff,
-                         const string &label = string());
+idx_t AddGlobalBinaryAux(SolverInput &input, const VarIndexer &indexer);
 
 //! One row's expression bracketed against every contributing variable's box, each end on its own: the one walk behind
 //! every signed range, the constraint side's (DecideRowSignedRange) and every MIN/MAX auxiliary's.

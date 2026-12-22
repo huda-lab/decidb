@@ -23,38 +23,35 @@ using namespace decide_linearize; // NOLINT: internal DECIDE linearization helpe
 // Bilinear products and ABS
 //===--------------------------------------------------------------------===//
 
-void DeriveBilinearAuxiliaryBounds(SolverInput &input, const FormulationBox &box, const vector<string> &var_names,
-                                   bool refuse_when_unbounded) {
+void DeriveBilinearAuxiliaryBounds(SolverInput &input) {
 	for (const auto &link : input.bilinear_links) {
-		double U = box.upper[link.other_var_idx];
-		double L = box.lower[link.other_var_idx];
+		const double U = input.upper_bounds[link.other_var_idx];
 		if (DecideIsOpenAbove(U)) {
-			if (!refuse_when_unbounded) {
-				continue;
-			}
-			// A helper decision of the value rewrite holds a reducer's value, which the user cannot bound: name the
-			// member of the reducer that has no bound.
-			idx_t blame = link.other_var_idx;
-			for (const auto &helper : input.reducer_value_links) {
-				if (helper.value_var == link.other_var_idx) {
-					idx_t member = FirstUnboundedMemberVariable(helper.members, box.lower, box.upper);
-					blame = member == DConstants::INVALID_INDEX ? blame : member;
-				}
-			}
-			// An ABS helper is named by the ABS the user wrote.
-			string name = var_names[blame];
-			for (const auto &abs : input.abs_links) {
-				if (abs.aux_idx == blame) {
-					name = abs.written;
-				}
-			}
-			throw InvalidInputException(
-			    StringUtil::Format("'%s' has no finite upper bound, which its product with a BOOL decision needs",
-			                       name),
-			    Exception::InitializeExtraInfo(DecideWrittenClause(input, link.origin.source_clause_id).place));
+			continue;
 		}
-		input.lower_bounds[link.aux_idx] = std::min(0.0, L);
+		input.lower_bounds[link.aux_idx] = std::min(0.0, input.lower_bounds[link.other_var_idx]);
 		input.upper_bounds[link.aux_idx] = std::max(0.0, U);
+	}
+}
+
+void RefuseOpenProductFactors(const SolverInput &input, const vector<string> &var_names) {
+	for (const auto &link : input.bilinear_links) {
+		if (!DecideIsOpenAbove(input.upper_bounds[link.other_var_idx])) {
+			continue;
+		}
+		// A helper decision of the value rewrite holds a reducer's value, which the user cannot bound: name the
+		// member of the reducer that has no bound. An ABS helper's name is the ABS the user wrote.
+		idx_t blame = link.other_var_idx;
+		for (const auto &helper : input.reducer_value_links) {
+			if (helper.value_var == link.other_var_idx) {
+				idx_t member = FirstUnboundedMemberVariable(helper.members, input.lower_bounds, input.upper_bounds);
+				blame = member == DConstants::INVALID_INDEX ? blame : member;
+			}
+		}
+		throw InvalidInputException(
+		    StringUtil::Format("'%s' has no finite upper bound, which its product with a BOOL decision needs",
+		                       var_names[blame]),
+		    Exception::InitializeExtraInfo(DecideWrittenClause(input, link.origin.source_clause_id).place));
 	}
 }
 
@@ -65,7 +62,7 @@ void FloorBilinearAuxiliaries(SolverInput &input) {
 	}
 }
 
-void LinearizeBilinear(SolverInput &input, const VarIndexer &indexer, const FormulationBox &box) {
+void LinearizeBilinear(SolverInput &input, const VarIndexer &indexer) {
 	// For (w = b * x) with b Boolean and x in [L, U] the exact linearization is:
 	//   w <= U*b                  (1)
 	//   w >= x - U*(1-b)          (2)
@@ -119,15 +116,12 @@ void LinearizeBilinear(SolverInput &input, const VarIndexer &indexer, const Form
 				emit({b, x, w}, {1.0, 1.0, -1.0}, '<', 1.0);
 				continue;
 			}
-			const double U = box.InstanceUpper(link.other_var_idx, other_instance);
-			const double L = box.InstanceLower(input, link.other_var_idx, other_instance);
+			const double U = input.InstanceBoxUpper(link.other_var_idx, other_instance, input.upper_bounds);
+			const double L = input.InstanceBoxLower(link.other_var_idx, other_instance, input.lower_bounds);
 			D_ASSERT(U < DECIDE_EFFECTIVE_INFINITY); // derived and validated before ABS descendants read the aux box
 			products.push_back({w, b, x, U, L});
 		}
-		// A write to the box, not a read of it: this DECLARES the auxiliary's column, so it belongs on `input`
-		// rather than on the derived-constant box above. The two coincide today because `box` is the solved model's
-		// own box; they stop coinciding as soon as a second formulation runs against a widened box, and the floor
-		// must still land on the column the model declares.
+		// This declares the auxiliary's column.
 		double range_floor = 0.0;
 		for (const auto &product : products) {
 			range_floor = std::min(range_floor, product.L);
@@ -151,74 +145,6 @@ void LinearizeBilinear(SolverInput &input, const VarIndexer &indexer, const Form
 
 namespace {
 
-//! The largest value some clause requires `aux` to reach, or 0 when nothing does.
-//!
-//! Every Big-M and every derived column ceiling in this file is sized from the decision
-//! box as the query states it, and that is right for the solve. It is wrong for the
-//! diagnosis that follows an infeasible one: the elastic engine repairs an infeasible
-//! query by WIDENING a bound, and a ceiling baked in at the old width makes the widened
-//! repair unrepresentable — so the engine reports a different, worse edit. It also
-//! reports a DIFFERENT edit per backend, because a natively-stated construct bakes in
-//! nothing (`x >= -1 AND x <= 1 AND ABS(x) >= 5` was advised to widen the box on Gurobi
-//! and to weaken the ABS on HiGHS, one repair worth five times the other).
-//!
-//! So a clause that asks the auxiliary for more than the box can supply sizes the
-//! ceiling itself. It fires when the demand EXCEEDS the box. The demand covers the worst
-//! value the rest of the row's box allows, so on a row with other variable terms
-//! (`ABS(x - 3) <= ABS(x - 9)`) it can widen a query that solves: the worst case is a
-//! point another row may exclude, and it is kept so that a repair stays representable. A
-//! looser M is valid in any case — it only ever slackens the deactivated
-//! arm of a disjunction — whereas a too-small one cuts off legal answers.
-static double DemandedAuxReach(const SolverInput &input, idx_t aux_idx) {
-	double demanded = 0.0;
-	// The common shape, and the one B3 was reported against: `ABS(x) >= 5` is a simple
-	// `var OP const` comparison over the auxiliary, so stage 05 folds it into the
-	// auxiliary's own box rather than leaving a row (`FoldSingletonRows`). The floor
-	// it puts there IS the demand, and without this the ceiling below is set under it —
-	// an empty column, which no widening of `x` can repair.
-	demanded = MaxValue<double>(demanded, input.lower_bounds[aux_idx]);
-	input.ForEachClauseRow([&](const EvaluatedConstraint &ec) {
-		if (ec.defined_var == aux_idx) {
-			return; // the definitional pair: it states what the auxiliary IS, not what was asked of it
-		}
-		if (std::find(ec.variable_indices.begin(), ec.variable_indices.end(), aux_idx) == ec.variable_indices.end()) {
-			return;
-		}
-		bool pushes_up = ec.comparison_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO ||
-		                 ec.comparison_type == ExpressionType::COMPARE_GREATERTHAN ||
-		                 ec.comparison_type == ExpressionType::COMPARE_EQUAL;
-		bool pushes_down = ec.comparison_type == ExpressionType::COMPARE_LESSTHANOREQUALTO ||
-		                   ec.comparison_type == ExpressionType::COMPARE_LESSTHAN ||
-		                   ec.comparison_type == ExpressionType::COMPARE_EQUAL;
-		auto &records = ec.records;
-		for (idx_t e = 0; e < records.Count(); e++) {
-			double k = records.EffectiveBound(e);
-			if (!std::isfinite(k)) {
-				continue;
-			}
-			// The row reads `a*aux + S <op> k` with `S` the rest of its variable terms.
-			// The auxiliary has to cover the worst `S` the box allows, and only an
-			// UPWARD demand matters here: this raises a ceiling, and an ABS auxiliary
-			// is non-negative and floored by its own definitional pair.
-			auto range = DecideRowSignedRange(ec, e, input.lower_bounds, input.upper_bounds, aux_idx);
-			double lo = range.Lo();
-			double hi = range.Hi();
-			for (idx_t t = records.term_begin[e]; t < records.term_begin[e + 1]; t++) {
-				double a = records.coefficients[t];
-				if (records.variables[t] != aux_idx || std::abs(a) < 1e-15) {
-					continue;
-				}
-				if (a > 0.0 && pushes_up && std::isfinite(lo)) {
-					demanded = MaxValue<double>(demanded, (k - lo) / a);
-				} else if (a < 0.0 && pushes_down && std::isfinite(hi)) {
-					demanded = MaxValue<double>(demanded, (k - hi) / a);
-				}
-			}
-		}
-	});
-	return demanded;
-}
-
 //! The expression inside the ABS on row `e` the operand emits (a row the `when` of its clause and its group keep), as
 //! the operand row `aux + sum_{t != aux} c_t x_t >= k` states it:
 //!   inner_r = k - sum_{t != aux} c_t[r] * x_t
@@ -226,12 +152,12 @@ static double DemandedAuxReach(const SolverInput &input, idx_t aux_idx) {
 //! selecting the row itself (`abs(x - at(last: x) over (...))` at the last period) -- and a row states a column once,
 //! or the solver refuses it), and `k` is the bound with the operand row's constant terms moved across (a frame's `else`
 //! read as data is a term of no decision). Both arms read the argument here and only state it differently.
-double ReadAbsArgument(const AbsLinkSpec &link, const VarIndexer &indexer, idx_t e, const DecideClauseRef &written,
-                       SparseCoeffAccumulator &argument, vector<int> &columns, vector<double> &coefficients) {
-	const auto &records = link.operand.records;
+double ReadAbsArgument(const ClauseRecords &records, idx_t aux_idx, const VarIndexer &indexer, idx_t e,
+                       const DecideClauseRef &written, SparseCoeffAccumulator &argument, vector<int> &columns,
+                       vector<double> &coefficients) {
 	argument.BeginSparse(records.term_begin[e + 1] - records.term_begin[e], written);
 	for (idx_t t = records.term_begin[e]; t < records.term_begin[e + 1]; t++) {
-		if (records.variables[t] != link.aux_idx) {
+		if (records.variables[t] != aux_idx) {
 			argument.Add(static_cast<int>(indexer.InstanceColumn(records.variables[t], records.instances[t])),
 			             records.coefficients[t]);
 		}
@@ -253,7 +179,7 @@ double ReadAbsArgument(const AbsLinkSpec &link, const VarIndexer &indexer, idx_t
 //! linearizer because they all read column boxes; one that is unbounded is stated natively or refused there.
 void ExpandAbs(SolverInput &input, const VarIndexer &indexer, const AbsLinkSpec &link) {
 	D_ASSERT(!link.range_unbounded);
-	const auto &operand = link.operand;
+	const auto &operand = input.constraints[link.operand_row];
 	const auto written = DecideWrittenClause(input, operand.provenance.origin.source_clause_id);
 	auto &rows = input.global_rows;
 	const idx_t row_origin =
@@ -264,10 +190,11 @@ void ExpandAbs(SolverInput &input, const VarIndexer &indexer, const AbsLinkSpec 
 	vector<int> columns;
 	vector<double> coefficients;
 	for (idx_t e = 0; e < operand.records.Count(); e++) {
-		const double k = ReadAbsArgument(link, indexer, e, written, argument, columns, coefficients);
+		const double k =
+		    ReadAbsArgument(operand.records, link.aux_idx, indexer, e, written, argument, columns, coefficients);
 		const int aux =
 		    static_cast<int>(indexer.InstanceColumn(link.aux_idx, operand.records.InstanceOf(e, link.aux_idx)));
-		const int sign = static_cast<int>(AddGlobalBinaryAux(input, indexer, 0.0, link.label));
+		const int sign = static_cast<int>(AddGlobalBinaryAux(input, indexer));
 
 		// `aux + sum c x + A1 * y <= k + A1`, which is `aux - inner <= A1 * (1 - y)`.
 		rows.AddTerm(aux, 1.0);
@@ -292,7 +219,7 @@ void ExpandAbs(SolverInput &input, const VarIndexer &indexer, const AbsLinkSpec 
 //! `aux >= -inner`), implied by `aux = |t|`, and it carries the clause provenance the elastic engine reads.
 void StateAbsNatively(SolverInput &input, const VarIndexer &indexer, const InstanceBox &instances,
                       const AbsLinkSpec &link) {
-	const auto &operand = link.operand;
+	const auto &operand = input.constraints[link.operand_row];
 	const auto written = DecideWrittenClause(input, operand.provenance.origin.source_clause_id);
 	auto &rows = input.global_rows;
 	const idx_t row_origin =
@@ -311,7 +238,8 @@ void StateAbsNatively(SolverInput &input, const VarIndexer &indexer, const Insta
 		// walk swaps its two ends. Skipping the auxiliary is what makes this the range of the expression rather than
 		// of the row.
 		auto vars = DecideRowSignedRange(operand, e, input.lower_bounds, input.upper_bounds, link.aux_idx, &instances);
-		const double k = ReadAbsArgument(link, indexer, e, written, argument, columns, coefficients);
+		const double k =
+		    ReadAbsArgument(operand.records, link.aux_idx, indexer, e, written, argument, columns, coefficients);
 		// Each end on its own. A row open on one side still contributes its closed side, and a row whose contributors
 		// are all bounded gets a real box even when some other row's are not -- which the one interval could not
 		// express, being one number for the whole link. Free only where nothing at all is derivable, which is
@@ -328,7 +256,7 @@ void StateAbsNatively(SolverInput &input, const VarIndexer &indexer, const Insta
 		if (renaming) {
 			t_idx = static_cast<idx_t>(columns[0]);
 		} else {
-			t_idx = AddGlobalContinuousAux(input, indexer, inner_range, 0.0);
+			t_idx = AddGlobalContinuousAux(input, indexer, inner_range);
 
 			// `t - inner = 0` with `inner = k - sum c_t x_t` is `t + sum c_t x_t = k`.
 			rows.AddTerm(static_cast<int>(t_idx), 1.0);
@@ -359,19 +287,14 @@ void EmitAbsEnvelopes(SolverInput &input) {
 				                        "rewrite did not replace its reducers",
 				                        link.aux_idx);
 			}
-			// The passes that skip the pair read it as the rows that define the auxiliary (DemandedAuxReach).
-			if (row->defined_var != link.aux_idx) {
-				throw InternalException("DECIDE ABS envelope row for auxiliary %llu does not define it", link.aux_idx);
-			}
 		}
-		// `aux >= inner` stays on the link, which the rows of an exact ABS are read from.
-		input.constraints.push_back(link.operand);
+		link.operand_row = input.constraints.size();
+		input.constraints.push_back(std::move(link.operand));
 		input.constraints.push_back(std::move(link.negated));
 	}
 }
 
-void DeriveAbsAuxiliaryBounds(SolverInput &input, const VarIndexer &indexer, const vector<string> &var_names,
-                              bool refuse_when_unbounded) {
+void DeriveAbsAuxiliaryBounds(SolverInput &input, const VarIndexer &indexer) {
 	if (input.abs_links.empty()) {
 		return;
 	}
@@ -379,7 +302,7 @@ void DeriveAbsAuxiliaryBounds(SolverInput &input, const VarIndexer &indexer, con
 	const InstanceBox instances {input, indexer, /*reach=*/true};
 
 	for (auto &link : input.abs_links) {
-		const auto &c1 = link.operand;
+		const auto &c1 = input.constraints[link.operand_row];
 
 		// The reach of the expression inside ABS, `inner = k_r - sum_{t != aux} c_t x_t`, over every
 		// row: the signed interval [lo, hi], by the same walk `<>`, MIN/MAX and the native arm
@@ -387,11 +310,9 @@ void DeriveAbsAuxiliaryBounds(SolverInput &input, const VarIndexer &indexer, con
 		// may be followed by one that finds it boxed, once the value rewrite's helpers among the
 		// members are boxed.
 		link.range_unbounded = false;
-		bool abs_unbounded = false;
 		double lo = 0.0;
 		double hi = 0.0;
 		bool seen_row = false;
-		const auto written = DecideWrittenClause(input, c1.provenance.origin.source_clause_id);
 		for (idx_t e = 0; e < c1.records.Count(); e++) {
 			// The link's bound carries the constant part of the expression the user wrote inside ABS, with C1's
 			// constant terms moved across, where a frame's `else` read as data stands. It is finite: an infinity there
@@ -402,7 +323,7 @@ void DeriveAbsAuxiliaryBounds(SolverInput &input, const VarIndexer &indexer, con
 			D_ASSERT(std::isfinite(link_rhs));
 			auto vars = DecideRowSignedRange(c1, e, input.lower_bounds, input.upper_bounds, link.aux_idx, &instances);
 			if (vars.lo_open || vars.hi_open) {
-				abs_unbounded = true;
+				link.range_unbounded = true;
 				continue;
 			}
 			// Negating the variable part swaps its two ends.
@@ -413,37 +334,12 @@ void DeriveAbsAuxiliaryBounds(SolverInput &input, const VarIndexer &indexer, con
 			seen_row = true;
 		}
 
-		if (abs_unbounded) {
-			link.range_unbounded = true;
-			if (!link.exact || !refuse_when_unbounded) {
-				// An ABS that is not exact has no Big-M to size: nothing here needs its box, and a reader that does
-				// (a product, a MIN or MAX, a `<>`) refuses the open column through its own check. An exact one on
-				// the native path is about to hand Gurobi `aux = |t|`, which needs no Big-M and therefore no bound.
-				// Leave the auxiliary's box open and carry on: this is exactly the query the capability buys back.
-				continue;
-			}
-			// The row's own auxiliary is skipped: an offending member is named, and with none the reach overflowed a
-			// DOUBLE.
-			idx_t bad = FindUnboundedContributor(c1, input.lower_bounds, input.upper_bounds, link.aux_idx);
-			ThrowUnboundedBigMNaming(bad != DConstants::INVALID_INDEX, bad, var_names, "ABS",
-			                         DecideWrittenClause(input, c1.provenance.origin.source_clause_id));
+		if (link.range_unbounded) {
+			continue;
 		}
 
-		// A clause may demand more of the auxiliary than the box can supply, and then
-		// the box is not the reach the encoding has to cover: `ABS(x) >= 5` over
-		// `x` in [-1, 1] needs `aux` to be ABLE to hold 5, or the only repair the
-		// infeasible diagnosis can see is weakening the ABS itself. See
-		// `DemandedAuxReach` — this can only widen, and only on a clause that cannot
-		// be met as written. `aux = |inner|` holds a demand of D by `inner` at +D or -D,
-		// so the interval grows to cover both.
-		double reach = std::max(std::abs(lo), std::abs(hi));
-		double demanded = DemandedAuxReach(input, link.aux_idx);
-		if (demanded > reach) {
-			lo = std::min(lo, -demanded);
-			hi = std::max(hi, demanded);
-			reach = demanded;
-		}
-
+		// The largest |inner| any row can attain.
+		const double reach = std::max(std::abs(lo), std::abs(hi));
 		link.inner_lo = lo;
 		link.inner_hi = hi;
 		// The formulation that follows — Big-M rows or a native `aux = |t|` — pins
@@ -464,7 +360,8 @@ void DeriveAbsAuxiliaryBounds(SolverInput &input, const VarIndexer &indexer, con
 	}
 }
 
-void EmitAbsConstraints(SolverInput &input, const VarIndexer &indexer, NativeConstructPolicy policy) {
+void EmitAbsConstraints(SolverInput &input, const VarIndexer &indexer, const vector<string> &var_names,
+                        NativeConstructPolicy policy) {
 	const InstanceBox instances {input, indexer, /*reach=*/true};
 	for (auto &link : input.abs_links) {
 		if (!link.exact) {
@@ -477,6 +374,13 @@ void EmitAbsConstraints(SolverInput &input, const VarIndexer &indexer, NativeCon
 		// that declares none.
 		if (policy.Use(link.range_unbounded)) {
 			StateAbsNatively(input, indexer, instances, link);
+		} else if (link.range_unbounded) {
+			// The row's own auxiliary is skipped: an offending member is named, and with none the reach overflowed a
+			// DOUBLE.
+			const auto &operand = input.constraints[link.operand_row];
+			idx_t bad = FindUnboundedContributor(operand, input.lower_bounds, input.upper_bounds, link.aux_idx);
+			ThrowUnboundedBigMNaming(bad != DConstants::INVALID_INDEX, bad, var_names, "ABS",
+			                         DecideWrittenClause(input, operand.provenance.origin.source_clause_id));
 		} else {
 			ExpandAbs(input, indexer, link);
 		}

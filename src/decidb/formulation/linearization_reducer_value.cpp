@@ -470,7 +470,6 @@ void LinearizeReducerValueLinks(SolverInput &input, const VarIndexer &indexer, c
 			}
 			spec.source_clause_id = link.source_clause_id;
 			spec.row_origin = row_origin;
-			spec.label = link.label;
 			ExtremumMemberSource source;
 			source.count = span.last - span.first;
 			source.fill_link = [&](idx_t i, MinMaxLinkRow &member) {

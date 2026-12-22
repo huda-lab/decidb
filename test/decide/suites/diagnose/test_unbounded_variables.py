@@ -14,8 +14,8 @@ Empirical scope note: in current DECIDE formulations only *user* INTEGER/REAL
 variables can actually escape to infinity. Auxiliary variables are structurally
 bounded — ABS Big-M and bilinear McCormick require finite bounds (they error
 before the solver) and MIN/MAX/`<>` indicators are BOOLEAN [0,1]. So the e2e
-escaping-variable naming exercises user vars; the aux→expression resolution is
-covered by the C++ unit test (test_decidb_variable_provenance.cpp).
+escaping-variable naming exercises user vars; a ray through an auxiliary only is
+covered by the C++ unit test (test_decidb_diagnostic_engines.cpp).
 """
 
 import re

@@ -64,13 +64,12 @@ extra filter needed.
 
 ## Naming the escaping variables
 
-The ray gives non-zero entries per solver *column*. The `DiagnoseUnbounded` engine collects the columns with
-`|ray[i]| > DIAGNOSTIC_RAY_EPSILON`, maps each back through the `ColumnProvenance` map (variable provenance,
-`../foundations/done.md`), keeps the `USER` columns, and groups them by `decide_var_idx`. Each decision keeps the
-direction of its first moved column and the set of its escaping **instances** (`ColumnProvenance.instance`: the row
-for a decision per row, the class for a keyed decision). An auxiliary column is skipped: it has no declaration to
-quote and is bounded by what it computes. A ray whose moved columns are all auxiliary names no decision, and the engine
-returns an invalid diagnosis.
+The ray gives non-zero entries per solver *column*. The `DiagnoseUnbounded` engine walks the instances of each
+decision the user declared (`VarIndexer::InstanceColumnOrNone`) and reads the ray at the column of each:
+`|ray[i]| > DIAGNOSTIC_RAY_EPSILON` is an escape. Each decision keeps the direction of its first moved instance and the
+set of its escaping **instances** (the row for a decision per row, the class for a keyed decision). An auxiliary is
+passed over: it has no declaration to quote and is bounded by what it computes. A ray whose moved columns are all
+auxiliary names no decision, and the engine returns an invalid diagnosis.
 
 **Only user variables escape in practice (verified, both backends).** Auxiliary
 variables are structurally bounded — ABS Big-M and bilinear McCormick require
@@ -146,5 +145,4 @@ statement) · `test/common/test_decidb_diagnostic_engines.cpp` (`DiagnoseUnbound
 `all`, a falling decision's floor, a ray through an auxiliary only; plus the renderer and the statement-scoped
 handoff) · `test/common/test_decidb_probe_models.cpp`
 (ray fallback: full-support ray, finite-UB zeroing, row-sense
-preservation, integrality relaxation, opt-in attachment) ·
-`test/common/test_decidb_variable_provenance.cpp` (USER/AUX/GLOBAL_AUX resolution).
+preservation, integrality relaxation, opt-in attachment).

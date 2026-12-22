@@ -25,7 +25,6 @@ class ClientContext;
 class DataChunk;
 class DBConfig;
 struct SolverResult;
-struct ColumnProvenance;
 
 //! One row of the relation DIAGNOSE returns: one finding, real columns, real types.
 //! Empty strings (but `applies_to`, see there) and the `has_*` flag render as SQL NULL.

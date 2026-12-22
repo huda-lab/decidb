@@ -26,8 +26,8 @@ namespace duckdb {
 //! propagation derives a finite top for a decision with none. Only provably implied bounds are applied.
 void PrepareModel(SolverInput &input, const VarIndexer &var_indexer, const vector<DecideBoundBox> &boxes);
 
-//! Turn the evaluated clauses of `input` into solver rows against `box`: the auto-`M` refill, every linearization
-//! pass, and the lowering of whatever the chosen backend cannot state natively.
+//! Turn the evaluated clauses of `input` into solver rows against its column box: the auto-`M` refill, every
+//! linearization pass, and the lowering of whatever the chosen backend cannot state natively.
 //!
 //! A pure function of its arguments, and `SolverInput` is the whole contract of what it reads: no operator, no
 //! `ClientContext`, no data scan, no expression evaluation. That is what lets it run a second time, on a copy of
@@ -37,6 +37,6 @@ void PrepareModel(SolverInput &input, const VarIndexer &var_indexer, const vecto
 //! The flat column space is settled by assembly and is never rebuilt here: only the global block of `var_indexer`
 //! grows, as auxiliaries are appended. That is what lets a second formulation, against a different box, name exactly
 //! the same columns as the first.
-void FormulateModel(SolverInput &input, const FormulationBox &box, VarIndexer &var_indexer);
+void FormulateModel(SolverInput &input, VarIndexer &var_indexer);
 
 } // namespace duckdb

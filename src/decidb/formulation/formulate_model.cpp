@@ -22,15 +22,12 @@ void PrepareModel(SolverInput &input, const VarIndexer &var_indexer, const vecto
 	DecidePropagateImpliedBounds(input, var_indexer);
 }
 
-void FormulateModel(SolverInput &input, const FormulationBox &box, VarIndexer &var_indexer) {
+void FormulateModel(SolverInput &input, VarIndexer &var_indexer) {
 	DecideProfileScope phase("formulation.abs_bounds");
-	idx_t num_rows = input.num_rows;
-
 	// The flat column space is settled by assembly and is never rebuilt here: the row,
 	// keyed and global blocks are final, and only the global block grows as auxiliaries
 	// are appended below. That is what lets a second formulation, against a different
-	// box, name exactly the same columns as the first — which the elastic path relies on
-	// to read its solution back through the same labels.
+	// box, name exactly the same columns as the first.
 #ifdef DEBUG
 	const idx_t formulation_entry_columns = var_indexer.global_block_start;
 #endif
@@ -80,8 +77,8 @@ void FormulateModel(SolverInput &input, const FormulationBox &box, VarIndexer &v
 		auto upper = input.upper_bounds;
 		auto reach_lower = input.instance_reach_lower;
 		auto reach_upper = input.instance_reach_upper;
-		DeriveBilinearAuxiliaryBounds(input, box, decide_var_names, /*refuse_when_unbounded=*/false);
-		DeriveAbsAuxiliaryBounds(input, var_indexer, decide_var_names, /*refuse_when_unbounded=*/false);
+		DeriveBilinearAuxiliaryBounds(input);
+		DeriveAbsAuxiliaryBounds(input, var_indexer);
 		DeriveReducerValueBounds(input, var_indexer);
 		DeriveReducerMemberBounds(input, var_indexer);
 		if (lower == input.lower_bounds && upper == input.upper_bounds && reach_lower == input.instance_reach_lower &&
@@ -98,7 +95,7 @@ void FormulateModel(SolverInput &input, const FormulationBox &box, VarIndexer &v
 		}
 	}
 	// The Big-M of a count of nonzeros `norm(e, 0)` written with none: its rows `M * z >= e` and `M * z >= -e` arrive
-	// with a placeholder on the indicator `z`, and M is the reach of the rest of the row in `box`, so it is derived
+	// with a placeholder on the indicator `z`, and M is the reach of the rest of the row in the box, so it is derived
 	// again whenever the box changes. The boxes above are settled first: `e` may hold an ABS or a helper decision. It
 	// is derived before the refusals below, so a count over an open decision is refused as the count it is.
 	phase.Next("formulation.l0_constants");
@@ -115,16 +112,14 @@ void FormulateModel(SolverInput &input, const FormulationBox &box, VarIndexer &v
 			}
 		};
 		set_indicator(0.0);
-		set_indicator(DecideTightPerRowBigM(ec, box, decide_var_names, InstanceBox {input, var_indexer},
+		set_indicator(DecideTightPerRowBigM(ec, input, decide_var_names, InstanceBox {input, var_indexer},
 		                                    DecideWrittenClause(input, ec.provenance.origin.source_clause_id),
 		                                    "norm(e, 0)"));
 	}
-	phase.Next("formulation.abs_refusals");
-	DeriveBilinearAuxiliaryBounds(input, box, decide_var_names);
-	DeriveAbsAuxiliaryBounds(input, var_indexer, decide_var_names, !native_abs.available);
+	RefuseOpenProductFactors(input, decide_var_names);
 
 	phase.Next("formulation.abs");
-	EmitAbsConstraints(input, var_indexer, native_abs);
+	EmitAbsConstraints(input, var_indexer, decide_var_names, native_abs);
 
 	// The helper decisions' definitions: an equality row per group for SUM/AVG, an
 	// extremum link per group for MIN/MAX. A refusal names a helper by its reducer.
@@ -145,7 +140,7 @@ void FormulateModel(SolverInput &input, const FormulationBox &box, VarIndexer &v
 		input.upper_bounds[saved.first] = saved.second.second;
 	}
 	phase.Next("formulation.bilinear");
-	LinearizeBilinear(input, var_indexer, box);
+	LinearizeBilinear(input, var_indexer);
 
 	// Global variables are appended at var_indexer.global_block_start.
 	// As we add more global vars, their indices are global_block_start + g
@@ -165,7 +160,7 @@ void FormulateModel(SolverInput &input, const FormulationBox &box, VarIndexer &v
 	// formulation: a pass that answered differently from the rewrites would run a model
 	// on a solver it was not built for.
 	phase.Next("formulation.lower_constructs");
-	LowerDecideConstructs(input, var_indexer, box, decide_var_names, input.use_native_constructs);
+	LowerDecideConstructs(input, var_indexer, decide_var_names, input.use_native_constructs);
 
 #ifdef DEBUG
 	// No decide variable was added: only the global block grew.

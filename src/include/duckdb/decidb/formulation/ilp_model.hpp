@@ -26,9 +26,8 @@ namespace duckdb {
 //!   Block 2: keyed vars (sum of num_classes per scope)
 //!   Block 3: scalar (query-wide) vars, one column each
 //!   Block 4: global auxiliary vars
-//! Scalars sit *below* global_block_start so the "user decide-variable columns
-//! occupy [0, global_block_start)" invariant relied on by the model builder and
-//! the column labeller keeps holding.
+//! Scalars sit *below* global_block_start: the model builder relies on the decisions'
+//! columns occupying [0, global_block_start).
 struct VarIndexer {
 	idx_t num_rows = 0;
 	idx_t num_row_vars = 0;       //!< Count of row-scoped decide variables
@@ -357,46 +356,6 @@ struct SolverModel {
 	//! plan-time prediction (stage 05) is checked against — see SolverModelClass.
 	SolverModelClass ModelClass() const;
 };
-
-//! What a flat solver column represents to the user (F6 variable provenance —
-//! the column-side complement of ConstraintProvenance):
-//!   USER       — a user decision variable; `label` is its name.
-//!   AUX        — an auxiliary decision variable from a linearization rewrite
-//!                (ABS / MIN-MAX / McCormick / <>); `label` is the user's original
-//!                source expression captured at optimizer time.
-//!   GLOBAL_AUX — an internal global-block auxiliary (e.g. a MIN/MAX's indicator)
-//!                with no user-facing source; `label` is empty.
-enum class ColumnKind : uint8_t { USER, AUX, GLOBAL_AUX };
-
-//! Column → user-facing source provenance carried per flat solver column (F6).
-struct ColumnProvenance {
-	ColumnKind kind = ColumnKind::GLOBAL_AUX;
-	//! User variable name (USER), source expression (AUX), or empty (GLOBAL_AUX).
-	string label;
-	//! Source decide-variable index; INVALID for global-block columns.
-	idx_t decide_var_idx = DConstants::INVALID_INDEX;
-	//! Row (row-scoped) or class id (keyed) this column instantiates;
-	//! INVALID for global-block columns. Disambiguates repeated names.
-	idx_t instance = DConstants::INVALID_INDEX;
-};
-
-//! Reverse map: flat solver column index → ColumnProvenance (F6).
-//! Pure (no planner/Expression dependency): the
-//! caller pre-extracts per-decide-variable labels (user name or aux source
-//! expression) and an is-aux flag. Output is sized `indexer.total_vars`; every
-//! entry defaults to GLOBAL_AUX (the global block stays unnamed), then the row /
-//! keyed blocks are filled from every decide variable's instances that hold a column
-//! (`indexer.InstanceColumn`).
-//!   var_labels[v]  — name (USER) or source expression (AUX) for decide var v
-//!   var_is_aux[v]  — true if decide var v is an auxiliary linearization variable
-//!   global_var_labels[g] — clause text for global var g (e.g. an aggregate `<>`
-//!                          indicator "(SUM(x) <> K)"), empty for unnamed globals.
-//!                          Surfaces a label on the otherwise-unnamed global block
-//!                          so diagnostics and model inspection can name an aggregate
-//!                          `<>`. Parallel to SolverInput::global_variable_types.
-vector<ColumnProvenance> BuildColumnProvenance(const VarIndexer &indexer, const vector<string> &var_labels,
-                                               const vector<bool> &var_is_aux,
-                                               const vector<string> &global_var_labels = {});
 
 //! The decision terms of every row `ec` emits (EmittedRows), kept on `ec`: each solver column's coefficient summed over
 //! the row's terms (ClauseRecords). Built on the first call, so implied-bound propagation, the aggregate `<>`

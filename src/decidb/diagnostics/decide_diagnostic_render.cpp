@@ -89,67 +89,6 @@ double SnapToPrecision(double v, RoundDirection direction) {
 	return v < 0.0 ? -snapped : snapped;
 }
 
-//! User-facing name of a flat solver column: its provenance label (user variable
-//! name or aux source expression), falling back to a positional name.
-static string ColLabel(const vector<ColumnProvenance> &cols, int col) {
-	if (col >= 0 && static_cast<idx_t>(col) < cols.size() && !cols[col].label.empty()) {
-		return cols[col].label;
-	}
-	return "col" + std::to_string(col);
-}
-
-//! Reconstruct a linear combination as algebra over user-facing column names
-//! (e.g. "x", "2*x + 3*y"). Coefficient ±1 is elided to keep the rendering close
-//! to what the user wrote.
-static string FormatTerms(const RowTerms &terms, const vector<ColumnProvenance> &cols) {
-	string out;
-	for (idx_t i = 0; i < terms.count; i++) {
-		double c = terms.coefficients[i];
-		string var = ColLabel(cols, terms.columns[i]);
-		if (out.empty()) {
-			if (c == 1.0) {
-				out += var;
-			} else if (c == -1.0) {
-				out += "-" + var;
-			} else {
-				out += FormatNum(c) + "*" + var;
-			}
-		} else {
-			double ac = std::fabs(c);
-			out += (c < 0 ? " - " : " + ");
-			out += (ac == 1.0) ? var : (FormatNum(ac) + "*" + var);
-		}
-	}
-	return out.empty() ? "0" : out;
-}
-
-//! LHS for a quadratic constraint: the linear part plus its Q terms, rendered as
-//! `POWER(x, 2)` (diagonal) or `x*y` (off-diagonal). Best-effort labelling; the
-//! slack only ever touches the linear RHS (I2.d).
-static string FormatQuadraticLhs(const SolverModel::QuadraticConstraint &qc, const vector<ColumnProvenance> &cols) {
-	string out = FormatTerms(RowTerms(qc.linear_indices, qc.linear_coefficients), cols);
-	if (out == "0") {
-		out.clear();
-	}
-	for (idx_t i = 0; i < qc.q_coefficients.size(); i++) {
-		double c = qc.q_coefficients[i];
-		string term;
-		if (qc.q_rows[i] == qc.q_cols[i]) {
-			term = "POWER(" + ColLabel(cols, qc.q_rows[i]) + ", 2)";
-		} else {
-			term = ColLabel(cols, qc.q_rows[i]) + "*" + ColLabel(cols, qc.q_cols[i]);
-		}
-		double ac = std::fabs(c);
-		if (out.empty()) {
-			out += (c < 0 ? "-" : "") + ((ac == 1.0) ? term : (FormatNum(ac) + "*" + term));
-		} else {
-			out += (c < 0 ? " - " : " + ");
-			out += (ac == 1.0) ? term : (FormatNum(ac) + "*" + term);
-		}
-	}
-	return out.empty() ? "0" : out;
-}
-
 const ConstraintSourceInfo *FindConstraintSource(const SolverModel &model, const ConstraintProvenance &provenance) {
 	auto source_id = provenance.origin.source_clause_id;
 	if (source_id == DConstants::INVALID_INDEX || source_id >= model.constraint_sources.size()) {
@@ -158,15 +97,14 @@ const ConstraintSourceInfo *FindConstraintSource(const SolverModel &model, const
 	return &model.constraint_sources[source_id];
 }
 
-string SourceAwareLhs(const SolverModel &model, const ModelRows::Row &row, const vector<ColumnProvenance> &columns) {
-	auto source = FindConstraintSource(model, row.provenance);
-	if (!source) {
-		return FormatTerms(row.terms, columns);
+string SourceAwareLhs(const SolverModel &model, const ConstraintProvenance &provenance) {
+	auto source = FindConstraintSource(model, provenance);
+	if (!source || source->canonical_lhs.empty()) {
+		throw InternalException("DIAGNOSE quotes a row that comes from no clause of the query");
 	}
 	// The written spelling wins when canonicalization merged the sides of the clause (`source_lhs`), so a diagnosis
 	// names a clause the user can find in their query rather than the algebra stage 04 produced.
-	return !source->canonical_lhs.empty() ? QuoteClauseLhs(*source, model.source_text)
-	                                      : FormatTerms(row.terms, columns);
+	return QuoteClauseLhs(*source, model.source_text);
 }
 
 //! The bound to quote beside SourceAwareLhs. When the written spelling is in play the
@@ -176,13 +114,6 @@ string SourceAwareLhs(const SolverModel &model, const ModelRows::Row &row, const
 string SourceWrittenRhs(const SolverModel &model, const ConstraintProvenance &provenance) {
 	auto source = FindConstraintSource(model, provenance);
 	return source ? source->source_rhs : string();
-}
-
-string SourceAwareQuadraticLhs(const SolverModel &model, const SolverModel::QuadraticConstraint &row,
-                               const vector<ColumnProvenance> &columns) {
-	auto source = FindConstraintSource(model, row.provenance);
-	return source && !source->canonical_lhs.empty() ? QuoteCanonicalLhs(*source, model.source_text)
-	                                                : FormatQuadraticLhs(row, columns);
 }
 
 string SourceAwareRhs(const SolverModel &model, const ConstraintProvenance &provenance, double fallback) {
@@ -404,11 +335,15 @@ vector<ClauseEdit> FanOutByClass(ClauseEdit edit, const ConstraintProvenance &pr
 //! A USER_MECHANISM row is a `<>` clause's, whose bound is the user's own `K` stepped by one and finite
 //! (LinearizeNotEqual drops a clause whose bound is not whole), so no such row passes IsUnreachableBound. The gate
 //! admits the kind anyway: what it excludes is STRUCTURAL, and a bound read here that is infinite is the user's.
-vector<ClauseEdit> CollectUnreachableClauses(const SolverModel &model, const vector<ColumnProvenance> &columns,
-                                             bool expanded) {
+vector<ClauseEdit> CollectUnreachableClauses(const SolverModel &model, bool expanded) {
 	vector<ClauseEdit> found;
 	std::set<std::tuple<string, string, char>> seen;
-	auto record = [&](const ConstraintProvenance &prov, const string &lhs, double rhs, char sense) {
+	auto record = [&](const ConstraintProvenance &prov, double rhs, char sense) {
+		if (prov.kind == ConstraintKind::STRUCTURAL || prov.origin.removal_group_id != DConstants::INVALID_INDEX ||
+		    !IsUnreachableBound(sense, rhs)) {
+			return;
+		}
+		const string lhs = SourceAwareLhs(model, prov);
 		// The clause with the bound no assignment reaches left for the user to choose, as an unbounded decision's
 		// cap is: `sum(x) >= <bound>`.
 		auto source = FindConstraintSource(model, prov);
@@ -424,20 +359,10 @@ vector<ClauseEdit> CollectUnreachableClauses(const SolverModel &model, const vec
 	};
 	for (idx_t r = 0; r < model.rows.Count(); r++) {
 		const auto row = model.rows[r];
-		if (row.provenance.kind == ConstraintKind::STRUCTURAL ||
-		    row.provenance.origin.removal_group_id != DConstants::INVALID_INDEX ||
-		    !IsUnreachableBound(row.sense, row.rhs)) {
-			continue;
-		}
-		record(row.provenance, SourceAwareLhs(model, row, columns), row.rhs, row.sense);
+		record(row.provenance, row.rhs, row.sense);
 	}
 	for (const auto &row : model.quadratic_constraints) {
-		if (row.provenance.kind == ConstraintKind::STRUCTURAL ||
-		    row.provenance.origin.removal_group_id != DConstants::INVALID_INDEX ||
-		    !IsUnreachableBound(row.sense, row.rhs)) {
-			continue;
-		}
-		record(row.provenance, SourceAwareQuadraticLhs(model, row, columns), row.rhs, row.sense);
+		record(row.provenance, row.rhs, row.sense);
 	}
 	return SpellRangeEdits(std::move(found), model);
 }

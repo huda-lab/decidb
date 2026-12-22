@@ -52,12 +52,11 @@ double DecideRowTermRange(const ClauseRecords &records, idx_t e, const vector<do
 //! (`EmitAbsConstraints`) has always made. `var_names` supplies that name, and `construct` the text of the construct
 //! that asked for the constant (`norm(e, 0)` for the links of a count of nonzeros), which the refusal quotes.
 //!
-//! `box` is the box the returned constant is valid for, and it is the caller's job to
-//! pass the one the constant will be used against — see `FormulationBox`. Widening a
+//! The returned constant is valid for the column box of `input` as it stands: widening a
 //! column after this returns does not make the constant conservative; it makes it a cap.
 //! `instances` gives each row's instance its own box (InstanceBox), so an instance the default floor of 0 holds on is
 //! sized from 0 and not from a lowered instance's floor.
-double DecideTightPerRowBigM(const EvaluatedConstraint &ec, const FormulationBox &box, const vector<string> &var_names,
+double DecideTightPerRowBigM(const EvaluatedConstraint &ec, const SolverInput &input, const vector<string> &var_names,
                              const InstanceBox &instances, const DecideClauseRef &written, const char *construct);
 
 //! The instances of a decision whose default floor of 0 a constant lower bound under a `when` replaces (a constraint's
@@ -142,19 +141,15 @@ struct NativeConstructPolicy {
 //! itself or needs it encoded with a Big-M is settled once, afterwards, by
 //! `LowerDecideConstructs` — so no bound is asked for here and no backend is consulted.
 //!
-//! Both forms of the clause are finished here. A per-row `<>` expands against the
-//! row-scoped indicator stage 05 allocated; an aggregate one allocates a *global* binary
-//! per group, because a group's rows sum onto one row and one row needs one binary.
-//! `aux_var_expressions` supplies the clause text stage 05 recorded for the indicator, so
-//! a dropped aggregate `<>` can be named in a repair.
+//! Per-row and aggregate clauses take one path: a row the clause emits, and the values that row excludes
+//! (NotEqualClause::excluded). Each excluded value takes the encoding its own row's reach earns: nothing where the
+//! row cannot reach the value, a plain inequality where it reaches only one side, and else the disjunction, on a
+//! binary of its own.
 //!
-//! Both halves carry the clause's `indicator_col` as formulation provenance, while the
-//! independent `removal_group_id` groups every descendant into one droppable `<>`.
-//! Dropping the source clause is the only repair a `<>` has.
+//! Every row carries the clause's `removal_group_id`, which groups them into one droppable `<>`: dropping the source
+//! clause is the only repair a `<>` has.
 //!
-//! Refuses a left-hand side that is not integer-valued — the ±1 band is only exact
-//! on the integer lattice — and silently drops a comparison whose bound no integer
-//! can equal, since every assignment already satisfies it.
+//! The left-hand side is integer-valued (DecideShapeCheck::CheckIntegerStep), which is what makes the ±1 band exact.
 void LinearizeNotEqual(SolverInput &input, const VarIndexer &indexer);
 
 //! The one place a construct is lowered, and the last pass of stage 06.
@@ -174,10 +169,8 @@ void LinearizeNotEqual(SolverInput &input, const VarIndexer &indexer);
 //! HERE and only here: a construct the backend states needs no constant to dominate it,
 //! so whether a contributing variable is bounded is a question about the lowering and not
 //! about the query.
-//! `box` is the box the emitted Big-Ms are valid for — the same explicit-box contract
-//! `DecideTightPerRowBigM` carries, in the flat column coordinates this pass works in.
-void LowerDecideConstructs(SolverInput &input, const VarIndexer &indexer, const FormulationBox &box,
-                           const vector<string> &var_names, const SolverConstructSupport &constructs);
+void LowerDecideConstructs(SolverInput &input, const VarIndexer &indexer, const vector<string> &var_names,
+                           const SolverConstructSupport &constructs);
 
 //! Floor each product's column at its range's, min(0, its non-Boolean factor's floor), raised by a floor written on
 //! it (`b * x >= -4`): a product has no default floor of 0 (AddBooleanProduct). Stage 08 runs it before implied-bound
@@ -185,34 +178,32 @@ void LowerDecideConstructs(SolverInput &input, const VarIndexer &indexer, const 
 void FloorBilinearAuxiliaries(SolverInput &input);
 
 //! Emit the McCormick envelope for every `w = b * x` link. `w` has no default floor of 0 (AddBooleanProduct): its
-//! column is floored at the product's range, min(0, the lowest L of the instances of `x` in `box`), raised by a floor
+//! column is floored at the product's range, min(0, the lowest L of the instances of `x`), raised by a floor
 //! written on it (`b * x >= -4`). Where that floor is 0 or more it implies the lower corner
 //! and the upper corner collapses to the plain structural `w <= x`, so three rows suffice; where it is negative all
-//! four corners are emitted, so the product reaches the negative value. Requires a finite upper bound on `x` and
-//! names it if missing.
+//! four corners are emitted, so the product reaches the negative value. Requires a finite upper bound on `x`
+//! (RefuseOpenProductFactors).
 //!
 //! The rows are emitted per INSTANCE of `w`, in flat columns, each from the box of the instance of `x` it reads: a
 //! query-wide product is one block, a keyed one a block per key, a row-scoped one a block per row.
 //!
-//! The envelope is an EXACT linearization of the product over `box`, not a dominating
-//! constant: on a box wider than `box` it cuts valid points, and on a narrower one it is
-//! slack. So unlike a Big-M it is wrong in both directions once the box moves, which is
-//! why the box is named rather than read from `input`. `input` is still written (the
-//! auxiliary's own column is floored at the product's range), and that write is a column
-//! declaration rather than a derived constant.
-void LinearizeBilinear(SolverInput &input, const VarIndexer &indexer, const FormulationBox &box);
+//! The envelope is an EXACT linearization of the product over the column box, not a dominating
+//! constant: on a wider box it cuts valid points, and on a narrower one it is slack.
+void LinearizeBilinear(SolverInput &input, const VarIndexer &indexer);
 
-//! Declare each McCormick auxiliary's box before ABS/MIN/MAX descendants inspect it. A factor with no
-//! finite ceiling is refused, unless `refuse_when_unbounded` is false: a helper decision of the value rewrite
-//! (`SolverInput::reducer_value_links`) is boxed after this runs, so the run that settles the helpers' boxes
-//! leaves such an auxiliary open and a final refusing run decides.
-void DeriveBilinearAuxiliaryBounds(SolverInput &input, const FormulationBox &box, const vector<string> &var_names,
-                                   bool refuse_when_unbounded = true);
+//! Declare each McCormick auxiliary's box before ABS/MIN/MAX descendants inspect it. A factor with no finite ceiling
+//! leaves its auxiliary open: a helper decision of the value rewrite (`SolverInput::reducer_value_links`) is boxed
+//! after this runs, so the boxes are settled together and RefuseOpenProductFactors decides once they are.
+void DeriveBilinearAuxiliaryBounds(SolverInput &input);
+
+//! Refuse a product whose non-Boolean factor has no finite ceiling once the boxes are settled, naming the factor: no
+//! McCormick envelope exists over an open one.
+void RefuseOpenProductFactors(const SolverInput &input, const vector<string> &var_names);
 
 //! The lower envelope of every ABS (SolverInput::abs_links): its two evaluated rows, `aux >= inner` (`operand`) and
-//! `aux >= -inner` (`negated`), become rows of `input.constraints` like any clause; the link keeps `operand`, which the
-//! rows of an exact ABS are read from. Called once, as the evaluated model is handed over, before any pass reads the
-//! rows: implied-bound propagation reads `ABS(x) <= 3` as `x <= 3` through them. The pair pins `aux` from below, and to
+//! `aux >= -inner` (`negated`), become rows of `input.constraints` like any clause; the link keeps the place of the
+//! first (`operand_row`), which the rows of an exact ABS are read from. Called once, as the evaluated model is handed
+//! over, before any pass reads the rows: implied-bound propagation reads `ABS(x) <= 3` as `x <= 3` through them. The pair pins `aux` from below, and to
 //! exactly |inner| where what pushes on the ABS holds it down; an exact ABS is pinned from above by EmitAbsConstraints.
 //! Refuses an envelope row that holds an aggregate as an internal error: stage 05 gives every reducer a function reads
 //! a helper decision, so the rows are read per row.
@@ -227,15 +218,10 @@ void EmitAbsEnvelopes(SolverInput &input);
 //! they read has to be boxed by the time they run. An ABS that is not exact is pushed down by every reader, so its
 //! value is |inner| and the box holds it.
 //!
-//! `refuse_when_unbounded` is the gate's answer for this construct, and it refuses only an exact ABS. Where the backend
-//! declares no native ABS it is true: no finite Big-M exists over an unbounded contributor, and the
-//! query is refused naming a column to bound. Where it does declare one it is false — a general
-//! constraint needs no Big-M, so the auxiliary is simply left unboxed (`AbsLinkSpec::range_unbounded`) and the
-//! query answers. That divergence is the capability's whole payoff. An ABS that is not exact has no Big-M, so an open
-//! reach leaves its box open whatever the flag says; a reader that needs the box (a product, a MIN or MAX, a `<>`)
-//! refuses it through its own check.
-void DeriveAbsAuxiliaryBounds(SolverInput &input, const VarIndexer &indexer, const vector<string> &var_names,
-                              bool refuse_when_unbounded);
+//! An open contributor leaves the auxiliary unboxed (`AbsLinkSpec::range_unbounded`). For an exact ABS,
+//! EmitAbsConstraints then states it natively, which needs no Big-M, or refuses. An ABS that is not exact has no Big-M;
+//! a reader that needs its box (a product, a MIN or MAX, a `<>`) refuses it through its own check.
+void DeriveAbsAuxiliaryBounds(SolverInput &input, const VarIndexer &indexer);
 
 //! Phase 2: the rows that pin each exact ABS from above, emitted in flat columns, which is why this takes the
 //! `VarIndexer`. The ABS is a pseudo-operation that stage 05 only recorded, and this is where it is legalized or
@@ -247,8 +233,10 @@ void DeriveAbsAuxiliaryBounds(SolverInput &input, const VarIndexer &indexer, con
 //!     when another row's are not; a column is left free only where nothing is derivable at all, which is the query
 //!     this arm exists to answer.
 //!   - Lowered: a sign indicator per instance of the auxiliary and the two Big-M rows it switches, each with its own
-//!     constant from the signed interval DeriveAbsAuxiliaryBounds derived.
-void EmitAbsConstraints(SolverInput &input, const VarIndexer &indexer, NativeConstructPolicy policy);
+//!     constant from the signed interval DeriveAbsAuxiliaryBounds derived. Where no interval exists there is no
+//!     constant, and the query is refused naming a column to bound.
+void EmitAbsConstraints(SolverInput &input, const VarIndexer &indexer, const vector<string> &var_names,
+                        NativeConstructPolicy policy);
 
 //! The value rewrite's helper decisions (SolverInput::reducer_value_links), phase 1: box
 //! each helper instance by the reach of its own group's members -- the sum of their brackets
@@ -460,9 +448,6 @@ struct ExtremumLinkSpec {
 	//! `global_rows` that says so of every row the link writes (ModelRows::AddOrigin).
 	idx_t source_clause_id = DConstants::INVALID_INDEX;
 	idx_t row_origin = DConstants::INVALID_INDEX;
-	//! Names every column and binary this emits, through the global label channel, so a
-	//! diagnosis renders `MAX(x)` rather than an internal column.
-	string label;
 };
 
 //! Emit one extremum link, in whichever form the policy and the spec call for. This is

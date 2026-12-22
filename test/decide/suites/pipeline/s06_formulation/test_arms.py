@@ -20,7 +20,6 @@ from testkit.oracle.tolerance import FLOAT, ORACLE_GAP, SOLVER
 from testkit.judge.errors import INFEASIBLE, UNBOUNDED
 
 _INFINITY = "CAST('Infinity' AS DOUBLE)"
-_MINUS_INFINITY = "CAST('-Infinity' AS DOUBLE)"
 
 
 def _lowered(cli):
@@ -287,8 +286,8 @@ def test_not_equal_over_a_product_open_below_names_its_factor(decidb_cli_gurobi,
 
 
 def test_not_equal_over_a_coefficient_that_is_zero_on_a_row(decidb_cli_gurobi, decidb_cli_highs):
-    """`c * x <> 3` with `c = 0` on one row: that row's term is left out of the clause, its row verdict (`0 <> 3`
-    always holds) differs from the other rows', so the clause keeps its Big-M pair (ClassifyNEConstraint).
+    """`c * x <> 3` with `c = 0` on one row: that row's term is left out of the clause, and its own range (0 to 0) never
+    reaches 3, so it excludes nothing while the other rows keep their disjunction (ClassifyExclusion).
     """
     cs = [0, 2, 1]
     values = ", ".join(f"({i + 1}, {c})" for i, c in enumerate(cs))
@@ -531,9 +530,9 @@ def _abs_query(
     ],
     ids=["strict greater", "equal"],
 )
-def test_hard_abs_clause_demands_its_auxiliary_by_comparison(decidb_cli_gurobi, decidb_cli_highs, clause, holds):
-    """A hard ABS clause sizes the auxiliary's ceiling from what the clause demands of it, whichever way the
-    comparison pushes (`>` pushes up; `=` pushes both ways: DemandedAuxReach)."""
+def test_hard_abs_clause_expands_exactly(decidb_cli_gurobi, decidb_cli_highs, clause, holds):
+    """A hard ABS clause pins its auxiliary from above as well as below (ExpandAbs), whether it pushes the auxiliary
+    up (`>`) or both ways (`=`)."""
     ws = (3, 7)
     for cli in (decidb_cli_gurobi, decidb_cli_highs):
         judge_rows(
@@ -543,77 +542,6 @@ def test_hard_abs_clause_demands_its_auxiliary_by_comparison(decidb_cli_gurobi, 
             lambda a: a["x0"] + a["x1"],
             maximize=False,
         )
-
-
-def test_hard_abs_beside_a_negative_coefficient_under_strict_less_than(decidb_cli_gurobi, decidb_cli_highs):
-    """`SUM(y) - SUM(ABS(x - id)) < 3`: the auxiliary's coefficient is negative, so the strict `<` pushes it up
-    (`a < 0 && pushes_down`, with COMPARE_LESSTHAN among the downward comparisons)."""
-    sql = """
-        SELECT id, x, y FROM (VALUES (1), (2)) t(id) DECIDE x(INT), y(INT)
-        SUCH THAT x <= 6 AND y <= 6 AND SUM(y) - SUM(ABS(x - id)) < 3
-        MAXIMIZE SUM(y)
-        ORDER BY id"""
-    domains = {f"{n}{i}": range(7) for n in "xy" for i in range(2)}
-    for cli in (decidb_cli_gurobi, decidb_cli_highs):
-        judge_rows(
-            _answer(_lowered(cli), sql),
-            domains,
-            lambda a: a["y0"] + a["y1"] - abs(a["x0"] - 1) - abs(a["x1"] - 2) < 3,
-            lambda a: a["y0"] + a["y1"],
-        )
-
-
-def test_hard_abs_clause_with_a_zero_weight_on_a_row(decidb_cli_gurobi, decidb_cli_highs):
-    """`SUM(c * ABS(x - w)) >= 4` with `c = 0` on one row: that row does not demand anything of its auxiliary."""
-    sql = """
-        SELECT id, x FROM (VALUES (1, 3, 0), (2, 7, 2)) t(id, w, c) DECIDE x(INT)
-        SUCH THAT x >= 0 AND x <= 9 AND SUM(c * ABS(x - w)) >= 4
-        MINIMIZE SUM(x)
-        ORDER BY id"""
-    for cli in (decidb_cli_gurobi, decidb_cli_highs):
-        judge_rows(
-            _answer(_lowered(cli), sql),
-            _ABS_WIDTH,
-            lambda a: 2 * abs(a["x1"] - 7) >= 4,
-            lambda a: a["x0"] + a["x1"],
-            maximize=False,
-        )
-
-
-def test_hard_abs_clause_beside_a_decision_open_below(decidb_cli_gurobi, decidb_cli_highs):
-    """`SUM(ABS(x - w)) + SUM(y) >= 4` with `y` open below: the other terms' low end is open, so the demand on
-    the auxiliary cannot be read from it (`std::isfinite(lo)`), and the query still answers.
-    """
-    sql = f"""
-        SELECT id, x, y FROM {_ABS_ROWS} DECIDE x(INT), y(INT)
-        SUCH THAT x >= 0 AND x <= 9 AND y >= -1e30 AND y <= 3 AND SUM(ABS(x - w)) + SUM(y) >= 4
-        MINIMIZE SUM(x)
-        ORDER BY id"""
-    domains = {
-        "x0": range(10),
-        "x1": range(10),
-        "y0": range(-10, 4),
-        "y1": range(-10, 4),
-    }
-    for cli in (decidb_cli_gurobi, decidb_cli_highs):
-        judge_rows(
-            _answer(_lowered(cli), sql),
-            domains,
-            lambda a: abs(a["x0"] - 3) + abs(a["x1"] - 7) + a["y0"] + a["y1"] >= 4,
-            lambda a: a["x0"] + a["x1"],
-            maximize=False,
-        )
-
-
-def test_hard_abs_clause_with_an_infinite_bound_is_infeasible(decidb_cli_gurobi, decidb_cli_highs):
-    """`SUM(ABS(x - w)) >= inf`: DemandedAuxReach cannot read an infinite bound and leaves the demand alone; the
-    clause cannot be met."""
-    for cli in (decidb_cli_gurobi, decidb_cli_highs):
-        sql = f"""
-            SELECT id, x FROM {_ABS_ROWS} DECIDE x(INT)
-            SUCH THAT x >= 0 AND x <= 9 AND SUM(ABS(x - w)) >= {_INFINITY}
-            MINIMIZE SUM(x)"""
-        _refused(_lowered(cli), sql, INFEASIBLE)
 
 
 def test_native_abs_over_a_coefficient_that_is_zero_on_a_row(decidb_cli_gurobi):

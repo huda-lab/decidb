@@ -24,7 +24,6 @@ from itertools import product
 
 import pytest
 
-from testkit.harness.output import DeciDBCliError, last_complete_model_dump as _last_complete_model_dump
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.oracle.brute_force import assert_none_feasible
 from testkit.judge.alignment import by_data, by_template
@@ -1643,17 +1642,6 @@ def test_abs_sign_rows_are_sized_by_the_signed_interval(decidb_cli_highs, tmp_pa
         f"SELECT x, y FROM {_ONE_ROW} DECIDE {decide} MINIMIZE SUM(x) + SUM(y)", tmp_path / "abs.dump"
     )
     assert _abs_sign_rows(dump, 2) == (ceiling, a1, a2), dump
-
-
-def test_abs_sign_rows_cover_a_demand_beyond_the_box(decidb_cli_highs, tmp_path):
-    """`ABS(x) >= 5` over x in [-1, 1] cannot be met, and the interval grows to [-5, 5] so that widening x stays representable."""
-    path = tmp_path / "demand.dump"
-    with pytest.raises(DeciDBCliError, match=INFEASIBLE):
-        _abs_lowering(decidb_cli_highs).dump_model(
-            "SELECT x FROM (SELECT 1 AS id) t DECIDE x(INT) SUCH THAT x >= -1 AND x <= 1 AND abs(x) >= 5 MINIMIZE SUM(x)",
-            path,
-        )
-    assert _abs_sign_rows(_last_complete_model_dump(path.read_text()), 1) == (5, 10, 10)
 
 
 @_HARD_SOLVERS

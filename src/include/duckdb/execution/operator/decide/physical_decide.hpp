@@ -182,8 +182,7 @@ private:
 	                                     SolverInput &solver_input, VarIndexer &var_indexer,
 	                                     ElasticFormulation *elastic) const;
 
-	//! The label of each decision, and whether it is an auxiliary, for the failure terminals' column provenance.
-	void BuildVarLabels(const SolverInput &solver_input, vector<string> &var_labels, vector<bool> &var_is_aux) const;
+	//! Each user decision's declaration and the left side of a bound on it, which the unbounded diagnosis quotes.
 	void BuildVarDeclarations(vector<string> &declarations, vector<string> &bound_lhs) const;
 };
 

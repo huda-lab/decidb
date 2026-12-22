@@ -1224,10 +1224,10 @@ declared column box (the folded bounds, the `lower_bounds` sentinel, the rigid s
 runs before it, where the objective is read (`DecideModelEmitter::Objective`). It runs
 exactly once per query.
 
-`FormulateModel` **formulates**, against a `FormulationBox` handed to it: the auto-`M`
+`FormulateModel` **formulates**, against the column box of its input: the auto-`M`
 refill for L0 links, the ABS / `<>` / bilinear linearizers, the helpers' definitions (every MIN/MAX's extremum link
 among them), and finally `LowerDecideConstructs` for whatever the chosen backend cannot state natively. It touches no
-`ClientContext`, scans no data, and evaluates no expression — it is a free function of `SolverInput`, a box and the
+`ClientContext`, scans no data, and evaluates no expression — it is a free function of `SolverInput` and the
 column space (`formulate_model.cpp`), and reads no operator field.
 
 That purity is the point. A Big-M or a McCormick envelope is sound only for the box
@@ -1248,8 +1248,7 @@ Two boundaries carry the weight:
 - **Columns are settled before formulation.** `VarIndexer::Build` runs in assembly and
   the tail is handed the result; only the global block grows as auxiliaries are
   appended, which a debug assertion checks. A second formulation therefore names
-  exactly the same columns as the first, which is what keeps `var_labels` and
-  solution readback valid across both.
+  exactly the same columns as the first.
 
 A slow-solve checkpoint report runs when a solve exceeds its budget; see
 [`slow_solves.md`](slow_solves.md).

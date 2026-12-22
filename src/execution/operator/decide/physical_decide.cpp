@@ -275,7 +275,7 @@ SinkFinalizeType PhysicalDecide::Finalize(Pipeline &pipeline, Event &event, Clie
 	// declares. A pure function of what came before, which is what lets the elastic
 	// (infeasibility-repair) path run it a second time against a widened box.
 	phase.Next("execution.formulate");
-	FormulateModel(solver_input, FormulationBox::OfSolvedModel(solver_input), var_indexer);
+	FormulateModel(solver_input, var_indexer);
 	ReportAnEmptyObjective(solver_input);
 
 	phase.Next("execution.solve_and_route");
@@ -394,8 +394,7 @@ void PhysicalDecide::ReportAnEmptyObjective(const SolverInput &input) const {
 		                return std::any_of(instances.begin(), instances.end(), nonzero);
 	                }) ||
 	    std::any_of(input.objective_product_groups.begin(), input.objective_product_groups.end(),
-	                [&](const EvaluatedProductGroup &group) { return reads(group.weight); }) ||
-	    std::any_of(input.global_obj_coeffs.begin(), input.global_obj_coeffs.end(), nonzero)) {
+	                [&](const EvaluatedProductGroup &group) { return reads(group.weight); })) {
 		return;
 	}
 	fprintf(stderr, "DECIDE warning: the objective is 0 whatever the decisions: each of its terms has no value or a "
@@ -630,22 +629,16 @@ SinkFinalizeType PhysicalDecide::FinalizeSolveResult(ClientContext &context, Dec
 		}
 		break; // fall through to the success stores below
 	case DiagnosisTerminal::UNBOUNDED: {
-		vector<string> var_labels;
-		vector<bool> var_is_aux;
-		BuildVarLabels(solver_input, var_labels, var_is_aux);
 		vector<string> var_declarations;
 		vector<string> var_bound_lhs;
 		BuildVarDeclarations(var_declarations, var_bound_lhs);
-		report(UnboundedTerminal(solve_result, var_indexer, var_labels, var_is_aux, var_declarations, var_bound_lhs));
+		report(UnboundedTerminal(solve_result, var_indexer, var_declarations, var_bound_lhs));
 		break;
 	}
 	case DiagnosisTerminal::INFEASIBLE: {
-		vector<string> var_labels;
-		vector<bool> var_is_aux;
-		BuildVarLabels(solver_input, var_labels, var_is_aux);
 		// `Finalize` retains `elastic` whenever `diagnose` is set, and this terminal is prefix-only.
 		D_ASSERT(elastic);
-		report(InfeasibleTerminal(context, *elastic, var_labels, var_is_aux, backend, solved.diagnostic_options,
+		report(InfeasibleTerminal(context, *elastic, backend, solved.diagnostic_options,
 		                          tree->written_sense == DecideSense::MAXIMIZE));
 		break;
 	}
@@ -685,25 +678,6 @@ SinkFinalizeType PhysicalDecide::FinalizeSolveResult(ClientContext &context, Dec
 	DecideProfileScope::Counter("model.constraint_rows", static_cast<double>(solve_result.model_constraint_rows));
 
 	return SinkFinalizeType::READY;
-}
-
-//! Per-decide-variable labels + is-aux flags for column provenance. Both failure
-//! terminals need them (UNBOUNDED names the runaway variable; INFEASIBLE carries
-//! them into the elastic engine); built only inside a failing arm so the SOLVED path pays nothing.
-void PhysicalDecide::BuildVarLabels(const SolverInput &solver_input, vector<string> &var_labels,
-                                    vector<bool> &var_is_aux) const {
-	idx_t nvars = tree->decide_variables.size();
-	var_labels.assign(nvars, string());
-	var_is_aux.assign(nvars, false);
-	for (auto &ae : display.aux_var_expressions) {
-		var_labels[ae.first] = ae.second;
-		var_is_aux[ae.first] = true;
-	}
-	for (idx_t i = 0; i < nvars; i++) {
-		if (!var_is_aux[i]) {
-			var_labels[i] = tree->decide_variables[i]->GetName();
-		}
-	}
 }
 
 //! Each user decision's declaration as the unbounded diagnosis quotes it, in the echo style of a clause (language/

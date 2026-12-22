@@ -819,25 +819,6 @@ ColumnDataScanProperties EnumUtil::FromString<ColumnDataScanProperties>(const ch
 	return static_cast<ColumnDataScanProperties>(StringUtil::StringToEnum(GetColumnDataScanPropertiesValues(), 3, "ColumnDataScanProperties", value));
 }
 
-const StringUtil::EnumStringLiteral *GetColumnKindValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ColumnKind::USER), "USER" },
-		{ static_cast<uint32_t>(ColumnKind::AUX), "AUX" },
-		{ static_cast<uint32_t>(ColumnKind::GLOBAL_AUX), "GLOBAL_AUX" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<ColumnKind>(ColumnKind value) {
-	return StringUtil::EnumToString(GetColumnKindValues(), 3, "ColumnKind", static_cast<uint32_t>(value));
-}
-
-template<>
-ColumnKind EnumUtil::FromString<ColumnKind>(const char *value) {
-	return static_cast<ColumnKind>(StringUtil::StringToEnum(GetColumnKindValues(), 3, "ColumnKind", value));
-}
-
 const StringUtil::EnumStringLiteral *GetColumnSegmentTypeValues() {
 	static constexpr StringUtil::EnumStringLiteral values[] {
 		{ static_cast<uint32_t>(ColumnSegmentType::TRANSIENT), "TRANSIENT" },

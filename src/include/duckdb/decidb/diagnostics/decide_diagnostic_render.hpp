@@ -39,16 +39,11 @@ enum class RoundDirection : uint8_t { NEAREST, OUTWARD };
 //! `direction`. The one rounding an amount gets.
 double SnapToPrecision(double v, RoundDirection direction);
 
-//! Render a row's LHS as the user wrote it when the model carries a source
-//! spelling, falling back to rebuilding it from the row's own coefficients.
-string SourceAwareLhs(const SolverModel &model, const ModelRows::Row &row, const vector<ColumnProvenance> &columns);
+//! A row's left side as the user wrote it. A diagnosis quotes only rows a clause of the query states.
+string SourceAwareLhs(const SolverModel &model, const ConstraintProvenance &provenance);
 
 //! The written RHS spelling for a row, or empty when the model has none to honour.
 string SourceWrittenRhs(const SolverModel &model, const ConstraintProvenance &provenance);
-
-//! SourceAwareLhs for a quadratic row.
-string SourceAwareQuadraticLhs(const SolverModel &model, const SolverModel::QuadraticConstraint &row,
-                               const vector<ColumnProvenance> &columns);
 
 //! The source clause a row came from, or null for a row with no clause. A label quotes it
 //! (QuoteWrittenClause, QuoteEditedClause) so it reads as the clause the user typed.
@@ -89,8 +84,7 @@ vector<ClauseEdit> FanOutByClass(ClauseEdit edit, const ConstraintProvenance &pr
 //! Name the clauses whose rows can never be satisfied by any assignment, each as a `change literal` edit whose
 //! repair leaves the bound to the user (`sum(x) >= <bound>`). `expanded` reports a grouped clause once per class
 //! (FanOutByClass), as the elastic readback does in that scope.
-vector<ClauseEdit> CollectUnreachableClauses(const SolverModel &model, const vector<ColumnProvenance> &columns,
-                                             bool expanded);
+vector<ClauseEdit> CollectUnreachableClauses(const SolverModel &model, bool expanded);
 
 //! The `add offset` edit of a clause whose bound reads data: its slack folded into one offset over the bound as
 //! written (`x <= col + delta`; `>=` loosens downward → `col - delta`; `=` by its signed slack), a strict `<` / `>`

@@ -120,33 +120,19 @@ static void OpenElasticColumnBox(SolverInput &input) {
 //! A Big-M or a McCormick envelope is sound only for the box it was derived from, so an
 //! elastic model that re-opens the box must re-derive them. That is why this runs the
 //! same FormulateModel pass the solved model went through — `FormulateModel` is a pure
-//! function of `SolverInput` plus a box, which is what makes running it twice
+//! function of `SolverInput`, whose box is widened here, which is what makes running it twice
 //! meaningful rather than merely possible.
 //!
 //! Each call starts from a fresh copy of `elastic`, so no rows or auxiliaries from the
 //! solved formulation can leak into the repair formulation.
-static SolverModel FormulateElasticModel(const ElasticFormulation &elastic, VarIndexer &out_var_indexer,
-                                         vector<string> &out_global_labels) {
+static SolverModel FormulateElasticModel(const ElasticFormulation &elastic) {
 	SolverInput input = elastic.input;
 	VarIndexer indexer = elastic.var_indexer;
 
 	OpenElasticColumnBox(input);
-	FormulateModel(input, FormulationBox::OfSolvedModel(input), indexer);
+	FormulateModel(input, indexer);
 
-	// Same reconciliation the solved model gets before its build: the `<>` label channel
-	// is a prefix of the global block, padded to its final length.
-	D_ASSERT(input.global_variable_labels.size() <= input.num_global_vars);
-	input.global_variable_labels.resize(input.num_global_vars);
-	out_global_labels = input.global_variable_labels;
-
-	// The decide-variable columns are settled by assembly and shared with the solved
-	// model, so a repair reads back through the same labels. Only the global block may
-	// differ, and only in length.
-	D_ASSERT(indexer.global_block_start == elastic.var_indexer.global_block_start);
-
-	SolverModel model = SolverModel::Build(input, indexer);
-	out_var_indexer = std::move(indexer);
-	return model;
+	return SolverModel::Build(input, indexer);
 }
 
 //===--------------------------------------------------------------------===//
@@ -154,10 +140,8 @@ static SolverModel FormulateElasticModel(const ElasticFormulation &elastic, VarI
 //===--------------------------------------------------------------------===//
 
 DecideDiagnostic UnboundedTerminal(const SolverResult &solve_result, const VarIndexer &var_indexer,
-                                   const vector<string> &var_labels, const vector<bool> &var_is_aux,
                                    const vector<string> &var_declarations, const vector<string> &var_bound_lhs) {
-	UnboundedDiagnosisInput diag_input {solve_result, var_indexer,      var_labels,
-	                                    var_is_aux,   var_declarations, var_bound_lhs};
+	UnboundedDiagnosisInput diag_input {solve_result, var_indexer, var_declarations, var_bound_lhs};
 	DecideDiagnostic diag = DiagnoseUnbounded(diag_input);
 	// A valid diagnosis holds a finding (the builders in decide_diagnostic.cpp). Otherwise the engine named no
 	// decision -- no ray, or one through a non-linear part or an auxiliary only -- and the outcome stands alone.
@@ -169,7 +153,6 @@ DecideDiagnostic UnboundedTerminal(const SolverResult &solve_result, const VarIn
 }
 
 DecideDiagnostic InfeasibleTerminal(ClientContext &context, const ElasticFormulation &elastic,
-                                    const vector<string> &var_labels, const vector<bool> &var_is_aux,
                                     SolverBackend backend, const SolveModelOptions &diagnostic_solve_options,
                                     bool negate_objective) {
 	auto diag_params = GetDecideDiagnosticParams(context);
@@ -194,10 +177,8 @@ DecideDiagnostic InfeasibleTerminal(ClientContext &context, const ElasticFormula
 	// the repair actually searches instead of the narrower one the query solved in.
 	DecideDiagnostic diag;
 	SolverModel elastic_model;
-	VarIndexer elastic_indexer;
-	vector<string> elastic_global_labels;
 	try {
-		elastic_model = FormulateElasticModel(elastic, elastic_indexer, elastic_global_labels);
+		elastic_model = FormulateElasticModel(elastic);
 	} catch (const InvalidInputException &ex) {
 		// The only thing the formulation raises by design: a construct the widened box
 		// cannot express. Report it rather than turning the user's DIAGNOSE into an
@@ -211,10 +192,7 @@ DecideDiagnostic InfeasibleTerminal(ClientContext &context, const ElasticFormula
 	if (ModelHoldsNumberOutOfRange(elastic_model)) {
 		DecideNumberWarningState::Of(context).Say();
 	}
-	InfeasibleDiagnosisInput diag_input {
-	    elastic_model, elastic_indexer,        var_labels,       var_is_aux, elastic_global_labels,
-	    diag_params,   solve_diagnostic_model, negate_objective,
-	};
+	InfeasibleDiagnosisInput diag_input {elastic_model, diag_params, solve_diagnostic_model, negate_objective};
 	diag = DiagnoseInfeasible(diag_input);
 	// The engine reads every status it gets: a solve it can do without (the tie-break, the
 	// certificate of a printed amount) keeps the repair it already has. So a repair it

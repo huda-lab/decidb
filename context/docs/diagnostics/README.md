@@ -43,7 +43,7 @@ routes to exactly one terminal. The states below are its leaves.
   `query` folds each knob to one SQL edit and turns a data conflict into an offset over the bound as written;
   `expanded` exposes the profile per `per` class, per `by` group, or per kept row of a row-wise clause.
 - `[foundations/](foundations/)` — the **substrate** every terminal sits on (not
-  a terminal): structured solver result, constraint + variable provenance, the
+  a terminal): structured solver result, constraint provenance, the
   solver-behavior reference, the reporting relation.
 
 Infeasible and unbounded are mirror images — loosen a too-small region vs. tighten a

@@ -46,9 +46,6 @@ below). `SolveModel` also takes an optional out-param **`SolverModel *retained_m
 (`ilp_solver.hpp`), passed only when diagnosis is armed; the unbounded arm reads it to tell
 whether an empty ray comes from a non-linear model.
 
-**Labels.** Per-decide-variable labels and is-aux flags (for column provenance) are built by
-`PhysicalDecide::BuildVarLabels`, shared by the UNBOUNDED and INFEASIBLE arms.
-
 ## Pre-solve verdict: a bound no assignment can reach
 
 `DiagnoseInfeasible` answers one question before it builds the elastic program: does any
@@ -169,12 +166,10 @@ stage 1E:  E* = min Σ αᵢ s_edit    subject to D ≤ D*, fixed G
   primary solve).
 
 **Reading the result.** On `OPTIMAL`, every slack above `DIAGNOSTIC_RAY_EPSILON` is an
-edit; the amount is the slack value (`=` reports the net `s⁺ − s⁻`). Each clause is labelled
-from the source registry when the clause has an entry there (`SourceAwareLhs`: the written
-spelling when canonicalization moved a term across the comparison, else the canonical one,
-both in the plan-style echo), and otherwise by reconstructing its algebra from the
-**original** row's coefficients over user-facing column names (`BuildColumnProvenance`) —
-`x <= 5` → repair `x <= 10`. `BuildInfeasibleDiagnostic` emits one finding per edit:
+edit; the amount is the slack value (`=` reports the net `s⁺ − s⁻`). Each clause is quoted
+from the source registry (`SourceAwareLhs`: the written spelling when canonicalization moved a term across the
+comparison, else the canonical one): `x <= 5` → repair `x <= 10`. A relaxable row always has an entry there; one
+without is an internal error. `BuildInfeasibleDiagnostic` emits one finding per edit:
 `clause` = the clause as written, `repair` = the clause with its bound shifted by the amount,
 `kind` and `applies_to`; then, when the query has an objective, one final row holding only the
 objective. The amount itself is no column: it lives in the repair text. Which kind an edit is,
@@ -383,8 +378,7 @@ linearizer and the folded constant added by the builder site that folded it.
 **Edit conversion (the D3 helper).** Reading the slack support is centralized in `MakeLoosenEdit` (a literal knob) and
 `MakeVirtualOffsetEdit` (a query-mode data offset, `x <= col + delta`) in `decide_diagnostic_render.cpp` — the one place
 per-shape rendering lives: they render the sense, re-quote a strict `<`/`>` against the typed literal, and format the
-repair. The LHS is quoted from the query text (`SourceAwareLhs`, `SourceAwareQuadraticLhs`) when the row's source
-clause has one, and otherwise listed from the row's terms (`FormatTerms`, `FormatQuadraticLhs`). A `ClauseEdit`
+repair. The LHS is quoted from the query text (`SourceAwareLhs`). A `ClauseEdit`
 (`decide_diagnostic.hpp`) carries its `kind` (`add offset`, `change literal` or `remove rule`), the clause as written
 (`label`), the repair (`suggestion`, empty for a removal), `applies_to`, and the end it shifts (`moved`), which
 `SpellRangeEdits` reads to join a range clause's ends into one edit.
@@ -450,7 +444,7 @@ preferred when it can restore feasibility.
   an AVG, a data-weighted, grouped or keyed SUM reads as written whatever the matrix holds: 1/N-scaled coefficients, a
   per-row fan-out of one decision across solver columns, or a keyed decision folded onto one column with an accumulated
   coefficient. Rebuilding the text from the matrix would quote arithmetic the user never wrote (`0.5*x + 0.5*x`,
-  `SUM(2*keepS)`). A row with no source clause lists its terms (`FormatTerms`). A grouped clause renders as that one
+  `SUM(2*keepS)`). A grouped clause renders as that one
   clause for every group, kept distinguishable by the `applies_to` column (see "Group identity" below). An AVG row's
   slack is already in AVG units, because an AVG's row coefficients are scaled by `1/N_g` (coefficient evaluation divides
   the terms of an AVG reducer by the rows it reads in its group), so it is reported raw, with no `/N_g`.
@@ -461,8 +455,7 @@ preferred when it can restore feasibility.
   suggestion against `typed_k` and renders `<` / `>`, e.g. `x < 10` → `x < 16`.
 - **Quadratic.** `BuildElasticModel` loops `model.quadratic_constraints` and slacks the **linear RHS only** (never the
   Q matrix): `e(x) + xᵀQx ≤ K` loosens to `… ≤ K + s`. The `BlockSlackRef` carries a `quadratic` flag (its `rows` then
-  index `quadratic_constraints`); a quadratic row is quoted as written (`SourceAwareQuadraticLhs`), and a row with no
-  source clause lists its terms (`FormatQuadraticLhs`: `POWER(x, 2)` / `x*y`). Quadratic slacks are always
+  index `quadratic_constraints`); a quadratic row is quoted as written, as a linear one is. Quadratic slacks are always
   editable-weighted (a quadratic is always a `change literal` edit, never a data conflict). QCQP is Gurobi-only. A
   constant in the quadratic body (`SUM(POWER(x - 5, 2)) <= 3`) is folded into the bound as on the linear path, and
   stamped as `lhs_offset` the same way, so the echo and the suggestion quote the written `3`, not the folded `-72`; a
@@ -540,9 +533,8 @@ lowers to a helper with an envelope and closing rows, and a clause row that read
 clause. Making the closing rows relaxable would break both halves of a diagnosis:
 
 - *The name.* `ExtremumLinkSpec` carries no source clause, so a blamed closing row has no
-  clause to name. `SourceAwareLhs` would fall back to `FormatTerms` and list the
-  row's own coefficients, reporting `MIN((x + c)) - x - 110*MIN((x + c)) >= -110` — a string
-  appearing nowhere in the query.
+  clause to name, and its own coefficients (`MIN((x + c)) - x - 110*MIN((x + c)) >= -110`)
+  appear nowhere in the query.
 - *The number.* Slack on a closing row lets the auxiliary `z` leave its extremum; the user's
   bound moves by that slack times the coefficient `z` carries in the clause row. For
   `3*MIN(x + c) + SUM(x) <= 22` the engine would report 8 where the real repair is 24, and the
@@ -598,28 +590,7 @@ Removable descendants remain rigid and receive no slack. A candidate DROP physic
 all matching linear, quadratic, indicator, and native-general constraints from a copied
 `SolverModel`; column declarations and the ordinary solve model are unchanged.
 
-**Label channel for global-block columns (aggregate `<>`, extremum links).** A per-row `<>`
-indicator is a decide-var column, so `BuildColumnProvenance` already names it from `var_labels`.
-An aggregate `<>` binary lives in the global block, which `BuildColumnProvenance` otherwise
-leaves unnamed — so a dropped aggregate `<>` would have an empty subject.
-`SolverInput::global_variable_labels` (parallel to `global_variable_types`) carries the user
-source text of a labeled global: the clause text `SUM(x) <> K` for an aggregate-`<>` binary
-(looked up from `aux_var_expressions` at that site), and the reducer text `MAX(x)` for the binaries and member columns
-of an extremum link (`ExtremumLinkSpec::label`, the helper's `DecideHelperDefinition::label`). A helper's own column is a
-decision, named from `var_labels`, so a clause that reads it renders `SUM(x) + MAX(x) <= -1`, never an internal `colN`.
-Other global aux (McCormick) stay unlabeled, which is an empty entry rather than a missing one.
-
-The channel is positional — entry `i` names global column `i` — and it is kept aligned at
-the point of allocation, not at the point of labelling. `AddGlobalContinuousAux` and
-`AddGlobalBinaryAux` (`ilp_linearization.cpp`) are the only two places a global column is
-created, and each takes the label as an optional argument and writes the entry itself. So the
-channel is dense by construction and a new allocation site cannot land its label on the wrong
-column by forgetting to pad first. The `resize(num_global_vars)` still standing before
-`SolveModel` is therefore a no-op kept as a belt-and-braces assertion of that invariant.
-`BuildColumnProvenance` takes the vector as an optional argument and writes the labels
-onto the global-block columns; the infeasible engine forwards it through
-`InfeasibleDiagnosisInput::global_variable_labels`. DROP labels come from the source
-registry keyed by `source_clause_id`, the clause's `when c per K:` qualifier in front.
+DROP texts come from the source registry keyed by `source_clause_id`, the clause's `when c per K:` qualifier in front.
 
 Because that registry is the single source of clause text, it also owns the operator
 spelling. `DecideComparisonOperator` (`decide_source_provenance.cpp`) renders
@@ -684,9 +655,7 @@ equality rather than requiring the same clause identity from every backend.
 no elastic slack, physical omission reaches linear/quadratic/indicator/native-general
 representations, and stale build-proven infeasibility is recomputed. A pinned-`<>` must-drop
 reports kind `remove rule` with no repair; a loosenable
-conflict prefers the loosening and never drops; an **aggregate `<>`** whose disjunction binary is
-a global-block column is named via the `global_variable_labels` channel (not `var_labels`) and
-reported as a drop. Python differential (`suites/diagnose/test_infeasible_findings.py`, both backends):
+conflict prefers the loosening and never drops. Python differential (`suites/diagnose/test_infeasible_findings.py`, both backends):
 `x <> 0 AND x <> 1` on a BOOLEAN drops exactly one `<>` (min cardinality) and chooses the
 objective-best drop (`x <> 0` for `MINIMIZE SUM(x)`, `x <> 1` for `MAXIMIZE SUM(x)`), with the
 reported objective differential-checked against an independent re-solve of the fixed query;
@@ -823,27 +792,11 @@ states ABS natively and bakes in no constant, so it sees both; a lowered Big-M e
 1 makes the box repair infeasible inside the elastic model. It is a formulation split, not a
 solver one: `DECIDB_NATIVE_CONSTRUCTS=off` gives the lowered answer on Gurobi too.
 
-**The rule.** A clause that demands more of an auxiliary than the box can supply sizes that
-auxiliary itself. It fires when the demand *exceeds* the box. The demand covers the worst value the rest of the row's
-box allows, so on a row with other variable terms (`ABS(x - 3) <= ABS(x - 9)`) it widens a query that solves: the
-worst case is a point another row may exclude, and it is kept so that a repair stays representable. A looser M is
-valid in any case; it only slackens the deactivated arm of a disjunction, whereas a too-small one cuts off legal
-answers.
-
-**Where it lands.**
-- **ABS** — `DemandedAuxReach` (`linearization_bilinear_abs.cpp`) returns the largest value any clause
-  requires the auxiliary to hold, and `DeriveAbsAuxiliaryBounds` widens the interval of `inner` to
-  `[-D, D]` when a demand `D` exceeds its reach, before setting `link.inner_lo` / `inner_hi` and the
-  auxiliary's ceiling. Both consumers follow: the ceiling, and the two sign-row constants
-  `ExpandAbs` emits off the interval. The demand is
-  usually **not** a row — `ABS(x) >= 5` is a simple `var OP const` comparison, so
-  `FoldSingletonRows` folds it into the auxiliary's own box — which is why the helper reads
-  `lower_bounds[aux]` first and only then walks the rows. Otherwise the ceiling would sit *under* the floor: an empty column no widening of `x` could repair.
-
-**MIN/MAX needs no such rule.** `per g: max(x + c) by (g) >= 25` over `x` in `[0, 9]` has its helper boxed by its
-members' reach (`DeriveReducerValueBounds`), derived afresh by every formulation, so the widened `x` of a repair widens
-the extremum column and the closing Big-M with it. Every arm then advises `x <= 23`, worth 92, rather than loosening the
-MAX, worth 36.
+**The rule.** The elastic model is formulated against a box as wide as a repair may need (below), and every constant
+is derived from that box: an ABS auxiliary's ceiling and its two sign-row constants from the widened reach of `inner`
+(`DeriveAbsAuxiliaryBounds`), a MIN/MAX helper's box from its members' widened reach (`DeriveReducerValueBounds`), with
+the closing Big-M. No clause sizes an auxiliary of its own. `per g: max(x + c) by (g) >= 25` over `x` in `[0, 9]`
+advises `x <= 23`, worth 92, on every arm, rather than loosening the MAX, worth 36.
 
 **The elastic model is a formulation, not a matrix patch.** Patching the *solved*
 `SolverModel` (re-opening its column box and appending slack columns) would keep its Big-M and
@@ -878,8 +831,7 @@ comes from the column itself:
 
   Every clause row states a demand, whatever its comparison: a `<>` row's bound widens its columns as a `<=` row's
   would, which only loosens the Big-M constants derived from the box, and a quadratic row's demand reads its linear
-  part, so a column read only inside its products gets the floor. The ABS auxiliary's ceiling reads only the rows
-  that push it up or down (`DemandedAuxReach`), so a `<>` asks nothing of it.
+  part, so a column read only inside its products gets the floor.
 
 Per column is the whole point. One model-wide widening would couple every number in the
 elastic model to the largest number anywhere in the query: a price-weighted row would drag an

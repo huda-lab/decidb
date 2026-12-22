@@ -10,13 +10,6 @@ A review of the eight stages listed what can go. R51 to R55 of [`decisions.md`](
 done before 1.1.0. Each task is one commit or a few, with its tests and docs. A task keeps the answers and the models
 the same unless it says otherwise; a golden that changes is read before it is regenerated.
 
-### CLN-8 — Formulation: what aliases, carries nothing or predates its replacement
-- `FormulationBox`; the column labels, `indicator_col` and the binary of a collapsed `<>` (a golden loses a column);
-  `global_obj_coeffs` and `global_bounds_unbounded`; the ABS operand rows held twice; the third derivation pass that
-  only refuses.
-- `DemandedAuxReach`, if every DIAGNOSE test agrees on both backends without it.
-- One expander for `<>`, row by row (goldens may change).
-
 ### CLN-9 — Solver and elastic engine: one of each
 - `SolveModel` calls `SolveOnce` and the solution is not copied; Gurobi's readback takes one reader; `BuildElasticModel`
   walks one list of rows; `TierBudget::active` goes.

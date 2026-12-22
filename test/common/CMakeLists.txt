@@ -22,7 +22,6 @@ add_library_unity(
   test_decidb_source_spans.cpp
   test_decidb_term_split.cpp
   test_decidb_timeout_report.cpp
-  test_decidb_variable_provenance.cpp
   test_file_system.cpp
   test_hyperlog.cpp
   test_numeric_cast.cpp

@@ -33,7 +33,6 @@ EvaluatedConstraint EnvelopeRow(bool positive, bool aggregate) {
 		AddRecord(ec, all, 0.0);
 	}
 	ec.comparison_type = ExpressionType::COMPARE_GREATERTHANOREQUALTO;
-	ec.defined_var = 1;
 	ec.lhs_is_aggregate = aggregate;
 	return ec;
 }
@@ -73,10 +72,10 @@ TEST_CASE("DeciDB ABS rows are stated from the envelope rows", "[decidb][formula
 		SolverInput input = AbsInput(false);
 		EmitAbsEnvelopes(input);
 		REQUIRE(input.constraints.size() == 2);
-		// `a >= x` and `a >= -x`; the link keeps `a >= x`, which the rows of an exact ABS are read from.
+		// `a >= x` and `a >= -x`; the link names `a >= x`, which the rows of an exact ABS are read from.
 		CHECK(input.constraints[0].records.coefficients[1] == -1.0);
 		CHECK(input.constraints[1].records.coefficients[1] == 1.0);
-		CHECK(input.abs_links[0].operand.records.coefficients[1] == -1.0);
+		CHECK(input.abs_links[0].operand_row == 0);
 	}
 
 	SECTION("an envelope row that holds an aggregate is an internal error") {
@@ -89,10 +88,10 @@ TEST_CASE("DeciDB ABS rows are stated from the envelope rows", "[decidb][formula
 		SolverInput input = AbsInput(false);
 		EmitAbsEnvelopes(input);
 		auto indexer = VarIndexer::Build(input);
-		DeriveAbsAuxiliaryBounds(input, indexer, names, /*refuse_when_unbounded=*/false);
+		DeriveAbsAuxiliaryBounds(input, indexer);
 		CHECK(input.abs_links[0].inner_lo == -3.0); // inner = x, over its box [-3, 2]
 		CHECK(input.abs_links[0].inner_hi == 2.0);
-		EmitAbsConstraints(input, indexer, NativeConstructPolicy {true, false, false});
+		EmitAbsConstraints(input, indexer, names, NativeConstructPolicy {true, false, false});
 		CHECK(input.general_constraints.size() == ABS_ROWS);
 		CHECK(input.global_rows.Count() == 0);
 		CHECK(BinaryColumns(input) == 0);
@@ -102,8 +101,8 @@ TEST_CASE("DeciDB ABS rows are stated from the envelope rows", "[decidb][formula
 		SolverInput input = AbsInput(false);
 		EmitAbsEnvelopes(input);
 		auto indexer = VarIndexer::Build(input);
-		DeriveAbsAuxiliaryBounds(input, indexer, names, /*refuse_when_unbounded=*/false);
-		EmitAbsConstraints(input, indexer, NativeConstructPolicy {false, false, false});
+		DeriveAbsAuxiliaryBounds(input, indexer);
+		EmitAbsConstraints(input, indexer, names, NativeConstructPolicy {false, false, false});
 		CHECK(input.global_rows.Count() == 2 * ABS_ROWS);
 		CHECK(BinaryColumns(input) == ABS_ROWS);
 		CHECK(input.general_constraints.empty());
@@ -113,16 +112,16 @@ TEST_CASE("DeciDB ABS rows are stated from the envelope rows", "[decidb][formula
 		SolverInput input = AbsInput(false);
 		EmitAbsEnvelopes(input);
 		auto indexer = VarIndexer::Build(input);
-		DeriveAbsAuxiliaryBounds(input, indexer, names, /*refuse_when_unbounded=*/false);
-		EmitAbsConstraints(input, indexer, NativeConstructPolicy {true, false, true});
+		DeriveAbsAuxiliaryBounds(input, indexer);
+		EmitAbsConstraints(input, indexer, names, NativeConstructPolicy {true, false, true});
 		CHECK(input.global_rows.Count() == 2 * ABS_ROWS);
 		CHECK(input.general_constraints.empty());
 
 		SolverInput open = AbsInput(false, 1e30);
 		EmitAbsEnvelopes(open);
 		auto open_indexer = VarIndexer::Build(open);
-		DeriveAbsAuxiliaryBounds(open, open_indexer, names, /*refuse_when_unbounded=*/false);
-		EmitAbsConstraints(open, open_indexer, NativeConstructPolicy {true, false, true});
+		DeriveAbsAuxiliaryBounds(open, open_indexer);
+		EmitAbsConstraints(open, open_indexer, names, NativeConstructPolicy {true, false, true});
 		CHECK(open.general_constraints.size() == ABS_ROWS);
 	}
 
@@ -131,9 +130,9 @@ TEST_CASE("DeciDB ABS rows are stated from the envelope rows", "[decidb][formula
 		SolverInput input = AbsInput(false, 1e30);
 		EmitAbsEnvelopes(input);
 		auto indexer = VarIndexer::Build(input);
-		DeriveAbsAuxiliaryBounds(input, indexer, names, /*refuse_when_unbounded=*/false);
+		DeriveAbsAuxiliaryBounds(input, indexer);
 		CHECK(input.abs_links[0].range_unbounded);
-		EmitAbsConstraints(input, indexer, NativeConstructPolicy {true, false, false});
+		EmitAbsConstraints(input, indexer, names, NativeConstructPolicy {true, false, false});
 		// `t = x` restates a column that exists, so each row is the general constraint alone.
 		CHECK(input.general_constraints.size() == ABS_ROWS);
 		CHECK(input.global_rows.Count() == 0);
@@ -142,8 +141,10 @@ TEST_CASE("DeciDB ABS rows are stated from the envelope rows", "[decidb][formula
 		SolverInput lowered_only = AbsInput(false, 1e30);
 		EmitAbsEnvelopes(lowered_only);
 		auto lowered_indexer = VarIndexer::Build(lowered_only);
-		CHECK_THROWS_AS(DeriveAbsAuxiliaryBounds(lowered_only, lowered_indexer, names, /*refuse_when_unbounded=*/true),
-		                InvalidInputException);
+		DeriveAbsAuxiliaryBounds(lowered_only, lowered_indexer);
+		CHECK_THROWS_AS(
+		    EmitAbsConstraints(lowered_only, lowered_indexer, names, NativeConstructPolicy {false, false, false}),
+		    InvalidInputException);
 	}
 
 	SECTION("an ABS that is not exact is boxed by its reach, and refuses an open one nowhere") {
@@ -151,14 +152,16 @@ TEST_CASE("DeciDB ABS rows are stated from the envelope rows", "[decidb][formula
 		input.abs_links[0].exact = false;
 		EmitAbsEnvelopes(input);
 		auto indexer = VarIndexer::Build(input);
-		DeriveAbsAuxiliaryBounds(input, indexer, names, /*refuse_when_unbounded=*/true);
+		DeriveAbsAuxiliaryBounds(input, indexer);
 		CHECK(input.upper_bounds[1] == 3.0); // |x| over [-3, 2]
 
 		SolverInput open = AbsInput(false, 1e30);
 		open.abs_links[0].exact = false;
 		EmitAbsEnvelopes(open);
 		auto open_indexer = VarIndexer::Build(open);
-		CHECK_NOTHROW(DeriveAbsAuxiliaryBounds(open, open_indexer, names, /*refuse_when_unbounded=*/true));
+		DeriveAbsAuxiliaryBounds(open, open_indexer);
+		CHECK_NOTHROW(
+		    EmitAbsConstraints(open, open_indexer, names, NativeConstructPolicy {false, false, false}));
 		CHECK(open.upper_bounds[1] == 1e30); // left open: a reader that needs the box refuses it
 	}
 
@@ -166,8 +169,8 @@ TEST_CASE("DeciDB ABS rows are stated from the envelope rows", "[decidb][formula
 		SolverInput input = AbsInput(false);
 		EmitAbsEnvelopes(input);
 		auto indexer = VarIndexer::Build(input);
-		DeriveAbsAuxiliaryBounds(input, indexer, names, /*refuse_when_unbounded=*/false);
-		EmitAbsConstraints(input, indexer, NativeConstructPolicy {true, true, true});
+		DeriveAbsAuxiliaryBounds(input, indexer);
+		EmitAbsConstraints(input, indexer, names, NativeConstructPolicy {true, true, true});
 		CHECK(input.general_constraints.size() == ABS_ROWS);
 		CHECK(BinaryColumns(input) == 0);
 	}
@@ -177,7 +180,7 @@ TEST_CASE("DeciDB ABS rows are stated from the envelope rows", "[decidb][formula
 		input.abs_links[0].exact = false;
 		EmitAbsEnvelopes(input);
 		auto indexer = VarIndexer::Build(input);
-		EmitAbsConstraints(input, indexer, NativeConstructPolicy {true, true, true});
+		EmitAbsConstraints(input, indexer, names, NativeConstructPolicy {true, true, true});
 		CHECK(input.constraints.size() == 2);
 		CHECK(input.global_rows.Count() == 0);
 		CHECK(input.general_constraints.empty());

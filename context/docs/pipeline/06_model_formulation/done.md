@@ -236,16 +236,8 @@ hierarchy (`BoundConstraint`) and tests each constraint's kind where it reads it
 these kinds live for different spans: a `<>` is used up before the build, and a quadratic row goes to a backend list of
 its own. One list would test the kind at every reader. The model dumps keep the row order of `constraints`.
 
-**A row that defines an auxiliary says so.** `EvaluatedConstraint::defined_var` is the auxiliary the row defines
-(from the DEFINES tag), or `INVALID_INDEX`: the two lower-envelope rows of an ABS (`aux >= inner`, `aux >= -inner`)
-define its auxiliary. A pass that asks what a clause demands of a column skips the rows that define it by that field
-(`DemandedAuxReach`), and `EmitAbsEnvelopes` refuses an envelope row that does not define its auxiliary. The model row
-carries no ABS mark. `FindUnboundedContributor` takes the column it skips as an argument.
-
-Two passes read every clause row whichever list holds it, through `SolverInput::ForEachClauseRow`:
-`OpenElasticColumnBox` (the elastic box of a column) and `DemandedAuxReach` (what a row demands of an ABS auxiliary).
-Both ask of a row only its bound and its terms. Whether a `<>` or a quadratic row should size those boxes is open
-(`../../diagnostics/infeasible/todo.md`).
+`OpenElasticColumnBox` (the elastic box of a column) reads every clause row whichever list holds it, through
+`SolverInput::ForEachClauseRow`: it asks of a row only its bound and its terms.
 
 ### Emitted rows
 
@@ -493,8 +485,7 @@ clause's whole right side is one query-wide scalar), and the `rhs_label` of a da
 builder starts each row it states from that record and adds what only it knows: the group's key and
 name, the class set, the LHS offset, the data row, whether the LHS was an aggregate, and the strict comparison's
 original literal (so a suggestion can be re-quoted against it). Outside `DIAGNOSE` the row starts from the source clause
-alone. The flat column of the `<>` disjunction binary the row belongs to (`indicator_col`) is stated by the lowering
-that allocates it.
+alone.
 
 Six emission sites build a row from its clause's provenance -- linear and quadratic, each in ungrouped
 aggregate / grouped aggregate / per-row shape -- and one free function in `ilp_model_builder.cpp` places the row, so
@@ -583,35 +574,24 @@ bounds each of its instances.
 ### The formulation box
 
 Every constant this stage derives — a Big-M, a McCormick envelope — is valid only
-against a specific column box. `FormulationBox` (`solver_input.hpp`) names that
-dependency, and each constant-deriving entry point takes it explicitly:
-`DecideTightPerRowBigM()`, `LowerDecideConstructs()` (through `FlatRowReach` /
-`FlatColumnBox`), and `LinearizeBilinear()`. `FormulationBox::OfSolvedModel(input)` is
-the box the solved model declares.
+against a specific column box: the `lower_bounds` / `upper_bounds` of the `SolverInput` it is derived from
+(`DecideTightPerRowBigM()`, `LowerDecideConstructs()` through `FlatRowReach` / `FlatColumnBox`, and
+`LinearizeBilinear()`, each instance through `InstanceBoxLower` / `InstanceBoxUpper`). An infeasibility diagnosis needs
+a wider box, so it widens the box of a copy of the input (`OpenElasticColumnBox`, stage 08) and formulates the copy:
+no constant outlives its box. See
+[`../../diagnostics/infeasible/done.md`](../../diagnostics/infeasible/done.md)
+"The elastic model is a formulation, not a matrix patch".
 
-Passing the box explicitly makes "which box is this constant valid for?" a question the
-call site answers, not one about call order. It matters because the box does move: an infeasibility diagnosis
-re-opens every user-folded and implied bound (`OpenElasticColumnBox`, stage 08) and
-then runs against a strictly larger box than the retained constants assume.
-
-Three cases, kept distinct:
+Two boxes, kept distinct:
 
 | Reads | Who | Why |
 | --- | --- | --- |
-| `rigid_*` | `ClassifyNEConstraint`, `DecideRowSignedRange` | decides *structure* (is a disjunct dead), so the verdict must not turn on a bound a repair may lift |
-| `FormulationBox` | the three constant-deriving sites above | a constant belongs to the box it was derived from |
-| `lower_bounds` / `upper_bounds` | column declarations (e.g. a bilinear auxiliary floored at its product's range) | a write to the box, not a reading of it |
+| `rigid_*` | `LinearizeNotEqual` (through `DecideRowSignedRange`) | decides *structure* (is a disjunct dead), so the verdict must not turn on a bound a repair may lift |
+| `lower_bounds` / `upper_bounds` | the constant-deriving sites above | a constant belongs to the box it was derived from |
 
 A constant may **not** read `rigid_*`. That box is open wherever the user supplied the
 only finite bound, and these sites refuse rather than guess when a box is open, so the
 query would be rejected while asking for the bound the user already wrote.
-
-Passing the box explicitly changes no constant on the solved path — that call site passes
-`OfSolvedModel`, which is what the sites read before. What it buys is a second formulation
-against a *different* box, which is how an infeasibility diagnosis gets constants valid for
-the widened box a repair searches instead of inheriting the solved model's. See
-[`../../diagnostics/infeasible/done.md`](../../diagnostics/infeasible/done.md)
-"The elastic model is a formulation, not a matrix patch".
 
 ### Big-M constants
 
@@ -776,13 +756,14 @@ The reach is not the floors' refinement: a floor holds against any box, the rigi
 included, while a reach is derived from the members' current boxes and holds only for the
 formulation it came from. It is written afresh by every `FormulateModel`, so a diagnosis
 derives it from its widened members. The model builder, the closing Big-M, `FlatColumnBox`
-(through `FormulationBox::InstanceUpper` / `InstanceLower`) and the ABS argument boxes read
+(through `InstanceBoxUpper` / `InstanceBoxLower`) and the ABS argument boxes read
 the instance box (`InstanceBox` with `reach` set); the `<>` range collapse keeps the rigid
 view (`InstanceBox` default) and never reads a reach. A member may be an ABS
 auxiliary, a product with a helper (`b * sum(x)`) or hold one, and a product's factor may be an ABS auxiliary, so for
-every model `FormulateModel` alternates `DeriveBilinearAuxiliaryBounds` and `DeriveAbsAuxiliaryBounds` (neither
-refusing) with this derivation and its backward half until no box moves, and only then runs the two that refuse (a
-bilinear factor with no ceiling names the unbounded member, not the helper). A model with none of these constructs
+every model `FormulateModel` alternates `DeriveBilinearAuxiliaryBounds` and `DeriveAbsAuxiliaryBounds`
+with this derivation and its backward half until no box moves. Only then is an open box refused: a product's factor
+with no ceiling by `RefuseOpenProductFactors`, naming the unbounded member, not the helper, and an exact ABS by
+`EmitAbsConstraints`. A model with none of these constructs
 settles in one pass. The backward half, `DeriveReducerMemberBounds`, lets a helper's box bound
 the helpers it is defined from (a nest, guide §5.5): each term of a SUM or AVG is at most the
 helper's top less every other term's floor where the definition states `value >= members`,
@@ -887,7 +868,7 @@ in play and nothing here computes a bound — a conditional row needs no constan
 dominate it, so whether a contributing variable is bounded is a question for
 `LowerDecideConstructs` and only for it.
 
-Both halves carry the clause's `indicator_col` **on the row**, which is what lets the
+Both halves carry the clause's `removal_group_id` **on the row**, which is what lets the
 elastic engine group them and offer removal rather than loosening half a disjunction.
 That is also why `<>` is stated as a conditional row rather than as a general
 constraint: a general constraint carries no row for diagnosis to reach, and dropping
@@ -905,14 +886,17 @@ Two guards run before anything is emitted:
   wrongly exclude `floor(K)` and `ceil(K)`. An infinite `K` is the same case for the
   same reason.
 
-A per-row spelling with a row-varying bound passes over only its non-integer rows, instead of dropping the whole
-constraint.
+**One path for every spelling.** The emitter states a `<>` clause as its rows and the values each row excludes
+(`NotEqualClause::excluded`): a per-row clause's own bound, or every distinct value the rows of an aggregate one's
+group give (two values make `SUM(x) <> 3 AND SUM(x) <> 7`). `LinearizeNotEqual` is one loop over the rows and their
+values. It reads the rows as the builder emits them (`ClauseEmittedRows`), so a decision beside the reducers enters a
+group's row once (`CountOnce`; `SUM(x) + s <> 5` is not `... + n*s`). A guard that drops a value drops that value
+alone.
 
 **The binary is allocated where the disjunction is written**, one global per emitted
-instance, and labelled with its clause as written (`QuoteWrittenClause`, by the clause's
-`origin.source_clause_id`). Stage 05 records only the plan's account of the clause and allocates nothing: a
+disjunction. Stage 05 records only the plan's account of the clause and allocates nothing: a
 row-scoped Boolean per data row would be wrong for three of the four things a `<>` can become. An aggregate spelling
-needs one binary per *group*, a collapsed one needs a column but no disjunction, and a dropped one needs nothing. None
+needs one binary per *group* and value, and a collapsed or dropped one needs none. None
 of those is knowable before the data is seen.
 
 #### The range collapse
@@ -920,7 +904,7 @@ of those is knowable before the data is seen.
 `LHS <> K` is a disjunction only when `K` sits strictly **inside** the range the LHS can
 actually reach. When the reachable range lies wholly on one side of `K`, one branch is
 dead and the survivor is a plain inequality — no indicator term, no Big-M, and an LP
-relaxation that is tight instead of empty. `ClassifyNEConstraint` reads the four cases off
+relaxation that is tight instead of empty. `ClassifyExclusion` reads the four cases off
 the signed interval:
 
 | Range vs `K` | Emitted |
@@ -953,26 +937,10 @@ changes what a constraint *means* may not, because it cannot be reverted along w
 bound it consumed. So `x <= 5 AND SUM(x) <> 0` collapses on the intrinsic floor, while
 `x >= 0 AND x <= 5 AND SUM(x) <> 0` — the same feasible set — keeps the disjunction.
 
-Per-row and aggregate spellings differ in granularity. Groups are already emitted
-independently, so each gets the encoding its own range earns. A per-row constraint shares
-one `EvaluatedConstraint` across every row, so a mixed verdict would mean splitting it into
-up to three constraints with complementary row masks; instead the verdict must be unanimous
-across active rows, and a mixed one keeps the disjunction unsplit.
-
-A collapsed row **still allocates its binary**, appearing in no row, because the ordinary
-formulation keeps the same column layout across equivalent `<>` shapes. Atomic DROP does
-not depend on that column: the source comparison's `origin.removal_group_id` is propagated to
-every emitted descendant and the diagnostic candidate physically omits the whole group.
-A row dropped as a tautology allocates nothing at all.
-
-**Aggregate spellings expand per group.** They need one binary per group rather than per
-row, and their LHS is the group's rows summed onto one row, so `ExpandAggregateNotEqual`
-accumulates each group's coefficients and emits the same two conditional rows over the
-sum. A decision beside the reducers enters once per group, since execution left it on the
-group's first row (`CountOnce`; `SUM(x) + s <> 5` is not `... + n*s`); a clause with one takes no range collapse, since
-the per-row
-ranges would count it once per row. Groups skipped by the integer-RHS guard allocate no binary, so the model stays
-clean.
+Each row takes the encoding its own range earns, for each value it excludes: one clause may collapse on one row, keep
+the disjunction on another and drop a third. A collapsed row allocates no binary. A diagnosis needs none to drop the
+clause: the comparison's `origin.removal_group_id` is on every row it emits, and the diagnostic candidate omits the
+whole group.
 
 ### Bilinear products
 
@@ -1028,13 +996,13 @@ refused as the count. A refusal names an ABS helper by the ABS as written.
 
 Stage 05 records each ABS (an `ABS` entry of `LogicalDecide::helper_definitions`) and emits no row. The tree builds its two envelope rows,
 `aux >= inner` and `aux >= -inner`, beneath the ABS's F node, as it does for a definition, and the emitter evaluates
-both into `SolverInput::abs_links` (`AbsLinkSpec`: the auxiliary, whether the ABS is exact, the ABS as written and as a
-plan prints it, the two rows). Every row of an ABS is emitted in this stage. The ABS is a pseudo-operation, as in LLVM's
+both into `SolverInput::abs_links` (`AbsLinkSpec`: the auxiliary, whether the ABS is exact, the ABS as written, the two rows). Every row of an ABS is emitted in this stage. The ABS is a pseudo-operation, as in LLVM's
 legalization: the lowering either states it natively (legal) or expands it.
 
 **The envelope is emitted at hand-over.** `EmitAbsEnvelopes` moves both rows into `input.constraints` as the evaluated
 model is handed over, before any pass reads the rows, so implied-bound propagation reads `ABS(x) <= 3` as `x <= 3`
-through them. The pair holds `aux` at or above `|inner|`. Where what pushes on the ABS holds `aux` down (a positive ABS
+through them. The link keeps the place of the first (`AbsLinkSpec::operand_row`), which the rows of an exact ABS are
+read from. The pair holds `aux` at or above `|inner|`. Where what pushes on the ABS holds `aux` down (a positive ABS
 under `MINIMIZE`), the pair alone pins `aux = |inner|`. Where it pushes `aux` up (a positive ABS under `MAXIMIZE`, which
 arrives negated, or a hard direction) the pair does not, `aux` is free to run above `|inner|`, and stage 05 marks the
 ABS exact. Only an exact ABS gets the rows below.
@@ -1085,16 +1053,14 @@ nothing.
 
 Phase 2 runs after the `VarIndexer` exists, because both forms emit in flat columns and a general constraint names them.
 
-`refuse_when_unbounded` is the one place the forms differ in *outcome*, for an exact ABS: the lowered form
-has no finite `M` over an unbounded contributor, and where the backend declares no native ABS
-`DeriveAbsAuxiliaryBounds` refuses, naming a column to bound. Where it declares one, the auxiliary is left unboxed
-(`AbsLinkSpec::range_unbounded`), the native form states it, and the query answers. That divergence is the capability's
-payoff.
+An unbounded contributor is the one case where the forms differ in *outcome*, for an exact ABS:
+`DeriveAbsAuxiliaryBounds` leaves the auxiliary unboxed (`AbsLinkSpec::range_unbounded`), and `EmitAbsConstraints`
+states the ABS natively where the backend declares it, so the query answers, and refuses where it does not, naming a
+column to bound: the lowered form has no finite `M`. That divergence is the capability's payoff.
 
 **One binary, on one form only.** The sign indicator exists to switch the Big-M rows, and the native form states
 `aux = |t|` with none. `ExpandAbs` allocates it with `AddGlobalBinaryAux`, one global binary per instance of the
-auxiliary, as MIN/MAX does, and labels it with the ABS as a plan prints it, which a diagnosis names it by. Stage 05
-allocates none: an indicator allocated before the form is known is row-scoped, and on the native form it would cost one
+auxiliary, as MIN/MAX does. Stage 05 allocates none: an indicator allocated before the form is known is row-scoped, and on the native form it would cost one
 free binary *per data row*, referenced by no row and no general constraint. The solver presolves it away, so it is never
 a wrong answer, but it is built, stored and marshalled across the solver API for every row of the input. An ABS that is
 not exact has no indicator either.

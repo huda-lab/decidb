@@ -21,9 +21,8 @@ namespace duckdb {
 struct UnboundedDiagnosisInput {
 	const SolverResult &result;
 	const VarIndexer &indexer;
-	const vector<string> &var_labels;
-	const vector<bool> &var_is_aux;
-	//! Each user decision's declaration as written and the left side of a bound on it (VarEscape), by decide index.
+	//! Each user decision's declaration as written and the left side of a bound on it (VarEscape), by decide index;
+	//! empty for an auxiliary, which no finding names.
 	const vector<string> &var_declarations;
 	const vector<string> &var_bound_lhs;
 };
@@ -35,13 +34,6 @@ DecideDiagnostic DiagnoseUnbounded(const UnboundedDiagnosisInput &input);
 
 struct InfeasibleDiagnosisInput {
 	const SolverModel &model;
-	const VarIndexer &indexer;
-	const vector<string> &var_labels;
-	const vector<bool> &var_is_aux;
-	//! Clause text for global-block columns (aggregate `<>` indicators), parallel
-	//! to the global block; empty for unnamed globals. Lets diagnostics name an
-	//! aggregate `<>`. Forwarded into BuildColumnProvenance.
-	const vector<string> &global_variable_labels;
 	const DecideDiagParams &params;
 
 	//! Solve a (transformed) model with the same backend as the primary solve.

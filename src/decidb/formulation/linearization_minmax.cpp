@@ -41,7 +41,7 @@ using namespace decide_linearize; // NOLINT: internal DECIDE linearization helpe
 //! `link` holds member `i`'s `(result - expr)`, so a renaming reads as the single coefficient `-1`. The member's reach
 //! is asked of `members` only once it is known to need a column.
 static int ExtremumArgumentColumn(SolverInput &input, const VarIndexer &indexer, const MinMaxLinkRow &link,
-                                  const ExtremumMemberSource &members, idx_t i, const string &label, idx_t row_origin) {
+                                  const ExtremumMemberSource &members, idx_t i, idx_t row_origin) {
 	int sole_column = -1;
 	double sole_coefficient = 0.0;
 	idx_t surviving = 0;
@@ -56,7 +56,7 @@ static int ExtremumArgumentColumn(SolverInput &input, const VarIndexer &indexer,
 	if (surviving == 1 && sole_coefficient == -1.0 && link.constant == 0.0) {
 		return sole_column;
 	}
-	idx_t t_idx = AddGlobalContinuousAux(input, indexer, members.range(i), 0.0, label);
+	idx_t t_idx = AddGlobalContinuousAux(input, indexer, members.range(i));
 	link.WriteLeftHandSide(input.global_rows, (int)t_idx);
 	input.global_rows.EndRow('=', link.constant, row_origin);
 	return (int)t_idx;
@@ -114,8 +114,7 @@ void EmitExtremumLink(SolverInput &input, const VarIndexer &indexer, const Extre
 		vector<int> args;
 		args.reserve(members.count);
 		for (idx_t i = 0; i < members.count; i++) {
-			args.push_back(
-			    ExtremumArgumentColumn(input, indexer, fill_member(i), members, i, spec.label, spec.row_origin));
+			args.push_back(ExtremumArgumentColumn(input, indexer, fill_member(i), members, i, spec.row_origin));
 		}
 		GeneralConstraint gc;
 		gc.kind = spec.is_max ? GeneralConstraintKind::MAX : GeneralConstraintKind::MIN;
@@ -140,7 +139,7 @@ void EmitExtremumLink(SolverInput &input, const VarIndexer &indexer, const Extre
 	indicators.reserve(members.count);
 	for (idx_t i = 0; i < members.count; i++) {
 		auto &member = fill_member(i);
-		idx_t y_idx = AddGlobalBinaryAux(input, indexer, 0.0, spec.label);
+		idx_t y_idx = AddGlobalBinaryAux(input, indexer);
 		indicators.push_back((int)y_idx);
 
 		member.WriteLeftHandSide(rows, result_col);

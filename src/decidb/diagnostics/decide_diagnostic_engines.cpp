@@ -55,25 +55,21 @@ DecideDiagnostic DiagnoseUnbounded(const UnboundedDiagnosisInput &input) {
 		return DecideDiagnostic();
 	}
 
-	vector<ColumnProvenance> columns = BuildColumnProvenance(input.indexer, input.var_labels, input.var_is_aux);
-
 	// Only a decision the user declared has a declaration to quote; an auxiliary is bounded by what it computes.
+	auto &indexer = input.indexer;
 	std::map<idx_t, VarAgg> by_var;
-	for (idx_t col = 0; col < input.result.ray.size() && col < columns.size(); col++) {
-		double rv = input.result.ray[col];
-		if (std::fabs(rv) <= DIAGNOSTIC_RAY_EPSILON) {
-			continue;
+	for (idx_t var = 0; var < input.var_declarations.size(); var++) {
+		for (idx_t inst = 0; !input.var_declarations[var].empty() && inst < indexer.NumInstances(var); inst++) {
+			const idx_t column = indexer.InstanceColumnOrNone(var, inst);
+			if (column == DConstants::INVALID_INDEX || std::fabs(input.result.ray[column]) <= DIAGNOSTIC_RAY_EPSILON) {
+				continue;
+			}
+			auto &moved = by_var[var];
+			if (moved.instances.empty()) {
+				moved.direction = input.result.ray[column] > 0 ? EscapeDirection::POSITIVE : EscapeDirection::NEGATIVE;
+			}
+			moved.instances.insert(inst);
 		}
-		const ColumnProvenance &prov = columns[col];
-		if (prov.kind != ColumnKind::USER || prov.decide_var_idx == DConstants::INVALID_INDEX) {
-			continue;
-		}
-		auto found = by_var.find(prov.decide_var_idx);
-		if (found == by_var.end()) {
-			found = by_var.emplace(prov.decide_var_idx, VarAgg()).first;
-			found->second.direction = rv > 0 ? EscapeDirection::POSITIVE : EscapeDirection::NEGATIVE;
-		}
-		found->second.instances.insert(prov.instance);
 	}
 	if (by_var.empty()) {
 		return DecideDiagnostic();
@@ -174,9 +170,7 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 	};
 	// Everything a blamable row must carry. A relaxable row is one the diagnosis may
 	// tell the user to edit, so besides an explicit shape it has to be able to name
-	// WHICH clause of theirs it is: without a source_clause_id, SourceAwareLhs falls
-	// back to FormatTerms and rebuilds the clause from the row's own coefficients, so the
-	// user is shown a lowering's Big-M as though they had typed it. A row that encodes
+	// WHICH clause of theirs it is (SourceAwareLhs). A row that encodes
 	// a construct's mechanism rather than its bound is USER_MECHANISM and never gets
 	// here -- which is also the honest answer when no editable form exists, since
 	// "relax the definition of MIN" is not a change anyone can make to their SQL.
@@ -476,8 +470,7 @@ static SolverModel ApplyEdits(const SolverModel &elastic_model, const vector<Blo
 //! `all`; "expanded" reports a row-wise clause per kept row and a grouped one per class (FanOutByClass). Clauses are
 //! labelled from the ORIGINAL row (`orig`, before slacks were appended).
 static vector<ClauseEdit> ReadElasticEdits(const vector<BlockSlackRef> &slacks, const vector<double> &amounts,
-                                           const SolverModel &orig_model, const vector<ColumnProvenance> &columns,
-                                           const string &slack_scope) {
+                                           const SolverModel &orig_model, const string &slack_scope) {
 	bool expanded = slack_scope == "expanded";
 	vector<ClauseEdit> edits;
 	for (idx_t i = 0; i < slacks.size(); i++) {
@@ -492,9 +485,8 @@ static vector<ClauseEdit> ReadElasticEdits(const vector<BlockSlackRef> &slacks, 
 		if (sl.quadratic) {
 			// A quadratic clause's bound is always a literal it edits.
 			const auto &orig = orig_model.quadratic_constraints[sl.rows.front()];
-			ClauseEdit e =
-			    MakeLoosenEdit(orig.provenance, FindConstraintSource(orig_model, orig.provenance),
-			                   SourceAwareQuadraticLhs(orig_model, orig, columns), orig.rhs, sl.sense, amount);
+			ClauseEdit e = MakeLoosenEdit(orig.provenance, FindConstraintSource(orig_model, orig.provenance),
+			                              SourceAwareLhs(orig_model, orig.provenance), orig.rhs, sl.sense, amount);
 			for (auto &finding : FanOutByClass(std::move(e), orig.provenance, orig_model, expanded)) {
 				edits.push_back(std::move(finding));
 			}
@@ -503,7 +495,7 @@ static vector<ClauseEdit> ReadElasticEdits(const vector<BlockSlackRef> &slacks, 
 		const auto orig = orig_model.rows[sl.rows.front()];
 		const ConstraintProvenance &prov = orig.provenance;
 		const ConstraintSourceInfo *source = FindConstraintSource(orig_model, prov);
-		string display_lhs = SourceAwareLhs(orig_model, orig, columns);
+		string display_lhs = SourceAwareLhs(orig_model, prov);
 		// Non-empty only when canonicalization moved a term across the comparison, in
 		// which case it pairs with the written LHS that SourceAwareLhs just returned.
 		string written_rhs = SourceWrittenRhs(orig_model, prov);
@@ -818,7 +810,6 @@ static double BudgetValue(const vector<TierBudget> &budgets, ElasticRepairTier t
 }
 
 static RemovalCandidate SolveRemovalCandidate(const InfeasibleDiagnosisInput &input,
-                                              const vector<ColumnProvenance> &columns,
                                               const vector<RemovalGroupInfo> &all_groups,
                                               const vector<idx_t> &selected_indices) {
 	RemovalCandidate result;
@@ -929,7 +920,7 @@ static RemovalCandidate SolveRemovalCandidate(const InfeasibleDiagnosisInput &in
 	}
 	for (idx_t i = 0; i < distinct.size(); i++) {
 		PrintedRepair printed;
-		printed.edits = ReadElasticEdits(slacks, distinct[i], candidate_model, columns, input.params.slack_scope);
+		printed.edits = ReadElasticEdits(slacks, distinct[i], candidate_model, input.params.slack_scope);
 		for (idx_t index : selected_indices) {
 			printed.edits.push_back(MakeDropEdit(input.model, all_groups[index]));
 		}
@@ -988,11 +979,9 @@ DecideDiagnostic DiagnoseInfeasible(const InfeasibleDiagnosisInput &input) {
 	if (!input.solve_model) {
 		return DecideDiagnostic();
 	}
-	vector<ColumnProvenance> columns =
-	    BuildColumnProvenance(input.indexer, input.var_labels, input.var_is_aux, input.global_variable_labels);
 	// A bound no assignment can reach has no edit to read off a solve; its finding leaves the bound to the user, so
 	// no objective follows it.
-	auto unreachable = CollectUnreachableClauses(input.model, columns, input.params.slack_scope == "expanded");
+	auto unreachable = CollectUnreachableClauses(input.model, input.params.slack_scope == "expanded");
 	if (!unreachable.empty()) {
 		return BuildInfeasibleDiagnostic(unreachable);
 	}
@@ -1007,7 +996,7 @@ DecideDiagnostic DiagnoseInfeasible(const InfeasibleDiagnosisInput &input) {
 		bool aborted = false;
 		RemovalCandidate best;
 		EnumerateCombinations(groups.size(), cardinality, 0, current, [&](const vector<idx_t> &selection) {
-			RemovalCandidate candidate = SolveRemovalCandidate(input, columns, groups, selection);
+			RemovalCandidate candidate = SolveRemovalCandidate(input, groups, selection);
 			if (candidate.status == CandidateStatus::ABORT) {
 				aborted = true;
 				return false;

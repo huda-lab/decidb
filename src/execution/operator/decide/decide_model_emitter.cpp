@@ -683,12 +683,17 @@ void DecideModelEmitter::Route(EmittedClause &&clause, bool folded) {
 		gstate.evaluated_singleton_row_constraints.push_back(std::move(row));
 	} else if (row.comparison_type == ExpressionType::COMPARE_NOTEQUAL) {
 		NotEqualClause not_equal;
-		// An aggregate `<>` excludes every value its group's rows give, each once; an AVG's terms stay sums, so its
-		// values are scaled by the group's size instead (DecideConstraint::avg_scales_bound).
-		for (idx_t e = 0; row.lhs_is_aggregate && e < sets.groups.size(); e++) {
+		// A per-row `<>` excludes its bound, and an aggregate one every value its group's rows give, each once; an
+		// AVG's terms stay sums, so its values are scaled by the group's size instead
+		// (DecideConstraint::avg_scales_bound).
+		for (idx_t e = 0; e < row.records.Count(); e++) {
+			not_equal.excluded_begin.push_back(not_equal.excluded.size());
+			if (!row.lhs_is_aggregate) {
+				not_equal.excluded.push_back(row.records.bounds[e]);
+				continue;
+			}
 			const auto first = NumericCast<int64_t>(not_equal.excluded.size());
 			const double scale = clause.avg_rhs_scale ? static_cast<double>(sets.begin[e + 1] - sets.begin[e]) : 1.0;
-			not_equal.excluded_begin.push_back(not_equal.excluded.size());
 			for (idx_t k = sets.begin[e]; k < sets.begin[e + 1]; k++) {
 				const idx_t place = sets.rows[k];
 				if (!clause.no_exclusion.empty() && clause.no_exclusion[place]) {
@@ -724,7 +729,6 @@ void DecideModelEmitter::AbsEnvelope(idx_t function, idx_t root, bool counted) {
 		link->aux_idx = definition.helper;
 		link->exact = definition.exact;
 		link->written = definition.label;
-		link->label = node.text;
 	}
 	// An envelope row holds no aggregate (stage 05 gives every reducer a function reads a helper decision) and is
 	// built fresh, never the easy half of a MIN/MAX: it is one row per routed instance of the F edge's scope.

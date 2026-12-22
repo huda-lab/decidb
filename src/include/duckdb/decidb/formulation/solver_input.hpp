@@ -115,10 +115,6 @@ struct ConstraintProvenance {
 	//! means the row's RHS is the user's literal already. Distinct from `strict`/`typed_k`,
 	//! which re-quote a δ the *binder* baked in; both are resolved by `DisplayRhs`.
 	double rhs_mechanism_offset = 0.0;
-	//! Flat solver column of the `<>` disjunction binary this row belongs to.
-	//! Describes the formulation itself; atomic DROP identity lives independently in
-	//! `removal_group_id`, and display identity in `source_clause_id`.
-	idx_t indicator_col = DConstants::INVALID_INDEX;
 	//! The name of this row's group (SolverModel::key_values); none when the clause's groups
 	//! have no key. Lets infeasible diagnosis identify which group an edit belongs to and
 	//! populate the finding's `group` column, so grouped aggregates can fold to `SUM(x)`
@@ -223,10 +219,6 @@ struct EvaluatedConstraint {
 	idx_t lifted_floor = DConstants::INVALID_INDEX;
 	ExpressionType comparison_type;
 	bool lhs_is_aggregate = false; // True if original LHS was an aggregate (e.g., SUM(...))
-	//! The auxiliary this row defines (DecideConstraint::defined_var, from the DEFINES tag), or INVALID_INDEX: a row
-	//! that defines an auxiliary says what it is, not what was asked of it. The two lower-envelope rows of an ABS
-	//! (`aux >= inner`, `aux >= -inner`) define its auxiliary.
-	idx_t defined_var = DConstants::INVALID_INDEX;
 	//! The indicator of a count of nonzeros whose coefficient on these rows is the Big-M of `M * z >= e` that stage 06
 	//! derives from the box (DecideL0IndicatorDefinition::auto_m), or INVALID_INDEX. The plan states which rows these
 	//! are; the emitter copies it from the indicator's F node.
@@ -272,10 +264,10 @@ struct EvaluatedConstraint {
 //! `<>`, and `row.provenance.origin.source_clause_id` names it.
 struct NotEqualClause {
 	EvaluatedConstraint row;
-	//! An aggregate `<>`: the values row e excludes, excluded[excluded_begin[e] .. excluded_begin[e + 1]), each once.
-	//! A `<>` bound does not collapse to one value as a `<=` bound does: every value a group's rows give is excluded,
-	//! none for a row whose bound is NULL (language/guide.md §6.4), and an AVG's is its bound times the group's size,
-	//! its terms kept as sums. Empty for a per-row clause, whose row excludes its bound.
+	//! The values row e excludes, excluded[excluded_begin[e] .. excluded_begin[e + 1]), each once: a per-row clause's
+	//! own bound, and every value the rows of an aggregate one's group give, since a `<>` bound does not collapse to
+	//! one value as a `<=` bound does; none for a row whose bound is NULL (language/guide.md §6.4), and an AVG's is
+	//! its bound times the group's size, its terms kept as sums.
 	vector<idx_t> excluded_begin;
 	vector<double> excluded;
 };
@@ -342,10 +334,11 @@ struct AbsLinkSpec {
 	bool exact = false;
 	//! The ABS as the user wrote it, for a refusal that points at it.
 	string written;
-	//! The ABS as a plan prints it, which a diagnosis names its indicator columns by.
-	string label;
+	//! `aux >= inner` and `aux >= -inner`, until EmitAbsEnvelopes moves them into `SolverInput::constraints`;
+	//! `operand_row` is then the first one's place there, where the rows of an exact ABS are read from.
 	EvaluatedConstraint operand;
 	EvaluatedConstraint negated;
+	idx_t operand_row = DConstants::INVALID_INDEX;
 	//! The signed interval `[inner_lo, inner_hi]` of the expression inside ABS over every row,
 	//! filled in by DeriveAbsAuxiliaryBounds. The lowering's two sign-row constants and the
 	//! auxiliary's upper box (`max(|lo|, |hi|)`) both come from it, so it is derived once,
@@ -596,7 +589,7 @@ struct SolverInput {
 	//!
 	//! A rewrite that changes what a constraint means depending on a bound must
 	//! therefore read these, not the box above — the `<>` range classifier
-	//! (`ClassifyNEConstraint`, `DecideRowSignedRange`) is the case in point: it decides
+	//! (`LinearizeNotEqual`, `DecideRowSignedRange`) is the case in point: it decides
 	//! whether a disjunct is dead, and that verdict must not turn on a bound a repair
 	//! may lift.
 	//!
@@ -604,12 +597,11 @@ struct SolverInput {
 	//! these, and reading it as one or the other is how this went wrong. It may not read
 	//! the rigid box: that box is open wherever the user supplied the only finite bound,
 	//! and no finite constant dominates an open column, so the query would be refused
-	//! rather than encoded. Nor is it safe against a widened box, as an earlier version
-	//! of this comment claimed ("a loosened bound makes it conservative rather than
-	//! wrong") — that holds only while the box stays put. Under diagnosis the box is
-	//! re-opened *after* the constant is baked, and the stale constant then caps the
-	//! repair the engine is allowed to find. A constant belongs to the box it was
-	//! derived from; see `FormulationBox` below. Size = num_decide_vars.
+	//! rather than encoded. Nor does it hold for a widened box: the stale constant caps
+	//! the model at the old bound. A constant belongs to the box it was derived from,
+	//! `lower_bounds` / `upper_bounds` as they stand when `FormulateModel` runs, so a
+	//! diagnosis widens the box of a copy of the input and formulates that copy.
+	//! Size = num_decide_vars.
 	vector<double> rigid_lower_bounds;
 	vector<double> rigid_upper_bounds;
 
@@ -640,8 +632,9 @@ struct SolverInput {
 	//!
 	//! Not the floors' refinement (`instance_lower_bounds`): a floor holds against any box, the rigid one included,
 	//! while a reach is derived from the members' current boxes and holds only for the formulation it came from. A
-	//! formulation view (`FormulationBox`, the model builder) reads it; the rigid view (`rigid_*`, the `<>` range
-	//! collapse) never does. Re-derived by every `FormulateModel`, so a diagnosis gets it from its widened members.
+	//! formulation view (`InstanceBoxLower` / `InstanceBoxUpper`, the model builder) reads it; the rigid view
+	//! (`rigid_*`, the `<>` range collapse) never does. Re-derived by every `FormulateModel`, so a diagnosis gets it
+	//! from its widened members.
 	vector<vector<double>> instance_reach_lower;
 	vector<vector<double>> instance_reach_upper;
 
@@ -657,8 +650,7 @@ struct SolverInput {
 
 	// Constraints
 	vector<EvaluatedConstraint> constraints;
-	//! The `<>` clauses (`SUM(x) <> 0`), until `LinearizeNotEqual` consumes them. The disjunction binary of each is
-	//! labelled by quoting its source clause, so the diagnostics and model inspection can name it.
+	//! The `<>` clauses (`SUM(x) <> 0`), until `LinearizeNotEqual` consumes them.
 	vector<NotEqualClause> not_equals;
 	//! The clauses with terms of degree 2, in the order of their clauses.
 	vector<QuadraticClause> quadratics;
@@ -713,19 +705,6 @@ struct SolverInput {
 	vector<LogicalType> global_variable_types;
 	vector<double> global_lower_bounds;
 	vector<double> global_upper_bounds;
-	vector<double> global_obj_coeffs; // Objective coefficients for global vars
-	//! Parallel to `global_variable_types`. True where an auxiliary was deliberately
-	//! left free because the expression it stands for reaches a decision variable with
-	//! no finite bound, so no box exists to give it. Every other auxiliary must carry a
-	//! derived box — `SolverModel::Build` asserts exactly that, which is what keeps a
-	//! free continuous column from creeping back in as the accidental default.
-	vector<bool> global_bounds_unbounded;
-	//! Parallel to `global_variable_types`. Clause text for a `<>` indicator
-	//! global (e.g. "(SUM(x) <> 5)"), so diagnostics can name an aggregate
-	//! `<>`; empty for every other global aux (MIN/MAX,
-	//! McCormick, …). Surfaced via BuildColumnProvenance onto the global column.
-	vector<string> global_variable_labels;
-
 	//! The rows the lowerings state, in flat columns (the global variables' included).
 	ModelRows global_rows;
 
@@ -799,51 +778,5 @@ struct SolverInput {
 //! clause claims is one a rewrite added for the objective (such a row has no source clause), so it names the
 //! objective.
 DecideClauseRef DecideWrittenClause(const SolverInput &input, idx_t source_clause_id);
-
-//! The column box a derived constant is valid against.
-//!
-//! A Big-M or a McCormick envelope bakes a bound into a constraint's *structure*, so it
-//! is sound only for the box it was derived from: widen that box afterwards and the
-//! constant silently caps the model at the old bound. Nothing in the model records which
-//! box a constant assumed, which is why the three constant-deriving sites used to reach
-//! into `SolverInput::lower_bounds` ambiently — a box they happened to share with the
-//! solved model by coincidence of call order, not by contract.
-//!
-//! This names that dependency. Every site that derives such a constant takes the box
-//! explicitly, so "which box is this constant valid for?" has an answer at the call site.
-//!
-//! `OfSolvedModel(input)` is the box the solved model declares — the intrinsic domain,
-//! user bounds folded by stage 05, and implied tightenings. It is exactly what those
-//! sites read before, so threading it through changes no constant.
-//!
-//! `OfSolvedModel` is also how the SECOND formulation names its box. A diagnosis widens
-//! the singleton-row bounds and re-runs `FormulateModel` on a copy of the
-//! input, so every constant is derived against the box the repair actually searches
-//! rather than inherited from the narrower one. That widening is bounded on purpose: no
-//! finite Big-M dominates an open column, so a fully re-opened box does not lose
-//! precision, it refuses the query.
-struct FormulationBox {
-	const vector<double> &lower; //!< per decide variable, indexed as `SolverInput::lower_bounds`
-	const vector<double> &upper;
-	//! A helper decision's reach per instance (`SolverInput::instance_reach_lower` / `instance_reach_upper`). Derived
-	//! from the members' boxes of this formulation, so it belongs to the box and not to the rigid view.
-	const vector<vector<double>> &instance_reach_lower;
-	const vector<vector<double>> &instance_reach_upper;
-
-	//! The ceiling of one instance of `var`: the box's, lowered to the instance's own reach.
-	double InstanceUpper(idx_t var, idx_t instance) const {
-		return std::min(upper[var], InstanceReachUpper(instance_reach_upper, var, instance));
-	}
-
-	//! The floor of one instance of `var`: the box's, raised to the instance's own floor and reach.
-	double InstanceLower(const SolverInput &input, idx_t var, idx_t instance) const {
-		return std::max(input.InstanceLower(var, instance, lower),
-		                InstanceReachLower(instance_reach_lower, var, instance));
-	}
-
-	static FormulationBox OfSolvedModel(const SolverInput &input) {
-		return {input.lower_bounds, input.upper_bounds, input.instance_reach_lower, input.instance_reach_upper};
-	}
-};
 
 } // namespace duckdb

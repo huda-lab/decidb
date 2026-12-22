@@ -86,6 +86,26 @@ def test_per_row_ne_zero_collapses(decidb_cli, tmp_path):
     assert len(rows) == 3, f"expected one row per data row, got {len(rows)}:\n{dump}"
     assert all("sense=> rhs=1" in r for r in rows), f"expected `>= 1` rows:\n{dump}"
     assert not _has_bigm(dump), f"collapsed rows should carry no Big-M:\n{dump}"
+    assert "num_vars: 3\n" in dump, f"a collapsed row has no disjunction, so it adds no binary:\n{dump}"
+
+
+def test_each_row_takes_the_encoding_its_own_bound_earns(decidb_cli, tmp_path):
+    """`x + y <> k` over two BOOL decisions, with a bound per row: `k = 0` leaves `>= 1`, `k = 2` leaves `<= 1`,
+    `k = 1` is interior and keeps the disjunction on the one binary of the model, and `k = 9` and `k = NULL` exclude
+    nothing (the four verdicts of ClassifyExclusion, and an absent bound)."""
+    dump = _lowering(decidb_cli).dump_model(
+        """
+            SELECT id, x FROM (VALUES (1, 0), (2, 1), (3, 2), (4, 9), (5, NULL)) t(id, k)
+            DECIDE x(BOOL), y(BOOL) SUCH THAT x + y <> k MINIMIZE SUM(x)
+        """,
+        tmp_path / "per_row_verdicts.dump",
+    )
+
+    rows = _rows(dump)
+    senses = [re.match(r"sense=(\S) rhs=(\S+) nnz=(\d+)", row).groups() for row in rows]
+    # `>= 1` for k = 0, `<= 1` for k = 2, then the pair of k = 1 on the binary (a third term).
+    assert senses == [(">", "1", "2"), ("<", "1", "2"), ("<", "0", "3"), (">", "-1", "3")], dump
+    assert "num_vars: 11\n" in dump, f"10 decisions and one binary:\n{dump}"
 
 
 def test_intrinsic_nonnegativity_is_enough_to_collapse(decidb_cli, tmp_path):

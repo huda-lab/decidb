@@ -129,10 +129,10 @@ idx_t decide_linearize::FindUnboundedContributor(const EvaluatedConstraint &ec, 
 	return DConstants::INVALID_INDEX;
 }
 
-double DecideTightPerRowBigM(const EvaluatedConstraint &ec, const FormulationBox &box, const vector<string> &var_names,
+double DecideTightPerRowBigM(const EvaluatedConstraint &ec, const SolverInput &input, const vector<string> &var_names,
                              const InstanceBox &instances, const DecideClauseRef &written, const char *construct) {
-	const vector<double> &lower_bounds = box.lower;
-	const vector<double> &upper_bounds = box.upper;
+	const vector<double> &lower_bounds = input.lower_bounds;
+	const vector<double> &upper_bounds = input.upper_bounds;
 	bool has_unbounded = false;
 	double M = 0.0;
 	for (idx_t e = 0; e < ec.records.Count(); e++) {
