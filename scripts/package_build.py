@@ -164,7 +164,11 @@ def get_git_describe():
     # -> ask git (that can fail, so except in place)
     if len(override_git_describe) == 0:
         try:
-            return subprocess.check_output(['git', 'describe', '--tags', '--long']).strip().decode('utf8')
+            return (
+                subprocess.check_output(['git', 'describe', '--tags', '--long', '--match', 'v[0-9]*'])
+                .strip()
+                .decode('utf8')
+            )
         except subprocess.CalledProcessError:
             return "v0.0.0-0-gdeadbeeff"
     if len(override_git_describe.split('-')) == 3:
