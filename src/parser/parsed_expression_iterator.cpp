@@ -126,8 +126,10 @@ void ParsedExpressionIterator::EnumerateChildren(
 	case ExpressionClass::DECIDE_FRAME: {
 		auto &frame_expr = expr.Cast<DecideFrameExpression>();
 		callback(frame_expr.payload);
-		if (frame_expr.fallback) {
-			callback(frame_expr.fallback);
+		for (auto *part : {&frame_expr.from_offset, &frame_expr.to_offset, &frame_expr.stride, &frame_expr.fallback}) {
+			if (*part) {
+				callback(*part);
+			}
 		}
 		callback(frame_expr.order);
 		for (auto &key : frame_expr.within) {

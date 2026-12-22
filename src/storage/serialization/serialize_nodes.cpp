@@ -522,10 +522,10 @@ DecideDeclaration DecideDeclaration::Deserialize(Deserializer &deserializer) {
 void DecideFrameSpec::Serialize(Serializer &serializer) const {
 	serializer.WritePropertyWithDefault<bool>(100, "range", range);
 	serializer.WriteProperty<DecideFrameAnchor>(101, "from", from);
-	serializer.WritePropertyWithDefault<int64_t>(102, "from_k", from_k);
+	serializer.WritePropertyWithDefault<unique_ptr<Expression>>(102, "from_offset", from_offset);
 	serializer.WriteProperty<DecideFrameAnchor>(103, "to", to);
-	serializer.WritePropertyWithDefault<int64_t>(104, "to_k", to_k);
-	serializer.WritePropertyWithDefault<int64_t>(105, "every", every);
+	serializer.WritePropertyWithDefault<unique_ptr<Expression>>(104, "to_offset", to_offset);
+	serializer.WritePropertyWithDefault<unique_ptr<Expression>>(105, "stride", stride);
 	serializer.WritePropertyWithDefault<bool>(106, "all", all);
 	serializer.WritePropertyWithDefault<unique_ptr<Expression>>(107, "fallback", fallback);
 	serializer.WritePropertyWithDefault<unique_ptr<Expression>>(108, "order", order);
@@ -550,10 +550,10 @@ DecideFrameSpec DecideFrameSpec::Deserialize(Deserializer &deserializer) {
 	DecideFrameSpec result;
 	deserializer.ReadPropertyWithDefault<bool>(100, "range", result.range);
 	deserializer.ReadProperty<DecideFrameAnchor>(101, "from", result.from);
-	deserializer.ReadPropertyWithDefault<int64_t>(102, "from_k", result.from_k);
+	deserializer.ReadPropertyWithDefault<unique_ptr<Expression>>(102, "from_offset", result.from_offset);
 	deserializer.ReadProperty<DecideFrameAnchor>(103, "to", result.to);
-	deserializer.ReadPropertyWithDefault<int64_t>(104, "to_k", result.to_k);
-	deserializer.ReadPropertyWithDefault<int64_t>(105, "every", result.every);
+	deserializer.ReadPropertyWithDefault<unique_ptr<Expression>>(104, "to_offset", result.to_offset);
+	deserializer.ReadPropertyWithDefault<unique_ptr<Expression>>(105, "stride", result.stride);
 	deserializer.ReadPropertyWithDefault<bool>(106, "all", result.all);
 	deserializer.ReadPropertyWithDefault<unique_ptr<Expression>>(107, "fallback", result.fallback);
 	deserializer.ReadPropertyWithDefault<unique_ptr<Expression>>(108, "order", result.order);

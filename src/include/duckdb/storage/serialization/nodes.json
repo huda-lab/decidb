@@ -1216,8 +1216,8 @@
       },
       {
         "id": 102,
-        "name": "from_k",
-        "type": "int64_t"
+        "name": "from_offset",
+        "type": "Expression*"
       },
       {
         "id": 103,
@@ -1226,13 +1226,13 @@
       },
       {
         "id": 104,
-        "name": "to_k",
-        "type": "int64_t"
+        "name": "to_offset",
+        "type": "Expression*"
       },
       {
         "id": 105,
-        "name": "every",
-        "type": "int64_t"
+        "name": "stride",
+        "type": "Expression*"
       },
       {
         "id": 106,

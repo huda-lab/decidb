@@ -199,10 +199,10 @@ void DecideFrameExpression::Serialize(Serializer &serializer) const {
 	ParsedExpression::Serialize(serializer);
 	serializer.WritePropertyWithDefault<string>(200, "reducer", reducer);
 	serializer.WriteProperty<DecideFrameAnchor>(201, "from", from);
-	serializer.WritePropertyWithDefault<int64_t>(202, "from_k", from_k);
+	serializer.WritePropertyWithDefault<int64_t>(202, "from_k", WrittenCount(from_offset));
 	serializer.WriteProperty<DecideFrameAnchor>(203, "to", to);
-	serializer.WritePropertyWithDefault<int64_t>(204, "to_k", to_k);
-	serializer.WritePropertyWithDefault<int64_t>(205, "every", every);
+	serializer.WritePropertyWithDefault<int64_t>(204, "to_k", WrittenCount(to_offset));
+	serializer.WritePropertyWithDefault<int64_t>(205, "every", WrittenCount(stride));
 	serializer.WritePropertyWithDefault<bool>(206, "all", all);
 	serializer.WritePropertyWithDefault<unique_ptr<ParsedExpression>>(207, "payload", payload);
 	serializer.WritePropertyWithDefault<unique_ptr<ParsedExpression>>(208, "fallback", fallback);
@@ -210,23 +210,39 @@ void DecideFrameExpression::Serialize(Serializer &serializer) const {
 	serializer.WritePropertyWithDefault<bool>(210, "descending", descending);
 	serializer.WritePropertyWithDefault<bool>(211, "cyclic", cyclic);
 	serializer.WritePropertyWithDefault<vector<unique_ptr<ParsedExpression>>>(212, "within", within);
+	serializer.WritePropertyWithDefault<unique_ptr<ParsedExpression>>(213, "from_offset", from_offset);
+	serializer.WritePropertyWithDefault<unique_ptr<ParsedExpression>>(214, "to_offset", to_offset);
+	serializer.WritePropertyWithDefault<unique_ptr<ParsedExpression>>(215, "stride", stride);
 }
 
 unique_ptr<ParsedExpression> DecideFrameExpression::Deserialize(Deserializer &deserializer) {
-	auto result = duckdb::unique_ptr<DecideFrameExpression>(new DecideFrameExpression());
-	deserializer.ReadPropertyWithDefault<string>(200, "reducer", result->reducer);
-	deserializer.ReadProperty<DecideFrameAnchor>(201, "from", result->from);
-	deserializer.ReadPropertyWithDefault<int64_t>(202, "from_k", result->from_k);
-	deserializer.ReadProperty<DecideFrameAnchor>(203, "to", result->to);
-	deserializer.ReadPropertyWithDefault<int64_t>(204, "to_k", result->to_k);
-	deserializer.ReadPropertyWithDefault<int64_t>(205, "every", result->every);
-	deserializer.ReadPropertyWithDefault<bool>(206, "all", result->all);
-	deserializer.ReadPropertyWithDefault<unique_ptr<ParsedExpression>>(207, "payload", result->payload);
-	deserializer.ReadPropertyWithDefault<unique_ptr<ParsedExpression>>(208, "fallback", result->fallback);
-	deserializer.ReadPropertyWithDefault<unique_ptr<ParsedExpression>>(209, "order", result->order);
-	deserializer.ReadPropertyWithDefault<bool>(210, "descending", result->descending);
-	deserializer.ReadPropertyWithDefault<bool>(211, "cyclic", result->cyclic);
-	deserializer.ReadPropertyWithDefault<vector<unique_ptr<ParsedExpression>>>(212, "within", result->within);
+	auto reducer = deserializer.ReadPropertyWithDefault<string>(200, "reducer");
+	auto from = deserializer.ReadProperty<DecideFrameAnchor>(201, "from");
+	auto from_k = deserializer.ReadPropertyWithDefault<int64_t>(202, "from_k");
+	auto to = deserializer.ReadProperty<DecideFrameAnchor>(203, "to");
+	auto to_k = deserializer.ReadPropertyWithDefault<int64_t>(204, "to_k");
+	auto every = deserializer.ReadPropertyWithDefault<int64_t>(205, "every");
+	auto all = deserializer.ReadPropertyWithDefault<bool>(206, "all");
+	auto payload = deserializer.ReadPropertyWithDefault<unique_ptr<ParsedExpression>>(207, "payload");
+	auto fallback = deserializer.ReadPropertyWithDefault<unique_ptr<ParsedExpression>>(208, "fallback");
+	auto order = deserializer.ReadPropertyWithDefault<unique_ptr<ParsedExpression>>(209, "order");
+	auto descending = deserializer.ReadPropertyWithDefault<bool>(210, "descending");
+	auto cyclic = deserializer.ReadPropertyWithDefault<bool>(211, "cyclic");
+	auto within = deserializer.ReadPropertyWithDefault<vector<unique_ptr<ParsedExpression>>>(212, "within");
+	auto from_offset = deserializer.ReadPropertyWithDefault<unique_ptr<ParsedExpression>>(213, "from_offset");
+	auto to_offset = deserializer.ReadPropertyWithDefault<unique_ptr<ParsedExpression>>(214, "to_offset");
+	auto stride = deserializer.ReadPropertyWithDefault<unique_ptr<ParsedExpression>>(215, "stride");
+	auto result = duckdb::unique_ptr<DecideFrameExpression>(new DecideFrameExpression(from_k, to_k, every, std::move(from_offset), std::move(to_offset), std::move(stride)));
+	result->reducer = std::move(reducer);
+	result->from = from;
+	result->to = to;
+	result->all = all;
+	result->payload = std::move(payload);
+	result->fallback = std::move(fallback);
+	result->order = std::move(order);
+	result->descending = descending;
+	result->cyclic = cyclic;
+	result->within = std::move(within);
 	return std::move(result);
 }
 

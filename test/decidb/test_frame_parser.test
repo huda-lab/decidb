@@ -121,18 +121,13 @@ statement ok
 DROP VIEW point_frames;
 
 # ---------------------------------------------------------------------------
-# The exact parse errors.
+# The exact errors of a frame's head: a stride below 1, then the parse errors.
 # ---------------------------------------------------------------------------
-
-statement error
-SELECT id, x FROM T DECIDE x(REAL) SUCH THAT x >= at(0 previous: x) over (T.period) MAXIMIZE sum(x);
-----
-Parser Error: '0' in a frame is not a positive whole number
 
 statement error
 SELECT id, x FROM T DECIDE x(REAL) SUCH THAT x >= sum(from first to last every 0: x) over (T.period) MAXIMIZE sum(x);
 ----
-Parser Error: '0' in a frame is not a positive whole number
+Invalid Input Error: '0' in a frame is not a positive whole number
 
 statement error
 SELECT id, x FROM T DECIDE x(REAL) SUCH THAT x >= at(3 first: x) over (T.period) MAXIMIZE sum(x);
@@ -152,7 +147,7 @@ Parser Error: 'prev' is not a frame position
 statement error
 SELECT id, x FROM T DECIDE x(REAL) SUCH THAT x >= sum(from first to last evry 2: x) over (T.period) MAXIMIZE sum(x);
 ----
-Parser Error: 'evry' is not a frame keyword
+Parser Error: 'evry' is not a frame position
 
 statement error
 SELECT id, x FROM T DECIDE x(REAL) SUCH THAT x >= at(first: x) over (T.period cyclc) MAXIMIZE sum(x);
@@ -177,28 +172,28 @@ Parser Error: a range frame reduces one expression, 'sum' has 2
 statement error
 SELECT id, x FROM T DECIDE x(REAL) SUCH THAT when at(previous: T.demand) over (T.period) > 1: x <= 3 MAXIMIZE sum(x);
 ----
-Binder Error: a frame selector is not allowed in when, per, by, within or an order key
+Binder Error: a frame selector is not allowed in when, per, by, within, an offset or an order key
 
 statement error
 SELECT id, x FROM T DECIDE x(REAL) SUCH THAT sum(x) by (at(first: T.product) over (T.period)) <= 3 MAXIMIZE sum(x);
 ----
-Binder Error: a frame selector is not allowed in when, per, by, within or an order key
+Binder Error: a frame selector is not allowed in when, per, by, within, an offset or an order key
 
 statement error
 SELECT id, x FROM T DECIDE x(REAL) SUCH THAT x <= at(first: T.demand) over (at(first: T.period) over (T.id)) MAXIMIZE sum(x);
 ----
-Binder Error: a frame selector is not allowed in when, per, by, within or an order key
+Binder Error: a frame selector is not allowed in when, per, by, within, an offset or an order key
 
 # a decision in the order key or the within key
 statement error
 SELECT id, x FROM T DECIDE x(REAL) SUCH THAT at(previous: x) over (x) <= 3 MAXIMIZE sum(x);
 ----
-Binder Error: 'x' is a decision, which a frame's order key and within cannot read
+Binder Error: 'x' is a decision, which a frame's offset, order key and within cannot read
 
 statement error
 SELECT id, x FROM T DECIDE x(REAL) SUCH THAT at(previous: x) over (T.period within x) <= 3 MAXIMIZE sum(x);
 ----
-Binder Error: 'x' is a decision, which a frame's order key and within cannot read
+Binder Error: 'x' is a decision, which a frame's offset, order key and within cannot read
 
 # a reducer or a frame in a payload or a fallback
 statement error
@@ -262,7 +257,7 @@ Binder Error: 'x * x' squares or multiplies decisions inside a frame, which is n
 statement error
 SELECT id, x FROM T DECIDE x(REAL) SUCH THAT x <= at(first: T.demand) over (count(*)) MAXIMIZE sum(x);
 ----
-Binder Error: a reducer is not allowed in when, per, by or a frame's order key
+Binder Error: a reducer is not allowed in when, per, by or a frame's offset or order key
 
 # a range's reducer is read as a name, whatever SQL would make of a call to it
 statement error
@@ -336,18 +331,18 @@ SELECT id, at FROM T DECIDE at(REAL) SUCH THAT at <= 2 MAXIMIZE sum(at);
 statement error
 SELECT id, x FROM T DECIDE x(REAL) SUCH THAT when row_number() over w > 1: x <= 1 MAXIMIZE sum(x) WINDOW w AS (ORDER BY id);
 ----
-Binder Error: a window function is not allowed in when, per, by or a frame's order key
+Binder Error: a window function is not allowed in when, per, by or a frame's offset or order key
 
 # a window or a frame in an order key, with a within after it: the refusal, not a syntax error
 statement error
 SELECT id, x FROM T DECIDE x(REAL) SUCH THAT x <= at(first: T.demand) over (row_number() over () within T.product) MAXIMIZE sum(x);
 ----
-Binder Error: a window function is not allowed in when, per, by or a frame's order key
+Binder Error: a window function is not allowed in when, per, by or a frame's offset or order key
 
 statement error
 SELECT id, x FROM T DECIDE x(REAL) SUCH THAT when row_number() over () > 1: x <= 1 MAXIMIZE sum(x);
 ----
-Binder Error: a window function is not allowed in when, per, by or a frame's order key
+Binder Error: a window function is not allowed in when, per, by or a frame's offset or order key
 
 statement error
 SELECT id, x FROM T DECIDE x(REAL) SUCH THAT x <= "at"(T.demand) MAXIMIZE sum(x);

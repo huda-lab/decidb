@@ -113,13 +113,14 @@ struct DecideFrameSpec {
 	//! argument a reference to that child's position: the aggregate execution folds a window of data with. Null for a
 	//! point, and for the range a point becomes (PointsInQuadraticTermsAsRanges), which is over decisions.
 	unique_ptr<Expression> reduce;
-	//! The point, or the range's first end, and its k
+	//! The point, or the range's first end, and its offset: an INTEGER read at the anchor row, null for 1 (D77)
 	DecideFrameAnchor from = DecideFrameAnchor::FIRST;
-	int64_t from_k = 1;
+	unique_ptr<Expression> from_offset;
 	//! The range's last end
 	DecideFrameAnchor to = DecideFrameAnchor::FIRST;
-	int64_t to_k = 1;
-	int64_t every = 1;
+	unique_ptr<Expression> to_offset;
+	//! A range's `every d`, read as an offset is
+	unique_ptr<Expression> stride;
 	//! `all`: a range with a missing position selects nothing
 	bool all = false;
 	//! `else v`, read at the anchor row for a missing position, a number; null when unwritten
@@ -160,10 +161,16 @@ struct DecideFrameSpec {
 	idx_t partition_key = DConstants::INVALID_INDEX;
 	string partition_subject;
 
-	//! Whether its position is read relative to the anchor's: `previous` or `next`.
+	//! Whether what it reads depends on the anchor's row, not on its timeline alone: a position relative to the
+	//! anchor's (`previous`, `next`), or a stride the row holds.
 	bool Relative() const {
 		return from == DecideFrameAnchor::PREVIOUS || from == DecideFrameAnchor::NEXT ||
-		       (range && (to == DecideFrameAnchor::PREVIOUS || to == DecideFrameAnchor::NEXT));
+		       (range && (to == DecideFrameAnchor::PREVIOUS || to == DecideFrameAnchor::NEXT)) ||
+		       (stride && !stride->IsFoldable());
+	}
+	//! Its offsets and its stride, each null where unwritten.
+	vector<const Expression *> Counts() const {
+		return {from_offset.get(), to_offset.get(), stride.get()};
 	}
 	//! Generated from `storage/serialization/nodes.json`.
 	void Serialize(Serializer &serializer) const;

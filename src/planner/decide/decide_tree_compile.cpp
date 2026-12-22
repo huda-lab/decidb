@@ -369,9 +369,18 @@ private:
 	}
 
 public:
-	//! What each frame column's O computes on its anchors (DecideFrameColumnPrograms), in stage 05's terms: its value,
-	//! a range's reducer's arguments, and its `else`.
+	//! What each frame's O computes on its anchors, in stage 05's terms: its offsets and stride
+	//! (DecideFrameNode::counts), and per frame column (DecideFrameColumnPrograms) its value, a range's reducer's
+	//! arguments, and its `else`.
 	void AddFrameColumns() {
+		for (auto index : tree.frame_nodes) {
+			auto &node = tree.nodes[index]->Cast<DecideFrameNode>();
+			for (auto *count : op.bound.frames[node.frame].Counts()) {
+				node.counts.push_back(
+				    count ? Push(index, DecideProgramRole::VALUE, Translate(index, *count), *count)
+				          : DConstants::INVALID_INDEX);
+			}
+		}
 		auto &columns = tree.frame_reads.columns;
 		tree.frame_columns.resize(columns.size());
 		for (idx_t j = 0; j < columns.size(); j++) {

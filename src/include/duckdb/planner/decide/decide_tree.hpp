@@ -240,6 +240,8 @@ struct DecideFrameNode : public DecideNode {
 	idx_t frame = DConstants::INVALID_INDEX;
 	unique_ptr<Expression> fallback;
 	unique_ptr<Expression> over;
+	//! The programs of its offsets and its stride (DecideFrameSpec::Counts), INVALID where one is unwritten.
+	vector<idx_t> counts;
 	//! Over data, the column holding its one value (DecideFrameReads::columns): a point's VALUE, a range's REDUCED.
 	idx_t value_column = DConstants::INVALID_INDEX;
 };

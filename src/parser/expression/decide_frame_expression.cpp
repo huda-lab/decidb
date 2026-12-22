@@ -1,6 +1,7 @@
 #include "duckdb/parser/expression/decide_frame_expression.hpp"
 
 #include "duckdb/common/types/hash.hpp"
+#include "duckdb/parser/expression/constant_expression.hpp"
 
 namespace duckdb {
 
@@ -8,31 +9,48 @@ DecideFrameExpression::DecideFrameExpression()
     : ParsedExpression(ExpressionType::DECIDE_FRAME, ExpressionClass::DECIDE_FRAME) {
 }
 
-string DecideFrameExpression::PositionToString(DecideFrameAnchor anchor, int64_t k) {
+DecideFrameExpression::DecideFrameExpression(int64_t from_k, int64_t to_k, int64_t every,
+                                             unique_ptr<ParsedExpression> from_offset_p,
+                                             unique_ptr<ParsedExpression> to_offset_p,
+                                             unique_ptr<ParsedExpression> stride_p)
+    : DecideFrameExpression() {
+	auto stored = [](int64_t count, unique_ptr<ParsedExpression> offset) -> unique_ptr<ParsedExpression> {
+		if (count > 1) {
+			return make_uniq<ConstantExpression>(Value::INTEGER(NumericCast<int32_t>(count)));
+		}
+		return offset;
+	};
+	from_offset = stored(from_k, std::move(from_offset_p));
+	to_offset = stored(to_k, std::move(to_offset_p));
+	stride = stored(every, std::move(stride_p));
+}
+
+string DecideFrameExpression::PositionToString(DecideFrameAnchor anchor, const unique_ptr<ParsedExpression> &offset) {
+	const auto written = offset ? offset->ToString() + " " : string();
 	switch (anchor) {
 	case DecideFrameAnchor::FIRST:
 		return "first";
 	case DecideFrameAnchor::LAST:
 		return "last";
 	case DecideFrameAnchor::PREVIOUS:
-		return k == 1 ? "previous" : to_string(k) + " previous";
+		return written + "previous";
 	case DecideFrameAnchor::NEXT:
-		return k == 1 ? "next" : to_string(k) + " next";
+		return written + "next";
 	default:
 		throw InternalException("unknown DECIDE frame anchor");
 	}
 }
 
-//! As written, the defaults omitted (asc, every 1, k = 1, one timeline).
+//! As written, the defaults omitted (asc, every 1, an offset of 1, one timeline).
 string DecideFrameExpression::ToString() const {
 	string result;
 	if (IsRange()) {
-		result = reducer + "(from " + PositionToString(from, from_k) + " to " + PositionToString(to, to_k);
-		if (every != 1) {
-			result += " every " + to_string(every);
+		result = reducer + "(from " + PositionToString(from, from_offset) + " to " + PositionToString(to, to_offset);
+		if (stride) {
+			result += " every " + stride->ToString();
 		}
 	} else {
-		result = "at(" + PositionToString(from, from_k);
+		result = "at(" + PositionToString(from, from_offset);
 	}
 	if (fallback) {
 		result += " else " + fallback->ToString();
@@ -53,11 +71,12 @@ string DecideFrameExpression::ToString() const {
 }
 
 bool DecideFrameExpression::Equal(const DecideFrameExpression &a, const DecideFrameExpression &b) {
-	if (a.reducer != b.reducer || a.from != b.from || a.from_k != b.from_k || a.every != b.every || a.all != b.all ||
-	    a.descending != b.descending || a.cyclic != b.cyclic) {
+	if (a.reducer != b.reducer || a.from != b.from || a.to != b.to || a.all != b.all || a.descending != b.descending ||
+	    a.cyclic != b.cyclic) {
 		return false;
 	}
-	if (a.IsRange() && (a.to != b.to || a.to_k != b.to_k)) {
+	if (!ParsedExpression::Equals(a.from_offset, b.from_offset) ||
+	    !ParsedExpression::Equals(a.to_offset, b.to_offset) || !ParsedExpression::Equals(a.stride, b.stride)) {
 		return false;
 	}
 	if (!ParsedExpression::Equals(a.payload, b.payload) || !ParsedExpression::Equals(a.fallback, b.fallback) ||
@@ -71,13 +90,7 @@ hash_t DecideFrameExpression::Hash() const {
 	hash_t result = ParsedExpression::Hash();
 	result = CombineHash(result, duckdb::Hash(reducer.c_str()));
 	result = CombineHash(result, duckdb::Hash<uint8_t>(static_cast<uint8_t>(from)));
-	result = CombineHash(result, duckdb::Hash<int64_t>(from_k));
-	if (IsRange()) {
-		// A point frame has no last end; Equal reads none either.
-		result = CombineHash(result, duckdb::Hash<uint8_t>(static_cast<uint8_t>(to)));
-		result = CombineHash(result, duckdb::Hash<int64_t>(to_k));
-	}
-	result = CombineHash(result, duckdb::Hash<int64_t>(every));
+	result = CombineHash(result, duckdb::Hash<uint8_t>(static_cast<uint8_t>(to)));
 	result = CombineHash(result, duckdb::Hash<bool>(all));
 	result = CombineHash(result, duckdb::Hash<bool>(descending));
 	return CombineHash(result, duckdb::Hash<bool>(cyclic));
@@ -88,10 +101,10 @@ unique_ptr<ParsedExpression> DecideFrameExpression::Copy() const {
 	copy->CopyProperties(*this);
 	copy->reducer = reducer;
 	copy->from = from;
-	copy->from_k = from_k;
+	copy->from_offset = from_offset ? from_offset->Copy() : nullptr;
 	copy->to = to;
-	copy->to_k = to_k;
-	copy->every = every;
+	copy->to_offset = to_offset ? to_offset->Copy() : nullptr;
+	copy->stride = stride ? stride->Copy() : nullptr;
 	copy->all = all;
 	copy->payload = payload->Copy();
 	copy->fallback = fallback ? fallback->Copy() : nullptr;

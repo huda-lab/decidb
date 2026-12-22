@@ -129,9 +129,10 @@
 %token		PER_DECIDE PER_DECIDE_PAREN PER_DECIDE_ROW BY_DECIDE
 /* DeciDB: a frame selector's tokens, emitted only at a DECIDE clause's own level
  * (outside every SQL subquery written in it): AT before '(', OVER directly after
- * ')', and WITHIN directly inside the parentheses of that OVER. A SQL window
+ * ')', WITHIN directly inside the parentheses of that OVER, the identifier `every`
+ * directly after a position word, and ALL before ':'. A SQL window
  * function keeps OVER and WITHIN GROUP wherever it may stand. */
-%token		AT_DECIDE OVER_DECIDE WITHIN_DECIDE
+%token		AT_DECIDE OVER_DECIDE WITHIN_DECIDE EVERY_DECIDE ALL_DECIDE
 
 
 /* Precedence: lowest to highest */
@@ -180,7 +181,7 @@
  * blame any funny behavior of UNBOUNDED on the SQL standard, though.
  */
 %nonassoc	UNBOUNDED		/* ideally should have same precedence as IDENT */
-%nonassoc	IDENT GENERATED NULL_P PARTITION RANGE ROWS GROUPS PRECEDING FOLLOWING CUBE ROLLUP ENUM_P
+%nonassoc	IDENT GENERATED NULL_P PARTITION RANGE ROWS GROUPS PRECEDING FOLLOWING NEXT CUBE ROLLUP ENUM_P
 %left		Op OPERATOR		/* multi-character ops and user-defined operators */
 %left		'+' '-'
 %left		'*' '/' '%' INTEGER_DIVISION

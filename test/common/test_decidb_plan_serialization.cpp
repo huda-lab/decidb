@@ -5,6 +5,7 @@
 #include "duckdb/common/serializer/binary_serializer.hpp"
 #include "duckdb/common/serializer/memory_stream.hpp"
 #include "duckdb/optimizer/decide/decide_expression_builder.hpp"
+#include "duckdb/parser/expression/columnref_expression.hpp"
 #include "duckdb/parser/expression/comparison_expression.hpp"
 #include "duckdb/parser/parser.hpp"
 #include "duckdb/parser/query_node/select_node.hpp"
@@ -389,6 +390,12 @@ TEST_CASE("Parsed frame selectors survive ToString and binary round trips", "[de
 	    "SELECT a FROM t DECIDE x(INT) SUCH THAT sum(from 3 previous to previous every 2: x) over (t.period) <= 5 "
 	    "AND avg(from first to last else 1: x) over (t.period desc cyclic within t.product) >= 1 "
 	    "AND sum(when t.a > 0: count(from previous to next all: t.cap) over (t.period)) <= 9",
+	    // An offset or a stride is an expression; `next`, `previous` and `every` still name columns.
+	    "SELECT a FROM t DECIDE x(INT) SUCH THAT x <= at(1 + t.lag previous: x) over (t.period) "
+	    "AND x <= at(next next: x) over (t.period) AND x <= at(previous previous: x) over (t.period) "
+	    "AND x <= sum(from previous to every previous every every: x) over (t.period) "
+	    "AND x <= sum(from -1 next to CASE WHEN t.a > 0 THEN previous ELSE 2 END next every (SELECT 2) all: x) "
+	    "over (t.period)",
 	};
 	for (auto &query : queries) {
 		INFO(query);
@@ -405,8 +412,8 @@ TEST_CASE("Parsed frame selectors survive ToString and binary round trips", "[de
 		REQUIRE(deserialized->ToString() == rendered);
 	}
 
-	// The clause prints as typed; a frame with its defaults written (asc, k = 1, every 1, one timeline) is the frame
-	// without them.
+	// The clause prints as typed; a frame with its defaults written (asc, an offset of 1, every 1, one timeline) is the
+	// frame without them.
 	REQUIRE(ParseSelect("SELECT a FROM t DECIDE x(INT) SUCH THAT x >= sum(from 1 previous to 1 next every 1: x) "
 	                    "over (t.period asc within ())")
 	            ->Equals(*ParseSelect("SELECT a FROM t DECIDE x(INT) SUCH THAT x >= sum(from previous to next: x) "
@@ -417,7 +424,8 @@ TEST_CASE("Parsed frame selectors survive ToString and binary round trips", "[de
 	};
 	const string base = "sum(from previous to next: x) over (t.period)";
 	for (auto &other :
-	     {"sum(from 2 previous to next: x) over (t.period)", "sum(from previous to last: x) over (t.period)",
+	     {"sum(from 2 previous to next: x) over (t.period)", "sum(from previous to t.a next: x) over (t.period)",
+	      "sum(from previous to last: x) over (t.period)",
 	      "sum(from previous to next every 2: x) over (t.period)", "sum(from previous to next all: x) over (t.period)",
 	      "sum(from previous to next else 0: x) over (t.period)", "avg(from previous to next: x) over (t.period)",
 	      "sum(from previous to next: x) over (t.period desc)", "sum(from previous to next: x) over (t.period cyclic)",
@@ -446,13 +454,9 @@ TEST_CASE("Parsed frame selectors survive ToString and binary round trips", "[de
 		Parser parser;
 		REQUIRE_THROWS_WITH(parser.ParseQuery(sql), Catch::Contains(message) && Catch::Contains(token));
 	};
-	const string positive = "in a frame is not a positive whole number";
-	rejects("SELECT a FROM t DECIDE x(INT) SUCH THAT x >= at(0 previous: x) over (t.p)", positive);
-	rejects("SELECT a FROM t DECIDE x(INT) SUCH THAT x >= sum(from 0 next to last: x) over (t.p)", positive);
-	rejects("SELECT a FROM t DECIDE x(INT) SUCH THAT x >= sum(from first to last every 0: x) over (t.p)", positive);
 	rejects("SELECT a FROM t DECIDE x(INT) SUCH THAT x >= at(prev: x) over (t.p)", "'prev' is not a frame position");
 	rejects("SELECT a FROM t DECIDE x(INT) SUCH THAT x >= sum(from first to last evry 2: x) over (t.p)",
-	        "'evry' is not a frame keyword");
+	        "'evry' is not a frame position");
 	rejects("SELECT a FROM t DECIDE x(INT) SUCH THAT x >= at(first: x) over (t.p cyclc)",
 	        "'cyclc' is not a frame keyword");
 	rejects("SELECT a FROM t DECIDE x(INT) SUCH THAT x >= at(first: x) over (t.p within t.a + 1)",
@@ -465,6 +469,38 @@ TEST_CASE("Parsed frame selectors survive ToString and binary round trips", "[de
 	        "syntax error at or near", "else");
 	// A frame is DECIDE syntax: outside a clause at(...) over (...) is no frame.
 	rejects("SELECT at(previous: a) over (b) FROM t", "syntax error at or near");
+}
+
+namespace {
+
+//! `sum(from 2 previous to next every 3: v) over (p)` as DeciDB 1.0 stored it, in a view say: each offset and the
+//! stride a number, 1 where none is written.
+struct FrameOfVersionOne {
+	void Serialize(Serializer &serializer) const {
+		serializer.WriteProperty<ExpressionClass>(100, "class", ExpressionClass::DECIDE_FRAME);
+		serializer.WriteProperty<ExpressionType>(101, "type", ExpressionType::DECIDE_FRAME);
+		serializer.WritePropertyWithDefault<string>(200, "reducer", "sum");
+		serializer.WriteProperty<DecideFrameAnchor>(201, "from", DecideFrameAnchor::PREVIOUS);
+		serializer.WritePropertyWithDefault<int64_t>(202, "from_k", 2);
+		serializer.WriteProperty<DecideFrameAnchor>(203, "to", DecideFrameAnchor::NEXT);
+		serializer.WritePropertyWithDefault<int64_t>(204, "to_k", 1);
+		serializer.WritePropertyWithDefault<int64_t>(205, "every", 3);
+		duckdb::unique_ptr<ParsedExpression> payload = make_uniq<ColumnRefExpression>("v");
+		duckdb::unique_ptr<ParsedExpression> order = make_uniq<ColumnRefExpression>("p");
+		serializer.WritePropertyWithDefault<duckdb::unique_ptr<ParsedExpression>>(207, "payload", payload);
+		serializer.WritePropertyWithDefault<duckdb::unique_ptr<ParsedExpression>>(209, "order", order);
+	}
+};
+
+} // namespace
+
+TEST_CASE("A frame stored by DeciDB 1.0 reads back with its offsets and stride", "[decidb]") {
+	Allocator allocator;
+	MemoryStream stream(allocator);
+	BinarySerializer::Serialize(FrameOfVersionOne(), stream);
+	stream.Rewind();
+	auto frame = BinaryDeserializer::Deserialize<ParsedExpression>(stream);
+	REQUIRE(frame->ToString() == "sum(from 2 previous to next every 3: v) over (p)");
 }
 
 TEST_CASE("A placed frame survives a serialization round trip", "[decidb]") {
@@ -508,7 +544,7 @@ TEST_CASE("A placed frame survives a serialization round trip", "[decidb]") {
 		auto &b = before->bound.frames[i];
 		auto &a = after->bound.frames[i];
 		REQUIRE(a.from == b.from);
-		REQUIRE(a.from_k == b.from_k);
+		REQUIRE(Expression::Equals(a.from_offset, b.from_offset));
 		REQUIRE(a.descending == b.descending);
 		REQUIRE(a.cyclic == b.cyclic);
 		REQUIRE((a.fallback != nullptr) == (b.fallback != nullptr));
@@ -536,10 +572,10 @@ TEST_CASE("A placed range frame survives a serialization round trip", "[decidb]"
 	Connection con(db);
 	SetUp(con);
 
-	// A range carries its reducer, both ends with their k, its step and its policy beside a point's fields; execution
-	// reads each.
+	// A range carries its reducer, both ends with their offsets, its step and its policy beside a point's fields;
+	// execution reads each.
 	auto plan = con.ExtractPlan("SELECT s_key FROM site JOIN region USING (r_key) DECIDE x(INT) "
-	                            "SUCH THAT x <= 9 AND sum(from 2 previous to 3 next every 2 all: x) "
+	                            "SUCH THAT x <= 9 AND sum(from 2 previous to site.cap next every site.s_key all: x) "
 	                            "over (site.cap within region) <= 9 "
 	                            "AND x <= avg(from first to last else 0.5: site.cap) over (site.s_key cyclic) "
 	                            "MAXIMIZE sum(x)");
@@ -561,10 +597,10 @@ TEST_CASE("A placed range frame survives a serialization round trip", "[decidb]"
 		REQUIRE(a.range == b.range);
 		REQUIRE(a.reducer == b.reducer);
 		REQUIRE(a.from == b.from);
-		REQUIRE(a.from_k == b.from_k);
+		REQUIRE(Expression::Equals(a.from_offset, b.from_offset));
 		REQUIRE(a.to == b.to);
-		REQUIRE(a.to_k == b.to_k);
-		REQUIRE(a.every == b.every);
+		REQUIRE(Expression::Equals(a.to_offset, b.to_offset));
+		REQUIRE(Expression::Equals(a.stride, b.stride));
 		REQUIRE(a.all == b.all);
 		REQUIRE((a.fallback != nullptr) == (b.fallback != nullptr));
 		REQUIRE(a.text == b.text);

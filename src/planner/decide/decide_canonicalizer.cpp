@@ -1616,7 +1616,13 @@ void DecideCanonicalizer::CollectSignatureFields(const Expression &expr, idx_t k
 		// A frame is compared by its keys, as the annotated tree holds it (D82, deck p. 99): its timeline, the anchor's
 		// place on it when its position is relative to the anchor's, and its fallback where the anchor reaches it.
 		// `first` and `last` read one value per timeline, so a key that holds the timeline's splits nothing further.
+		// Its offsets and stride are data of the anchor row, whose columns are fields as any data's are.
 		auto &spec = bound.frames[frame];
+		for (auto *count : spec.Counts()) {
+			if (count) {
+				CollectSignatureFields(*count, key, fields);
+			}
+		}
 		if (!spec.Relative()) {
 			bool covered = true;
 			for (auto &element : DecideKeyElements(bound.keys, spec.within_key)) {

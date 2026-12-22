@@ -221,14 +221,13 @@ static PGNode *noteDecideExpr(PGNode *expr, YYLTYPE span, core_yyscan_t yyscanne
 static PGNode *noteDecideParen(PGNode *expr, core_yyscan_t yyscanner);
 static void noteDecideKey(PGNode *scope, int anchor, core_yyscan_t yyscanner);
 static PGNode *makeDecideKeyScope(PGList *key, int location, int key_start, int key_end, core_yyscan_t yyscanner);
-static PGList *makeDecideFramePrevious(char *word, int k, int location, core_yyscan_t yyscanner);
+static PGList *makeDecideFramePrevious(char *word, PGNode *offset, int location, core_yyscan_t yyscanner);
 static void decideFrameWord(char *word, const char *expected, int location, core_yyscan_t yyscanner);
 static PGNode *makeDecideFrameOver(PGNode *order, bool descending, bool cyclic, PGList *within, int location,
 								   core_yyscan_t yyscanner);
 static PGNode *makeDecideFramePoint(PGList *point, PGNode *fallback, PGNode *payload, PGNode *over, int location);
-static PGNode *makeDecideFrameRange(PGList *funcname, PGList *from, PGList *to, int every, PGNode *fallback,
+static PGNode *makeDecideFrameRange(PGList *funcname, PGList *from, PGList *to, PGNode *stride, PGNode *fallback,
 									bool all, PGList *args, PGNode *over, int location);
-static bool decideSpells(const char *name, const char *word);
 static int makeDecideVariableType(const char *name, int location, core_yyscan_t yyscanner);
 static PGNode *makeAndExpr(PGNode *lexpr, PGNode *rexpr, int location);
 static PGNode *makeOrExpr(PGNode *lexpr, PGNode *rexpr, int location);

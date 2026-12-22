@@ -250,26 +250,23 @@ decide_by:
 		;
 
 /*
- * DeciDB: a frame selector's position, as (anchor, k). `previous`, `every` and
- * `cyclic` are no keywords: an identifier with that text, checked here, so no
- * column or alias anywhere else in SQL loses the name.
+ * DeciDB: a frame selector's position, as (anchor, offset), the offset NULL when
+ * unwritten. `previous`, `every` and `cyclic` are no keywords: an identifier with
+ * that text, checked here or, for `every`, in the lexer, so no column or alias
+ * anywhere else in SQL loses the name.
  */
 decide_frame_point:
-			FIRST_P				{ $$ = list_make2(makeInteger(PG_DECIDE_FRAME_FIRST), makeInteger(1)); }
-			| LAST_P			{ $$ = list_make2(makeInteger(PG_DECIDE_FRAME_LAST), makeInteger(1)); }
-			| NEXT				{ $$ = list_make2(makeInteger(PG_DECIDE_FRAME_NEXT), makeInteger(1)); }
-			| IDENT				{ $$ = makeDecideFramePrevious($1, 1, @1, yyscanner); }
-			| Iconst NEXT		{ $$ = list_make2(makeInteger(PG_DECIDE_FRAME_NEXT), makeInteger($1)); }
-			| Iconst IDENT		{ $$ = makeDecideFramePrevious($2, $1, @2, yyscanner); }
+			FIRST_P				{ $$ = list_make2(makeInteger(PG_DECIDE_FRAME_FIRST), NULL); }
+			| LAST_P			{ $$ = list_make2(makeInteger(PG_DECIDE_FRAME_LAST), NULL); }
+			| NEXT				{ $$ = list_make2(makeInteger(PG_DECIDE_FRAME_NEXT), NULL); }
+			| IDENT				{ $$ = makeDecideFramePrevious($1, NULL, @1, yyscanner); }
+			| a_expr NEXT		{ $$ = list_make2(makeInteger(PG_DECIDE_FRAME_NEXT), $1); }
+			| a_expr IDENT		{ $$ = makeDecideFramePrevious($2, $1, @2, yyscanner); }
 		;
 
 opt_decide_frame_every:
-			/*EMPTY*/			{ $$ = 1; }
-			| IDENT Iconst
-				{
-					decideFrameWord($1, "every", @1, yyscanner);
-					$$ = $2;
-				}
+			/*EMPTY*/				{ $$ = NULL; }
+			| EVERY_DECIDE a_expr	{ $$ = $2; }
 		;
 
 decide_frame_over:
@@ -3035,7 +3032,7 @@ c_expr:		d_expr									%prec DECIDE_ITEM
 				{
 					$$ = makeDecideFrameRange($1, $4, $6, $7, $9, false, $11, $13, @1);
 				}
-			| func_name '(' FROM decide_frame_point TO decide_frame_point opt_decide_frame_every ALL ':' func_arg_list ')'
+			| func_name '(' FROM decide_frame_point TO decide_frame_point opt_decide_frame_every ALL_DECIDE ':' func_arg_list ')'
 			  decide_frame_over
 				{
 					$$ = makeDecideFrameRange($1, $4, $6, $7, NULL, true, $10, $12, @1);

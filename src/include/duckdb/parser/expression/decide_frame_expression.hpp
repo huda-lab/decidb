@@ -23,17 +23,22 @@ public:
 
 public:
 	DecideFrameExpression();
+	//! From the stored form: each offset and the stride as an expression, or as the number DeciDB 1.0 wrote in its
+	//! place (WrittenCount), where 1 is none written.
+	DecideFrameExpression(int64_t from_k, int64_t to_k, int64_t every, unique_ptr<ParsedExpression> from_offset,
+	                      unique_ptr<ParsedExpression> to_offset, unique_ptr<ParsedExpression> stride);
 
 	//! The reducer of a range frame (`sum`), lower-case; empty for a point frame
 	string reducer;
-	//! The point, or the range's first end: an anchor and its k (k previous, k next)
+	//! The point, or the range's first end: an anchor and its offset, the k of `k previous` and `k next`, data read at
+	//! the anchor row; null when unwritten, which is 1
 	DecideFrameAnchor from = DecideFrameAnchor::FIRST;
-	int64_t from_k = 1;
+	unique_ptr<ParsedExpression> from_offset;
 	//! The range's last end
 	DecideFrameAnchor to = DecideFrameAnchor::FIRST;
-	int64_t to_k = 1;
-	//! A range's step, `every d`
-	int64_t every = 1;
+	unique_ptr<ParsedExpression> to_offset;
+	//! A range's step, `every d`, data read at the anchor row; null when unwritten, which is 1
+	unique_ptr<ParsedExpression> stride;
 	//! `all`: a range with a missing position selects nothing
 	bool all = false;
 	//! The expression read at the selected row
@@ -52,8 +57,8 @@ public:
 	bool IsRange() const {
 		return !reducer.empty();
 	}
-	//! `previous`, `3 next`: one position as written, k omitted when it is 1
-	static string PositionToString(DecideFrameAnchor anchor, int64_t k);
+	//! `previous`, `3 next`: one position as written, its offset omitted when it is none
+	static string PositionToString(DecideFrameAnchor anchor, const unique_ptr<ParsedExpression> &offset);
 
 	string ToString() const override;
 	static bool Equal(const DecideFrameExpression &a, const DecideFrameExpression &b);
@@ -62,6 +67,12 @@ public:
 
 	void Serialize(Serializer &serializer) const override;
 	static unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+
+private:
+	//! What stands where DeciDB 1.0 wrote the number of `offset`: 1 where there is none, else 0, its expression beside.
+	static int64_t WrittenCount(const unique_ptr<ParsedExpression> &offset) {
+		return offset ? 0 : 1;
+	}
 };
 
 } // namespace duckdb

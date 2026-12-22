@@ -304,7 +304,7 @@ data `value`, a `decision` (an index into `decide_variables`), a `by` key (an in
 into `keys`) or a `frame` (an index into `frames`, D82), with its text. `frames` holds one
 `DecideFrameSpec` per frame selector (`../../language/guide.md` §5.6, property 223),
 indexed by the `frame` field of the frame node: its anchors and their
-`k`, `every`, `all`, its fallback and order key, `desc`, `cyclic`, and its `within` key as
+offsets, its stride, `all`, its fallback and order key, `desc`, `cyclic`, and its `within` key as
 an index into `keys`, and a range's reducer (id 121); then where the canonicalizer placed it (stage 04, ids
 113-120): `rows`, the rows its timelines read (its path's, null for every row), `timeline_key`, the names its
 messages use, and `partition_key` with `partition_subject`, its D75 check. Whether it has a value at an anchor is the

@@ -151,6 +151,17 @@ typedef struct base_yy_extra_type {
  */
 #define pg_yyget_extra(yyscanner) (*((base_yy_extra_type **)(yyscanner)))
 
+/* DeciDB: whether name spells word, ignoring ASCII case (word is lower case). */
+static inline bool PGDecideSpells(const char *name, const char *word) {
+	for (; *name && *word; name++, word++) {
+		const char c = (*name >= 'A' && *name <= 'Z') ? *name + ('a' - 'A') : *name;
+		if (c != *word) {
+			return false;
+		}
+	}
+	return *name == *word;
+}
+
 /* DeciDB: save the enclosing DECIDE clause's lexer state before arming a new one. */
 static inline void PGDecidePushLexState(base_yy_extra_type *yyextra) {
 	if (yyextra->decide_state_depth >= 0 && yyextra->decide_state_depth < PG_DECIDE_STATE_STACK_MAX) {

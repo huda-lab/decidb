@@ -143,6 +143,8 @@ private:
 	//! the frame's entry in BoundDecide::frames; the entry holds the order key, the `within` key's columns, the
 	//! positions, the fallback and a range's reducer.
 	BindResult BindDecideFrame(DecideFrameExpression &frame);
+	//! A frame's offset or stride (D77): whole-numbered data, as an INTEGER; null when it is unwritten.
+	unique_ptr<Expression> BindFrameCount(unique_ptr<ParsedExpression> &count);
 	//! A frame's `else`, a number; null when it is unwritten, or NULL before the query runs (D86).
 	unique_ptr<Expression> BindFrameFallback(DecideFrameExpression &frame, const string &fallback_text);
 	//! Binds a call: a `norm`, a reducer, or a scalar function.

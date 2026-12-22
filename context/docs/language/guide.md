@@ -529,11 +529,14 @@ by `S`.
 at(F [else v]: e) over (S [asc | desc] [cyclic] [within K])
 agg(from F1 to F2 [every d] [else v | all]: e) over (S [asc | desc] [cyclic] [within K])
 F ::= first | last | [k] previous | [k] next
+-- k and d are data read at the anchor row: 2, 1 + 1, t.lead_time
 
 -- inventory carries over from the previous period of the same product
 inventory = at(previous else 0: inventory) over (t.period within t.product) + produce - t.demand
 -- deliveries from the contract's first day through two days ahead
 sum(from first to 2 next: delivery) over (d.dayno within d.contract) <= 10
+-- each part arrives its own lead time after it is ordered
+arrived = at(t.lead_time previous else 0: ordered) over (t.period within t.part)
 ```
 
 - **Defaults**: `asc`, not cyclic, `within ()` (one timeline over the rows), `k` = 1, `every 1`, no `else`. A message
@@ -542,8 +545,11 @@ sum(from first to 2 next: delivery) over (d.dayno within d.contract) <= 10
 - **Positions** count peers (rows with equal `S`), not distances: `first` and `last` are the timeline's ends,
   `k previous` / `k next` the k-th peer before or after the anchor's. A range takes every `d`-th position from `F1` to
   `F2`, inclusive. `cyclic` wraps a position around the timeline (D76).
-- **The parts**: `agg` is `sum`, `avg`, `min`, `max` or `count`. `k` and `d` are positive whole numbers
-  (D77). `S` takes data and no reducer, and orders peers as `ORDER BY` does (D74); `K` lists columns and relations, as a
+- **`k` and `d`** are whole-numbered data of the anchor row (D77): a constant, a column, an expression over them, not
+  a decision or a reducer. `0 previous` is the anchor's own position, and `-1 previous` is `next`. Where `k` or `d` is
+  NULL the anchor names no position, so the frame has no value there and its `else` stands in for none. A `d` below 1
+  is an error. A column named like a frame's words still reads as one (`at(next next: x)`).
+- **The parts**: `agg` is `sum`, `avg`, `min`, `max` or `count`. `S` takes data and no reducer, and orders peers as `ORDER BY` does (D74); `K` lists columns and relations, as a
   `per` key does, and a row whose written `within` column is NULL is in no timeline (D5, D75). `e` is read at the
   selected row, `v` at the anchor row; `v` is a number (`else true`, `else 0.5`, `else c` all are), and keeps its own
   type.
@@ -757,7 +763,7 @@ A `per` key splits the kept rows into classes, and each class is generated once 
   pp. 81, 110): `per g: x <= a + b` over rows with `(a, b)` = `(1, 2)` and `(2, 1)` is two variants, although both
   bounds are 3, and so are `x - a <= b` and `x <= a + sum(y) + b`. A literal or a query-wide value is no field;
 - every **frame**, by its keys: its timeline, and the anchor's position there when it reads relative to it (D82,
-  §5.6);
+  §5.6), and by the columns its offsets and its stride read (D77);
 - every **decision** outside reducers, by instance: a per-row decision splits the class into its rows, a keyed one into
   its classes, and a `per ()` decision splits nothing;
 - every reducer's **`by` key**, by value: each group a class reads is a variant.

@@ -164,12 +164,7 @@ string FractionalComparisonMessage(const string &comparison, const string &opera
 	return StringUtil::Format("'%s' compares '%s', which can take fractional values", comparison, operand);
 }
 
-//! Does this type guarantee whole-numbered values?
-//!
-//! `DECIMAL` carries its scale in the type, so `DECIMAL(15, 0)` qualifies and `DECIMAL(15, 2)` does not, whatever its
-//! rows hold. No floating type qualifies: `DOUBLE` can hold `3.0`, but nothing in the type says it must, and a rule
-//! that read the stored values would make a query's validity change when a row is inserted.
-static bool DecideTypeIsWholeNumbered(const LogicalType &type) {
+bool DecideTypeIsWholeNumbered(const LogicalType &type) {
 	switch (type.id()) {
 	case LogicalTypeId::BOOLEAN:
 	case LogicalTypeId::TINYINT:

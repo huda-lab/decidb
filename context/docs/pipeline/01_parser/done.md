@@ -254,15 +254,20 @@ or not: the binder reads its rows (`CollectWrittenRows`, stage 02), the one plac
 
 A frame selector is a parsed expression class of its own, `DecideFrameExpression`
 (`ExpressionClass::DECIDE_FRAME`, `src/include/duckdb/parser/expression/decide_frame_expression.hpp`), the way
-`WindowExpression` is: `reducer` (empty for a point frame), `from`/`from_k`, `to`/`to_k`, `every`, `all`, `payload`,
+`WindowExpression` is: `reducer` (empty for a point frame), `from`/`from_offset`, `to`/`to_offset`, `stride` (each
+null when unwritten or `1`), `all`, `payload`,
 `fallback`, `order`, `descending`, `cyclic`, `within`. `Transformer::TransformDecideFrame`
 (`transform_decide_frame.cpp`) builds it. A range's reducer is read from the call as a name and one argument, never
 through `TransformFuncCall`, which turns some names (`construct_array`, `if`) into other kinds of expression:
 *"a range frame reduces one expression, 'sum' has 2"*, at the reducer, and *"an expression in a frame cannot have a
-name"* for `a := e`, at the frame. It refuses a `k` or `d` of 0, as DuckDB refuses `#0`: *"'0' in a frame is not a
-positive whole number"*, at the frame. Its children (payload, fallback, order key, `within` elements) are visited by
+name"* for `a := e`, at the frame. An offset and a stride are any `a_expr`, and two tokens of the lexer keep the
+grammar LALR(1): `EVERY_DECIDE`, the word `every` directly after a position word, which tells `previous every 2` from
+an offset (`lag previous`), and `ALL_DECIDE`, `all` before `:`, which tells the policy from a custom operator's `ALL
+(subquery)`. A view stored by 1.0 holds each offset and stride as a number, which the expression's deserializing
+constructor reads (`DecideFrameExpression::WrittenCount`). Its children (offsets, stride, payload, fallback, order key,
+`within` elements) are visited by
 `ParsedExpressionIterator`, so every parsed-tree walk sees inside a frame. `DecideFrameExpression::ToString()` prints a
-frame in lower case with its defaults left out (`asc`, `k` = 1, `every 1`, `within ()`), the text a message quotes;
+frame in lower case with its defaults left out (`asc`, an offset of 1, `every 1`, `within ()`), the text a message quotes;
 the statement itself prints the clause as typed, and a frame with its defaults written equals one without.
 
 `src/parser/transform/statement/transform_show_select.cpp` turns the `DIAGNOSE` prefix

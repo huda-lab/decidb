@@ -260,34 +260,33 @@ def reduce(
 
 @dataclass(frozen=True)
 class Position:
-    """``first``, ``last``, ``k previous`` or ``k next`` (§3.4)."""
+    """``first``, ``last``, ``k previous`` or ``k next`` (§3.4), ``k`` a whole number or data
+    read at the anchor's row (D77)."""
 
     where: str
-    k: int = 1
+    k: int | Expr = 1
 
     def __post_init__(self):
         if self.where not in ("first", "last", "previous", "next"):
             raise ValueError(f"unknown position {self.where!r}")
-        if not isinstance(self.k, int) or isinstance(self.k, bool) or self.k < 1:
-            raise Unsupported(f"{self.k} must be a positive whole number")  # D77
 
     @property
     def relative(self) -> bool:
         return self.where in ("previous", "next")
 
-    def lift(self, anchor: int, peers: int) -> int:
-        return {"first": 0, "last": peers - 1, "previous": anchor - self.k, "next": anchor + self.k}[self.where]
+    def lift(self, anchor: int, peers: int, k: int) -> int:
+        return {"first": 0, "last": peers - 1, "previous": anchor - k, "next": anchor + k}[self.where]
 
 
 FIRST = Position("first")
 LAST = Position("last")
 
 
-def previous(k: int = 1) -> Position:
+def previous(k: int | Expr = 1) -> Position:
     return Position("previous", k)
 
 
-def next_(k: int = 1) -> Position:
+def next_(k: int | Expr = 1) -> Position:
     return Position("next", k)
 
 
@@ -320,15 +319,18 @@ class Range(Expr):
     end: Position
     payload: Expr
     over: Over
-    every: int = 1
+    every: int | Expr = 1
     fallback: Expr | None = None
     all: bool = False
 
     def __post_init__(self):
-        if not isinstance(self.every, int) or isinstance(self.every, bool) or self.every < 1:
-            raise Unsupported(f"{self.every} must be a positive whole number")  # D77
         if self.all and self.fallback is not None:
             raise Unsupported("else and all together")
+
+
+def _counts(node: At | Range) -> tuple:
+    """A frame's offsets and its stride, as written: whole numbers or data."""
+    return (node.position.k,) if isinstance(node, At) else (node.start.k, node.end.k, node.every)
 
 
 _FLIP = {"<=": ">=", ">=": "<=", "<": ">", ">": "<", "=": "=", "<>": "<>"}
@@ -738,6 +740,10 @@ class AnrModel:
         relative = node.position.relative if isinstance(node, At) else node.start.relative or node.end.relative
         if relative:
             fields.append(("order", timeline.order[t]))
+        # The data its offsets and its stride read, by column, as any data (D77, D83).
+        for count in _counts(node):
+            if isinstance(count, Expr):
+                fields.append(("count", tuple(column.at(self.rows[t]) for column in _columns_of(count))))
         if node.fallback is not None and self._missing(node, t, kept):
             fallback = self._form(node.fallback, t, kept)
             if fallback is not ABSENT:
@@ -939,22 +945,47 @@ class AnrModel:
             return q % peers
         return q if 0 <= q < peers else None
 
-    def _requested(self, node: Range, anchor: int, peers: int) -> list[int]:
-        start, end = node.start.lift(anchor, peers), node.end.lift(anchor, peers)
+    def _place(self, node, t, kept):
+        """Row ``t``'s partition, its position there, and the offsets and stride it holds; None
+        where it names no position: it lies in no timeline (D5), or one of them is NULL (D77)."""
+        timeline = self._timeline(node.over, kept)
+        if t not in timeline.position:
+            return None
+        counts = []
+        for count in _counts(node):
+            if isinstance(count, Expr):
+                form = self._form(count, t, kept)
+                if form is ABSENT:
+                    return None
+                count = form.get(CONSTANT, 0.0)
+            if count != int(count):
+                raise Unsupported(f"{count} is not a whole number")  # D77
+            counts.append(int(count))
+        return (*timeline.position[t], counts)
+
+    @staticmethod
+    def _requested(node: Range, anchor: int, peers: int, counts) -> list[int]:
+        start, end, every = (
+            node.start.lift(anchor, peers, counts[0]),
+            node.end.lift(anchor, peers, counts[1]),
+            counts[2],
+        )
+        if every < 1:
+            raise Unsupported(f"{every} must be a positive whole number")  # D77
         if start > end:
             return []  # a reversed range is empty, cyclic or not
-        count = (end - start) // node.every + 1
+        count = (end - start) // every + 1
         if count > FRAME_LIMIT:
             raise Unsupported(f"{count} positions requested, above decide_frame_limit")
-        return [start + j * node.every for j in range(count)]
+        return [start + j * every for j in range(count)]
 
     def _missing(self, node, t, kept) -> int:
-        timeline = self._timeline(node.over, kept)
-        within, anchor = timeline.position[t]
-        peers = len(timeline.peers[within])
+        within, anchor, counts = self._place(node, t, kept)
+        peers = len(self._timeline(node.over, kept).peers[within])
         if isinstance(node, At):
-            return int(self._wrap(node.position.lift(anchor, peers), peers, node.over.cyclic) is None)
-        return sum(1 for q in self._requested(node, anchor, peers) if self._wrap(q, peers, node.over.cyclic) is None)
+            return int(self._wrap(node.position.lift(anchor, peers, counts[0]), peers, node.over.cyclic) is None)
+        requested = self._requested(node, anchor, peers, counts)
+        return sum(1 for q in requested if self._wrap(q, peers, node.over.cyclic) is None)
 
     def _require_pure(self, node) -> None:
         for part in (node.payload, node.fallback):
@@ -963,14 +994,15 @@ class AnrModel:
 
     def _point(self, node: At, t, kept):
         """The payload at the selected row; a NULL there, or at a reached fallback, is no
-        value (D84), and an anchor in no timeline (D5) selects nothing."""
+        value (D84), and an anchor that names no position (``_place``) selects nothing."""
         self._require_pure(node)
         timeline = self._timeline(node.over, kept)
-        if t not in timeline.position:
+        place = self._place(node, t, kept)
+        if place is None:
             return ABSENT
-        within, anchor = timeline.position[t]
+        within, anchor, counts = place
         peers = timeline.peers[within]
-        q = self._wrap(node.position.lift(anchor, len(peers)), len(peers), node.over.cyclic)
+        q = self._wrap(node.position.lift(anchor, len(peers), counts[0]), len(peers), node.over.cyclic)
         if q is None:
             return ABSENT if node.fallback is None else self._form(node.fallback, t, kept)
         return self._at_position(node, timeline, within, q, kept)
@@ -992,11 +1024,13 @@ class AnrModel:
         if node.kind not in ("sum", "avg", "min", "max", "count"):
             raise Unsupported(f"range reducer {node.kind!r}")
         timeline = self._timeline(node.over, kept)
-        if t not in timeline.position:
+        place = self._place(node, t, kept)
+        if place is None:
             return ABSENT
-        within, anchor = timeline.position[t]
+        within, anchor, counts = place
         peers = timeline.peers[within]
-        selected = [self._wrap(q, len(peers), node.over.cyclic) for q in self._requested(node, anchor, len(peers))]
+        requested = self._requested(node, anchor, len(peers), counts)
+        selected = [self._wrap(q, len(peers), node.over.cyclic) for q in requested]
         missing = sum(1 for p in selected if p is None)
         if node.all and missing:
             return ABSENT  # nothing is read, so no value it would read can fail

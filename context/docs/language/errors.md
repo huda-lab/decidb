@@ -50,9 +50,8 @@ plan: everything before a row is read) and **run** (execution, and the formulati
 | A `DECIDE` with no `SUCH THAT`, or an objective where its constraints belong | Parser | `DECIDE has no SUCH THAT clause` | `DECIDE` |
 | A `SUCH THAT` with no `DECIDE` | Parser | `SUCH THAT has no DECIDE clause` | `SUCH THAT` |
 | A second `DECIDE` clause | Parser | `DECIDE appears twice` | the second `DECIDE` |
-| A frame's `k` or `every` that is not a positive whole number | Parser | `'0' in a frame is not a positive whole number` | the frame |
 | A frame position that is not `first`, `last`, `[k] previous` or `[k] next` | Parser | `'prev' is not a frame position` | the word |
-| A frame word that is not `every` or `cyclic` where one stands | Parser | `'cyclc' is not a frame keyword` | the word |
+| A frame word that is not `cyclic` where one stands | Parser | `'cyclc' is not a frame keyword` | the word |
 | A range frame over more than one expression | Parser | `a range frame reduces one expression, 'sum' has 2` | the reducer |
 | A name on a frame's expression (`a := e`) | Parser | `an expression in a frame cannot have a name` | the frame |
 | A declaration right after another with no comma, a spelling the grammar does not have, a frame selector outside a `DECIDE` clause, `by` after anything but a function call (a column, a literal, `CASE`, `CAST`, `::`, `COALESCE`, parentheses), `WHERE` after a `DECIDE` clause | Parser | `syntax error at or near "…"` (DuckDB's own) | the token |
@@ -92,9 +91,10 @@ keeps ([guide.md §5.5](guide.md#55-reducers-inside-reducers--the-path-rule)).
 | A column of an outer query (`LATERAL`, a scalar subquery in another query's select list), in any clause or the `WHERE` | Binder | `'o.k' refers to an outer query` | the column |
 | `by` after a call that is not a reducer | Binder | `by (...) does not follow a reducer` | the `by` |
 | `when` or `per` inside a call that is not a reducer | Binder | `when or per inside 'q', which is not a reducer` | the call |
-| A decision in a `when`, a key or a `by`, in the `WHERE`, or in a frame's order key or `within` | Binder | `'x' is a decision, which when, per and by cannot read` (`WHERE`; `a frame's order key and within`) | the decision |
-| A window function in a `when`, a key, a `by` or a frame's order key | Binder | `a window function is not allowed in when, per, by or a frame's order key` | the window call |
-| A reducer in a `when`, a key, a `by` or a frame's order key | Binder | `a reducer is not allowed in when, per, by or a frame's order key` | the reducer |
+| A decision in a `when`, a key or a `by`, in the `WHERE`, or in a frame's `k`, `every`, order key or `within` | Binder | `'x' is a decision, which when, per and by cannot read` (`WHERE`; `a frame's offset, order key and within`) | the decision |
+| A window function in a `when`, a key, a `by` or a frame's `k`, `every` or order key | Binder | `a window function is not allowed in when, per, by or a frame's offset or order key` | the window call |
+| A reducer in a `when`, a key, a `by` or a frame's `k`, `every` or order key | Binder | `a reducer is not allowed in when, per, by or a frame's offset or order key` | the reducer |
+| A frame's `k` or `every` of a type that can hold fractions (D77) | Binder | `'t.w' in a frame is not a whole number` | the expression |
 | A volatile function (`random()`) in a clause | Binder | `a volatile function is not allowed in a DECIDE clause` | the call |
 | An unknown key element | Binder | `'depot' is not a column or a relation of the FROM clause` | the element |
 | `rowid` or a generated column in a key | Binder | `'g.b' is not a stored column` | the element |
@@ -106,7 +106,7 @@ keeps ([guide.md §5.5](guide.md#55-reducers-inside-reducers--the-path-rule)).
 
 | Situation | Kind | Message | Caret at |
 |---|---|---|---|
-| **D80** A frame in a `when`, a `per`, a `by`, a `within` or an order key | Binder | `a frame selector is not allowed in when, per, by, within or an order key` | the frame |
+| **D80** A frame in a `when`, a `per`, a `by`, a `within`, or a frame's `k`, `every` or order key | Binder | `a frame selector is not allowed in when, per, by, within, an offset or an order key` | the frame |
 | **D80** A reducer or a frame inside a frame's payload or fallback | Binder | `a reducer inside 'q' is not allowed` · `a frame selector inside 'q' is not allowed` | the inner node |
 | A frame's `else` that reads a decision while its payload reads none | NI | `else 'x' reads a decision while the payload reads none, which is not supported` | the `else` value |
 | A frame's `else` that is not a number | Binder | `else ''a'' is not a number` | the `else` value |
@@ -179,6 +179,7 @@ input depends on the scan.
 | An `=` bound that takes two values in a `by` group | Invalid Input | `the = bound 'cap' takes two values (5.0 and 7.0) in the group category = 'Food'` (a bound over the whole query names no group) | the bound |
 | The objective takes two values or instances over its kept rows | Invalid Input | `'D.capacity' takes more than one value over the kept rows (20, 40), so the objective would be produced more than once` (below) | the field, the key element, the declaration or the frame |
 | A range frame reading more values than `decide_frame_limit` | Invalid Input | `the frame reads more than 4 values over its ranges, above decide_frame_limit (4)` | the frame |
+| A frame's `every` below 1 at some row (D77) | Invalid Input | `'0' in a frame is not a positive whole number` | the frame |
 | A frame's selected position holding rows with two signatures of its payload (D73) | Invalid Input | `the frame finds 2 rows at t.product = 'A', t.period = 1` | the frame |
 | Under `per K`, a class whose rows lie in two timelines of a frame its body reads, or an objective's rows in two of a frame at its root (D75) | Invalid Input | `per t.category does not determine the timeline t.product: t.category = 'Food' spans t.product = 'A', 'B'` (the objective: `the objective (per ()) does not determine the timeline t.product: its rows span t.product = 'A', 'B'`) | the frame |
 | A variable with no finite bound under a `MIN`/`MAX`, `ABS` or `<>` in the direction that needs one, or a `norm(e, 0)` | Invalid Input | `'x' has no finite bound, which ABS needs` (`MIN or MAX`, `<>`, `norm(e, 0)`) | the clause |

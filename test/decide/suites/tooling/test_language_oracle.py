@@ -21,14 +21,18 @@ from suites.language.cases import (
     F5_WEEKLY_ROW,
 )
 from testkit.oracle.language import (
+    CONSTANT,
     FIRST,
+    LAST,
+    PER_ROW,
     AnrModel,
     At,
+    Col,
     Column,
+    Const,
     Decision,
     Extremum,
     Over,
-    Position,
     Range,
     ScopeError,
     Unsupported,
@@ -122,13 +126,18 @@ def test_a_relative_range_samples_from_its_anchor():
     assert len(generated) == 26
 
 
-def test_positions_and_steps_are_positive_whole_numbers():
-    """D77."""
+def test_offsets_and_strides_are_read_at_the_anchor():
+    """D77: 0 is the anchor's own position, a negative offset goes the other way, NULL names no
+    position whatever the `else`, and a stride is a positive whole number."""
+    rows = [{"t": t, "k": k, "v": 10 * t} for t, k in ((1, 1), (2, 0), (3, -1), (4, None))]
+    model = AnrModel(rows, [])
+    over = Over("t")
+    frame = At(previous(Col("k")), Col("v"), over, fallback=Const(5))
+    read = [form for _, form in model._scope_values(frame, None, PER_ROW, range(4))]
+    assert read == [{CONSTANT: 5.0}, {CONSTANT: 20.0}, {CONSTANT: 40.0}]
     for bad in (0, -1):
         with pytest.raises(Unsupported, match="positive whole number"):
-            Position("previous", bad)
-        with pytest.raises(Unsupported, match="positive whole number"):
-            Range("sum", FIRST, FIRST, X, Over("t"), every=bad)
+            model._scope_values(Range("sum", FIRST, LAST, Col("v"), over, every=bad), None, PER_ROW, range(4))
 
 
 def test_the_refused_constructs_have_no_answer():

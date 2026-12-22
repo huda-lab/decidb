@@ -40,6 +40,13 @@ class BoundComparisonExpression;
 //! the whole numbers, which is exact only on them.
 string FractionalComparisonMessage(const string &comparison, const string &operand);
 
+//! Does this type guarantee whole-numbered values?
+//!
+//! `DECIMAL` carries its scale in the type, so `DECIMAL(15, 0)` qualifies and `DECIMAL(15, 2)` does not, whatever its
+//! rows hold. No floating type qualifies: `DOUBLE` can hold `3.0`, but nothing in the type says it must, and a rule
+//! that read the stored values would make a query's validity change when a row is inserted.
+bool DecideTypeIsWholeNumbered(const LogicalType &type);
+
 //! Whether every value `expr` can take is whole, by declared types, every addend counted: `sum(x + 0.5)` is not,
 //! `sum(power(x, 2))` is. The test a helper decision standing for a reducer takes (stage 05's value rewrite), by the
 //! same rules as the integer-step check of a comparison.

@@ -981,6 +981,14 @@ private:
 		if (frame.order) {
 			node.over = Resolve(*frame.order);
 		}
+		// Its offsets and stride are read at the anchor, as its `else` is: carried values, no part of sigma.
+		auto own_signature = std::move(node.signature);
+		for (auto *count : frame.Counts()) {
+			if (count) {
+				Lower(index, *count);
+			}
+		}
+		node.signature = std::move(own_signature);
 		if (marker && marker->GetExpressionClass() == ExpressionClass::BOUND_DECIDE_FRAME) {
 			auto &aggregate = marker->Cast<BoundDecideFrameExpression>();
 			// Its payload is its body. A collated extremum's comparison key is lowered for the columns it reads.

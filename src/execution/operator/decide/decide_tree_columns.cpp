@@ -548,8 +548,44 @@ vector<bool> DecideTreeColumns::FirstOfEachInstance(idx_t node, const vector<boo
 	return first;
 }
 
+void DecideTreeColumns::ReadFrameCounts(const DecideFrameSpec &frame, idx_t node, DecideFrameMap &map) {
+	map.null_count.assign(map.anchors.size(), false);
+	const auto &programs = tree.nodes[node]->Cast<DecideFrameNode>().counts;
+	DecideFrameMap::Count *counts[] = {&map.from_offset, &map.to_offset, &map.stride};
+	for (idx_t c = 0; c < programs.size(); c++) {
+		if (programs[c] == DConstants::INVALID_INDEX) {
+			continue;
+		}
+		auto read = FrameRows(node, programs[c], map.anchors);
+		if (!read.errors.empty()) {
+			read.errors.begin()->second.Throw();
+		}
+		UnifiedVectorFormat format;
+		read.values.ToUnifiedFormat(map.anchors.size(), format);
+		auto data = UnifiedVectorFormat::GetData<int32_t>(format);
+		auto &values = counts[c]->values;
+		values.assign(map.anchors.size(), 0);
+		for (idx_t row = 0; row < map.anchors.size(); row++) {
+			const auto at = format.sel->get_index(row);
+			if (!map.anchors[row]) {
+				continue;
+			}
+			if (!format.validity.RowIsValid(at)) {
+				map.null_count[row] = true;
+				continue;
+			}
+			values[row] = data[at];
+			if (counts[c] == &map.stride && data[at] <= 0) {
+				throw InvalidInputException(
+				    StringUtil::Format("'%d' in a frame is not a positive whole number", data[at]),
+				    Exception::InitializeExtraInfo(frame.location));
+			}
+		}
+	}
+}
+
 DecideFrameMap DecideTreeColumns::FrameMap(const DecideFrameSpec &frame, idx_t node, idx_t num_rows,
-                                           vector<FramePeer> &peers) const {
+                                           vector<FramePeer> &peers) {
 	auto &container = descent.Containers()[node];
 	DecideFrameMap map;
 	map.range = frame.range;
@@ -560,6 +596,7 @@ DecideFrameMap DecideTreeColumns::FrameMap(const DecideFrameSpec &frame, idx_t n
 	for (auto row : container.rows) {
 		map.anchors[row] = true;
 	}
+	ReadFrameCounts(frame, node, map);
 	// Its timelines by value, each position a peer whose rows ascend (DecideDescent::Finish); a row whose `within`
 	// column is NULL lies in none (D75).
 	vector<idx_t> first_peer;

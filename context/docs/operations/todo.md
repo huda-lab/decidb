@@ -29,22 +29,6 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) Â
 - **Done when.** Tests cover a clause that skips some, all and no instances:
   `./test/decide/run_tests.sh -n 2 -k "variants_null_empty or messages"`.
 
-## PAP-5 â€” Accept an expression as a frame's offset and stride
-
-- **Decision needed.** Whether a column is accepted, or only a constant expression.
-- **Problem.** The paper gives an offset and a stride as a data expression, over constants and stored columns
-  (Â§3.3.2). Master takes one literal: `at(1+1 previous: x)` and `every 1+1` are syntax errors, and
-  `at(lag previous: x)` with a column `lag` is refused as *"not a frame position"*.
-- **Options.**
-  1. Constant expressions only. The value is known when the query is bound, so the frame code stays as it is.
-  2. Columns too. An offset differs by row, so where a range starts and ends is read per row at execution.
-- **Recommendation.** Option 2 for a point (`at`) and a range's ends, as the paper states; a stride stays one constant
-  expression for a range. If it does not fit one sitting, split the range's ends into a task of their own.
-- **Change.** The frame grammar, its binder and `physical_decide_frames.cpp`. A NULL, negative or fractional offset has
-  one ruling each, recorded in `../language/decisions.md`.
-- **Done when.** The language oracle judges each form, with open and cyclic orders:
-  `./test/decide/run_tests.sh -n 2 -k frames`.
-
 ## PAP-7 â€” Move DECIDE below a join, or record that master does not
 
 - **Decision needed.**
@@ -102,7 +86,7 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) Â
 - **Change.** Figure, table and section numbers across `context/docs/` and the test docstrings; the guide, errors and
   decisions pages for each language task that ships; every query in `context/docs/`, `README.md` and
   `tools/pythonpkg/README.md` in the `x BOOL` spelling; `README.md`'s list of papers, which lacks this one.
-- **Needs.** PAP-3, PAP-5 and PAP-7 decided and shipped.
+- **Needs.** PAP-3 and PAP-7 decided and shipped.
 - **Done when.** `grep -rnE "paper's|Figure [0-9]+|Table [0-9]+" context/docs test/decide/suites` names nothing the
   final paper does not hold, and every example in `README.md` runs.
 
@@ -187,7 +171,7 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) Â
   `pages/docs/sql-users.html` that owns it, with one query the build runs. The upgrading section of
   `pages/getting-started.html` says what differs from 1.0, and that `x(BOOL)` still runs and will go. Every query on the
   site, the runnable ones included, writes `x BOOL`.
-- **Needs.** PAP-3 and PAP-5.
+- **Needs.** PAP-3.
 - **Done when.** Every form the guide shows is in a block the build runs.
 
 ## WEB-4 â€” Bring the developer page to the release

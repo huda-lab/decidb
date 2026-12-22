@@ -29,6 +29,7 @@
 
 #include "duckdb/main/client_context.hpp"
 #include "duckdb/planner/decide/decide_canonicalizer.hpp"
+#include "duckdb/planner/decide/decide_shape_check.hpp"
 
 namespace duckdb {
 
@@ -208,11 +209,11 @@ struct ScopePlacement {
 
 //! The positions only data may stand in, as a message names them (DecisionInDataMessage).
 static const char *const IN_SCOPE = "when, per and by";
-static const char *const IN_FRAME = "a frame's order key and within";
+static const char *const IN_FRAME = "a frame's offset, order key and within";
 
-//! A `when` condition, a key, a `by` key and a frame's order key, `where`: data only. They select the rows a scope or
-//! a frame reads, so they hold no window function, reducer or frame selector (D80), which read rows not chosen yet, and
-//! no `when`, `per` or `by`.
+//! A `when` condition, a key, a `by` key and a frame's offsets and order key, `where`: data only. They select the rows a
+//! scope or a frame reads, so they hold no window function, reducer or frame selector (D80), which read rows not chosen
+//! yet, and no `when`, `per` or `by`.
 static void ValidateData(const ParsedExpression &expr, const ScopePlacement &placement, const char *where) {
 	auto decision = FindDecision(expr, placement.variables);
 	if (!decision) {
@@ -226,16 +227,18 @@ static void ValidateData(const ParsedExpression &expr, const ScopePlacement &pla
 	auto window = FindNode(
 	    expr, [](const ParsedExpression &node) { return node.GetExpressionClass() == ExpressionClass::WINDOW; });
 	if (window) {
-		throw BinderException(*window, "a window function is not allowed in when, per, by or a frame's order key");
+		throw BinderException(*window,
+		                      "a window function is not allowed in when, per, by or a frame's offset or order key");
 	}
 	auto reducer = FindNode(expr, [](const ParsedExpression &node) { return TakesReducerBy(ReducerCall(node)); });
 	if (reducer) {
-		throw BinderException(*reducer, "a reducer is not allowed in when, per, by or a frame's order key");
+		throw BinderException(*reducer, "a reducer is not allowed in when, per, by or a frame's offset or order key");
 	}
 	auto frame = FindNode(
 	    expr, [](const ParsedExpression &node) { return node.GetExpressionClass() == ExpressionClass::DECIDE_FRAME; });
 	if (frame) {
-		throw BinderException(*frame, "a frame selector is not allowed in when, per, by, within or an order key");
+		throw BinderException(*frame,
+		                      "a frame selector is not allowed in when, per, by, within, an offset or an order key");
 	}
 	ValidateNoScopeSpelling(expr);
 }
@@ -255,7 +258,11 @@ static void ValidateFramePayload(const ParsedExpression &expr, const DecideFrame
 }
 
 static void ValidateFrame(const DecideFrameExpression &frame, const ScopePlacement &placement) {
-	ValidateData(*frame.order, placement, IN_FRAME);
+	for (auto *data : {frame.from_offset.get(), frame.to_offset.get(), frame.stride.get(), frame.order.get()}) {
+		if (data) {
+			ValidateData(*data, placement, IN_FRAME);
+		}
+	}
 	for (auto &key : frame.within) {
 		ValidateData(*key, placement, IN_FRAME);
 	}
@@ -731,6 +738,20 @@ unique_ptr<Expression> DecideBinder::BindFrameFallback(DecideFrameExpression &fr
 	return fallback;
 }
 
+unique_ptr<Expression> DecideBinder::BindFrameCount(unique_ptr<ParsedExpression> &count) {
+	if (!count) {
+		return nullptr;
+	}
+	auto text = DecideWrittenSql(*count, decide.source_text);
+	auto location = count->GetQueryLocation();
+	auto bound = BindData(count);
+	if (bound->return_type.id() != LogicalTypeId::SQLNULL && !DecideTypeIsWholeNumbered(bound->return_type)) {
+		throw BinderException(location, "'%s' in a frame is not a whole number", text);
+	}
+	// 32 bits: a position plus or less an offset stays inside the 64 bits positions are counted in.
+	return BoundCastExpression::AddCastToType(context, std::move(bound), LogicalType::INTEGER);
+}
+
 BindResult DecideBinder::BindDecideFrame(DecideFrameExpression &frame) {
 	// Read before the parts bind in place. ValidateClause has already held the order key and the within key to data,
 	// and the payload and fallback to one row each.
@@ -738,10 +759,7 @@ BindResult DecideBinder::BindDecideFrame(DecideFrameExpression &frame) {
 	DecideFrameSpec spec;
 	spec.range = frame.IsRange();
 	spec.from = frame.from;
-	spec.from_k = frame.from_k;
 	spec.to = frame.to;
-	spec.to_k = frame.to_k;
-	spec.every = frame.every;
 	spec.all = frame.all;
 	spec.descending = frame.descending;
 	spec.cyclic = frame.cyclic;
@@ -754,6 +772,9 @@ BindResult DecideBinder::BindDecideFrame(DecideFrameExpression &frame) {
 	auto fallback_text = frame.fallback ? DecideWrittenSql(*frame.fallback, source_text) : string();
 	// The fallback's own place, which its refusals point at.
 	auto fallback_location = frame.fallback ? frame.fallback->GetQueryLocation() : optional_idx();
+	spec.from_offset = BindFrameCount(frame.from_offset);
+	spec.to_offset = BindFrameCount(frame.to_offset);
+	spec.stride = BindFrameCount(frame.stride);
 
 	auto name = StringUtil::Lower(frame.reducer);
 	if (spec.range) {

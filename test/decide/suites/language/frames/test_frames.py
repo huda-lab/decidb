@@ -12,7 +12,7 @@ skips a NULL it reads, as SQL's aggregate does. A frame on the bound side of a c
 reducer of a bound, is not supported yet (F19, F21). The exact parse errors are
 ``test/decidb/test_frame_parser.test``'s, the round trips ``test_decidb_plan_serialization.cpp``'s.
 
-Cites: guide §5.6, D5, D68, D72, D73, D75, D78, D79, D80, D82, D84, D85, D86, D89.
+Cites: guide §5.6, D5, D68, D72, D73, D75, D77, D78, D79, D80, D82, D84, D85, D86, D89.
 """
 
 import datetime
@@ -1333,6 +1333,203 @@ POSITIONS = [
 ]
 #: `else`, `all`, and neither, as written and as the oracle's keywords.
 POLICIES = [("", {}), (" else 1", {"fallback": Const(1)}), (" all", {"all": True})]
+
+
+#: Each row's own offset `k` -- 0, negative, NULL and past the edge among them -- and stride `d`.
+COUNTED = ("id", "product", "period", "v", "k", "d")
+COUNTED_ROWS = (
+    (1, "A", 1, 4, 1, 2),
+    (2, "A", 2, 6, 1, 1),
+    (3, "A", 3, 1, 2, 3),
+    (4, "A", 4, 8, -1, 1),
+    (5, "A", 5, 3, 0, 2),
+    (6, "A", 6, 5, None, 1),
+    (7, "B", 1, 7, 5, 1),
+    (8, "B", 2, 2, 1, None),
+)
+K, D, V = Col("k"), Col("d"), Col("v")
+
+
+def _counted(clause_sql, objective="MAXIMIZE sum(x)", rows=COUNTED_ROWS, decide="x INT"):
+    return f"""SELECT id, x {table('t', COUNTED, rows)} DECIDE {decide}
+        SUCH THAT x <= 9 AND {clause_sql} {objective} ORDER BY id"""
+
+
+class TestOffsetsAndStrides:
+    """An offset and a stride are data read at the anchor's row (D77).
+
+    Cites: D77, D82, D84.
+    """
+
+    @pytest.mark.parametrize("cyclic", [False, True], ids=["open", "cyclic"])
+    @pytest.mark.parametrize(
+        "sql, build",
+        [
+            pytest.param(
+                "x <= at(1 + 1 previous: t.v) over ({})", lambda o: le(X, At(previous(2), V, o)), id="constant"
+            ),
+            pytest.param("x <= at(t.k previous: t.v) over ({})", lambda o: le(X, At(previous(K), V, o)), id="previous"),
+            pytest.param("x <= at(k next: t.v) over ({})", lambda o: le(X, At(next_(K), V, o)), id="next"),
+            # A NULL offset names no position, so its `else` stands in for none.
+            pytest.param(
+                "x <= at(t.k + 1 previous else t.d: t.v) over ({})",
+                lambda o: le(X, At(previous(K + 1), V, o, fallback=D)),
+                id="expression-and-else",
+            ),
+            pytest.param(
+                "x <= at(t.k previous else 3: x) over ({}) + 1",
+                lambda o: le(X, At(previous(K), X, o, fallback=Const(3)) + 1),
+                id="decision",
+            ),
+            pytest.param(
+                "x <= at((SELECT 2) previous: t.v) over ({})", lambda o: le(X, At(previous(2), V, o)), id="subquery"
+            ),
+            # Each end and the stride, over data and over decisions (a helper per window).
+            pytest.param(
+                "x <= sum(from t.k previous to t.d next every 1 + 1: t.v) over ({})",
+                lambda o: le(X, Range("sum", previous(K), next_(D), V, o, every=2)),
+                id="both-ends",
+            ),
+            pytest.param(
+                "sum(from t.k previous to t.k next else 1: x) over ({}) <= 12",
+                lambda o: le(Range("sum", previous(K), next_(K), X, o, fallback=Const(1)), 12),
+                id="ends-over-decisions",
+            ),
+            pytest.param(
+                "x <= max(from t.k previous to next all: t.v) over ({})",
+                lambda o: le(X, Range("max", previous(K), next_(), V, o, all=True)),
+                id="end-and-all",
+            ),
+            # A stride of the row parts a range whose ends do not move with it.
+            pytest.param(
+                "sum(from first to last every t.d: x) over ({}) <= 12",
+                lambda o: le(Range("sum", FIRST, LAST, X, o, every=D), 12),
+                id="stride-over-decisions",
+            ),
+            pytest.param(
+                "x <= avg(from first to last every t.d: t.v) over ({})",
+                lambda o: le(X, Range("avg", FIRST, LAST, V, o, every=D)),
+                id="stride-over-data",
+            ),
+        ],
+    )
+    def test_each_place_reads_its_row(self, decidb_cli, scope_solver, sql, build, cyclic):
+        """An offset at a point and at either end of a range, and a stride, each a constant
+        expression or a column, on an open and a cyclic order: 0 is the anchor's own position, a
+        negative offset goes the other way, and NULL skips the instance."""
+        over = f"t.period{' cyclic' if cyclic else ''} within t.product"
+        body = build(Over("period", cyclic=cyclic, within=("product",)))
+        rows = table_rows(COUNTED, COUNTED_ROWS)
+        _judged(
+            decidb_cli, scope_solver, _counted(sql.format(over)), rows, [Decision("x")], [CAP, clause(body)], MAXIMIZE_X
+        )
+
+    @pytest.mark.parametrize("count", ["at(NULL previous", "sum(from first to last every NULL"])
+    def test_a_null_constant_names_no_position(self, decidb_cli, scope_solver, count):
+        """Every instance is skipped, as for a column that is NULL everywhere."""
+        sql = _counted(f"x <= {count}: t.v) over (t.period within t.product)")
+        warning = f"'x <= {count}: t.v) over (t.period within t.product)' constrains nothing"
+        reached = answer(decidb_cli, sql, [warning])
+        assert [row["x"] for row in reached] == [9] * len(COUNTED_ROWS)
+
+    # Rows 1 to 3 share period 2 of one keyed decision, so they are one position; rows 1 and 3 hold one offset.
+    TIED = (
+        (1, "A", 2, 4, 1, 1),
+        (2, "A", 2, 4, 0, 1),
+        (3, "A", 2, 4, 1, 1),
+        (4, "A", 1, 2, 1, 1),
+        (5, "A", 3, 3, 1, 1),
+    )
+
+    @pytest.mark.parametrize(
+        "sql, body",
+        [
+            pytest.param(
+                "per t.product: y <= at(t.k previous: x) over (t.period within t.product)",
+                le(Var("y"), At(previous(K), X, TIMELINE)),
+                id="point",
+            ),
+            pytest.param(
+                "per t.product: y <= sum(from t.k previous to 0 next else t.d: x) over (t.period within t.product)",
+                le(Var("y"), Range("sum", previous(K), next_(0), X, TIMELINE, fallback=D)),
+                id="range",
+            ),
+            pytest.param(
+                "per t.product: y <= sum(from first to last every t.k + 1: x) over (t.period within t.product)",
+                le(Var("y"), Range("sum", FIRST, LAST, X, TIMELINE, every=K + 1)),
+                id="stride",
+            ),
+        ],
+    )
+    def test_two_offsets_at_one_position_are_two_variants(self, decidb_cli, scope_solver, sql, body):
+        """The columns an offset and a stride read are fields of the signature (D82), so the rows
+        of one position holding two offsets state two instances, each reading its own window: `y`
+        is held by both."""
+        written = f"""SELECT id, x, y {table('t', COUNTED, self.TIED)} DECIDE per t.period: x INT, per (): y INT
+            SUCH THAT x <= 9 AND {sql} MAXIMIZE 9 * y - sum(x) ORDER BY id"""
+        rows = table_rows(COUNTED, self.TIED)
+        decisions = [Decision("x", ("period",)), Decision("y", GLOBAL)]
+        stated = clause(body, per=("product",))
+        anchors = [instance.row for instance in AnrModel(rows, decisions).instances(stated)]
+        assert {0, 1} <= set(anchors) and 2 not in anchors
+        objective = Objective(ObjSense.MAXIMIZE, 9 * Var("y") - reduce("sum", X))
+        _judged(decidb_cli, scope_solver, written, rows, decisions, [CAP, stated], objective)
+
+    def test_a_point_in_a_square_keeps_its_offset(self, decidb_cli):
+        """A point a square reads becomes the range of its one position, offset and all: the
+        optimum is the one reached with the frame pinned to a decision of its own, which a linear
+        clause reads in place."""
+        frame = "at(t.k previous else 0: x) over (t.period within t.product)"
+        kept = "when t.k IS NOT NULL: "
+        squared = _counted("x >= t.v", f"MINIMIZE sum({kept}power(x - {frame}, 2))", decide="x REAL")
+        pinned = _counted(f"x >= t.v AND z = {frame}", f"MINIMIZE sum({kept}power(x - z, 2))", decide="x REAL, z REAL")
+        rows = table_rows(COUNTED, COUNTED_ROWS)
+        model = AnrModel(rows, [])
+
+        def distance(sql):
+            found = {row["id"]: float(row["x"]) for row in answer(decidb_cli, sql)}
+            read = At(previous(K), Col(lambda row: found[row["id"]]), TIMELINE, fallback=Const(0))
+            pairs = model._scope_values(read, None, PER_ROW, range(len(rows)))
+            return sum((found[rows[t]["id"]] - form.get("", 0.0)) ** 2 for t, form in pairs)
+
+        assert distance(squared) == pytest.approx(distance(pinned), abs=1e-3)
+
+    @pytest.mark.parametrize(
+        "clause_sql, message, at",
+        [
+            pytest.param(
+                "x <= at(1.5 previous: t.v) over (t.id)", "'1.5' in a frame is not a whole number", "1.5", id="fraction"
+            ),
+            pytest.param(
+                "x <= sum(from t.v / 2 previous to next: t.v) over (t.id)",
+                "'t.v / 2' in a frame is not a whole number",
+                "t.v / 2",
+                id="fractional-type",
+            ),
+            pytest.param(
+                "x <= sum(from first to last every t.k: t.v) over (t.id)",
+                "'-1' in a frame is not a positive whole number",
+                "sum(from",
+                id="negative-stride",
+            ),
+            pytest.param(
+                "x <= at(x previous: t.v) over (t.id)",
+                "'x' is a decision, which a frame's offset, order key and within cannot read",
+                "x previous",
+                id="decision",
+            ),
+            pytest.param(
+                "x <= at(max(t.k) previous: t.v) over (t.id)",
+                "a reducer is not allowed in when, per, by or a frame's offset or order key",
+                "max(t.k)",
+                id="reducer",
+            ),
+        ],
+    )
+    def test_a_refused_offset_or_stride(self, decidb_cli, clause_sql, message, at):
+        """A type that can hold fractions, a stride below 1, a decision and a reducer."""
+        kind = "Invalid Input Error" if "positive" in message else "Binder Error"
+        decidb_cli.assert_error_at(_counted(clause_sql), kind=kind, at=at, word=message)
 
 
 def _range_sql(reducer, start, end, every, policy, payload, cyclic=False, within="t.product"):

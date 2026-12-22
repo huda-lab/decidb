@@ -498,8 +498,8 @@ a reducer with no `by` is `by ()` (../../language/guide.md §1.1).
 
 ## 4b. Frame selectors
 
-`DecideBinder::ValidateClause` reads a frame before it binds (`ValidateFrame`, `decide_binder.cpp`; D80): its order
-key and `within` key take data only (*"'x' is a decision, which a frame's order key and within cannot read"*),
+`DecideBinder::ValidateClause` reads a frame before it binds (`ValidateFrame`, `decide_binder.cpp`; D80): its
+offsets, stride, order key and `within` key take data only (*"'x' is a decision, which a frame's offset, order key and within cannot read"*),
 no window, no reducer and no frame; its payload and fallback hold no reducer and no other frame. Whether they square,
 multiply or take an `ABS` of decisions is judged after canonicalization (stage 04, `../04_canonicalizer/done.md`
 §3.11): the payload is read at another row than the anchor, so a square there would be a product across rows and an
@@ -508,15 +508,16 @@ binds: stage 05 makes it the range of its one position, a helper per position (`
 is a coefficient read at another row, as a column is one read at the row. An `else` that reads a decision beside a
 payload that reads none is refused here, which no layer below would see: the marker's children are the payload's
 (*"else 's' reads a decision while the payload reads none, which is not supported"*). `ValidateData` refuses a
-frame in a `when`, a key or a `by` (*"a frame selector is not allowed in when, per, by, within or an
-order key"*).
+frame in a `when`, a key or a `by` (*"a frame selector is not allowed in when, per, by, within, an
+offset or an order key"*).
 
 `DecideBinder::BindDecideFrame` binds the frame as a `BoundDecideFrameExpression`: the entry's index and the payload it
 reads at the selected rows. A range's reducer (`sum`, `avg`, `min`, `max` or `count`) is bound once, into the entry's
 `reduce`, over the node's children by position; a point selects one row and binds none. It
 records a `DecideFrameSpec` (`logical_decide.hpp`) on the clause's frame list, with the frame as written
-(its defaults left out) as a source fragment of its own: the anchors and
-their `k`, `every`, `all`, the fallback (a number, *"else ''a'' is not a number"*, whose doubled quote is the text's own plus the sentence's; `else NULL` written, or one
+(its defaults left out) as a source fragment of its own: the anchors, their
+offsets and the stride (`BindFrameCount`: data of a whole-numbered type, cast to INTEGER so that a position plus or
+less an offset fits the 64 bits positions are counted in, D77), `all`, the fallback (a number, *"else ''a'' is not a number"*, whose doubled quote is the text's own plus the sentence's; `else NULL` written, or one
 that folds to NULL, is none, D86), the order key bound as
 plain SQL, `desc`, `cyclic`, and the `within` key, resolved as a `per` key is into the one key table
 (`within_key`), so a row whose written `within` column is NULL is in no timeline (D5, D75). A frame over data is data
@@ -527,7 +528,7 @@ binder sees one: the parser builds a frame only inside a DECIDE clause, and an o
 payload is refused as in any clause (*"'o.id' refers to an outer query"*) before an outer query could bind the clause;
 `ExpressionBinder` treats a frame as an internal error.
 
-Planning (`Binder::PlanDecide`, `plan_decide.cpp`) plans the subqueries of every frame's order key and fallback
+Planning (`Binder::PlanDecide`, `plan_decide.cpp`) plans the subqueries of every frame's offsets, stride, order key and fallback
 with the clause's; the canonicalizer then places every frame after canonicalizing the tree (`PlaceFrames`),
 and a frame no walk placed is an internal error.
 

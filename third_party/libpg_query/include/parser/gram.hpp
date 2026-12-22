@@ -555,9 +555,11 @@
      AT_DECIDE = 771,
      OVER_DECIDE = 772,
      WITHIN_DECIDE = 773,
-     DECIDE_ITEM = 774,
-     POSTFIXOP = 775,
-     UMINUS = 776
+     EVERY_DECIDE = 774,
+     ALL_DECIDE = 775,
+     DECIDE_ITEM = 776,
+     POSTFIXOP = 777,
+     UMINUS = 778
    };
 #endif
 /* Tokens.  */
@@ -1077,9 +1079,11 @@
 #define AT_DECIDE 771
 #define OVER_DECIDE 772
 #define WITHIN_DECIDE 773
-#define DECIDE_ITEM 774
-#define POSTFIXOP 775
-#define UMINUS 776
+#define EVERY_DECIDE 774
+#define ALL_DECIDE 775
+#define DECIDE_ITEM 776
+#define POSTFIXOP 777
+#define UMINUS 778
 
 
 
@@ -1138,7 +1142,7 @@ typedef union YYSTYPE
 	PGTransactionStmtType transactiontype;
 }
 /* Line 1529 of yacc.c.  */
-#line 1142 "third_party/libpg_query/grammar/grammar_out.hpp"
+#line 1146 "third_party/libpg_query/grammar/grammar_out.hpp"
 	YYSTYPE;
 # define yystype YYSTYPE /* obsolescent; will be withdrawn */
 # define YYSTYPE_IS_DECLARED 1

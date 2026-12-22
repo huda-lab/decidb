@@ -21,6 +21,15 @@ static DecideFrameAnchor TransformDecideFrameAnchor(duckdb_libpgquery::PGDecideF
 	}
 }
 
+//! An offset or a stride: null where none is written and for a written `1`, the default.
+static unique_ptr<ParsedExpression> UnlessOne(unique_ptr<ParsedExpression> offset) {
+	if (offset && offset->GetExpressionClass() == ExpressionClass::CONSTANT &&
+	    Value::NotDistinctFrom(offset->Cast<ConstantExpression>().value, Value::INTEGER(1))) {
+		return nullptr;
+	}
+	return offset;
+}
+
 //! DeciDB: a frame selector, at(F [else v]: e) over (S ...) or agg(from F1 to F2 ...: e)
 //! over (S ...). A range's reducer arrives as a call over its argument list, read here
 //! as a name and one argument: through TransformFuncCall, a name it rewrites
@@ -28,11 +37,11 @@ static DecideFrameAnchor TransformDecideFrameAnchor(duckdb_libpgquery::PGDecideF
 unique_ptr<ParsedExpression> Transformer::TransformDecideFrame(duckdb_libpgquery::PGDecideFrame &root) {
 	auto result = make_uniq<DecideFrameExpression>();
 	result->from = TransformDecideFrameAnchor(root.from_anchor);
-	result->from_k = root.from_k;
+	result->from_offset = UnlessOne(TransformExpression(root.from_offset));
 	if (root.is_range) {
 		result->to = TransformDecideFrameAnchor(root.to_anchor);
-		result->to_k = root.to_k;
-		result->every = root.every;
+		result->to_offset = UnlessOne(TransformExpression(root.to_offset));
+		result->stride = UnlessOne(TransformExpression(root.stride));
 		result->all = root.all;
 		auto &call = PGCast<duckdb_libpgquery::PGFuncCall>(*root.body);
 		vector<string> name;
@@ -69,12 +78,6 @@ unique_ptr<ParsedExpression> Transformer::TransformDecideFrame(duckdb_libpgquery
 		TransformExpressionList(*root.within, result->within);
 	}
 	SetQueryLocation(*result, root.location);
-	// k and d are positive whole numbers (P8); the grammar reads them as unsigned literals
-	for (auto k : {result->from_k, result->IsRange() ? result->to_k : int64_t(1), result->every}) {
-		if (k <= 0) {
-			throw ParserException(*result, "'%d' in a frame is not a positive whole number", k);
-		}
-	}
 	return std::move(result);
 }
 

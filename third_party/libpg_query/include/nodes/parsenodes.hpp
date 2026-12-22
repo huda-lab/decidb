@@ -1345,18 +1345,18 @@ typedef struct PGDecideReducer {
 typedef enum PGDecideFrameAnchor {
 	PG_DECIDE_FRAME_FIRST,
 	PG_DECIDE_FRAME_LAST,
-	PG_DECIDE_FRAME_PREVIOUS, /* k positions before the anchor */
-	PG_DECIDE_FRAME_NEXT      /* k positions after the anchor */
+	PG_DECIDE_FRAME_PREVIOUS, /* before the anchor, by the offset */
+	PG_DECIDE_FRAME_NEXT      /* after the anchor, by the offset */
 } PGDecideFrameAnchor;
 
 typedef struct PGDecideFrame {
 	PGNodeTag type;
 	bool is_range;                   /* agg(from F1 to F2 ...: e), else at(F: e) */
 	PGDecideFrameAnchor from_anchor; /* the point, or the range's first end */
-	int from_k;                      /* the k of k previous / k next; 1 when unwritten */
+	PGNode *from_offset;             /* the k of k previous / k next; NULL when unwritten */
 	PGDecideFrameAnchor to_anchor;   /* the range's last end */
-	int to_k;
-	int every;                       /* every d; 1 when unwritten */
+	PGNode *to_offset;
+	PGNode *stride;                  /* every d; NULL when unwritten */
 	bool all;                        /* all: the frame is absent when a position is missing */
 	PGNode *fallback;                /* else v, or NULL */
 	PGNode *body;                    /* the payload, or the range's reducer call */

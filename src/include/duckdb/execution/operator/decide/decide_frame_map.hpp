@@ -37,6 +37,14 @@ namespace duckdb {
 //! expression reads, each ordered into peers -- the rows of one order-key value -- and for
 //! each of those rows, its anchors, the peer a point selects, or the window a range reads.
 struct DecideFrameMap {
+	//! An offset or a stride at each row (D77): 1 at every row where it is unwritten.
+	struct Count {
+		vector<int32_t> values;
+		int64_t At(idx_t row) const {
+			return values.empty() ? 1 : values[row];
+		}
+	};
+
 	//! A range frame's map; else a point's.
 	bool range = false;
 	//! Whether the frame has an `else`: at a missing position a point reads it, and a range
@@ -44,6 +52,10 @@ struct DecideFrameMap {
 	bool fallback = false;
 	//! The rows its timelines read (DecideFrameSpec::rows): its anchors.
 	vector<bool> anchors;
+	//! The offsets of its ends and its stride, read at each anchor; and whether one is NULL there, which leaves the
+	//! anchor no position to read (D77).
+	Count from_offset, to_offset, stride;
+	vector<bool> null_count;
 	//! Per anchor, its timeline; INVALID_INDEX on every other row.
 	vector<idx_t> timeline;
 	//! Per anchor, its peer, numbered over every timeline, so two anchors share one
@@ -55,15 +67,15 @@ struct DecideFrameMap {
 	//! Each peer's rows, ascending: peer p holds peer_rows[peer_begin[p], peer_begin[p + 1]).
 	vector<idx_t> peer_rows;
 	vector<idx_t> peer_begin;
-	//! Per row: an anchor where the frame reads nothing -- one in no timeline (D75); a point's
+	//! Per row: an anchor where the frame reads nothing -- one with no position (Unplaced); a point's
 	//! missing position with no `else`; a range that requests no position, meets `all`, or
 	//! finds no value -- which skips the instance or drops the member (D84).
 	vector<bool> absent;
 
-	//! A range's windows: the ranges its anchors read, one per timeline when neither end
-	//! depends on the anchor, else one per position (peer) -- and one per anchor where it
-	//! reaches an `else` that reads the anchor's own row. Window w is read by the anchors
-	//! `window` maps to it, its `else` at `window_anchor[w]`, and reads list
+	//! A range's windows: the ranges its anchors read, one per timeline when none depends on
+	//! the anchor, else one per position (peer) and offsets and stride read there -- and one
+	//! per anchor where it reaches an `else` that reads the anchor's own row. Window w is read
+	//! by the anchors `window` maps to it, its `else` at `window_anchor[w]`, and reads list
 	//! `window_list[w]`; windows of one position share their list. List l reads the first
 	//! row of each position it visits -- a position holds one payload (D73), as a point reads
 	//! it -- list_rows[list_begin[l], list_begin[l + 1]), each `list_visits` times (a cyclic
@@ -90,14 +102,15 @@ struct DecideFrameMap {
 		auto p = selected_peer[row];
 		return p == DConstants::INVALID_INDEX ? DConstants::INVALID_INDEX : peer_rows[peer_begin[p]];
 	}
-	//! Whether `row` is an anchor in no timeline (D75): it has no position to select from.
-	bool Untimed(idx_t row) const {
-		return anchors[row] && timeline[row] == DConstants::INVALID_INDEX;
+	//! Whether `row` is an anchor whose own data names no position: it lies in no timeline (D75), or an offset or a
+	//! stride is NULL there (D77).
+	bool Unplaced(idx_t row) const {
+		return anchors[row] && (timeline[row] == DConstants::INVALID_INDEX || null_count[row]);
 	}
 	//! Whether `row` is an anchor some requested position of which is missing: where its
-	//! `else` stands in. An anchor in no timeline misses none: it has no value at all.
+	//! `else` stands in. An anchor that names no position misses none: it has no value at all.
 	bool Missing(idx_t row) const {
-		if (!anchors[row] || Untimed(row)) {
+		if (!anchors[row] || Unplaced(row)) {
 			return false;
 		}
 		return range ? list_missing[window_list[window[row]]] > 0 : selected_peer[row] == DConstants::INVALID_INDEX;
@@ -181,9 +194,10 @@ struct DecideFrameMap {
 	}
 };
 
-//! What each anchor of `map` reads, once its anchors, timelines and peers are known (`first_peer[t]` the first peer of
-//! timeline `t`, then one past the last): a point's selected peer, a range's window (language/guide.md §5.6), and the
-//! anchors where the frame reads nothing. A frame's timelines are its O's in the descent (DecideNodeTimelines).
+//! What each anchor of `map` reads, once its anchors, their offsets and stride, its timelines and its peers are known
+//! (`first_peer[t]` the first peer of timeline `t`, then one past the last): a point's selected peer, a range's window
+//! (language/guide.md §5.6), and the anchors where the frame reads nothing. A frame's timelines are its O's in the
+//! descent (DecideNodeTimelines).
 void SelectDecideFramePeers(ClientContext &context, const DecideFrameSpec &frame, const vector<idx_t> &first_peer,
                             DecideFrameMap &map);
 

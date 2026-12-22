@@ -637,22 +637,6 @@ makeDecideScope(PGDecidePer per, PGList *key, int location, core_yyscan_t yyscan
 }
 
 /*
- * DeciDB: whether name spells word, ignoring ASCII case (word is lower case).
- */
-static bool
-decideSpells(const char *name, const char *word)
-{
-	for (; *name && *word; name++, word++)
-	{
-		char c = (*name >= 'A' && *name <= 'Z') ? *name + ('a' - 'A') : *name;
-
-		if (c != *word)
-			return false;
-	}
-	return *name == *word;
-}
-
-/*
  * DeciDB: the type of a decision, read as a name so that DECIDE adds no keyword for it (a keyword
  * makes DuckDB quote every name that spells it, as the UNION member bool). int, real and bool are
  * the types, in any case; any other name is a syntax error at it.
@@ -660,11 +644,11 @@ decideSpells(const char *name, const char *word)
 static int
 makeDecideVariableType(const char *name, int location, core_yyscan_t yyscanner)
 {
-	if (decideSpells(name, "int"))
+	if (PGDecideSpells(name, "int"))
 		return PG_DECIDE_TYPE_INT;
-	if (decideSpells(name, "real"))
+	if (PGDecideSpells(name, "real"))
 		return PG_DECIDE_TYPE_REAL;
-	if (decideSpells(name, "bool"))
+	if (PGDecideSpells(name, "bool"))
 		return PG_DECIDE_TYPE_BOOL;
 	ereport(ERROR,
 			(errcode(PG_ERRCODE_SYNTAX_ERROR),
@@ -807,7 +791,7 @@ makeDecideReducer(PGNode *call, PGNode *scope, bool has_by, PGList *by, int loca
 static void
 decideFrameWord(char *word, const char *expected, int location, core_yyscan_t yyscanner)
 {
-	if (!decideSpells(word, expected))
+	if (!PGDecideSpells(word, expected))
 		ereport(ERROR,
 				(errcode(PG_ERRCODE_SYNTAX_ERROR),
 				 errmsg("'%s' is not a frame keyword", word),
@@ -815,14 +799,14 @@ decideFrameWord(char *word, const char *expected, int location, core_yyscan_t yy
 }
 
 static PGList *
-makeDecideFramePrevious(char *word, int k, int location, core_yyscan_t yyscanner)
+makeDecideFramePrevious(char *word, PGNode *offset, int location, core_yyscan_t yyscanner)
 {
-	if (!decideSpells(word, "previous"))
+	if (!PGDecideSpells(word, "previous"))
 		ereport(ERROR,
 				(errcode(PG_ERRCODE_SYNTAX_ERROR),
 				 errmsg("'%s' is not a frame position", word),
 				 parser_errposition(location)));
-	return list_make2(makeInteger(PG_DECIDE_FRAME_PREVIOUS), makeInteger(k));
+	return list_make2(makeInteger(PG_DECIDE_FRAME_PREVIOUS), offset);
 }
 
 static PGNode *
@@ -838,15 +822,14 @@ makeDecideFrameOver(PGNode *order, bool descending, bool cyclic, PGList *within,
 	frame->cyclic = cyclic;
 	frame->within = within;
 	frame->location = location;
-	frame->every = 1;
 	return (PGNode *) frame;
 }
 
 static void
-setDecideFramePosition(PGList *point, PGDecideFrameAnchor *anchor, int *k)
+setDecideFramePosition(PGList *point, PGDecideFrameAnchor *anchor, PGNode **offset)
 {
 	*anchor = (PGDecideFrameAnchor) intVal((PGValue *) linitial(point));
-	*k = intVal((PGValue *) lsecond(point));
+	*offset = (PGNode *) lsecond(point);
 }
 
 static PGNode *
@@ -854,7 +837,7 @@ makeDecideFramePoint(PGList *point, PGNode *fallback, PGNode *payload, PGNode *o
 {
 	PGDecideFrame *frame = (PGDecideFrame *) over;
 	frame->is_range = false;
-	setDecideFramePosition(point, &frame->from_anchor, &frame->from_k);
+	setDecideFramePosition(point, &frame->from_anchor, &frame->from_offset);
 	frame->fallback = fallback;
 	frame->body = payload;
 	frame->location = location;
@@ -862,14 +845,14 @@ makeDecideFramePoint(PGList *point, PGNode *fallback, PGNode *payload, PGNode *o
 }
 
 static PGNode *
-makeDecideFrameRange(PGList *funcname, PGList *from, PGList *to, int every, PGNode *fallback, bool all,
+makeDecideFrameRange(PGList *funcname, PGList *from, PGList *to, PGNode *stride, PGNode *fallback, bool all,
 					 PGList *args, PGNode *over, int location)
 {
 	PGDecideFrame *frame = (PGDecideFrame *) over;
 	frame->is_range = true;
-	setDecideFramePosition(from, &frame->from_anchor, &frame->from_k);
-	setDecideFramePosition(to, &frame->to_anchor, &frame->to_k);
-	frame->every = every;
+	setDecideFramePosition(from, &frame->from_anchor, &frame->from_offset);
+	setDecideFramePosition(to, &frame->to_anchor, &frame->to_offset);
+	frame->stride = stride;
 	frame->all = all;
 	frame->fallback = fallback;
 	frame->body = (PGNode *) makeFuncCall(funcname, args, location);

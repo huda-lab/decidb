@@ -322,6 +322,17 @@ int base_yylex(YYSTYPE *lvalp, YYLTYPE *llocp, core_yyscan_t yyscanner) {
 		           yyextra->decide_paren_depth < 64 &&
 		           (yyextra->decide_over_parens >> yyextra->decide_paren_depth & 1))
 			return WITHIN_DECIDE;
+		/*
+		 * A range's `every` stands directly after its last end's position word, where
+		 * no other identifier may; as a token of its own it tells `previous every 2`
+		 * from an offset, `lag previous`.
+		 */
+		else if (decide_level && cur_token == IDENT && yyextra->decide_paren_depth > 0 &&
+		         (last_token == FIRST_P || last_token == LAST_P || last_token == NEXT || last_token == IDENT) &&
+		         PGDecideSpells(lvalp->core_yystype.str, "every")) {
+			yyextra->decide_last_token = EVERY_DECIDE; /* the stride may be a column of that name */
+			return EVERY_DECIDE;
+		}
 	}
 
 	/*
@@ -351,6 +362,12 @@ int base_yylex(YYSTYPE *lvalp, YYLTYPE *llocp, core_yyscan_t yyscanner) {
 		if (!decide_level)
 			return cur_token;
 		cur_token_length = 2;
+		break;
+	case ALL:
+		/* DeciDB: a range frame's `all` stands before ':', where SQL's ALL never does */
+		if (!decide_level)
+			return cur_token;
+		cur_token_length = 3;
 		break;
 	default:
 		return cur_token;
@@ -425,6 +442,11 @@ int base_yylex(YYSTYPE *lvalp, YYLTYPE *llocp, core_yyscan_t yyscanner) {
 		/* DeciDB: AT TIME ZONE keeps AT; at(...) is a frame selector */
 		if (next_token == '(')
 			cur_token = AT_DECIDE;
+		break;
+
+	case ALL:
+		if (next_token == ':')
+			cur_token = ALL_DECIDE;
 		break;
 
 	case PER:

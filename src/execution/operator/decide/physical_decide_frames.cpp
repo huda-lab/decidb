@@ -22,6 +22,7 @@
 #include "duckdb/common/decide_profile.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iterator>
 #include <map>
@@ -33,10 +34,11 @@ static bool StopsFrameEvaluation(const ErrorData &error) {
 	return type == ExceptionType::INTERRUPT || type == ExceptionType::OUT_OF_MEMORY || type == ExceptionType::FATAL;
 }
 
-//! An anchor in no timeline (D75) selects nothing, whatever its `else`: the frame has no value there (D84).
-static void MarkUntimedAbsent(DecideFrameMap &map) {
+//! An anchor that names no position (D75, D77) selects nothing, whatever its `else`: the frame has no value there
+//! (D84).
+static void MarkUnplacedAbsent(DecideFrameMap &map) {
 	for (idx_t row = 0; row < map.anchors.size(); row++) {
-		if (map.Untimed(row)) {
+		if (map.Unplaced(row)) {
 			map.absent[row] = true;
 		}
 	}
@@ -44,8 +46,8 @@ static void MarkUntimedAbsent(DecideFrameMap &map) {
 
 //! The position `end` names on a timeline of `peers` positions for an anchor at `at` (language/guide.md §5.6):
 //! `first` 0, `last` the last, `k previous` and `k next` the anchor's less or plus k -- off the timeline, it may be,
-//! before a cyclic one wraps it. `k` is a 32-bit whole number (the grammar's Iconst) and positions count rows, so
-//! every position fits an int64_t.
+//! before a cyclic one wraps it. `k` is a 32-bit whole number (DecideBinder::BindFrameCount), 0 the anchor's own
+//! position and a negative one the other way (D77), and positions count rows, so every position fits an int64_t.
 static int64_t LiftFramePosition(DecideFrameAnchor end, int64_t k, int64_t at, int64_t peers) {
 	switch (end) {
 	case DecideFrameAnchor::FIRST:
@@ -89,12 +91,16 @@ static void ListRangeWindows(ClientContext &context, const DecideFrameSpec &fram
 	// first visited; both reset as the list is closed.
 	vector<idx_t> visits;
 	vector<idx_t> visited;
-	// The list read from position `at` of timeline `t`.
-	auto list_from = [&](idx_t t, int64_t at) {
+	// The list the anchor at position `at` of timeline `t` reads by its offsets and stride `counts`.
+	using Counts = std::array<int64_t, 3>;
+	auto counts_at = [&](idx_t row) {
+		return Counts {map.from_offset.At(row), map.to_offset.At(row), map.stride.At(row)};
+	};
+	auto list_from = [&](idx_t t, int64_t at, const Counts &counts) {
 		const auto peers = static_cast<int64_t>(first_peer[t + 1] - first_peer[t]);
-		const int64_t lo = LiftFramePosition(frame.from, frame.from_k, at, peers);
-		const int64_t hi = LiftFramePosition(frame.to, frame.to_k, at, peers);
-		const int64_t step = frame.every;
+		const int64_t lo = LiftFramePosition(frame.from, counts[0], at, peers);
+		const int64_t hi = LiftFramePosition(frame.to, counts[1], at, peers);
+		const int64_t step = counts[2];
 		idx_t missing = 0;
 		if (lo <= hi) {
 			const int64_t requested = (hi - lo) / step + 1;
@@ -163,8 +169,12 @@ static void ListRangeWindows(ClientContext &context, const DecideFrameSpec &fram
 		visits.assign(first_peer[t + 1] - first_peer[t], 0);
 		if (!frame.Relative()) {
 			// Neither end depends on the anchor: one window for the timeline.
-			const auto list = list_from(t, 0);
-			const auto window = add_window(map.peer_rows[map.peer_begin[first_peer[t]]], list);
+			const auto first_row = map.peer_rows[map.peer_begin[first_peer[t]]];
+			if (map.null_count[first_row]) {
+				continue; // a constant NULL stride: no anchor has a position
+			}
+			const auto list = list_from(t, 0, counts_at(first_row));
+			const auto window = add_window(first_row, list);
 			const bool nothing = reads_nothing(list);
 			for (idx_t i = map.peer_begin[first_peer[t]]; i < map.peer_begin[first_peer[t + 1]]; i++) {
 				map.window[map.peer_rows[i]] = window;
@@ -172,25 +182,30 @@ static void ListRangeWindows(ClientContext &context, const DecideFrameSpec &fram
 			}
 			continue;
 		}
+		// The window of each distinct offsets and stride the anchors of one position hold.
+		std::map<Counts, idx_t> windows;
 		for (idx_t peer = first_peer[t]; peer < first_peer[t + 1]; peer++) {
 			if (context.interrupted) {
 				throw InterruptException();
 			}
-			const auto list = list_from(t, static_cast<int64_t>(peer - first_peer[t]));
-			const bool split = anchor_fallback && map.list_missing[list] > 0;
-			const bool nothing = reads_nothing(list);
-			auto window = DConstants::INVALID_INDEX;
+			windows.clear();
 			for (idx_t i = map.peer_begin[peer]; i < map.peer_begin[peer + 1]; i++) {
 				const auto row = map.peer_rows[i];
-				if (window == DConstants::INVALID_INDEX) {
-					window = add_window(row, list);
-				} else if (split) {
-					// Each window of a parted position reads the list again: its values count.
-					charge(map.ValueCount(window));
-					window = add_window(row, list);
+				if (map.null_count[row]) {
+					continue;
 				}
-				map.window[row] = window;
-				map.absent[row] = nothing;
+				const auto counts = counts_at(row);
+				auto known = windows.find(counts);
+				if (known == windows.end()) {
+					const auto list = list_from(t, static_cast<int64_t>(peer - first_peer[t]), counts);
+					known = windows.emplace(counts, add_window(row, list)).first;
+				} else if (anchor_fallback && map.list_missing[map.window_list[known->second]] > 0) {
+					// Each window of a parted position reads the list again: its values count.
+					charge(map.ValueCount(known->second));
+					known->second = add_window(row, map.window_list[known->second]);
+				}
+				map.window[row] = known->second;
+				map.absent[row] = reads_nothing(map.window_list[known->second]);
 			}
 		}
 	}
@@ -202,37 +217,20 @@ void SelectDecideFramePeers(ClientContext &context, const DecideFrameSpec &frame
 	map.selected_peer.assign(num_rows, DConstants::INVALID_INDEX);
 	if (frame.range) {
 		ListRangeWindows(context, frame, first_peer, map);
-		MarkUntimedAbsent(map);
+		MarkUnplacedAbsent(map);
 		return;
 	}
 
 	// The position each anchor selects (language/guide.md §5.6): over peers, not over
 	// distances in the order key.
-	const auto k = frame.from_k;
 	for (idx_t row = 0; row < num_rows; row++) {
-		if (map.peer[row] == DConstants::INVALID_INDEX) {
+		if (map.peer[row] == DConstants::INVALID_INDEX || map.null_count[row]) {
 			continue;
 		}
 		auto t = map.timeline[row];
 		const auto peers = static_cast<int64_t>(first_peer[t + 1] - first_peer[t]);
 		const auto at = static_cast<int64_t>(map.peer[row] - first_peer[t]);
-		int64_t position;
-		switch (frame.from) {
-		case DecideFrameAnchor::FIRST:
-			position = 0;
-			break;
-		case DecideFrameAnchor::LAST:
-			position = peers - 1;
-			break;
-		case DecideFrameAnchor::PREVIOUS:
-			position = frame.cyclic ? at - k % peers : (k > at ? -1 : at - k);
-			break;
-		case DecideFrameAnchor::NEXT:
-			position = frame.cyclic ? at + k % peers : (k >= peers - at ? peers : at + k);
-			break;
-		default:
-			throw InternalException("DECIDE: a frame position of no known kind");
-		}
+		int64_t position = LiftFramePosition(frame.from, map.from_offset.At(row), at, peers);
 		if (frame.cyclic) {
 			position = ((position % peers) + peers) % peers;
 		} else if (position < 0 || position >= peers) {
@@ -244,7 +242,7 @@ void SelectDecideFramePeers(ClientContext &context, const DecideFrameSpec &frame
 	for (idx_t row = 0; row < num_rows; row++) {
 		map.absent[row] = map.Missing(row) && !frame.fallback;
 	}
-	MarkUntimedAbsent(map);
+	MarkUnplacedAbsent(map);
 }
 
 string DecideAmbiguousPositionMessage(const DecideFrameSpec &frame, idx_t rows, const vector<Value> &position) {

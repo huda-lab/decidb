@@ -171,7 +171,9 @@ private:
 	//! A frame's map from the timelines and positions of its O `node` (DecideNodeTimelines): its anchors, timelines
 	//! and peers, which SelectDecideFramePeers selects from; and each peer's timeline slot and position, which D73
 	//! names a position of two payloads by.
-	DecideFrameMap FrameMap(const DecideFrameSpec &frame, idx_t node, idx_t num_rows, vector<FramePeer> &peers) const;
+	DecideFrameMap FrameMap(const DecideFrameSpec &frame, idx_t node, idx_t num_rows, vector<FramePeer> &peers);
+	//! The offsets and the stride of the frame of the O `node` at each of `map`'s anchors (D77).
+	void ReadFrameCounts(const DecideFrameSpec &frame, idx_t node, DecideFrameMap &map);
 	//! D75 over the anchors of the O `node`: each class of its partition key lies in one timeline.
 	void CheckPartition(const DecideFrameSpec &frame, idx_t node);
 	//! The program on a frame's O that computes each expression its columns read (DecideFrameColumnPrograms) and each

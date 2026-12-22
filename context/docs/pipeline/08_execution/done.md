@@ -630,6 +630,10 @@ grouped into timelines by its timeline key through the one key cache, so a row w
 in no timeline (D75). Each anchor's order key becomes a DuckDB sort key -- the frame's direction, NULL where
 `default_null_order` puts it (D74) -- and each timeline's anchors are stably sorted into peers, rows of one order-key
 value. A position counts peers: `first`, `last`, `k previous`, `k next`, wrapped when cyclic, missing past either end.
+An offset and a stride are programs on the frame's O (`DecideFrameNode::counts`), read at each anchor before any
+position is selected (`ReadFrameCounts`, D77): two anchors of one position that hold different ones read different
+windows (`ListRangeWindows`), and a stride of the row makes even `first to last` a window per position
+(`DecideFrameSpec::Relative`).
 Under a `per` that does not hold the timeline, `DecideTreeColumns::CheckPartition` stops a class that spans two
 timelines (D75).
 
@@ -647,8 +651,8 @@ one instance, whichever row is selected.
 
 Where a frame has nothing to read, every column of it holds NULL, which is no value (D84) as any NULL a clause reads:
 the instance is skipped (`DecideAbsence::SkipNullInstances`), a reducer's member is out of its filter, an objective term is dropped. An
-anchor in no timeline is such an anchor whatever its `else` (`DecideFrameMap::Untimed`): it misses no position, so no
-`else` stands in, and it is absent (D75). A frame over data is that column alone, so a scalar function around it reads
+anchor that names no position -- in no timeline (D75), or with a NULL offset or stride (D77) -- is such an anchor
+whatever its `else` (`DecideFrameMap::Unplaced`): it misses no position, so no `else` stands in, and it is absent. A frame over data is that column alone, so a scalar function around it reads
 the NULL as SQL does -- `coalesce(at(previous: t.d) over (...), 1)` is 1 there -- and only a NULL that reaches the
 comparison skips it (deck p. 56). A frame over decisions is its payload's terms, each read at the selected row
 (`DecideAbsence::At`): where the frame has no value, or the decision has none at the selected row, the term

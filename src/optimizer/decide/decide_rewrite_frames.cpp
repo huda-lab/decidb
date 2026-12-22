@@ -102,7 +102,7 @@ void PointsInQuadraticTermsAsRanges(ClientContext &context, LogicalDecide &decid
 			spec.range = true;
 			spec.reducer = DecideReducerKind::SUM;
 			spec.to = spec.from;
-			spec.to_k = spec.from_k;
+			spec.to_offset = spec.from_offset ? spec.from_offset->Copy() : nullptr;
 		}
 		return;
 	}

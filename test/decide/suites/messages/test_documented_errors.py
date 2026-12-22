@@ -107,9 +107,12 @@ CASES: dict[str, ErrorCase] = {
         word="DECIDE appears twice",
     ),
     "'0' in a frame is not a positive whole number": ErrorCase(
-        _query("x <= at(0 previous else 0: t.v) over (t.id)"),
-        at="at(0 previous",
-        word="in a frame is not a positive whole number",
+        _query("x <= sum(from first to last every 0: t.v) over (t.id)"),
+        at="sum(from first",
+        word="'0' in a frame is not a positive whole number",
+    ),
+    "'t.w' in a frame is not a whole number": ErrorCase(
+        _query("x <= at(1.5 previous: t.v) over (t.id)"), at="1.5", word="in a frame is not a whole number"
     ),
     "'prev' is not a frame position": ErrorCase(
         _query("x <= at(prev else 0: t.v) over (t.id)"), at="prev", word="is not a frame position"
@@ -194,15 +197,15 @@ CASES: dict[str, ErrorCase] = {
     "'x' is a decision, which when, per and by cannot read": ErrorCase(
         _query("when x > 1: x <= 2"), at="x > 1", word="which when, per and by cannot read"
     ),
-    "a window function is not allowed in when, per, by or a frame's order key": ErrorCase(
+    "a window function is not allowed in when, per, by or a frame's offset or order key": ErrorCase(
         _query("when row_number() OVER () > 1: x <= 2"),
         at="row_number()",
-        word="a window function is not allowed in when, per, by or a frame's order key",
+        word="a window function is not allowed in when, per, by or a frame's offset or order key",
     ),
-    "a reducer is not allowed in when, per, by or a frame's order key": ErrorCase(
+    "a reducer is not allowed in when, per, by or a frame's offset or order key": ErrorCase(
         _query("when sum(t.v) > 1: x <= 2"),
         at="sum(t.v)",
-        word="a reducer is not allowed in when, per, by or a frame's order key",
+        word="a reducer is not allowed in when, per, by or a frame's offset or order key",
     ),
     "a volatile function is not allowed in a DECIDE clause": ErrorCase(
         _query("x <= random()"), at="random()", word="a volatile function is not allowed in a DECIDE clause"
@@ -232,7 +235,7 @@ CASES: dict[str, ErrorCase] = {
         _query("sum(norm(x, 1)) <= 2"), at="norm(x, 1)", word="norm inside a reducer is not allowed"
     ),
     # 2. Bind time: frames
-    "a frame selector is not allowed in when, per, by, within or an order key": ErrorCase(
+    "a frame selector is not allowed in when, per, by, within, an offset or an order key": ErrorCase(
         _query("when at(previous else 0: t.v) over (t.id) > 1: x <= 2"),
         at="at(previous",
         word="a frame selector is not allowed",
