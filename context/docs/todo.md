@@ -8,7 +8,6 @@ Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `op
 
 ## 2. A faster, simpler executor (one lane)
 - [ ] EXE-7 Hand the rows to the solver in one call — pipeline/07_solver/todo.md § EXE-7
-- [ ] SOL-5 Stop Gurobi near the time limit — pipeline/07_solver/todo.md § SOL-5
 - [ ] EXE-6 Decide whether evaluation runs on several threads — pipeline/08_execution/todo.md § EXE-6
 - [ ] EXE-5 Review the pipeline for steps and code to remove — pipeline/todo.md § EXE-5 (needs: EXE-7)
 

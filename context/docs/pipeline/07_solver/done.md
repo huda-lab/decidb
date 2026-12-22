@@ -236,6 +236,13 @@ solver-agnostic by construction. `ResolveDecideTimeLimit()` returns the default
 unparseable values are ignored. It is applied to **both** backends — Gurobi
 `TimeLimit`, HiGHS `time_limit`.
 
+Gurobi can overrun its `TimeLimit` inside one step between presolve and the root node, which reads neither the clock nor
+a termination request. On a knapsack over the 1,000,000 rows of `lineitem` in `large`
+(`sum(x * l_quantity) <= 1000000`, `MAXIMIZE sum(x * l_extendedprice)`, `x(BOOL)`), a 2 s limit returns after 43 s:
+the log is silent from the presolved size at 1.7 s to the end, at 0 nodes and 0 iterations. `GRBterminate`, called
+2 s into the solve with a 100 s limit, returns at 43 s too, after the same 112.53 work units. The watcher thread
+therefore holds no deadline: it could not keep one that `TimeLimit` misses. Gurobi 13.0.1.
+
 HiGHS reads the clock only at its checkpoints (MIP `checkLimits`, simplex bailout, IPX), and its MIP setup partitions
 the binary objective columns into cliques with a pairwise loop before the first one, so upstream a model with many
 clique-sharing objective binaries (Q2) runs past any limit. The vendored `HighsCliqueTable::cliquePartition` calls
