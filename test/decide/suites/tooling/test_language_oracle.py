@@ -140,6 +140,29 @@ def test_offsets_and_strides_are_read_at_the_anchor():
             model._scope_values(Range("sum", FIRST, LAST, Col("v"), over, every=bad), None, PER_ROW, range(4))
 
 
+def test_a_reducer_is_evaluated_once_per_group():
+    """Every row of a group reads one value (`_reducer`'s memo), so the reads of the data grow with the rows and not
+    with their square; a second group and a second reducer have values of their own."""
+
+    def reads_and_forms(n):
+        reads = []
+        cost = Col(lambda row: reads.append(row["id"]) or float(row["id"]))
+        model = AnrModel([{"id": i, "g": i % 2} for i in range(n)], [Decision("x")])
+        body = le(X + reduce("sum", cost * X, by=("g",)), reduce("max", Col("id"), by=("g",)))
+        return reads, [instance.form for instance in model.instances(clause(body))]
+
+    few, _ = reads_and_forms(4)
+    many, forms = reads_and_forms(8)
+    assert len(many) == 2 * len(few)
+    for i, form in enumerate(forms):
+        expected = {Column("x", j): float(j) for j in range(i % 2, 8, 2)}
+        expected[Column("x", i)] += 1.0
+        assert {a: c for a, c in form.items() if a != CONSTANT and c != 0.0} == {
+            a: c for a, c in expected.items() if c != 0.0
+        }
+        assert form[CONSTANT] == -(6.0 + i % 2)
+
+
 def test_the_refused_constructs_have_no_answer():
     """D80: a reducer inside a frame payload, a product of decisions."""
     rows = table_rows(("id", "period"), ((1, 1), (2, 2)))

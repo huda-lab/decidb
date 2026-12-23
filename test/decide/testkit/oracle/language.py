@@ -560,6 +560,7 @@ class AnrModel:
             self.classes[decision.name] = ids
             self._first_row[decision.name] = first
         self._timelines: dict = {}
+        self._reduced: dict = {}
 
     def _class_ids(self, key) -> tuple[list[int], dict[int, int]]:
         if key is PER_ROW:
@@ -979,10 +980,15 @@ class AnrModel:
         group = _key_of(self.rows[i], node.by)
         if group is None:
             return ABSENT
-        relation = [u for u in kept if _key_of(self.rows[u], node.by) == group]
-        operand = node.operand
-        members = self._scope_values(operand.body, operand.when, operand.per, relation)
-        return self._combine(node.kind, [value for _, value in members])
+        # One value per group, whichever of its rows asks. The entry holds the node and the rows, so an id names one.
+        cache_key = (id(node), id(kept), group)
+        if cache_key not in self._reduced:
+            relation = [u for u in kept if _key_of(self.rows[u], node.by) == group]
+            operand = node.operand
+            members = self._scope_values(operand.body, operand.when, operand.per, relation)
+            self._reduced[cache_key] = (node, kept, self._combine(node.kind, [value for _, value in members]))
+        value = self._reduced[cache_key][2]
+        return value if value is ABSENT else dict(value)
 
     def _combine(self, kind: str, values: list):
         """The reducer over its members' values. A member with no value is skipped, as
