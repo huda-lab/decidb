@@ -1364,7 +1364,7 @@ def test_qp_objective_over_a_data_reducer(decidb_cli, duckdb_conn, oracle_solver
 
 
 # ---------------------------------------------------------------------------
-# HiGHS-forced rejection tests (require DECIDB_FORCE_SOLVER=highs)
+# HiGHS-forced rejection tests (``decidb_cli_highs``)
 # ---------------------------------------------------------------------------
 
 
@@ -1380,7 +1380,7 @@ class TestHighsRejection:
     rather than the query, and names the solver to install.
 
     On Gurobi-linked hosts the unforced suite would take the Gurobi path and
-    succeed on all three; ``decidb_cli_highs`` sets ``DECIDB_FORCE_SOLVER=highs``.
+    succeed on all three; ``decidb_cli_highs`` sets ``decide_solver`` to ``highs``.
     """
 
     def test_highs_nonconvex_qp_rejected(self, decidb_cli_highs):
@@ -1503,8 +1503,8 @@ class TestHighsRejection:
         )
 
     def test_highs_refusal_blames_the_override_when_gurobi_is_installed(self, decidb_cli_highs):
-        """Gurobi is installed here and DECIDB_FORCE_SOLVER keeps it out: the refusal is the one a host without
-        Gurobi gets, and it names neither the override nor a solver."""
+        """Gurobi is installed here and `decide_solver` keeps it out: the refusal is the one a host without
+        Gurobi gets, and it names neither the setting nor a solver."""
         sql = """
             SELECT x FROM (VALUES (1), (2)) t(id)
             DECIDE x(REAL)
@@ -1518,12 +1518,12 @@ class TestHighsRejection:
             word="squaring or multiplying decisions in a constraint is not supported on this installation",
         )
         stderr = decidb_cli_highs.execute_raw(sql).stderr
-        assert "DECIDB_FORCE_SOLVER" not in stderr and "Gurobi" not in stderr and "HiGHS" not in stderr, stderr
+        assert "decide_solver" not in stderr and "Gurobi" not in stderr and "HiGHS" not in stderr, stderr
 
     def test_highs_refusal_asks_for_an_install_when_gurobi_is_missing(self, decidb_exe_path, tmp_path):
         """With no Gurobi licence the refusal is the same text: it asks for nothing and names no solver."""
         sql = "SELECT x FROM (VALUES (1), (2)) t(id) DECIDE x(REAL) SUCH THAT POWER(x, 2) <= 4 MAXIMIZE SUM(x)"
-        refused = without_gurobi(decidb_exe_path, tmp_path, {"DECIDB_FORCE_SOLVER": "highs"})(sql)
+        refused = without_gurobi(decidb_exe_path, tmp_path)(sql)
         assert_error_text(
             refused.stderr,
             kind="Not implemented Error",
@@ -1732,7 +1732,7 @@ def test_highs_qp_it_cannot_finish_is_an_ordinary_error(decidb_cli_highs):
 
 
 # ---------------------------------------------------------------------------
-# HiGHS-solved QP correctness (require DECIDB_FORCE_SOLVER=highs)
+# HiGHS-solved QP correctness (``decidb_cli_highs``)
 # ---------------------------------------------------------------------------
 
 

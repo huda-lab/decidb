@@ -100,7 +100,7 @@ the decision count and the objective it reached, and the time does not include s
 | Mode | Setting | Effect |
 |---|---|---|
 | `direct` | `SET decide_direct_solve='require'` | direct solve answers the query, or the query fails |
-| `gurobi` | `'off'`, `DECIDB_FORCE_SOLVER=gurobi` | the solver path on Gurobi |
+| `gurobi` | `SET decide_solver='gurobi'` | the solver path on Gurobi |
 
 Every mode runs `SET threads=32`, the most Gurobi uses by default, so both sides have the same cores.
 

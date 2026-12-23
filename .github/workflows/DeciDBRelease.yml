@@ -62,7 +62,7 @@ jobs:
           ./build/release/decidb -c "PRAGMA platform;"
           ./build/release/decidb --version
           # The built binary solves one DECIDE query with the bundled solver.
-          picked=$(DECIDB_FORCE_SOLVER=highs ./build/release/decidb -csv -noheader -c "SELECT SUM(x) FROM (SELECT id, x FROM (VALUES (1), (2)) t(id) DECIDE x(BOOL) SUCH THAT SUM(x) = 1 MAXIMIZE SUM(x))" | tr -d '\r')
+          picked=$(./build/release/decidb -csv -noheader -c "SET decide_solver='highs'; SELECT SUM(x) FROM (SELECT id, x FROM (VALUES (1), (2)) t(id) DECIDE x(BOOL) SUCH THAT SUM(x) = 1 MAXIMIZE SUM(x))" | tr -d '\r')
           echo "DECIDE picked $picked of 2 rows"
           test "$picked" = "1"
 
@@ -124,7 +124,7 @@ jobs:
           ./build/release/decidb -c "PRAGMA platform;"
           ./build/release/decidb --version
           # The built binary solves one DECIDE query with the bundled solver.
-          picked=$(DECIDB_FORCE_SOLVER=highs ./build/release/decidb -csv -noheader -c "SELECT SUM(x) FROM (SELECT id, x FROM (VALUES (1), (2)) t(id) DECIDE x(BOOL) SUCH THAT SUM(x) = 1 MAXIMIZE SUM(x))" | tr -d '\r')
+          picked=$(./build/release/decidb -csv -noheader -c "SET decide_solver='highs'; SELECT SUM(x) FROM (SELECT id, x FROM (VALUES (1), (2)) t(id) DECIDE x(BOOL) SUCH THAT SUM(x) = 1 MAXIMIZE SUM(x))" | tr -d '\r')
           echo "DECIDE picked $picked of 2 rows"
           test "$picked" = "1"
           file build/release/decidb  # Should show universal binary
@@ -186,7 +186,7 @@ jobs:
           build/release/decidb.exe -c "PRAGMA platform;"
           build/release/decidb.exe --version
           # The built binary solves one DECIDE query with the bundled solver.
-          picked=$(DECIDB_FORCE_SOLVER=highs build/release/decidb.exe -csv -noheader -c "SELECT SUM(x) FROM (SELECT id, x FROM (VALUES (1), (2)) t(id) DECIDE x(BOOL) SUCH THAT SUM(x) = 1 MAXIMIZE SUM(x))" | tr -d '\r')
+          picked=$(build/release/decidb.exe -csv -noheader -c "SET decide_solver='highs'; SELECT SUM(x) FROM (SELECT id, x FROM (VALUES (1), (2)) t(id) DECIDE x(BOOL) SUCH THAT SUM(x) = 1 MAXIMIZE SUM(x))" | tr -d '\r')
           echo "DECIDE picked $picked of 2 rows"
           test "$picked" = "1"
 

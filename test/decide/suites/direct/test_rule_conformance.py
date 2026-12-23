@@ -240,7 +240,7 @@ def test_off_and_a_forced_backend_keep_the_solver_path(decidb_cli, fixture, mode
         _raw(forced_cli, fixture.applies).stderr,
         kind="Invalid Input Error",
         at="require",
-        word="decide_direct_solve is 'require' and DECIDB_FORCE_SOLVER is set",
+        word="decide_direct_solve is 'require' and decide_solver is '",
     )
 
 

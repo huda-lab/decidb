@@ -8,7 +8,7 @@
 # The backend is part of the answer, not an ambient fact about the host. Gurobi
 # states ABS/MIN/MAX/`<>` natively and HiGHS lowers them, so the two build
 # genuinely different models from the same SQL and each needs its own baseline.
-# `--solver` pins DECIDB_FORCE_SOLVER so a captured file always means one
+# `--solver` sets decide_solver so a captured file always means one
 # specific backend. DECIDB_NATIVE_CONSTRUCTS is pinned to `on` for the same
 # reason: it is the A/B switch between stating a construct natively and lowering
 # it, so leaving it ambient would let `DECIDB_NATIVE_CONSTRUCTS=force` in the
@@ -49,11 +49,8 @@ if [[ -z "$solver" ]]; then
     exit 2
 fi
 
-# Validate the name here rather than trusting DECIDB_FORCE_SOLVER to complain.
-# It does not: a name no backend answers to falls through to auto-selection by
-# design (`SelectSolverBackend`, ilp_solver.cpp). Silent fallback is fine for an
-# ad-hoc run and fatal for a baseline, which would then record the host default
-# under a name that promises otherwise. Keep in step with solver_registry.cpp.
+# Validate the name here: a refused SET does not stop the corpus, which would then run on the solver DeciDB picks and
+# record it under a name that promises otherwise. Keep in step with solver_registry.cpp.
 case "$solver" in
     gurobi|highs) ;;
     *) echo "unknown solver '$solver' -- expected one of: gurobi, highs" >&2; exit 2 ;;
@@ -74,12 +71,11 @@ rm -f "$out" "$out.results"
 # One thread: a window over a PER key (a right-hand aggregate) hands its rows on in an order that varies with the thread
 # schedule, and the dump follows the order of the rows the DECIDE operator reads. check.sh uses this script too, so the
 # baseline and the check see the same order.
-{ echo "SET threads=1;"; cat "$here/corpus.sql"; } | \
-    DECIDB_DUMP_MODEL="$out" DECIDB_FORCE_SOLVER="$solver" \
-    DECIDB_NATIVE_CONSTRUCTS=on \
+{ echo "SET threads=1; SET decide_solver='$solver';"; cat "$here/corpus.sql"; } | \
+    DECIDB_DUMP_MODEL="$out" DECIDB_NATIVE_CONSTRUCTS=on \
     "$decidb" > "$out.results" 2>&1 || true
 
-if grep -q "that solver is not available" "$out.results" 2>/dev/null; then
+if grep -q "is not available on this installation" "$out.results" 2>/dev/null; then
     echo "solver '$solver' is not available on this host" >&2
     rm -f "$out" "$out.results"
     exit 3

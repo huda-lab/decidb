@@ -9,7 +9,7 @@
 #   C++         build/release/test/unittest "[decidb]"
 #
 # Every check runs with the three mode switches cleared, and each pytest mode sets only its own, so a caller's
-# DECIDB_FORCE_SOLVER=highs leaves `auto` and C++ on the default backend. Any other DECIDB_ variable stays on.
+# DECIDB_TEST_SOLVER=highs leaves `auto` and C++ on the default backend. Any other DECIDB_ variable stays on.
 #
 # A check passes when its command exits 0; the log is not read for the verdict. Each line names the exit status and
 # then pytest's counts, `auto: exit 0; 2322 passed, 0 xfailed, 0 failed (2322 outcomes)`, or the C++ summary; the

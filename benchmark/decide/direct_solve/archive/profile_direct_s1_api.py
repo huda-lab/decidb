@@ -146,8 +146,6 @@ def run_one(
     if db_path is not None:
         environment["S1_DB"] = str(db_path)
     environment["DECIDB_PROFILE"] = "1"
-    if mode != "direct":
-        environment["DECIDB_FORCE_SOLVER"] = mode
     name = (
         f"n{rows}_w{width}_{source_kind}_{output_kind}_{mode}_{delivery}_{cardinality}_{scope}_"
         f"{pins}_{bound_kind}_r{repeat}" + ("_stored" if db_path is not None else "")

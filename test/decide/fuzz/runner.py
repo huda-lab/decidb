@@ -22,6 +22,7 @@ from typing import Mapping, Sequence
 from testkit.oracle.recorder import get_solver
 from testkit.oracle.model import ObjSense, SolverStatus
 from testkit.oracle.language import AnrModel, Objective, ScopeError
+from testkit.harness.config import SOLVER_ENV
 from testkit.harness.output import assert_no_internal_leak
 from testkit.judge.errors import INFEASIBLE
 
@@ -122,10 +123,10 @@ class Outcome:
         return self.kind if self.kind == "answer" else f"{self.kind}: {self.text}"
 
 
-def execute(script: str, env: Mapping[str, str]) -> Outcome:
+def execute(script: str) -> Outcome:
     try:
         process = subprocess.run(
-            [decidb_exe(), "-batch", "-json"], input=script, capture_output=True, text=True, env=env, timeout=_TIMEOUT
+            [decidb_exe(), "-batch", "-json"], input=script, capture_output=True, text=True, timeout=_TIMEOUT
         )
     except subprocess.TimeoutExpired:
         return Outcome("timeout", text=f"no answer in {_TIMEOUT:g} seconds")
@@ -173,7 +174,7 @@ class Failure:
     category: str
     expected: str
     got: str
-    #: The script as it ran, headed by the solver it was forced to, which the CLI reads from the environment.
+    #: The script as it ran, its settings included.
     script: str
     #: What else the rerun needs: ``--broken NAME``, ``--solver NAME``.
     options: str = ""
@@ -206,43 +207,42 @@ def load(name: str):
     return importlib.import_module(f"fuzz.{name}")
 
 
-def session(direct_mode: str, script: str) -> str:
-    return f"SET threads=1;\nSET decide_direct_solve='{direct_mode}';\n{script}"
+def session(direct_mode: str, solver: str | None, script: str) -> str:
+    """The script under a direct-solve mode, on ``solver`` when the run names one."""
+    named = f"SET decide_solver='{solver}';\n" if solver else ""
+    return f"SET threads=1;\nSET decide_direct_solve='{direct_mode}';\n{named}{script}"
 
 
-def solver_of(env: Mapping[str, str]) -> str:
-    """The solver the CLI solves with under ``env``: the one forced, else Gurobi where the CLI has it, else HiGHS
-    (``SelectSolverBackend``), whatever ``--solver`` the run was given."""
-    forced = env.get("DECIDB_FORCE_SOLVER")
-    if forced:
-        return forced
-    probe = session("off", "SELECT x FROM (VALUES (1)) t(id) DECIDE x(INT) SUCH THAT x <= 1 MAXIMIZE sum(x);")
-    return "gurobi" if execute(probe, {**env, "DECIDB_FORCE_SOLVER": "gurobi"}).kind == "answer" else "highs"
+def solver_of(solver: str | None) -> str:
+    """The solver the CLI solves with: the one the run names, else Gurobi where the CLI has it, else HiGHS
+    (``SelectSolverBackend``)."""
+    if solver:
+        return solver
+    probe = session("off", "gurobi", "SELECT x FROM (VALUES (1)) t(id) DECIDE x(INT) SUCH THAT x <= 1 MAXIMIZE sum(x);")
+    return "gurobi" if execute(probe).kind == "answer" else "highs"
 
 
-def check_seed(name: str, broken: str | None, env: Mapping[str, str], seed: int) -> Report:
+def check_seed(name: str, broken: str | None, solver: str | None, seed: int) -> Report:
     """Generate the seed's case and judge each spelling of it under each direct-solve mode."""
     module = load(name)
     case = module.generate(seed, module.BROKEN[broken] if broken else module.MODEL)
-    solver = env.get("DECIDB_FORCE_SOLVER")
     options = (f" --broken {broken}" if broken else "") + (f" --solver {solver}" if solver else "")
-    header = f"-- run with DECIDB_FORCE_SOLVER={solver}\n" if solver else ""
     report = Report()
 
     def fail(spelling: str, category: str, expected: str, got: str, script: str) -> None:
-        report.failures.append(Failure(name, seed, spelling, category, expected, got, header + script, options))
+        report.failures.append(Failure(name, seed, spelling, category, expected, got, script, options))
 
     try:
         expected = case.reference.expected()
     except Exception as error:  # the oracle's own failure is a finding of the seed, not the end of the run
         report.counts["oracle-error"] += 1
-        script = session(DIRECT_MODES[0], next(iter(case.scripts.values())))
+        script = session(DIRECT_MODES[0], solver, next(iter(case.scripts.values())))
         fail("the oracle", "oracle-error", "a reading", repr(error), script)
         return report
     for spelling, script in case.scripts.items():
         for direct_mode in DIRECT_MODES:
-            complete = session(direct_mode, script)
-            category, why = judge(case, expected, execute(complete, env))
+            complete = session(direct_mode, solver, script)
+            category, why = judge(case, expected, execute(complete))
             report.counts[category] += 1
             if category == "refused":
                 report.refusals[next(phrase for phrase in case.refusals if phrase in why)] += 1
@@ -256,10 +256,8 @@ def run(
 ) -> Report:
     """Every seed of one module; the report's order follows the seeds, whatever ``jobs`` is. Under the true oracle, a
     failure ``known.py`` records carries its defect, and a recorded seed that no longer fails is in ``fixed``."""
-    env = dict(os.environ)
-    if solver:
-        env["DECIDB_FORCE_SOLVER"] = solver
-    work = partial(check_seed, name, broken, env)
+    solver = solver or os.environ.get(SOLVER_ENV) or None
+    work = partial(check_seed, name, broken, solver)
     report = Report()
     if jobs == 1:
         for seed in seeds:
@@ -269,7 +267,7 @@ def run(
             for part in pool.map(work, seeds, chunksize=4):
                 report.merge(part)
     if not broken:
-        report.solver = solver_of(env)
+        report.solver = solver_of(solver)
         for failure in report.failures:
             failure.known = known.defect_of(name, failure.seed, report.solver, failure.category)
         failed = ((failure.seed, failure.category) for failure in report.failures)

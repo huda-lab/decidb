@@ -21,7 +21,7 @@ class SolverSession;
 //! place a backend is named: registering a new one appends an entry here and
 //! changes no `if` and no `switch` anywhere else in the tree.
 struct SolverBackendInfo {
-	//! Stable lowercase identifier, and the DECIDB_FORCE_SOLVER spelling.
+	//! Stable lowercase identifier, and the value of `decide_solver` that names it.
 	const char *name;
 	//! Runtime probe: is the library loadable and the license valid on THIS host?
 	//! A backend that is always present answers true unconditionally.
@@ -57,7 +57,7 @@ public:
 		return info != nullptr;
 	}
 
-	//! The registered identifier ("gurobi", "highs"). Test overrides and internal
+	//! The registered identifier ("gurobi", "highs"). `decide_solver` and internal
 	//! messages use it; nothing branches on it.
 	const char *Name() const;
 	//! Is this backend usable on this host right now?

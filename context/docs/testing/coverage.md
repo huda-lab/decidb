@@ -502,7 +502,7 @@ A 501-row knapsack and a 2204-row order selection, each judged by the oracle (se
 ### Solver coverage
 
 The oracle always uses Gurobi (gurobipy is required; the oracle fixtures skip where it is missing). A quadratic or
-bilinear case that needs Gurobi accepts the refusal message on a host with only HiGHS. `DECIDB_FORCE_SOLVER` pins
+bilinear case that needs Gurobi accepts the refusal message on a host with only HiGHS. `decide_solver` pins
 DeciDB's backend for one case through the `decidb_cli_highs` and `decidb_cli_gurobi` fixtures, and the suite runs once
 with HiGHS forced throughout. The HiGHS refusals are under [Solver-specific error paths](#solver-specific-error-paths);
 Gurobi and HiGHS agree on the objective of a linear IP, a cross-check.

@@ -1064,20 +1064,14 @@ of calling a solver; a query it cannot prove takes the solver path unchanged. No
   MAXIMIZE sum(score * x);
   ```
 
-  Adding `x <= 50 AND` before the limit loses it: `require` raises an error, and `auto` answers on the solver. A direct
+  Adding `x <= 50 AND` before the limit loses it, and the solver answers. A direct
   answer is exact, where the solver's carries its tolerance: values close to 3 and 4, not 3 and 4.
 
 A count limit, budget or sum of squares may also have a `by` key or a `per K:` (`per K: sum(x) by (K) <= k` gives each
 group its own limit). When several assignments are optimal you may get a different one than the solver; the objective is
 the same. `EXPLAIN` shows `Direct solve` rows naming the rule.
 
-| setting | effect |
-|---|---|
-| `SET decide_direct_solve = 'auto'` | default: answer directly when proved |
-| `SET decide_direct_solve = 'off'` | always use the solver |
-| `SET decide_direct_solve = 'require'` | error when no rule applies |
-
-`DIAGNOSE` always uses the solver. A prepared statement keeps its choice until re-planned. Internals:
+`DIAGNOSE` always uses the solver, and so does a query whose `decide_solver` (§11) names one. A prepared statement keeps its choice until re-planned. Internals:
 `../direct_solve/README.md`.
 
 ## 11. Settings
@@ -1086,6 +1080,7 @@ Each is set for a session with `SET name = value` and returns to its default wit
 
 | setting | default | what it decides |
 |---|---|---|
+| `decide_solver` | `auto` | how a query is answered: `auto` answers it directly where DeciDB can (§10), and otherwise uses Gurobi if it is installed, else HiGHS; `gurobi` or `highs` always uses that solver. A solver that is not installed is refused |
 | `decide_time_limit` | `300` | the seconds one solve may run; above 0. At the limit the query stops as §8.3 says |
 | `decide_optimality_gap` | `0` | how far from the best an answer may be, as a fraction of it: `0` returns the best, `1e-4` accepts an answer within 0.01% of it; 0 or more |
 | `diagnose_detail` | `summary` | what `DIAGNOSE` reports for a query with no solution: `summary` gives one repair per rule, applying to `all`; `full` gives one per `per` class, per `by` group of a rule with no `per`, or per kept row of a row-wise rule (§8.1) |

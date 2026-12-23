@@ -148,9 +148,8 @@ where the message names a clause or a node the user wrote.
 | Division by a decision | NI | `division by a decision is not supported` | the `/` |
 | A term of degree above 2 (three decisions in one product, `POWER(x, 3)`) | NI | `a term of degree 3 is not supported` | the term |
 | A model class this installation cannot solve | NI | one text per cause, each ending `is not supported on this installation` (below) | the clause, the reducer or the objective |
-| `decide_direct_solve` is `require` | Invalid Input | `decide_direct_solve is 'require' and the query is DIAGNOSE` · `decide_direct_solve is 'require' and DECIDB_FORCE_SOLVER is set` · `decide_direct_solve is 'require' and no direct rule applies to this query` | none |
+| `decide_direct_solve` is `require` | Invalid Input | `decide_direct_solve is 'require' and the query is DIAGNOSE` · `decide_direct_solve is 'require' and decide_solver is 'highs'` · `decide_direct_solve is 'require' and no direct rule applies to this query` | none |
 | `decide_optimizer` in `disabled_optimizers` | Invalid Input | `DECIDE needs the optimizer 'decide_optimizer', which is disabled` | none |
-| `DECIDB_FORCE_SOLVER` names a solver DeciDB does not know, or one this installation lacks | Invalid Input | `DECIDB_FORCE_SOLVER names no solver: 'x'` · `DECIDB_FORCE_SOLVER names a solver this installation does not have: 'x'` | none |
 
 **The causes of a solver gap.** Each reads `<cause> is not supported on this installation`. The installation, not a
 solver, is the place, so a user on Gurobi gets an answer to the same query.
@@ -215,9 +214,10 @@ states what is wrong, and stops.
 
 | Message | Kind |
 |---|---|
-| A setting out of range: `decide_frame_limit must be >= 1; got 0.`, `decide_time_limit must be > 0; got 0.0`, `decide_optimality_gap must be >= 0; got -1.0`, `diagnose_detail must be 'summary' or 'full'; got 'x'` | Invalid Input |
+| A setting out of range: `decide_frame_limit must be >= 1; got 0.`, `decide_time_limit must be > 0; got 0.0`, `decide_optimality_gap must be >= 0; got -1.0`, `diagnose_detail must be 'summary' or 'full'; got 'x'`, `decide_solver must be one of 'auto', 'gurobi', 'highs'; got 'x'` | Invalid Input |
+| `decide_solver` names a solver this installation lacks: `decide_solver 'gurobi' is not available on this installation` | Invalid Input |
 | `decide_direct_solve must be off, auto, or require` | Invalid Input |
-| The messages of `decide_direct_solve = 'require'`, `DECIDB_FORCE_SOLVER` and a disabled `decide_optimizer` (§3) | Invalid Input |
+| The messages of `decide_direct_solve = 'require'` and a disabled `decide_optimizer` (§3) | Invalid Input |
 | The solver outcomes and the Gurobi environment (§4) | Invalid Input |
 
 The `decide_debug` setting reads its own items (`decide_debug: unknown item 'x'`); it is a developer setting and states

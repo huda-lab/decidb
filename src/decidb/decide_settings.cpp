@@ -7,33 +7,70 @@
 
 namespace duckdb {
 
-//! The value of a registered setting: each has a default, and its callback refused any value out of its range.
-static Value GetDecideSetting(ClientContext &context, const char *name) {
-	Value value;
-	bool found = context.TryGetCurrentSetting(name, value);
-	D_ASSERT(found && !value.IsNull());
-	(void)found;
-	return value;
+// Each setting has one reader of its value, which refuses a value out of its range. SET reads a value through it before
+// the value is stored, and a query reads the stored one through it again: DuckDB stores a value given when the database
+// opens (`connect(config=...)`) without running the setting's callback.
+
+static double ReadTimeLimit(const Value &value) {
+	if (value.IsNull() || !(value.GetValue<double>() > 0.0)) {
+		throw InvalidInputException("decide_time_limit must be > 0; got %s", value.ToString());
+	}
+	return value.GetValue<double>();
+}
+
+static double ReadOptimalityGap(const Value &value) {
+	if (value.IsNull() || !(value.GetValue<double>() >= 0.0)) {
+		throw InvalidInputException("decide_optimality_gap must be >= 0; got %s", value.ToString());
+	}
+	return value.GetValue<double>();
+}
+
+static DiagnoseDetail ReadDiagnoseDetail(const Value &value) {
+	auto detail = StringUtil::Lower(value.ToString());
+	if (detail == "summary") {
+		return DiagnoseDetail::SUMMARY;
+	}
+	if (detail == "full") {
+		return DiagnoseDetail::FULL;
+	}
+	throw InvalidInputException("diagnose_detail must be 'summary' or 'full'; got '%s'", value.ToString());
+}
+
+static SolverBackend ReadSolver(const Value &value) {
+	auto name = value.ToString();
+	if (StringUtil::CIEquals(name, "auto")) {
+		return SolverBackend();
+	}
+	auto solver = SolverRegistry::Find(name);
+	if (!solver.IsValid()) {
+		string names = "'auto'";
+		for (auto &backend : SolverRegistry::Backends()) {
+			names += string(", '") + backend.Name() + "'";
+		}
+		throw InvalidInputException("decide_solver must be one of %s; got '%s'", names, name);
+	}
+	if (!solver.IsAvailable()) {
+		throw InvalidInputException("decide_solver '%s' is not available on this installation", solver.Name());
+	}
+	return solver;
 }
 
 static void TimeLimitSetCallback(ClientContext &, SetScope, Value &parameter) {
-	if (parameter.IsNull() || !(parameter.GetValue<double>() > 0.0)) {
-		throw InvalidInputException("decide_time_limit must be > 0; got %s", parameter.ToString());
-	}
+	ReadTimeLimit(parameter);
 }
 
 static void OptimalityGapSetCallback(ClientContext &, SetScope, Value &parameter) {
-	if (parameter.IsNull() || !(parameter.GetValue<double>() >= 0.0)) {
-		throw InvalidInputException("decide_optimality_gap must be >= 0; got %s", parameter.ToString());
-	}
+	ReadOptimalityGap(parameter);
 }
 
 static void DiagnoseDetailSetCallback(ClientContext &, SetScope, Value &parameter) {
-	auto detail = StringUtil::Lower(parameter.ToString());
-	if (detail != "summary" && detail != "full") {
-		throw InvalidInputException("diagnose_detail must be 'summary' or 'full'; got '%s'", parameter.ToString());
-	}
-	parameter = Value(detail);
+	ReadDiagnoseDetail(parameter);
+	parameter = Value(StringUtil::Lower(parameter.ToString()));
+}
+
+static void SolverSetCallback(ClientContext &, SetScope, Value &parameter) {
+	ReadSolver(parameter);
+	parameter = Value(StringUtil::Lower(parameter.ToString()));
 }
 
 // A range frame reads, for each window, every row of every position it selects: a frame from `first` to `last` over
@@ -49,6 +86,11 @@ static void FrameLimitSetCallback(ClientContext &, SetScope, Value &parameter) {
 }
 
 void RegisterDecideSettings(DBConfig &config) {
+	config.AddExtensionOption("decide_solver",
+	                          "How a DECIDE query is answered: auto (default) computes the answer without a solver where "
+	                          "it can, and otherwise uses Gurobi if it is installed, else HiGHS; gurobi or highs always "
+	                          "uses that solver.",
+	                          LogicalType::VARCHAR, Value("auto"), SolverSetCallback);
 	config.AddExtensionOption("decide_time_limit",
 	                          "The seconds one solve of a DECIDE query may run. A solve that reaches it stops.",
 	                          LogicalType::DOUBLE, Value::DOUBLE(DECIDE_DEFAULT_TIME_LIMIT_SECONDS),
@@ -70,17 +112,28 @@ void RegisterDecideSettings(DBConfig &config) {
 	    LogicalType::BIGINT, Value::BIGINT(DECIDE_FRAME_LIMIT_DEFAULT), FrameLimitSetCallback);
 }
 
+static Value GetDecideSetting(ClientContext &context, const char *name) {
+	Value value;
+	bool found = context.TryGetCurrentSetting(name, value);
+	D_ASSERT(found);
+	(void)found;
+	return value;
+}
+
+SolverBackend GetDecideSolver(ClientContext &context) {
+	return ReadSolver(GetDecideSetting(context, "decide_solver"));
+}
+
 double GetDecideTimeLimit(ClientContext &context) {
-	return GetDecideSetting(context, "decide_time_limit").GetValue<double>();
+	return ReadTimeLimit(GetDecideSetting(context, "decide_time_limit"));
 }
 
 double GetDecideOptimalityGap(ClientContext &context) {
-	return GetDecideSetting(context, "decide_optimality_gap").GetValue<double>();
+	return ReadOptimalityGap(GetDecideSetting(context, "decide_optimality_gap"));
 }
 
 DiagnoseDetail GetDiagnoseDetail(ClientContext &context) {
-	return GetDecideSetting(context, "diagnose_detail").GetValue<string>() == "full" ? DiagnoseDetail::FULL
-	                                                                                 : DiagnoseDetail::SUMMARY;
+	return ReadDiagnoseDetail(GetDecideSetting(context, "diagnose_detail"));
 }
 
 idx_t GetDecideFrameLimit(ClientContext &context) {

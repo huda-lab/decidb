@@ -1253,18 +1253,8 @@ def test_a_filter_over_a_computed_column_keeps_the_computed_error(decidb_cli):
         )
 
 
-def test_invalid_forced_solver_and_disabled_optimizer_policy(decidb_cli):
-    # DIAGNOSE and a valid forced backend are checked for every rule in the conformance suite
-    # (suites/direct/test_rule_conformance.py).
+def test_a_disabled_decide_optimizer_is_refused(decidb_cli):
     sql = _source_query((2.0, 9.0), 1)
-    invalid = decidb_cli.with_env({"DECIDB_FORCE_SOLVER": "unknown_backend"})
-    invalid.assert_error_at(
-        f"SET decide_direct_solve='auto'; {sql}",
-        kind="Invalid Input Error",
-        at="unknown_backend",
-        word="DECIDB_FORCE_SOLVER names no solver: 'unknown_backend'",
-    )
-
     # A plan the DECIDE optimizer never saw is refused on every path, whichever way the optimizer was switched off.
     refusal = "DECIDE needs the optimizer 'decide_optimizer', which is disabled"
     for mode in ("require", "off"):
@@ -1282,58 +1272,12 @@ def test_invalid_forced_solver_and_disabled_optimizer_policy(decidb_cli):
     )
 
 
-def test_a_forced_solver_the_installation_lacks_is_refused(decidb_exe_path, tmp_path):
-    # Gurobi is a solver DeciDB knows; with no licence this installation does not have it, which is not the unknown
-    # name above.
-    sql = _source_query((2.0, 9.0), 1)
-    forced = without_gurobi(decidb_exe_path, tmp_path, {"DECIDB_FORCE_SOLVER": "gurobi"})
-    assert_error_text(
-        forced(f"SET decide_direct_solve='off'; {sql}").stderr,
-        kind="Invalid Input Error",
-        at="gurobi",
-        word="DECIDB_FORCE_SOLVER names a solver this installation does not have: 'gurobi'",
-    )
-
-
 @pytest.mark.smoke
 def test_an_unknown_direct_solve_mode_is_rejected(decidb_cli):
     result = decidb_cli.execute_raw("SET decide_direct_solve='sometimes'")
     assert_error_text(
         result.stderr, kind="Invalid Input Error", word="decide_direct_solve must be off, auto, or require"
     )
-
-
-def test_an_empty_forced_solver_name_forces_nothing(decidb_cli):
-    # DECIDB_FORCE_SOLVER set to the empty string is no forced backend: direct solve applies under `require`.
-    sql = _source_query((2.0, 9.0, -1.0), 1)
-    unforced = decidb_cli.with_env({"DECIDB_FORCE_SOLVER": ""})
-    assert "S1_UNIFORM_MATROID" in _raw(unforced, f"EXPLAIN {sql}").stdout
-    assert _run(unforced, sql)[0] == _run(decidb_cli, sql, mode="off")[0]
-
-
-def test_an_empty_forced_solver_name_is_no_solver_override_on_the_solver_path_too(decidb_cli):
-    # One reader of DECIDB_FORCE_SOLVER (ForcedSolverName): the solver path picks its backend as it does without the
-    # variable, where it once refused the empty name as "not a solver DeciDB knows".
-    sql = _source_query((2.0, 9.0, -1.0), 1)
-    unforced = decidb_cli.with_env({"DECIDB_FORCE_SOLVER": ""})
-    result = _raw(unforced, sql, mode="off")
-    assert "names no solver" not in result.stderr, result.stderr
-    assert _run(unforced, sql, mode="off")[0] == _run(decidb_cli, sql, mode="off")[0]
-
-
-def test_require_reports_the_conflict_before_it_looks_at_the_forced_backend(decidb_cli):
-    # The solver is chosen lazily, after the policy: `require` beside a backend no solver answers to is the conflict,
-    # not the unknown name, and a query a rule answers never asks for a backend.
-    sql = _source_query((2.0, 9.0), 1)
-    invalid = decidb_cli.with_env({"DECIDB_FORCE_SOLVER": "unknown_backend"})
-    error = _raw(invalid, sql, mode="require").stderr
-    assert_error_text(
-        error,
-        kind="Invalid Input Error",
-        at="require",
-        word="decide_direct_solve is 'require' and DECIDB_FORCE_SOLVER is set",
-    )
-    assert "names no solver" not in error, error
 
 
 def test_a_query_a_rule_answers_loads_no_solver(decidb_cli):

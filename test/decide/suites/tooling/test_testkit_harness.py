@@ -24,7 +24,7 @@ from testkit.harness.cli import DeciDBCli
 from testkit.harness.config import (
     DECIDE_DEBUG_ENV,
     DIRECT_SOLVE_ENV,
-    FORCE_SOLVER_ENV,
+    SOLVER_ENV,
     TIME_SCALE_ENV,
     VERIFY_SERIALIZER_ENV,
     DirectSolve,
@@ -41,7 +41,7 @@ from testkit.judge.errors import INFEASIBLE, assert_verdict
 from testkit.plugins import run_config, skip_audit
 
 #: The switches of the matrix and the time scale: unset before every test of this module.
-SWITCHES = (FORCE_SOLVER_ENV, DIRECT_SOLVE_ENV, VERIFY_SERIALIZER_ENV, DECIDE_DEBUG_ENV, TIME_SCALE_ENV)
+SWITCHES = (SOLVER_ENV, DIRECT_SOLVE_ENV, VERIFY_SERIALIZER_ENV, DECIDE_DEBUG_ENV, TIME_SCALE_ENV)
 
 #: A binary and a database no test runs.
 EXE, DB = "/no/such/decidb", "/no/such/decidb.db"
@@ -79,10 +79,10 @@ def completed(stdout: str = "", stderr: str = "", returncode: int = 0) -> subpro
 SPELLINGS = [
     pytest.param(
         "forced_solver",
-        FORCE_SOLVER_ENV,
+        SOLVER_ENV,
         {"gurobi": Solver.GUROBI, "highs": Solver.HIGHS},
         ["HiGHS", "cplex"],
-        "DECIDB_FORCE_SOLVER must be gurobi or highs, got {!r}",
+        "DECIDB_TEST_SOLVER must be gurobi or highs, got {!r}",
         id="forced_solver",
     ),
     pytest.param(
@@ -136,8 +136,8 @@ def test_run_config_reads_each_accepted_value_of_a_switch_and_rejects_any_other(
         ({DIRECT_SOLVE_ENV: "require"}, "off", "require"),
         ({DIRECT_SOLVE_ENV: ""}, "off", ""),
         (None, "off", "off"),
-        ({FORCE_SOLVER_ENV: "highs"}, "off", "off"),
-        ({FORCE_SOLVER_ENV: "highs"}, None, ""),
+        ({SOLVER_ENV: "highs"}, "off", "off"),
+        ({SOLVER_ENV: "highs"}, None, ""),
     ],
     ids=["overlay", "overlay-empty", "no-overlay-set", "overlay-without-it-set", "overlay-without-it-unset"],
 )
@@ -230,8 +230,8 @@ def test_a_switch_set_after_the_wrapper_was_built_reaches_its_next_query(monkeyp
     ("environment", "overlay", "backend", "direct_solve_on"),
     [
         ({}, None, "gurobi", True),
-        ({FORCE_SOLVER_ENV: "highs"}, None, "highs", False),
-        ({FORCE_SOLVER_ENV: "highs"}, {FORCE_SOLVER_ENV: ""}, "gurobi", True),
+        ({SOLVER_ENV: "highs"}, None, "highs", False),
+        ({SOLVER_ENV: "highs"}, {SOLVER_ENV: ""}, "gurobi", True),
         ({DIRECT_SOLVE_ENV: "off"}, None, "gurobi", False),
         ({DIRECT_SOLVE_ENV: "off"}, {DIRECT_SOLVE_ENV: "auto"}, "gurobi", True),
     ],
@@ -271,7 +271,7 @@ def test_the_backend_and_direct_solve_follow_the_overlay_then_the_environment(
 )
 def test_a_number_range_declaration_resolves_for_the_wrapper(monkeypatch, forced, expect, direct_solve, expected):
     if forced is not None:
-        monkeypatch.setenv(FORCE_SOLVER_ENV, forced)
+        monkeypatch.setenv(SOLVER_ENV, forced)
     assert DeciDBCli(EXE, DB)._number_range_expected(expect, direct_solve) is expected
 
 
@@ -284,14 +284,14 @@ def test_the_wrapper_expects_a_declared_warning_once_per_run_of_the_query(verify
 
 
 def test_a_copy_of_a_checked_wrapper_is_a_checked_wrapper():
-    cli = CheckedCli(EXE, DB, env={FORCE_SOLVER_ENV: "highs"}, verify_serializer=False)
+    cli = CheckedCli(EXE, DB, env={SOLVER_ENV: "highs"}, verify_serializer=False)
     copies = {
         "with_env": cli.with_env({DIRECT_SOLVE_ENV: "off"}),
         "serializer-on": cli.under(Mode(serializer=True)),
         "serializer-off": cli.under(Mode(serializer=False)),
     }
     assert {name: type(copy) for name, copy in copies.items()} == dict.fromkeys(copies, CheckedCli)
-    assert copies["with_env"].env == {FORCE_SOLVER_ENV: "highs", DIRECT_SOLVE_ENV: "off"}
+    assert copies["with_env"].env == {SOLVER_ENV: "highs", DIRECT_SOLVE_ENV: "off"}
     assert [copies[name].verify_serializer for name in copies] == [False, True, False]
 
 
@@ -463,6 +463,6 @@ def test_run_without_a_timeout_waits_for_the_process_whatever_the_scale(monkeypa
 
 
 def test_a_misspelled_switch_stops_the_run_when_pytest_configures(monkeypatch):
-    monkeypatch.setenv(FORCE_SOLVER_ENV, "HiGHS")
-    with pytest.raises(pytest.UsageError, match=r"^DECIDB_FORCE_SOLVER must be gurobi or highs, got 'HiGHS'$"):
+    monkeypatch.setenv(SOLVER_ENV, "HiGHS")
+    with pytest.raises(pytest.UsageError, match=r"^DECIDB_TEST_SOLVER must be gurobi or highs, got 'HiGHS'$"):
         run_config.pytest_configure(SimpleNamespace(stash=pytest.Stash()))

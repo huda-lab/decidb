@@ -16,7 +16,7 @@ It takes no options. Its constants sit at the top of the file:
 | Constant | Value | Meaning |
 |---|---|---|
 | `DATABASE` | `"large"` | which `benchmark/decide/databases/{DATABASE}.db` to run on, and which coefficient tier fills the placeholders |
-| `BACKENDS` | `gurobi`, `highs` | each run forces one with `DECIDB_FORCE_SOLVER` |
+| `BACKENDS` | `gurobi`, `highs` | each run names one with `decide_solver` |
 | `REPEATS` | 3 | passes over the whole query set |
 | `SOLVER_SECONDS` | 300 | the solver's own time limit (`decide_time_limit`); reaching it is a result |
 | `PROCESS_SECONDS` | 420 | hard stop for one process, so one query cannot hang the sweep |
@@ -49,8 +49,8 @@ Each (query, backend, repeat) is one fresh `decidb` process on the database, ope
 then `SELECT count(*) FROM result`. CTAS makes the engine produce every output row without formatting millions of them
 for a terminal. `query_s` is the CLI's reported wall time for that statement, not a sum of spans.
 
-The child environment drops every inherited `DECIDB_*` variable, then sets `DECIDB_FORCE_SOLVER`
-and `DECIDB_PROFILE=1`; the time limit is a `SET` before the measured statement. A run cannot fall back to a backend other than the one
+The child environment drops every inherited `DECIDB_*` variable, then sets
+`DECIDB_PROFILE=1`; the solver and the time limit are `SET` before the measured statement. A run cannot fall back to a backend other than the one
 being measured.
 
 `DECIDB_PROFILE=1` makes the engine print one JSON line per span event to stderr. The script prints

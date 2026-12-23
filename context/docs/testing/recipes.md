@@ -4,7 +4,7 @@ For each kind of change to DeciDB: the files to touch, the test that fails until
 to run. How to write a test function, with a worked example, is [oracle.md](oracle.md) §7; the kit those tests use is
 [design.md](design.md). Paths under `suites/`, `testkit/` and `tools/` are in `test/decide/`. Commands run from the
 repository root after `make release`; the four modes of `test/decide/modes.sh` are no switch,
-`DECIDB_TEST_DIRECT_SOLVE=off`, `DECIDB_VERIFY_SERIALIZER=1` and `DECIDB_FORCE_SOLVER=highs`.
+`DECIDB_TEST_DIRECT_SOLVE=off`, `DECIDB_VERIFY_SERIALIZER=1` and `DECIDB_TEST_SOLVER=highs`.
 
 ## A language construct
 
@@ -55,7 +55,7 @@ repository root after `make release`; the four modes of `test/decide/modes.sh` a
   table, `Solver` and `BACKENDS_WITH_CELLS` agree; `test_the_table_has_a_column_for_each_model_class` until the
   field has its column; `test_the_construct_table_names_each_construct` until the flag is listed. Each cell then passes
   only when the backend solves or refuses as its cell says.
-- **Run.** The conformance file, then `make decide-test` with the backend forced (`DECIDB_FORCE_SOLVER=<name>`); the
+- **Run.** The conformance file, then `make decide-test` with the backend forced (`DECIDB_TEST_SOLVER=<name>`); the
   golden check keeps one baseline per backend (oracle.md §9).
 
 ## A mode or a switch

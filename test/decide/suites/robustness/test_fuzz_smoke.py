@@ -5,7 +5,6 @@ The runner's verdicts are pinned one branch at a time, the CLI's outcomes with s
 healthy build never shows (a crash, an INTERNAL error, a hang, a refusal of every query).
 """
 
-import os
 import random
 import re
 import sys
@@ -15,6 +14,7 @@ import pytest
 from fuzz import __main__ as entry
 from fuzz import known, nests, runner
 from fuzz.runner import Case, Expected, Outcome, Reference, judge
+from testkit.harness.config import SOLVER_ENV
 from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.language import (
     PER_ROW,
@@ -49,11 +49,15 @@ SEEDS = {
 
 
 def stand_in(tmp_path, monkeypatch, body: str) -> None:
-    """A CLI that reads its script and does ``body``, in place of the real one."""
+    """A CLI that reads its script into ``$script`` and does ``body``, in place of the real one."""
     exe = tmp_path / "decidb"
-    exe.write_text(f"#!/bin/sh\ncat > /dev/null\n{body}\n")
+    exe.write_text(f"#!/bin/sh\nscript=$(cat)\n{body}\n")
     exe.chmod(0o755)
     monkeypatch.setenv("DECIDB_EXE_PATH", str(exe))
+
+
+#: A stand-in's body that answers only the probe for Gurobi, the one script that names a solver here.
+ANSWERS_THE_PROBE = """case "$script" in *decide_solver=*) ;; *) echo 'INTERNAL Error: a stand-in' >&2 ;; esac"""
 
 
 @pytest.mark.parametrize("name", runner.MODULES)
@@ -156,7 +160,7 @@ def test_a_refusal_passes_where_its_shape_is_refused(tmp_path, monkeypatch):
     """A CLI that refuses every query as fractional is right on a nest that holds an AVG compared by ``<>``; elsewhere
     a refusal is a false error (``test_judge``)."""
     stand_in(tmp_path, monkeypatch, "echo \"Binder Error: 'avg(x)' can take fractional values\" >&2; exit 1")
-    assert set(runner.check_seed("nests", None, {}, 7).counts) == {"refused"}
+    assert set(runner.check_seed("nests", None, None, 7).counts) == {"refused"}
 
 
 @pytest.mark.parametrize(
@@ -170,7 +174,7 @@ def test_a_refusal_passes_where_its_shape_is_refused(tmp_path, monkeypatch):
 def test_execute_reads_a_failing_cli(tmp_path, monkeypatch, body, kind, timeout):
     stand_in(tmp_path, monkeypatch, body)
     monkeypatch.setattr(runner, "_TIMEOUT", timeout)
-    assert runner.execute("SELECT 1;", None).kind == kind
+    assert runner.execute("SELECT 1;").kind == kind
 
 
 def test_an_oracle_that_fails_is_a_finding(monkeypatch):
@@ -178,7 +182,7 @@ def test_an_oracle_that_fails_is_a_finding(monkeypatch):
         raise KeyError("a reading the oracle does not have")
 
     monkeypatch.setattr(Reference, "expected", fails)
-    report = runner.check_seed("frames", None, {}, 1)
+    report = runner.check_seed("frames", None, None, 1)
     assert [failure.category for failure in report.failures] == ["oracle-error"]
     assert report.failures[0].script.startswith("SET threads=1;")
 
@@ -200,8 +204,8 @@ def test_a_failure_prints_a_script_the_cli_runs(monkeypatch, capsys):
     seeds = [int(seed) for seed in re.findall(r"^-- \S+: python -m fuzz frames --seed (\d+) --count 1", printed, re.M)]
     assert set(seeds) == {first, second} and seeds == sorted(seeds), seeds
     assert f"python -m fuzz frames --seed {first} --count 1 --broken one-further --solver highs (" in printed
-    script = re.search(r"^-- run with DECIDB_FORCE_SOLVER=highs\nSET threads=1;\n.*?(?=\n\n|\Z)", printed, re.S | re.M)
-    assert runner.execute(script.group(0), dict(os.environ, DECIDB_FORCE_SOLVER="highs")).kind == "answer"
+    script = re.search(r"^SET threads=1;\n[^\n]+\nSET decide_solver='highs';\n.*?(?=\n\n|\Z)", printed, re.S | re.M)
+    assert runner.execute(script.group(0)).kind == "answer"
 
 
 @pytest.mark.parametrize("category, status", [("internal", 0), ("wrong-answer", 1)])
@@ -217,8 +221,8 @@ def test_a_recorded_failure_fails_no_run(tmp_path, monkeypatch, capsys, category
     }
     record = {("frames", "gurobi", category): (1,)}
     monkeypatch.setattr(known, "DEFECTS", {"D9": ("a decoy", decoy), "D0": ("a stand-in", record)})
-    monkeypatch.delenv("DECIDB_FORCE_SOLVER", raising=False)
-    stand_in(tmp_path, monkeypatch, "[ -n \"$DECIDB_FORCE_SOLVER\" ] || echo 'INTERNAL Error: a stand-in' >&2")
+    monkeypatch.delenv(SOLVER_ENV, raising=False)
+    stand_in(tmp_path, monkeypatch, ANSWERS_THE_PROBE)
     monkeypatch.setattr(sys, "argv", "fuzz frames --seed 1 --count 1 --jobs 1".split())
     assert entry.main() == status
     printed = capsys.readouterr().out
@@ -251,8 +255,8 @@ def test_a_broken_oracle_meets_no_record(tmp_path, monkeypatch, capsys):
     """A broken oracle's mismatches are what the run looks for, so a record of the same failure does not excuse one, and
     a record it does not meet is not a fixed seed."""
     monkeypatch.setattr(known, "DEFECTS", {"D0": ("a stand-in", {("frames", "gurobi", "internal"): (1,)})})
-    monkeypatch.delenv("DECIDB_FORCE_SOLVER", raising=False)
-    stand_in(tmp_path, monkeypatch, "[ -n \"$DECIDB_FORCE_SOLVER\" ] || echo 'INTERNAL Error: a stand-in' >&2")
+    monkeypatch.delenv(SOLVER_ENV, raising=False)
+    stand_in(tmp_path, monkeypatch, ANSWERS_THE_PROBE)
     monkeypatch.setattr(sys, "argv", "fuzz frames --seed 1 --count 1 --jobs 1 --broken one-further".split())
     assert entry.main() == 1
     printed = capsys.readouterr().out
@@ -270,7 +274,7 @@ def test_a_run_names_the_solver_it_solves_with(tmp_path, monkeypatch, forced, bo
     """``known.py`` records a failure under the solver that ran, so ``--solver gurobi`` and the CLI's own choice of
     Gurobi meet the same record, and a host without Gurobi meets the HiGHS ones."""
     stand_in(tmp_path, monkeypatch, body)
-    assert runner.solver_of({"DECIDB_FORCE_SOLVER": forced} if forced else {}) == solver
+    assert runner.solver_of(forced) == solver
 
 
 def test_an_unknown_broken_oracle_is_refused(monkeypatch):

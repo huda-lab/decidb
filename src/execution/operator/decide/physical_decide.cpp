@@ -582,7 +582,7 @@ SinkFinalizeType PhysicalDecide::FinalizeSolveResult(ClientContext &context, Dec
 	bool can_prompt = stdin_is_tty;
 	// The backend the primary solve ran on, named at plan time. Asking
 	// SelectSolverBackend() again here would be a second, independent answer —
-	// harmless while selection reads only the environment, but wrong the moment it
+	// harmless while selection reads only the installation, but wrong the moment it
 	// depends on the model, because the elastic re-solves would then run on a
 	// different solver than the one that produced the failure being diagnosed.
 	SolverBackend backend = PlannedSolverBackend();

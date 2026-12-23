@@ -141,7 +141,7 @@ closed would be a permanent false negative.
 
 A flag is only worth a field if it is A/B-verifiable: forcing the construct back down
 its lowering path must reach the same optimum. `DECIDB_NATIVE_CONSTRUCTS=off` is how
-that is checked — a test-only switch, mirroring `DECIDB_FORCE_SOLVER`, that turns every
+that is checked — a test-only switch that turns every
 construct capability off so both arms run on one machine. It is applied **centrally**,
 in `SolverBackend::Constructs()`, which is why that accessor returns by value: the
 switch is part of the capability contract, so every registered backend inherits it
@@ -182,18 +182,12 @@ rewriting one known construct and reads its flag directly, and `not_equal` has n
 
 ### Selection
 
-`SelectSolverBackend()`:
-
-1. `DECIDB_FORCE_SOLVER=<registered name>` pins the backend, matched
-   case-insensitively. This is a **test-only** override used by
-   `test/decide/conftest.py` (`decidb_cli_highs` / `decidb_cli_gurobi`) to exercise
-   both backends on one host. Forcing a backend that is unavailable throws, and so does
-   a name no backend answers to — the error lists the valid names. An unrecognized name
-   is refused rather than ignored: anything that pins the backend is asking for one
-   specific solver, so falling through would run the host default under a name
-   promising otherwise, and a typo in a fixture would look like a passing test of a
-   backend that never ran.
-2. Otherwise, the first available entry in registry order.
+1. The setting `decide_solver` names the backend, matched case-insensitively against the registry
+   (`ReadSolver`, `decide_settings.cpp`). `SET` refuses a name no backend answers to and one this
+   installation lacks, so a query never runs on another solver than the one it was given. DuckDB stores
+   a value given when the database opens (`connect(config=...)`) without running the setting's
+   callback, so the query that reads the setting checks it too.
+2. Under `auto`, `SelectSolverBackend()` takes the first available entry in registry order.
 
 Selection is **not** cost-based, and it does not inspect the model.
 

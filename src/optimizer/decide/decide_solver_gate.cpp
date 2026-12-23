@@ -185,8 +185,8 @@ void RequireDecideSolverSupport(const LogicalDecide &op, const DecideTree &tree)
 }
 
 void ThrowDecideSolverGap(const string &cause, optional_idx place) {
-	// The one text: the installation is the place, so a host with the solver (or one forced off it by
-	// DECIDB_FORCE_SOLVER) answers the same query.
+	// The one text: the installation is the place, so a host with the solver (or one whose
+	// `decide_solver` names another) answers the same query.
 	throw NotImplementedException(place, cause + " is not supported on this installation");
 }
 

@@ -570,7 +570,7 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
   see it). A new rule's suite imports the scaffold (`../architecture/rules.md`, item 2).
 - **Matrix script.** `test/decide/run_direct_matrix.sh` runs the five checks and prints one summary line each, for
   example `auto: exit 0; 3089 passed, 0 xfailed, 0 failed (3089 outcomes)`; the outcome totals of the modes should
-  agree. The script clears `DECIDB_FORCE_SOLVER`, `DECIDB_VERIFY_SERIALIZER` and `DECIDB_TEST_DIRECT_SOLVE` for every
+  agree. The script clears `DECIDB_TEST_SOLVER`, `DECIDB_VERIFY_SERIALIZER` and `DECIDB_TEST_DIRECT_SOLVE` for every
   check, and each pytest mode sets only its own switch, so a check runs what its name says whatever the caller's shell
   exports; any other `DECIDB_` variable stays on. A check passes when its command exits 0, whatever its log prints.
   The script exits 0 only when every check does; its second-to-last line names the failed checks (`failed: highs

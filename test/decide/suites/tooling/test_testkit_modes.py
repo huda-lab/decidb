@@ -4,7 +4,7 @@ mode, ``mode_cli`` and ``unforced_solver``; and the scan that finds a test file 
 names it.
 
 No test starts DeciDB. A wrapper is built on a binary that is never run, and ``dump_model``'s process is a stand-in that
-records what it was given; the CLI fixtures' wrappers are only compared. A test that reads ``DECIDB_FORCE_SOLVER`` sets
+records what it was given; the CLI fixtures' wrappers are only compared. A test that reads ``DECIDB_TEST_SOLVER`` sets
 or removes it first, with a ``MonkeyPatch`` of its own, so every test reads the same in each mode of the matrix.
 """
 
@@ -21,7 +21,7 @@ from testkit.cases.checked_cli import CheckedCli
 from testkit.harness import cli as cli_module
 from testkit.harness.config import (
     DIRECT_SOLVE_ENV,
-    FORCE_SOLVER_ENV,
+    SOLVER_ENV,
     NATIVE_CONSTRUCTS_ENV,
     DirectSolve,
     Mode,
@@ -34,7 +34,7 @@ EXE, DB = "/no/such/decidb", "/no/such/decidb.db"
 
 #: Each field of ``Mode``, the variable DeciDB or the wrapper reads for it, and each member with its spelling.
 FIELDS = [
-    ("solver", "DECIDB_FORCE_SOLVER", Solver, {Solver.GUROBI: "gurobi", Solver.HIGHS: "highs"}),
+    ("solver", "DECIDB_TEST_SOLVER", Solver, {Solver.GUROBI: "gurobi", Solver.HIGHS: "highs"}),
     (
         "direct",
         "DECIDB_TEST_DIRECT_SOLVE",
@@ -79,7 +79,7 @@ def test_a_mode_that_names_no_field_sets_no_variable():
 def test_a_mode_of_every_field_sets_every_variable():
     mode = Mode(solver=Solver.HIGHS, direct=DirectSolve.OFF, native=Native.FORCE)
     assert mode.to_env() == {
-        "DECIDB_FORCE_SOLVER": "highs",
+        "DECIDB_TEST_SOLVER": "highs",
         "DECIDB_TEST_DIRECT_SOLVE": "off",
         "DECIDB_NATIVE_CONSTRUCTS": "force",
     }
@@ -87,21 +87,21 @@ def test_a_mode_of_every_field_sets_every_variable():
 
 @pytest.mark.parametrize("verify", [False, True], ids=["serializer-off", "serializer-on"])
 def test_under_is_with_env_of_the_modes_overlay(verify):
-    cli = CheckedCli(EXE, DB, env={FORCE_SOLVER_ENV: "gurobi"}, verify_serializer=verify)
+    cli = CheckedCli(EXE, DB, env={SOLVER_ENV: "gurobi"}, verify_serializer=verify)
     under = cli.under(Mode(solver=Solver.HIGHS, native=Native.OFF))
-    with_env = cli.with_env({"DECIDB_FORCE_SOLVER": "highs", "DECIDB_NATIVE_CONSTRUCTS": "off"})
+    with_env = cli.with_env({"DECIDB_TEST_SOLVER": "highs", "DECIDB_NATIVE_CONSTRUCTS": "off"})
     assert (type(under), under.exe, under.db, under.verify_serializer) == (CheckedCli, EXE, DB, verify)
     assert (type(with_env), with_env.exe, with_env.db, with_env.verify_serializer) == (CheckedCli, EXE, DB, verify)
     assert list(under.env.items()) == list(with_env.env.items())
     assert [type(value) for value in under.env.values()] == [str, str]
-    assert cli.env == {FORCE_SOLVER_ENV: "gurobi"}
+    assert cli.env == {SOLVER_ENV: "gurobi"}
 
 
 @pytest.mark.parametrize("serializer", [False, True], ids=["serializer-off", "serializer-on"])
 def test_under_a_mode_that_names_the_serializer_pins_it(serializer):
-    cli = CheckedCli(EXE, DB, env={FORCE_SOLVER_ENV: "gurobi"}, verify_serializer=not serializer)
+    cli = CheckedCli(EXE, DB, env={SOLVER_ENV: "gurobi"}, verify_serializer=not serializer)
     under = cli.under(Mode(serializer=serializer))
-    assert (type(under), under.env, under.verify_serializer) == (CheckedCli, {FORCE_SOLVER_ENV: "gurobi"}, serializer)
+    assert (type(under), under.env, under.verify_serializer) == (CheckedCli, {SOLVER_ENV: "gurobi"}, serializer)
     assert cli.verify_serializer is not serializer
 
 
@@ -115,15 +115,15 @@ def test_dump_model_runs_its_query_under_direct_solve_off(monkeypatch, tmp_path)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(cli_module, "run", stand_in)
-    overlay = {"DECIDB_TEST_DIRECT_SOLVE": "require", FORCE_SOLVER_ENV: "highs"}
+    overlay = {"DECIDB_TEST_DIRECT_SOLVE": "require", SOLVER_ENV: "highs"}
     cli = CheckedCli(EXE, DB, env=overlay, verify_serializer=False)
     assert cli.dump_model("SELECT 1", tmp_path / "m.dump") == "model\n"
     [(argv, sql, env)] = calls
     assert sql == "SET threads=1; SELECT 1"
     assert argv[:3] == [EXE, DB, "-readonly"] and argv[-2:] == ["-c", sql]
     assert "SET decide_direct_solve='off';" in argv and "SET decide_direct_solve='require';" not in argv
-    assert (env["DECIDB_TEST_DIRECT_SOLVE"], env[FORCE_SOLVER_ENV]) == ("off", "highs")
-    assert cli.env == {"DECIDB_TEST_DIRECT_SOLVE": "require", FORCE_SOLVER_ENV: "highs"}
+    assert (env["DECIDB_TEST_DIRECT_SOLVE"], env[SOLVER_ENV]) == ("off", "highs")
+    assert cli.env == {"DECIDB_TEST_DIRECT_SOLVE": "require", SOLVER_ENV: "highs"}
 
 
 # ---------------------------------------------------------------------------
@@ -143,20 +143,20 @@ def test_mode_cli_is_the_cli_fixture_its_parameter_names(
 
 @pytest.fixture(params=["highs", None], ids=["forced", "unforced"])
 def run_solver(request):
-    """The run's ``DECIDB_FORCE_SOLVER`` for the test, ``highs`` or none, set with a ``MonkeyPatch`` of its own, so
+    """The run's ``DECIDB_TEST_SOLVER`` for the test, ``highs`` or none, set with a ``MonkeyPatch`` of its own, so
     that the test's ``monkeypatch`` holds only what ``unforced_solver`` changed."""
     with pytest.MonkeyPatch.context() as patch:
         if request.param is None:
-            patch.delenv(FORCE_SOLVER_ENV, raising=False)
+            patch.delenv(SOLVER_ENV, raising=False)
         else:
-            patch.setenv(FORCE_SOLVER_ENV, request.param)
+            patch.setenv(SOLVER_ENV, request.param)
         yield request.param
 
 
 def test_unforced_solver_removes_the_runs_forced_solver_until_the_test_ends(run_solver, unforced_solver, monkeypatch):
-    assert FORCE_SOLVER_ENV not in os.environ
+    assert SOLVER_ENV not in os.environ
     monkeypatch.undo()
-    assert os.environ.get(FORCE_SOLVER_ENV) == run_solver
+    assert os.environ.get(SOLVER_ENV) == run_solver
 
 
 # ---------------------------------------------------------------------------
@@ -167,7 +167,7 @@ def test_unforced_solver_removes_the_runs_forced_solver_until_the_test_ends(run_
 SUITES = Path(__file__).resolve().parents[1]
 
 #: Each variable a field of ``Mode`` sets, with that field's enum.
-MODE_ENUMS = {FORCE_SOLVER_ENV: Solver, DIRECT_SOLVE_ENV: DirectSolve, NATIVE_CONSTRUCTS_ENV: Native}
+MODE_ENUMS = {SOLVER_ENV: Solver, DIRECT_SOLVE_ENV: DirectSolve, NATIVE_CONSTRUCTS_ENV: Native}
 
 
 def fetches_by_name(node: ast.AST) -> bool:
@@ -241,12 +241,12 @@ def test_no_test_file_wires_a_mode_by_hand():
         pytest.param('cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}, extra=1)\n', [], id="with-env-keyword"),
         pytest.param('cli.with_env({"DECIDB_NATIVE_CONSTRUCTS": "off"}, env)\n', [], id="with-env-two-arguments"),
         pytest.param(
-            'cli.with_env({"DECIDB_FORCE_SOLVER": "highs", "DECIDB_NATIVE_CONSTRUCTS": "off"})\n',
+            'cli.with_env({"DECIDB_TEST_SOLVER": "highs", "DECIDB_NATIVE_CONSTRUCTS": "off"})\n',
             [],
             id="with-env-two-items",
         ),
         pytest.param('cli.with_env({DIRECT_SOLVE_ENV: "off"})\n', [], id="with-env-key-a-name"),
-        pytest.param('cli.with_env({"DECIDB_FORCE_SOLVER": "unknown_backend"})\n', [], id="with-env-no-member"),
+        pytest.param('cli.with_env({"DECIDB_TEST_SOLVER": "unknown_backend"})\n', [], id="with-env-no-member"),
     ],
 )
 def test_the_scan_finds_each_way_of_wiring_a_mode_by_hand(source, expected):

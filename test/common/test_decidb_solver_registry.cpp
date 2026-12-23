@@ -1,33 +1,11 @@
 #include "catch.hpp"
 
 #include "duckdb/decidb/solver/ilp_solver.hpp"
-#include "duckdb/common/exception.hpp"
 #include "duckdb/decidb/solver/solver_registry.hpp"
+#include "duckdb.hpp"
+#include "duckdb/main/config.hpp"
 
-#include <cstdlib>
 #include <string>
-
-namespace {
-
-// MSVC has neither setenv nor unsetenv. _putenv_s covers both: passing an empty
-// value removes the variable rather than setting it to "".
-void SetEnvVar(const char *name, const char *value) {
-#ifdef _WIN32
-	_putenv_s(name, value);
-#else
-	setenv(name, value, 1);
-#endif
-}
-
-void UnsetEnvVar(const char *name) {
-#ifdef _WIN32
-	_putenv_s(name, "");
-#else
-	unsetenv(name);
-#endif
-}
-
-} // namespace
 
 using namespace duckdb;
 
@@ -103,44 +81,47 @@ TEST_CASE("DeciDB solver registry", "[decidb][solver][registry]") {
 		CHECK(gurobi_classes.miqp);
 	}
 
-	SECTION("selection honors DECIDB_FORCE_SOLVER and refuses a bad name") {
-		// The override is test-only and process-global, so restore it afterwards.
-		const char *saved = std::getenv("DECIDB_FORCE_SOLVER");
-		std::string saved_value = saved ? saved : std::string();
-		bool had_value = saved != nullptr;
-
-		SetEnvVar("DECIDB_FORCE_SOLVER", "HiGHS");
-		CHECK(SelectSolverBackend() == SolverRegistry::Find("highs"));
-
-		// An unrecognized name is refused, not ignored. Falling through would run the
-		// host default under a name promising a specific backend, so a typo in a test
-		// fixture would silently exercise the wrong solver.
-		SetEnvVar("DECIDB_FORCE_SOLVER", "no-such-solver");
-		CHECK_THROWS_AS(SelectSolverBackend(), InvalidInputException);
-
-		if (had_value) {
-			SetEnvVar("DECIDB_FORCE_SOLVER", saved_value.c_str());
-		} else {
-			UnsetEnvVar("DECIDB_FORCE_SOLVER");
+	SECTION("the backend DeciDB picks is the first available one") {
+		for (auto &backend : backends) {
+			if (backend.IsAvailable()) {
+				CHECK(SelectSolverBackend() == backend);
+				break;
+			}
 		}
 	}
+}
 
-	SECTION("an empty DECIDB_FORCE_SOLVER pins nothing") {
-		const char *saved = std::getenv("DECIDB_FORCE_SOLVER");
-		std::string saved_value = saved ? saved : std::string();
-		bool had_value = saved != nullptr;
-
-		UnsetEnvVar("DECIDB_FORCE_SOLVER");
-		auto unset_choice = SelectSolverBackend();
-		CHECK(ForcedSolverName().empty());
-		SetEnvVar("DECIDB_FORCE_SOLVER", "");
-		CHECK(ForcedSolverName().empty());
-		CHECK(SelectSolverBackend() == unset_choice);
-
-		if (had_value) {
-			SetEnvVar("DECIDB_FORCE_SOLVER", saved_value.c_str());
-		} else {
-			UnsetEnvVar("DECIDB_FORCE_SOLVER");
-		}
+// DuckDB stores a setting given when the database opens without running its callback, so the query that reads it is what
+// refuses a value out of its range (decide_settings.cpp).
+TEST_CASE("DeciDB settings given when the database opens", "[decidb][settings]") {
+	struct Case {
+		const char *name;
+		const char *refused;
+		const char *message;
+	};
+	const Case cases[] = {
+	    {"decide_solver", "cplex", "decide_solver must be one of 'auto', 'gurobi', 'highs'; got 'cplex'"},
+	    {"decide_time_limit", "0", "decide_time_limit must be > 0; got 0"},
+	    {"decide_optimality_gap", "-1", "decide_optimality_gap must be >= 0; got -1"},
+	    {"diagnose_detail", "x", "diagnose_detail must be 'summary' or 'full'; got 'x'"},
+	};
+	const std::string infeasible = "DIAGNOSE SELECT x FROM range(2) t(i) DECIDE x(BOOL) SUCH THAT sum(x) >= 3";
+	for (auto &item : cases) {
+		DBConfig config;
+		config.SetOptionByName(item.name, Value(item.refused));
+		DuckDB db(nullptr, &config);
+		Connection con(db);
+		auto result = con.Query(infeasible);
+		REQUIRE(result->HasError());
+		CHECK(result->GetError() == std::string("Invalid Input Error: ") + item.message);
 	}
+
+	DBConfig config;
+	config.SetOptionByName("decide_solver", Value("HiGHS"));
+	config.SetOptionByName("decide_time_limit", Value("10"));
+	DuckDB db(nullptr, &config);
+	Connection con(db);
+	auto result = con.Query(infeasible);
+	REQUIRE(!result->HasError());
+	CHECK(result->RowCount() == 1);
 }

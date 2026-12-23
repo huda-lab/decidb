@@ -26,7 +26,7 @@ import pytest
 
 from testkit.oracle.recorder import get_solver
 from testkit.cases.checked_cli import CheckedCli
-from testkit.harness.config import FORCE_SOLVER_ENV
+from testkit.harness.config import SOLVER_ENV
 from testkit.judge.strict import strictly
 
 _TPCH_SF = 0.01
@@ -125,15 +125,14 @@ def decidb_cli(decidb_exe_path, decidb_db_path):
 def decidb_cli_highs(decidb_exe_path, decidb_db_path):
     """CLI wrapper that forces DeciDB to use the HiGHS backend.
 
-    Backed by the ``DECIDB_FORCE_SOLVER=highs`` env var read in
-    ``src/decidb/utility/ilp_solver.cpp``. Use in tests that must verify
+    Its queries run under ``SET decide_solver='highs'``. Use in tests that must verify
     HiGHS-specific error paths (e.g. non-convex QP rejection) on hosts
     where Gurobi is also linked.
     """
     return CheckedCli(
         decidb_exe_path,
         decidb_db_path,
-        env={"DECIDB_FORCE_SOLVER": "highs"},
+        env={SOLVER_ENV: "highs"},
     )
 
 
@@ -151,7 +150,7 @@ def decidb_cli_gurobi(decidb_exe_path, decidb_db_path, _raw_oracle_solver):
     return CheckedCli(
         decidb_exe_path,
         decidb_db_path,
-        env={"DECIDB_FORCE_SOLVER": "gurobi"},
+        env={SOLVER_ENV: "gurobi"},
     )
 
 
@@ -166,12 +165,12 @@ def mode_cli(request):
 
 @pytest.fixture
 def unforced_solver(monkeypatch):
-    """Lets DeciDB pick its own backend, whatever the run forces: ``DECIDB_FORCE_SOLVER`` is removed from the
+    """Lets DeciDB pick its own backend, whatever the run forces: ``DECIDB_TEST_SOLVER`` is removed from the
     environment until the test ends. A module whose tests need DeciDB's own choice declares it with
     ``pytestmark = pytest.mark.usefixtures("unforced_solver")``: the direct-solve suites do, since a forced backend
     leaves no direct path, which ``require`` refuses.
     """
-    monkeypatch.delenv(FORCE_SOLVER_ENV, raising=False)
+    monkeypatch.delenv(SOLVER_ENV, raising=False)
 
 
 @pytest.fixture(autouse=True)

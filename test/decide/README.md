@@ -42,13 +42,13 @@ DECIDE_TEST_JOBS=0 ./test/decide/run_tests.sh   # serial, for readable output or
 | auto | none | DeciDB picks its backend (Gurobi when available); direct solve is on |
 | off | `DECIDB_TEST_DIRECT_SOLVE=off` | direct solve is off, so the solver answers |
 | serializer | `DECIDB_VERIFY_SERIALIZER=1` | DuckDB serializes each bound plan, reads it back and runs the copy |
-| highs | `DECIDB_FORCE_SOLVER=highs` | DeciDB solves with HiGHS |
+| highs | `DECIDB_TEST_SOLVER=highs` | DeciDB solves with HiGHS |
 
-DeciDB reads `DECIDB_FORCE_SOLVER` from its environment, so it reaches every query except those of a test that pins
-its own backend (`decidb_cli_gurobi`, `decidb_cli_highs`). The harness (`testkit/harness/cli.py`) hands the other two
-to each DeciDB process as startup commands (`SET decide_direct_solve`, `PRAGMA verify_serializer`), and does the same
-for `DECIDB_TEST_DECIDE_DEBUG` (`SET decide_debug`). `execute_interactive` and `execute_interrupted` start DeciDB
-without these settings, `execute_counting_cpu` skips the serializer, and `dump_model` always runs with direct solve off,
+DeciDB reads none of these variables. The harness (`testkit/harness/cli.py`) hands each to every DeciDB process as a
+startup command (`SET decide_solver`, `SET decide_direct_solve`, `PRAGMA verify_serializer`), and does the same for
+`DECIDB_TEST_DECIDE_DEBUG` (`SET decide_debug`) and `DECIDB_TEST_TIME_LIMIT` (`SET decide_time_limit`). A test that pins
+its own backend (`decidb_cli_gurobi`, `decidb_cli_highs`) keeps it. `execute_interactive`, `execute_interrupted` and
+`execute_counting_cpu` skip the serializer, and `dump_model` always runs with direct solve off,
 since only the solver path builds a model.
 
 `test/decide/modes.sh` is the one list of the four modes. `test/decide/run_direct_matrix.sh` runs `make decide-test`

@@ -2,8 +2,9 @@
 
 Direct solve answers some DECIDE problems without a solver. When a problem matches a class it can prove, the optimizer
 replaces the DECIDE node with ordinary DuckDB operators (sort, rank, filter) that compute the optimal assignment. Any other
-problem takes the existing solver path, unchanged. It is **on by default** (`decide_direct_solve = 'auto'`); `off` forces
-the solver and `require` raises an error when no rule applies.
+problem takes the existing solver path, unchanged. It is **on by default**; a user who names a solver
+(`SET decide_solver = 'gurobi'` or `'highs'`) turns it off. The tests' switch `decide_direct_solve` has `auto`, `off`
+(always the solver) and `require` (an error when no rule applies).
 
 Fourteen problem classes work: **S1**, "choose K rows by score" (count bounds on one `BOOL` variable); **A1**, "each row
 gets its best value in its own range" (per-row bounds on `BOOL`, `INT` or `REAL` decisions with a linear or one-square

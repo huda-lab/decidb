@@ -57,7 +57,7 @@ DuckDB conventions: PascalCase types and methods, snake_case variables and files
 - **Only when the change is in that area:**
   - serialization (`nodes.json`, `logical_operator.json`, `Serialize`/`Deserialize`):
     `DECIDB_VERIFY_SERIALIZER=1 make decide-test`;
-  - solver backends or model building: `DECIDB_FORCE_SOLVER=highs make decide-test`;
+  - solver backends or model building: `DECIDB_TEST_SOLVER=highs make decide-test`;
   - a direct-solve rule: `DECIDB_TEST_DIRECT_SOLVE=off make decide-test` or `test/decide/run_direct_matrix.sh`.
 - **Coverage:** `make decide-coverage` (8+ min) only in a test-evaluation pass the owner asks for. Read
   `build/coverage/run/report.json`; compare runs with `test/decide/coverage_report.py compare OLD NEW`.

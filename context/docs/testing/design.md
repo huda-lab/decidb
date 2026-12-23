@@ -134,7 +134,7 @@ The run's switches are one value, `RunConfig` (`harness/config.py`), parsed once
 | auto | none |
 | off | `DECIDB_TEST_DIRECT_SOLVE=off` |
 | serializer | `DECIDB_VERIFY_SERIALIZER=1` |
-| highs | `DECIDB_FORCE_SOLVER=highs` |
+| highs | `DECIDB_TEST_SOLVER=highs` |
 
 A test that runs some queries under a mode of its own names it: `decidb_cli.under(Mode(...))`. A test on several
 backends takes `mode_cli` by indirect parametrization. A direct-solve module declares

@@ -280,35 +280,7 @@ SolveModelOptions MakeDiagnosticSolveOptions(const SolveModelOptions &options) {
 	return diagnostic_options;
 }
 
-string ForcedSolverName() {
-	const char *force = std::getenv("DECIDB_FORCE_SOLVER");
-	return force ? string(force) : string();
-}
-
 SolverBackend SelectSolverBackend() {
-	// Test-only override: DECIDB_FORCE_SOLVER=<registered backend name> pins the
-	// backend. Used by the DECIDE test suite (see test/decide/conftest.py fixtures
-	// decidb_cli_highs / decidb_cli_gurobi) to exercise both backends on a single
-	// host.
-	//
-	// A name no backend answers to is REFUSED, not ignored. Anything that sets this
-	// variable is asking for one specific backend, usually to prove something about it;
-	// falling through to auto-selection would run the host default under a name
-	// promising otherwise, and a typo in a fixture would then look like a passing test
-	// of a backend that never ran.
-	auto force = ForcedSolverName();
-	if (!force.empty()) {
-		SolverBackend forced = SolverRegistry::Find(force);
-		if (!forced.IsValid()) {
-			throw InvalidInputException("DECIDB_FORCE_SOLVER names no solver: '%s'", force);
-		}
-		if (!forced.IsAvailable()) {
-			throw InvalidInputException("DECIDB_FORCE_SOLVER names a solver this installation does not have: '%s'",
-			                            forced.Name());
-		}
-		return forced;
-	}
-
 	// Registry order IS preference order; the last entry is always available, which
 	// is what makes selection total.
 	for (auto &backend : SolverRegistry::Backends()) {

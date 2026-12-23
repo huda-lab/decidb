@@ -483,13 +483,9 @@ CASES: dict[str, ErrorCase] = {
 
 #: A row an existing test reaches with a process trick or a long solve: its key, and the id of that test.
 REACHED_BY: dict[str, str] = {
-    # The process's DECIDB_FORCE_SOLVER names no backend, which no Mode holds.
-    "DECIDB_FORCE_SOLVER names no solver: 'x'": (
-        "suites/direct/test_user_facing.py::test_invalid_forced_solver_and_disabled_optimizer_policy"
-    ),
     # A one-second limit on a solve that needs more.
     "the DECIDE query reached the time limit": (
-        "suites/pipeline/s07_solver/test_time_limit.py::TestTimeLimit::test_env_var_surfaces_friendly_error"
+        "suites/pipeline/s07_solver/test_time_limit.py::TestTimeLimit::test_a_short_limit_surfaces_the_time_limit_error"
     ),
     # A HiGHS QP over 9,000 rows that HiGHS gives up on.
     "the DECIDE query could not be solved: <status>": (

@@ -171,24 +171,22 @@ def test_a_bound_no_value_meets_holds_over_no_rows(decidb_cli, mode):
     ],
 )
 def test_the_direct_rules_and_the_solver_agree_on_a_bound_no_value_meets(
-    decidb_cli, monkeypatch, decide, clauses, objective
+    decidb_cli, unforced_solver, decide, clauses, objective
 ):
     # `require` proves a rule applied. A forced solver backend rejects `require`, so the run that forces one leaves it
     # unset here.
-    monkeypatch.delenv("DECIDB_FORCE_SOLVER", raising=False)
     sql = f"SELECT id, x FROM {_SOURCE} DECIDE {decide} SUCH THAT {clauses} {objective}"
     for mode in ("off", "require"):
         decidb_cli.assert_error(f"SET decide_direct_solve='{mode}'; {sql}", verdict=INFEASIBLE)
 
 
 @pytest.mark.parametrize("bound", ["x >= (SELECT 2)"])
-def test_bool_bound_outside_domain_unfolded_spelling_is_read_per_row(decidb_cli, monkeypatch, bound):
+def test_bool_bound_outside_domain_unfolded_spelling_is_read_per_row(decidb_cli, unforced_solver, bound):
     # A bound is folded into the variable's box by value (D41), so arithmetic no longer keeps it out; a scalar subquery
     # does, being no constant at plan time. S1's direct solve then reads it per row, finds no value of x allowed, and
     # raises the infeasible error the solver raises. `require`
     # proves direct solve applied, because a declined query would raise the "did not apply" error instead. A forced
     # solver backend rejects `require`, so the run that forces one leaves it unset here.
-    monkeypatch.delenv("DECIDB_FORCE_SOLVER", raising=False)
     sql = f"""
         SELECT id, x FROM (
             SELECT * FROM {_SOURCE}

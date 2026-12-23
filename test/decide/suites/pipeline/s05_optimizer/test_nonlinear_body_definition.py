@@ -531,7 +531,7 @@ _REFUSAL_CASES = [
     ),
     (
         "MIN on HiGHS",
-        {"DECIDB_FORCE_SOLVER": "highs"},
+        {"DECIDB_TEST_SOLVER": "highs"},
         "x(REAL)",
         "x <= 7",
         "MINIMIZE min(power(x, 2))",
@@ -539,7 +539,7 @@ _REFUSAL_CASES = [
     ),
     (
         "SUM beside a MIN or MAX",
-        {"DECIDB_FORCE_SOLVER": "highs"},
+        {"DECIDB_TEST_SOLVER": "highs"},
         "x(INT)",
         "x <= 7 AND sum(power(x, 2)) + max(x) <= 30",
         "MAXIMIZE sum(x)",
@@ -547,7 +547,7 @@ _REFUSAL_CASES = [
     ),
     (
         "SUM inside a MIN or MAX",
-        {"DECIDB_FORCE_SOLVER": "highs"},
+        {"DECIDB_TEST_SOLVER": "highs"},
         "x(REAL)",
         "x <= 7",
         "MINIMIZE max(per id: sum(power(x, 2)) by (id))",

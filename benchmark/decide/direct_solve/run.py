@@ -8,7 +8,7 @@ Each file in `queries/` is one DECIDE query over the TPC-H tables, with two head
 also returns the objective it reached.
 
 Modes. `direct` pins `decide_direct_solve='require'`, so a query the rule does not take fails instead of using the
-solver. `gurobi` pins `'off'`, forces the backend with `DECIDB_FORCE_SOLVER`, and reports model-build and solve
+solver. `gurobi` pins `decide_solver='gurobi'`, and reports model-build and solve
 time. Every mode runs DuckDB on 32 threads, the most Gurobi uses by default, so both sides have the same cores.
 
 Each measured run is a fresh `decidb` process that only opens the stored database, under `/usr/bin/time`, so its
@@ -140,8 +140,7 @@ def profile_pair(db, direct_sql, hand_sql, threads, repeats, timeout, scratch):
             lines.append(f"PRAGMA enable_profiling='json'; PRAGMA profiling_output='{scratch}/{side}{i}.json';")
             lines.append(sql)
             lines.append("PRAGMA disable_profiling;")
-    env = {k: v for k, v in os.environ.items() if k != "DECIDB_FORCE_SOLVER"}
-    env["DECIDB_PROFILE"] = "1"
+    env = {**os.environ, "DECIDB_PROFILE": "1"}
     try:
         proc = subprocess.run(
             [str(BINARY), str(db), "-readonly", "-noheader", "-csv"],
@@ -244,13 +243,14 @@ def compare(args):
 def run(db, mode, sql, timeout):
     """One fresh process. Returns (wall seconds, peak MiB, status, stdout, stderr); status is None when the run
     finished."""
-    setting = "off" if mode in SOLVERS else "require"
-    env = {k: v for k, v in os.environ.items() if k not in ("DECIDB_FORCE_SOLVER", "DECIDB_PROFILE")}
-    settings = f"SET decide_direct_solve='{setting}'; SET threads=32;"
+    env = {k: v for k, v in os.environ.items() if k != "DECIDB_PROFILE"}
+    settings = "SET threads=32;"
     if mode in SOLVERS:
-        env["DECIDB_FORCE_SOLVER"] = mode
         env["DECIDB_PROFILE"] = "1"
-        settings += f" SET decide_time_limit={timeout * 2};"  # `--timeout` decides, not DeciDB's default limit of 300 s
+        # `--timeout` decides, not DeciDB's default limit of 300 s.
+        settings += f" SET decide_solver='{mode}'; SET decide_time_limit={timeout * 2};"
+    else:
+        settings += " SET decide_direct_solve='require';"
     command = [
         "/usr/bin/time",
         bench.get_time_flag(),

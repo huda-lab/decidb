@@ -43,7 +43,7 @@ which settles two things and records both on the plan:
 
 | Recorded | What it is |
 |---|---|
-| `LogicalDecide::solver_backend_name` | *Which* backend, from `SelectSolverBackend()`. A name, not a handle — see [`../03_logical_plan/done.md`](../03_logical_plan/done.md) §4. |
+| `LogicalDecide::solver_backend_name` | *Which* backend, the one `decide_solver` names, else `SelectSolverBackend()`. A name, not a handle — see [`../03_logical_plan/done.md`](../03_logical_plan/done.md) §4. |
 | `LogicalDecide::use_native_constructs` | *Which constructs the backend can state itself*, read once off that backend's `SolverConstructSupport`. |
 | `LogicalDecide::force_native_constructs` | *The policy* governing them: a declared construct is used unless its lowering is measured faster. False ships; true is the test-only `DECIDB_NATIVE_CONSTRUCTS=force`, which states every declared construct natively. |
 
@@ -139,8 +139,8 @@ different reasons:
   solver: `squaring or multiplying decisions in a constraint is not supported on this installation`
   (`ThrowDecideSolverGap`, one text; `../../language/errors.md` § 3). The installation is the place, so a host with the
   solver answers the same query. The caret is on the clause: `FirstQuadraticClauseLocation` reads the span of the first
-  clause with a product group, and asserts the query has one. `DECIDB_FORCE_SOLVER` gives the same text, since the
-  forced solver is the installation.
+  clause with a product group, and asserts the query has one. A query whose `decide_solver` names HiGHS
+  gets the same text on a host that has Gurobi.
 - **Not model load.** A refusal there would fire after a full scan and a full model
   build, and nothing about the four classes needs a single row: `quadratic_constraints` is tree shape (a constraint with a product group), `miqp` is declared
   integrality, `nonconvex_quadratic` is judged per product group of the objective

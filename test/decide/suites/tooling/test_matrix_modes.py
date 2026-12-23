@@ -23,7 +23,7 @@ MODES = [
     ("auto", ""),
     ("off", f"{config.DIRECT_SOLVE_ENV}={config.DirectSolve.OFF}"),
     ("serializer", f"{config.VERIFY_SERIALIZER_ENV}=1"),
-    ("highs", f"{config.FORCE_SOLVER_ENV}={config.Solver.HIGHS}"),
+    ("highs", f"{config.SOLVER_ENV}={config.Solver.HIGHS}"),
 ]
 
 
@@ -53,5 +53,5 @@ def test_an_unknown_mode_returns_2_naming_the_labels():
 
 def test_mode_variables_names_each_switchs_variable():
     result = _bash("mode_variables")
-    expected = [config.DIRECT_SOLVE_ENV, config.VERIFY_SERIALIZER_ENV, config.FORCE_SOLVER_ENV]
+    expected = [config.DIRECT_SOLVE_ENV, config.VERIFY_SERIALIZER_ENV, config.SOLVER_ENV]
     assert (result.returncode, result.stdout.splitlines()) == (0, expected), result.stderr

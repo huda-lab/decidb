@@ -17,9 +17,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final, Self, TypeVar
 
-#: Environment variable that forces DeciDB's solver backend for every query (``gurobi`` or ``highs``). DeciDB reads it
-#: itself; unset, it picks its own backend, Gurobi when it is available.
-FORCE_SOLVER_ENV: Final = "DECIDB_FORCE_SOLVER"
+#: Environment variable that sets ``decide_solver`` for every query this wrapper runs (``gurobi`` or ``highs``), so
+#: ``DECIDB_TEST_SOLVER=highs`` runs the whole suite on one backend. Unset, DeciDB picks its own, Gurobi when it is
+#: available.
+SOLVER_ENV: Final = "DECIDB_TEST_SOLVER"
 
 #: Environment variable that turns DuckDB's plan round-trip self-check on for every
 #: query this wrapper runs. See ``_VERIFY_SERIALIZER_ARGS`` in ``cli.py``.
@@ -28,7 +29,7 @@ VERIFY_SERIALIZER_ENV: Final = "DECIDB_VERIFY_SERIALIZER"
 #: Environment variable that sets ``decide_direct_solve`` for every query this wrapper runs
 #: (``off``, ``auto`` or ``require``). Direct solve is on by default, so
 #: ``DECIDB_TEST_DIRECT_SOLVE=off`` is how the whole suite is run against the solver alone,
-#: as ``DECIDB_FORCE_SOLVER`` runs it against one backend. A test that sets the mode itself wins.
+#: as ``DECIDB_TEST_SOLVER`` runs it against one backend. A test that sets the mode itself wins.
 DIRECT_SOLVE_ENV: Final = "DECIDB_TEST_DIRECT_SOLVE"
 
 #: Environment variable that sets ``decide_debug`` for every query this wrapper runs, its value the setting (a comma
@@ -42,6 +43,7 @@ TIME_LIMIT_ENV: Final = "DECIDB_TEST_TIME_LIMIT"
 #: The variables that set a DeciDB setting for every query of a wrapper, each with its setting. The wrapper sets them in
 #: SQL when the process starts (``DeciDBCli._setting_args``); DeciDB reads none of the variables.
 SETTING_ENVS: Final = (
+    (SOLVER_ENV, "decide_solver"),
     (DIRECT_SOLVE_ENV, "decide_direct_solve"),
     (DECIDE_DEBUG_ENV, "decide_debug"),
     (TIME_LIMIT_ENV, "decide_time_limit"),
@@ -64,7 +66,7 @@ PER_TEST_ENV: Final = ("PYTEST_CURRENT_TEST",)
 
 
 class Solver(StrEnum):
-    """A backend ``DECIDB_FORCE_SOLVER`` may force."""
+    """A backend ``DECIDB_TEST_SOLVER`` may name."""
 
     GUROBI = "gurobi"
     HIGHS = "highs"
@@ -105,7 +107,7 @@ class Mode:
     def to_env(self) -> dict[str, str]:
         """The overlay that sets the fields this mode names: each field's variable, spelled as its member's value."""
         fields = (
-            (FORCE_SOLVER_ENV, self.solver),
+            (SOLVER_ENV, self.solver),
             (DIRECT_SOLVE_ENV, self.direct),
             (NATIVE_CONSTRUCTS_ENV, self.native),
         )
@@ -132,7 +134,7 @@ class RunConfig:
     def from_env(cls, environ: Mapping[str, str]) -> Self:
         """The one strict parse of the environment. Unset and empty mean the default."""
         return cls(
-            forced_solver=_choice(environ, FORCE_SOLVER_ENV, Solver),
+            forced_solver=_choice(environ, SOLVER_ENV, Solver),
             direct_solve=_choice(environ, DIRECT_SOLVE_ENV, DirectSolve),
             verify_serializer=_flag(environ, VERIFY_SERIALIZER_ENV),
             time_scale=_positive(environ, TIME_SCALE_ENV),

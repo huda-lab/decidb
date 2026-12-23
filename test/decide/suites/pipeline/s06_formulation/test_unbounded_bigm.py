@@ -221,7 +221,7 @@ def test_native_path_reports_unbounded_rather_than_the_integer_ceiling(decidb_cl
 
     Pinned to Gurobi, not just to ``NATIVE_CONSTRUCTS=force``: forcing native only asks
     for the native path where the backend HAS one, and HiGHS does not express ``<>``
-    itself. Under ``DECIDB_FORCE_SOLVER=highs`` this query still lowers and still meets
+    itself. On HiGHS this query still lowers and still meets
     the Big-M refusal above — correct behaviour, and a different test.
     """
     native = decidb_cli_gurobi.under(Mode(native=Native.FORCE))

@@ -11,7 +11,7 @@
 MODES='auto
 off DECIDB_TEST_DIRECT_SOLVE=off
 serializer DECIDB_VERIFY_SERIALIZER=1
-highs DECIDB_FORCE_SOLVER=highs'
+highs DECIDB_TEST_SOLVER=highs'
 
 mode_labels() {
     local label switch labels=""

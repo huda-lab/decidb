@@ -106,11 +106,10 @@ def same_error_on_both_paths(cli, sql, expected, word=None, number_range=False, 
             raise AssertionError(f"[{mode}] {error}") from None
 
 
-def without_gurobi(exe_path, tmp_path, extra_env=None):
-    """Returns `run(sql)`, which runs a statement in a process that cannot reach a Gurobi licence. `extra_env` is set
-    after the `DECIDB_FORCE*` variables are stripped, as in `{"DECIDB_FORCE_SOLVER": "highs"}`."""
-    env = {key: value for key, value in os.environ.items() if not key.startswith(("GRB", "GUROBI", "DECIDB_FORCE"))}
-    env.update(GRB_LICENSE_FILE=str(tmp_path / "missing.lic"), HOME=str(tmp_path), **(extra_env or {}))
+def without_gurobi(exe_path, tmp_path):
+    """Returns `run(sql)`, which runs a statement in a process that cannot reach a Gurobi licence."""
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("GRB", "GUROBI"))}
+    env.update(GRB_LICENSE_FILE=str(tmp_path / "missing.lic"), HOME=str(tmp_path))
 
     def run_sql(sql):
         return subprocess.run([exe_path, "-noheader", "-list", "-c", sql], env=env, capture_output=True, text=True)

@@ -147,7 +147,7 @@ Binaries
 
 ## Stage 07 — Solver
 
-`SelectSolverBackend()` returns Gurobi if available, HiGHS otherwise. Either way
+`decide_solver` is `auto`, so `SelectSolverBackend()` returns Gurobi if available, HiGHS otherwise. Either way
 the result normalizes to `SolverStatus::OPTIMAL` with
 `solution = [1, 0, 1]` and `objective_value = -220`, the value of the minimization.
 

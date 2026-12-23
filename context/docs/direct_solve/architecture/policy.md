@@ -2,7 +2,7 @@
 
 ## The setting
 
-`decide_direct_solve` is validated to `auto`, `off`, or `require`. The mode is resolved when the plan is built; a
+A switch of the tests: a user sets `decide_solver` (`../../language/guide.md` §11). `decide_direct_solve` is validated to `auto`, `off`, or `require`. The mode is resolved when the plan is built; a
 prepared plan keeps its choice until it is rebound.
 
 | Mode | A rule applies | No rule applies |
@@ -11,7 +11,7 @@ prepared plan keeps its choice until it is rebound.
 | `off` | solver | solver |
 | `require` | direct plan | one fixed error, solver never runs |
 
-`DIAGNOSE` and the test-only `DECIDB_FORCE_SOLVER` always use the solver; `require` with either is an error.
+`DIAGNOSE` and a query whose `decide_solver` names a solver always use the solver; `require` with either is an error.
 
 ## Why `auto` is the default
 

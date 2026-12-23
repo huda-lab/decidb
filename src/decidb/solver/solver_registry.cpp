@@ -27,7 +27,7 @@ const SolverBackendInfo REGISTERED_BACKENDS[] = {
      DeterministicNaive::CreateSession},
 };
 
-//! Test-only A/B switch, mirroring DECIDB_FORCE_SOLVER. It is three-valued because the
+//! Test-only A/B switch. It is three-valued because the
 //! shipping policy sits between its two extremes:
 //!
 //!   off     every construct capability is turned off, so the query takes the lowering

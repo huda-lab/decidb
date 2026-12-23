@@ -116,7 +116,7 @@ def run_one(
             ".bail on",
             ".output /dev/null",
             "SET threads=4;",
-            f"SET decide_direct_solve='{'require' if mode == 'direct' else 'off'}';",
+            "SET decide_direct_solve='require';" if mode == "direct" else f"SET decide_solver='{mode}';",
             setup,
             ".output stderr",
             ".print DECIDB_PROFILE_QUERY_BEGIN",
@@ -134,8 +134,6 @@ def run_one(
     )
     environment = {key: value for key, value in os.environ.items() if not key.startswith("DECIDB_")}
     environment["DECIDB_PROFILE"] = "1"
-    if mode != "direct":
-        environment["DECIDB_FORCE_SOLVER"] = mode
     name = f"n{rows}_k{capacity}_w{width}_{pattern}_{source_kind}_{mode}_r{repeat}"
     started = time.monotonic()
     status = "ok"

@@ -822,11 +822,10 @@ def test_rounded_box_is_one_point(decidb_cli, oracle_solver, case):
 
 
 @pytest.mark.parametrize("case", [name for name, spec in _ROUNDED_BOX.items() if "MAX(x)" not in spec[3]])
-def test_rounded_box_is_one_point_on_the_direct_plan(decidb_cli, oracle_solver, monkeypatch, case):
+def test_rounded_box_is_one_point_on_the_direct_plan(decidb_cli, oracle_solver, unforced_solver, case):
     """The direct plan reads the box as the model builder does (`DirectRowBox`): the same table of cases, with direct
     solve required, where A1_SEPARABLE_BOX answers a single-decision box. The auxiliary case has no direct rule."""
     # A process-wide forced HiGHS backend rejects `require`.
-    monkeypatch.delenv("DECIDB_FORCE_SOLVER", raising=False)
     coefficient, rhs, floor, objective, feasible = _ROUNDED_BOX[case]
     query = f"""
         SET decide_direct_solve='require';

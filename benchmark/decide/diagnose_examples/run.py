@@ -8,7 +8,7 @@ so a string literal in an example must not hold one.
 
 For every backend the runner runs the query as written (its rows, or the message the user reads) and prefixed with
 DIAGNOSE (the relation), each in a fresh `decidb` process that only opens the stored database, with
-`DECIDB_FORCE_SOLVER` naming the backend. Settings are otherwise the defaults a user gets, direct solve included. Where
+`decide_solver` naming the backend. Settings are otherwise the defaults a user gets, direct solve included. Where
 the backends' DIAGNOSE relations differ (numbers compared to six significant digits), the report says so. A run past
 `--timeout` is killed with its process group and reported as a timeout.
 
@@ -65,11 +65,8 @@ def prepare(db):
 def run(db, backend, sql, timeout):
     """One fresh process. Returns {"rows": [...]} for a relation, else {"error": message}; either may carry
     "warnings", the other lines the run printed to stderr."""
-    env = {**os.environ, "DECIDB_FORCE_SOLVER": backend}
-    command = [str(BINARY), str(db), "-readonly", "-json", "-c", sql]
-    proc = subprocess.Popen(
-        command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, start_new_session=True
-    )
+    command = [str(BINARY), str(db), "-readonly", "-json", "-c", f"SET decide_solver='{backend}'; {sql}"]
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
     try:
         stdout, stderr = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:

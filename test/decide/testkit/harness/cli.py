@@ -23,7 +23,7 @@ from typing import Final, Self
 from testkit.harness import ledger
 from testkit.harness.config import (
     DIRECT_SOLVE_ENV,
-    FORCE_SOLVER_ENV,
+    SOLVER_ENV,
     SETTING_ENVS,
     VERIFY_SERIALIZER_ENV,
     DirectSolve,
@@ -75,7 +75,7 @@ class DeciDBCli:
     env : dict[str, str] | None
         Extra environment variables overlaid on ``os.environ`` for every
         subprocess invocation. Used by fixtures (e.g. ``decidb_cli_highs``)
-        that pin ``DECIDB_FORCE_SOLVER``. Pass ``None`` to inherit the
+        that pin ``DECIDB_TEST_SOLVER``. Pass ``None`` to inherit the
         parent environment unchanged.
     """
 
@@ -146,7 +146,7 @@ class DeciDBCli:
     def leaves_direct_solve_on(self) -> bool:
         """Does this wrapper's environment let a direct-solve rule answer a query? Not with a forced backend or with
         ``DECIDB_TEST_DIRECT_SOLVE=off`` (a query that sets the mode itself is for its own test to declare)."""
-        return not mode_value(FORCE_SOLVER_ENV, self.env) and mode_value(DIRECT_SOLVE_ENV, self.env) != "off"
+        return not mode_value(SOLVER_ENV, self.env) and mode_value(DIRECT_SOLVE_ENV, self.env) != "off"
 
     def _settled(self, proc: subprocess.CompletedProcess, expect_number_range) -> subprocess.CompletedProcess:
         """``proc`` with the number-range warning settled out of its stderr (see ``_settle_number_range_warning``)."""
@@ -154,9 +154,9 @@ class DeciDBCli:
         return subprocess.CompletedProcess(proc.args, proc.returncode, proc.stdout, stderr)
 
     def backend(self) -> str:
-        """The backend this wrapper's queries run on: the one ``DECIDB_FORCE_SOLVER`` forces, else Gurobi, which an
+        """The backend this wrapper's queries run on: the one ``DECIDB_TEST_SOLVER`` forces, else Gurobi, which an
         unforced run takes and the suite's installation has."""
-        return mode_value(FORCE_SOLVER_ENV, self.env) or "gurobi"
+        return mode_value(SOLVER_ENV, self.env) or "gurobi"
 
     def _argv(self, *args: str) -> list[str]:
         """The CLI invocation, with the round-trip self-check attached when asked for."""

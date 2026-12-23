@@ -13,7 +13,7 @@ solver path answers those queries, so none of them is wrong, only slower.
   change is yours.
 - A task runs only the focused tests its **Done when** names, after `make release`. The full gate runs once where
   the work is combined or committed, not per task: `make decide-test`, `DECIDB_TEST_DIRECT_SOLVE=off make
-  decide-test`, `DECIDB_VERIFY_SERIALIZER=1 make decide-test`, `DECIDB_FORCE_SOLVER=highs make decide-test`, and
+  decide-test`, `DECIDB_VERIFY_SERIALIZER=1 make decide-test`, `DECIDB_TEST_SOLVER=highs make decide-test`, and
   `build/release/test/unittest "[decidb]"`; `test/decide/run_direct_matrix.sh` runs all five and prints one line each
   (about 3 minutes). Doc-only tasks need no checks.
 - Do not loosen or delete a test to make it pass. If a test fails for a reason the task did not predict, stop and report

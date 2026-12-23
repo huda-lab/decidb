@@ -12,6 +12,7 @@
 #pragma once
 
 #include "duckdb/common/common.hpp"
+#include "duckdb/decidb/solver/solver_registry.hpp"
 
 namespace duckdb {
 
@@ -33,8 +34,12 @@ enum class DiagnoseDetail : uint8_t {
 	FULL
 };
 
-//! Register the settings. Each refuses a value out of its range when it is set.
+//! Register the settings. Each refuses a value out of its range when it is set, and one given when the database opened
+//! when a query first reads it.
 void RegisterDecideSettings(DBConfig &config);
+
+//! The solver `decide_solver` names; an invalid handle for `auto`, which leaves the choice to DeciDB.
+SolverBackend GetDecideSolver(ClientContext &context);
 
 double GetDecideTimeLimit(ClientContext &context);
 
