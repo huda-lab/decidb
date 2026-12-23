@@ -36,6 +36,13 @@
         "type": "scalar_function"
     },
     {
+        "name": "__internal_decide_warn_skipped",
+        "parameters": "clause,count,...",
+        "description": "Prints DECIDE's warning of the constraint instances skipped for missing data and returns true",
+        "example": "",
+        "type": "scalar_function"
+    },
+    {
         "name": "error",
         "parameters": "message",
         "description": "Throws the given error message",

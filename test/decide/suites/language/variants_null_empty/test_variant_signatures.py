@@ -14,6 +14,7 @@ Cites: guide §7.1, D67, D70, D71, D72, D83, S3.
 
 import pytest
 
+from testkit.harness.ledger import missing_data
 from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import (
     DEPOTS,
@@ -71,6 +72,7 @@ def _answers(
     shipments=SHIPMENTS,
     decide: str = "ship(INT)",
     decisions=(Decision("ship"),),
+    warnings=(),
 ) -> float:
     """DeciDB's optimum of `ship <= S.demand AND clause_sql`, judged against the oracle's
     reading of `clauses`."""
@@ -79,7 +81,7 @@ def _answers(
     model = ScopedModel(joined(shipments, depots), list(decisions))
     statements = [DEMAND_BOUND, *clauses]
     expected = model.solve(solver, statements, MAXIMIZE_SHIP)
-    rows = aligned(answer(cli, sql), model)
+    rows = aligned(answer(cli, sql, warnings), model)
     assert model.judge(rows, statements, MAXIMIZE_SHIP) == pytest.approx(expected, abs=SOLVER)
     return expected
 
@@ -173,7 +175,7 @@ def test_a_null_variant_skips_its_instance(decidb_cli, scope_solver):
     sql = "per D.region: sum(ship) by (D.region) <= D.capacity"
     both_null = (("D1", "East", "US", None, 8, 0.1, 0.5, 60), ("D2", "East", "CA", None, 12, 0.2, 0.6, 60), DEPOTS[2])
     one_null = (("D1", "East", "US", None, 8, 0.1, 0.5, 60), DEPOTS[1], DEPOTS[2])
-    assert _answers(decidb_cli, scope_solver, sql, [clause], both_null) == 75 + 20
+    assert _answers(decidb_cli, scope_solver, sql, [clause], both_null, warnings=[missing_data(1)]) == 75 + 20
     assert _answers(decidb_cli, scope_solver, sql, [clause], one_null) == 40 + 20
 
 

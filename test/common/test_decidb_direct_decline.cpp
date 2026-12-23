@@ -2497,7 +2497,8 @@ TEST_CASE("S1 and R1 keyed plans answer as the solver does on the same `by` key"
 		auto direct = RunWithMode(con, "require", query);
 		REQUIRE_NO_FAIL(*direct);
 		CHECK(direct->ToString() == solver->ToString());
-		auto plan = RunWithMode(con, "require", "EXPLAIN " + query);
+		// The box form cuts a name across lines where the plan is wide.
+		auto plan = RunWithMode(con, "require", "EXPLAIN (FORMAT JSON) " + query);
 		REQUIRE_NO_FAIL(*plan);
 		CHECK(plan->ToString().find(keyed.rule) != string::npos);
 	}

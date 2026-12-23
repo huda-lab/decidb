@@ -11,6 +11,7 @@ add_library_unity(
   direct_ranked_prefix.cpp
   direct_row_checks.cpp
   direct_runtime_checks.cpp
+  direct_skipped_instances.cpp
   direct_rule_driver.cpp
   direct_expression.cpp
   direct_clause_reader.cpp

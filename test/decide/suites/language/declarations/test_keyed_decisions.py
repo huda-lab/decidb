@@ -18,6 +18,7 @@ Cites: guide §2.3, D5.
 from collections import Counter
 
 import pytest
+from testkit.harness.ledger import missing_data
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 
 from testkit.oracle.encodings import add_ne_indicator
@@ -2105,6 +2106,6 @@ def test_a_row_in_no_class_of_a_keyed_decision_is_not_compared(decidb_cli, oracl
     oracle_solver.add_constraint({"r_1": 1.0, "r_3": 1.0}, "<=", 100.0, name="classes")
     oracle_solver.set_objective({"r_1": 1.0, "r_3": 1.0}, ObjSense.MAXIMIZE)
     result = oracle_solver.solve()
-    rows, cols = decidb_cli.execute(sql)
+    rows, cols = decidb_cli.execute(sql, expect_warnings=[missing_data(1)])
     assert rows == [(1, round(result.variable_values["r_1"])), (2, None), (3, round(result.variable_values["r_3"]))]
     judge_against_oracle(rows, cols, result, by_template({"r": "r_{id}"}))

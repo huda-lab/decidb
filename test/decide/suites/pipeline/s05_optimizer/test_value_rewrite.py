@@ -20,6 +20,7 @@ import pytest
 
 from testkit.judge.answer import judge_rows
 from suites.diagnose.relation import run as run_diagnose
+from testkit.harness.ledger import missing_data
 from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import (
     DEPOTS,
@@ -627,7 +628,7 @@ def test_a_null_helper_key_is_no_group(decidb_cli, scope_solver):
         ORDER BY id"""
     model = ScopedModel(table_rows(columns, rows), SHIP)
     clauses = [SHIP_BOUND, Scoped((X,), "<=", (_ship_reduce(by=("region",), factor=0.6),))]
-    result = aligned(answer(decidb_cli, sql), model, "id")
+    result = aligned(answer(decidb_cli, sql, [missing_data(2)]), model, "id")
     assert model.judge(result, clauses, MAXIMIZE_SHIP) == pytest.approx(
         model.solve(scope_solver, clauses, MAXIMIZE_SHIP)
     )

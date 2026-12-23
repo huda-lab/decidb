@@ -269,11 +269,12 @@ struct DecideKeyGroups {
 //! row in a class there is none. Writes `evaluated`'s row groups, numbered as `groups` numbers them, and
 //! `kept_row_group_ids` (when given, with a `by` key: every kept row). Returns the instances the
 //! clause holds before any with no value is skipped (D90): the groups a class reaches, and one for each class whose
-//! rows reach none (a NULL `by` key), which has no value.
+//! rows reach none (a NULL `by` key), which has no value; `instance_of_row` numbers them, each row's, INVALID_INDEX for
+//! none.
 idx_t GroupRowsByShape(const DecideConstraint &constraint, idx_t num_rows, bool has_local_filters,
                        const vector<bool> &local_row_active, const DecideKeyGroups *groups,
                        const vector<idx_t> &class_of_row, idx_t num_classes, vector<idx_t> *kept_row_group_ids,
-                       EvaluatedClauseColumns &evaluated);
+                       vector<idx_t> &instance_of_row, EvaluatedClauseColumns &evaluated);
 
 //! AVG denominator scaling, shared by the constraint and objective sides: a linear term's coefficient, or a product
 //! group's weight, which multiplies the whole product. The rows a term reads are its filter: a clause's `when` is

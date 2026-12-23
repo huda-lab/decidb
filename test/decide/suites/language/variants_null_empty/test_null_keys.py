@@ -10,6 +10,7 @@ Cites: guide §6.2, guide §7.2, D5.
 
 import pytest
 
+from testkit.harness.ledger import missing_data
 from suites.language.scope_cases import (  # noqa: F401
     aligned,
     answer,
@@ -29,8 +30,8 @@ ROWS = ((1, "a", 5.0), (2, "a", 4.0), (3, None, 3.0), (4, "b", 2.0), (5, None, 1
 MAXIMIZE_PX = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": r["p"]}),))
 
 
-def _judged(cli, solver, sql, model, clauses, objective):
-    result = aligned(answer(cli, sql), model, "id")
+def _judged(cli, solver, sql, model, clauses, objective, warnings=()):
+    result = aligned(answer(cli, sql, warnings), model, "id")
     assert model.judge(result, clauses, objective) == pytest.approx(model.solve(solver, clauses, objective))
     return result
 
@@ -48,7 +49,8 @@ def test_a_null_by_key_leaves_only_that_reducer(decidb_cli, scope_solver):
             (Reduce("sum", lambda r: {"x": 1}, factor=lambda r: 0.5),),
         )
     ]
-    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_PX)
+    # The NULL-`g` rows are one instance: they read one key value.
+    _judged(decidb_cli, scope_solver, sql, model, clauses, MAXIMIZE_PX, [missing_data(1)])
 
 
 def test_a_per_key_that_is_null_on_every_row_has_no_instance(decidb_cli, scope_solver):
@@ -73,7 +75,8 @@ def test_a_keyed_decision_with_a_null_key_is_null_and_skips_its_instance(decidb_
         Scoped((lambda r: {"y": 1},), ">=", (lambda r: {CONSTANT: 1},)),
     ]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"y": r["p"]}),))
-    _judged(decidb_cli, scope_solver, sql, model, clauses, objective)
+    # Each clause has one instance with no decision, which the NULL-`g` rows share.
+    _judged(decidb_cli, scope_solver, sql, model, clauses, objective, [missing_data(2)])
 
 
 def test_avg_over_a_keyed_decision_divides_by_the_rows_with_a_decision(decidb_cli, scope_solver):
@@ -87,7 +90,7 @@ def test_avg_over_a_keyed_decision_divides_by_the_rows_with_a_decision(decidb_cl
         Scoped((Reduce("avg", lambda r: {"y": 1}),), "<=", (lambda r: {CONSTANT: 2},), per=()),
     ]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"y": r["p"]}),))
-    _judged(decidb_cli, scope_solver, sql, model, clauses, objective)
+    _judged(decidb_cli, scope_solver, sql, model, clauses, objective, [missing_data(1)])
 
 
 DEPOT_COLUMNS = ("dk", "region")
@@ -114,7 +117,7 @@ def test_a_relation_key_compares_null_as_a_value_beside_a_written_column(decidb_
     model = ScopedModel(rows, [Decision("y", key=(RelationColumns(("dk", "region")), "g"))])
     clauses = [RowClause(lambda r: {"y": 1}, "<=", lambda r: r["cap"])]
     objective = Objective(ObjSense.MAXIMIZE, rows=lambda r: {"y": r["p"]})
-    result = aligned(answer(decidb_cli, sql), model, "id")
+    result = aligned(answer(decidb_cli, sql, [missing_data(2)]), model, "id")
     assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
     assert model.class_count("y") == 2
 

@@ -38,7 +38,14 @@ from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.tolerance import SOLVER
 from testkit.oracle.model import ObjSense, VarType
 
-from suites.direct.oracle_common import agree_with_oracle, run, same_error_on_both_paths, sql_literal, values_clause
+from suites.direct.oracle_common import (
+    agree_with_oracle,
+    missing_in_rows,
+    run,
+    same_error_on_both_paths,
+    sql_literal,
+    values_clause,
+)
 from testkit.judge.errors import INFEASIBLE
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
@@ -445,16 +452,25 @@ def _coefficients(case_, row):
     return k * m * m, -2.0 * k * m * row["t"] + s
 
 
-def _groups(case_):
-    """The budgets that exist: {key: (rows, lower, upper)}. A group with no limit on either side has no budget."""
+def _limits_of(case_):
+    """Each group of the budget: {key: (rows, lower, upper)}, a limit None on a side that has none."""
     budget = BUDGETS[case_.budget]
     members = {}
     for row in case_.rows:
         key = budget.group(row)
         if key is not None:
             members.setdefault(key, []).append(row)
-    groups = {key: (rows, *budget.limits(rows, case_.rows)) for key, rows in members.items()}
-    return {key: group for key, group in groups.items() if group[1] is not None or group[2] is not None}
+    return {key: (rows, *budget.limits(rows, case_.rows)) for key, rows in members.items()}
+
+
+def _groups(case_):
+    """The budgets that exist: a group with no limit on either side has none."""
+    return {key: group for key, group in _limits_of(case_).items() if group[1] is not None or group[2] is not None}
+
+
+def _missing(case_):
+    """How many instances lack data: a row's NULL end, and a group whose every limit is NULL."""
+    return missing_in_rows(BOXES[case_.box].sql, case_.rows) + len(_limits_of(case_)) - len(_groups(case_))
 
 
 def _solve_with_oracle(oracle_solver, case_):
@@ -497,7 +513,7 @@ def _agree(decidb_cli, oracle_solver, case_, sql):
     def check_assignment(rows, columns, mode):
         _check_assignment(case_, rows, columns, oracle, mode)
 
-    agree_with_oracle(decidb_cli, sql, oracle, check_assignment)
+    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, missing=_missing(case_))
 
 
 @pytest.mark.parametrize("name", sorted(R2_CASES))

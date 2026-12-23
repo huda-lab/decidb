@@ -19,7 +19,7 @@ from testkit.judge.errors import INFEASIBLE, UNBOUNDED, assert_error_text
 from testkit.harness.output import error_kind
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 
-from suites.direct.oracle_common import outcome, without_gurobi
+from suites.direct.oracle_common import json_plan, outcome, path_warnings, without_gurobi
 from testkit.harness.output import INTERNAL_NAME_RE
 from testkit.oracle.tolerance import FLOAT, N1_OBJECTIVE, ORACLE_GAP, SOLVER
 
@@ -389,10 +389,10 @@ def _checked_numbers(plan):
 
 def _r1_too_large_checks(cli, decisions, constraint, objective):
     sql = f"""
-        EXPLAIN SELECT id FROM (VALUES (1, 1.0::DOUBLE, 2.0::DOUBLE), (2, NULL, 3.0), (3, 4.0, 5.0)) t(id, p, q)
+        SELECT id FROM (VALUES (1, 1.0::DOUBLE, 2.0::DOUBLE), (2, NULL, 3.0), (3, 4.0, 5.0)) t(id, p, q)
         DECIDE {decisions} SUCH THAT {constraint} MAXIMIZE SUM({objective})
     """
-    plan = _raw(cli, sql).stdout
+    plan = json_plan(cli, sql)
     assert "R1_CONTINUOUS_KNAPSACK" in plan, plan
     return _checked_numbers(plan)
 
@@ -886,6 +886,9 @@ def test_a2_a_nan_data_bound_is_the_solvers_word_for_word(decidb_cli, declaratio
     )
     direct = _raw(decidb_cli, sql, mode="require").stderr
     _points_at(decidb_cli, sql, "<= cap")
+    # The row in no class has no instance, which the direct path says before it reads the bounds; the solver path refuses
+    # the bound first.
+    direct = decidb_cli.settle_warnings(direct, path_warnings("require", missing=int("NULL" in rows)))
     assert direct == _raw(decidb_cli, sql, mode="off").stderr
 
 
@@ -999,30 +1002,32 @@ def test_s1_source_bound_error_for_a_column_is_the_solvers(decidb_cli):
 
 @pytest.mark.parametrize("cap_type", ["INTEGER", "DOUBLE"])
 def test_s1_null_source_bound_is_no_bound_on_both_paths(decidb_cli, cap_type):
-    """A NULL bound skips its instance (B1): S1 applies and answers like the solver, which
-    alone warns that the clause constrains nothing."""
+    """A NULL bound skips its instance (B1), which both paths say: S1 applies and answers like
+    the solver, which alone warns that the clause constrains nothing."""
     sql = f"""
         SELECT x FROM (
             FROM (VALUES (1,NULL::{cap_type},9.0)) t(id,cap,score)
             DECIDE x(BOOL) SUCH THAT SUM(x)<=cap MAXIMIZE SUM(score*x)
         ) q
     """
-    solver = _run(decidb_cli, sql, mode="off", expect_warnings=["'SUM(x)<=cap' constrains nothing"])
-    assert _run(decidb_cli, sql, mode="require") == solver
+    nothing = ["'SUM(x)<=cap' constrains nothing"]
+    solver, direct = (_run(decidb_cli, sql, mode, path_warnings(mode, nothing, 1)) for mode in ("off", "require"))
+    assert direct == solver
 
 
 @pytest.mark.parametrize("bound", ["TRY_CAST(c AS INTEGER)", "b"], ids=["computed", "column"])
 def test_s1_null_per_row_bound_is_no_bound_on_both_paths(decidb_cli, bound):
-    """A per-row bound that is NULL skips its instance (B1): S1 applies and answers like the
-    solver, which alone warns that the clause constrains nothing."""
+    """A per-row bound that is NULL skips its instance (B1), which both paths say: S1 applies
+    and answers like the solver, which alone warns that the clause constrains nothing."""
     sql = f"""
         SELECT id, x FROM (
             FROM (VALUES (0, 'bad', NULL::BOOLEAN, 5.0)) t(id, c, b, p)
             DECIDE x(BOOL) SUCH THAT x <= {bound} AND SUM(x) <= 1 MAXIMIZE SUM(p*x)
         ) q
     """
-    solver = _run(decidb_cli, sql, mode="off", expect_warnings=[f"'x <= {bound}' constrains nothing"])
-    assert _run(decidb_cli, sql, mode="require") == solver
+    nothing = [f"'x <= {bound}' constrains nothing"]
+    solver, direct = (_run(decidb_cli, sql, mode, path_warnings(mode, nothing, 1)) for mode in ("off", "require"))
+    assert direct == solver
 
 
 def test_r1_budget_limit_error_is_the_solvers(decidb_cli):

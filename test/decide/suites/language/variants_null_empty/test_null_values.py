@@ -19,6 +19,7 @@ import subprocess
 import pytest
 
 from testkit.harness.config import Mode
+from testkit.harness.ledger import missing_data
 from testkit.judge.alignment import by_template
 from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.model import ObjSense, VarType
@@ -50,7 +51,9 @@ def _by_id(*decisions):
 
 def test_a_null_factor_on_an_aggregate_skips_that_rows_instance(decidb_cli, oracle_solver):
     """`c * SUM(x) <= 4` is one constraint per row; row 2's is NULL and skipped."""
-    printed = _answer(decidb_cli, "x", "DECIDE x(INT) SUCH THAT x <= 3 AND c * SUM(x) <= 4 MAXIMIZE SUM(p*x)")
+    printed = _answer(
+        decidb_cli, "x", "DECIDE x(INT) SUCH THAT x <= 3 AND c * SUM(x) <= 4 MAXIMIZE SUM(p*x)", [missing_data(1)]
+    )
     xs = {i: f"x_{i}" for i, _, _ in ROWS}
 
     def build(oracle):
@@ -66,7 +69,12 @@ def test_a_null_factor_on_an_aggregate_skips_that_rows_instance(decidb_cli, orac
 
 def test_a_null_coefficient_of_a_product_of_decisions_skips_its_instance(decidb_cli, oracle_solver):
     """`c * x * y <= 0.5` on row 2 is NULL and skipped, so row 2 takes both."""
-    printed = _answer(decidb_cli, "x, y", "DECIDE x(BOOL), y(BOOL) SUCH THAT c * x * y <= 0.5 MAXIMIZE SUM(p*x + p*y)")
+    printed = _answer(
+        decidb_cli,
+        "x, y",
+        "DECIDE x(BOOL), y(BOOL) SUCH THAT c * x * y <= 0.5 MAXIMIZE SUM(p*x + p*y)",
+        [missing_data(1)],
+    )
     variables = [(f"{d}_{i}", VarType.BINARY, 0, 1) for i, _, _ in ROWS for d in "xy"]
 
     def build(oracle):
@@ -81,7 +89,10 @@ def test_a_null_coefficient_of_a_product_of_decisions_skips_its_instance(decidb_
 def test_a_null_coefficient_in_a_square_skips_its_instance(decidb_cli_gurobi, oracle_solver):
     """`POWER(c*x, 2) <= 4` on row 2 is NULL and skipped, so row 2 takes its cap. A quadratic row needs Gurobi."""
     printed = _answer(
-        decidb_cli_gurobi, "x", "DECIDE x(REAL) SUCH THAT x <= 5 AND POWER(c*x, 2) <= 4 MAXIMIZE SUM(p*x)"
+        decidb_cli_gurobi,
+        "x",
+        "DECIDE x(REAL) SUCH THAT x <= 5 AND POWER(c*x, 2) <= 4 MAXIMIZE SUM(p*x)",
+        [missing_data(1)],
     )
 
     def build(oracle):
@@ -102,7 +113,7 @@ def test_a_null_factor_on_a_squared_sum_skips_the_clause(decidb_cli_gurobi, orac
         decidb_cli_gurobi,
         "x",
         "DECIDE x(REAL) SUCH THAT x <= 5 AND (SELECT NULL::DOUBLE) * SUM(POWER(x, 2)) <= 4 MAXIMIZE SUM(p*x)",
-        ["'(SELECT NULL::DOUBLE) * SUM(POWER(x, 2)) <= 4' constrains nothing"],
+        ["'(SELECT NULL::DOUBLE) * SUM(POWER(x, 2)) <= 4' constrains nothing", missing_data(1)],
     )
 
     def build(oracle):
@@ -162,7 +173,7 @@ def test_a_null_factor_on_a_composed_extremum_skips_the_clause(decidb_cli, oracl
         decidb_cli,
         "x",
         "DECIDE x(INT) SUCH THAT x <= 5 AND (SELECT NULL::DOUBLE) * MAX(x) + MIN(x) <= 3 MAXIMIZE SUM(p*x)",
-        ["'(SELECT NULL::DOUBLE) * MAX(x) + MIN(x) <= 3' constrains nothing"],
+        ["'(SELECT NULL::DOUBLE) * MAX(x) + MIN(x) <= 3' constrains nothing", missing_data(1)],
     )
 
     def build(oracle):
@@ -208,9 +219,12 @@ def test_a_null_bound_in_a_later_window_skips_only_its_own_row(decidb_cli, oracl
     node, not in the window: row 2,500 has no bound of its own and takes 9, and row 452 (2,500 less 2,048) keeps its 5.
     The weights `id + 1` tell the two rows apart, which a swapped mark would leave at the same sum."""
     rows = 3000
-    printed = decidb_cli.execute(f"""SET decide_direct_solve='off';
+    printed = decidb_cli.execute(
+        f"""SET decide_direct_solve='off';
         SELECT id, x FROM (SELECT i AS id, CASE WHEN i = 2500 THEN NULL ELSE 5.0 END AS c FROM range({rows}) r(i)) t
-        DECIDE x(INT) SUCH THAT x <= 9 AND x <= t.c MAXIMIZE SUM((t.id + 1) * x)""")
+        DECIDE x(INT) SUCH THAT x <= 9 AND x <= t.c MAXIMIZE SUM((t.id + 1) * x)""",
+        expect_warnings=[missing_data(1)],
+    )
 
     def build(oracle):
         for i in range(rows):

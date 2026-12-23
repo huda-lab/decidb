@@ -134,7 +134,7 @@ sort to the end.
   `(0.00s)`; use `Total Time`.
 - **Run-time accounts.** Execution records what the data made of each clause (`RewriteAccount::Kind::RUN_TIME`,
   `PhysicalDecide::run_time_accounts`): the variants of its classes (`RecordVariants`, D71), the instances it skipped
-  for having no value (`ReportSkippedInstances`, D90), a helper written where it is read (`ReportInlinedHelpers`,
+  for having no value and how many of them for missing data (`ReportSkippedInstances`, D90, D96), a helper written where it is read (`ReportInlinedHelpers`,
   D89) and an objective that is 0 (`ReportAnEmptyObjective`). `ParamsToString` prints them after the plan's accounts,
   so EXPLAIN ANALYZE shows them and a plain EXPLAIN, which runs nothing, does not. A helper written where it is read
   (`Kind::VALUE_HELPER_INLINED`) replaces the account saying it becomes a helper decision: at planning for a SUM or

@@ -41,6 +41,7 @@ from fractions import Fraction
 
 import pytest
 
+from testkit.harness.ledger import missing_data
 from testkit.harness.output import error_kind
 from testkit.oracle.model import VarType, ObjSense, SolverStatus
 from testkit.judge.answer import judge_rows
@@ -1319,6 +1320,7 @@ def test_a_zero_times_a_column_varies_per_row_as_the_column_does(decidb_cli):
         MAXIMIZE SUM(x)
         ORDER BY id
     """,
+        [missing_data(1)],
     )
 
     def holds(a):

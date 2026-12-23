@@ -192,10 +192,10 @@ class DeciDBCli:
         ``verify_serializer`` the harness runs a query twice, and each run prints its warnings."""
         return ledger.split_warnings(stderr, self._runs())
 
-    def settle_warnings(self, stderr: str, expected: Sequence[str] | int = ()) -> str:
+    def settle_warnings(self, stderr: str, expected: Sequence[str] | ledger.CountedWarnings = ()) -> str:
         """``stderr`` without its DECIDE warnings, after checking each is one the test declared -- a text it holds --
-        and each declared one is printed once; ``expected`` may instead be how many, for a test whose oracle counts
-        them. The warning is part of the output, as the number-range one is."""
+        and each declared one is printed once; ``expected`` may instead be ``CountedWarnings``, for a test whose oracle
+        counts them. The warning is part of the output, as the number-range one is."""
         return ledger.settle_warnings(stderr, expected, self._runs())
 
     def execute(
@@ -204,7 +204,7 @@ class DeciDBCli:
         *,
         timeout: float = 120,
         expect_number_range: bool | dict[str, bool] = False,
-        expect_warnings: Sequence[str] | int = (),
+        expect_warnings: Sequence[str] | ledger.CountedWarnings = (),
     ) -> tuple[list[tuple], list[str]]:
         """Run a SQL query and return ``(rows, column_names)``.
 
@@ -251,7 +251,7 @@ class DeciDBCli:
         *,
         timeout: float = 120,
         expect_number_range: bool | dict[str, bool] = False,
-        expect_warnings: Sequence[str] | int = (),
+        expect_warnings: Sequence[str] | ledger.CountedWarnings = (),
     ) -> str:
         """Run a query with ``DECIDB_DUMP_MODEL`` on and return the dumped model text.
 

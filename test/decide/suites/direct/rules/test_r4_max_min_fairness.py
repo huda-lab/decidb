@@ -25,7 +25,15 @@ import pytest
 
 from testkit.oracle.model import ObjSense, VarType
 
-from suites.direct.oracle_common import agree_with_oracle, run, same_error_on_both_paths, sql_literal, values_clause
+from suites.direct.oracle_common import (
+    agree_with_oracle,
+    missing_in_rows,
+    path_warnings,
+    run,
+    same_error_on_both_paths,
+    sql_literal,
+    values_clause,
+)
 from testkit.judge.errors import INFEASIBLE
 from testkit.judge.alignment import Placed, mapped
 from testkit.judge.answer import judge_against_oracle
@@ -467,16 +475,26 @@ def _sql(case_, wrap="plain"):
     return f"SELECT id, amount FROM (SELECT id, amount FROM (FROM {_source(case_)} {body}) q) p ORDER BY id"
 
 
-def _groups(case_):
-    """The budgets that exist: {key: (rows, limit)}. A group with no limit has no budget."""
+def _limits(case_):
+    """Each group of the budget: {key: (rows, limit)}, the limit None where the data holds none."""
     budget = BUDGETS[case_.budget]
     members = {}
     for row in case_.rows:
         key = budget.group(row)
         if key is not None:
             members.setdefault(key, []).append(row)
-    groups = {key: (rows, budget.limit(rows, case_.rows)) for key, rows in members.items()}
-    return {key: group for key, group in groups.items() if group[1] is not None}
+    return {key: (rows, budget.limit(rows, case_.rows)) for key, rows in members.items()}
+
+
+def _groups(case_):
+    """The budgets that exist: a group with no limit has none."""
+    return {key: group for key, group in _limits(case_).items() if group[1] is not None}
+
+
+def _missing(case_):
+    """How many instances lack data: a decision's NULL capacity, a row in no class, and a group with no limit."""
+    rows_lack = missing_in_rows(BOXES[case_.box].sql, case_.rows, (lambda row: row["k"]) if case_.keyed else None)
+    return rows_lack + len(_limits(case_)) - len(_groups(case_))
 
 
 def _variable(case_, row):
@@ -562,7 +580,7 @@ def _agree(decidb_cli, oracle_solver, case_, wrap="plain"):
     def check_assignment(rows, columns, mode):
         _check_assignment(case_, rows, columns, oracle, mode)
 
-    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, warnings=_warnings(case_))
+    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, warnings=_warnings(case_), missing=_missing(case_))
 
 
 @pytest.mark.parametrize("name", sorted(R4_CASES))
@@ -593,9 +611,10 @@ def test_r4_the_worked_example_gives_three_and_six(decidb_cli, oracle_solver):
 def test_r4_a_min_that_reads_no_row_gives_zero_to_every_row(decidb_cli, name):
     # The solver has no objective then and returns 0; so does the plan, whose rows take the end of their range that
     # uses the least budget.
-    sql = _sql(R4_CASES[name])
+    case_ = R4_CASES[name]
     for mode in ("off", "require"):
-        rows, _ = run(decidb_cli, sql, mode, expect_warnings=_warnings(R4_CASES[name]) if mode == "off" else ())
+        warnings = path_warnings(mode, _warnings(case_), _missing(case_))
+        rows, _ = run(decidb_cli, _sql(case_), mode, expect_warnings=warnings)
         assert [row[1] for row in rows] == [0.0, 0.0], mode
 
 

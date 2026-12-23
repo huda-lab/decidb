@@ -31,6 +31,7 @@ import textwrap
 import pytest
 
 from testkit.harness.config import Mode
+from testkit.harness.ledger import missing_data
 from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- scope_solver is a fixture
 from testkit.oracle.language import CONSTANT, GLOBAL, Decision
@@ -94,8 +95,8 @@ def _num_vars(dump: str) -> int:
     return int(match.group(1))
 
 
-def _answer(cli, sql: str) -> list[dict]:
-    rows, columns = cli.execute(sql)
+def _answer(cli, sql: str, warnings=()) -> list[dict]:
+    rows, columns = cli.execute(sql, expect_warnings=warnings)
     return [dict(zip(columns, row)) for row in rows]
 
 
@@ -378,7 +379,7 @@ def test_a_null_key_value_has_no_decision(decidb_cli, scope_solver):
     objective = Objective(ObjSense.MAXIMIZE, rows=lambda r: {"r": 1})
 
     assert model.class_count("r") == 1
-    answer = _aligned(_answer(decidb_cli, sql), model, "shipmentID")
+    answer = _aligned(_answer(decidb_cli, sql, [missing_data(2)]), model, "shipmentID")
     assert model.judge(answer, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
@@ -523,7 +524,7 @@ def test_unqualified_using_column_is_the_kept_side(decidb_cli, tmp_path):
     side that keeps every row -- the right one after RIGHT JOIN, the left one after LEFT
     JOIN -- as it does anywhere else in the query."""
 
-    def dump(key, depots, join, name):
+    def dump(key, depots, join, name, warnings=()):
         return decidb_cli.dump_model(
             f"""
             SELECT shipmentID, r {_from(depots, join)}
@@ -531,6 +532,7 @@ def test_unqualified_using_column_is_the_kept_side(decidb_cli, tmp_path):
             SUCH THAT r <= 7
             MAXIMIZE SUM(r)""",
             tmp_path / f"{name}.dump",
+            expect_warnings=warnings,
         )
 
     # Two depots have no shipment: RIGHT JOIN keeps them with a NULL shipment side.
@@ -538,13 +540,14 @@ def test_unqualified_using_column_is_the_kept_side(decidb_cli, tmp_path):
     right = dump("depotID", more_depots, "RIGHT JOIN", "right")
     assert right == dump("D.depotID", more_depots, "RIGHT JOIN", "right_depot")
     assert _num_vars(right) == 5
-    # The NULL shipment side is in no class of S.depotID: no decision, and no column.
-    assert _num_vars(dump("S.depotID", more_depots, "RIGHT JOIN", "right_shipment")) == 3
+    # The NULL shipment side is in no class of S.depotID: no decision, no column, and no instance of `r <= 7`.
+    no_class = [missing_data(1)]
+    assert _num_vars(dump("S.depotID", more_depots, "RIGHT JOIN", "right_shipment", no_class)) == 3
     # Only D1 exists: LEFT JOIN keeps every shipment with a NULL depot side.
     left = dump("depotID", DEPOTS[:1], "LEFT JOIN", "left")
     assert left == dump("S.depotID", DEPOTS[:1], "LEFT JOIN", "left_shipment")
     assert _num_vars(left) == 3
-    assert _num_vars(dump("D.depotID", DEPOTS[:1], "LEFT JOIN", "left_depot")) == 1
+    assert _num_vars(dump("D.depotID", DEPOTS[:1], "LEFT JOIN", "left_depot", no_class)) == 1
 
 
 # ---------------------------------------------------------------------------

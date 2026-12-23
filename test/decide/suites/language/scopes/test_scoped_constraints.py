@@ -20,6 +20,7 @@ import math
 import pytest
 
 from testkit.harness.config import Mode
+from testkit.harness.ledger import missing_data
 from testkit.judge.answer import judge_rows
 from suites.diagnose.relation import rows as diagnose_rows
 from suites.diagnose.relation import run as run_diagnose
@@ -60,8 +61,8 @@ def _ship_query(clause: str, shipments=SHIPMENTS, depots=DEPOTS) -> str:
         ORDER BY shipmentID"""
 
 
-def _check_optimum(cli, solver, sql, model, clauses, objective):
-    result = aligned(answer(cli, sql), model)
+def _check_optimum(cli, solver, sql, model, clauses, objective, warnings=()):
+    result = aligned(answer(cli, sql, warnings), model)
     assert model.judge(result, clauses, objective) == pytest.approx(model.solve(solver, clauses, objective))
     return result
 
@@ -677,7 +678,7 @@ def test_a_null_subquery_skips_its_instance(decidb_cli, scope_solver):
         ),
     ]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"ship": 1}),))
-    _check_optimum(decidb_cli, scope_solver, sql, model, clauses, objective)
+    _check_optimum(decidb_cli, scope_solver, sql, model, clauses, objective, [missing_data(1)])
 
 
 # ---------------------------------------------------------------------------

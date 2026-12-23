@@ -59,6 +59,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Iterator, Mapping, Sequence
 
+from testkit.harness.ledger import CountedWarnings
 from testkit.oracle.recorder import RecordingSolver
 from testkit.oracle.model import ObjSense, SolverStatus, VarType
 from testkit.oracle.tolerance import SOLVER
@@ -521,6 +522,31 @@ def _columns_of(expr) -> list[Col]:
     return columns
 
 
+def _reads_a_decision(expr) -> bool:
+    if isinstance(expr, Agg):
+        return _reads_a_decision(expr.operand.body)
+    if isinstance(expr, (At, Range)):
+        return _reads_a_decision(expr.payload)
+    return bool(_parts_of(expr, (Var, Terms))) or any(
+        _reads_a_decision(part) for part in _parts_of(expr, (Agg, At, Range))
+    )
+
+
+def _parts_of(expr, kind) -> list:
+    """The nodes of class ``kind`` in ``expr`` outside every reducer and frame, itself included."""
+    if isinstance(expr, kind):
+        return [expr]
+    if isinstance(expr, Add):
+        parts = expr.terms
+    elif isinstance(expr, Mul):
+        parts = (expr.left, expr.right)
+    elif isinstance(expr, (Abs, Finite)):
+        parts = (expr.operand,)
+    else:
+        return []
+    return [found for part in parts for found in _parts_of(part, kind)]
+
+
 class AnrModel:
     """The rows and decisions of one query, and the instances its clauses generate."""
 
@@ -581,10 +607,79 @@ class AnrModel:
         rows = [t for class_rows in self._split(kept, scoped.per) for t in class_rows]
         return bool(rows) and all(self._form(scoped.body.difference, t, kept) is ABSENT for t in rows)
 
-    def warnings(self, clauses: Sequence[Scope], objective: Objective | None) -> int:
-        """How many DECIDE warnings the query prints: one per clause that constrains nothing, one for an objective
-        that is 0."""
-        return sum(self.emptied(scoped) for scoped in clauses) + self.objective_is_zero(objective)
+    def warnings(self, clauses: Sequence[Scope], objective: Objective | None) -> CountedWarnings:
+        """The DECIDE warnings the query prints: a line per clause that constrains nothing, one for an objective that
+        is 0, and one of the instances skipped for missing data."""
+        return CountedWarnings(
+            sum(self.emptied(scoped) for scoped in clauses) + self.objective_is_zero(objective),
+            sum(self.missing(scoped) for scoped in clauses),
+        )
+
+    def missing(self, scoped: Scope) -> int:
+        """How many instances of ``[when c] [per K]: lhs sense rhs`` have no value because data they read is NULL
+        (D96), and not because the query itself leaves them none (``_empty_by_design``).
+
+        The rows of one instance agree on what tells instances apart: a clause over reducers of one ``by`` key has one
+        per group (its bound is the group's tightest), one that reads a per-row decision one per row, and any other one
+        per signature (D70)."""
+        body, kept = scoped.body.difference, self._root_kept(scoped.when)
+        reducers = [reducer for reducer in _parts_of(body, Agg) if _reads_a_decision(reducer.operand.body)]
+        keys = {reducer.by for reducer in reducers}
+        beside = _parts_of(body, Var) + _parts_of(body, Terms)
+        beside += [frame for frame in _parts_of(body, (At, Range)) if _reads_a_decision(frame)]
+        grouped = len(keys) == 1 and not beside and all(reducer.kind in ("sum", "avg", "count") for reducer in reducers)
+        per_row = any(
+            isinstance(part, Terms) or self.decisions[part.name].key is PER_ROW
+            for part in beside
+            if isinstance(part, (Var, Terms))
+        )
+        instances: dict = {}
+        for number, rows in enumerate(self._split(kept, scoped.per)):
+            in_a_group = grouped and any(_key_of(self.rows[t], *keys) is not None for t in rows)
+            for t in rows:
+                if grouped:
+                    group = _key_of(self.rows[t], *keys)
+                    if group is None and (in_a_group or scoped.per is PER_ROW):
+                        continue  # in no group: the class's instances are the groups it does reach
+                    instance = ("class", number) if group is None else ("group", group)
+                elif per_row and scoped.per is PER_ROW:
+                    instance = t
+                else:
+                    of_class = None if scoped.per is PER_ROW else number
+                    instance = (of_class, self._fields(body, t, kept))
+                instances.setdefault(instance, []).append(t)
+        return sum(
+            all(self._form(body, t, kept) is ABSENT for t in rows)
+            and any(not self._empty_by_design(body, t, kept) for t in rows)
+            for rows in instances.values()
+        )
+
+    def _empty_by_design(self, expr, t, kept) -> bool:
+        """Whether ``expr`` reads, at row ``t``, a frame position its timeline does not have or a reducer whose own
+        ``when`` keeps no row: it has no value there whatever the data holds."""
+        if isinstance(expr, Add):
+            return any(self._empty_by_design(term, t, kept) for term in expr.terms)
+        if isinstance(expr, Mul):
+            return self._empty_by_design(expr.left, t, kept) or self._empty_by_design(expr.right, t, kept)
+        if isinstance(expr, (Abs, Finite)):
+            return self._empty_by_design(expr.operand, t, kept)
+        if isinstance(expr, (At, Range)):
+            if self._place(expr, t, kept) is None:
+                return False  # a NULL key, offset or stride
+            missing, fallback = self._missing(expr, t, kept), expr.fallback is not None
+            if isinstance(expr, At):
+                return bool(missing) and not fallback
+            within, anchor, counts = self._place(expr, t, kept)
+            requested = self._requested(expr, anchor, len(self._timeline(expr.over, kept).peers[within]), counts)
+            return bool(expr.all and missing) or (missing == len(requested) and not (requested and fallback))
+        if isinstance(expr, Agg):
+            group = _key_of(self.rows[t], expr.by)
+            if group is None or expr.kind == "count":
+                return False
+            relation = [u for u in kept if _key_of(self.rows[u], expr.by) == group]
+            read = self._kept(relation, expr.operand.when)
+            return all(self._empty_by_design(expr.operand.body, u, read) for u in read)
+        return False
 
     def objective_is_zero(self, objective: Objective | None) -> bool:
         """Whether the objective is 0 whatever the decisions: every term has no value or a zero factor. DeciDB
@@ -716,6 +811,8 @@ class AnrModel:
             return ("decision", form if form is ABSENT else frozenset(form))
         if isinstance(node, Terms):
             form = self._form(node, t, kept)
+            if form is ABSENT:
+                return ("linear", form)
             return ("linear", frozenset((atom, round(float(c), _DIGITS)) for atom, c in form.items()))
         if isinstance(node, Agg):
             return ("by", _key_of(self.rows[t], node.by))
@@ -735,6 +832,8 @@ class AnrModel:
         the anchor reaches it -- not the value it reads. A fallback with no value there is no
         fallback (D86), so it is no field."""
         timeline = self._timeline(node.over, kept)
+        if t not in timeline.position:
+            return (("within", None),)  # in no timeline (D5)
         within, _ = timeline.position[t]
         fields = [("within", within)]
         relative = node.position.relative if isinstance(node, At) else node.start.relative or node.end.relative
@@ -744,7 +843,7 @@ class AnrModel:
         for count in _counts(node):
             if isinstance(count, Expr):
                 fields.append(("count", tuple(column.at(self.rows[t]) for column in _columns_of(count))))
-        if node.fallback is not None and self._missing(node, t, kept):
+        if node.fallback is not None and self._place(node, t, kept) and self._missing(node, t, kept):
             fallback = self._form(node.fallback, t, kept)
             if fallback is not ABSENT:
                 fields.append(("fallback", _freeze(fallback)))

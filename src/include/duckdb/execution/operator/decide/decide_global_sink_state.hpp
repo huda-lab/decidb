@@ -55,16 +55,18 @@ public:
 	struct ClauseInstances {
 		idx_t grouped = 0;
 		idx_t kept = 0;
+		//! The skipped ones, each by its first row, and those of them skipped for missing data (D96). The two ends of a
+		//! BETWEEN skip instances of one clause, which these tell apart.
+		vector<idx_t> skipped, missing;
+
+		void Add(const ClauseInstances &other) {
+			grouped = MaxValue(grouped, other.grouped);
+			kept = MaxValue(kept, other.kept);
+			skipped.insert(skipped.end(), other.skipped.begin(), other.skipped.end());
+			missing.insert(missing.end(), other.missing.begin(), other.missing.end());
+		}
 	};
 	map<idx_t, ClauseInstances> clause_instances;
-	void CountInstances(idx_t source_clause_id, idx_t grouped, idx_t kept) {
-		if (source_clause_id == DConstants::INVALID_INDEX) {
-			return;
-		}
-		auto &counts = clause_instances[source_clause_id];
-		counts.grouped = MaxValue(counts.grouped, grouped);
-		counts.kept = MaxValue(counts.kept, kept);
-	}
 
 	//! Set when the solve failed under DIAGNOSE: the findings were handed off instead of
 	//! raised, so there is no solution to read back and this operator emits no rows. The

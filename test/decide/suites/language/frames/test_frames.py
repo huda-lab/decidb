@@ -50,6 +50,7 @@ from testkit.oracle.language import (
 )
 from suites.diagnose.relation import rows as diagnose_rows
 from suites.diagnose.relation import run as run_diagnose
+from testkit.harness.ledger import CountedWarnings, missing_data
 from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import (
     answer,
@@ -1429,7 +1430,7 @@ class TestOffsetsAndStrides:
         """Every instance is skipped, as for a column that is NULL everywhere."""
         sql = _counted(f"x <= {count}: t.v) over (t.period within t.product)")
         warning = f"'x <= {count}: t.v) over (t.period within t.product)' constrains nothing"
-        reached = answer(decidb_cli, sql, [warning])
+        reached = answer(decidb_cli, sql, [warning, missing_data(len(COUNTED_ROWS))])
         assert [row["x"] for row in reached] == [9] * len(COUNTED_ROWS)
 
     # Rows 1 to 3 share period 2 of one keyed decision, so they are one position; rows 1 and 3 hold one offset.
@@ -1486,13 +1487,14 @@ class TestOffsetsAndStrides:
         rows = table_rows(COUNTED, COUNTED_ROWS)
         model = AnrModel(rows, [])
 
-        def distance(sql):
-            found = {row["id"]: float(row["x"]) for row in answer(decidb_cli, sql)}
+        def distance(sql, warnings=()):
+            found = {row["id"]: float(row["x"]) for row in answer(decidb_cli, sql, warnings)}
             read = At(previous(K), Col(lambda row: found[row["id"]]), TIMELINE, fallback=Const(0))
             pairs = model._scope_values(read, None, PER_ROW, range(len(rows)))
             return sum((found[rows[t]["id"]] - form.get("", 0.0)) ** 2 for t, form in pairs)
 
-        assert distance(squared) == pytest.approx(distance(pinned), abs=1e-3)
+        no_offset = [missing_data(sum(row["k"] is None for row in rows))]
+        assert distance(squared) == pytest.approx(distance(pinned, no_offset), abs=1e-3)
 
     @pytest.mark.parametrize(
         "clause_sql, message, at",
@@ -3062,7 +3064,8 @@ class TestAFrameBoundReadsOnlyInstances:
         Every instance's left side is NULL, so the oracle holds none (D84): `x <= 100` alone."""
         sql = f"""SELECT id, x {table('t', TIGHT, TIGHT_ROWS)} DECIDE x(REAL) SUCH THAT x <= 100
             AND (SELECT NULL::DOUBLE) * sum(power(x, 2)) by (t.g) = at(previous: t.c) {OVER_S} MAXIMIZE sum(x) ORDER BY id"""
-        rows, cols = decidb_cli_gurobi.execute(sql, expect_warnings=1)
+        groups = len({row[TIGHT.index("g")] for row in TIGHT_ROWS})
+        rows, cols = decidb_cli_gurobi.execute(sql, expect_warnings=CountedWarnings(1, groups))
         oracle_solver.create_model("null_factor_on_a_square")
         for row in TIGHT_ROWS:
             oracle_solver.add_variable(f"x_{row[0]}", VarType.CONTINUOUS, lb=0.0, ub=100.0)

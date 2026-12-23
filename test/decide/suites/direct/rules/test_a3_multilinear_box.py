@@ -27,7 +27,13 @@ from testkit.judge.answer import judge_against_oracle
 from testkit.oracle.tolerance import SOLVER
 from testkit.oracle.model import ObjSense, VarType
 
-from suites.direct.oracle_common import agree_with_oracle, same_error_on_both_paths, sql_literal, values_clause
+from suites.direct.oracle_common import (
+    agree_with_oracle,
+    missing_in_rows,
+    same_error_on_both_paths,
+    sql_literal,
+    values_clause,
+)
 from testkit.judge.errors import INFEASIBLE
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
@@ -315,7 +321,8 @@ def _agree(decidb_cli, oracle_solver, case_, sql):
     def check_assignment(rows, columns, mode):
         _check_assignment(case_, rows, columns, oracle, mode)
 
-    agree_with_oracle(decidb_cli, sql, oracle, check_assignment)
+    missing = missing_in_rows(BOXES[case_.box].sql, case_.rows)
+    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, missing=missing)
 
 
 @pytest.mark.parametrize("name", sorted(A3_CASES))

@@ -6,15 +6,12 @@ this file when it is empty.
 Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `operations/release_workflow.md`. Checks:
 `direct_solve/framework/todo.md` § How to work any task in these todo files.
 
-## 3. Master matches the paper: language (one lane)
-- [ ] PAP-3 Say how many constraint instances a NULL omitted — operations/todo.md § PAP-3
-
 ## 4. Master matches the paper: everything else (parallel: PAP-7 | PAP-8 | PAP-10)
 - [ ] PAP-7 Move DECIDE below a join, or record the gap — operations/todo.md § PAP-7
 - [ ] PAP-8 Check the paper's sections 4 and 5 against the code — operations/todo.md § PAP-8
 - [ ] PAP-10 Commit the results behind the paper's speed figures — operations/todo.md § PAP-10
 
-## 5. Clean up the settings (needs: 3, 4) (one lane)
+## 5. Clean up the settings (needs: 4) (one lane)
 - [ ] SET-1 Keep four settings, and name them for the user — operations/todo.md § SET-1
 - [ ] SET-2 One setting for how a query is answered — operations/todo.md § SET-2 (needs: SET-1)
 - [ ] SET-3 Bound a frame by memory, not by a count — operations/todo.md § SET-3
@@ -26,7 +23,7 @@ Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `op
 ## 7. Build the release (needs: 6) (one lane)
 - [ ] REL-3 Build the draft release — operations/todo.md § REL-3
 
-## 8. The website matches the release (needs: 3, 4, 5) (one lane)
+## 8. The website matches the release (needs: 4, 5) (one lane)
 - [ ] WEB-8 Lead the home page with decision-making — operations/todo.md § WEB-8
 - [ ] WEB-1 Show the DIAGNOSE relation of the release — operations/todo.md § WEB-1
 - [ ] WEB-2 Describe the fourteen problem classes — operations/todo.md § WEB-2

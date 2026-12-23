@@ -69,9 +69,10 @@ def test_the_engine_answers_each_fixture(decidb_cli, scope_solver, case):
     if case.error:
         case.assert_raised(result.stderr)
         return
-    assert result.returncode == 0 and not result.stderr.strip(), result.stderr
     model = case.model()
-    reached = judge_language(model, answer(decidb_cli, case.sql), case.clauses, case.objective)
+    warnings = model.warnings(case.clauses, case.objective)
+    assert result.returncode == 0 and not decidb_cli.settle_warnings(result.stderr, warnings).strip(), result.stderr
+    reached = judge_language(model, answer(decidb_cli, case.sql, warnings), case.clauses, case.objective)
     expected = model.solve(scope_solver, case.clauses, case.objective)
     assert expected.status == SolverStatus.OPTIMAL, expected.status
     assert reached == pytest.approx(expected.objective, abs=SOLVER)

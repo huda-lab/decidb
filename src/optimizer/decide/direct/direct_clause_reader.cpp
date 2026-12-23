@@ -80,7 +80,7 @@ private:
 			return true;
 		}
 		auto &binding = value.Cast<BoundColumnRefExpression>().binding;
-		return std::find(source.not_null.begin(), source.not_null.end(), binding) == source.not_null.end();
+		return !source.HoldsNoNull(binding);
 	}
 
 	//! `filter` without the tests DecideCanonicalizer::SkipNullData added; those that can fail move to `tests`. Null
@@ -165,6 +165,7 @@ private:
 		}
 		if (aggregate.filter) {
 			part.filter = aggregate.filter->Copy();
+			part.when = TakeSkipNullTests(aggregate.filter->Copy(), part.null_tests);
 		}
 		part.qualifier = aggregate.per;
 		splitter.Split(*aggregate.children[0], 1, part.terms);

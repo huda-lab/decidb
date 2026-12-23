@@ -77,6 +77,7 @@ static const StaticFunctionDefinition function[] = {
 	DUCKDB_SCALAR_FUNCTION(InternalDecideBoundDisagreementFun),
 	DUCKDB_SCALAR_FUNCTION(InternalDecideInvalidValueFun),
 	DUCKDB_SCALAR_FUNCTION(InternalDecideWarnNumbersFun),
+	DUCKDB_SCALAR_FUNCTION(InternalDecideWarnSkippedFun),
 	DUCKDB_SCALAR_FUNCTION_SET(InternalDecompressIntegralBigintFun),
 	DUCKDB_SCALAR_FUNCTION_SET(InternalDecompressIntegralHugeintFun),
 	DUCKDB_SCALAR_FUNCTION_SET(InternalDecompressIntegralIntegerFun),

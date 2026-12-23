@@ -852,6 +852,9 @@ def _agree(decidb_cli, oracle_solver, case, wrap="plain", modes=("off", "require
     # An objective whose every coefficient is 0 is 0 whatever the decisions, which the solver path warns of.
     zero = case.get("objective", "score") != "none" and all(float(coefficient(r)) == 0.0 for r in rows_data)
     warnings = ["the objective is 0 whatever the decisions"] if zero else ()
+    # A clause under a `when` has the condition as its fourth part, `<column> IS NOT NULL`, which leaves no NULL to skip.
+    unguarded = [clause[0] for clause in case.get("colcoefficient", ()) if len(clause) == 3]
+    missing = sum(row[column] is None for column in unguarded for row in rows_data)
     agree_with_oracle(
         decidb_cli,
         sql,
@@ -860,6 +863,7 @@ def _agree(decidb_cli, oracle_solver, case, wrap="plain", modes=("off", "require
         modes=modes,
         number_range=writes_number_out_of_range(sql),
         warnings=warnings,
+        missing=missing,
     )
 
 

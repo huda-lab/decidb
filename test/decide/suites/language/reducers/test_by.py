@@ -24,6 +24,7 @@ from suites.language.cases import decidb_feasible, fixing_clauses
 from testkit.judge.answer import judge_rows
 from suites.diagnose.relation import rows as diagnose_rows
 from suites.diagnose.relation import run as run_diagnose
+from testkit.harness.ledger import missing_data
 from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import (
     DEPOTS,
@@ -198,7 +199,7 @@ def test_a_nan_on_a_row_in_no_group_is_never_read(decidb_cli, scope_solver):
         Scoped((lambda r: {"x": 1},), "<=", (Reduce("max", lambda r: {CONSTANT: r["v"]}, by=("g",)),)),
     ]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 1}),))
-    result = aligned(answer(decidb_cli, sql), model, "id")
+    result = aligned(answer(decidb_cli, sql, [missing_data(1)]), model, "id")
     assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 
 
@@ -249,9 +250,10 @@ def test_a_key_that_is_null_on_every_row_is_no_group(decidb_cli, scope_solver):
         ),
     ]
     objective = ScopedObjective(ObjSense.MAXIMIZE, (Reduce("sum", lambda r: {"x": 1}),))
-    # A direct-solve rule answers it silently; the solver path warns that the bound's clause constrains nothing.
+    # Both paths say the two instances are skipped; the solver path alone warns that the clause constrains nothing.
     clause = "x <= max(when t.id > 1: t.v) by (t.g || t.h)"
     warnings = [] if decidb_cli.leaves_direct_solve_on() else [f"'{clause}' constrains nothing"]
+    warnings.append(missing_data(2))
     result = aligned(answer(decidb_cli, sql, warnings), model, "id")
     assert model.judge(result, clauses, objective) == pytest.approx(model.solve(scope_solver, clauses, objective))
 

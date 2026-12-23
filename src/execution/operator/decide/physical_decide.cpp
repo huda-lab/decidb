@@ -342,24 +342,32 @@ void PhysicalDecide::RecordVariants(const DecideSignature &signature, const char
 
 void PhysicalDecide::ReportSkippedInstances(const DecideGlobalSinkState &gstate) const {
 	// A BETWEEN is two comparisons by now, each counted under its own id; the report is one per clause the user wrote,
-	// with the most any of its comparisons holds, as the rows of one comparison are counted.
+	// an instance skipped in either comparison counted once.
 	map<idx_t, DecideGlobalSinkState::ClauseInstances> written;
 	for (auto &half : gstate.clause_instances) {
-		auto &counts = written[WrittenClauseId(display.constraint_sources, half.first)];
-		counts.grouped = MaxValue(counts.grouped, half.second.grouped);
-		counts.kept = MaxValue(counts.kept, half.second.kept);
+		written[WrittenClauseId(display.constraint_sources, half.first)].Add(half.second);
 	}
+	auto distinct = [](vector<idx_t> &rows) {
+		std::sort(rows.begin(), rows.end());
+		return NumericCast<idx_t>(std::unique(rows.begin(), rows.end()) - rows.begin());
+	};
+	vector<pair<string, idx_t>> missing;
 	for (auto &entry : written) {
 		auto &counts = entry.second;
-		if (counts.kept >= counts.grouped) {
+		const auto skipped = distinct(counts.skipped);
+		if (skipped == 0) {
 			continue;
 		}
-		const idx_t skipped = counts.grouped - counts.kept;
-		RecordRunTimeAccount(
-		    entry.first,
-		    counts.grouped == 1
-		        ? string("its one instance has no value and is skipped")
-		        : StringUtil::Format("%llu of %llu instances have no value and are skipped", skipped, counts.grouped));
+		const auto missing_here = distinct(counts.missing);
+		missing.emplace_back(WrittenClause(entry.first), missing_here);
+		auto account = counts.grouped == 1
+		                   ? string("its one instance has no value and is skipped")
+		                   : StringUtil::Format("%llu of %llu instances have no value and are skipped", skipped,
+		                                        counts.grouped);
+		if (missing_here > 0) {
+			account += StringUtil::Format(", %llu for missing data", missing_here);
+		}
+		RecordRunTimeAccount(entry.first, std::move(account));
 		if (counts.kept == 0) {
 			fprintf(stderr, "DECIDE warning: '%s' constrains nothing: %s no value, so %s skipped.\n",
 			        WrittenClause(entry.first).c_str(),
@@ -368,6 +376,7 @@ void PhysicalDecide::ReportSkippedInstances(const DecideGlobalSinkState &gstate)
 			        counts.grouped == 1 ? "it is" : "each is");
 		}
 	}
+	fputs(DecideSkippedInstancesWarning(missing).c_str(), stderr);
 }
 
 void PhysicalDecide::ReportAnEmptyObjective(const SolverInput &input) const {

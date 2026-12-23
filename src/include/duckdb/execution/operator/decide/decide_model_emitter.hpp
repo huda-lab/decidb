@@ -236,6 +236,18 @@ private:
 	//! A clause in the per-row shape: one model row per kept row of its root, or under `per K:` one per variant of
 	//! each class among them (Classes). Its records are written from the root's entries, with no column between.
 	EmittedClause Rows(idx_t root, bool counted);
+	//! Counts the instances of the clause of `root` (D90, D96), once each with no value is skipped: of the `grouped`
+	//! it held, `kept` are left. `instance_of_place` is each kept row's instance, INVALID_INDEX for none.
+	void CountSkipped(idx_t root, const EmittedClause &clause, const vector<idx_t> &instance_of_place, idx_t grouped,
+	                  idx_t kept);
+	//! Each kept row's instance of the clause of `root`, whose rows a class's variants stand for, where that clause is
+	//! one end of a BETWEEN: what both ends tell apart, so each counts the same instances. By place, as `rows` lists
+	//! them.
+	//! `count` becomes how many there are.
+	vector<idx_t> InstancesOfBothEnds(idx_t root, const vector<pair<idx_t, idx_t>> &rows, idx_t &count) const;
+	//! The input rows at which `node` reads something with no value by the query's own design (D96): a frame position
+	//! past its timeline's end, or a reducer whose `when` keeps no row there.
+	vector<bool> EmptyByDesign(idx_t node) const;
 	//! `clause` as a message refers to it, for a sum past a DOUBLE.
 	DecideClauseRef Written(const DecideConstraint &clause) const;
 	//! Puts an evaluated clause in the list of its kind: a folded bound's among the repair model's rows, a `<>` in

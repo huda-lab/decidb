@@ -1014,6 +1014,15 @@ Term-level filters are carried on individual terms, not on the whole constraint:
    a `BETWEEN` becomes are counted apart and reported as one, with the most either holds (`WrittenClauseId`, which the
    removal groups of stage 05 read too); `ReportAnEmptyObjective` reads the formulated objective (its linear, squared,
    bilinear and global coefficients) once the solved model is formulated.
+6. The skipped instances that lack data are counted beside them (D96, guide §7.4; `ClauseInstances::missing`), and
+   `ReportSkippedInstances` prints one warning over all clauses (`DecideSkippedInstancesWarning`). An instance's
+   identity is what tells variants apart (D70): the class's variant where its rows share a decision, and for the two
+   comparisons of a `BETWEEN` the pair of both ends' variants (`InstancesOfBothEnds`), so each counts the same
+   instances and one skipped at both ends counts once. A skipped instance lacks data unless the query left it empty,
+   which `EmptyByDesign` reads off the tree from a node's dependencies: a frame whose position is past the end of its
+   timeline (`DecideFrameMap::PastTheEnd`), a reducer whose group's `when` keeps no row that is not empty itself, and
+   what the rows defining an auxiliary, or a product's factors, read. A group whose rows a NULL `per` key of the
+   reducer leaves out of every class has had members (`DecideNodeContainer::left_out_of`), so it lacks data.
 
 So one clause can carry independent filters:
 

@@ -26,6 +26,7 @@ in `test_collapse_still_fires_natively`.
 
 import re
 from testkit.harness.config import Mode, Native
+from testkit.harness.ledger import missing_data
 from testkit.judge.answer import judge_rows
 
 
@@ -99,6 +100,7 @@ def test_each_row_takes_the_encoding_its_own_bound_earns(decidb_cli, tmp_path):
             DECIDE x(BOOL), y(BOOL) SUCH THAT x + y <> k MINIMIZE SUM(x)
         """,
         tmp_path / "per_row_verdicts.dump",
+        expect_warnings=[missing_data(1)],
     )
 
     rows = _rows(dump)

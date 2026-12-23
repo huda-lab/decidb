@@ -41,6 +41,8 @@ from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import (
     agree_with_oracle,
+    json_plan,
+    missing_in_rows,
     outcome as _run_all,
     run as _run,
     same_error_on_both_paths,
@@ -373,7 +375,8 @@ def _agree(decidb_cli, oracle_solver, case_, wrap="plain"):
     # An objective whose every coefficient is 0 is 0 whatever the decisions, which the solver path warns of.
     zero = all(c == 0 for row in case_.rows for pair in case_.objective.coefficients(row).values() for c in pair)
     warnings = ["the objective is 0 whatever the decisions"] if zero else ()
-    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, number_range=large, warnings=warnings)
+    missing = missing_in_rows(" AND ".join(bound.sql for bound in case_.bounds), case_.rows)
+    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, number_range=large, warnings=warnings, missing=missing)
 
 
 # ---------------------------------------------------------------------------
@@ -1202,7 +1205,8 @@ def _reducer_bound(decide_text, q_sql="(i % 3 + 1)::DOUBLE", lo_sql="0.0", tail=
 def test_a1_each_verdict_gates_one_read_and_the_rows_wait_for_the_newest(decidb_cli, tmp_path):
     # A materialized CTE runs whether or not anything reads it, so the error alone cannot tell a read that waits for
     # its verdict from one that does not. The plan can: every verdict is the gate of exactly one read. With a row check
-    # the first gates the verdict's own read and the second gates the rows.
+    # the first gates the read that counts the instances skipped for missing data (a SUM may be NULL), the count gates
+    # the verdict's own read, and the verdict gates the rows.
     path = tmp_path / "profile.json"
     plain = _reducer_bound("x(REAL) SUCH THAT x >= lo AND x <= 9 MAXIMIZE SUM(x)")
     checked = _reducer_bound("x(REAL) SUCH THAT x >= lo AND x <= sum(q) by (g) / 1000 MAXIMIZE SUM(x)")
@@ -1233,20 +1237,20 @@ def test_a1_each_verdict_gates_one_read_and_the_rows_wait_for_the_newest(decidb_
     verdicts, gates = verdicts_and_gates(plain)
     assert len(verdicts) == 1 and gates == verdicts
     verdicts, gates = verdicts_and_gates(checked)
-    assert len(verdicts) == 2 and sorted(gates) == sorted(verdicts), (verdicts, gates)
+    assert len(verdicts) == 3 and sorted(gates) == sorted(verdicts), (verdicts, gates)
 
 
 def test_a1_streamed_from_a_copy_reads_the_stored_strings_back_by_row_id(decidb_cli):
-    # The stream holds nothing, but the copy it reads from holds every row: the reducer bound and its row check make
-    # four reads, so the source is copied, and the string the parent reads comes from a second scan instead.
+    # The stream holds nothing, but the copy it reads from holds every row: the reducer bound, its row check and the
+    # count of the instances with no bound make five reads, so the source is copied, and the string the parent reads comes from a second scan instead.
     setup = (
         "CREATE OR REPLACE TEMP TABLE a1_wide AS SELECT i, (i % 3 + 1)::DOUBLE AS q, i % 2 AS g, "
         "'pad-' || i::VARCHAR AS pad FROM range(5000) r(i);"
     )
     query = "FROM a1_wide DECIDE x(REAL) SUCH THAT x >= 0 AND x <= sum(q) by (g) / 1000 MAXIMIZE SUM(x)"
-    plan = decidb_cli.execute_raw(f"SET decide_direct_solve='require'; {setup} EXPLAIN SELECT i, x, pad FROM ({query})")
-    assert "A1_SEPARABLE_BOX" in plan.stdout and "direct_source" in plan.stdout, plan.stdout
-    assert plan.stdout.count("SEQ_SCAN") == 2, plan.stdout
+    plan = json_plan(decidb_cli, f"SELECT i, x, pad FROM ({query})", setup)
+    assert "A1_SEPARABLE_BOX" in plan and "direct_source" in plan, plan
+    assert plan.count("SEQ_SCAN") == 2, plan
     answer = f"{setup} SELECT COUNT(*), ROUND(SUM(x), 6), SUM(length(pad)) FROM ({query})"
     assert _run(decidb_cli, answer, "require") == _run(decidb_cli, answer, "off")
 

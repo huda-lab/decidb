@@ -87,7 +87,7 @@ def table_rows(columns, rows) -> list[dict]:
 
 
 def answer(cli, sql: str, warnings=()) -> list[dict]:
-    """The rows DeciDB answers, as dicts; ``warnings`` declares the DECIDE warnings it prints (texts, or how many)."""
+    """The rows DeciDB answers, as dicts; ``warnings`` declares the DECIDE warnings it prints (texts, or ``CountedWarnings``)."""
     rows, columns = cli.execute(sql, expect_warnings=warnings)
     return [dict(zip(columns, row)) for row in rows]
 

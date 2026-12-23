@@ -518,8 +518,8 @@ def _sql(case_, wrap="plain"):
     return f"SELECT id, x FROM (SELECT id, x FROM (FROM {_source(case_)} {body}) q) p ORDER BY id"
 
 
-def _groups(case_):
-    """The groups of the ball that exist: {key: (rows, limit)}. A group with no limit is not a ball."""
+def _limits(case_):
+    """Each group of the ball: {key: (rows, limit)}, the limit None where the data holds none."""
     ball = BALLS[case_.ball]
     if not ball.instance(case_.rows):
         return {}
@@ -528,8 +528,12 @@ def _groups(case_):
         key = ball.group(row)
         if key is not None:
             members.setdefault(key, []).append(row)
-    groups = {key: (rows, ball.limit(rows, case_.rows)) for key, rows in members.items()}
-    return {key: group for key, group in groups.items() if group[1] is not None}
+    return {key: (rows, ball.limit(rows, case_.rows)) for key, rows in members.items()}
+
+
+def _groups(case_):
+    """The groups of the ball that exist: a group with no limit is not a ball."""
+    return {key: group for key, group in _limits(case_).items() if group[1] is not None}
 
 
 def _solve_with_oracle(oracle_solver, case_):
@@ -594,7 +598,8 @@ def _agree(decidb_cli, oracle_solver, case_, wrap="plain"):
     coefficients = OBJECTIVES[case_.objective].coefficients
     zero = coefficients is not None and all(c == 0 for row in case_.rows for c in coefficients(row))
     warnings = ["the objective is 0 whatever the decisions"] if zero else ()
-    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, warnings=warnings)
+    missing = len(_limits(case_)) - len(_groups(case_))
+    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, warnings=warnings, missing=missing)
 
 
 @pytest.mark.parametrize("name", sorted(N1_CASES))
@@ -689,8 +694,9 @@ def test_n1_both_paths_raise_the_same_error(decidb_cli, name):
     sql = _error_sql(*arguments)
     # A ball whose limit `l` is NULL skips its one instance: it constrains nothing, which the solver path warns of.
     limit, decide = arguments[2], arguments[4]
-    warnings = ["constrains nothing"] if limit == "NULL" and "<= l" in decide else ()
-    same_error_on_both_paths(decidb_cli, sql, expected, warnings=warnings)
+    skipped = limit == "NULL" and "<= l" in decide
+    warnings = ["constrains nothing"] if skipped else ()
+    same_error_on_both_paths(decidb_cli, sql, expected, warnings=warnings, missing=int(skipped))
 
 
 def test_n1_a_factor_past_a_double_raises_the_solvers_error(decidb_cli):

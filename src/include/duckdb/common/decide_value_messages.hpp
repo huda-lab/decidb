@@ -99,6 +99,26 @@ inline string DecideIterationLimitMessage() {
 	return "the DECIDE query reached the iteration limit";
 }
 
+//! The warning of the constraint instances skipped because data they read is NULL (D96): how many in all, then in each
+//! clause as written. Both paths print it, from this one text; empty for none.
+inline string DecideSkippedInstancesWarning(const vector<pair<string, idx_t>> &clauses) {
+	idx_t total = 0;
+	string where;
+	for (auto &clause : clauses) {
+		if (clause.second > 0) {
+			total += clause.second;
+			where += StringUtil::Format("%s%llu in '%s'", where.empty() ? "" : ", ", clause.second, clause.first);
+		}
+	}
+	if (total == 0) {
+		return string();
+	}
+	return StringUtil::Format("DECIDE warning: %llu constraint %s missing (NULL): %s.\n", total,
+	                          total == 1 ? "instance is skipped because data it reads is"
+	                                     : "instances are skipped because data they read is",
+	                          where);
+}
+
 //! The objective as a plan and a warning name it: the sense, then the objective as EXPLAIN prints it
 //! (`MAXIMIZE sum(a * x)`). Empty with no objective.
 inline string DecideWrittenObjective(DecideSense sense, const string &objective) {

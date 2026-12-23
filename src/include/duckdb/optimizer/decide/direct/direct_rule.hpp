@@ -94,8 +94,11 @@ struct DirectPart {
 	//! The reducer's `by` key (`sum(x) by (g)`): the groups it reduces, one value each. Empty without one. Every
 	//! reducer of an aggregate clause shares it, and a clause's rows are one constraint per group.
 	vector<DirectKeyElement> by;
-	//! The reducer's own `when` (`sum(when c: x)`).
+	//! The reducer's own `when` (`sum(when c: x)`), with the NULL tests of a reducer other than SUM.
 	unique_ptr<Expression> filter;
+	//! The same `when` as written, and the NULL tests canonicalization added to it that some row may fail.
+	unique_ptr<Expression> when;
+	vector<unique_ptr<Expression>> null_tests;
 	//! Keyed scope the reducer is qualified by (`sum(per D: e)`, BoundDecide::keyed_scopes), or INVALID_INDEX.
 	idx_t qualifier = DConstants::INVALID_INDEX;
 	//! The body's terms.
@@ -193,7 +196,13 @@ optional_idx DirectPlace(const LogicalDecide &decide, const Expression &expr);
 
 //! What the plan below the DECIDE node declares, read by the rule that wants it (O1).
 struct DirectSourceFacts {
-	DirectSourceFacts(ClientContext &context, const LogicalDecide &decide);
+	//! With `statistics`, a scanned column whose table's statistics hold no NULL is in `not_null` too: a fact of the
+	//! data, which spares a plan work and decides no rule.
+	DirectSourceFacts(ClientContext &context, const LogicalDecide &decide, bool statistics = false);
+
+	bool HoldsNoNull(const ColumnBinding &binding) const {
+		return std::find(not_null.begin(), not_null.end(), binding) != not_null.end();
+	}
 
 	//! The two sides of a source that is a complete cross product: every row of one side meets every row of the other.
 	//! Only DECIDE's own child counts: a projection, filter or join between them leaves both empty.
@@ -210,7 +219,10 @@ struct DirectSourceFacts {
 	vector<vector<ColumnBinding>> keys;
 
 private:
-	DirectSourceFacts() = default;
+	explicit DirectSourceFacts(bool statistics) : statistics(statistics) {
+	}
+
+	const bool statistics;
 
 	//! The walk goes down through filters and cross products, which pass their children's bindings and values
 	//! through; a projection or an inner join passes on NOT NULL alone (ReadNotNull), and any other operator ends it.

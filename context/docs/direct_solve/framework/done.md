@@ -530,8 +530,22 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
   bar.
 - **`EXPLAIN` annotation** ([policy.md](../architecture/policy.md)). `test_serializer_explain_and_model_dump` checks
   the rule and the condition line in the logical, physical and profiled plans.
-- **What a direct plan leaves to DuckDB.** A query direct solve answers prints no "the objective is 0" warning: guide
-  § 7.4 holds that warning to the solver path, as with the number-range warning above. EXPLAIN
+- **Instances skipped for missing data** (`direct_skipped_instances.cpp`; D96). A direct plan counts them as the solver
+  path does and prints the same line (`DecideSkippedInstancesWarning`, through `__internal_decide_warn_skipped`). The
+  rules read a NULL as no bound and never see an instance, so the count is the driver's and no rule's:
+  `DirectSkippedInstances` reads the clauses before the rule takes them, keeps only those that read a value that may
+  be NULL (`DecideNullOnlyFromColumns`, and a column that is NOT NULL or whose statistics hold no NULL cannot), and
+  builds one verdict that gates the reader after the row checks. A query with nothing that may be NULL has no such
+  read. The constraints per row are counted together in one read; a constraint whose decisions are all shared is an
+  aggregate by its signature's fields, and a constraint over reducers one by its group, a read each. A bound reducer
+  with a `when` of its own takes a `bool_or` window, which tells a group its `when` empties from one whose values are
+  NULL; a `when` that is the clause's takes none. A value a rule itself refuses (a NaN in A2's bound) raises after the
+  count, so the line comes before that error, where the solver path raises first and prints no line. A plan wider by
+  this read may wrap a name in the box form of `EXPLAIN`; `FORMAT JSON` prints it whole. On 6M rows with
+  1% NULLs the read adds 7% to A1 (15 ms) and 5% to R1 per group (45 ms); without NULLs there is no read.
+- **What a direct plan leaves to DuckDB.** A query direct solve answers prints neither of the other lines of guide
+  § 7.4 (a clause that constrains nothing, an objective that is 0), which the solver path alone prints, as with the
+  number-range warning above. EXPLAIN
   ANALYZE prints the DECIDE node with no internal name (guide § 9); the operators the rule plans below it are DuckDB's
   and print in DuckDB's notation, `#n` for a column and the `error('DECIDE: ...')` CASE a check compiles to.
 - **One box, one way to combine bounds.** A decision's unconditional bounds fold into a `DecideBoundBox`

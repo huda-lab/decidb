@@ -1319,6 +1319,10 @@ const DecideDescent::Reach &DecideDescent::HoldKeyed(idx_t node_index, DataChunk
 	for (idx_t i = 0; i < count; i++) {
 		if (!unclassed(i)) {
 			grouped.push_back(i);
+		} else if (scope && rows.parents[i] != DConstants::INVALID_INDEX) {
+			auto &left_out_of = container.left_out_of;
+			left_out_of.resize(MaxValue<idx_t>(left_out_of.size(), rows.parents[i] + 1), false);
+			left_out_of[rows.parents[i]] = true;
 		}
 	}
 	// Each row's slot, read for the rows that take one alone: a buffer kept across visits, as nothing reads it once

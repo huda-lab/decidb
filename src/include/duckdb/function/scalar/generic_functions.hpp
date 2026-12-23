@@ -60,6 +60,15 @@ struct InternalDecideWarnNumbersFun {
 	static ScalarFunction GetFunction();
 };
 
+struct InternalDecideWarnSkippedFun {
+	static constexpr const char *Name = "__internal_decide_warn_skipped";
+	static constexpr const char *Parameters = "clause,count,...";
+	static constexpr const char *Description = "Prints DECIDE's warning of the constraint instances skipped for missing data and returns true";
+	static constexpr const char *Example = "";
+
+	static ScalarFunction GetFunction();
+};
+
 struct ErrorFun {
 	static constexpr const char *Name = "error";
 	static constexpr const char *Parameters = "message";

@@ -785,7 +785,7 @@ EmittedClause DecideModelEmitter::Rows(idx_t root, bool counted) {
 		}
 		evaluated.num_groups = 1;
 	}
-	const auto instances = CountInstances(evaluated.row_group_ids, evaluated.num_groups, kept, false);
+	auto instances = CountInstances(evaluated.row_group_ids, evaluated.num_groups, kept, false);
 	vector<double> bound;
 	const auto bound_is_read = DescribeBound(clause, kept, tree.diagnose, op.display.source_text,
 	                                         op.display.constraint_sources, tree.keyed_scopes, tree.keys, evaluated);
@@ -809,10 +809,27 @@ EmittedClause DecideModelEmitter::Rows(idx_t root, bool counted) {
 	}
 	// Its product groups, which no reducer filters.
 	Polynomial(root, rows, vector<TermFilterState>(Parts(clause)), null_rows, result);
+	// Each of its instances is a row, or one variant of a class, until those with no value are skipped.
+	vector<idx_t> instance_of_place;
+	const bool skips = counted && std::find(nulled.begin(), nulled.end(), true) != nulled.end();
+	if (skips && clause.scope.per == DecideClauseScope::PerRole::ONE_ROW_PER_CLASS) {
+		instance_of_place = InstancesOfBothEnds(root, rows, instances);
+		for (idx_t place = 0; place < kept; place++) {
+			// The rows of a variant agree, so one with a value stands for no skipped instance.
+			if (!nulled[place]) {
+				instance_of_place[place] = DConstants::INVALID_INDEX;
+			}
+		}
+	}
+	for (idx_t place = instance_of_place.size(); skips && place < kept; place++) {
+		const bool holds =
+		    evaluated.row_group_ids.empty() || evaluated.row_group_ids[place] != DConstants::INVALID_INDEX;
+		instance_of_place.push_back(holds ? place : DConstants::INVALID_INDEX);
+	}
 	DecideAbsence::SkipNullInstances(null_rows, false, kept, evaluated.row_group_ids, evaluated.num_groups);
 	if (counted) {
-		gstate.CountInstances(evaluated.provenance.origin.source_clause_id, instances,
-		                      CountInstances(evaluated.row_group_ids, evaluated.num_groups, kept, false));
+		CountSkipped(root, result, instance_of_place, instances,
+		             CountInstances(evaluated.row_group_ids, evaluated.num_groups, kept, false));
 	}
 	// The clause's rows, written from the entries: one per row its group keeps, every row with no group. An entry the
 	// NULL tests drop reads nothing: a row standing on one holds no term and a bound of 0.
@@ -870,6 +887,141 @@ EmittedClause DecideModelEmitter::Rows(idx_t root, bool counted) {
 	WriteMembersIn(evaluated);
 	Unplace(result.rows);
 	return result;
+}
+
+void DecideModelEmitter::CountSkipped(idx_t root, const EmittedClause &clause, const vector<idx_t> &instance_of_place,
+                                      idx_t grouped, idx_t kept) {
+	const auto source_clause = clause.row.provenance.origin.source_clause_id;
+	if (source_clause == DConstants::INVALID_INDEX) {
+		return;
+	}
+	DecideGlobalSinkState::ClauseInstances counts;
+	counts.grouped = grouped;
+	counts.kept = kept;
+	if (kept < grouped) {
+		// An instance is kept where one of its rows still stands in a group, and is skipped for missing data where one
+		// of its rows reads nothing that is empty by the query's own design.
+		const auto by_design = EmptyByDesign(root);
+		struct Instance {
+			idx_t first_row = DConstants::INVALID_INDEX;
+			bool kept = false;
+			bool missing = false;
+		};
+		vector<Instance> instances;
+		for (idx_t place = 0; place < instance_of_place.size(); place++) {
+			const auto number = instance_of_place[place];
+			if (number == DConstants::INVALID_INDEX) {
+				continue;
+			}
+			if (number >= instances.size()) {
+				instances.resize(number + 1);
+			}
+			const auto row = clause.rows[place];
+			auto &instance = instances[number];
+			instance.first_row = MinValue(instance.first_row, row);
+			instance.kept = instance.kept || clause.row.row_group_ids[place] != DConstants::INVALID_INDEX;
+			instance.missing = instance.missing || !by_design[row];
+		}
+		for (auto &instance : instances) {
+			if (instance.kept || instance.first_row == DConstants::INVALID_INDEX) {
+				continue;
+			}
+			counts.skipped.push_back(instance.first_row);
+			if (instance.missing) {
+				counts.missing.push_back(instance.first_row);
+			}
+		}
+	}
+	gstate.clause_instances[source_clause].Add(counts);
+}
+
+vector<idx_t> DecideModelEmitter::InstancesOfBothEnds(idx_t root, const vector<pair<idx_t, idx_t>> &rows,
+                                                      idx_t &count) const {
+	auto variants_of = [&](idx_t node) {
+		const auto signature = tree.nodes[node]->compiled.clause->scope.signature;
+		return Variants(node, signature == DConstants::INVALID_INDEX ? nullptr : &tree.signatures[signature]);
+	};
+	auto &sources = op.display.constraint_sources;
+	const auto source_clause = tree.nodes[root]->compiled.clause->origin.source_clause_id;
+	const auto partner =
+	    source_clause < sources.size() ? sources[source_clause].between_partner : DConstants::INVALID_INDEX;
+	vector<idx_t> instances;
+	const auto variants = variants_of(root);
+	count = variants.count;
+	// A frame with no value at the anchor leaves it no variant. One it has none for because of a NULL -- the anchor is
+	// in no timeline, or an offset is NULL -- is an instance skipped for missing data, on its own.
+	const auto by_design = EmptyByDesign(root);
+	auto &container = descent.Containers()[root];
+	vector<idx_t> unplaced(container.Count(), DConstants::INVALID_INDEX);
+	for (auto &at : rows) {
+		auto instance = variants.of_entry[at.second];
+		if (instance == DConstants::INVALID_INDEX && container.groups.InAClass(container.Slot(at.second)) &&
+		    !by_design[at.first]) {
+			auto &own = unplaced[at.second];
+			own = own == DConstants::INVALID_INDEX ? count++ : own;
+			instance = own;
+		}
+		instances.push_back(instance);
+	}
+	for (auto other : ClauseRoots()) {
+		// An end folded into a decision's bounds has no root, and reads nothing that tells two rows apart.
+		if (partner == DConstants::INVALID_INDEX || other == DConstants::INVALID_INDEX || other == root ||
+		    tree.nodes[other]->compiled.clause->origin.source_clause_id != partner) {
+			continue;
+		}
+		const auto others = variants_of(other);
+		map<pair<idx_t, idx_t>, idx_t> numbers;
+		idx_t place = 0;
+		DecideEntryRows(tree, descent, other).ForEach([&](idx_t row, idx_t entry) {
+			while (place < rows.size() && rows[place].first < row) {
+				place++;
+			}
+			if (place < rows.size() && rows[place].first == row && instances[place] != DConstants::INVALID_INDEX) {
+				const auto both = make_pair(instances[place], others.of_entry[entry]);
+				instances[place] = numbers.emplace(both, numbers.size()).first->second;
+			}
+		});
+		count = numbers.size();
+	}
+	return instances;
+}
+
+vector<bool> DecideModelEmitter::EmptyByDesign(idx_t node) const {
+	vector<bool> empty(num_rows, false);
+	for (auto child_index : tree.nodes[node]->dependencies) {
+		auto &child = *tree.nodes[child_index];
+		if (child.kind == DecideNodeKind::FRAME) {
+			auto &map = gstate.frame_maps[child.Cast<DecideFrameNode>().frame];
+			for (idx_t row = 0; row < num_rows; row++) {
+				empty[row] = empty[row] || map.PastTheEnd(row);
+			}
+		} else if (child.kind == DecideNodeKind::REDUCER) {
+			// A group has a member the data may hold where its `when` keeps a row that is not empty itself.
+			const auto operand = tree.OperandOf(child_index);
+			const auto empty_operand = EmptyByDesign(operand);
+			auto &entries = descent.Containers()[operand];
+			auto &groups = descent.Containers()[child_index];
+			// A row a NULL key leaves out of every class is one the data may have held a member for.
+			auto reached = entries.left_out_of;
+			reached.resize(groups.groups.size(), false);
+			for (auto read : DecideEntryRows(tree, descent, operand)) {
+				if (!empty_operand[read.first]) {
+					reached[entries.parent_slots[read.second]] = true;
+				}
+			}
+			for (auto read : DecideEntryRows(tree, descent, child_index)) {
+				const auto slot = groups.Slot(read.second);
+				empty[read.first] = empty[read.first] || (groups.groups.InAClass(slot) && !reached[slot]);
+			}
+		} else {
+			// A function has no value where the rows it owns or a product's factors have none.
+			const auto empty_definition = EmptyByDesign(child_index);
+			for (idx_t row = 0; row < num_rows; row++) {
+				empty[row] = empty[row] || empty_definition[row];
+			}
+		}
+	}
+	return empty;
 }
 
 void DecideModelEmitter::Classes(idx_t root, const vector<pair<idx_t, idx_t>> &rows, EmittedClause &result) {
@@ -1328,10 +1480,11 @@ EmittedClause DecideModelEmitter::Groups(idx_t root, bool counted) {
 			class_of_row[place] = slot;
 		}
 	}
-	const auto grouped_instances =
-	    GroupRowsByShape(clause, kept, has_local_filters, active, keyed ? &key_groups : nullptr, class_of_row,
-	                     root_container.groups.size(),
-	                     tree.diagnose || clause.tightest_frame_bound ? &kept_row_group_ids : nullptr, evaluated);
+	vector<idx_t> instance_of_place;
+	const auto grouped_instances = GroupRowsByShape(
+	    clause, kept, has_local_filters, active, keyed ? &key_groups : nullptr, class_of_row,
+	    root_container.groups.size(), tree.diagnose || clause.tightest_frame_bound ? &kept_row_group_ids : nullptr,
+	    instance_of_place, evaluated);
 	if (keyed) {
 		Name(by, evaluated);
 	}
@@ -1371,8 +1524,8 @@ EmittedClause DecideModelEmitter::Groups(idx_t root, bool counted) {
 	}
 	DecideAbsence::SkipNullInstances(null_rows, true, kept, evaluated.row_group_ids, evaluated.num_groups);
 	if (counted) {
-		gstate.CountInstances(evaluated.provenance.origin.source_clause_id, grouped_instances,
-		                      CountInstances(evaluated.row_group_ids, evaluated.num_groups, kept, true));
+		CountSkipped(root, result, instance_of_place, grouped_instances,
+		             CountInstances(evaluated.row_group_ids, evaluated.num_groups, kept, true));
 	}
 	// The clause's rows, from its columns: one per group that holds a row.
 	result.sets = DecideClauseRowSets(evaluated, kept);

@@ -13,7 +13,8 @@
 
 namespace duckdb {
 
-DirectSourceFacts::DirectSourceFacts(ClientContext &context, const LogicalDecide &decide) {
+DirectSourceFacts::DirectSourceFacts(ClientContext &context, const LogicalDecide &decide, bool statistics_p)
+    : statistics(statistics_p) {
 	auto &source = *decide.children[0];
 	if (source.type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
 		left = source.children[0]->GetColumnBindings();
@@ -23,7 +24,7 @@ DirectSourceFacts::DirectSourceFacts(ClientContext &context, const LogicalDecide
 }
 
 void DirectSourceFacts::ReadNotNull(ClientContext &context, const LogicalOperator &op) {
-	DirectSourceFacts below;
+	DirectSourceFacts below(statistics);
 	for (auto &child : op.children) {
 		below.ReadTableFacts(context, *child);
 	}
@@ -34,8 +35,7 @@ void DirectSourceFacts::ReadNotNull(ClientContext &context, const LogicalOperato
 	// An output NULL only from its columns holds none when none of them does.
 	std::function<bool(const Expression &)> columns_not_null = [&](const Expression &expr) {
 		if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-			auto &binding = expr.Cast<BoundColumnRefExpression>().binding;
-			return std::find(below.not_null.begin(), below.not_null.end(), binding) != below.not_null.end();
+			return below.HoldsNoNull(expr.Cast<BoundColumnRefExpression>().binding);
 		}
 		bool all = true;
 		ExpressionIterator::EnumerateChildren(expr,
@@ -105,6 +105,12 @@ void DirectSourceFacts::ReadTableFacts(ClientContext &context, const LogicalOper
 		}
 		if (is_key) {
 			keys.push_back(std::move(key));
+		}
+	}
+	for (idx_t i = 0; statistics && get.function.statistics && i < column_ids.size(); i++) {
+		auto column = get.function.statistics(context, get.bind_data.get(), column_ids[i].GetPrimaryIndex());
+		if (column && !column->CanHaveNull()) {
+			not_null.emplace_back(get.table_index, i);
 		}
 	}
 }

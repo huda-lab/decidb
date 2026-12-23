@@ -5,6 +5,7 @@ add_library_unity(
   decide_bound_disagreement.cpp
   decide_invalid_value.cpp
   decide_warn_numbers.cpp
+  decide_warn_skipped.cpp
   error.cpp
   getvariable.cpp)
 

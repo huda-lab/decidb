@@ -35,6 +35,8 @@ from testkit.oracle.model import ObjSense, VarType
 from testkit.oracle.number_range import writes_number_out_of_range
 from suites.direct.oracle_common import agree_with_oracle
 from suites.direct.oracle_common import (
+    json_plan,
+    missing_in_rows,
     outcome as _run_all,
     run as _run,
     same_error_on_both_paths,
@@ -345,7 +347,8 @@ def _agree(decidb_cli, oracle_solver, case_, wrap="plain", modes=("off", "requir
     def check_assignment(rows, columns, mode):
         _check_assignment(case_, rows, columns, oracle, mode)
 
-    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, modes)
+    missing = missing_in_rows(case_.box.sql, case_.rows)
+    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, modes, missing=missing)
 
 
 # ---------------------------------------------------------------------------
@@ -1548,7 +1551,13 @@ def test_r1_data_budget_oracle_solver_and_direct_agree(decidb_cli, oracle_solver
     # A limit NULL on every row skips every instance: the budget constrains nothing, which the solver path warns of.
     rows = list(case_.rows)
     emptied = any(all(limit(row, rows) is None for row in rows) for _, limit in case_.clauses)
-    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, warnings=["constrains nothing"] if emptied else ())
+    # A group whose every limit is NULL has none, which both paths count.
+    groups = {key: _read_over(case_, key) for row in rows if (key := _data_group(case_, row)) is not None}
+    missing = sum(
+        all(limit(row, rows) is None for row in members) for _, limit in case_.clauses for members in groups.values()
+    )
+    warnings = ["constrains nothing"] if emptied else ()
+    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, warnings=warnings, missing=missing)
 
 
 # ---------------------------------------------------------------------------
@@ -1968,15 +1977,16 @@ def _profiled_unpivots(decidb_cli, tmp_path, query, setup=WIDE_SETUP):
 
 
 def test_r1_plan_has_one_sort_and_no_solver_operator(decidb_cli):
-    # A VALUES source is not a table scan, so it is materialized once and read through four CTE scans. The other
-    # constant relation numbers the decisions for the unpivot.
+    # A VALUES source is not a table scan, so it is materialized once and read through three CTE scans: two of the rule,
+    # and the count of the rows whose bound is NULL, whose verdict is a scan. The other four read the rule's stage. The
+    # other constant relation numbers the decisions for the unpivot.
     sql = _sql(R1_CASES["mixed_binding_max"]).replace(" ORDER BY id", "")
-    plan = decidb_cli.execute_raw(f"SET decide_direct_solve='require'; EXPLAIN {sql}").stdout
-    assert "R1_CONTINUOUS_KNAPSACK" in plan and "min/max SUM(v*x)" in plan.replace("\n", ""), plan
-    assert not re.search(r"│\s+DECIDE(_DIAGNOSE)?\s+│", plan), plan
-    assert "ORDER_BY" not in plan, plan
-    assert _count(plan, "CTE_SCAN") == 4 and _count(plan, "COLUMN_DATA_SCAN") == 2, plan
-    assert _count(plan, "WINDOW") == 1 and len(_ordered_windows(plan)) == 1, plan
+    plan = json_plan(decidb_cli, sql)
+    names = [name.strip() for name in re.findall(r'"name":\s*"([^"]*)"', plan)]
+    assert "R1_CONTINUOUS_KNAPSACK" in plan and "min/max SUM(v*x)" in plan, plan
+    assert not {"DECIDE", "DECIDE_DIAGNOSE", "ORDER_BY"} & set(names), names
+    assert (names.count("CTE_SCAN"), names.count("COLUMN_DATA_SCAN")) == (8, 2), names
+    assert names.count("WINDOW") == 1 and len(re.findall(r"OVER \([^)]*ORDER BY", plan)) == 1, plan
 
 
 def test_r1_plan_reads_a_stored_table_four_times_and_sorts_narrow_columns(decidb_cli, tmp_path):
@@ -2071,8 +2081,9 @@ def test_r1_reads_a_limit_from_side_tables_and_no_window(decidb_cli, budget, tab
     assert names.count("WINDOW") == 1, out
     ctes = [info["CTE Name"] for name, info in nodes if name == "CTE"]
     # The source is never materialized: it is re-scanned once per stage.
-    assert sorted(ctes) == ["direct_bound"] * tables + ["direct_verdict"], out
-    # The table grouped by `g` joins each of the four reads; a table of one row, the whole query's, is a cross product.
+    # One verdict is the checks' and one counts the budgets with no limit.
+    assert sorted(ctes) == ["direct_bound"] * tables + ["direct_verdict"] * 2, out
+    # The table grouped by `g` joins each of the four reads of the rule; a table of one row, the whole query's, is a cross product.
     single_joins = sum(1 for name, info in nodes if name == "HASH_JOIN" and info.get("Join Type") == "SINGLE")
     assert single_joins >= 4, out
 

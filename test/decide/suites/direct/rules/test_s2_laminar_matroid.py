@@ -469,11 +469,11 @@ def _s2_constraints(case):
     """The case as plain linear constraints over x_<row index>, one per group of each quota.
 
     The groups are read from the raw rows: a row is in a quota when its `when` keeps it and no key column is NULL.
-    Returns (names, [(coefficients, op, rhs)]).
+    Returns (names, [(coefficients, op, rhs)], how many groups have no limit for their caps are all NULL).
     """
     rows = _dataset(case)
     names = [f"x_{i}" for i in range(len(rows))]
-    constraints = []
+    constraints, missing = [], 0
     for quota in case["quotas"]:
         keep = (lambda r: r["flag"]) if quota["when"] in ("flag", "local") else (lambda r: True)
         groups = {}
@@ -485,16 +485,17 @@ def _s2_constraints(case):
         for key, members in groups.items():
             limit = _limit_of(quota, rows, members, key)
             if limit is None:
+                missing += 1
                 continue
             op, rhs = _inclusive(quota["op"], limit)
             constraints.append(({names[i]: sign for i in members}, op, rhs))
     for value, ids in case.get("fixed", ()):
         constraints.extend(({names[i]: 1.0}, "=", float(value)) for i in ids if i < len(rows))
-    return names, constraints
+    return names, constraints, missing
 
 
 def _solve_with_oracle(oracle_solver, case):
-    names, constraints = _s2_constraints(case)
+    names, constraints, _ = _s2_constraints(case)
     rows = _dataset(case)
     oracle_solver.create_model("direct_s2_laminar_matroid")
     for name in names:
@@ -554,7 +555,13 @@ def _agree(decidb_cli, oracle_solver, case, wrap="plain", modes=("off", "require
         )
 
     agree_with_oracle(
-        decidb_cli, sql, oracle, check_assignment, modes=modes, number_range=writes_number_out_of_range(sql)
+        decidb_cli,
+        sql,
+        oracle,
+        check_assignment,
+        modes=modes,
+        number_range=writes_number_out_of_range(sql),
+        missing=_s2_constraints(case)[2],
     )
 
 

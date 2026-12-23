@@ -844,8 +844,16 @@ positions read first and last in the frame's own order. Over a join a column is 
 ### 7.4 What the data left of a clause
 
 An instance with no value is skipped (§7.2), which can leave a clause constraining nothing, or the objective 0, with
-no error. The query is still answered as written, and DeciDB says so (D90):
+no error. The query is still answered as written, and DeciDB says so (D90, D96):
 
+- **Instances skipped for missing data** are counted in one line on stderr, whatever the number of clauses: *"DECIDE
+  warning: 3 constraint instances are skipped because data they read is missing (NULL): 1 in 'x <= cap', 2 in 'w * x
+  <= lo'."* A NULL that puts a row out of a constraint is often a gap in the data, and the row's decision is then
+  free of the limit. Missing is a NULL the data holds: in a bound or a coefficient, in a key (`by`, `within`, `per`,
+  or a keyed decision's own), in a frame's offset or stride, or in every term of a reducer. What the query itself
+  leaves out is not counted: a position past the end of a timeline, a range in reverse order, a reducer whose `when`
+  keeps no row. A group in which some row has a limit keeps the tightest, so a NULL beside it skips nothing. To keep a
+  row's limit out on purpose without the line, write the condition (`when cap IS NOT NULL: x <= cap`).
 - **A clause left with no instance** -- each it held has no value -- is one line on stderr: *"DECIDE warning: 'x <=
   at(5 previous: x) over (t.period within t.product)' constrains nothing: each of its 6 instances has no value, so
   each is skipped."* An instance is a kept row, or in the aggregate shape a group of the kept rows, whether or not a
@@ -855,9 +863,10 @@ no error. The query is still answered as written, and DeciDB says so (D90):
   one line too: *"DECIDE warning: the objective is 0 whatever the decisions: each of its terms has no value or a zero
   factor on every row, so any feasible answer is optimal."*
 - **EXPLAIN ANALYZE** counts, under a clause, the instances it skipped (`↳ 3 of 6 instances have no value and are
-  skipped`), and under the objective the line above (`↳ is 0 whatever the decisions ...`).
+  skipped, 2 for missing data`), and under the objective the line above (`↳ is 0 whatever the decisions ...`).
 
-As with the large-number warning (§3), a query answered by direct solve (§10) prints nothing.
+A query answered by direct solve (§10) prints the first line, with the same count, and neither of the other two, nor
+the large-number warning (§3).
 
 ## 8. `DIAGNOSE`
 
@@ -1019,7 +1028,7 @@ when the model differs: `≡` for the canonical form, `↳` for what each rewrit
 the rows the solver receives. A helper prints as the expression it stands for, never an internal name; the bound
 of a `norm(e, 0)` derived from data prints as `M`. `EXPLAIN` plans without solving; `EXPLAIN ANALYZE` solves and adds
 actual rows and timing, and under a clause what the data made of it: a `↳` line counting the variants of its classes
-(§7.1, D71), one counting the instances it skipped for having no value (§7.4), and one for a helper the data
+(§7.1, D71), one counting the instances it skipped for having no value, and how many of them for missing data (§7.4), and one for a helper the data
 settled: a `MIN` or `MAX` group of one member, or a `SUM` or `AVG` group one row reads, is written where it is read. A `SUM` or `AVG` written where it is read says so in
 a plain `EXPLAIN` too (`↳ sum(t.w * x) by (t.product) is written where it is read, with no helper decision`; §6.4,
 D89), in place of the line saying it becomes a helper decision.

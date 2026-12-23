@@ -117,7 +117,7 @@ def _scoped(scope, bound):
     return constraint.format(bound=bound + right_by), clause
 
 
-def _agree(cli, oracle_solver, rows, constraint, limits, warnings=()):
+def _agree(cli, oracle_solver, rows, constraint, limits, warnings=(), missing=0):
     oracle_solver.create_model("rhs_aggregate_window")
     names = {row[0]: f"x_{row[0]}" for row in rows}
     for name in names.values():
@@ -139,7 +139,14 @@ def _agree(cli, oracle_solver, rows, constraint, limits, warnings=()):
     # A limit of 1e6 or more is a right-hand side of the model the solver is handed.
     large = any(limit is not None and abs(limit) >= 1e6 for _, limit in limits)
     agree_with_oracle(
-        cli, _sql(rows, constraint), oracle, check_assignment, modes=("off",), number_range=large, warnings=warnings
+        cli,
+        _sql(rows, constraint),
+        oracle,
+        check_assignment,
+        modes=("off",),
+        number_range=large,
+        warnings=warnings,
+        missing=missing,
     )
 
 
@@ -225,7 +232,7 @@ def test_rhs_aggregate_over_only_nulls_skips_the_group(decidb_cli, oracle_solver
         return max(caps) if caps else None
 
     limits = _clause_limits(rows, largest, left_key=1, right_key=1)
-    _agree(decidb_cli, oracle_solver, rows, "SUM(x * w) by (g) <= MAX(cap) by (g)", limits)
+    _agree(decidb_cli, oracle_solver, rows, "SUM(x * w) by (g) <= MAX(cap) by (g)", limits, missing=1)
 
 
 def test_rhs_aggregate_argument_that_is_null_on_a_dropped_row_is_never_read(decidb_cli, oracle_solver):
@@ -282,7 +289,7 @@ def test_rhs_subquery_that_is_null_skips_the_bound_on_both_paths(decidb_cli, ora
 
     # The solver path alone says the clause constrains nothing.
     warnings = [f"'SUM(x) {op} (SELECT NULL::INTEGER)' constrains nothing"]
-    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, modes=("off", "require"), warnings=warnings)
+    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, modes=("off", "require"), warnings=warnings, missing=1)
 
 
 def test_diagnose_names_the_clause_with_a_right_hand_aggregate(decidb_cli):

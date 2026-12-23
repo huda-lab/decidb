@@ -465,7 +465,7 @@ bool DescribeBound(const DecideConstraint &constraint, idx_t num_rows, bool diag
 idx_t GroupRowsByShape(const DecideConstraint &constraint, idx_t num_rows, bool has_local_filters,
                        const vector<bool> &local_row_active, const DecideKeyGroups *groups,
                        const vector<idx_t> &class_of_row, idx_t num_classes, vector<idx_t> *kept_row_group_ids,
-                       EvaluatedClauseColumns &evaluated) {
+                       vector<idx_t> &instance_of_row, EvaluatedClauseColumns &evaluated) {
 	// A reducer's members are the rows its own `when` keeps -- a MIN/MAX reads them as members -- while every kept row
 	// of a group bounds it. A `<>` emits every kept row, since each one's bound is excluded.
 	const bool every_row = constraint.comparison_type == ExpressionType::COMPARE_NOTEQUAL || !has_local_filters;
@@ -506,11 +506,21 @@ idx_t GroupRowsByShape(const DecideConstraint &constraint, idx_t num_rows, bool 
 	if (every_kept_row) {
 		kept_row_group_ids->assign(num_rows, DConstants::INVALID_INDEX);
 	}
+	instance_of_row.assign(num_rows, DConstants::INVALID_INDEX);
+	const auto instances = instance_of_row.data();
 	for (idx_t row = 0; row < num_rows; row++) {
 		const auto group = group_of(row);
-		if (group == DConstants::INVALID_INDEX || !(in_group[group] & instance)) {
+		if (group == DConstants::INVALID_INDEX) {
+			const auto row_class = names_classes ? classes[row] : DConstants::INVALID_INDEX;
+			if (row_class != DConstants::INVALID_INDEX && in_class[row_class] == HOLDS_ROW) {
+				instances[row] = evaluated.num_groups + row_class;
+			}
 			continue;
 		}
+		if (!(in_group[group] & instance)) {
+			continue;
+		}
+		instances[row] = group;
 		if (every_row || active[row]) {
 			emitted[row] = group;
 		}

@@ -119,6 +119,10 @@ struct DecideFrameMap {
 	bool Absent(idx_t row) const {
 		return absent[row];
 	}
+	//! Whether it reads nothing there because of where its positions lie, no stored value being missing (D96).
+	bool PastTheEnd(idx_t row) const {
+		return absent[row] && !Unplaced(row) && (emptied.empty() || !emptied[window[row]]);
+	}
 	idx_t WindowCount() const {
 		return window_anchor.size();
 	}

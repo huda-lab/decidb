@@ -7,15 +7,39 @@ the plan's deserialized copy), so every rule takes the number of runs.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Final
 
 #: The prefix of a line DECIDE prints on stderr about a query it still answers: a clause left with no instance, an
-#: objective that is 0 whatever the decisions (language/guide.md §7.4). Only the solver path prints one.
+#: objective that is 0 whatever the decisions, constraint instances skipped for missing data (language/guide.md §7.4).
+#: Only the solver path prints one, but for the last, which both paths print.
 DECIDE_WARNING_PREFIX: Final = "DECIDE warning: "
+
+#: The warning of the instances skipped for missing data (D96): how many, then each clause's own count.
+_MISSING_DATA: Final = re.compile(
+    r"(\d+) constraint instances? (?:is|are) skipped because data (?:it reads|they read) is"
+)
 
 #: The stderr line DeciDB prints once per query when a number may make the answer unstable (DECIDE_NUMBER_RANGE_WARNING).
 NUMBER_RANGE_WARNING: Final = "DECIDE: a very large or very small number may make this answer inaccurate."
+
+
+def missing_data(count: int) -> str:
+    """The text that declares the warning of ``count`` constraint instances skipped for missing data."""
+    if count == 1:
+        return "1 constraint instance is skipped because data it reads is missing (NULL): "
+    return f"{count} constraint instances are skipped because data they read is missing (NULL): "
+
+
+@dataclass(frozen=True)
+class CountedWarnings:
+    """The warnings an oracle counts: how many lines say a clause constrains nothing or the objective is 0, and how many
+    instances are skipped for missing data, which one line says when there are any."""
+
+    lines: int = 0
+    missing: int = 0
 
 
 class DecideWarningMismatch(Exception):
@@ -61,16 +85,16 @@ def split_warnings(stderr: str, runs: int) -> tuple[list[str], str]:
     return once, "".join(line for line in lines if not line.startswith(DECIDE_WARNING_PREFIX))
 
 
-def settle_warnings(stderr: str, expected: Sequence[str] | int, runs: int) -> str:
+def settle_warnings(stderr: str, expected: Sequence[str] | CountedWarnings, runs: int) -> str:
     """``stderr`` without its DECIDE warnings, after checking each is one the test declared -- a text it holds --
-    and each declared one is printed once; ``expected`` may instead be how many, for a test whose oracle counts
-    them. The warning is part of the output, as the number-range one is."""
+    and each declared one is printed once; ``expected`` may instead be what a test's oracle counts. The warning is part
+    of the output, as the number-range one is."""
     warnings, rest = split_warnings(stderr, runs)
-    if isinstance(expected, int):
-        if len(warnings) != expected:
-            raise DecideWarningMismatch(
-                f"expected {expected} DECIDE warning(s), printed {warnings}\nstderr: {stderr[:500]}"
-            )
+    if isinstance(expected, CountedWarnings):
+        missing = [int(match.group(1)) for warning in warnings if (match := _MISSING_DATA.match(warning))]
+        lines = len(warnings) - len(missing)
+        if lines != expected.lines or missing != ([expected.missing] if expected.missing else []):
+            raise DecideWarningMismatch(f"expected {expected}, printed {warnings}\nstderr: {stderr[:500]}")
         return rest
     undeclared = [warning for warning in warnings if not any(text in warning for text in expected)]
     missing = [text for text in expected if sum(text in warning for warning in warnings) != 1]

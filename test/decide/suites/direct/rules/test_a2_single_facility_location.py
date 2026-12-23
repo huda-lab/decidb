@@ -43,7 +43,9 @@ from testkit.oracle.model import ObjSense, VarType
 
 from suites.direct.oracle_common import (
     agree_with_oracle,
+    missing_in_rows,
     outcome as _run_all,
+    path_warnings,
     run as _run,
     same_error_on_both_paths,
     sql_literal,
@@ -232,6 +234,16 @@ def _interval(case_, rows):
     return case_.box.interval(rows) if case_.box.interval else (case_.box.lower, case_.box.upper)
 
 
+def _missing(case_):
+    """How many instances of the box lack data: those of a row in no class, and those whose bound is NULL."""
+
+    def class_of(row):
+        key = tuple(row[name] for name in case_.keys)
+        return None if any(part is None for part in key) and not case_.relation else key
+
+    return missing_in_rows(case_.box.sql, case_.rows, class_of)
+
+
 def _totals(case_, rows=None):
     """The objective's `A*c^2 + B*c` summed over the rows (of one class), as the sense reads it (not negated for a
     maximum)."""
@@ -379,7 +391,16 @@ def _agree(decidb_cli, oracle_solver, case_, wrap="plain", modes=("off", "requir
     rows = [row for members in _classes(case_).values() for row in members]
     zero = all(c == 0 for row in rows for c in case_.objective.coefficients(row))
     warnings = ["the objective is 0 whatever the decisions"] if zero else ()
-    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, modes, number_range=large, warnings=warnings)
+    agree_with_oracle(
+        decidb_cli,
+        sql,
+        oracle,
+        check_assignment,
+        modes,
+        number_range=large,
+        warnings=warnings,
+        missing=_missing(case_),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -525,11 +546,13 @@ def test_a2_keyed_every_row_with_no_class_has_no_instance(decidb_cli):
             f"DECIDE per k: c(REAL) SUCH THAT {bounds} MINIMIZE SUM(POWER(c - v, 2))) q ORDER BY id"
         )
         # The solver path warns once for each clause written that constrains nothing (a BETWEEN is one, the two
-        # bounds written apart are two), and that the objective, with no row in a class, has no term. The direct path
-        # warns of nothing.
-        warnings = {"off": 2 if "BETWEEN" in bounds else 3, "require": ()}
+        # bounds written apart are two), and that the objective, with no row in a class, has no term. Both paths count
+        # the one instance of each clause, which the rows share.
+        clauses = 1 if "BETWEEN" in bounds else 2
+        written = [bounds] if clauses == 1 else bounds.split(" AND ")
+        warnings = [f"'{one}' constrains nothing" for one in written] + ["the objective is 0 whatever the decisions"]
         for mode in ("off", "require"):
-            shown = _run(decidb_cli, sql, mode, expect_warnings=warnings[mode])[0]
+            shown = _run(decidb_cli, sql, mode, expect_warnings=path_warnings(mode, warnings, clauses))[0]
             assert shown == [(1, None), (2, None), (3, None)], mode
 
 
@@ -785,11 +808,17 @@ def test_a2_random_problems_agree_with_the_oracle(decidb_cli, oracle_solver, see
 # ---------------------------------------------------------------------------
 
 
+class Problem(str):
+    """The SQL of a one-center problem, and in `missing` how many instances of its bounds lack data."""
+
+
 def _problem(rows, bounds="c BETWEEN 0 AND 10", obj="MINIMIZE SUM(POWER(c - v, 2))", tail="ORDER BY id", key="()"):
-    return (
+    sql = Problem(
         f"SELECT id, c FROM (SELECT * FROM (VALUES {_values(rows)}) t({', '.join(_names(rows))})) "
         f"DECIDE per {key}: c(REAL) SUCH THAT {bounds} {obj} {tail}"
     )
+    sql.missing = missing_in_rows(bounds, rows, lambda row: () if key == "()" else row[key])
+    return sql
 
 
 def _with_bound(index, rows=TIGHT_ROWS, **changes):
@@ -841,7 +870,7 @@ A2_ERROR_CASES = {
 @pytest.mark.parametrize("name", sorted(A2_ERROR_CASES))
 def test_a2_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = A2_ERROR_CASES[name]
-    same_error_on_both_paths(decidb_cli, sql, expected)
+    same_error_on_both_paths(decidb_cli, sql, expected, missing=sql.missing)
 
 
 def test_a2_a_bad_value_on_the_last_row_raises_under_count_and_where(decidb_cli):
@@ -889,8 +918,8 @@ BOUNDARY_CASES = {
     "data_upper_minus_infinite_is_infeasible": _capped("CAST('-Infinity' AS DOUBLE)"),
     "data_lower_minus_infinite_is_no_bound": _capped("CAST(NULL AS DOUBLE)", "c >= lo", "CAST('-Infinity' AS DOUBLE)"),
     "data_lower_infinite_is_infeasible": _capped("CAST(NULL AS DOUBLE)", "c >= lo", "CAST('Infinity' AS DOUBLE)"),
-    # Every instance of the bound is skipped: the solver path warns that the clause constrains nothing.
-    "data_upper_every_row_null": (_capped("CAST(NULL AS DOUBLE)"), False, ["constrains nothing"]),
+    # The rows share the decision and the NULL, so the clause has one instance, which is skipped: it constrains nothing.
+    "data_upper_every_row_null": (_capped("CAST(NULL AS DOUBLE)"), False, ["constrains nothing"], 1),
     "data_upper_1e25_is_no_bound": (_capped("1e25"), False),
     "data_upper_minus_1e25": (_capped("-1e25"), True),
     "decimal_source": (
@@ -960,8 +989,8 @@ def test_a2_boundary_values_read_like_the_solver(decidb_cli, name):
         sql, warns, *declared = sql
     else:
         warns, declared = writes_number_out_of_range(sql, bounded=["c"]), ()
-    direct = _run_all(decidb_cli, sql, "require")
-    solver = _run_all(decidb_cli, sql, "off", warns, *declared)
+    direct = _run_all(decidb_cli, sql, "require", expect_warnings=path_warnings("require", *declared))
+    solver = _run_all(decidb_cli, sql, "off", warns, path_warnings("off", *declared))
     assert direct[0] != "error" or "decide_direct_solve is 'require'" not in direct[1], "no rule applied to the query"
     assert _all_close(direct, solver), (direct, solver)
 
@@ -1425,7 +1454,7 @@ def _agree_abs(decidb_cli, oracle_solver, case_, wrap="plain"):
     # No term with a value in any class: the objective is 0 whatever the decisions, which the solver path warns of.
     zero = not any(_abs_terms_of(case_, members) for members in _classes(case_).values())
     warnings = ["the objective is 0 whatever the decisions"] if zero else ()
-    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, ("off", "require"), warnings=warnings)
+    agree_with_oracle(decidb_cli, sql, oracle, check_assignment, warnings=warnings, missing=_missing(case_))
 
 
 def _abs_case(box, objective, rows=ROWS, keys=(), relation=False):
@@ -1642,7 +1671,7 @@ ABS_ERROR_CASES = {
 @pytest.mark.parametrize("name", sorted(ABS_ERROR_CASES))
 def test_a2_absolute_error_cases_fail_on_both_paths(decidb_cli, name):
     sql, expected = ABS_ERROR_CASES[name]
-    same_error_on_both_paths(decidb_cli, sql, expected)
+    same_error_on_both_paths(decidb_cli, sql, expected, missing=sql.missing)
 
 
 def test_a2_a_bad_value_on_the_last_row_raises_under_an_absolute_loss(decidb_cli):

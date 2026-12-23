@@ -180,7 +180,7 @@ CASES = {
 }
 
 
-#: What the solver path warns of (the direct path prints nothing): a clause whose every instance a reducer over no
+#: What the solver path warns of (the direct path prints none of these): a clause whose every instance a reducer over no
 #: row leaves with no value constrains nothing, and an objective that reads no row is 0. A clause whose own `when`
 #: keeps no row holds no instance to skip.
 WARNINGS = {

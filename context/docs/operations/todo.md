@@ -14,21 +14,6 @@ A **Decision needed** below is open until its task starts: the owner reviews the
 and nothing is built before the ruling. The website does not advertise the repository; it still offers the release
 binaries and the build from source ([release_workflow.md](release_workflow.md) § Website download links).
 
-## PAP-3 — Say how many constraint instances a NULL omitted
-
-- **Decision needed.** It widens ruling D90 (`../language/decisions.md`).
-- **Problem.** The paper says DeciDB warns with a count of the instances omitted for missing data (§3.3). Master warns
-  only when a clause loses all of them. With the capacity of `T3` set to NULL in Figure 1's data, `ship <= capacity`
-  drops one of three instances and prints nothing; only `EXPLAIN ANALYZE` counts it.
-- **Options.**
-  1. One line per clause that skips any instance, with the count. Data with ordinary NULLs then warns on most queries.
-  2. One line per query, with the total and a pointer to `EXPLAIN ANALYZE` for the clauses.
-- **Recommendation.** Option 2. It is what the paper promises, and it stays one line whatever the query.
-- **Change.** The solver path, which counts skipped instances for `EXPLAIN ANALYZE`. A rewritten query prints no
-  warning (`../language/guide.md` § 7.4); the task states whether that stands.
-- **Done when.** Tests cover a clause that skips some, all and no instances:
-  `./test/decide/run_tests.sh -n 2 -k "variants_null_empty or messages"`.
-
 ## PAP-7 — Move DECIDE below a join, or record that master does not
 
 - **Decision needed.**
@@ -86,7 +71,7 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) �
 - **Change.** Figure, table and section numbers across `context/docs/` and the test docstrings; the guide, errors and
   decisions pages for each language task that ships; every query in `context/docs/`, `README.md` and
   `tools/pythonpkg/README.md` in the `x BOOL` spelling; `README.md`'s list of papers, which lacks this one.
-- **Needs.** PAP-3 and PAP-7 decided and shipped.
+- **Needs.** PAP-7 decided and shipped.
 - **Done when.** `grep -rnE "paper's|Figure [0-9]+|Table [0-9]+" context/docs test/decide/suites` names nothing the
   final paper does not hold, and every example in `README.md` runs.
 
@@ -171,7 +156,6 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) �
   `pages/docs/sql-users.html` that owns it, with one query the build runs. The upgrading section of
   `pages/getting-started.html` says what differs from 1.0, and that `x(BOOL)` still runs and will go. Every query on the
   site, the runnable ones included, writes `x BOOL`.
-- **Needs.** PAP-3.
 - **Done when.** Every form the guide shows is in a block the build runs.
 
 ## WEB-4 — Bring the developer page to the release

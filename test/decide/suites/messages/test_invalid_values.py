@@ -15,6 +15,7 @@ import re
 
 import pytest
 
+from testkit.harness.ledger import missing_data
 from testkit.harness.config import Mode
 from testkit.harness.output import error_kind
 from testkit.judge.alignment import by_data
@@ -905,23 +906,25 @@ def test_a_factor_that_is_not_finite_is_named_as_written(decidb_cli, name, decid
     _points_at(decidb_cli, sql, "off", at and at.format(written=written))
 
 
-# A NULL at the places the refusals above read a value (a coefficient and a bound, in A1, R1 and S1): skipped in each.
+# A NULL at the places the refusals above read a value (a coefficient and a bound, in A1, R1 and S1): skipped in each. Where it
+# is a row's own coefficient or bound the row's instance goes with it, which both paths say.
 @pytest.mark.parametrize(
-    "decide",
+    "decide, skipped",
     [
-        "x(REAL) SUCH THAT x <= 9 AND b * x <= 5 MAXIMIZE SUM(a * x)",
-        "x(REAL) SUCH THAT x <= 5 MAXIMIZE SUM(b * x)",
-        "x(REAL) SUCH THAT x <= 9 AND x <= b MAXIMIZE SUM(a * x)",
-        "x(REAL) SUCH THAT x <= 4 AND SUM(b * x) <= 9 MAXIMIZE SUM(a * x)",
-        "x(REAL) SUCH THAT x <= 4 AND SUM(a * x) <= b MAXIMIZE SUM(c * x)",
-        "x(BOOL) SUCH THAT SUM(x) <= 2 MAXIMIZE SUM(b * x)",
-        "x(BOOL) SUCH THAT SUM(x) <= b MAXIMIZE SUM(a * x)",
+        ("x(REAL) SUCH THAT x <= 9 AND b * x <= 5 MAXIMIZE SUM(a * x)", 1),
+        ("x(REAL) SUCH THAT x <= 5 MAXIMIZE SUM(b * x)", 0),
+        ("x(REAL) SUCH THAT x <= 9 AND x <= b MAXIMIZE SUM(a * x)", 1),
+        ("x(REAL) SUCH THAT x <= 4 AND SUM(b * x) <= 9 MAXIMIZE SUM(a * x)", 0),
+        ("x(REAL) SUCH THAT x <= 4 AND SUM(a * x) <= b MAXIMIZE SUM(c * x)", 0),
+        ("x(BOOL) SUCH THAT SUM(x) <= 2 MAXIMIZE SUM(b * x)", 0),
+        ("x(BOOL) SUCH THAT SUM(x) <= b MAXIMIZE SUM(a * x)", 0),
     ],
 )
-def test_a_null_value_is_still_skipped_not_refused(decidb_cli, decide):
+def test_a_null_value_is_still_skipped_not_refused(decidb_cli, decide, skipped):
     sql = _query(decide, "NULL::DOUBLE")
     for mode in ("require", "off"):
-        assert _stderr(decidb_cli, sql, mode) == "", mode
+        warnings, rest = decidb_cli.warnings(_stderr(decidb_cli, sql, mode))
+        assert [w.startswith(missing_data(1)) for w in warnings] == [True] * skipped and not rest.strip(), mode
 
 
 def test_a_rewrite_that_needs_a_finite_bound_names_the_infinite_one_as_written(decidb_cli):

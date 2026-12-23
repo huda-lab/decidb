@@ -159,6 +159,9 @@ struct DecideNodeContainer {
 	//! it, a pair per row for every set E (DecideEntryRows). Empty for a node per row,
 	//! whose entries are its rows.
 	unsafe_vector<pair<idx_t, idx_t>> routed;
+	//! A reducer's operand under `per K`: the reducer's groups that hold a row it leaves out, since a NULL puts it in
+	//! no class of K, by the reducer's slot. A group left with no member by them lacks data (D96).
+	vector<bool> left_out_of;
 	DecideNodeGroups groups;
 	DecideNodeTimelines timelines;
 	idx_t rows_in = 0;
