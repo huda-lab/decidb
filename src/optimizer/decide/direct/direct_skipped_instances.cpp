@@ -6,7 +6,9 @@
 #include "duckdb/optimizer/optimizer.hpp"
 #include "duckdb/planner/binder.hpp"
 #include "duckdb/planner/decide/decide_canonicalizer.hpp"
+#include "duckdb/planner/expression/bound_case_expression.hpp"
 #include "duckdb/planner/expression/bound_columnref_expression.hpp"
+#include "duckdb/planner/expression/bound_decide_null_test_expression.hpp"
 #include "duckdb/planner/expression/bound_operator_expression.hpp"
 #include "duckdb/planner/expression/bound_window_expression.hpp"
 #include "duckdb/planner/expression_iterator.hpp"
@@ -18,8 +20,31 @@
 
 namespace duckdb {
 
-//! Whether some row may hold a NULL in `expr`: it is NULL only from its columns, and one of them may be.
-static bool MayBeNull(ClientContext &context, const DirectSourceFacts &source, const Expression &expr) {
+static bool MayBeNull(ClientContext &context, const DirectSourceFacts &source, const Expression &expr);
+
+//! Leaves each bound reducer's value in `expr` without the test that its row is in a group of the reducer's key
+//! (RhsBoundRewriter::InKey) where the key holds no NULL, so that every row is.
+static void DropKeyTests(ClientContext &context, const DirectSourceFacts &source, unique_ptr<Expression> &expr) {
+	ExpressionIterator::EnumerateChildren(
+	    *expr, [&](unique_ptr<Expression> &child) { DropKeyTests(context, source, child); });
+	if (expr->GetExpressionClass() != ExpressionClass::BOUND_CASE) {
+		return;
+	}
+	auto &check = expr->Cast<BoundCaseExpression>().case_checks[0];
+	if (check.when_expr->GetExpressionClass() != ExpressionClass::BOUND_DECIDE_NULL_TEST) {
+		return;
+	}
+	auto &test = check.when_expr->Cast<BoundDecideNullTestExpression>().test->Cast<BoundOperatorExpression>();
+	if (!MayBeNull(context, source, *test.children[0])) {
+		auto value = std::move(check.then_expr);
+		expr = std::move(value);
+	}
+}
+
+//! Whether some row may hold a NULL in `written`: it is NULL only from its columns, and one of them may be.
+static bool MayBeNull(ClientContext &context, const DirectSourceFacts &source, const Expression &written) {
+	auto expr = written.Copy();
+	DropKeyTests(context, source, expr);
 	std::function<bool(const Expression &)> reads_nullable = [&](const Expression &part) {
 		if (part.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 			return !source.HoldsNoNull(part.Cast<BoundColumnRefExpression>().binding);
@@ -29,7 +54,7 @@ static bool MayBeNull(ClientContext &context, const DirectSourceFacts &source, c
 		    part, [&](const Expression &child) { nullable = nullable || reads_nullable(child); });
 		return nullable;
 	};
-	return !DecideNullOnlyFromColumns(context, expr) || reads_nullable(expr);
+	return !DecideNullOnlyFromColumns(context, *expr) || reads_nullable(*expr);
 }
 
 //! Whether `expr` reads the bound reducer whose value `column` holds, at any depth.
@@ -43,12 +68,19 @@ static bool ReadsReducer(const ColumnBinding &column, const Expression &expr) {
 	return reads;
 }
 
+//! Whether a reducer that reads the rows `reads` keeps (null for every row) reads every row a clause's `when` keeps
+//! (null likewise), so that its group holds the row the clause reads it at.
+static bool ReadsEveryKeptRow(const ExpressionBuilder &calc, const Expression *reads, const Expression *when) {
+	return !reads || (when && reads->Equals(*DecideActiveWhen(calc, when)));
+}
+
 //===--------------------------------------------------------------------===//
 // Reading the clauses
 //===--------------------------------------------------------------------===//
 
 DirectSkippedInstances::DirectSkippedInstances(ClientContext &context, const LogicalDecide &decide) {
-	const DirectSourceFacts source(context, decide, true);
+	const DirectSourceFacts source_facts(context, decide, true);
+	const ExpressionBuilder calc(context);
 	auto copy = [](const Expression *expr) {
 		return expr ? expr->Copy() : nullptr;
 	};
@@ -69,6 +101,30 @@ DirectSkippedInstances::DirectSkippedInstances(ClientContext &context, const Log
 		}
 		bound_reducers.push_back(std::move(reducer));
 	}
+	//! What holds no NULL on the rows `when` keeps: the source's facts, and each bound reducer whose group holds the
+	//! row that reads it and whose values and classes hold none, since every reducer over data has a value over one
+	//! that is not NULL. A row in no group is told by the test around the value (DropKeyTests). An inner reducer
+	//! stands before the one that reads it.
+	auto facts_under = [&](const Expression *when) {
+		DirectSourceFacts facts(source_facts);
+		for (auto &record : decide.bound.bound_aggregates) {
+			vector<DirectKeyElement> classes;
+			if (!DirectReadKey(decide, record.class_key, classes)) {
+				throw InternalException("Direct solve took a bound whose key it cannot read");
+			}
+			bool has_value = ReadsEveryKeptRow(calc, record.reads.get(), when);
+			for (auto &element : classes) {
+				has_value = has_value && !(element.no_group && MayBeNull(context, facts, *element.grouping));
+			}
+			for (auto &argument : record.arguments) {
+				has_value = has_value && !MayBeNull(context, facts, *argument);
+			}
+			if (has_value) {
+				facts.not_null.push_back(record.column);
+			}
+		}
+		return facts;
+	};
 	vector<DirectClause> read;
 	if (!DirectReadClauses(context, decide, read)) {
 		throw InternalException("Direct solve took a clause it cannot read");
@@ -77,6 +133,7 @@ DirectSkippedInstances::DirectSkippedInstances(ClientContext &context, const Log
 	for (auto &clause : read) {
 		Comparison comparison;
 		comparison.when = copy(clause.When());
+		const auto source = facts_under(comparison.when.get());
 		auto add = [&](const Expression &value) {
 			if (MayBeNull(context, source, value)) {
 				comparison.data.push_back(value.Copy());
@@ -328,15 +385,24 @@ private:
 		read_index = source.table_index;
 		auto &reducers = instances.bound_reducers;
 		vector<bool> needed(reducers.size(), false);
-		for (idx_t i = reducers.size(); i > 0; i--) {
-			const auto at = i - 1;
-			for (auto comparison : read) {
+		//! Whether a comparison that reads the reducer keeps a row its `when` may not.
+		vector<bool> own_when(reducers.size(), false);
+		for (auto comparison : read) {
+			vector<bool> reads(reducers.size(), false);
+			for (idx_t i = reducers.size(); i > 0; i--) {
+				const auto at = i - 1;
 				for (auto &value : comparison->data) {
-					needed[at] = needed[at] || Reads(at, *value);
+					reads[at] = reads[at] || Reads(at, *value);
 				}
-			}
-			for (auto inner : reducers[at].inner) {
-				needed[inner] = needed[inner] || needed[at];
+				if (!reads[at]) {
+					continue;
+				}
+				needed[at] = true;
+				own_when[at] =
+				    own_when[at] || !ReadsEveryKeptRow(calc, reducers[at].when.get(), comparison->when.get());
+				for (auto inner : reducers[at].inner) {
+					reads[inner] = true;
+				}
 			}
 		}
 		empty_by_design.assign(reducers.size(), nullptr);
@@ -347,13 +413,7 @@ private:
 					inner_empty.push_back(empty_by_design[inner]);
 				}
 			}
-			// A `when` that is the clause's own keeps every row the clause reads.
-			bool own_when = reducers[i].when != nullptr;
-			for (auto comparison : read) {
-				own_when = own_when && !(comparison->when && reducers[i].when->Equals(
-				                                                 *DecideActiveWhen(calc, comparison->when.get())));
-			}
-			if (!needed[i] || (!own_when && inner_empty.empty())) {
+			if (!needed[i] || (!own_when[i] && inner_empty.empty())) {
 				continue;
 			}
 			auto holds = calc.And(Keeps(reducers[i].when), calc.Not(calc.Any(inner_empty)));

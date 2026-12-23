@@ -373,6 +373,57 @@ def test_rows_that_repeat_one_constraint_are_one_instance(decidb_cli, mode, deci
     assert len(ours) == 1 and f"{missing} in '{clause_sql}'" in ours[0], result.stderr
 
 
+#: `v` and `g` hold no NULL and the table says so; `k` is NULL on row 2 and on all of group 3; `n` on all of group 2.
+#: `f` holds on no row of group 3.
+DECLARED = """CREATE OR REPLACE TEMP TABLE declared(
+        id INT NOT NULL, g INT NOT NULL, k INT, v DOUBLE NOT NULL, n DOUBLE, f BOOL NOT NULL);
+    INSERT INTO declared VALUES (1, 1, 1, 2, 1, true), (2, 1, NULL, 3, NULL, false), (3, 2, 2, 1, NULL, true),
+        (4, 2, 2, 4, NULL, false), (5, 3, NULL, 2, 2, false), (6, 3, NULL, 2, 2, false);"""
+
+
+@pytest.mark.usefixtures("unforced_solver")  # a forced backend turns direct solve off
+@pytest.mark.parametrize(
+    "decide, clause_sql, reads, missing",
+    [
+        # A reducer over data has a value wherever its group holds one: no read, and nothing to count.
+        pytest.param("x REAL", "x <= sum(t.v)", False, {}, id="whole-query"),
+        pytest.param("x REAL", "x <= 0.5 * count(*) by (t.g)", False, {}, id="by-a-key-with-no-null"),
+        pytest.param("x REAL", "x <= max(sum(t.v) by (t.g))", False, {}, id="over-a-reducer-with-a-value"),
+        pytest.param("x REAL", "when t.f: x <= max(t.v) by (t.g)", False, {}, id="under-the-clause's-when"),
+        # Each of these may have none, by one cause.
+        pytest.param("x REAL", "x <= max(t.n) by (t.g)", True, {0: 2}, id="its-values-are-null"),
+        pytest.param("x REAL", "x <= sum(t.v) by (t.k)", True, {0: 3}, id="its-key-is-null"),
+        pytest.param("x REAL", "x <= max(max(t.n) by (t.g)) by (t.g)", True, {0: 2}, id="over-a-reducer-with-none"),
+        pytest.param("x REAL", "x <= max(when t.f: t.v) by (t.g)", True, {}, id="its-own-when-keeps-no-row"),
+        pytest.param("per t.g: x REAL", "x <= sum(per t.k: t.g) by (t.g)", True, {0: 1}, id="its-classes-are-null"),
+        # One reducer, whose `when` is the first clause's own and not the second's: group 3 has no value by design.
+        pytest.param(
+            "x REAL",
+            "when t.f: x <= max(t.v) by (t.g) AND x <= max(when t.f: t.v) by (t.g)",
+            True,
+            {},
+            id="one-reducer-of-two-clauses",
+        ),
+    ],
+)
+def test_a_limit_is_read_for_missing_data_only_where_it_may_have_none(decidb_cli, decide, clause_sql, reads, missing):
+    """A direct plan reads the source once more to count (`__internal_decide_warn_skipped`) only where a limit may have
+    no value, and counts what the solver path counts."""
+    query = f"""SELECT id, x FROM declared t DECIDE {decide}
+        SUCH THAT x >= 0 AND x <= 9 AND {clause_sql} MINIMIZE sum(power(x - t.v, 2))"""
+    plan = decidb_cli.execute_raw(f"{DECLARED} SET decide_direct_solve='require'; EXPLAIN (FORMAT JSON) {query}")
+    assert "Direct solve rule" in plan.stdout, plan.stdout + plan.stderr
+    assert ("__internal_decide_warn_skipped" in plan.stdout) == reads, plan.stdout
+    clauses = clause_sql.split(" AND ")
+    total = sum(missing.values())
+    counted = ", ".join(f"{count} in '{clauses[at]}'" for at, count in missing.items())
+    for mode in ("off", "require"):
+        result = decidb_cli.execute_raw(f"{DECLARED} SET decide_direct_solve='{mode}'; {query}")
+        warnings, rest = decidb_cli.warnings(result.stderr)
+        assert warnings == ([f"{missing_data(total)}{counted}."] if total else []), (mode, result.stderr)
+        assert not rest.strip(), (mode, result.stderr)
+
+
 @pytest.mark.parametrize(
     "clause_sql, missing",
     [

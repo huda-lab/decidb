@@ -23,7 +23,8 @@ class Optimizer;
 //! no per-row decision is the same constraint on every row that agrees on what it reads, and counts once. A constraint
 //! over reducers loses a group whose limit is NULL, or one where every row a reducer's `when` keeps has a NULL. A
 //! reducer whose `when` keeps no row of the group has no value by the query's own design, so its group is not counted.
-//! What no constraint of the query can lose (NOT NULL columns, or columns whose statistics hold no NULL) costs no read.
+//! What no constraint of the query can lose costs no read: NOT NULL columns, columns whose statistics hold no NULL, and
+//! a bound's reducer over such values.
 class DirectSkippedInstances {
 public:
 	//! Reads the clauses of `decide`, before the driver takes its source and its bounds' reducers.

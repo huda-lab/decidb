@@ -2081,8 +2081,8 @@ def test_r1_reads_a_limit_from_side_tables_and_no_window(decidb_cli, budget, tab
     assert names.count("WINDOW") == 1, out
     ctes = [info["CTE Name"] for name, info in nodes if name == "CTE"]
     # The source is never materialized: it is re-scanned once per stage.
-    # One verdict is the checks' and one counts the budgets with no limit.
-    assert sorted(ctes) == ["direct_bound"] * tables + ["direct_verdict"] * 2, out
+    # The one verdict is the checks': no group lacks a limit, so none is counted.
+    assert sorted(ctes) == ["direct_bound"] * tables + ["direct_verdict"], out
     # The table grouped by `g` joins each of the four reads of the rule; a table of one row, the whole query's, is a cross product.
     single_joins = sum(1 for name, info in nodes if name == "HASH_JOIN" and info.get("Join Type") == "SINGLE")
     assert single_joins >= 4, out
