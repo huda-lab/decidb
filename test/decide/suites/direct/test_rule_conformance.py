@@ -143,6 +143,7 @@ def test_serializer_explain_and_model_dump(decidb_cli, fixture, tmp_path):
     profile = _raw(decidb_cli, f"EXPLAIN ANALYZE {fixture.applies}").stdout
     for plan in (logical, physical, profile):
         text = _unboxed(plan)
+        assert "Directsolverule" in text and "Directsolvecondition" in text, plan
         assert fixture.rule in text and "".join(fixture.condition.split()) in text, plan
         assert "Direct solve guards" not in plan
 

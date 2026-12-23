@@ -10,6 +10,7 @@ decides how to surface them. These tests pin the externally visible contract:
 
 import re
 import pytest
+from testkit.harness.ledger import missing_data
 from testkit.judge.alignment import by_template
 from testkit.judge.answer import judge_against_oracle
 from testkit.judge.errors import INFEASIBLE, UNBOUNDED
@@ -121,7 +122,8 @@ class TestStructuredSolverResult:
             MINIMIZE sum(c * t.v)
             ORDER BY id
         """
-        rows, _ = decidb_cli_highs.execute(sql, expect_warnings=("constrains nothing", "is 0 whatever"))
+        warnings = ("constrains nothing", missing_data(1), "is 0 whatever")
+        rows, _ = decidb_cli_highs.execute(sql, expect_warnings=warnings)
         assert [int(r[0]) for r in rows] == [1, 2]
 
     @pytest.mark.parametrize("sql", [_UNBOUNDED_MILP_SQL, _UNBOUNDED_MILP_MIN_SQL])

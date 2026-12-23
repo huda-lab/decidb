@@ -1476,10 +1476,10 @@ class TestOffsetsAndStrides:
         objective = Objective(ObjSense.MAXIMIZE, 9 * Var("y") - reduce("sum", X))
         _judged(decidb_cli, scope_solver, written, rows, decisions, [CAP, stated], objective)
 
-    def test_a_point_in_a_square_keeps_its_offset(self, decidb_cli):
+    def test_a_point_in_a_square_keeps_its_offset(self, decidb_cli_gurobi):
         """A point a square reads becomes the range of its one position, offset and all: the
         optimum is the one reached with the frame pinned to a decision of its own, which a linear
-        clause reads in place."""
+        clause reads in place. A square of two decisions runs on Gurobi alone."""
         frame = "at(t.k previous else 0: x) over (t.period within t.product)"
         kept = "when t.k IS NOT NULL: "
         squared = _counted("x >= t.v", f"MINIMIZE sum({kept}power(x - {frame}, 2))", decide="x REAL")
@@ -1488,7 +1488,7 @@ class TestOffsetsAndStrides:
         model = AnrModel(rows, [])
 
         def distance(sql, warnings=()):
-            found = {row["id"]: float(row["x"]) for row in answer(decidb_cli, sql, warnings)}
+            found = {row["id"]: float(row["x"]) for row in answer(decidb_cli_gurobi, sql, warnings)}
             read = At(previous(K), Col(lambda row: found[row["id"]]), TIMELINE, fallback=Const(0))
             pairs = model._scope_values(read, None, PER_ROW, range(len(rows)))
             return sum((found[rows[t]["id"]] - form.get("", 0.0)) ** 2 for t, form in pairs)

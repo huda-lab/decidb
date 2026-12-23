@@ -541,8 +541,12 @@ assertion, ASan or UBSan report. It is the baseline for every direct-solve task 
   with a `when` of its own takes a `bool_or` window, which tells a group its `when` empties from one whose values are
   NULL; a `when` that is the clause's takes none. A value a rule itself refuses (a NaN in A2's bound) raises after the
   count, so the line comes before that error, where the solver path raises first and prints no line. A plan wider by
-  this read may wrap a name in the box form of `EXPLAIN`; `FORMAT JSON` prints it whole. On 6M rows with
-  1% NULLs the read adds 7% to A1 (15 ms) and 5% to R1 per group (45 ms); without NULLs there is no read.
+  this read may wrap a name in the box form of `EXPLAIN`; `FORMAT JSON` prints it whole. There is no
+  read only where the plan can tell that no value is NULL: a stored column with no NULL. A bound that is a reducer, and
+  a source with no statistics, are read even when the data holds none. The read adds, with 4 threads: on 6M rows with
+  1% NULLs, 15 ms to A1's 205 and 45 ms to R1 per group's 875; on 3M rows, 11 ms to 115 for a bound that is a reducer,
+  80 ms to 127 where that reducer has a `when` of its own (the window), 3 ms to 82 over a join, and 22 ms to 26 for a
+  keyed decision, whose instances the read groups again.
 - **What a direct plan leaves to DuckDB.** A query direct solve answers prints neither of the other lines of guide
   § 7.4 (a clause that constrains nothing, an objective that is 0), which the solver path alone prints, as with the
   number-range warning above. EXPLAIN

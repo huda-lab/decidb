@@ -259,6 +259,7 @@ MISSING_CASES = [
 ]
 
 
+@pytest.mark.usefixtures("unforced_solver")  # a forced backend turns direct solve off
 @pytest.mark.parametrize("mode", ["off", "auto"])
 @pytest.mark.parametrize("clause_sql, missing, rule", MISSING_CASES)
 def test_the_instances_that_lack_data_are_counted(decidb_cli, mode, clause_sql, missing, rule):
@@ -277,6 +278,7 @@ def test_the_instances_that_lack_data_are_counted(decidb_cli, mode, clause_sql, 
     assert not rest.strip()
 
 
+@pytest.mark.usefixtures("unforced_solver")  # a forced backend turns direct solve off
 @pytest.mark.parametrize("mode", ["off", "require"])
 @pytest.mark.parametrize(
     "clause_sql, missing",
@@ -305,6 +307,34 @@ def test_the_groups_that_lack_data_are_counted(decidb_cli, mode, clause_sql, mis
     assert lacking == ([f"{missing_data(missing)}{missing} in '{clause_sql}'."] if missing else []), result.stderr
 
 
+@pytest.mark.usefixtures("unforced_solver")  # a forced backend turns direct solve off
+@pytest.mark.parametrize("mode", ["off", "require"])
+@pytest.mark.parametrize(
+    "rule, clause_sql, rest, objective",
+    [
+        pytest.param("S3", "sum(t.h * x) by (t.g) <= max(t.v) by (t.g)", "", "sum(x)", id="s3"),
+        pytest.param(
+            "S4",
+            "sum(t.h * x) by (t.g) <= max(t.v) by (t.g)",
+            "sum(x) by (t.g) = 1 AND ",
+            "max(t.id * x)",
+            id="s4",
+        ),
+    ],
+)
+def test_the_knapsack_rules_count_a_group_with_no_limit(decidb_cli, mode, rule, clause_sql, rest, objective):
+    """Group b's limit is NULL on both its rows, whichever budget rule answers. O1 and O2 take only columns that are NOT
+    NULL, so neither has an instance to count."""
+    query = f"""SELECT id, x {table('t', MISSING, MISSING_ROWS)} DECIDE x(BOOL)
+        SUCH THAT {rest}{clause_sql} MAXIMIZE {objective}"""
+    plan = decidb_cli.execute_raw("SET decide_direct_solve='require'; EXPLAIN (FORMAT JSON) " + query)
+    assert f'"{rule}_' in plan.stdout, plan.stdout + plan.stderr
+    result = decidb_cli.execute_raw(f"SET decide_direct_solve='{mode}'; " + query)
+    warnings, rest_of = decidb_cli.warnings(result.stderr)
+    assert warnings == [f"{missing_data(1)}1 in '{clause_sql}'."] and not rest_of.strip(), result.stderr
+
+
+@pytest.mark.usefixtures("unforced_solver")  # a forced backend turns direct solve off
 @pytest.mark.parametrize("mode", ["off", "require"])
 def test_one_warning_names_every_clause_that_lacks_data(decidb_cli, mode):
     """However many clauses skip an instance, the query prints one line: the total, then each clause's own count, in
@@ -320,6 +350,7 @@ def test_one_warning_names_every_clause_that_lacks_data(decidb_cli, mode):
 SHARED_ROWS = ((1, "a", None, 5), (2, "a", None, 5), (3, "a", None, 6), (4, None, 1, 7))
 
 
+@pytest.mark.usefixtures("unforced_solver")  # a forced backend turns direct solve off
 @pytest.mark.parametrize("mode", ["off", "require"])
 @pytest.mark.parametrize(
     "decide, clause_sql, missing",
