@@ -14,6 +14,7 @@ import re
 import pytest
 
 from suites.direct.oracle_common import without_gurobi
+from testkit.harness.config import DirectSolve, Mode
 from testkit.judge.errors import assert_error_text
 
 pytestmark = pytest.mark.usefixtures("unforced_solver")
@@ -45,10 +46,12 @@ def _loaded(stderr: str) -> set[str]:
 )
 def test_the_setting_names_what_answers(decidb_cli, decidb_cli_gurobi, setting, sql, loaded):
     """``auto`` lets a rule answer and otherwise takes Gurobi, which this installation has (``decidb_cli_gurobi`` skips
-    without it); a named solver answers every query, one a rule could answer included."""
-    result = decidb_cli.with_env({"DECIDB_PROFILE": "1"}).execute_raw(f"SET decide_solver='{setting}'; {sql}")
+    without it); a named solver answers every query, one a rule could answer included. The rules stay on whatever the
+    run's switch says: they are half of what ``auto`` means."""
+    cli = decidb_cli.under(Mode(direct=DirectSolve.AUTO))
+    result = cli.with_env({"DECIDB_PROFILE": "1"}).execute_raw(f"SET decide_solver='{setting}'; {sql}")
     assert _loaded(result.stderr) == loaded, result.stderr
-    plan = decidb_cli.execute_raw(f"SET decide_solver='{setting}'; EXPLAIN {sql}").stdout
+    plan = cli.execute_raw(f"SET decide_solver='{setting}'; EXPLAIN {sql}").stdout
     assert ("Direct solve rule" in plan) is (not loaded), plan
 
 

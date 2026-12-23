@@ -9,6 +9,7 @@ import subprocess
 import pytest
 
 from suites.language.scope_cases import answer, scope_solver  # noqa: F401 -- fixture
+from testkit.harness.config import scaled
 from testkit.judge.answer import judge_language, judge_rows
 from testkit.judge.errors import assert_error_text
 from testkit.oracle.language import GLOBAL, AnrModel, At, Col, Decision, Objective, Over, Range, Var, clause, le
@@ -404,9 +405,9 @@ def test_an_interrupt_stops_a_range_as_its_values_are_reduced(decidb_cli):
     and its aggregate runs for minutes. The fold polls the query's interrupt at each batch (AggregateFold::Flush)."""
     sql = """SET threads=1; SELECT id, x FROM range(3) t(id) DECIDE x(REAL)
         SUCH THAT x <= sum(from 2000000000 previous to 2000000000 next: t.id) over (t.id cyclic) MAXIMIZE sum(x)"""
-    result, latency = decidb_cli.execute_interrupted(sql, after=1.0, timeout=60)
+    result, latency = decidb_cli.execute_interrupted(sql, after=scaled(1.0), timeout=60)
     assert "Interrupted!" in result.stderr, result.stderr[:800]
-    assert latency < 5, latency
+    assert latency < scaled(5.0), latency
 
 
 #: A clause in the grouped shape is one instance per group of its `by` key, whatever else tells its entries apart

@@ -50,6 +50,7 @@ from testkit.oracle.language import (
 )
 from suites.diagnose.relation import rows as diagnose_rows
 from suites.diagnose.relation import run as run_diagnose
+from testkit.harness.config import scaled
 from testkit.harness.ledger import CountedWarnings, missing_data
 from testkit.harness.output import assert_no_internal_leak
 from suites.language.scope_cases import (
@@ -2012,6 +2013,7 @@ class TestRangeErrors:
         )
         assert [tuple(row) for row in rows] == [(1000000, 0)]
 
+    @pytest.mark.timing
     def test_the_memory_limit_bounds_a_range(self, decidb_cli):
         """A range's lists count against `memory_limit` before they are written (D99): 20,000 rows of 5,000 values, 1.3
         GiB, are refused under 200 MB with little work done, and three queries of 160 MB each fit one after another
@@ -2027,7 +2029,7 @@ class TestRangeErrors:
         assert "Out of Memory Error: failed to reserve memory data of size 1.3 GiB" in refused.stderr, refused.stderr
         assert_no_internal_leak(refused, "a range the memory limit refuses")
         # Writing the 88,000,000 values, or reading them, takes longer.
-        assert cpu < 0.3, cpu
+        assert cpu < scaled(0.3), cpu
         fits = decidb_cli.execute_raw("SET memory_limit='300MB'; " + "; ".join([query(500)] * 3))
         assert fits.returncode == 0 and fits.stdout.count("20000") == 3, fits.stderr
 
