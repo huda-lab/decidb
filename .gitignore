@@ -298,9 +298,8 @@ CMakeUserPresets.json
 # Generated documentation
 docs
 !context/docs/
-# ...but the website's Documentation section is source and its pages
-!context/website/docs/
-!context/website_src/pages/docs/
+# ...but the sources of the website's Documentation section are not generated
+!context/website/pages/docs/
 
 # tests
 test/test.sql

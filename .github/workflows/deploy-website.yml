@@ -1,12 +1,15 @@
-name: Deploy Website to GitHub Pages
+name: Deploy Website
+
+# Builds https://decidb.com from context/website with a published release, whose binary runs every query on the pages,
+# and publishes it. Started by hand: a push never changes the site.
 
 on:
-  push:
-    branches:
-      - master
-    paths:
-      - context/website/**
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'The published release to build the site with (e.g., v1.1.0)'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -20,7 +23,7 @@ concurrency:
 jobs:
   deploy:
     name: Deploy Website
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -29,10 +32,24 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
 
+      - name: Download the Release Binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release download "$VERSION" --pattern decidb_cli-linux-amd64.zip
+          unzip decidb_cli-linux-amd64.zip -d "$RUNNER_TEMP"
+          found=$("$RUNNER_TEMP/decidb" -csv -noheader -c "SELECT library_version FROM pragma_version()")
+          echo "the binary is $found"
+          test "$found" = "$VERSION"
+
+      - name: Build the Site
+        run: DECIDB_BIN="$RUNNER_TEMP/decidb" python3 context/website/build.py
+
       - name: Upload Pages Artifact
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa  # v3
         with:
-          path: context/website
+          path: build/site
 
       - name: Deploy to GitHub Pages
         id: deployment

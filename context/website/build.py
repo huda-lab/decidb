@@ -1,14 +1,8 @@
 #!/usr/bin/env python3
-"""Build the DeciDB website (context/website) from the sources in this folder.
+"""Build the DeciDB website into build/site.
 
-    python3 context/website_src/build.py                      # from the repository root, after `make release`
-    DECIDB_BIN=/path/to/decidb SITE_OUT=/tmp/site python3 context/website_src/build.py
-
-The sources live outside context/website because that folder is published to GitHub Pages as it is.
-Edit pages/*.html, home.py, examples.py, run.js and context/website/assets/css|js, never the generated *.html pages
-or engine/run.js. The
-other folders under assets/ are unchanged copies of the taste-skill kit (system.css, system.js, motion/, ui/,
-layout/, backgrounds/, icons/, diagrams/, effects/, moments/), which every page is built on.
+    python3 context/website/build.py                      # from the repository root, after `make release`
+    DECIDB_BIN=/path/to/decidb SITE_OUT=/tmp/site python3 context/website/build.py
 
 Pages are body fragments; the build adds the shared header and footer. Every SQL block marked with run= or check=
 is executed on the DeciDB binary, and the build fails if one errors, so no query on the site is untested. A result
@@ -47,7 +41,7 @@ import sys
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-SITE = os.path.join(REPO, "context", "website")
+STATIC = os.path.join(HERE, "static")  # copied into the site as it is
 sys.path.insert(0, HERE)
 
 import examples as EX  # noqa: E402
@@ -55,7 +49,7 @@ import fixtures as FX  # noqa: E402
 import home  # noqa: E402
 
 BIN = os.environ.get("DECIDB_BIN", os.path.join(REPO, "build", "release", "decidb"))
-OUT = os.environ.get("SITE_OUT", SITE)
+OUT = os.environ.get("SITE_OUT", os.path.join(REPO, "build", "site"))
 if not os.path.exists(BIN):
     sys.exit(f"no DeciDB binary at {BIN}: run `make release` or set DECIDB_BIN")
 
@@ -616,9 +610,9 @@ def expand_explain(attrs, code, page):
 
 # ---------------------------------------------------------------- runnable queries (engine/run.js)
 
-ENGINE = os.path.join(SITE, "engine", "decidb.wasm.gz")
+ENGINE = os.path.join(STATIC, "engine", "decidb.wasm.gz")
 if not os.path.exists(ENGINE):
-    sys.exit(f"no browser engine at {ENGINE}: run context/website_src/wasm/build.sh")
+    sys.exit(f"no browser engine at {ENGINE}: run context/website/wasm/build.sh")
 SETUPS = {}  # the fixtures the runnable queries of the page being built read: name to setup SQL (run_data empties it)
 
 
@@ -1185,22 +1179,10 @@ def write_page(path, text):
         f.write("\n".join(line.rstrip() for line in text.split("\n")))
 
 
-def copy_assets():
-    """run.js reads what this build writes into the pages, so every build writes it beside them. The assets and the
-    compiled engine live in the site itself; copy them only when building somewhere else."""
-    if os.path.realpath(OUT) != os.path.realpath(SITE):
-        for dirpath, _, files in [w for top in ("assets", "engine") for w in os.walk(os.path.join(SITE, top))]:
-            rel = os.path.relpath(dirpath, SITE)
-            os.makedirs(os.path.join(OUT, rel), exist_ok=True)
-            for name in files:
-                shutil.copyfile(os.path.join(dirpath, name), os.path.join(OUT, rel, name))
-    shutil.copyfile(os.path.join(HERE, "run.js"), os.path.join(OUT, "engine", "run.js"))
-
-
 def main():
     os.makedirs(os.path.join(OUT, "examples"), exist_ok=True)
     os.makedirs(os.path.join(OUT, "docs"), exist_ok=True)
-    copy_assets()
+    shutil.copytree(STATIC, OUT, dirs_exist_ok=True)
     write_page(os.path.join(OUT, "index.html"), home.render(sys.modules[__name__]))
     for name, title, desc, h1, lede in PAGES:
         root = "../" * name.count("/")
