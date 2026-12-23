@@ -315,7 +315,8 @@ which no span covers and nothing cuts. A parameter takes its location too, so `$
 
 ## 4. Parsed-tree validation
 
-These run on the parsed tree after the declarations' `per` keys bind and before any expression of the tail does, in
+The names of the `SELECT` list are replaced by their expressions first (`../02_binder/done.md`, "Names of the SELECT
+list"). These run on that tree, after the declarations' `per` keys bind and before any expression of the tail does, in
 `DecideDeclarationsBinder::BindDeclarations`
 (`src/planner/expression_binder/decide/decide_declarations_binder.cpp`), the first
 consumer of the clause. The DECIDE section of `BindSelectNode`

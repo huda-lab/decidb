@@ -353,8 +353,8 @@ static void ValidateScopePlacement(const ParsedExpression &expr, ScopePlacement 
 	}
 }
 
-//! Whether `name`, written unqualified, is a column of the FROM clause. An ambiguous one is still a column, left for the
-//! ordinary binder to report.
+//! Whether `name`, written unqualified, is a column of the FROM clause. An ambiguous one is still a column, left for
+//! the ordinary binder to report.
 static bool NamesColumn(BindContext &bind_context, const string &name) {
 	if (bind_context.GetUsingBinding(name)) {
 		return true;
@@ -386,7 +386,8 @@ void DecideSelectNames::Replace(unique_ptr<ParsedExpression> &expr) {
 		return;
 	}
 	if (expr->GetExpressionClass() != ExpressionClass::COLUMN_REF) {
-		ParsedExpressionIterator::EnumerateChildren(*expr, [&](unique_ptr<ParsedExpression> &child) { Replace(child); });
+		ParsedExpressionIterator::EnumerateChildren(*expr,
+		                                            [&](unique_ptr<ParsedExpression> &child) { Replace(child); });
 		return;
 	}
 	auto &reference = expr->Cast<ColumnRefExpression>();
@@ -577,7 +578,8 @@ idx_t DecideBinder::BindKey(const vector<unique_ptr<ParsedExpression>> &key, con
 	for (auto &element : key) {
 		// The parser admits names alone; one of the SELECT list may stand for an expression.
 		if (element->GetExpressionClass() != ExpressionClass::COLUMN_REF) {
-			throw BinderException(*element, "%s", NotAKeyElementMessage(DecideWrittenSql(*element, decide.source_text)));
+			throw BinderException(*element, "%s",
+			                      NotAKeyElementMessage(DecideWrittenSql(*element, decide.source_text)));
 		}
 		ResolveKeyElement(element->Cast<ColumnRefExpression>(), elements);
 	}

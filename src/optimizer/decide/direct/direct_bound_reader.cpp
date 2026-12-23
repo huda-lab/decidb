@@ -80,8 +80,8 @@ bool DirectReadBounds(const LogicalDecide &decide, const vector<DirectClause> &c
 		clause.lifts_floor = bound.LiftsDefaultFloor();
 		reading.clauses.push_back(std::move(clause));
 	}
-	// A clause's floor replaces the default floor of 0 only on a decision with no lower bound folded into its box, which
-	// a BOOL always has: its floor stays 0.
+	// A clause's floor replaces the default floor of 0 only on a decision with no lower bound folded into its box,
+	// which a BOOL always has: its floor stays 0.
 	for (auto &clause : reading.clauses) {
 		clause.lifts_floor = clause.lifts_floor && !admitted[clause.decision].lower_written &&
 		                     DirectDomainOf(decide, clause.decision) != DirectDomain::BOOL;

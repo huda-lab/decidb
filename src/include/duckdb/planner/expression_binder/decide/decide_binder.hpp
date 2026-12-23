@@ -57,9 +57,9 @@ bool ExpressionContainsDecideVariable(const ParsedExpression &expr, const case_i
 void ValidateDecideNoExplicitDecisionCasts(const ParsedExpression &expr, const case_insensitive_map_t<idx_t> &variables,
                                            const DecideSourceText &text);
 
-//! The names the SELECT list gives its expressions, which a DECIDE clause reads as WHERE does (ColumnAliasBinder): a bare
-//! name that is no decision, column or relation of the FROM clause stands for its expression. WHERE replaces the name
-//! as it binds; a clause is checked on its parsed tree first, so it is replaced there, before any check.
+//! The names the SELECT list gives its expressions, which a DECIDE clause reads as WHERE does (ColumnAliasBinder): a
+//! bare name that is no decision, column or relation of the FROM clause stands for its expression. WHERE replaces the
+//! name as it binds; a clause is checked on its parsed tree first, so it is replaced there, before any check.
 class DecideSelectNames {
 public:
 	DecideSelectNames(BindContext &bind_context, const case_insensitive_map_t<idx_t> &variables,
