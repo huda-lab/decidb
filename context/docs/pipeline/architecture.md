@@ -277,7 +277,7 @@ ideas. The rows below are where the code does something else. The relief query's
 |---|---|
 | §4.1, Figure 5: the parser builds each clause's tree, with an `AND` or `UNIQUE` root | The parser keeps the clauses. The physical planner builds the tree (`DecideTree`, `plan_decide.cpp`), with an E node for a root. The objective is checked to be one instance when it is evaluated; a `per` on it is a syntax error |
 | §4.2: the binder expands expressions, collects like terms and records the degree | Stage 04 does it, after binding. It collects like terms and distributes known factors, and never multiplies out a product of sums or a power ([`04_canonicalizer/done.md`](04_canonicalizer/done.md) §1) |
-| §4.4.1: `DECIDE` may move below a join | It stays above the join |
+| §4.4.1: `DECIDE` may move below a join | It stays above the join ([`05_optimizer/todo.md`](05_optimizer/todo.md) § OPT-1) |
 | §4.4.3: three problem classes have a rewrite | Fourteen do ([`../direct_solve/README.md`](../direct_solve/README.md)), and the paper's three take more shapes than it lists, such as weights of any sign in a fractional knapsack |
 | §4.4.3: data conditions are read from metadata, and a query that fails one keeps the solver | Metadata (`NOT NULL`, keys, statistics) removes checks. A condition on the values that it does not settle is a check inside the relational plan, on the rows it reads |
 | §4.4.3: a separable decision is one projection, with no aggregation | The values are one projection. An aggregate over them first checks that every row has an answer, so no row leaves before an error could be raised |

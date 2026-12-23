@@ -14,25 +14,6 @@ A **Decision needed** below is open until its task starts: the owner reviews the
 and nothing is built before the ruling. The website does not advertise the repository; it still offers the release
 binaries and the build from source ([release_workflow.md](release_workflow.md) § Website download links).
 
-## PAP-7 — Move DECIDE below a join, or record that master does not
-
-- **Decision needed.**
-- **Problem.** The paper says the optimizer may move `decide` below a join when the query reads one side and the join
-  neither filters nor duplicates its rows (§4.4.1). On master a DECIDE that reads only `Routes`, joined to `Regions`,
-  stays above the join, also with the primary key, the foreign key and `NOT NULL` declared. Join ordering treats
-  `DECIDE` as one relation (`../pipeline/05_optimizer/done.md`).
-- **Options.**
-  1. Build it as one transformation rule, proved from the declared keys, never from statistics.
-  2. Leave the plan as it is, file the gap in `../pipeline/05_optimizer/todo.md`, and release without it.
-- **Measured.** The same query written with `DECIDE` above the join and below it, 4M rows joined to 100K. On the fast
-  path a top-k per group takes 245 ms above and 114 ms below when two text columns of the other table are selected,
-  and 116 and 111 ms when one integer is; a fractional knapsack 431 and 351 ms, a separable query 37 and 32 ms. On
-  the solver path, at 200K rows, there is no difference. The user can write the lower form as a subquery.
-- **Recommendation.** Option 2 for this release. It changes plans, not answers; the gain needs wide columns from the
-  other table, a declared foreign key and the fast path at once.
-- **Done when.** For option 2, the gap is a task in the optimizer's todo. For option 1, plan tests cover the move and
-  each condition that makes it decline.
-
 ## PAP-12 — Correct the paper where it claims more than the code does
 
 - **For the owner.** Only he edits the paper, and only if its text can still change. The full comparison is
@@ -43,7 +24,8 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) �
   3. §4.4.3 and §4.4.4: Q3's rewrite is one projection "without sorting, grouping, or aggregation". It also runs one
      aggregate, which checks that every row has an answer.
   4. Figure 6 and §4.4.4: medians "of three runs". Gurobi ran once on Q1A and Q2A at 204.8M rows, and Q2A is the 342×.
-  5. §4.4.1: "may move `decide` below a join" (PAP-7). §4.5.4 calls a related move future work.
+  5. §4.4.1: "The optimizer may move `decide` below a join". It does not; the move is future work
+     (`../pipeline/05_optimizer/todo.md` § OPT-1), as §4.5.4 says of a related one.
 - **Done when.** Each line is corrected in the paper or the owner leaves it.
 
 ## PAP-9 — Put the paper's queries in the test suite as printed
@@ -67,7 +49,6 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) �
 - **Change.** Figure, table and section numbers across `context/docs/` and the test docstrings; the guide, errors and
   decisions pages for each language task that ships; every query in `context/docs/`, `README.md` and
   `tools/pythonpkg/README.md` in the `x BOOL` spelling; `README.md`'s list of papers, which lacks this one.
-- **Needs.** PAP-7 decided and shipped.
 - **Done when.** `grep -rnE "paper's|Figure [0-9]+|Table [0-9]+" context/docs test/decide/suites` names nothing the
   final paper does not hold, and every example in `README.md` runs.
 
