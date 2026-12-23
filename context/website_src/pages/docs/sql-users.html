@@ -133,6 +133,7 @@ MINIMIZE SUM(cost);<!--/sql-->
           <code>SUM</code>, a total can be an <code>AVG</code>, <code>MIN</code> or <code>MAX</code>. <code>COUNT</code> counts
           rows, as in SQL, whether they are chosen or not; the number of chosen rows is <code>SUM(x)</code>.</p>
 <!--sql check="items" frag title="A weight limit and at least two items"-->SUM(x * weight) <= 50 AND SUM(x) >= 2<!--/sql-->
+<!--sql check="items" frag title="At most half of the items"-->SUM(x) <= 0.5 * COUNT(x)<!--/sql-->
         <div class="table-wrap"><table>
           <thead><tr><th>Compare with</th><th>Notes</th></tr></thead>
           <tbody>
@@ -203,6 +204,7 @@ AND per D.depotID: SUM(ship) by (D.region) <= D.capacity<!--/sql-->
           out: <code>per *:</code> or <code>per row:</code> for a rule on each row, <code>per ():</code> for one rule over
           the whole query, and <code>by ()</code> for a sum over every row:</p>
 <!--sql check="deck" frag title="The defaults, written out"-->per *: ship <= S.demand
+AND per row: ship <= D.capacity
 AND per (): SUM(ship) by () <= 300
 AND per (D.region, S.customerID): SUM(ship) by (D.region, S.customerID) <= 40<!--/sql-->
         <p>The last rule has a key of two columns: one rule for each customer in each region.</p>
@@ -247,7 +249,7 @@ ORDER BY week;<!--/sql-->
             <tr><td><code>at(2 previous: e)</code>, <code>at(next: e)</code></td><td><code>e</code> two rows before, or one row after</td></tr>
             <tr><td><code>at(lead_weeks previous: e)</code></td><td><code>e</code> as many rows before as the row's own <code>lead_weeks</code> says</td></tr>
             <tr><td><code>at(first: e)</code>, <code>at(last: e)</code></td><td><code>e</code> on the first or the last row</td></tr>
-            <tr><td><code>SUM(from first to previous: e)</code></td><td>every row from the first to the one before; <code>AVG</code>, <code>MIN</code> and <code>MAX</code> work too, and <code>COUNT</code> over data</td></tr>
+            <tr><td><code>SUM(from first to previous: e)</code></td><td>every row from the first to the one before; <code>AVG</code>, <code>MIN</code>, <code>MAX</code> and <code>COUNT</code> work too</td></tr>
             <tr><td><code>SUM(from first to last every 2: e)</code></td><td>every second row</td></tr>
             <tr><td><code>SUM(from previous to next all: e)</code></td><td>nothing at all when one of those rows is missing</td></tr>
             <tr><td><code>over (week desc)</code></td><td>the rows in reverse order</td></tr>
@@ -269,6 +271,9 @@ SUCH THAT stock = at(previous else 0: stock) over (week within part)
       - need
 MINIMIZE SUM(ordered) + SUM(stock)
 ORDER BY part, week;<!--/sql-->
+        <p>The step of a range can come from the data too. This limits what is ordered of a part over the weeks that are one
+          lead time apart:</p>
+<!--sql check="orders" frag-->SUM(from first to last every lead_weeks: ordered) over (week within part) <= 12<!--/sql-->
       </section>
 
       <!-- ============================================================ OBJECTIVE -->

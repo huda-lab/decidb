@@ -231,9 +231,8 @@ class Query {
     } else {
       const dec = new Set([...decisionNames(sql), ...this.dec]);
       this.out.innerHTML = resultTable(r, dec, this.el.dataset.on) + this.suggestions(r, sql);
-      for (const b of $$("[data-from]", this.out)) {
-        b.addEventListener("click", () => this.apply(sql, b.dataset.from, b.dataset.to));
-      }
+      const apply = $("[data-fixed]", this.out);
+      apply?.addEventListener("click", () => this.put(apply.dataset.fixed));
     }
   }
   put(sql) {
@@ -241,24 +240,25 @@ class Query {
     this.changed();
     this.run();
   }
-  // under a DIAGNOSE result, a button for each repair that edits the query and runs it
+  // under a DIAGNOSE result, one button that makes every edit it lists and runs the query: the edits work together, so
+  // there is no button unless each can be pasted in
   suggestions(r, sql) {
-    const clause = r.columns.indexOf("clause"), repair = r.columns.indexOf("repair");
-    if (clause < 0 || repair < 0 || !diagnosedQuery(sql)) return "";
-    const items = r.rows
-      .filter((row) => row[clause] && row[repair] && this.edit(sql, row[clause], row[repair]))
-      .map((row) => `<li><code>${hlSql(row[clause])}</code><span aria-hidden="true">→</span><code>${hlSql(row[repair])}</code>`
-        + `<button class="pill" type="button" data-from="${escH(row[clause])}" data-to="${escH(row[repair])}">Apply and run</button></li>`);
-    return items.length ? `<div class="live__fix"><p>DIAGNOSE suggests</p><ul>${items.join("")}</ul></div>` : "";
+    const [clause, repair, applies] = ["clause", "repair", "applies_to"].map((c) => r.columns.indexOf(c));
+    const query = diagnosedQuery(sql);
+    if (clause < 0 || repair < 0 || applies < 0 || !query) return "";
+    const edits = r.rows.filter((row) => row[clause]);
+    const fixed = edits.reduce((text, row) => (text && row[applies] === "all" ? this.edit(text, row[clause], row[repair]) : null), query);
+    if (!edits.length || !fixed) return "";
+    const items = edits.map((row) => `<li><code>${hlSql(row[clause])}</code><span aria-hidden="true">→</span><code>${hlSql(row[repair])}</code></li>`);
+    return `<div class="live__fix"><p>DIAGNOSE suggests</p><ul>${items.join("")}</ul>`
+      + `<button class="pill" type="button" data-fixed="${escH(fixed)}">Apply and run</button></div>`;
   }
-  // the diagnosed query with one clause repaired, or null when the repair is not one to paste in: the clause is not in
-  // the text as DIAGNOSE quotes it, or the reader must still choose a number (<cap>)
-  edit(sql, from, to) {
-    const text = diagnosedQuery(sql);
+  // a query with one clause repaired, or null when the repair is not one to paste in: the rule has to go, the clause is
+  // not in the text as DIAGNOSE quotes it, or the reader must still choose a number (<cap>)
+  edit(text, from, to) {
     const loose = new RegExp(from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*"));
-    return /<\w+>/.test(to) || !loose.test(text) ? null : text.replace(loose, () => to);
+    return !to || /<\w+>/.test(to) || !loose.test(text) ? null : text.replace(loose, () => to);
   }
-  apply(sql, from, to) { this.put(this.edit(sql, from, to)); }
 }
 
 for (const el of $$(".live")) new Query(el);

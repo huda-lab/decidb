@@ -46,7 +46,7 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) Â
 - **Recommendation.** Shift coverage: every shift gets the staff it needs, nobody works too many, and the cost is
   smallest. Anyone understands it, and its goal is a `MINIMIZE`. The example page of that name has no cost, so the
   query needs a cost column. This one is ready: the cheapest nurse of every shift would give Alice two shifts, so the
-  best roster (cost 630, the only one) is not the obvious one, and asking for `= 2` instead makes the same query the
+  best roster, 630 against 640 for the only other one, is not the obvious one, and asking for `= 2` instead makes the same query the
   `DIAGNOSE` example, whose repair is `= 1`.
 
   ```sql

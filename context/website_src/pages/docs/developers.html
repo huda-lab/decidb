@@ -773,7 +773,12 @@ MINIMIZE SUM(ABS(q.km - s.km) * sent);<!--/sql-->
 
         <h3 id="policy"><a class="anchor" href="#policy">Policy and differences</a></h3>
         <p><code>decide_direct_solve</code> is <code>auto</code> by default; <code>off</code> always uses the solver, and
-          <code>require</code> is an error when no rule applies. It exists to test the rules. <code>DIAGNOSE</code> always uses
+          <code>require</code> is an error when no rule applies. <code>decide_debug</code> prints what the
+          evaluation of the clauses read and computed: <code>tree</code>, <code>bodies</code>, <code>containers</code>,
+          <code>values</code> or <code>steps</code>. Both settings exist to test DeciDB:</p>
+<!--sql check="empty"-->SET decide_direct_solve = 'require';
+SET decide_debug = 'tree,values';<!--/sql-->
+        <p><code>DIAGNOSE</code> always uses
           the solver, and so does a query under a <code>decide_solver</code> that names one. A rewritten query reaches the
           solver's objective, with three visible differences:</p>
         <ul>

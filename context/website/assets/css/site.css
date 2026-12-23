@@ -421,7 +421,7 @@ html:has(> body.doc-body) { scroll-padding-top: calc(var(--nav) + var(--s-4)); }
 .live__fix ul { display: grid; gap: var(--s-2); margin-top: var(--s-2); }
 .live__fix li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
 .live__fix li > span { color: var(--win-muted); }
-.live__fix li .pill { margin-left: auto; }
+.live__fix ul + .pill { margin-top: var(--s-3); }
 .live__fix > p + ul + p, .live__fix > ul + p { margin-top: var(--s-2); color: var(--win-muted); }
 .live__note { color: var(--win-muted); font-size: var(--t-small); }
 button.pill { cursor: pointer; transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease), background-color var(--dur) var(--ease); }
