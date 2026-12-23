@@ -1,4 +1,4 @@
-      <p class="lead">This page describes release 1.0.0.</p>
+      <p class="lead">This page describes release 1.1.0.</p>
 
       <section id="duckdb">
         <h2><a class="anchor" href="#duckdb">A clause inside DuckDB</a></h2>
@@ -54,14 +54,14 @@
         <p>This query picks from five items, with a weight limit and at most one item of each category:</p>
 <!--sql run="items" dec="x" on="x"-->SELECT item, category, x
 FROM Items
-DECIDE x(BOOL)
+DECIDE x BOOL
 SUCH THAT SUM(x * weight) <= 40
       AND per category: SUM(x) by (category) <= 1
 MAXIMIZE SUM(x * value);<!--/sql-->
         <p>The plan is DuckDB's, with one operator added:</p>
 <!--plan check="items"-->SELECT item, category, x
 FROM Items
-DECIDE x(BOOL)
+DECIDE x BOOL
 SUCH THAT SUM(x * weight) <= 40
       AND per category: SUM(x) by (category) <= 1
 MAXIMIZE SUM(x * value);<!--/plan-->
@@ -69,7 +69,7 @@ MAXIMIZE SUM(x * value);<!--/plan-->
           weight and one for each category. Every objective is stored as a minimization, so the values are negated.</p>
 <!--model check="items" lines="col,row" dump-only-->SELECT item, category, x
 FROM Items
-DECIDE x(BOOL)
+DECIDE x BOOL
 SUCH THAT SUM(x * weight) <= 40
       AND per category: SUM(x) by (category) <= 1
 MAXIMIZE SUM(x * value);<!--/model-->
@@ -116,14 +116,16 @@ MAXIMIZE SUM(x * value);<!--/model-->
           </tbody>
         </table></div>
         <p>A refusal comes before any row is read. Both solvers run with integrality, feasibility and optimality tolerances
-          of 1e-6 and, by default, a relative gap of 0. <code>decide_mip_gap</code> sets the gap.</p>
+          of 1e-6 and, by default, a relative gap of 0. The <a href="sql-users.html#settings">settings</a> choose the solver,
+          the gap and the time limit. Four environment variables show what a solve did, or change how a model is built, for
+          debugging:</p>
         <div class="table-wrap"><table>
           <thead><tr><th>Environment variable</th><th>Effect</th></tr></thead>
           <tbody>
-            <tr><td><code>DECIDB_TIME_LIMIT</code></td><td>seconds per solve, 300 by default</td></tr>
-            <tr><td><code>DECIDB_FORCE_SOLVER</code></td><td><code>highs</code> or <code>gurobi</code>; also turns query rewriting off</td></tr>
             <tr><td><code>DECIDB_DUMP_MODEL</code></td><td><code>1</code> prints each model to stderr; a path appends it to a file</td></tr>
             <tr><td><code>DECIDB_NATIVE_CONSTRUCTS</code></td><td><code>off</code> or <code>force</code>: lower every construct, or state natively every one the solver can</td></tr>
+            <tr><td><code>DECIDB_PROFILE</code></td><td><code>1</code> prints a JSON record for each stage, with its time and memory</td></tr>
+            <tr><td><code>DECIDB_PROFILE_SOLVER_LOG</code></td><td><code>1</code> prints the solver's own log</td></tr>
           </tbody>
         </table></div>
       </section>
@@ -153,7 +155,7 @@ MAXIMIZE SUM(x * value);<!--/model-->
         <p>The best two films per genre, rewritten:</p>
 <!--plan check="shortlist" title="At most two films per genre" label="Rewritten: the operators DuckDB runs"-->SELECT title, genre, rating, pick
 FROM Films
-DECIDE pick(BOOL)
+DECIDE pick BOOL
 SUCH THAT SUM(pick) by (genre) <= 2
 MAXIMIZE SUM(rating * pick);<!--/plan-->
         <p>Reading the plan from the bottom, a scan reads the genre and the rating, projections compute each row's group
@@ -164,9 +166,9 @@ MAXIMIZE SUM(rating * pick);<!--/plan-->
         <div class="table-wrap"><table>
           <thead><tr><th>Shape</th><th>Rules</th><th>How it computes the answer</th></tr></thead>
           <tbody>
-            <tr><td>Ranked prefix</td><td><a href="#s1">S1</a>, <a href="#s2">S2</a>, <a href="#s3">S3</a></td><td>a window ranks each group's rows, and the answer is a prefix of the ranking</td></tr>
-            <tr><td>Group then join</td><td><a href="#a2">A2</a>, <a href="#r1">R1</a>, <a href="#r4">R4</a>, <a href="#n1">N1</a></td><td>a hash aggregate reduces each group to one row that holds its answer, and a second read joins it back</td></tr>
-            <tr><td>Verify then stream</td><td><a href="#a1">A1</a>, <a href="#o1">O1</a></td><td>a first read checks every row, and a second computes each answer as its row passes</td></tr>
+            <tr><td>Ranked prefix</td><td><a href="#s1">S1</a>, <a href="#s2">S2</a>, <a href="#s3">S3</a>, <a href="#s4">S4</a></td><td>a window ranks each group's rows, and the answer is a prefix of the ranking; S4 adds one row to the prefix</td></tr>
+            <tr><td>Group then join</td><td><a href="#a2">A2</a>, <a href="#r1">R1</a>, <a href="#r2">R2</a>, <a href="#r3">R3</a>, <a href="#r4">R4</a>, <a href="#n1">N1</a></td><td>each group is reduced to one row that holds its answer, such as a mean, a level or a price, and another read of the rows joins it back</td></tr>
+            <tr><td>Verify then stream</td><td><a href="#a1">A1</a>, <a href="#a3">A3</a>, <a href="#o1">O1</a>, <a href="#o2">O2</a></td><td>a first read checks every row, and a second computes each answer as its row passes; O1 and O2 sort each side on its own first</td></tr>
           </tbody>
         </table></div>
 
@@ -177,19 +179,24 @@ MAXIMIZE SUM(rating * pick);<!--/plan-->
           materialized stage that runs to its end first. A streaming plan holds nothing, so it computes one verdict over
           all rows, and its second read waits for it.</p>
 
-        <h3 id="rules"><a class="anchor" href="#rules">The nine rules</a></h3>
+        <h3 id="rules"><a class="anchor" href="#rules">The rules</a></h3>
         <div class="table-wrap"><table>
           <thead><tr><th><code>EXPLAIN</code> name</th><th>Class</th><th>How the plan answers</th></tr></thead>
           <tbody>
             <tr><td><a href="#s1"><code>S1_<wbr>UNIFORM_<wbr>MATROID</code></a></td><td>best rows by score, under count limits</td><td>rank per group, keep a prefix</td></tr>
             <tr><td><a href="#s2"><code>S2_<wbr>LAMINAR_<wbr>MATROID</code></a></td><td>the same, under quotas that nest</td><td>one rank per quota level, finest first</td></tr>
             <tr><td><a href="#s3"><code>S3_<wbr>MAX_<wbr>CARDINALITY_<wbr>KNAPSACK</code></a></td><td>as many rows as fit one budget</td><td>sort by weight, longest running total that fits</td></tr>
+            <tr><td><a href="#s4"><code>S4_<wbr>BOTTLENECK_<wbr>KNAPSACK</code></a></td><td><em>k</em> rows in one budget, scored by the best</td><td>best row whose lightest companions fit</td></tr>
             <tr><td><a href="#a1"><code>A1_<wbr>SEPARABLE_<wbr>BOX</code></a></td><td>each row alone in its own range</td><td>an end of the range or the turning point</td></tr>
             <tr><td><a href="#a2"><code>A2_<wbr>SINGLE_<wbr>FACILITY_<wbr>LOCATION</code></a></td><td>one shared value closest to every row</td><td>weighted mean or weighted median per group</td></tr>
+            <tr><td><a href="#a3"><code>A3_<wbr>MULTILINEAR_<wbr>BOX</code></a></td><td>two to four amounts that multiply</td><td>best corner of each row's box</td></tr>
             <tr><td><a href="#r1"><code>R1_<wbr>CONTINUOUS_<wbr>KNAPSACK</code></a></td><td>fractional amounts under one budget</td><td>fill in order of value per unit</td></tr>
+            <tr><td><a href="#r3"><code>R3_<wbr>QUADRATIC_<wbr>KNAPSACK</code></a></td><td>amounts near targets under one budget</td><td>one price per group, joined back</td></tr>
+            <tr><td><a href="#r2"><code>R2_<wbr>DISCRETE_<wbr>RESOURCE_<wbr>ALLOCATION</code></a></td><td>whole units near targets under one budget</td><td>the same price, rounded down, then the cheapest next units</td></tr>
             <tr><td><a href="#r4"><code>R4_<wbr>MAX_<wbr>MIN_<wbr>FAIRNESS</code></a></td><td>raise the smallest share under one budget</td><td>one level per group, joined back</td></tr>
             <tr><td><a href="#n1"><code>N1_<wbr>EUCLIDEAN_<wbr>BALL</code></a></td><td>a linear goal inside one sum of squares</td><td>scale the goal's coefficients to the limit</td></tr>
             <tr><td><a href="#o1"><code>O1_<wbr>MONGE_<wbr>ASSIGNMENT</code></a></td><td>one-to-one matching by position</td><td>rank both sides and pair equal ranks</td></tr>
+            <tr><td><a href="#o2"><code>O2_<wbr>MONGE_<wbr>TRANSPORTATION</code></a></td><td>move amounts between two tables by position</td><td>lay both sides on one line and ship the overlaps</td></tr>
           </tbody>
         </table></div>
         <p>Each section below gives the shape a query must have, the algorithm, why its answer is exact, and what it costs.</p>
@@ -231,7 +238,7 @@ MAXIMIZE SUM(rating * pick);<!--/plan-->
     <p>In this example each genre gets one or two films, and only films rated above 8 improve the objective:</p>
 <!--sql title="One or two films per genre, preferring those rated above 8" run="shortlist" direct="S1_UNIFORM_MATROID" dec="pick" on="pick"-->SELECT title, genre, rating, pick
 FROM Films
-DECIDE pick(BOOL)
+DECIDE pick BOOL
 SUCH THAT SUM(pick) by (genre) >= 1
       AND SUM(pick) by (genre) <= 2
 MAXIMIZE SUM((rating - 8) * pick)
@@ -278,7 +285,7 @@ ORDER BY genre, rating DESC;<!--/sql-->
     <p><strong>Cost.</strong> One sort per level.</p>
 <!--sql title="At most one hire per team, two per division, four in all" run="nested-quotas" direct="S2_LAMINAR_MATROID" dec="hire" on="hire"-->SELECT name, division, team, score, hire
 FROM Candidates
-DECIDE hire(BOOL)
+DECIDE hire BOOL
 SUCH THAT SUM(hire) by (division, team) <= 1
       AND SUM(hire) by (division) <= 2
       AND SUM(hire) <= 4
@@ -320,12 +327,54 @@ MAXIMIZE SUM(score * hire);<!--/sql-->
     <p><strong>Cost.</strong> One read, one sort per group and two windows. Stopping at the first row over budget would be cheaper, but it is right only when every weight is positive.</p>
 <!--sql title="Fit as many tickets as possible into 20 story points" run="sprint-planning" direct="S3_MAX_CARDINALITY_KNAPSACK" dec="take" on="take"-->SELECT ticket, points, take
 FROM Backlog
-DECIDE take(BOOL)
+DECIDE take BOOL
 SUCH THAT SUM(points * take) <= 20
 MAXIMIZE SUM(take)
 ORDER BY points;<!--/sql-->
     <p>The running totals of the sorted points are 1, 3, 6, 9, 14 and 19. The next ticket brings the total to 27, so
       the six smallest tickets are the answer.</p>
+
+    <h3 id="s4"><a class="anchor" href="#s4">S4: a fixed number of rows, scored by the best</a></h3>
+    <p>S4 chooses exactly <em>k</em> rows whose total weight fits one budget, so that the best reward among them is as
+      high as possible.</p>
+    <p>The class is the <strong>cardinality-constrained bottleneck knapsack</strong>: a bottleneck objective depends on
+      one chosen item, not on a sum.</p>
+    <p><strong>The shape.</strong> A query is S4 when it has:</p>
+    <ul>
+      <li>one <code>BOOL</code> per row, with no clause of its own;</li>
+      <li>one count, <code>SUM(x) = k</code> with a constant <code>k</code>;</li>
+      <li>one budget, <code>SUM(w*x) &lt;= B</code>, with weights of any sign and a limit that is a constant or comes from
+        the data;</li>
+      <li>one <code>by</code> key shared by the count and the budget, or none, and no <code>when</code> or
+        <code>per</code> on either;</li>
+      <li>the objective <code>MAXIMIZE MAX(r*x)</code>.</li>
+    </ul>
+    <p><strong>The algorithm.</strong> For each group:</p>
+    <ol class="steps">
+      <li><strong>Sort.</strong> Order the rows by weight, and take the running totals of the lightest <em>k</em> − 1,
+        <em>k</em> and <em>k</em> + 1 rows.</li>
+      <li><strong>Try each row as the best one.</strong> A row and its <em>k</em> − 1 lightest companions weigh the total
+        of the <em>k</em> lightest if the row is one of them, and otherwise the total of the <em>k</em> − 1 lightest plus
+        its own weight.</li>
+      <li><strong>Pick.</strong> Among the rows whose selection fits the budget, take the one with the highest
+        reward.</li>
+      <li><strong>Choose.</strong> Set <code>x = 1</code> on that row and its companions.</li>
+    </ol>
+    <p>A row that is not chosen contributes 0 to the <code>MAX</code>. When every reward that fits is negative, leaving a
+      row out can therefore be better than choosing it, so the plan also tries the selections that leave one row
+      out.</p>
+    <p><strong>Why it is exact.</strong> The objective is the reward of one chosen row. Replacing the other
+      <em>k</em> − 1 rows with the lightest ones never raises the weight, so if any selection with that best row fits, the
+      one the plan tries fits too.</p>
+    <p><strong>Cost.</strong> Three sorts per group, in windows.</p>
+<!--sql title="Three speakers within 9,500, with the biggest draw" run="s4" direct="S4_BOTTLENECK_KNAPSACK" dec="book" on="book"-->SELECT speaker, draw, fee, book
+FROM Speakers
+DECIDE book BOOL
+SUCH THAT SUM(book) = 3
+      AND SUM(fee * book) <= 9500
+MAXIMIZE MAX(draw * book);<!--/sql-->
+    <p>The two cheapest speakers, Eli and Dina, cost 2,500. Ada would bring the total to 11,500, over the budget. Ben
+      brings it to exactly 9,500, so Ben is the best draw that fits.</p>
 
     <h3 id="a1"><a class="anchor" href="#a1">A1: each row on its own</a></h3>
     <p>A1 answers problems in which no clause or objective term links two rows: each decision is
@@ -365,7 +414,7 @@ ORDER BY points;<!--/sql-->
     <p>Here each order's profit is <code>margin * qty - 0.125 * qty^2</code>, which peaks at 4 times the margin:</p>
 <!--sql title="Each order picks its most profitable quantity in its range" run="a1" direct="A1_SEPARABLE_BOX" dec="qty"-->SELECT sku, margin, min_qty, max_qty, qty
 FROM Orders
-DECIDE qty(INT)
+DECIDE qty INT
 SUCH THAT qty BETWEEN min_qty AND max_qty
 MAXIMIZE SUM(margin * qty - 0.125 * POWER(qty, 2));<!--/sql-->
     <p>A-100 peaks at 16 and C-300 at 10, both inside their ranges. B-200 and D-400 have negative margins, so their
@@ -382,7 +431,7 @@ MAXIMIZE SUM(margin * qty - 0.125 * POWER(qty, 2));<!--/sql-->
       <li>bounds that reduce to one interval per class: the largest lower end and the smallest upper end over the
         class's rows;</li>
       <li>one minimized loss of <code>w*c + t</code>, where the slope <code>w</code> is a nonzero constant: squared
-        (<code>SUM(k * POWER(...))</code>, any weight <code>k</code>), absolute (<code>SUM(k * ABS(...))</code>,
+        (<code>SUM(k * POWER(...))</code>, with a constant or a value of the row as the weight <code>k</code>), absolute (<code>SUM(k * ABS(...))</code>,
         <code>k</code> a positive constant) or maximum absolute (<code>MAX(k * ABS(...))</code>).</li>
     </ul>
     <p><strong>The algorithm.</strong> Group then join: one hash aggregate per class computes the loss's statistics,
@@ -398,9 +447,7 @@ MAXIMIZE SUM(margin * qty - 0.125 * POWER(qty, 2));<!--/sql-->
         <tr><td>maximum absolute</td><td>the midpoint of the least and the greatest value</td></tr>
       </tbody>
     </table></div>
-    <p>The answer is then clamped into the class's interval. Each loss is a Strategy (<code>SquareLoss</code>,
-      <code>AbsoluteLoss</code>, <code>MaxAbsoluteLoss</code>) that fills in its columns at each stage of one
-      plan-builder skeleton, a Template Method.</p>
+    <p>The answer is then clamped into the class's interval.</p>
     <p><strong>Why it is exact.</strong> The mean minimizes the squared distance, a median the absolute distance, and
       the midpoint of the extremes the largest distance. With a positive total weight each loss is a convex function
       of one variable, so its minimum on an interval is its unconstrained minimum clamped into the interval. A squared
@@ -409,12 +456,44 @@ MAXIMIZE SUM(margin * qty - 0.125 * POWER(qty, 2));<!--/sql-->
     <p><strong>Cost.</strong> One hash aggregate and one join, with no sort. On the solver path the absolute loss needs a helper decision per row.</p>
 <!--sql title="One depot per highway, closest in squared distance" run="depot-placement" direct="A2_SINGLE_FACILITY_LOCATION" dec="depot"-->SELECT highway, store, mile, depot
 FROM Stores
-DECIDE per highway: depot(REAL)
+DECIDE per highway: depot REAL
 SUCH THAT depot <= 100
 MINIMIZE SUM(POWER(depot - mile, 2));<!--/sql-->
     <p>Each depot sits at its highway's mean mile: (3 + 8 + 9 + 20) / 4 = 10 on I-10, and (2 + 6 + 40) / 3 = 16 on
       I-95. The store at mile 40 pulls the I-95 depot to 16. With the absolute distance of the
       <a href="../examples/depot-placement.html">depot example</a>, the depot moves to the median, mile 6.</p>
+
+    <h3 id="a3"><a class="anchor" href="#a3">A3: amounts that multiply</a></h3>
+    <p>A3 answers problems where a row has two to four <code>REAL</code> decisions, the objective multiplies them in
+      pairs, and nothing links one row to another.</p>
+    <p>The class is <strong>multilinear optimization over a box</strong>. An objective is multilinear when it is linear in
+      each decision while the others are held fixed.</p>
+    <p><strong>The shape.</strong> A query is A3 when it has:</p>
+    <ul>
+      <li>two to four <code>REAL</code> decisions per row;</li>
+      <li>a constant, finite box for each: a constant upper bound, and 0 or another constant as the lower bound. A bound
+        read from the row may narrow the box but not replace it;</li>
+      <li>no other clause;</li>
+      <li>an objective that sums linear terms and at least one product of two different decisions, with coefficients from
+        the row and no square.</li>
+    </ul>
+    <p><strong>The algorithm.</strong> With <em>k</em> decisions, a row's box has 2<sup><em>k</em></sup> corners, at most 16.
+      One projection computes the objective at every corner, and each decision takes its value at the best one. As in A1, a
+      first read checks every row and a second streams the answers.</p>
+    <p><strong>Why it is exact.</strong> Take any point of the box and hold all decisions but one. The objective is linear
+      in that one, so moving it to one of its two ends does not make the objective worse. Doing this for each decision in
+      turn reaches a corner, so some corner is optimal.</p>
+    <p><strong>Cost.</strong> Two reads of the source, and no row is held. A solver sees a non-convex quadratic objective,
+      which HiGHS refuses and Gurobi answers by branching.</p>
+<!--sql title="Advertising and a discount, which lift sales more together" run="a3" direct="A3_MULTILINEAR_BOX" dec="ads,discount"-->SELECT product, ads, discount
+FROM Campaigns
+DECIDE ads REAL, discount REAL
+SUCH THAT ads BETWEEN 0 AND 1
+      AND discount BETWEEN 0 AND 1
+MAXIMIZE SUM(lift * ads * discount
+             - ad_cost * ads + discount_gain * discount);<!--/sql-->
+    <p>For Tea, advertising and the discount each lose money alone, 20 and 10, and together earn 50 − 20 − 10 = 20, so both
+      are 1. For Coffee the two together lose 5, so both are 0. Mugs earn 5 from the discount alone.</p>
 
     <h3 id="r1"><a class="anchor" href="#r1">R1: fill a budget by value per unit</a></h3>
     <p>R1 answers problems where <code>REAL</code> amounts, each with its own range, share one budget. The
@@ -455,11 +534,84 @@ MINIMIZE SUM(POWER(depot - mile, 2));<!--/sql-->
     <p><strong>Cost.</strong> One sort of the narrow items, several hash aggregates and joins.</p>
 <!--sql title="Fill a 1,000 kg truck by value per kg" run="r1" direct="R1_CONTINUOUS_KNAPSACK" dec="kg"-->SELECT good, value_per_kg, available_kg, ROUND(kg, 1) AS kg
 FROM Cargo
-DECIDE kg(REAL)
+DECIDE kg REAL
 SUCH THAT kg <= available_kg AND SUM(kg) <= 1000
 MAXIMIZE SUM(value_per_kg * kg);<!--/sql-->
     <p>Saffron, coffee and tea come first by value per kg and are taken whole, 502 kg. Rice is the item at the price:
       it fills the remaining 498 kg. Sugar, below the price, stays at 0.</p>
+
+    <h3 id="r3"><a class="anchor" href="#r3">R3: amounts near their targets under one budget</a></h3>
+    <p>R3 answers problems where <code>REAL</code> amounts share one budget and each should stay close to a target of its
+      own, measured by squared distance.</p>
+    <p>The class is the <strong>continuous quadratic knapsack</strong>: R1's budget with a convex square in place of a
+      linear value.</p>
+    <p><strong>The shape.</strong> A query is R3 when it has:</p>
+    <ul>
+      <li>one or more <code>REAL</code> decisions per row, with any per-row bounds;</li>
+      <li>one budget, as in R1: any spelling, weights of any sign, constant or data limits, per <code>by</code> group or
+        over all rows;</li>
+      <li>an objective with exactly one square <code>k*(w*x + t)^2</code> per decision, convex, with constant
+        <code>k</code> and <code>w</code>, and any linear terms;</li>
+      <li>a square on every row: no <code>when</code> on it, and a target <code>t</code> from columns declared
+        <code>NOT NULL</code>.</li>
+    </ul>
+    <p><strong>The algorithm.</strong> Put a price <em>λ</em> on each unit of the budget. Each amount is then its own best value
+      less the price times a rate from its weight and its square, clamped into its bounds. As the price rises, the total
+      spend falls along a connected line of straight pieces, which bend only where an amount meets one of its bounds.</p>
+    <ol class="steps">
+      <li><strong>Group totals.</strong> A hash aggregate finds each group's spend at price 0. If that is within the budget,
+        the price stays 0.</li>
+      <li><strong>Breakpoints.</strong> Each amount gives up to two prices at which it meets a bound. One window sorts them
+        and sums the changes of slope.</li>
+      <li><strong>Price.</strong> An aggregate finds the piece on which the spend meets the limit, and one division gives the
+        price.</li>
+      <li><strong>Answer.</strong> A third read joins each row to its group's price and computes its amount.</li>
+    </ol>
+    <p><strong>Why it is exact.</strong> At the price found, every amount is the best one for its own square plus the cost of
+      what it spends, and the budget is met exactly or has a price of 0. For a convex objective these are the
+      Karush–Kuhn–Tucker conditions, which prove an optimum. The squares make that optimum unique, so the solver and the
+      rewritten plan return the same amounts.</p>
+    <p><strong>Cost.</strong> Three reads of the source, one sort of the breakpoints, two hash aggregates and joins.</p>
+<!--sql title="Fit three requests into a budget of 100" run="r3" direct="R3_QUADRATIC_KNAPSACK" dec="amount"-->SELECT department, asked, amount
+FROM Departments
+DECIDE amount REAL
+SUCH THAT SUM(amount) <= 100
+MINIMIZE SUM(POWER(amount - asked, 2));<!--/sql-->
+    <p>The departments ask for 130 in all, 30 over the budget. The price that brings the total to 100 lowers every amount
+      by 10.</p>
+
+    <h3 id="r2"><a class="anchor" href="#r2">R2: whole units near their targets</a></h3>
+    <p>R2 answers R3's problem for one <code>INT</code> decision per row: things that cannot be split, such as buses, crates
+      or people.</p>
+    <p>The class is <strong>discrete separable convex resource allocation</strong>: whole units of one resource are shared
+      between rows, and each further unit on a row costs at least as much as the one before.</p>
+    <p><strong>The shape.</strong> A query is R2 when it has:</p>
+    <ul>
+      <li>one <code>INT</code> decision per row, with any per-row bounds;</li>
+      <li>one budget as in R3, whose weight is one nonzero whole constant;</li>
+      <li>R3's objective, with one square on every row.</li>
+    </ul>
+    <p><strong>The algorithm.</strong></p>
+    <ol class="steps">
+      <li><strong>Target.</strong> Sum each row's best whole amount. If the sum is within the budget, it is the number of
+        units to share; otherwise the limit is.</li>
+      <li><strong>Price.</strong> R3's search finds the price at which the fractional amounts add up to that number.</li>
+      <li><strong>Round down.</strong> Each row takes the whole part of its amount at that price.</li>
+      <li><strong>The units still owed.</strong> One window ranks the rows by what their next unit costs, and the cheapest
+        rows take one more until the number is met.</li>
+    </ol>
+    <p><strong>Why it is exact.</strong> On each row the cost of the next unit never falls, so the <em>T</em> cheapest units
+      over all rows always form a valid answer, and no other <em>T</em> units cost less. Rounding down at the price takes
+      only units that belong to that set, and the ranking adds the rest of it.</p>
+    <p><strong>Cost.</strong> R3's, and one more sort per group.</p>
+<!--sql title="Share 12 buses between three routes" run="r2" direct="R2_DISCRETE_RESOURCE_ALLOCATION" dec="buses"-->SELECT route, wanted, buses
+FROM Routes
+DECIDE buses INT
+SUCH THAT SUM(buses) <= 12
+MINIMIZE SUM(POWER(buses - wanted, 2));<!--/sql-->
+    <p>The routes want 13.8 buses, and the nearest whole numbers 6, 4 and 3 already add up to 13. The price lowers every
+      route by 0.6, to 5.8, 3.7 and 2.5, which round down to 5, 3 and 2. Two buses are still owed. They go to Airport and
+      Campus, whose amounts are nearest the next whole number.</p>
 
     <h3 id="r4"><a class="anchor" href="#r4">R4: a fair split of one budget</a></h3>
     <p>R4 answers <code>MAXIMIZE MIN(c * x)</code> under one budget and a cap per row: raise the smallest
@@ -489,7 +641,7 @@ MAXIMIZE SUM(value_per_kg * kg);<!--/sql-->
 <!--sql title="Split 100 units so the worst-served program gets the most" run="fair-allocation" direct="R4_MAX_MIN_FAIRNESS" dec="alloc,share"-->SELECT program, need, max_alloc,
        ROUND(alloc, 2) AS alloc, ROUND(alloc / need, 3) AS share
 FROM Programs
-DECIDE alloc(REAL)
+DECIDE alloc REAL
 SUCH THAT alloc <= max_alloc AND SUM(alloc) <= 100
 MAXIMIZE MIN(alloc / need);<!--/sql-->
     <p>The needs add up to 110, so the budget alone would allow a level of 100 / 110 = 0.909. Shelter's cap allows only
@@ -525,7 +677,7 @@ MAXIMIZE MIN(alloc / need);<!--/sql-->
     <p><strong>Cost.</strong> One hash aggregate and one join.</p>
 <!--sql title="The point nearest the scores inside a ball of radius 2" run="n1" direct="N1_EUCLIDEAN_BALL" dec="x"-->SELECT name, score, ROUND(x, 3) AS x
 FROM Signals
-DECIDE x(REAL)
+DECIDE x REAL
 SUCH THAT SUM(POWER(x, 2)) <= 4
 MINIMIZE SUM(POWER(x - score, 2));<!--/sql-->
     <p>The target (3, 4, 0) has length 5, outside the ball of radius 2, so it is scaled by 2 / 5 to (1.2, 1.6, 0).</p>
@@ -567,7 +719,7 @@ MINIMIZE SUM(POWER(x - score, 2));<!--/sql-->
 <!--sql title="Match four drivers to four pickups along a road" run="matching" direct="O1_MONGE_ASSIGNMENT" dec="pickup,pickup_km"-->SELECT driver, pickup, driver_km, pickup_km FROM (
     SELECT d.driver, p.pickup, d.km AS driver_km, p.km AS pickup_km, x
     FROM Drivers d CROSS JOIN Pickups p
-    DECIDE x(BOOL)
+    DECIDE x BOOL
     SUCH THAT per d: SUM(x) by (d) = 1
           AND per p: SUM(x) by (p) = 1
     MINIMIZE SUM(ABS(d.km - p.km) * x)
@@ -575,36 +727,60 @@ MINIMIZE SUM(POWER(x - score, 2));<!--/sql-->
 ORDER BY driver;<!--/sql-->
     <p>Both sides are sorted by kilometer and paired by rank, for a total of 1 + 1.5 + 2.5 + 1 = 6 km.</p>
 
+    <h3 id="o2"><a class="anchor" href="#o2">O2: move amounts between two tables</a></h3>
+    <p>O2 answers transportation along a line: every row of one table ships its whole amount, every row of the other
+      receives its own, and the total cost grows with the distance between their positions.</p>
+    <p>The class is <strong>Monge transportation</strong>, O1's cost with amounts that can be split.</p>
+    <p><strong>The shape.</strong> A query is O2 when it has:</p>
+    <ul>
+      <li>a source that is a cross product of two tables, as in O1;</li>
+      <li>one <code>REAL</code> per pair, with no bound of its own;</li>
+      <li>exactly two clauses, <code>per s: SUM(x) by (s) = s.amount</code>, one per side;</li>
+      <li>the cost <code>ABS(a - b)</code> or <code>POWER(a - b, 2)</code> between positions, minimized;</li>
+      <li>positions and amounts from columns declared <code>NOT NULL</code>, and a key that determines them, such as the whole
+        row.</li>
+    </ul>
+    <p><strong>The algorithm.</strong></p>
+    <ol class="steps">
+      <li><strong>Lay out each side.</strong> Sort each table by position, and give every row an interval as long as its
+        amount, one after the other, on one line. A running total computes the intervals.</li>
+      <li><strong>Ship the overlaps.</strong> Each pair ships the length its two intervals share, and 0 when they do not
+        meet. This is the north-west corner rule on sorted positions.</li>
+    </ol>
+    <p><strong>Why it is exact.</strong> The totals are equal, so both sides cover the same line, and the overlaps of one
+      interval add up to its amount. The amounts shipped never cross, and for a Monge cost, uncrossing two shipments never
+      raises the cost. Totals that differ raise the solver's infeasible error.</p>
+    <p><strong>Cost.</strong> One sort of each side's rows, and one pass over the pairs.</p>
+<!--sql title="Gravel from two quarries to two sites" run="o2" direct="O2_MONGE_TRANSPORTATION" dec="sent"-->SELECT quarry, site, sent
+FROM Quarries q CROSS JOIN Sites s
+DECIDE sent REAL
+SUCH THAT per q: SUM(sent) by (q) = q.tons
+      AND per s: SUM(sent) by (s) = s.needs
+MINIMIZE SUM(ABS(q.km - s.km) * sent);<!--/sql-->
+    <p>On the line of 50 tons, North covers 0 to 30 and South 30 to 50; Bridge covers 0 to 10 and Tunnel 10 to 50. North
+      overlaps Bridge by 10 and Tunnel by 20, and South overlaps Tunnel by 20.</p>
+
     <h3 id="not-built"><a class="anchor" href="#not-built">Not built yet</a></h3>
-    <p>Nine more classes have a written definition and correctness argument but no rule. A query of one
-      of these shapes goes to the solver.</p>
+    <p>Three more classes have a written definition and correctness argument but no rule. A query of one of these shapes
+      goes to the solver.</p>
     <dl class="reads">
-      <dt>A3</dt><dd>multilinear optimization over a box: products such as <code>x*y</code> in a small bounded group,
-        linear in each decision when the others are fixed</dd>
       <dt>A4</dt><dd>bounded-variable least squares, such as fitting a line under bounds on its coefficients</dd>
-      <dt>A5</dt><dd>monotone optimization: every decision has a direction that improves the objective and eases every
-        constraint</dd>
       <dt>A6</dt><dd>rank-one bounded least squares: decisions that matter only through one weighted sum inside a
         squared error</dd>
-      <dt>S4</dt><dd>cardinality-constrained bottleneck knapsack: exactly <em>k</em> rows within one budget, scored by
-        the best reward chosen</dd>
-      <dt>R2</dt><dd>discrete separable convex resource allocation: whole units among bounded <code>INT</code>
-        decisions</dd>
-      <dt>R3</dt><dd>continuous quadratic knapsack: one resource among <code>REAL</code> decisions with convex quadratic
-        penalties</dd>
-      <dt>O2</dt><dd>Monge transportation: divisible amounts between ordered sources and destinations with equal
-        totals</dd>
       <dt>D1</dt><dd>block-diagonal decomposition: a query made of independent subproblems, split and each
         rewritten</dd>
     </dl>
 
         <h3 id="policy"><a class="anchor" href="#policy">Policy and differences</a></h3>
         <p><code>decide_direct_solve</code> is <code>auto</code> by default; <code>off</code> always uses the solver, and
-          <code>require</code> is an error when no rule applies. <code>DIAGNOSE</code> always uses the solver. A rewritten
-          query reaches the solver's objective, with two visible differences:</p>
+          <code>require</code> is an error when no rule applies. It exists to test the rules. <code>DIAGNOSE</code> always uses
+          the solver, and so does a query under a <code>decide_solver</code> that names one. A rewritten query reaches the
+          solver's objective, with three visible differences:</p>
         <ul>
           <li>when several answers tie, it may return a different one;</li>
-          <li>it compares bounds exactly, while a solver accepts a violation of about 1e-6.</li>
+          <li>it compares bounds exactly, while a solver accepts a violation of about 1e-6;</li>
+          <li>it does not print the solver path's <a href="sql-users.html#warnings">warnings</a> about a rule that constrains
+            nothing or an objective that is always 0.</li>
         </ul>
       </section>
 
@@ -615,16 +791,19 @@ ORDER BY driver;<!--/sql-->
         <div class="table-wrap"><table>
           <thead><tr><th>Status</th><th>Where it goes</th></tr></thead>
           <tbody>
-            <tr><td>solved</td><td>one row, <code>state = 'feasible'</code></td></tr>
+            <tr><td>solved</td><td>one row, <code>outcome = 'feasible'</code></td></tr>
             <tr><td>infeasible</td><td>the elastic engine: the smallest edit that restores an answer</td></tr>
             <tr><td>unbounded</td><td>the ray engine: the decision that needs a limit</td></tr>
             <tr><td>"infeasible or unbounded"</td><td>a solve with no objective settles which of the two it is</td></tr>
             <tr><td>time limit and the rest</td><td>the plain error</td></tr>
           </tbody>
         </table></div>
+        <p>Each row of the result is one edit, and the edits are to be made together. The
+          <a href="sql-users.html#diagnose">columns</a> quote the clause and its repair as SQL, so an edit can be pasted
+          into the query.</p>
         <p><strong>The elastic engine</strong> gives each bound a slack, a variable that lets it stretch, and minimizes
           the stretch. All the rows one clause wrote share one slack, because the user edits one number, not one per
-          row. "Smallest" is decided in this order, each step keeping the result of the one before:</p>
+          row. With <code>diagnose_detail = 'full'</code> each group or row has its own. "Smallest" is decided in this order, each step keeping the result of the one before:</p>
         <ol>
           <li>remove as few clauses as possible (only clauses with no bound to loosen, such as <code>&lt;&gt;</code>);</li>
           <li>move bounds that come from the data as little as possible;</li>
@@ -632,8 +811,9 @@ ORDER BY driver;<!--/sql-->
           <li>among equal repairs, take the best objective, then the earlier clause.</li>
         </ol>
         <p>An amount is tidied only if the model still solves with it, so a suggested edit always works. <strong>The ray
-          engine</strong> solves a small linear program for a direction the objective can improve in forever, then looks for
-          a column value, such as a region, that picks out the rows that escape.</p>
+          engine</strong> solves a small linear program for a direction the objective can improve in forever, then names
+          the decisions that move along it, with the key values or row numbers of the ones that do. It cannot say which limit
+          the user meant, so the repair is a bound with its value left open.</p>
         <p>Every extra solve runs on the solver that failed, within 60 seconds or the query's own limit, whichever is
           shorter. Gurobi's <code>feasRelax</code> also repairs an infeasible model; DeciDB builds its own because
           <code>feasRelax</code> relaxes rows, not clauses, and HiGHS has to give the same kind of answer.</p>
@@ -646,46 +826,69 @@ ORDER BY driver;<!--/sql-->
         <div class="table-wrap"><table>
           <thead><tr><th>Suite</th><th>What judges the answer</th></tr></thead>
           <tbody>
-            <tr><td>Features and the scope words</td><td>an independent model, written in Python from the same rows and solved by Gurobi; objectives within 1e-4</td></tr>
-            <tr><td>Query rewriting</td><td>the independent model, the solver path and the rewritten path must all agree</td></tr>
+            <tr><td>The language</td><td>a second reading of the query that uses none of DeciDB's code: a small evaluator of the whole language, a check of every possible assignment on small data, or an independent model solved by Gurobi</td></tr>
+            <tr><td>Query rewriting</td><td>the independent answer, the solver path and the rewritten path must all agree</td></tr>
             <tr><td><code>DIAGNOSE</code></td><td>the suggested edit is applied, and the query must then solve</td></tr>
-            <tr><td>Errors and <code>EXPLAIN</code></td><td>the exact text</td></tr>
+            <tr><td>Errors</td><td>the kind of error, and the place in the query it points at</td></tr>
             <tr><td>Model dumps</td><td>a difference from a stored model fails the run, even when the optimum is the same</td></tr>
-            <tr><td>Random queries</td><td>a fuzzer draws them from a seed and checks them against an independent model</td></tr>
+            <tr><td>Random queries</td><td>a fuzzer draws them from a seed and checks them against an independent answer</td></tr>
             <tr><td>C++ and standard SQL</td><td>unit tests of internal pieces, and DuckDB's own suite</td></tr>
           </tbody>
         </table></div>
-        <p>The suite also runs on HiGHS alone and with rewriting off.</p>
+        <p>The suite of about 10,000 tests runs with Gurobi, on HiGHS alone, with rewriting off, and with every plan written
+          out and read back. A known defect is a test that asserts the right answer and is expected to fail, so it
+          reports itself once the defect is fixed.</p>
       </section>
 
       <section id="benchmarks">
         <h2><a class="anchor" href="#benchmarks">Benchmarks</a></h2>
-        <div class="note"><strong>Measured before 1.0</strong>
-          <p>These numbers were measured between 30 October and 12 November 2026, shortly before release 1.0. They have
-            not been repeated on 1.0.</p></div>
-        <p>The table compares each rewrite rule with Gurobi on the same query, on an 11-core Apple M3 Pro with TPC-H
-          data. Each time is the median of three fresh processes. Times include about 20 ms to start the process and
-          open the database, and every pair of objectives agreed.</p>
+        <p>The <a href="../assets/DeciDB_Paper.pdf">DeciDB paper</a> compares five rewritten queries with Gurobi on the same
+          queries, over the TPC-H table <code>partsupp</code> at twelve sizes from 100,000 to 204.8 million rows. These are the
+          results at the largest size:</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Query</th><th>Rule</th><th>Rewritten</th><th>Gurobi</th><th>Speedup</th><th>Gurobi's peak memory</th></tr></thead>
+          <tbody>
+            <tr><td>a shipping cap per part</td><td><code>R1</code></td><td>27.5 s</td><td>2,465 s</td><td>90x</td><td>3.5 times as much</td></tr>
+            <tr><td>one shipping cap over all parts</td><td><code>R1</code></td><td>41.5 s</td><td>823 s</td><td>20x</td><td>2.6 times</td></tr>
+            <tr><td>the two best offers per supplier</td><td><code>S1</code></td><td>9.0 s</td><td>3,094 s</td><td>342x</td><td>19.6 times</td></tr>
+            <tr><td>the tenth of all offers with the most stock</td><td><code>S1</code></td><td>31.6 s</td><td>608 s</td><td>19x</td><td>2.3 times</td></tr>
+            <tr><td>a target per row inside its range</td><td><code>A1</code></td><td>0.9 s</td><td>264 s</td><td>296x</td><td>218 times</td></tr>
+          </tbody>
+        </table></div>
+        <p>Both sides ran with 32 threads on a server with four Xeon Gold 6230 processors and 404 GB of memory, in November
+          2026. Each time is the median of three runs, except Gurobi's on the first and third query, which ran once. The
+          two objectives agreed within one part in a million at every size, and the smallest speedup, at 100,000 rows, was
+          1.9x.</p>
+
+        <h3 id="benchmark-rules"><a class="anchor" href="#benchmark-rules">Every rule</a></h3>
+        <p>This table compares each rule with Gurobi on a laptop, an 11-core Apple M3 Pro, with TPC-H data, measured in
+          November 2026. Each time is the median of three fresh processes and includes about 20 ms to start the process and
+          open the database. Every objective Gurobi returned agreed.</p>
         <div class="table-wrap"><table>
           <thead><tr><th>Rule</th><th>Query</th><th>Decisions</th><th>Rewritten</th><th>Gurobi</th><th>Speedup</th></tr></thead>
           <tbody>
-            <tr><td><code>A2</code></td><td>one value closest to every row, squared</td><td>1 over 800,000 rows</td><td>0.026 s</td><td>0.077 s</td><td>3.0x</td></tr>
             <tr><td><code>S2</code></td><td>three nested quotas</td><td>150,000</td><td>0.052 s</td><td>0.425 s</td><td>8.2x</td></tr>
+            <tr><td><code>A2</code></td><td>one value closest to every row, squared</td><td>1 over 800,000 rows</td><td>0.026 s</td><td>0.077 s</td><td>3.0x</td></tr>
+            <tr><td><code>R3</code></td><td>near a target, under one budget</td><td>800,000</td><td>0.281 s</td><td>0.973 s</td><td>3.5x</td></tr>
             <tr><td><code>R1</code></td><td>a shipping cap per part</td><td>800,000</td><td>0.120 s</td><td>1.386 s</td><td>11.5x</td></tr>
             <tr><td><code>A1</code></td><td>a target per row inside its range</td><td>800,000</td><td>0.028 s</td><td>0.353 s</td><td>12.5x</td></tr>
+            <tr><td><code>O2</code></td><td>moving stock between 1,600 suppliers and 1,600</td><td>2,560,000</td><td>0.180 s</td><td>7.406 s</td><td>41x</td></tr>
             <tr><td><code>S1</code></td><td>the two best offers per supplier</td><td>800,000</td><td>0.044 s</td><td>3.046 s</td><td>70x</td></tr>
             <tr><td><code>N1</code></td><td>one limit on a sum of squares</td><td>800,000</td><td>0.032 s</td><td>3.295 s</td><td>102x</td></tr>
             <tr><td><code>S3</code></td><td>the most offers under one budget</td><td>800,000</td><td>0.207 s</td><td>22.978 s</td><td>111x</td></tr>
+            <tr><td><code>S4</code></td><td>five offers in one budget, scored by the best</td><td>800,000</td><td>0.574 s</td><td>72.078 s</td><td>126x</td></tr>
             <tr><td><code>O1</code></td><td>pairing 1,600 suppliers with 1,600</td><td>2,560,000</td><td>0.057 s</td><td>11.732 s</td><td>206x</td></tr>
+            <tr><td><code>A3</code></td><td>a share and a markup per offer, multiplied</td><td>800,000</td><td>0.037 s</td><td>38.175 s</td><td>1,032x</td></tr>
             <tr><td><code>R4</code></td><td>a fair split, at two sizes</td><td>100,000<br>800,000</td><td>0.025 s<br>0.026 s</td><td>0.122 s<br>2,158 s</td><td>4.9x<br>about 83,000x</td></tr>
+            <tr><td><code>R2</code></td><td>whole crates near a target, under one budget</td><td>100,000</td><td>0.071 s</td><td>none in 300 s</td><td></td></tr>
           </tbody>
         </table></div>
-        <p>The last row is an extreme case. Gurobi is fast on that query until the budget starts to bind, and then slow,
-          because one helper variable is bounded by every row.</p>
-        <p>Rewriting is not always faster. In a separate sweep on an 80-core server, from 100,000 to 204,800,000 rows,
-          it ran 7 to 277 times as fast as Gurobi at the largest size, and <code>R1</code> was about 10% slower at the
-          smallest.</p>
-        <p>On the solver path, almost all the time on a hard model is spent in the solver: handing over the model is
-          under 2% of any solve that takes more than 5 seconds. On an easy model the two cost about the same, and HiGHS
-          can beat Gurobi: a linear model over 1,000,000 rows took 0.25 s with HiGHS and 0.32 s with Gurobi.</p>
+        <p>The last two rows are extreme cases. On the fair split, Gurobi is fast until the budget starts to bind, and then
+          slow, because one helper variable is bounded by every row. On whole crates, it must prove a whole-number answer
+          best.</p>
+        <p>Rewriting is not always faster. On small inputs the two take about the same time: with 9,600 decisions,
+          <code>R2</code> and <code>R3</code> gain nothing under one budget, and <code>R3</code> with a budget per supplier takes
+          longer than Gurobi, at 0.8 times its speed.</p>
+        <p>On the solver path, almost all the time on a hard model is spent in the solver: with Gurobi, handing over the model
+          is under 2% of any solve that takes more than 5 seconds.</p>
       </section>

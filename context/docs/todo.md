@@ -6,18 +6,15 @@ this file when it is empty.
 Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `operations/release_workflow.md`. Checks:
 `direct_solve/framework/todo.md` § How to work any task in these todo files.
 
-## 7. Build the release (one lane)
+## 7. The website matches the release (one lane)
+- [ ] WEB-8 Lead the home page with decision-making — operations/todo.md § WEB-8
+
+## 8. Build the release (needs: 7) (one lane)
 - [ ] REL-3 Build the draft release — operations/todo.md § REL-3
 
-## 8. The website matches the release (needs: 4, 5) (one lane)
-- [ ] WEB-8 Lead the home page with decision-making — operations/todo.md § WEB-8
-- [ ] WEB-1 Show the DIAGNOSE relation of the release — operations/todo.md § WEB-1
-- [ ] WEB-2 Describe the fourteen problem classes — operations/todo.md § WEB-2
-- [ ] WEB-3 Show the language of the release — operations/todo.md § WEB-3
-- [ ] WEB-7 Document the settings of the release — operations/todo.md § WEB-7
-- [ ] WEB-4 Bring the developer page to the release — operations/todo.md § WEB-4
-- [ ] WEB-5 Rebuild the browser engine from the release — operations/todo.md § WEB-5 (needs: REL-3)
+## 9. Build the site on the release (needs: 8) (one lane)
+- [ ] WEB-5 Rebuild the browser engine from the release — operations/todo.md § WEB-5
 - [ ] WEB-6 Build and review the site on the release — operations/todo.md § WEB-6
 
-## 9. Publish (needs: 7, 8) (one lane)
+## 10. Publish (needs: 9) (one lane)
 - [ ] REL-4 Publish the release, then the site — operations/todo.md § REL-4

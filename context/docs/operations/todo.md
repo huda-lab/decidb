@@ -14,45 +14,6 @@ A **Decision needed** below is open until its task starts: the owner reviews the
 and nothing is built before the ruling. The website does not advertise the repository; it still offers the release
 binaries and the build from source ([release_workflow.md](release_workflow.md) § Website download links).
 
-## WEB-1 — Show the DIAGNOSE relation of the release
-
-- **Problem.** The site's build stops on master, because its pages and examples read 1.0.0's columns. The Apply button
-  of the runnable queries looks for `suggested_change` too, so it would never appear.
-- **Change.** `home.py`, `examples.py`, `docs_fixtures/diagnose.py`, the DIAGNOSE parts of `pages/docs/sql-users.html`
-  and the `suggestions` method and `diagnosed` of `context/website/engine/run.js`. The text says what each column means
-  as the paper's Table 3 does. A page runs `DIAGNOSE` by itself and discusses the relation it returns; the outer
-  `SELECT state, clause, suggested_change ... WHERE clause IS NOT NULL`, which hid 1.0's other columns, goes. On master
-  those three columns are `outcome, clause, repair`.
-- **Done when.** The build on master runs every `DIAGNOSE` block, and on an impossible query the browser offers the
-  edit, applies it and gets an answer. WEB-5 supplies the engine for that last check.
-
-## WEB-2 — Describe the fourteen problem classes
-
-- **Problem.** The site says nine classes need no solver. Master answers fourteen: A3, O2, R2, R3 and S4 are the others.
-- **Change.** In `pages/docs/sql-users.html` a plain definition and a small query for each of the five. In
-  `pages/docs/developers.html` a section each (shape, algorithm, why it is exact, cost), the rule
-  table, the three plan shapes, and "Not built yet" with A4, A6 and D1. Every count of nine, the home page's too. Each
-  rule's `definition.md` and `done.md` in `../direct_solve/rules/` is the source.
-- **Done when.** Every class has a query whose `direct="RULE"` the build checks, and no page says nine.
-
-## WEB-3 — Show the language of the release
-
-- **Problem.** The SQL docs describe 1.0's spellings and limits.
-- **Change.** Each language task that ships (PAP-1, PAP-2, PAP-3, PAP-5 and PAP-6) in the section of
-  `pages/docs/sql-users.html` that owns it, with one query the build runs. The upgrading section of
-  `pages/getting-started.html` says what differs from 1.0, and that `x(BOOL)` still runs and will go. Every query on the
-  site, the runnable ones included, writes `x BOOL`.
-- **Done when.** Every form the guide shows is in a block the build runs.
-
-## WEB-4 — Bring the developer page to the release
-
-- **Problem.** The page describes 1.0.0, and its testing section describes the suite before its redesign. The server
-  sweep it quotes, 7 to 277 times, is not the paper's.
-- **Change.** The testing section from `../testing/README.md`, the benchmark section with the paper's run
-  (`benchmark/decide/results/direct_solve/README.md`), and the pipeline as `../pipeline/` describes it now. Wording that says "1.0" names the release the page describes. The
-  page names no source file.
-- **Done when.** Each number on the page is in a committed result, and the page holds no path into the repository.
-
 ## WEB-5 — Rebuild the browser engine from the release
 
 - **Problem.** The engine in `context/website/engine/` is version 1.0.1-dev1, so Run would answer as an older DeciDB
@@ -61,25 +22,18 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) �
   so ask the owner.
 - **Needs.** REL-3.
 - **Done when.** `PRAGMA version` in the browser names the release, and every runnable query on the site succeeds there
-  with the recorded objective; a tie may give other rows.
-
-## WEB-7 — Document the settings of the release
-
-- **Problem.** The SQL docs have no section on settings. "A long solve" and "Problems that need no solver" name
-  `DECIDB_TIME_LIMIT`, `decide_mip_gap` and `decide_direct_solve`, and the developer page names those and
-  `DECIDB_FORCE_SOLVER`.
-- **Change.** One short section in `pages/docs/sql-users.html`: each setting a user has, its default and when to change
-  it, with one `SET` statement. The two sections above and the developer page use the new names, and the developer page
-  lists the test switches. The names and defaults are in the guide (`../language/guide.md` §11). The usage text of
-  `build.py` shows `DECIDB_FORCE_SOLVER=highs` as its example of `env=`; no variable chooses a solver now.
-- **Done when.** Every setting a page names exists in the release, which the build checks by running each `SET`.
+  with the recorded objective; a tie may give other rows. On the impossible query of the `DIAGNOSE` example, the
+  browser offers the repair, applies it and gets an answer.
 
 ## WEB-6 — Build and review the site on the release
 
 - **Problem.** The pages record what a binary printed, so the published site must be built by the one being released.
+  Until then `context/website/` holds the pages, the engine and the `run.js` of 1.0, which work together, and
+  `context/website_src/` holds the sources for the release. A build for review goes elsewhere: `SITE_OUT=<folder> python3
+  context/website_src/build.py`.
 - **Change.** Build with `DECIDB_BIN` set to the draft release's binary. Check links, 390 to 1920 pixels, the dark
   theme, the keyboard menu, and Safari and Firefox, where the runnable queries are untested.
-- **Needs.** WEB-1 to WEB-5, WEB-7 and WEB-8.
+- **Needs.** WEB-5 and WEB-8.
 - **Done when.** The build has no failure, each check passes, and the owner has read the pages.
 
 ## WEB-8 — Lead the home page with decision-making
@@ -91,7 +45,23 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) �
   `MAXIMIZE` alone, so `MINIMIZE` looks missing.
 - **Recommendation.** Shift coverage: every shift gets the staff it needs, nobody works too many, and the cost is
   smallest. Anyone understands it, and its goal is a `MINIMIZE`. The example page of that name has no cost, so the
-  query needs a cost column.
+  query needs a cost column. This one is ready: the cheapest nurse of every shift would give Alice two shifts, so the
+  best roster (cost 630, the only one) is not the obvious one, and asking for `= 2` instead makes the same query the
+  `DIAGNOSE` example, whose repair is `= 1`.
+
+  ```sql
+  CREATE TABLE Availability (nurse VARCHAR, shift VARCHAR, cost INT);
+  INSERT INTO Availability VALUES
+      ('Alice', 'Saturday', 180), ('Alice', 'Sunday', 200), ('Bob', 'Saturday', 210),
+      ('Bob', 'Monday', 190), ('Carol', 'Sunday', 270), ('Carol', 'Monday', 220);
+
+  SELECT nurse, shift, cost, works
+  FROM Availability
+  DECIDE works BOOL
+  SUCH THAT per shift: SUM(works) by (shift) = 1
+        AND per nurse: SUM(works) by (nurse) <= 1
+  MINIMIZE SUM(cost * works);
+  ```
 - **Change.** `home.py`, in this order: what DeciDB is for, with the opening example; the kinds of decision problem it
   supports, each with a one-line case and a link to its example; one section on DeciQL with the three clauses, its goal
   card naming `MAXIMIZE` or `MINIMIZE`; problems that need no solver; `DIAGNOSE`, on the opening example too. The title

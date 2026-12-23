@@ -44,7 +44,7 @@ EXAMPLES = [
         "features": ["BOOL decision", "SUM constraint", "MAXIMIZE"],
         "summary": "Choose which items to carry so their total weight stays under a limit and their total value is as high as possible.",
         "summary_plain": "The 0/1 knapsack problem as a DeciDB query.",
-        "snippet": "DECIDE x(BOOL)\nSUCH THAT SUM(x * weight) <= 50\nMAXIMIZE SUM(x * value)",
+        "snippet": "DECIDE x BOOL\nSUCH THAT SUM(x * weight) <= 50\nMAXIMIZE SUM(x * value)",
         "story": "<p>A photographer can carry 50 kg of gear. Each item has a value to the shoot and a weight. "
         "Which items go in the bag? Each row is a yes-or-no choice, so the decision is a <code>BOOL</code>: "
         "one 0/1 value per row.</p>",
@@ -54,13 +54,13 @@ INSERT INTO Items VALUES
     ('Tripod', 40, 15), ('Lens', 75, 12);""",
         "query": """SELECT item, value, weight, x AS take
 FROM Items
-DECIDE x(BOOL)
+DECIDE x BOOL
 SUCH THAT SUM(x * weight) <= 50
 MAXIMIZE SUM(x * value);""",
         "dec": ["take"],
         "on": "take",
         "explain": [
-            ("DECIDE x(BOOL)", "One decision per row of <code>Items</code>, 0 or 1."),
+            ("DECIDE x BOOL", "One decision per row of <code>Items</code>, 0 or 1."),
             (
                 "SUM(x * weight) <= 50",
                 "The chosen items weigh at most 50 kg in total. <code>SUM</code> reads every row.",
@@ -84,7 +84,7 @@ MAXIMIZE SUM(x * value);""",
         "features": ["INT decision", "per-row bound", "MINIMIZE"],
         "summary": "Decide how many units each plant makes, within its capacity, so that total output meets demand at the lowest cost.",
         "summary_plain": "A production planning problem with integer quantities in DeciDB.",
-        "snippet": "DECIDE units(INT)\nSUCH THAT units <= capacity\n      AND SUM(units) >= 500\nMINIMIZE SUM(units * unit_cost)",
+        "snippet": "DECIDE units INT\nSUCH THAT units <= capacity\n      AND SUM(units) >= 500\nMINIMIZE SUM(units * unit_cost)",
         "story": "<p>Four plants make the same part at different costs, and 500 parts are due. Each plant makes a "
         "whole number of parts, so the decision is an <code>INT</code>.</p>",
         "setup": """CREATE TABLE Plants (plant VARCHAR, capacity INT, unit_cost DOUBLE);
@@ -93,14 +93,14 @@ INSERT INTO Plants VALUES
     ('Chicago', 250, 11.0), ('Denver', 150, 9.5);""",
         "query": """SELECT plant, capacity, unit_cost, units
 FROM Plants
-DECIDE units(INT)
+DECIDE units INT
 SUCH THAT units <= capacity
       AND SUM(units) >= 500
 MINIMIZE SUM(units * unit_cost);""",
         "dec": ["units"],
         "on": "units",
         "explain": [
-            ("DECIDE units(INT)", "A whole number of units per plant, 0 or more by default."),
+            ("DECIDE units INT", "A whole number of units per plant, 0 or more by default."),
             (
                 "units <= capacity",
                 "A constraint with no reducer holds on every row: each plant stays within its own capacity.",
@@ -120,7 +120,7 @@ MINIMIZE SUM(units * unit_cost);""",
         "features": ["INT decision", "BETWEEN", "several targets"],
         "summary": "Pick servings of each food so protein, calories and fat land within their targets at the lowest cost.",
         "summary_plain": "The diet problem in DeciDB: meet several nutrition targets at the lowest cost.",
-        "snippet": "DECIDE servings(INT)\nSUCH THAT SUM(servings * protein) >= 90\n  AND SUM(servings * calories) BETWEEN 1800 AND 2200",
+        "snippet": "DECIDE servings INT\nSUCH THAT SUM(servings * protein) >= 90\n  AND SUM(servings * calories) BETWEEN 1800 AND 2200",
         "story": "<p>A diet may include at most three servings of any food. It needs at least 90 g of protein, "
         "between 1,800 and 2,200 calories, and no more than 50 g of fat.</p>",
         "setup": """CREATE TABLE Foods (food VARCHAR, cost DOUBLE, protein INT, calories INT, fat INT);
@@ -131,7 +131,7 @@ INSERT INTO Foods VALUES
     ('Peanut butter', 0.50, 8, 190, 16);""",
         "query": """SELECT food, cost, servings
 FROM Foods
-DECIDE servings(INT)
+DECIDE servings INT
 SUCH THAT servings <= 3
       AND SUM(servings * protein) >= 90
       AND SUM(servings * calories) BETWEEN 1800 AND 2200
@@ -178,7 +178,7 @@ INSERT INTO Products VALUES
         "query": """SELECT name, category, value, cost, pick
 FROM Products
 WHERE in_stock
-DECIDE pick(BOOL)
+DECIDE pick BOOL
 SUCH THAT SUM(pick * cost) <= (SELECT budget FROM Settings)
       AND SUM(pick) <= (SELECT max_items FROM Settings)
       AND when category = 'A': SUM(pick) >= 2
@@ -230,7 +230,7 @@ INSERT INTO Availability VALUES
     ('Eve', 'Mon day', false);""",
         "query": """SELECT nurse, shift, on_duty
 FROM Availability
-DECIDE on_duty(BOOL)
+DECIDE on_duty BOOL
 SUCH THAT per shift: SUM(on_duty) by (shift) = 1
       AND per nurse: SUM(on_duty) by (nurse) <= 1
 ORDER BY shift, nurse;""",
@@ -276,7 +276,7 @@ INSERT INTO Fit VALUES
         "query": """SELECT worker, task, score FROM (
     SELECT worker, task, score, assign
     FROM Fit
-    DECIDE assign(BOOL)
+    DECIDE assign BOOL
     SUCH THAT per worker: SUM(assign) by (worker) <= 1
           AND per task: SUM(assign) by (task) = 1
     MAXIMIZE SUM(assign * score)
@@ -284,7 +284,7 @@ INSERT INTO Fit VALUES
 ORDER BY task;""",
         "explain_query": """SELECT worker, task, score, assign
 FROM Fit
-DECIDE assign(BOOL)
+DECIDE assign BOOL
 SUCH THAT per worker: SUM(assign) by (worker) <= 1
       AND per task: SUM(assign) by (task) = 1
 MAXIMIZE SUM(assign * score)""",
@@ -317,7 +317,7 @@ INSERT INTO Stocks VALUES
     ('SOLR', 'Energy', 9.1, 6), ('GRID', 'Energy', 5.8, 2);""",
         "query": """SELECT ticker, sector, expected_return, risk, pick
 FROM Stocks
-DECIDE pick(BOOL)
+DECIDE pick BOOL
 SUCH THAT SUM(pick) = 5
       AND SUM(pick * risk) <= 30
       AND per sector: SUM(pick) by (sector) <= 2
@@ -340,10 +340,10 @@ MAXIMIZE SUM(pick * expected_return);""",
         "group": "Groups and keys",
         "filters": ["keyed", "scopes"],
         "card_tags": ["per K: x(TYPE)", "SUM(per K: …)"],
-        "features": ["keyed declaration per n: keep(BOOL)", "reducer with its own per", "joins"],
+        "features": ["keyed declaration per n: keep BOOL", "reducer with its own per", "joins"],
         "summary": "After a join each nurse appears once per shift, but the decision is about the nurse. A keyed declaration makes one decision per nurse.",
         "summary_plain": "Keyed decisions over a join with per K: x(TYPE).",
-        "snippet": "DECIDE per n: keep(BOOL)\nSUCH THAT SUM(keep * s.hours) <= 60\nMAXIMIZE SUM(per n: keep * n.skill_score)",
+        "snippet": "DECIDE per n: keep BOOL\nSUCH THAT SUM(keep * s.hours) <= 60\nMAXIMIZE SUM(per n: keep * n.skill_score)",
         "story": "<p>A ward keeps at most 60 hours of the coming shifts and wants the most skilled team. Joining "
         "<code>nurses</code> with <code>shifts</code> gives one row per shift, but a nurse is kept or released as a "
         "whole. With a decision per row, the solver could keep Alice for one shift and not for the next.</p>",
@@ -358,7 +358,7 @@ INSERT INTO shifts VALUES
     (4, '2026-12-01', 6), (4, '2026-12-02', 6), (4, '2026-12-04', 6);""",
         "query": """SELECT n.name, s.shift_date, s.hours, keep
 FROM nurses n JOIN shifts s ON n.id = s.nurse_id
-DECIDE per n: keep(BOOL)
+DECIDE per n: keep BOOL
 SUCH THAT SUM(keep * s.hours) <= 60
 MAXIMIZE SUM(per n: keep * n.skill_score)
 ORDER BY n.name, s.shift_date;""",
@@ -366,7 +366,7 @@ ORDER BY n.name, s.shift_date;""",
         "on": "keep",
         "explain": [
             (
-                "DECIDE per n: keep(BOOL)",
+                "DECIDE per n: keep BOOL",
                 "One decision per nurse (per distinct row of <code>n</code>), shared by all of that "
                 "nurse's shift rows. There are four decisions, not ten.",
             ),
@@ -389,7 +389,7 @@ ORDER BY n.name, s.shift_date;""",
         "title": "Which depots to open",
         "group": "Groups and keys",
         "filters": ["keyed", "scopes"],
-        "card_tags": ["per D: open(BOOL)", "SUM(per D: …)"],
+        "card_tags": ["per D: open BOOL", "SUM(per D: …)"],
         "features": [
             "two decisions with different keys",
             "per C / per D with by",
@@ -397,7 +397,7 @@ ORDER BY n.name, s.shift_date;""",
         ],
         "summary": "Open depots and route shipments so every customer's demand is met, paying a fixed cost for each open depot plus a cost per unit shipped.",
         "summary_plain": "Capacitated facility location as a DeciDB query with keyed decisions.",
-        "snippet": "DECIDE per D: open(BOOL), ship(INT)\nSUCH THAT per C: SUM(ship) by (C) >= C.demand\n  AND per D: SUM(ship) by (D) <= D.capacity * open\nMINIMIZE SUM(R.unit_cost * ship) + SUM(per D: D.opening_cost * open)",
+        "snippet": "DECIDE per D: open BOOL, ship INT\nSUCH THAT per C: SUM(ship) by (C) >= C.demand\n  AND per D: SUM(ship) by (D) <= D.capacity * open\nMINIMIZE SUM(R.unit_cost * ship) + SUM(per D: D.opening_cost * open)",
         "story": "<p>Three depots can serve four customers along the routes listed in <code>Routes</code>. A depot ships "
         "nothing unless it is open, and opening it has a fixed cost. The query makes two kinds of decision: <code>open</code>, one per depot, and <code>ship</code>, "
         "one per route.</p>",
@@ -416,7 +416,7 @@ INSERT INTO Routes VALUES
 FROM Routes R
 JOIN Depots D USING (depotID)
 JOIN Customers C USING (customerID)
-DECIDE per D: open(BOOL), ship(INT)
+DECIDE per D: open BOOL, ship INT
 SUCH THAT per C: SUM(ship) by (C) >= C.demand
       AND per D: SUM(ship) by (D) <= D.capacity * open
 MINIMIZE SUM(R.unit_cost * ship) + SUM(per D: D.opening_cost * open);""",
@@ -424,7 +424,7 @@ MINIMIZE SUM(R.unit_cost * ship) + SUM(per D: D.opening_cost * open);""",
         "on": "ship",
         "explain": [
             (
-                "DECIDE per D: open(BOOL), ship(INT)",
+                "DECIDE per D: open BOOL, ship INT",
                 "Each decision has its own key: <code>open</code> is one per depot, "
                 "<code>ship</code> (no key) one per route row.",
             ),
@@ -456,7 +456,7 @@ MINIMIZE SUM(R.unit_cost * ship) + SUM(per D: D.opening_cost * open);""",
         "features": ["query-wide decision per (): x", "per g: … by (g)", "minimize the worst case"],
         "summary": "Supply is short. Ship so that no region falls short of its demand by more than necessary.",
         "summary_plain": "Min-max allocation with a query-wide decision.",
-        "snippet": "DECIDE ship(INT), per (): max_shortfall(INT)\nSUCH THAT per g: g.demand - SUM(ship) by (g) <= max_shortfall\nMINIMIZE max_shortfall",
+        "snippet": "DECIDE ship INT, per (): max_shortfall INT\nSUCH THAT per g: g.demand - SUM(ship) by (g) <= max_shortfall\nMINIMIZE max_shortfall",
         "story": "<p>Regions need 48 units in total but the network can ship only 40. Minimizing total shortfall would "
         "let one region absorb all of it. This query minimizes the <em>largest</em> regional shortfall instead. That shortfall is one "
         "decision shared by the whole query, declared with <code>per ()</code>.</p>",
@@ -469,7 +469,7 @@ INSERT INTO routes VALUES
     ('R4', 'West', 8), ('R5', 'North', 7), ('R6', 'North', 5);""",
         "query": """SELECT r.routeID, r.regionID, g.demand, ship, max_shortfall
 FROM routes r JOIN regions g USING (regionID)
-DECIDE ship(INT), per (): max_shortfall(INT)
+DECIDE ship INT, per (): max_shortfall INT
 SUCH THAT ship <= r.capacity
       AND SUM(ship) <= 40
       AND per g: g.demand - SUM(ship) by (g) <= max_shortfall
@@ -477,7 +477,7 @@ MINIMIZE max_shortfall;""",
         "dec": ["ship", "max_shortfall"],
         "explain": [
             (
-                "per (): max_shortfall(INT)",
+                "per (): max_shortfall INT",
                 "<code>per ()</code> is the empty key: exactly one decision for the whole "
                 "query. Its value repeats on every row.",
             ),
@@ -516,14 +516,14 @@ INSERT INTO Machines VALUES ('M1'), ('M2');""",
         "query": """SELECT machine, job, hours FROM (
     SELECT M.machine, J.job, J.hours, run
     FROM Jobs J CROSS JOIN Machines M
-    DECIDE run(BOOL)
+    DECIDE run BOOL
     SUCH THAT per J: SUM(run) by (J) = 1
     MINIMIZE max(per M.machine: sum(run * J.hours) by (M.machine))
 ) WHERE run = 1
 ORDER BY machine, job;""",
         "explain_query": """SELECT M.machine, J.job, J.hours, run
 FROM Jobs J CROSS JOIN Machines M
-DECIDE run(BOOL)
+DECIDE run BOOL
 SUCH THAT per J: SUM(run) by (J) = 1
 MINIMIZE max(per M.machine: sum(run * J.hours) by (M.machine))""",
         "explain": [
@@ -557,7 +557,7 @@ INSERT INTO Menu VALUES
     ('Muffin', 3.25, 700, 3.00, 3.90), ('Bagel', 2.75, 650, 2.50, 3.30);""",
         "query": """SELECT item, price, ROUND(new_price, 2) AS new_price
 FROM Menu
-DECIDE new_price(REAL)
+DECIDE new_price REAL
 SUCH THAT new_price BETWEEN floor AND ceiling
       AND SUM(new_price * weekly_qty) >= 16500
       AND norm(new_price - price, 0) <= 2
@@ -575,7 +575,7 @@ MINIMIZE norm(new_price - price, 'inf');""",
         "the L0 limit, all six prices go up, by about 0.19 each:</p>",
         "after": """<!--sql title="Without the L0 limit" run="price-changes" dec="new_price"-->SELECT item, price, ROUND(new_price, 2) AS new_price
 FROM Menu
-DECIDE new_price(REAL)
+DECIDE new_price REAL
 SUCH THAT new_price BETWEEN floor AND ceiling
       AND SUM(new_price * weekly_qty) >= 16500
 MINIMIZE norm(new_price - price, 'inf');<!--/sql-->
@@ -590,7 +590,7 @@ MINIMIZE norm(new_price - price, 'inf');<!--/sql-->
         "features": ["quadratic objective", "REAL decision", "least squares"],
         "summary": "The targets add up to more than 100% and one asset has a cap. Find the allowed weights closest to the targets.",
         "summary_plain": "A least-squares projection as a quadratic DeciDB query.",
-        "snippet": "DECIDE w(REAL)\nSUCH THAT w <= max_weight AND SUM(w) = 1\nMINIMIZE SUM(POWER(w - target, 2))",
+        "snippet": "DECIDE w REAL\nSUCH THAT w <= max_weight AND SUM(w) = 1\nMINIMIZE SUM(POWER(w - target, 2))",
         "story": "<p>An advisor's target allocation adds up to 110%, and the stock target exceeds its 50% cap. The closest "
         "valid allocation, in the least-squares sense, minimizes the sum of squared differences: a convex "
         "quadratic program, which both HiGHS and Gurobi solve.</p>",
@@ -600,12 +600,12 @@ INSERT INTO Holdings VALUES
     ('Gold', 0.10, 0.10), ('Cash', 0.15, 0.20);""",
         "query": """SELECT asset, target, max_weight, ROUND(w, 4) AS w
 FROM Holdings
-DECIDE w(REAL)
+DECIDE w REAL
 SUCH THAT w <= max_weight AND SUM(w) = 1
 MINIMIZE SUM(POWER(w - target, 2));""",
         "dec": ["w"],
         "explain": [
-            ("DECIDE w(REAL)", "A continuous weight per asset, 0 or more."),
+            ("DECIDE w REAL", "A continuous weight per asset, 0 or more."),
             ("SUM(w) = 1", "Weights add up to 100%."),
             (
                 "SUM(POWER(w - target, 2))",
@@ -628,7 +628,7 @@ MINIMIZE SUM(POWER(w - target, 2));""",
         "features": ["choose K rows by score", "a count limit per group", "answered without a solver"],
         "summary": "Pick at most two films per genre with the highest total rating. DeciDB ranks rows instead of calling a solver.",
         "summary_plain": "Top-k per group, answered by DeciDB without a solver.",
-        "snippet": "DECIDE pick(BOOL)\nSUCH THAT per genre: SUM(pick) by (genre) <= 2\nMAXIMIZE SUM(rating * pick)",
+        "snippet": "DECIDE pick BOOL\nSUCH THAT per genre: SUM(pick) by (genre) <= 2\nMAXIMIZE SUM(rating * pick)",
         "story": "<p>Choosing rows by score under a count limit has an exact answer: sort by score and take the top "
         "<em>k</em> in each group. DeciDB recognizes this kind of query and computes the answer with window operators.</p>",
         "setup": """CREATE TABLE Films (title VARCHAR, genre VARCHAR, rating DOUBLE);
@@ -640,7 +640,7 @@ INSERT INTO Films VALUES
     ('Red Dust', 'Sci-fi', 7.7), ('Signal', 'Sci-fi', 8.3);""",
         "query": """SELECT title, genre, rating, pick
 FROM Films
-DECIDE pick(BOOL)
+DECIDE pick BOOL
 SUCH THAT per genre: SUM(pick) by (genre) <= 2
 MAXIMIZE SUM(rating * pick)
 ORDER BY genre, rating DESC;""",
@@ -676,7 +676,7 @@ INSERT INTO Candidates VALUES
     ('Io', 'Research', 'ML', 8.0);""",
         "query": """SELECT name, division, team, score, hire
 FROM Candidates
-DECIDE hire(BOOL)
+DECIDE hire BOOL
 SUCH THAT SUM(hire) by (division, team) <= 1
       AND SUM(hire) by (division) <= 2
       AND SUM(hire) <= 4
@@ -704,7 +704,7 @@ MAXIMIZE SUM(score * hire);""",
         "features": ["maximize a count", "one budget", "answered without a solver"],
         "summary": "With 20 story points of capacity, take the largest number of tickets.",
         "summary_plain": "Maximum-cardinality knapsack, answered by DeciDB without a solver.",
-        "snippet": "DECIDE take(BOOL)\nSUCH THAT SUM(points * take) <= 20\nMAXIMIZE SUM(take)",
+        "snippet": "DECIDE take BOOL\nSUCH THAT SUM(points * take) <= 20\nMAXIMIZE SUM(take)",
         "story": "<p>Every ticket counts the same, so the most tickets fit when the smallest are taken first. DeciDB "
         "recognizes this kind of problem and answers it by sorting the tickets.</p>",
         "setup": """CREATE TABLE Backlog (ticket VARCHAR, points INT);
@@ -713,7 +713,7 @@ INSERT INTO Backlog VALUES
     ('DB-2', 1), ('DB-7', 5), ('OPS-3', 3), ('OPS-8', 13);""",
         "query": """SELECT ticket, points, take
 FROM Backlog
-DECIDE take(BOOL)
+DECIDE take BOOL
 SUCH THAT SUM(points * take) <= 20
 MAXIMIZE SUM(take)
 ORDER BY points;""",
@@ -735,7 +735,7 @@ ORDER BY points;""",
         "features": ["max-min fairness", "MIN in the objective", "answered without a solver"],
         "summary": "Split 100 units among programs so that the worst-served program gets as large a share of its need as possible.",
         "summary_plain": "Weighted max-min fair allocation, answered by DeciDB without a solver.",
-        "snippet": "DECIDE alloc(REAL)\nSUCH THAT alloc <= max_alloc AND SUM(alloc) <= 100\nMAXIMIZE MIN(alloc / need)",
+        "snippet": "DECIDE alloc REAL\nSUCH THAT alloc <= max_alloc AND SUM(alloc) <= 100\nMAXIMIZE MIN(alloc / need)",
         "story": "<p>Four programs need 110 units in total but only 100 are available, and each program has a limit on what it can use. A fair split raises every program's share of "
         "its need together, until the budget runs out or a program reaches its limit. In the query this "
         "is <code>MAXIMIZE MIN(...)</code>, known as max-min fairness.</p>",
@@ -745,7 +745,7 @@ INSERT INTO Programs VALUES
         "query": """SELECT program, need, max_alloc,
        ROUND(alloc, 2) AS alloc, ROUND(alloc / need, 3) AS share
 FROM Programs
-DECIDE alloc(REAL)
+DECIDE alloc REAL
 SUCH THAT alloc <= max_alloc AND SUM(alloc) <= 100
 MAXIMIZE MIN(alloc / need);""",
         "dec": ["alloc", "share"],
@@ -781,7 +781,7 @@ INSERT INTO Pickups VALUES ('P1', 2.0), ('P2', 3.0), ('P3', 9.5), ('P4', 11.0);"
         "query": """SELECT driver, pickup, driver_km, pickup_km FROM (
     SELECT d.driver, p.pickup, d.km AS driver_km, p.km AS pickup_km, x
     FROM Drivers d CROSS JOIN Pickups p
-    DECIDE x(BOOL)
+    DECIDE x BOOL
     SUCH THAT per d: SUM(x) by (d) = 1
           AND per p: SUM(x) by (p) = 1
     MINIMIZE SUM(ABS(d.km - p.km) * x)
@@ -789,7 +789,7 @@ INSERT INTO Pickups VALUES ('P1', 2.0), ('P2', 3.0), ('P3', 9.5), ('P4', 11.0);"
 ORDER BY driver;""",
         "explain_query": """SELECT d.driver, p.pickup, d.km AS driver_km, p.km AS pickup_km, x
 FROM Drivers d CROSS JOIN Pickups p
-DECIDE x(BOOL)
+DECIDE x BOOL
 SUCH THAT per d: SUM(x) by (d) = 1
       AND per p: SUM(x) by (p) = 1
 MINIMIZE SUM(ABS(d.km - p.km) * x)""",
@@ -814,11 +814,11 @@ MINIMIZE SUM(ABS(d.km - p.km) * x)""",
         "group": "Answered without a solver",
         "direct": "A2_SINGLE_FACILITY_LOCATION",
         "filters": ["direct", "keyed"],
-        "card_tags": ["A2", "per K: x(REAL)"],
+        "card_tags": ["A2", "per K: x REAL"],
         "features": ["keyed REAL decision", "absolute-distance objective", "answered without a solver"],
         "summary": "Choose a mile marker for one depot on each highway that minimizes the total distance to that highway's stores.",
         "summary_plain": "One-dimensional facility location per group, answered by DeciDB without a solver.",
-        "snippet": "DECIDE per highway: depot(REAL)\nSUCH THAT depot <= 100\nMINIMIZE SUM(ABS(depot - mile))",
+        "snippet": "DECIDE per highway: depot REAL\nSUCH THAT depot <= 100\nMINIMIZE SUM(ABS(depot - mile))",
         "story": "<p>Each highway gets one depot, shared by all of its stores, so the decision is declared per "
         "highway. The position with the smallest total distance to the stores is their median, which "
         "DeciDB computes directly.</p>",
@@ -828,12 +828,12 @@ INSERT INTO Stores VALUES
     ('S5', 'I-95', 2), ('S6', 'I-95', 6), ('S7', 'I-95', 40);""",
         "query": """SELECT highway, store, mile, depot
 FROM Stores
-DECIDE per highway: depot(REAL)
+DECIDE per highway: depot REAL
 SUCH THAT depot <= 100
 MINIMIZE SUM(ABS(depot - mile));""",
         "dec": ["depot"],
         "explain": [
-            ("DECIDE per highway: depot(REAL)", "One depot position per highway, shared by that highway's rows."),
+            ("DECIDE per highway: depot REAL", "One depot position per highway, shared by that highway's rows."),
             ("SUM(ABS(depot - mile))", "Total distance to the stores. <code>ABS</code> over a decision is allowed."),
         ],
         "answer": "<p>Each depot sits at the median of its highway's stores: mile 6 on I-95. On I-10, with four stores, any point from mile 8 to mile 9 "
@@ -847,10 +847,10 @@ MINIMIZE SUM(ABS(depot - mile));""",
         "group": "When there is no answer",
         "filters": ["diagnose"],
         "card_tags": ["DIAGNOSE"],
-        "features": ["DIAGNOSE prefix", "smallest edit to a clause", "the result is a relation"],
+        "features": ["DIAGNOSE prefix", "smallest repair of a clause", "the result is a relation"],
         "summary": "Four items in a 40 kg bag is impossible. DIAGNOSE names the clause to change and by how much.",
         "summary_plain": "DIAGNOSE on an infeasible DeciDB query.",
-        "snippet": "SELECT state, clause, suggested_change\nFROM (DIAGNOSE SELECT item, x ...)",
+        "snippet": "DIAGNOSE\nSELECT item, x FROM Items ...",
         "story": "<p>This query packs the bag from the first example, with a lower weight limit and a new rule: take "
         "at least four items. Without <code>DIAGNOSE</code>, it stops with an error:</p>"
         '<div class="code"><div class="code__head"><span class="code__title">Output</span></div><pre><code>'
@@ -860,36 +860,38 @@ MINIMIZE SUM(ABS(depot - mile));""",
 INSERT INTO Items VALUES
     ('Laptop', 100, 20), ('Camera', 60, 10), ('Drone', 120, 30),
     ('Tripod', 40, 15), ('Lens', 75, 12);""",
-        "query": """SELECT state, clause, suggested_change
-FROM (DIAGNOSE
-      SELECT item, x
-      FROM Items
-      DECIDE x(BOOL)
-      SUCH THAT SUM(x * weight) <= 40
-            AND SUM(x) >= 4
-      MAXIMIZE SUM(x * value))
-WHERE clause IS NOT NULL;""",
+        "query": """DIAGNOSE
+SELECT item, x
+FROM Items
+DECIDE x BOOL
+SUCH THAT SUM(x * weight) <= 40
+      AND SUM(x) >= 4
+MAXIMIZE SUM(x * value);""",
         "explain_query": """SELECT item, x
 FROM Items
-DECIDE x(BOOL)
+DECIDE x BOOL
 SUCH THAT SUM(x * weight) <= 40
       AND SUM(x) >= 4
 MAXIMIZE SUM(x * value)""",
         "query_title": "DIAGNOSE query",
-        "dec": ["clause", "suggested_change"],
+        "dec": ["repair", "objective"],
         "explain": [
             (
                 "DIAGNOSE",
                 "Run the query and report why it has no answer, instead of returning its rows.",
             ),
             (
-                "state / clause / suggested_change",
-                "Why there is no answer, the clause as you wrote it, and the smallest edit that makes the query feasible.",
+                "clause / repair",
+                "The clause to change, as you wrote it, and the clause after the smallest change that gives an answer.",
             ),
             (
-                "WHERE clause IS NOT NULL",
-                "Keep only the rows that name a clause. <code>DIAGNOSE</code> also returns a row with the "
-                "objective you would reach.",
+                "kind / applies_to",
+                "What the change is, here a new number in the query, and which instances of the clause it changes: "
+                "<code>all</code>, because the clause is one rule.",
+            ),
+            (
+                "objective",
+                "On the last row, the best total value once the change is made.",
             ),
         ],
         "answer": "<p>The weight limit is the clause to move: the four lightest items weigh 57 kg, so the limit must rise "

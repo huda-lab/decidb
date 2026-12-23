@@ -39,7 +39,7 @@ FIXTURES = {
         "setup": DECK_SETUP,
         "template": """SELECT S.shipmentID, ship
 FROM Shipment S JOIN Depot D USING (depotID)
-DECIDE ship(INT), per D.depotID: reserve(REAL)
+DECIDE ship INT, per D.depotID: reserve REAL
 SUCH THAT ship <= S.demand AND {CLAUSES}
 MAXIMIZE SUM(ship)""",
     },
@@ -47,7 +47,7 @@ MAXIMIZE SUM(ship)""",
         "setup": ITEMS_SETUP,
         "template": """SELECT item, x
 FROM Items
-DECIDE x(BOOL)
+DECIDE x BOOL
 SUCH THAT {CLAUSES}
 MAXIMIZE SUM(x * value)""",
     },
@@ -55,14 +55,14 @@ MAXIMIZE SUM(x * value)""",
         "template": """SELECT name, pick
 FROM Products
 WHERE in_stock
-DECIDE pick(BOOL)
+DECIDE pick BOOL
 SUCH THAT SUM(pick * cost) <= (SELECT budget FROM Settings) AND {CLAUSES}
 MAXIMIZE SUM(pick * value)""",
     },
     "shift-coverage": {
         "template": """SELECT nurse, shift, on_duty
 FROM Availability
-DECIDE on_duty(BOOL)
+DECIDE on_duty BOOL
 SUCH THAT per shift: SUM(on_duty) by (shift) = 1 AND {CLAUSES}""",
     },
 }
@@ -71,27 +71,21 @@ for _ex in EX.EXAMPLES:
     FIXTURES.setdefault(_ex["slug"], {})
     FIXTURES[_ex["slug"]]["setup"] = _ex["setup"]
 
-FIXTURES["r1"] = {
-    "setup": """CREATE TABLE Cargo (good VARCHAR, value_per_kg DOUBLE, available_kg DOUBLE);
+FIXTURES["r1"] = {"setup": """CREATE TABLE Cargo (good VARCHAR, value_per_kg DOUBLE, available_kg DOUBLE);
 INSERT INTO Cargo VALUES
-    ('Saffron', 90, 2), ('Coffee', 12, 300), ('Tea', 9, 200), ('Rice', 1.5, 900), ('Sugar', 1.1, 800);"""
-}
-FIXTURES["a1"] = {
-    "setup": """CREATE TABLE Orders (sku VARCHAR, margin DOUBLE, min_qty INT, max_qty INT);
+    ('Saffron', 90, 2), ('Coffee', 12, 300), ('Tea', 9, 200), ('Rice', 1.5, 900), ('Sugar', 1.1, 800);"""}
+FIXTURES["a1"] = {"setup": """CREATE TABLE Orders (sku VARCHAR, margin DOUBLE, min_qty INT, max_qty INT);
 INSERT INTO Orders VALUES
-    ('A-100', 4.0, 10, 50), ('B-200', -1.5, 5, 20), ('C-300', 2.5, 0, 30), ('D-400', -0.5, 3, 8);"""
-}
-FIXTURES["n1"] = {
-    "setup": """CREATE TABLE Signals (name VARCHAR, score DOUBLE);
-INSERT INTO Signals VALUES ('alpha', 3), ('beta', 4), ('gamma', 0);"""
-}
+    ('A-100', 4.0, 10, 50), ('B-200', -1.5, 5, 20), ('C-300', 2.5, 0, 30), ('D-400', -0.5, 3, 8);"""}
+FIXTURES["n1"] = {"setup": """CREATE TABLE Signals (name VARCHAR, score DOUBLE);
+INSERT INTO Signals VALUES ('alpha', 3), ('beta', 4), ('gamma', 0);"""}
 # the guide's ordered-data example: four weeks of demand for a plant that makes 60 a week
 FIXTURES["weeks"] = {
     "setup": """CREATE TABLE Weeks (week INT, demand INT, capacity INT, make_cost DOUBLE);
 INSERT INTO Weeks VALUES (1, 30, 60, 3.0), (2, 70, 60, 3.0), (3, 40, 60, 4.0), (4, 70, 60, 4.0);""",
     "template": """SELECT week, make
 FROM Weeks
-DECIDE make(INT)
+DECIDE make INT
 SUCH THAT make <= capacity
       AND {CLAUSES}
 MINIMIZE SUM(make * make_cost);""",

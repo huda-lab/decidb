@@ -5,7 +5,8 @@
     DECIDB_BIN=/path/to/decidb SITE_OUT=/tmp/site python3 context/website_src/build.py
 
 The sources live outside context/website because that folder is published to GitHub Pages as it is.
-Edit pages/*.html, home.py, examples.py and context/website/assets/css|js, never the generated *.html pages. The
+Edit pages/*.html, home.py, examples.py, run.js and context/website/assets/css|js, never the generated *.html pages
+or engine/run.js. The
 other folders under assets/ are unchanged copies of the taste-skill kit (system.css, system.js, motion/, ui/,
 layout/, backgrounds/, icons/, diagrams/, effects/, moments/), which every page is built on.
 
@@ -23,11 +24,12 @@ Macros inside a fragment:
   <!--sql check="FIXTURE" frag-->CONSTRAINTS<!--/sql-->                   splice into the fixture's template
   <!--sql check="FIXTURE" expect="text" show-->QUERY<!--/sql-->          must fail with that text; show the error
                                                                          (status="..." says when it failed)
+  <!--sql check="FIXTURE" warn="text"-->QUERY<!--/sql-->                 must run and print that warning; show it
   direct="RULE" on any of them                                           EXPLAIN must name this direct-solve rule
   <!--explain check="FIXTURE"-->QUERY<!--/explain-->                     the query, then its EXPLAIN DECIDE node
   <!--plan check="FIXTURE"-->QUERY<!--/plan-->                           the query, then the operators of its plan
   <!--model check="FIXTURE" lines="row,ind"-->QUERY<!--/model-->          the query, then the model it builds (DECIDB_DUMP_MODEL)
-  env="NAME=value" on check= and model runs the binary with that variable set (DECIDB_FORCE_SOLVER=highs); a model
+  env="NAME=value" on check= and model runs the binary with that variable set (DECIDB_NATIVE_CONSTRUCTS=off); a model
   block with `dump-only` shows the dump without the query
   <!--sql-->QUERY<!--/sql-->                                              shown only (grammar sketches)
   <!--bash-->, <!--python-->, <!--text-->                                  other code blocks
@@ -38,6 +40,7 @@ import html
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -146,11 +149,12 @@ SQL_FUNCS = set("""SUM MIN MAX AVG COUNT ABS ROUND POWER NORM LEAST GREATEST COA
 SQL_TOKEN = re.compile(
     r"(--[^\n]*)|('(?:[^']|'')*')|(\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|([A-Za-z_][A-Za-z_0-9]*)(?=(\s*\()?)|([\s\S])"
 )
-DECLARED = re.compile(r"\b([A-Za-z_]\w*)\s*\(\s*(?:" + "|".join(sorted(SQL_TYPES)) + r")\s*\)")
+TYPE = "(?:" + "|".join(sorted(SQL_TYPES)) + ")"
+DECLARED = re.compile(rf"\b([A-Za-z_]\w*)(?:\s+{TYPE}\b|\s*\(\s*{TYPE}\s*\))")
 
 
 def decision_names(sql):
-    """The decisions a query declares: each name(TYPE) between DECIDE and the clause after it."""
+    """The decisions a query declares: each `name TYPE` (or `name(TYPE)`) between DECIDE and the clause after it."""
     names = set()
     for m in re.finditer(r"\bDECIDE\b(.*?)(?=\bSUCH\s+THAT\b|\bFROM\b|\bMAXIMIZE\b|\bMINIMIZE\b|;|$)", sql or "", re.S):
         names |= set(DECLARED.findall(m.group(1)))
@@ -392,9 +396,9 @@ def result_table(rows, dec=(), on=None, max_rows=40):
     )
 
 
-def error_box(message, status="refused before solving"):
+def error_box(message, status="refused before solving", kind="Error"):
     return (
-        f'<div class="output output--error"><div class="output__head"><span>Error</span><span>{esc(status)}</span></div>'
+        f'<div class="output output--error"><div class="output__head"><span>{kind}</span><span>{esc(status)}</span></div>'
         f"<pre>{esc(message)}</pre></div>"
     )
 
@@ -440,6 +444,12 @@ def expand_sql(attrs, code, page):
     if not ok:
         FAILURES.append(f"{where(page, code)}\n    {err[:400] or out[:400]}")
         return code_block(code, "sql", title, None, ctx)
+    warn = attr(attrs, "warn")
+    if warn:
+        if warn not in err:
+            FAILURES.append(f"{where(page, code)}\n    expected a warning with {warn!r}, got {err[:300]!r}")
+        box = error_box(err, "the query is still answered", "Warning")
+        return f'<div class="qr">{code_block(code, "sql", title, "ok", ctx)}{box}</div>'
     want_rule = attr(attrs, "direct")
     if want_rule:
         got = direct_rule(setup, query)
@@ -995,7 +1005,7 @@ def examples_index():
     )
     return page(
         "Examples: DeciDB queries for 20 decision problems",
-        "Example DeciDB queries: knapsack, assignment, facility location, fair allocation, matching  and more.",
+        "Example DeciDB queries: knapsack, assignment, facility location, fair allocation, matching and more.",
         body,
         "examples.html",
     )
@@ -1023,7 +1033,7 @@ PAGES = [
     (
         "docs/developers.html",
         "Documentation for developers: how DeciDB is built",
-        "How DeciDB extends DuckDB: the pipeline, the solvers, how each of the nine rewrite rules works, the DIAGNOSE engines, testing and benchmarks.",
+        "How DeciDB extends DuckDB: the pipeline, the solvers, how each rewrite rule works, the DIAGNOSE engines, testing and benchmarks.",
         "Documentation",
         "How DeciDB extends DuckDB, turns a query into a model, and solves it or rewrites it.",
     ),
@@ -1060,6 +1070,7 @@ MENUS = {
                 ("solvers", "Solvers"),
                 ("no-solver", "Problems that need no solver"),
                 ("explain", "EXPLAIN"),
+                ("settings", "Settings"),
             ],
         ),
     ],
@@ -1076,7 +1087,7 @@ MENUS = {
         ),
         (
             "Query rewriting",
-            [("rewriting", "How it works"), ("rules", "The nine rules"), ("policy", "Policy and differences")],
+            [("rewriting", "How it works"), ("rules", "The rules"), ("policy", "Policy and differences")],
         ),
         (
             "Tools and tests",
@@ -1094,7 +1105,7 @@ MENUS = {
                 ("install", "Install"),
                 ("first-query", "Your first query"),
                 ("python", "From Python"),
-                ("upgrading", "Upgrading from 0.2"),
+                ("upgrading", "Upgrading"),
                 ("next", "Next steps"),
             ],
         )
@@ -1127,7 +1138,7 @@ MOVED = [
         "Documentation for SQL users",
         {
             "#no-answer": "docs/sql-users.html#diagnose",
-            "#settings": "docs/sql-users.html#long-solve",
+            "#settings": "docs/sql-users.html#settings",
             "#migrating": "getting-started.html#upgrading",
         },
     ),
@@ -1147,7 +1158,7 @@ MOVED = [
     ("docs/canonical-form.html", "developers.html#formulation", "From clause to model", {}),
     ("docs/solving.html", "developers.html#solvers", "Solvers", {}),
     ("docs/rewriting.html", "developers.html#rewriting", "Query rewriting", {}),
-    ("docs/rewrite-rules.html", "developers.html#rules", "The nine rules", {}),
+    ("docs/rewrite-rules.html", "developers.html#rules", "The rules", {}),
     ("docs/diagnose.html", "developers.html#diagnose", "Inside DIAGNOSE", {}),
     ("docs/testing.html", "developers.html#testing", "Testing", {}),
     ("docs/performance.html", "developers.html#benchmarks", "Benchmarks", {}),
@@ -1175,16 +1186,15 @@ def write_page(path, text):
 
 
 def copy_assets():
-    """The assets live in the site itself; copy them only when building somewhere else."""
-    import shutil
-
-    if os.path.realpath(OUT) == os.path.realpath(SITE):
-        return
-    for dirpath, _, files in [w for top in ("assets", "engine") for w in os.walk(os.path.join(SITE, top))]:
-        rel = os.path.relpath(dirpath, SITE)
-        os.makedirs(os.path.join(OUT, rel), exist_ok=True)
-        for name in files:
-            shutil.copyfile(os.path.join(dirpath, name), os.path.join(OUT, rel, name))
+    """run.js reads what this build writes into the pages, so every build writes it beside them. The assets and the
+    compiled engine live in the site itself; copy them only when building somewhere else."""
+    if os.path.realpath(OUT) != os.path.realpath(SITE):
+        for dirpath, _, files in [w for top in ("assets", "engine") for w in os.walk(os.path.join(SITE, top))]:
+            rel = os.path.relpath(dirpath, SITE)
+            os.makedirs(os.path.join(OUT, rel), exist_ok=True)
+            for name in files:
+                shutil.copyfile(os.path.join(dirpath, name), os.path.join(OUT, rel, name))
+    shutil.copyfile(os.path.join(HERE, "run.js"), os.path.join(OUT, "engine", "run.js"))
 
 
 def main():

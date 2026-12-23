@@ -10,22 +10,19 @@ esc = html.escape
 
 KNAPSACK = """SELECT item, value, weight, x AS take
 FROM Items
-DECIDE x(BOOL)
+DECIDE x BOOL
 SUCH THAT SUM(x * weight) <= 50
 MAXIMIZE SUM(x * value);"""
 
-DIAGNOSE = """SELECT state, clause, suggested_change
-FROM (DIAGNOSE
-      SELECT item, x FROM Items
-      DECIDE x(BOOL)
-      SUCH THAT SUM(x * weight) <= 40
-        AND SUM(x) >= 4
-      MAXIMIZE SUM(x * value))
-WHERE clause IS NOT NULL;"""
+DIAGNOSE = """DIAGNOSE
+SELECT item, x FROM Items
+DECIDE x BOOL
+SUCH THAT SUM(x * weight) <= 40 AND SUM(x) >= 4
+MAXIMIZE SUM(x * value);"""
 
 # the three clauses of KNAPSACK: the clause, its job, one line on it
 CLAUSES = [
-    ("DECIDE x(BOOL)", "What to choose", "A yes or no for each item. It can also be a whole number or an amount."),
+    ("DECIDE x BOOL", "What to choose", "A yes or no for each item. It can also be a whole number or an amount."),
     ("SUCH THAT SUM(x * weight) <= 50", "The rules", "The chosen items weigh 50 kg or less."),
     ("MAXIMIZE SUM(x * value)", "The goal", "Of all the choices that fit, take the most valuable."),
 ]
@@ -79,10 +76,10 @@ def rewriting(b):
     <div class="wrap pair">
       <div>
         <h2 id="rewriting-h">Some problems need no solver</h2>
-        <p class="band__lead">Choosing the best rows under a set of limits usually takes an optimization solver. Nine kinds
+        <p class="band__lead">Choosing the best rows under a set of limits usually takes an optimization solver. Fourteen kinds
           of problem have an exact answer that sorting, ranking and totals can compute, and DeciDB answers those
           without one.</p>
-        <p class="band__end"><a class="link" href="docs/sql-users.html#no-solver">The nine problem classes{b.ARROW}</a>
+        <p class="band__end"><a class="link" href="docs/sql-users.html#no-solver">The fourteen problem classes{b.ARROW}</a>
           <a class="link" href="docs/developers.html#rules">How each one is rewritten{b.ARROW}</a></p>
       </div>
       <table class="answers">
@@ -94,14 +91,14 @@ def rewriting(b):
 
 
 def diagnose(b, setup):
-    """DIAGNOSE on a query with no answer; run.js offers the change it suggests as a button."""
+    """DIAGNOSE on a query with no answer; run.js offers the repair it suggests as a button."""
     rows = b.rows_of("index.html diagnose", setup, DIAGNOSE)
     query = b.runnable(
         "index.html",
         "knapsack",
         DIAGNOSE,
         rows,
-        ("clause", "suggested_change"),
+        ("repair", "objective"),
         None,
         "A query with no answer",
     )

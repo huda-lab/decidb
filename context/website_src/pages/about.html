@@ -67,11 +67,11 @@
           <dd>An open-source solver that is included with DeciDB. It can solve everything except the harder quadratic
             queries.</dd>
           <dt><a href="docs/sql-users.html#no-solver">Query rewriting</a></dt>
-          <dd>Nine kinds of problem have an exact answer that sorting and joins can compute. DeciDB recognizes them and starts
+          <dd>Fourteen kinds of problem have an exact answer that sorting and joins can compute. DeciDB recognizes them and starts
             no solver.</dd>
           <dt>Testing</dt>
-          <dd>A Python suite checks each answer against an independent model solved by Gurobi, and each error against
-            its expected message. It runs on each solver, with query rewriting on and off.</dd>
+          <dd>A Python suite checks each answer against an independent model solved by Gurobi, and each error by its kind
+            and the place it points at. It runs on each solver, with query rewriting on and off.</dd>
           <dt>Distribution</dt>
           <dd>Tagged releases ship command-line binaries for macOS, Linux and Windows, and Python wheels.</dd>
         </dl>
