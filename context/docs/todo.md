@@ -1,20 +1,19 @@
-# Work queue: 1.1.0 is fast, matches the paper, and is presented at CIDR
+# Work queue: release 1.1.0
 
-Scratchpad. Each line points to a task in a nested todo; details live there. Delete a line when its task ships; delete
-this file when it is empty.
+Delete a line when it is done; delete this file when it is empty. The details of each step are in
+[operations/todo.md](operations/todo.md).
 
-Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `operations/release_workflow.md`. Checks:
-`direct_solve/framework/todo.md` § How to work any task in these todo files.
+## 1. Finalise the website
+- [ ] Rebuild the browser engine as 1.1.0, so Run works
+- [ ] Build the pages, run every query on them, and check Safari, Firefox, the keyboard menu and a phone's width
+- [ ] The owner and Azza read the home page
+- [ ] Commit the site last, and do not push it
 
-## 7. The website matches the release (one lane)
-- [ ] WEB-8 Agree the home page draft with Azza — operations/todo.md § WEB-8
+## 2. Run the release workflow
+- [ ] Run every test on the commit to release, and write the release notes
+- [ ] The owner pushes everything except the site
+- [ ] The owner runs **DeciDB Release Build** and the wheels to TestPyPI; try the results
 
-## 8. Build the release (needs: 7) (one lane)
-- [ ] REL-3 Build the draft release — operations/todo.md § REL-3
-
-## 9. Build the site on the release (needs: 8) (one lane)
-- [ ] WEB-5 Rebuild the browser engine from the release — operations/todo.md § WEB-5
-- [ ] WEB-6 Build and review the site on the release — operations/todo.md § WEB-6
-
-## 10. Publish (needs: 9) (one lane)
-- [ ] REL-4 Publish the release, then the site — operations/todo.md § REL-4
+## 3. Publish and push
+- [ ] The owner publishes the draft release, which puts `pip install decidb` on 1.1.0
+- [ ] The owner pushes the site, which makes it live
