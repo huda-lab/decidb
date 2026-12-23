@@ -18,7 +18,7 @@ The conjunction `LHS ⊙ rᵢ` over every row is exactly the tightest one (MIN f
 for `>=`), applied per `by` group when one is present; `=` still refuses a bound that
 genuinely varies (it would be a contradiction, not a tightening), and `<>` keeps every
 excluded value instead of collapsing. See `suites/language/constraints/test_column_as_bound.py` for the
-`per` and `per`+`when` cases (Figure 1's own two constraints); this file keeps the no-`per`,
+`per` case and `suites/workloads/test_paper_queries.py` for Figure 1's own two constraints; this file keeps the no-`per`,
 side-agnostic case.
 
 Every positive case is checked against an independent oracle model. "It no longer

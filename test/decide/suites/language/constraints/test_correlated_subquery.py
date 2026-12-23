@@ -332,8 +332,8 @@ def test_correlated_subquery_is_real(decidb_cli, duckdb_conn, oracle_solver):
 #
 # A correlated subquery decorrelates into a per-row column. On a reduced constraint
 # that is one bound per tuple, all sharing the same reducer, so the conjunction
-# collapses to the tightest single bound: MIN for `<=`, MAX for `>=` (paper §3.2,
-# "Without per"). These two used to be rejection tests in suites/messages/test_semantic_errors.py.
+# collapses to the tightest single bound: MIN for `<=`, MAX for `>=` (guide §5,
+# the bound rule). These two used to be rejection tests in suites/messages/test_semantic_errors.py.
 
 
 def test_correlated_subquery_aggregate_rhs_tightest_bound(decidb_cli, duckdb_conn, oracle_solver):

@@ -14,7 +14,7 @@
 //     argument is recorded first, grouped by its path key over the rows its path keeps (language/guide.md §5.5), so
 //     the one around it reads its value as a column of an earlier table;
 //   - the tightest bound of a clause in the aggregate shape: such a clause is one constraint per group, and the
-//     constraint on each kept row of the group holds when the tightest one does (paper §3.2), so `<=` takes the
+//     constraint on each kept row of the group holds when the tightest one does, so `<=` takes the
 //     group's MIN and `>=` its MAX, recorded as a side table too; `=` must have one value per group.
 // The solver (PhysicalDecide) and the direct-solve rules then read plain columns, each with one value on every row of
 // its clause's group, and neither reduces a bound.

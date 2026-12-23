@@ -4,8 +4,8 @@
 `COLUMN_REF` case, so a bare column fell to `default: return false` and every reduced
 constraint whose bound was a plain column was rejected — including both of the paper's
 own running-example constraints (Figure 1, lines 8-9). Adding the missing case did not
-require any change downstream: the tightest bound per group was already taken (paper
-§3.2; today by the bound-side window rewrite, RewriteRhsAggregates). This was
+require any change downstream: the tightest bound per group was already taken (today
+by the bound-side rewrite, RewriteRhsAggregates). This was
 unblocking, not building.
 
 See `suites/pipeline/s04_canonicalizer/test_placement.py::test_row_varying_bound_collapses_to_tightest_on_either_side`
