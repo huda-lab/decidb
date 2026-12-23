@@ -76,9 +76,9 @@ class TestDiagnoseIsTheOnlyTrigger:
         """The knobs that configure *how* the engine works are untouched."""
         cli = mode_cli
         for pragma in (
-            "diagnose_decide_infeasible_slack_scope='expanded'",
-            "diagnose_decide_infeasible_slack_scope='query'",
-            "decide_l0_tolerance=1e-3",
+            "diagnose_detail='full'",
+            "diagnose_detail='summary'",
+            "decide_optimality_gap=1e-3",
         ):
             out = _combined(cli.execute_raw(f"PRAGMA {pragma}; SELECT 1 AS ok;"))
             assert "unrecognized configuration parameter" not in out, pragma
@@ -235,10 +235,10 @@ class TestASiblingFailureIsNotACancellation:
 
 
 @pytest.mark.smoke
-def test_a_slack_scope_that_is_neither_query_nor_expanded_is_refused(decidb_cli):
+def test_a_detail_that_is_neither_summary_nor_full_is_refused(decidb_cli):
     decidb_cli.assert_error_at(
-        "SET diagnose_decide_infeasible_slack_scope='wide';",
+        "SET diagnose_detail='wide';",
         kind="Invalid Input Error",
         at="wide",
-        word="must be 'query' or 'expanded'",
+        word="must be 'summary' or 'full'",
     )

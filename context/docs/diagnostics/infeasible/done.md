@@ -27,7 +27,7 @@ never enters the arm and raises the state-only `ThrowDecideSolveError`. A residu
 (`decide_diagnostic_engines.hpp`) is the unbounded input with one structural swap: it
 carries the formulated repair **`SolverModel`** (the elastic transform will reshape its rows)
 in place of a solved ray, alongside its `VarIndexer`, per-variable labels / is-aux flags, the
-global-column labels, `DecideDiagParams`, and an **injected solve callback**
+global-column labels, the `DiagnoseDetail`, and an **injected solve callback**
 `std::function<SolverResult(const SolverModel &)>`. The callback lets the engine run the
 elastic re-solve without depending on the operator or the solver facade — `Finalize` binds
 it to `SolvePreparedModel` on the backend the primary solve ran on (`PlannedSolverBackend`;
@@ -89,7 +89,7 @@ cleanly with the sentinel and solves on both.
 `repair` is the clause with its bound left to the user as a `<bound>` placeholder
 (`SUM(x) >= <bound>`), as an unbounded decision's cap is. There is no finite repair magnitude
 to state, and no objective follows. In the `query` scope a clause reports once, applying to
-`all`; in the `expanded` scope a clause with a `per` key reports once per class it names, one
+`all`; at `full` detail a clause with a `per` key reports once per class it names, one
 with no `per` key once per `by` group (`FanOutByClass`, below), and a `per ()` clause once. A
 clause fans into one model row per relation row, all rendering the same text, so findings are
 de-duplicated on `(label, applies_to, sense)` — the user wrote one clause and reads one
@@ -134,7 +134,7 @@ stage 1E:  E* = min Σ αᵢ s_edit    subject to D ≤ D*, fixed G
   lowered clauses, and only the repair model carries their rows: one per kept row, or one
   per class under a `per K:` key, each `USER_PARAMETER` and, for a literal bound,
   `SHARED_SCALAR`. In the `query` scope the rows of one bound share one slack (the knob is
-  one literal `K` → report the max overshoot); in the `expanded` scope each
+  one literal `K` → report the max overshoot); at `full` detail each
   kept row or class reports its own (D28). `OpenElasticColumnBox` then widens the column
   in each folded direction, so the bound is enforced only by its loosenable rows.
   Default non-negativity (`lower = 0`) and the BOOLEAN `0/1` box stay rigid: a BOOLEAN
@@ -173,7 +173,7 @@ without is an internal error. `BuildInfeasibleDiagnostic` emits one finding per 
 `clause` = the clause as written, `repair` = the clause with its bound shifted by the amount,
 `kind` and `applies_to`; then, when the query has an objective, one final row holding only the
 objective. The amount itself is no column: it lives in the repair text. Which kind an edit is,
-and which instances it applies to, are below ("Slack-scope policy: query vs expanded").
+and which instances it applies to, are below ("Detail policy: summary vs full").
 
 **Elastic-infeasible signal.** If no set of removals and loosenings makes the elastic
 program feasible, the conflict reaches rigid rows: `DiagnoseInfeasible` returns an invalid
@@ -188,18 +188,18 @@ when a repair solve fails or stops at its budget. It carries no reason text.
 The achievable-objective re-solve, atomic grouped removal, per-shape slack placement and
 unit conversion are below.
 
-## Slack-scope policy: query vs expanded
+## Detail policy: summary vs full
 
-The `diagnose_decide_infeasible_slack_scope` session pragma (VARCHAR, default `query`,
-validated at SET time in `decide_diagnostic.cpp`; read into `DecideDiagParams::slack_scope`)
+The setting `diagnose_detail` (VARCHAR, default `summary`,
+validated at SET time in `decide_settings.cpp`; read as `DiagnoseDetail`)
 answers two different user questions with the same engine:
 
-- **`query` (default)** — *"What single SQL rule do I change?"* Every knob that fans out
+- **`summary` (default)** — *"What single SQL rule do I change?"* Every knob that fans out
   (a clause across its `per` classes or `by` groups, a data-backed RHS across its rows, a
   multi-instance cap) folds into **one** slack. The reported edit corresponds to the
   single literal the user would edit. A data RHS with no literal to loosen reports a
   **virtual offset**.
-- **`expanded`** — *"Which generated rows/classes are actually tight?"* Every clause
+- **`full`** — *"Which generated rows/classes are actually tight?"* Every clause
   reports once per class it stands for (D28): a clause with a `per K:` key once per value
   of K (the value in `applies_to`), a clause with no `per` key
   once per `by` group (its kept rows state one constraint), and a `per ()`
@@ -208,45 +208,45 @@ answers two different user questions with the same engine:
 
 **Mechanism (one folding rule, two block keys).** The policy lives entirely in
 `BuildElasticModel` + `ReadElasticEdits` (`decide_diagnostic_engines.cpp`); the operator and
-the rest of the engine are unchanged. `BuildElasticModel(base, slack_scope)`:
+the rest of the engine are unchanged. `BuildElasticModel(base, detail)`:
 
-- **`folds()`** — a `SHARED_SCALAR` knob always folds; a `PER_ROW_DATA` row folds **only in
-  query mode** (in expanded mode its rows stay independent, one slack each).
+- **`folds()`** — a `SHARED_SCALAR` knob always folds; a `PER_ROW_DATA` row folds **only at
+  summary detail** (at full detail its rows stay independent, one slack each).
   A row that stands for its group's classes (`class_set`, an easy MIN/MAX's member rows
-  included) folds within its group in both modes; a per-row row of a clause with no `per`
-  key (`per_kept_row`) keeps its own slack in expanded mode whatever its shape.
-- **The block key** — query mode keys a block by `repair_group_id` alone (so all groups and
-  classes of a clause collapse into one slack = the single literal edit); expanded mode
+  included) folds within its group at both; a per-row row of a clause with no `per`
+  key (`per_kept_row`) keeps its own slack at full detail whatever its shape.
+- **The block key** — summary keys a block by `repair_group_id` alone (so all groups and
+  classes of a clause collapse into one slack = the single literal edit); full
   keys by `(repair_group_id, group_key)` (so each `by` group or `per` class is its own slack). A
-  folded data block still belongs to the data-offset lexicographic tier in both modes —
-  only the *grouping* changes by mode, never the tier.
+  folded data block still belongs to the data-offset lexicographic tier at both —
+  only the *grouping* changes, never the tier.
 
-**Readback (`ReadElasticEdits`, threaded with `slack_scope`).** Per block:
+**Readback (`ReadElasticEdits`, threaded with `detail`).** Per block:
 
-- **The edit is the same in both scopes.** A bound the query holds as a constant is re-quoted at the value it needs
+- **The edit is the same at both.** A bound the query holds as a constant is re-quoted at the value it needs
   (`MakeLoosenEdit`, kind `change literal`). A bound that reads data, or one canonicalization shifts a term across (the
   written bound holds a decision, as `x <= cap * o` does), takes one offset over the bound as written
   (`MakeVirtualOffsetEdit`, kind `add offset`: `x <= col + delta` / `>=` → `col - delta`, `=` by its signed slack, a
   strict `<` / `>` keeping its operator). The written bound is `ConstraintSourceInfo::source_rhs` when canonicalization
   shifts a term, else `ConstraintProvenance::rhs_label`, the RHS column name carried from the binder, falling back to
   the numeric representative RHS when absent. A quadratic clause's bound is always a constant.
-- **query** — one clause-level edit, `applies_to` `all`.
-- **expanded** — a group's row reports once per class it stands for
+- **summary** — one clause-level edit, `applies_to` `all`.
+- **full** — a group's row reports once per class it stands for
   (`ConstraintProvenance::class_set` → `SolverModel::class_sets`, D28; `FanOutByClass` in
   `decide_diagnostic_render.cpp`, which the elastic readback and the unreachable-bound
   collector both read): per value of its `per` key (a `KEY_VALUES` class set, each class's key values in
   `applies_to`), or once per group when it has no `per` key (a `WHOLE_GROUP` class set: the `by` key's value, `all`
   with no `by`); `per ()` (a `WHOLE_CLAUSE` class set) is one finding applying to `all`. The aggregate row of a `by`
   group (one that reads a MIN/MAX helper included) and the easy MIN/MAX's member rows carry their group's classes.
-  A row that carries classes folds within its group in both scopes (`folds()`), so an
+  A row that carries classes folds within its group at both (`folds()`), so an
   easy MIN/MAX's members, bound by their group's tightest value, share one slack and the
   group's bound moves once. A per-row row of a clause with no `per` key keeps its own
-  slack in the expanded scope whatever its shape (`per_kept_row`) and applies to its kept
+  slack at full detail whatever its shape (`per_kept_row`) and applies to its kept
   row (`data_row`, counted from 1 as `row_number()` counts), a data RHS included: `x >= hi`
   reads `x >= hi - 4` at row `1`, the bound quoted as written with that row's offset. A bound the
   optimizer folded into a column box reports the same way through its own clause's rows.
   An unreachable bound fans out by the same rule. A quadratic row folds as a linear one does,
-  its slack on the linear RHS only, and in the expanded scope reports the classes it stands
+  its slack on the linear RHS only, and at full detail reports the classes it stands
   for through the same `FanOutByClass`.
 
   `applies_to` names a class by its key values (`KeyValuesText`, `decide_diagnostic_render.cpp`, which the unbounded
@@ -256,10 +256,10 @@ the rest of the engine are unchanged. `BuildElasticModel(base, slack_scope)`:
   timeline and order key (`(g, X, 3)`).
 
 **Reporting contract.** Every loosening finding carries `kind ∈ {change literal, add offset}`;
-`applies_to` encodes the expanded scope directly. A data conflict is always actionable: an
-offset over the bound as written, never a bare "conflicts in M of N rows". In query mode the
+`applies_to` encodes full detail directly. A data conflict is always actionable: an
+offset over the bound as written, never a bare "conflicts in M of N rows". At summary detail the
 clause reads as the folded clause (`per grp: sum(x) by (grp) >= 5`) applying to `all`;
-expanded mode emits one finding per failing class, same clause text, with the key value in
+full detail emits one finding per failing class, same clause text, with the key value in
 `applies_to`. A range clause (`BETWEEN`, or an `=` spelled as a range) is one edit per
 instance (`SpellRangeEdits`): `add offset` when any end it moves reads data or holds a decision,
 `change literal` when every end it moves is a constant.
@@ -271,21 +271,21 @@ like `x <= K` (`DecideReadSingletonRow`, `decide_singleton_row_folding.cpp`) and
 reaches the repair model through its own clause's rows. A member scaled or shifted by
 constants is read by value (`max(2 * x) <= -10` is `x <= -5`). The `query` scope reports
 one edit on the clause as written, by the max overshoot
-(`per g: max(x) by (g) <= 2` → `per g: max(x) by (g) <= 4`); the `expanded` scope reports
+(`per g: max(x) by (g) <= 2` → `per g: max(x) by (g) <= 4`); `full` detail reports
 it once per class of its `per` key, or once per `by` group when it has none. An easy
 MIN/MAX with a `when`, a reducer filter or a member scaled by data (`max(cap * x) <= K`)
 stays rows under diagnosis: its member rows carry their group's classes and fold within
 each group.
 
 **Tests.** C++ structural (`test_decidb_diagnostic_engines.cpp`): `BuildElasticModel` folds a
-grouped `SHARED_SCALAR` clause into one block in query mode and one per group in expanded; a
-data RHS folds to one block in query and stays independent per-row in expanded. Python
+grouped `SHARED_SCALAR` clause into one block at summary and one per group at full; a
+data RHS folds to one block at summary and stays independent per-row at full. Python
 differential (`suites/diagnose/test_infeasible_findings.py`, both backends): data-RHS query virtual
-offset (named column) + one offset per kept row in expanded; `per` aggregate query fold (one clause
-edit) + expanded per class; option validation for the pragma. TPC-H
+offset (named column) + one offset per kept row at full; `per` aggregate summary fold (one clause
+edit) + one per class at full; the setting's validation. TPC-H
 (`suites/workloads/test_diagnose.py`): `per l_orderkey: sum(x) by (l_orderkey) >= 5` folds in
-query and breaks out per failing order in expanded; `x >= l_quantity` reports one `add offset`
-over `l_quantity` in query and one per kept row in expanded. The per-class readback — a `per` key finer
+summary and breaks out per failing order at full; `x >= l_quantity` reports one `add offset`
+over `l_quantity` at summary and one per kept row at full. The per-class readback — a `per` key finer
 or equal to the `by` key, no `per` key (once per group), `per ()` (once), a `when` in front, a
 bound folded into a column box, a keyed decision's bound, an unreachable bound, a
 quadratic clause — is pinned in `suites/diagnose/test_scoped_clauses.py`
@@ -314,12 +314,12 @@ directly for constants and otherwise reads the clause's `query_wide_bound` (`Dec
 a clause with a foldable composite bound has it set at canonicalization. A constant is shared unless
 it is what canonicalization left of a written bound that reads data: `x <= cap * o` becomes
 `x - cap * o <= 0`, and `ConstraintSourceInfo::source_rhs_reads_data`, recorded on the tree as
-written, keeps it `PER_ROW_DATA`, in the data tier and per row in `expanded`, as `x <= cap` is. The
+written, keeps it `PER_ROW_DATA`, in the data tier and per row at `full`, as `x <= cap` is. The
 test is the written right side, the bound an edit offsets: `x - cap * o <= 0` has a literal bound
 there, and so does `cap * o >= x`, whose edit reads `cap * o >= x - d`. Other bounds are stamped
 `PER_ROW_DATA`; a folded bound's clause rows carry its literal, so `SHARED_SCALAR`.
 
-**Grouping (mode-aware — see "Slack-scope policy" above).** `BuildElasticModel` groups
+**Grouping (mode-aware — see "Detail policy" above).** `BuildElasticModel` groups
 relaxable rows, linear then quadratic in one list, into blocks via `folds()` and the block key. A `SHARED_SCALAR` block gets **one
 shared slack** wired into all N rows (`=` blocks get one shared `s⁺` and one shared `s⁻`); with
 `eᵢ − s ≤ K` on every row the single `s` is driven to the **max overshoot**, so the reported
@@ -386,9 +386,9 @@ repair. The LHS is quoted from the query text (`SourceAwareLhs`). A `ClauseEdit`
 ### Data bounds and the editable-knob preference
 
 A `PER_ROW_DATA` clause (`x <= col`) has a per-row data RHS with no single literal to
-"loosen to K". Under the slack-scope policy it reports a **virtual offset** in query mode
-(`x <= col + delta`, kind `add offset`) or the same offset per kept row in expanded mode (see
-"Slack-scope policy"), and
+"loosen to K". By detail it reports a **virtual offset** at summary
+(`x <= col + delta`, kind `add offset`) or the same offset per kept row at full (see
+"Detail policy"), and
 the data offset lives in a separate lexicographic tier, so an editable literal is always
 preferred when it can restore feasibility.
 
@@ -490,15 +490,15 @@ channels, read off `ConstraintProvenance` and the source registry (no change to 
   from `all`, the text of a group of no key (`GroupText`).
   `StampConstraintProvenance` derives the name from the group key it stamps, so no
   emission site stamps a group without its name. A grouped MIN/MAX
-  clause is an aggregate row, so in the expanded scope a failure names the group it sits in
+  clause is an aggregate row, so at full detail a failure names the group it sits in
   (`per g: min(x) by (g) <= -inf` applies to `0`) rather than sending the user through every group.
-  In the expanded scope the classes a row stands for (`class_set`, read by `FanOutByClass`) supply
+  At full detail the classes a row stands for (`class_set`, read by `FanOutByClass`) supply
   the `applies_to` values; `group_name` names the group of a row that carries none. In the query
   scope one edit folded across a clause's groups, linear or quadratic, is clause-level and applies
   to `all`. Whether a row is grouped is read from the name's group number, not its text. The
   `clause` stays in the user's spelling, so a finding never relies on relation row order to tie a
   repair to a group and never appends implementation-only `[group: ...]` text to the clause.
-- **`is_aggregate`** — set from `eval_const.lhs_is_aggregate` at the aggregate emission sites; the expanded
+- **`is_aggregate`** — set from `eval_const.lhs_is_aggregate` at the aggregate emission sites; the full-detail
   scope reads it to tell a data-bound row that stands for one data row from a row that stands for a group.
 - **The scope (`qualifier`)** — the `when c per K:` text in front of the clause, built once
   per clause on the bound tree by `InitializeConstraintSourceInfo`
@@ -555,19 +555,19 @@ binary the formulation allocates is that clause quoted as written (`QuoteWritten
 and not an indicator: an indicator is allocated by the formulation and a clause is not, so the clause is registered
 before either arm is chosen and is always present.
 
-**Tests.** C++ structural (`test_decidb_diagnostic_engines.cpp`), beside the slack-scope folds
+**Tests.** C++ structural (`test_decidb_diagnostic_engines.cpp`), beside the detail folds
 above: one shared slack spans all N rows with the correct sign; `USER_MECHANISM`/`STRUCTURAL` rows are never slackened; a data-offset tier
 defers to an editable knob; a query-mode data RHS folds to one virtual offset; strict re-quotes
 against `typed_k`; an AVG row renders `AVG(x)` with the raw slack; a quadratic constraint slacks
 its linear part only with Q untouched. C++ behavioral: a shared block with rigid floors reports
 the max overshoot (7), one edit, not the sum (10). Python differential
 (`suites/diagnose/test_infeasible_findings.py`): an easy `max(x) <= 5` and a multi-instance bound
-report total = max overshoot; `per grp: sum(x) by (grp) >= 5` folds to one edit in query mode
-and breaks out per class (`applies_to` = `a` / `b`) in expanded mode, an empty-string key keeping
+report total = max overshoot; `per grp: sum(x) by (grp) >= 5` folds to one edit at summary
+and breaks out per class (`applies_to` = `a` / `b`) at full, an empty-string key keeping
 its empty value; `when grp='a': sum(x) >= 99` keeps its `sum(...)` wrapper and its `when` in
 front, echoed as typed, and `when active per grp:` keeps that order; a
 BOOLEAN model loosens its SUM target, never its 0/1 domain (regression guard); a data-RHS clause
-reports an `add offset` over its named bound (query) / per kept row (expanded); a data-offset row defers
+reports an `add offset` over its named bound (summary) / per kept row (full); a data-offset row defers
 to an editable edit; reversed bounds are
 reported as their canonical folded form; AVG/strict re-quote (single-row SUM keeps its wrapper:
 `sum(x) > 10`, including strict quadratic); quadratic and McCormick gated to Gurobi; `<>` and
@@ -692,7 +692,7 @@ wired) and:
 `DiagnoseInfeasible` runs stage 2 for every feasible candidate carrying a real objective
 (`HasObjective`). A constant objective has nothing to report, so the candidate keeps its
 stage-1 edit list unchanged. A data-RHS clause is an actionable `add offset` (one edit in the
-query scope, one per kept row in the expanded scope), so it also exercises stage 2 and reports an
+summary, one per kept row at full), so it also exercises stage 2 and reports an
 achievable objective.
 
 **Reading the result.** On `OPTIMAL`, the stage-2 slacks are re-read into the edit list
@@ -971,7 +971,7 @@ carries. The table is the source of truth; the flat finding is the repair fragme
 can state faithfully.
 
 **Tests.** C++ (`test_decidb_diagnostic_engines.cpp`) asserts the typed schema, renderer,
-statement-scoped handoff, loosen/drop builders, virtual offsets, and expanded identities.
+statement-scoped handoff, loosen/drop builders, virtual offsets, and full-detail identities.
 Python differential (`suites/diagnose/test_infeasible_findings.py`) asserts the flat relation directly
 and judges its edits through `Elastic.judge` (`suites/diagnose/elastic.py`), below.
 

@@ -389,9 +389,9 @@ Tests: `test/decide/suites/language/objectives/test_produced_once.py`. Problem c
   | `0[, M]` | exact count of rows where `|e| >= tolerance` | MILP |
 
   The L0 count is exact in every direction (cap, floor, `=`, `MAXIMIZE`). `M` is a bound on `|e|`, inferred from the
-  bounds on `e` when omitted; `e` must have finite bounds. The tolerance defaults to `1e-4`
-  (`SET decide_l0_tolerance`); a value forced strictly between 0 and the tolerance is infeasible. Over data only,
-  `norm(e, 0)` is a plain count of nonzero rows.
+  bounds on `e` when omitted; `e` must have finite bounds. The tolerance is `1e-4`; a value forced strictly between 0
+  and it is infeasible. A query with smaller numbers scales them: `norm(1000 * e, 0)`. Over data only, `norm(e, 0)` is
+  a plain count of nonzero rows.
 - **Other functions and operators over a decision** (`sqrt`, `exp`, `ln`, `floor`, `%`, `COALESCE`, …) are refused: the
   model has no reading for them. So are a division by a decision, a `POWER` whose exponent is not a whole number known
   before the query runs, and a `CASE` over a decision. Only `ABS` and `POWER` with a whole exponent wrap a decision, and
@@ -909,8 +909,8 @@ A range (`x BETWEEN lo AND hi`, or an `=` the repair spells as one) is one edit 
 no value can reach (`SUM(x) >= inf`) is a `change literal` whose repair leaves the number to you:
 `SUM(x) >= <bound>`.
 
-**`applies_to`.** The default scope edits a rule as a whole, so `applies_to` is `all`. Under
-`SET diagnose_decide_infeasible_slack_scope = 'expanded'` a rule reports once per instance that needs the edit, each
+**`applies_to`.** By default a rule is edited as a whole, so `applies_to` is `all`. Under
+`SET diagnose_detail = 'full'` a rule reports once per instance that needs the edit, each
 with its own amount:
 
 - a `per K:` rule once per class of `K`, named by its key value: `D1`; a composite key's values in parentheses,
@@ -940,15 +940,11 @@ a failure `DIAGNOSE` cannot trace to a rule you wrote: a conflict no loosening o
 the solver cannot finish working out, and an unbounded query whose runaway sits inside a non-linear term (a square, a
 product) or only in DeciDB's own helper decisions. That row carries the failure's outcome.
 
-### 8.2 Restrictions and settings
+### 8.2 Restrictions
 
 - The inner query must hold exactly one `DECIDE` in its bound plan; one relation must describe one solve.
 - No options (`DIAGNOSE (VERBOSE)` does not exist).
 - A query that fails before solving (syntax, binding, a model class the solver refuses, a data check) still raises.
-
-| setting | effect |
-|---|---|
-| `diagnose_decide_infeasible_slack_scope` | `query` (default): one edit per rule, applying to `all`; `expanded`: one per `per` class, `by` group of a rule with no `per`, or kept row of a row-wise rule (§8.1) |
 
 ### 8.3 A slow solve is not a diagnosis
 
@@ -956,8 +952,8 @@ Hitting the time limit or pressing Ctrl-C happens with or without the prefix. Th
 then: at a terminal it offers to keep solving (Enter continues, `s` stops with the best so far); elsewhere it errors;
 after Ctrl-C it returns the best solution found, marked not proven best.
 
-A query answers with the proven optimum by default. `SET decide_mip_gap = 1e-4` accepts an answer within 0.01% of
-it, which can finish a hard integer model sooner; the value must be 0 or more.
+Two settings (§11) decide how long a solve may take: `decide_time_limit`, and `decide_optimality_gap`, which accepts
+an answer close to the best and can finish a hard integer model sooner.
 
 ### 8.4 A worked example
 
@@ -1083,3 +1079,15 @@ the same. `EXPLAIN` shows `Direct solve` rows naming the rule.
 
 `DIAGNOSE` always uses the solver. A prepared statement keeps its choice until re-planned. Internals:
 `../direct_solve/README.md`.
+
+## 11. Settings
+
+Each is set for a session with `SET name = value` and returns to its default with `RESET name`.
+
+| setting | default | what it decides |
+|---|---|---|
+| `decide_time_limit` | `300` | the seconds one solve may run; above 0. At the limit the query stops as §8.3 says |
+| `decide_optimality_gap` | `0` | how far from the best an answer may be, as a fraction of it: `0` returns the best, `1e-4` accepts an answer within 0.01% of it; 0 or more |
+| `diagnose_detail` | `summary` | what `DIAGNOSE` reports for a query with no solution: `summary` gives one repair per rule, applying to `all`; `full` gives one per `per` class, per `by` group of a rule with no `per`, or per kept row of a row-wise rule (§8.1) |
+
+Tests: `test/decide/suites/messages/test_settings.py`.

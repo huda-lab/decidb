@@ -12,7 +12,7 @@
 #include "duckdb/common/string_util.hpp"
 #include "duckdb/common/decide_value_messages.hpp"
 #include "duckdb/common/vector_operations/vector_operations.hpp"
-#include "duckdb/decidb/diagnostics/decide_diagnostic.hpp"
+#include "duckdb/decidb/decide_settings.hpp"
 #include "duckdb/execution/operator/decide/decide_value_extraction.hpp"
 #include "duckdb/function/create_sort_key.hpp"
 #include "duckdb/main/client_context.hpp"

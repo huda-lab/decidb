@@ -4,7 +4,6 @@
 #include "duckdb/decidb/solver/probe_models.hpp"
 #include "duckdb/decidb/diagnostics/diagnostic_constants.hpp"
 #include "duckdb/decidb/formulation/ilp_model.hpp"
-#include "duckdb/decidb/solver/solver_config.hpp"
 #include "duckdb/decidb/solver/solver_session.hpp"
 #include "duckdb/decidb/solver/solver_registry.hpp"
 #include "duckdb/common/exception.hpp"
@@ -27,13 +26,6 @@ double ComputeLinearObjectiveValue(const SolverModel &model, const vector<double
 		objective += model.obj_coeffs[col] * solution[col];
 	}
 	return objective;
-}
-
-SolveModelOptions MakeDiagnosticSolveOptions(const SolveModelOptions &options) {
-	SolveModelOptions diagnostic_options;
-	diagnostic_options.time_limit_seconds = ResolveDecideDiagnosticTimeLimit(options.time_limit_seconds);
-	diagnostic_options.interrupt_poll = options.interrupt_poll;
-	return diagnostic_options;
 }
 
 bool DidDiagnosticSolveStopEarly(const SolverResult &result) {
@@ -280,6 +272,14 @@ bool ModelHoldsNumberOutOfRange(const SolverModel &model) {
 	return false;
 }
 
+SolveModelOptions MakeDiagnosticSolveOptions(const SolveModelOptions &options) {
+	SolveModelOptions diagnostic_options;
+	diagnostic_options.time_limit_seconds =
+	    MinValue(options.time_limit_seconds, DECIDE_DIAGNOSTIC_TIME_LIMIT_SECONDS);
+	diagnostic_options.interrupt_poll = options.interrupt_poll;
+	return diagnostic_options;
+}
+
 string ForcedSolverName() {
 	const char *force = std::getenv("DECIDB_FORCE_SOLVER");
 	return force ? string(force) : string();
@@ -329,7 +329,6 @@ static SolverResult SolveOnce(const SolverModel &model, SolverBackend backend, c
 		result.status = SolverStatus::INFEASIBLE;
 		return result;
 	}
-	double time_limit = options.time_limit_seconds > 0.0 ? options.time_limit_seconds : ResolveDecideTimeLimit();
 	auto live = backend.CreateSession();
 	live->SetMipGap(options.mip_gap);
 	// Installed before the first solve so a user Ctrl-C cuts the *initial* solve short, not only a continuation. The
@@ -337,7 +336,7 @@ static SolverResult SolveOnce(const SolverModel &model, SolverBackend backend, c
 	if (options.interrupt_poll) {
 		live->SetInterruptPoll(options.interrupt_poll);
 	}
-	auto result = live->Solve(model, time_limit);
+	auto result = live->Solve(model, options.time_limit_seconds);
 	if (session) {
 		*session = std::move(live);
 	}

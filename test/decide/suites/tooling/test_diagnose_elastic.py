@@ -316,7 +316,7 @@ def test_either_least_repair_passes(oracle_solver):
         pytest.param([_finding("x <= 5", "x <= 13")], "infeasible", id="short"),
         pytest.param([_finding("x <= 5", "x <= 16")], "loosening", id="not-least"),
         pytest.param([_finding("x <= 5", "x <= 15")] * 2, "twice", id="named-twice"),
-        pytest.param([_finding("x <= 5", "x <= 15", applies_to="1")], "applies_to", id="query-scope-names-a-row"),
+        pytest.param([_finding("x <= 5", "x <= 15", applies_to="1")], "applies_to", id="summary-names-a-row"),
         pytest.param([_finding("x <= 5", "NULL", "remove rule")], "not a drop", id="removed-knob"),
     ],
 )
@@ -371,15 +371,15 @@ def test_a_two_ended_clause_names_the_end_it_moved(oracle_solver):
     program.judge(oracle_solver, sql, [_finding("x BETWEEN 0 AND 5", "x BETWEEN 0 AND 15")])
 
 
-# The expanded scope: `x(BOOL) SUCH THAT x >= hi` per row, and `sum(x) by (g) >= 3` per group.
+# Full detail: `x(BOOL) SUCH THAT x >= hi` per row, and `sum(x) by (g) >= 3` per group.
 _ROWS = [{"id": 1, "g": "a", "hi": 5}, {"id": 2, "g": "a", "hi": 7}, {"id": 3, "g": "b", "hi": 1}]
-_EXPANDED_SQL = (
+_FULL_SQL = (
     "SELECT id, x FROM (VALUES (1, 'a', 5), (2, 'a', 7), (3, 'b', 1)) t(id, g, hi) DECIDE x(BOOL) "
     "SUCH THAT x >= hi AND per g: sum(x) by (g) >= 3 MAXIMIZE SUM(x)"
 )
 
 
-def _expanded():
+def _full():
     model = AnrModel(_ROWS, [Decision("x", var_type=VarType.BINARY)])
     return Elastic(
         model,
@@ -392,11 +392,11 @@ def _expanded():
                 label=lambda row: row["g"],
             ),
         ],
-        scope="expanded",
+        detail="full",
     )
 
 
-def test_an_expanded_repair_names_its_rows_and_groups(oracle_solver):
+def test_a_full_repair_names_its_rows_and_groups(oracle_solver):
     """Rows 1 and 2 are 4 and 6 over a BOOLEAN; group a is 1 short, b 2."""
     rows = [
         _finding("x >= hi", "x >= hi - 4", "add offset", applies_to="1"),
@@ -404,28 +404,28 @@ def test_an_expanded_repair_names_its_rows_and_groups(oracle_solver):
         _finding("per g: sum(x) by (g) >= 3", "per g: sum(x) by (g) >= 2", applies_to="a"),
         _finding("per g: sum(x) by (g) >= 3", "per g: sum(x) by (g) >= 1", applies_to="b"),
     ]
-    _expanded().judge(oracle_solver, _EXPANDED_SQL, rows)
+    _full().judge(oracle_solver, _FULL_SQL, rows)
 
 
-def test_an_expanded_row_past_the_kept_rows_fails(oracle_solver):
+def test_a_full_row_past_the_kept_rows_fails(oracle_solver):
     """`x >= hi` keeps three rows; a finding at row 4 applies to none of them."""
     finding = _finding("x >= hi", "x >= hi - 4", "add offset", applies_to="4")
     with pytest.raises(IndexError):
-        _expanded().judge(oracle_solver, _EXPANDED_SQL, [finding])
+        _full().judge(oracle_solver, _FULL_SQL, [finding])
 
 
-def test_one_expanded_slack_read_two_ways_fails(oracle_solver):
+def test_one_full_slack_read_two_ways_fails(oracle_solver):
     """Two findings of group a with different amounts name one slack."""
     rows = [
         _finding("per g: sum(x) by (g) >= 3", "per g: sum(x) by (g) >= 2", applies_to="a"),
         _finding("per g: sum(x) by (g) >= 3", "per g: sum(x) by (g) >= 1", applies_to="a"),
     ]
     with pytest.raises(AssertionError, match="reads"):
-        _expanded().judge(oracle_solver, _EXPANDED_SQL, rows)
+        _full().judge(oracle_solver, _FULL_SQL, rows)
 
 
-def test_an_expanded_finding_that_applies_to_all_names_a_one_slack_part(oracle_solver):
+def test_a_full_finding_that_applies_to_all_names_a_one_slack_part(oracle_solver):
     """A finding that applies to `all` is the part's only slack; a per-group part has two."""
     finding = _finding("per g: sum(x) by (g) >= 3", "per g: sum(x) by (g) >= 2")
     with pytest.raises(AssertionError, match="names 2 slacks"):
-        _expanded().judge(oracle_solver, _EXPANDED_SQL, [finding])
+        _full().judge(oracle_solver, _FULL_SQL, [finding])

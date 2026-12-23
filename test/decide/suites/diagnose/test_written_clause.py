@@ -67,10 +67,10 @@ def _routes(rows, floor):
     return Elastic(model, [between, *floor])
 
 
-def _mixed(rows, knobs, scope="query"):
+def _mixed(rows, knobs, detail="summary"):
     """`_MIXED` over `rows`: an INT `x` (default floor 0) and a BOOL `o` per row."""
     model = AnrModel(rows, [Decision("x"), Decision("o", var_type=VarType.BINARY)])
-    return Elastic(model, knobs, scope=scope)
+    return Elastic(model, knobs, detail=detail)
 
 
 def test_decision_bearing_bound_is_quoted_as_written(decidb_cli, oracle_solver):
@@ -204,7 +204,7 @@ def test_a_written_bound_that_reads_data_repairs_after_a_literal(decidb_cli, ora
 )
 def test_a_written_bound_with_no_data_repairs_before_a_data_floor(decidb_cli, oracle_solver, written, left, bound):
     """The factor 2 makes this clause's slack cost twice the floor's, so only the tier can send the repair here. The
-    written right side reads no data, so the clause is editable (done.md, "Slack-scope policy")."""
+    written right side reads no data, so the clause is editable (done.md, "Detail policy")."""
     sql = _MIXED.format(_ONE_ROW, f"{written} AND SUM(x) >= cap + 40")
     _, _, findings = _diagnostics(decidb_cli, sql)
     knobs = [
@@ -215,19 +215,19 @@ def test_a_written_bound_with_no_data_repairs_before_a_data_floor(decidb_cli, or
 
 
 @pytest.mark.smoke
-def test_a_data_bound_with_a_decision_reports_per_row_when_expanded(decidb_cli, oracle_solver):
+def test_a_data_bound_with_a_decision_reports_per_row_at_full_detail(decidb_cli, oracle_solver):
     """A data bound is a profile over its rows, as `x <= cap` is, not one knob the rows share.
 
     The factor 2 makes the floor's slack cost twice the bound's, so the repair lands on the bound.
     """
     routes = "(VALUES (1, 60, 500), (2, 10, 500)) t(id, cap, need)"
     sql = _MIXED.format(routes, "x <= cap * o AND SUM(2 * x) >= need")
-    result = _diagnose_relation.run(decidb_cli, sql, scope="expanded")
+    result = _diagnose_relation.run(decidb_cli, sql, detail="full")
     knobs = [
         data("x <= cap * o", lambda s: clause(le(_X, Col("cap") * _O + s)), key=PER_ROW),
         data("SUM(2 * x) >= need", lambda s: clause(ge(reduce("sum", 2 * _X), Col("need") - s)), key=PER_ROW),
     ]
-    program = _mixed([{"id": 1, "cap": 60, "need": 500}, {"id": 2, "cap": 10, "need": 500}], knobs, "expanded")
+    program = _mixed([{"id": 1, "cap": 60, "need": 500}, {"id": 2, "cap": 10, "need": 500}], knobs, "full")
     program.judge(oracle_solver, sql, _diagnose_relation.rows(result))
     rows = [r for r in _diagnose_relation.rows(result) if r["clause"] == "x <= cap * o"]
     assert rows, result.stdout + result.stderr

@@ -1,25 +1,7 @@
-"""Time-limit error path tests.
-
-These verify the contract around DECIDB_TIME_LIMIT, the env-var knob that
-caps Gurobi solve time:
-
-  - When set to a small value, a pathologically hard MIQP hits the limit
-    and the time limit error surfaces (rather than
-    the generic Gurobi-status fallback or a SIGKILL from the test harness).
-  - When unset, the 300s default applies and normal queries finish without
-    interference.
-  - When set to garbage (negative, zero, non-numeric, empty), the value
-    is silently ignored and the 300s default applies — no exception
-    bubbles up to the user.
-
-Historically the limit was hard-coded to 300s after Gurobi's auto-load of
-gurobi.env, so user-supplied limits were silently clobbered. The env var
-is the supported override mechanism.
-
-Also serves as a regression test for the GRB_TIME_LIMIT status-constant
-drift previously fixed in src/decidb/gurobi/gurobi_loader.hpp — if those
-constants drift again, the friendly-error branch in gurobi_solver.cpp
-becomes unreachable and case 1 below would catch it.
+"""``decide_time_limit``: a solve that reaches it stops with the time limit error, on both backends, and a query that
+finishes sooner is untouched. A small limit on a hard MIQP reaches Gurobi's ``GRB_TIME_LIMIT`` branch; the HiGHS cases
+each stand in one of its loops that a patch of ours made read the clock. ``suites/messages/test_settings.py`` checks the
+setting's default and the values it refuses.
 """
 
 from __future__ import annotations
@@ -28,7 +10,7 @@ import re
 
 import pytest
 
-from testkit.harness.config import scaled
+from testkit.harness.config import TIME_LIMIT_ENV, scaled
 
 pytestmark = pytest.mark.timing
 
@@ -48,7 +30,7 @@ _PATHOLOGICAL_MIQP_SQL = """
 """
 
 # Cheap query that any sane solver finishes in well under a second.
-# Used to verify the env-var read path doesn't break normal workloads.
+# Used to verify the limit leaves normal workloads alone.
 _FAST_QUERY_SQL = """
     SELECT s_suppkey, x FROM supplier
     DECIDE x(BOOL)
@@ -138,31 +120,21 @@ _PARALLEL_ROWS_SQL = """
 """
 
 
-def _run_decidb(cli, sql, *, time_limit=None, subprocess_timeout=30):
-    """Run ``sql`` on the Gurobi CLI with optional DECIDB_TIME_LIMIT in the env.
+def _limited(cli, seconds):
+    """``cli`` under ``decide_time_limit`` = ``seconds``, scaled."""
+    return cli.with_env({TIME_LIMIT_ENV: str(scaled(seconds))})
 
-    time_limit can be a number (seconds) or a string (e.g. ``"abc"``,
-    ``"-5"``, ``""``) so invalid-value cases can pass arbitrary garbage.
-    Returns the CompletedProcess.
-    """
+
+def _run_decidb(cli, sql, *, time_limit=None, subprocess_timeout=30):
+    """Run ``sql`` on ``cli`` under ``decide_time_limit`` = ``time_limit`` seconds, scaled, or its default."""
     if time_limit is not None:
-        numeric = isinstance(time_limit, (int, float))
-        cli = cli.with_env({"DECIDB_TIME_LIMIT": str(scaled(time_limit) if numeric else time_limit)})
+        cli = _limited(cli, time_limit)
     return cli.execute_raw(sql, timeout=subprocess_timeout)
 
 
 class TestTimeLimit:
-    """DECIDB_TIME_LIMIT env-var contract."""
-
-    def test_env_var_surfaces_friendly_error(self, decidb_cli_gurobi):
-        """Short DECIDB_TIME_LIMIT must surface the TIME_LIMIT error.
-
-        Primary regression test for the bug: hardcoded 300s used to clobber
-        any user-supplied limit, so a 1s ceiling could not fire and the
-        subprocess SIGKILL'd at 30s with no error text. This case verifies
-        both that the env var is plumbed through to Gurobi AND that the
-        GRB_TIME_LIMIT branch produces the documented user message.
-        """
+    def test_a_short_limit_surfaces_the_time_limit_error(self, decidb_cli_gurobi):
+        """The limit reaches Gurobi, and its GRB_TIME_LIMIT branch gives the documented message."""
         result = _run_decidb(
             decidb_cli_gurobi,
             _PATHOLOGICAL_MIQP_SQL,
@@ -177,12 +149,7 @@ class TestTimeLimit:
         )
 
     def test_default_does_not_break_normal_queries(self, decidb_cli_gurobi):
-        """No env var → 300s default → cheap query completes successfully.
-
-        Guards against an accidental default change (e.g. someone lowering
-        the constant to 1s) or a regression in the env-var read path that
-        silently neutralizes the limit.
-        """
+        """Under the default limit a cheap query completes."""
         result = _run_decidb(
             decidb_cli_gurobi,
             _FAST_QUERY_SQL,
@@ -200,7 +167,7 @@ class TestTimeLimit:
         assert result.stdout.strip(), f"No stdout from cheap query; stderr was:\n{result.stderr[:400]}"
 
     def test_highs_limit_bounds_clique_partition(self, decidb_cli_highs):
-        """HiGHS stops its objective clique partition at DECIDB_TIME_LIMIT.
+        """HiGHS stops its objective clique partition at decide_time_limit.
 
         Each row's ``IN`` domain is a clique of binaries that all sit in the objective, so HiGHS's MIP setup
         (``HighsCliqueTable::cliquePartition``) queries every pair of the 270,000 binaries before it checks its
@@ -222,13 +189,13 @@ class TestTimeLimit:
         in stops the solve at once. A clock-only check there would sit out the whole loop (about a minute) under the
         60 s limit, and the subprocess timeout would kill it.
         """
-        cli = decidb_cli_highs.with_env({"DECIDB_TIME_LIMIT": str(scaled(60))})
+        cli = _limited(decidb_cli_highs, 60)
         result, latency = cli.execute_interrupted(_CLIQUE_PARTITION_SQL, after=scaled(3.0), timeout=15)
         assert "stopped at your request" in result.stderr.lower(), result.stderr[:800]
         assert latency < scaled(10.0), f"interrupt took {latency:.2f}s — expected a stop inside the clique partition"
 
     def test_highs_limit_bounds_symmetry_detection(self, decidb_cli_highs):
-        """HiGHS stops its symmetry detection at DECIDB_TIME_LIMIT.
+        """HiGHS stops its symmetry detection at decide_time_limit.
 
         The detection's first refinement runs on the main thread, outside HiGHS's limit checks, for about 17 s.
         Third_party patch BUG-3 checks the clock inside it, so the solve ends with the time-limit error about 1.5 s
@@ -243,7 +210,7 @@ class TestTimeLimit:
         )
 
     def test_highs_limit_bounds_dominated_columns(self, decidb_cli_highs):
-        """HiGHS stops its dominated-columns presolve at DECIDB_TIME_LIMIT.
+        """HiGHS stops its dominated-columns presolve at decide_time_limit.
 
         Presolve checks the clock once per 1,024 reductions, and this pass makes none for about 25 s. The vendored
         patch (BUG-23) checks it once per 1,024 columns, so the solve ends with the time-limit error about 1 s in;
@@ -258,7 +225,7 @@ class TestTimeLimit:
         )
 
     def test_highs_limit_bounds_clique_extraction(self, decidb_cli_highs):
-        """HiGHS stops presolve's variable-bound extraction at DECIDB_TIME_LIMIT.
+        """HiGHS stops presolve's variable-bound extraction at decide_time_limit.
 
         Probing pairs every binary of a row with every integer of it, about 30 s here with no clock check. The
         vendored patch (BUG-25) checks the MIP limits once per 2^20 pairs, so the solve ends with the time-limit error
@@ -273,7 +240,7 @@ class TestTimeLimit:
         )
 
     def test_highs_limit_bounds_parallel_columns(self, decidb_cli_highs):
-        """HiGHS stops presolve's parallel-columns, dual-fixing and stuffing passes at DECIDB_TIME_LIMIT.
+        """HiGHS stops presolve's parallel-columns, dual-fixing and stuffing passes at decide_time_limit.
 
         Presolve checks the clock once per 1,024 reductions, and on this row of 120,000 integer columns three passes
         make none: parallel columns compares every pair (about 25 s), dual fixing and singleton column stuffing scan
@@ -290,7 +257,7 @@ class TestTimeLimit:
         )
 
     def test_highs_limit_bounds_parallel_rows(self, decidb_cli_highs):
-        """HiGHS stops presolve's parallel-rows pass at DECIDB_TIME_LIMIT.
+        """HiGHS stops presolve's parallel-rows pass at decide_time_limit.
 
         The pass compares every pair of the 110,000 rows and makes no reduction, about 23 s. The vendored patch
         (BUG-28) checks the clock in that loop once per 2^20 compared pairs, so the solve ends with the time-limit
@@ -312,7 +279,7 @@ class TestTimeLimit:
         answer comes back rather than the stop message. A clock-only check there would sit out the refinement
         (about 17 s) under the 60 s limit.
         """
-        cli = decidb_cli_highs.with_env({"DECIDB_TIME_LIMIT": str(scaled(60))})
+        cli = _limited(decidb_cli_highs, 60)
         result, latency = cli.execute_interrupted(_SYMMETRY_PATH_SQL, after=scaled(3.0), timeout=15)
         assert (
             re.search(r"\b30000\b", result.stdout) or "stopped at your request" in result.stderr.lower()
@@ -328,7 +295,7 @@ class TestTimeLimit:
         solve spends about 22 s. The bound is on CPU time, which other work on the machine stretches far less than it
         stretches wall time (14 s with those 24 copies).
         """
-        cli = decidb_cli_highs.with_env({"DECIDB_TIME_LIMIT": str(scaled(30))})
+        cli = _limited(decidb_cli_highs, 30)
         result, cpu = cli.execute_counting_cpu(_SYMMETRY_PAIRS_SQL, timeout=60)
         assert re.search(r"\b100000\b", result.stdout), (
             f"Expected the row count 100000 but got:\n"
@@ -337,43 +304,8 @@ class TestTimeLimit:
         )
         assert cpu < scaled(10.0), f"the solve spent {cpu:.2f} s of CPU: it waited for the symmetry search"
 
-    # `ResolveDecideTimeLimit`: `stod` throws on text (`abc`; an empty string throws the same way) into one catch, and
-    # `parsed > 0.0` refuses a negative (`-5`) and the boundary (`0`).
-    @pytest.mark.parametrize("garbage", ["abc", "-5", "0"])
-    def test_invalid_env_var_falls_back_to_default(self, decidb_cli_gurobi, garbage):
-        """Garbage DECIDB_TIME_LIMIT values must silently fall back to default.
-
-        ``std::stod`` throws on non-numeric input; negative/zero values are
-        nonsensical as a time budget. The implementation must catch the
-        exception and reject non-positive parsed values without leaking
-        either failure mode to the user.
-        """
-        result = _run_decidb(
-            decidb_cli_gurobi,
-            _FAST_QUERY_SQL,
-            time_limit=garbage,
-            subprocess_timeout=10,
-        )
-        combined = result.stderr + result.stdout
-        assert not re.search(r"Invalid Input Error: the DECIDE query reached the time limit", combined), (
-            f"Garbage env-var value {garbage!r} unexpectedly triggered a "
-            f"time limit:\n"
-            f"  stdout: {result.stdout[:400]}\n"
-            f"  stderr: {result.stderr[:400]}"
-        )
-        assert result.stdout.strip(), (
-            f"No stdout from cheap query with env={garbage!r}; stderr was:\n" f"{result.stderr[:400]}"
-        )
-
     def test_sub_second_value_kills_pathological_query(self, decidb_cli_gurobi):
-        """DECIDB_TIME_LIMIT=0.5 must actually fire on a hard MIQP.
-
-        Catches an off-by-orders-of-magnitude parsing bug (e.g. someone
-        accidentally treating the value as minutes, or as an integer cast
-        that truncates 0.5 to 0). The pathological MIQP cannot complete
-        within 0.5s, so observing the friendly message proves the value
-        was plumbed through faithfully.
-        """
+        """A limit below a second is a limit, not 0 and not minutes: the MIQP cannot complete within 0.5 s."""
         result = _run_decidb(
             decidb_cli_gurobi,
             _PATHOLOGICAL_MIQP_SQL,
@@ -382,7 +314,7 @@ class TestTimeLimit:
         )
         combined = result.stderr + result.stdout
         assert re.search(r"Invalid Input Error: the DECIDE query reached the time limit", combined), (
-            f"DECIDB_TIME_LIMIT=0.5 did not fire on pathological MIQP:\n"
+            f"decide_time_limit = 0.5 did not fire on pathological MIQP:\n"
             f"  stdout: {result.stdout[:400]}\n"
             f"  stderr: {result.stderr[:400]}"
         )

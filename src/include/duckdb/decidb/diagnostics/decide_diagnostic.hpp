@@ -66,15 +66,6 @@ struct VarEscape {
 	string applies_to;
 };
 
-//! The infeasible engine's setting. Read once per solve.
-struct DecideDiagParams {
-	//! Infeasible slack-scope policy (T3). "query" (default): one slack per SQL-level
-	//! knob — a data-backed RHS (`x <= col`) reports a virtual query offset
-	//! (`x <= col + delta`). "expanded": one slack per emitted
-	//! relaxable row/group — a diagnostic profile, not a directly pasteable SQL edit.
-	string slack_scope = "query";
-};
-
 //! Structured diagnosis produced by a state engine and rendered by the DIAGNOSE
 //! operator. Shared across all diagnosis states so output stays consistent.
 struct DecideDiagnostic {
@@ -123,7 +114,7 @@ struct ClauseEdit {
 	string kind = REPAIR_CHANGE_LITERAL; //!< REPAIR_ADD_OFFSET, REPAIR_CHANGE_LITERAL or REPAIR_REMOVE_RULE
 	string label;                        //!< the constraint as the user wrote it
 	string suggestion;                   //!< the constraint after the edit; empty for a removal
-	//! The instances the edit changes (DiagnosticFinding::applies_to): `all` in the `query` slack scope.
+	//! The instances the edit changes (DiagnosticFinding::applies_to): `all` at the `summary` detail.
 	string applies_to = "all";
 	MovedEnd moved;
 };
@@ -158,29 +149,5 @@ void ClearDecideDiagnostic(ClientContext &context);
 //! Read back (and consume) the diagnosis the DECIDE operator handed off during this
 //! statement. An invalid result means the solve succeeded and nothing was diagnosed.
 DecideDiagnostic TakeDecideDiagnostic(ClientContext &context);
-
-//===----------------------------------------------------------------------===//
-// Engine TUNING settings. Nothing here starts a diagnosis — only the DIAGNOSE
-// prefix does that. These configure how the engine works once it is running.
-//===----------------------------------------------------------------------===//
-
-//! Register the sticky DECIDE session settings: the infeasible slack scope and the L0 tolerance. Called once at
-//! DBConfig setup; each set-callback validates its value so a typo fails fast at SET
-//! time.
-void RegisterDecideDiagnosticOptions(DBConfig &config);
-
-//! Read the L0 (norm(e, 0)) nonzero threshold from the session settings (default
-//! 1e-4). Clamped to the floor (>= 1e-5) so the indicator link is always enforced.
-double GetDecideL0Tolerance(ClientContext &context);
-
-//! The most values one range frame may read across its ranges (`decide_frame_limit`, default 10,000,000;
-//! language/guide.md §5.6).
-idx_t GetDecideFrameLimit(ClientContext &context);
-
-//! Read the relative MIP gap a query's solve may stop at (`decide_mip_gap`, default 0: prove the optimum).
-double GetDecideMipGap(ClientContext &context);
-
-//! Read the infeasible engine's slack scope from the session settings, falling back to the default.
-DecideDiagParams GetDecideDiagnosticParams(ClientContext &context);
 
 } // namespace duckdb

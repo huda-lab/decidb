@@ -710,7 +710,7 @@ def test_keyed_mixed_when_per(
     """
     # At gap 0 HiGHS reaches 0.0002% of the bound within seconds but cannot close it before the timeout; the
     # comparison below already allows each side 1e-4 of the optimum.
-    result, cols = decidb_cli.execute("SET decide_mip_gap = 1e-4;\n" + sql)
+    result, cols = decidb_cli.execute("SET decide_optimality_gap = 1e-4;\n" + sql)
     assert len(result) > 0
 
     # Oracle mirrors the query exactly: one binary x_i per customer row, one

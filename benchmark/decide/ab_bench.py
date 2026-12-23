@@ -39,7 +39,7 @@ MEASURES = ("wall_ms", "nonsolver_ms", "optimizer_ms", "model_ms", "solver_ms", 
 
 def run_once(binary: Path, name: str, n: int, threads: int, source: str) -> dict:
     decisions, constraints, objective = WORKLOADS[name]
-    setup = ".output /dev/null\nSET decide_frame_limit = 1000000000;\nSET decide_direct_solve = 'off';\n"
+    setup = ".output /dev/null\nSET decide_frame_limit = 1000000000;\nSET decide_direct_solve = 'off';\nSET decide_time_limit = 300;\n"
     if threads:
         setup += f"SET threads = {threads};\n"
     if source == "table":
@@ -52,7 +52,7 @@ def run_once(binary: Path, name: str, n: int, threads: int, source: str) -> dict
     sql = f"SELECT id, x FROM {relation} DECIDE {decisions} SUCH THAT {constraints.format(n=n)} {objective}"
     script = setup + ".timer on\n" + f"CREATE TEMP TABLE result AS {sql};\n"
     env = {key: value for key, value in os.environ.items() if not key.startswith("DECIDB_")}
-    env.update(DECIDB_PROFILE="1", DECIDB_TIME_LIMIT="300")
+    env["DECIDB_PROFILE"] = "1"
     with tempfile.TemporaryFile("w+") as stderr, tempfile.TemporaryFile("w+") as stdout:
         start = time.monotonic()
         process = subprocess.Popen(

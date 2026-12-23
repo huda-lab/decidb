@@ -50,7 +50,6 @@
 #include "duckdb/execution/expression_executor.hpp"
 #include "duckdb/function/function_binder.hpp"
 #include "duckdb/planner/expression_iterator.hpp"
-#include "duckdb/decidb/solver/solver_config.hpp"
 // The continuation prompt needs to know whether stdin is a terminal. It is a platform primitive; MSVC has no
 // <unistd.h>. Same split as gurobi_loader.cpp.
 #ifdef _WIN32

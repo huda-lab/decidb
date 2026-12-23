@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "duckdb/decidb/decide_settings.hpp"
 #include "duckdb/decidb/formulation/solver_input.hpp"
 #include "duckdb/decidb/formulation/ilp_model.hpp"
 #include "duckdb/decidb/solver/solver_registry.hpp"
@@ -32,12 +33,10 @@ bool ModelHoldsNumberOutOfRange(const SolverModel &model);
 //! no extra diagnostic artifacts.
 struct SolveModelOptions {
 	bool extract_unbounded_ray = false;
-	//! Per-solve wall-clock budget (seconds). A negative value means "resolve the
-	//! shared default" (ResolveDecideTimeLimit). The slow-solve continuation loop
-	//! sets this so the first chunk uses the same limit later Continue() chunks do.
-	double time_limit_seconds = -1.0;
+	//! The solve's wall-clock budget. The query's solve reads `decide_time_limit`, as each continuation of it does.
+	double time_limit_seconds = DECIDE_DEFAULT_TIME_LIMIT_SECONDS;
 	//! The relative MIP gap the solve may stop at: 0 (the default) proves the optimum. The query's solve reads
-	//! `decide_mip_gap`; diagnostic follow-up solves keep 0.
+	//! `decide_optimality_gap`; diagnostic follow-up solves keep 0.
 	double mip_gap = 0.0;
 	//! Installed on the session before the first solve, so a user Ctrl-C interrupts
 	//! the *initial* solve — not only continuation chunks after a timeout. The poll
@@ -49,6 +48,10 @@ struct SolveModelOptions {
 	//! out of range. Empty = no check (diagnostic follow-up solves, which hold no model of the query's own).
 	std::function<void()> say_number_warning;
 };
+
+//! The options of a follow-up solve of a query solved under `options`: its interrupt, and its time limit up to
+//! DECIDE_DIAGNOSTIC_TIME_LIMIT_SECONDS.
+SolveModelOptions MakeDiagnosticSolveOptions(const SolveModelOptions &options);
 
 //! The backend the test override DECIDB_FORCE_SOLVER pins; empty when it is unset or empty. Every reader of the
 //! override asks here, so an empty value means the same thing to all of them: no override.

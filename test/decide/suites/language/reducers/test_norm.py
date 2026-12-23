@@ -410,30 +410,31 @@ def test_norm_l0_lower_bound_feasible_is_honest(decidb_cli, oracle_solver):
     judge_against_oracle(rows, cols, expected, by_data(_ids(3), ["x"]))
 
 
-def test_norm_l0_tolerance_pragma(decidb_cli, oracle_solver):
-    # The nonzero threshold is configurable. With the default (1e-4) a forced x=1
-    # counts as nonzero, so `>= 1` is feasible. Raising the tolerance above 1 makes
-    # x=1 count as zero, so the same `>= 1` becomes infeasible.
-    sql = """
+@pytest.mark.parametrize(
+    "size, body, counts",
+    [
+        pytest.param(1.1 * L0, "x", True, id="at-least-the-tolerance"),
+        pytest.param(0.9 * L0, "x", False, id="below-the-tolerance"),
+        pytest.param(0.9 * L0, "1000 * x", True, id="below-the-tolerance-and-scaled"),
+    ],
+)
+def test_norm_l0_counts_a_row_from_its_tolerance(decidb_cli, size, body, counts):
+    """`norm(e, 0)` counts a row where |e| is at least 1e-4, and a query with smaller numbers scales them. A value
+    strictly between 0 and the tolerance has no count, so the query that asks for one is infeasible.
+
+    Cites: guide §5.
+    """
+    sql = f"""
         SELECT id, x FROM (VALUES (1)) t(id)
         DECIDE x(REAL)
-        SUCH THAT x = 1 AND norm(x, 0, 100) >= 1
+        SUCH THAT x = {size!r} AND norm({body}, 0, 100) >= 1
         MINIMIZE SUM(x)
     """
-    rows, cols = decidb_cli.execute(sql)
-    count = _count_model(oracle_solver, "norm_l0_pragma", 1, lb=1.0, ub=1.0)
-    oracle_solver.add_constraint(count, ">=", 1.0, name="count")
-    oracle_solver.set_objective({"x_0": 1.0}, ObjSense.MINIMIZE)
-    expected = oracle_solver.solve()
-    assert expected.status == SolverStatus.OPTIMAL, expected.status
-    judge_against_oracle(rows, cols, expected, by_data(_ids(1), ["x"]))  # default tolerance: x=1 is nonzero
-
-    decidb_cli.assert_error("SET decide_l0_tolerance=2.0;\n" + sql, verdict=INFEASIBLE)
-
-    # Below the floor is rejected up front.
-    decidb_cli.assert_error_at(
-        "SET decide_l0_tolerance=1e-9;", kind="Invalid Input Error", word="decide_l0_tolerance must be at least 1e-5"
-    )
+    if counts:
+        rows, _ = decidb_cli.execute(sql)
+        assert rows == [(1, pytest.approx(size))]
+    else:
+        decidb_cli.assert_error(sql, verdict=INFEASIBLE)
 
 
 # --- norm() inside arithmetic ---------------------------------------------

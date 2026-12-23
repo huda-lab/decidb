@@ -41,8 +41,8 @@ so callers branch on the outcome. This gates the whole area.
 - **The `SolveModel` facade** returns `SolverResult` and does not throw on solver
   status (`ilp_solver.cpp`). The default user-facing error text is a single helper,
   `ThrowDecideSolveError(const SolverResult &, SolverBackend)`.
-- **Diagnostic helper solves are capped and interrupt-aware.** `ResolveDecideDiagnosticTimeLimit`
-  (`solver_config.hpp`) returns `min(60s, primary_solve_limit)`.
+- **Diagnostic helper solves are capped and interrupt-aware.** `MakeDiagnosticSolveOptions`
+  (`ilp_solver.cpp`) sets `min(60s, primary_solve_limit)`.
   `SolvePreparedModel(model, backend, options)` applies that budget and the
   same interrupt poll as the primary solve. It is used by the zero-objective
   `INF_OR_UNBD` probe, the portable box-LP ray fallback, and the infeasible engine's
@@ -117,7 +117,7 @@ the ambiguous status is real (HiGHS MILP), so the feasibility probe stays first.
 - **Time-limit behavior (incumbent / bound / gap at timeout).** Measured on constructed
   hard MILPs (equality market-split for the no-incumbent case; a
   trivially-feasible multi-dim knapsack for the with-incumbent case) with
-  `DECIDB_TIME_LIMIT` set to 1–2 s. **Both backends expose everything a time-limit
+  a time limit of 1–2 s. **Both backends expose everything a time-limit
   report needs** — a feasible incumbent (when one was found), its objective, the best
   bound, and the gap.
 
@@ -134,7 +134,7 @@ the ambiguous status is real (HiGHS MILP), so the feasibility probe stays first.
     Gurobi *and* HiGHS). On **LP/QP** timeouts neither backend proves a bound: Gurobi's
     `ObjBound` read succeeds but returns the ±1e100 infinity sentinel (finite, so it would
     pass an `isfinite` guard), and HiGHS's `mip_dual_bound` silently holds its 0 default
-    (a 200k-variable LP at `DECIDB_TIME_LIMIT=0.001`). Both backends therefore reject a
+    (a 200k-variable LP at a 1 ms limit). Both backends therefore reject a
     value at or above `DECIDE_EFFECTIVE_INFINITY` in magnitude, HiGHS also requires an
     integer variable in the model, and the NaN "unavailable" default stays.
   - **Sentinels must be gated on the incumbent-presence flag, not the read's error
@@ -173,7 +173,7 @@ user-clause level instead of raw rows.
   `per K:` class in the per-row shape, the one group of a clause with a `when` — and
   INVALID when the clause is ungrouped; `kind` is the row role. Beside it, `data_row`
   names the data row a per-row row came from and `class_set` the classes a group's row
-  stands for (D28), which the expanded slack scope reports one by one. The remaining fields
+  stands for (D28), which `diagnose_detail` `full` reports one by one. The remaining fields
   drive the elastic engine's slack placement: `shape` (`ElasticShape::UNSET`
   / `SHARED_SCALAR` / `PER_ROW_DATA`) decides whether a clause's rows share **one** slack;
   `UNSET` is the invalid default, and `BuildElasticModel` asserts that any relaxable
@@ -365,9 +365,9 @@ this section is the mechanics.
 - **The engines populate the findings.** `BuildUnboundedDiagnostic` writes one `add bound`
   row per escaping decision (`../unbounded/done.md`); `BuildInfeasibleDiagnostic`
   writes one row per edit and, when the query has an objective, the final row holding it (`../infeasible/done.md`);
-  `BuildOutcomeDiagnostic` writes the one row that holds only an outcome. The infeasible engine's one sticky tuning
-  option, `diagnose_decide_infeasible_slack_scope`, is registered in `RegisterDecideDiagnosticOptions` and read into
-  `DecideDiagParams` (`../infeasible/done.md`, "Slack-scope policy").
+  `BuildOutcomeDiagnostic` writes the one row that holds only an outcome. The infeasible engine's one
+  setting, `diagnose_detail`, is registered in `RegisterDecideSettings` and read as a
+  `DiagnoseDetail` (`../infeasible/done.md`, "Detail policy").
 
 Tested in `test/decide/suites/diagnose/test_infeasible_findings.py` (both backends) and
 `test/common/test_decidb_diagnostic_engines.cpp` (a clause-shaped stub row).

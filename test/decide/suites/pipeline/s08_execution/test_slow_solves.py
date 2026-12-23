@@ -21,7 +21,7 @@ What happens after the report is fixed by who is there to answer, not by a setti
     not. With no incumbent, the timeout error fires.
 
 These tests pin the externally visible behavior on both backends. They set a short
-``DECIDB_TIME_LIMIT`` and use two hard MILPs:
+``decide_time_limit`` and use two hard MILPs:
 
   * a 15-dimensional knapsack (x=0 always feasible, so an incumbent always exists,
     but optimality cannot be proven within ~1s) drives path 1;
@@ -38,8 +38,7 @@ import re
 
 import pytest
 
-from testkit.cases.checked_cli import CheckedCli as DeciDBCli
-from testkit.harness.config import scaled
+from testkit.harness.config import TIME_LIMIT_ENV, scaled
 
 pytestmark = pytest.mark.timing
 
@@ -49,9 +48,7 @@ _BACKENDS = ["decidb_cli_highs", "decidb_cli_gurobi"]
 
 def _slow_cli(base_cli, seconds):
     """A CLI wrapper pinned to the base fixture's solver plus a short time limit."""
-    env = dict(base_cli.env or {})
-    env["DECIDB_TIME_LIMIT"] = str(scaled(seconds))
-    return DeciDBCli(base_cli.exe, base_cli.db, env=env)
+    return base_cli.with_env({TIME_LIMIT_ENV: str(scaled(seconds))})
 
 
 def _knapsack_sql():
@@ -91,6 +88,16 @@ _MARKET_SPLIT_SQL = _market_split_sql()
 # Solver words the user-output rule forbids in the report. "gap" is intentionally
 # excluded from the report even though the field is named gap internally.
 _FORBIDDEN_JARGON = ["incumbent", "gap", "dual", "ray", "recession", "big-m"]
+
+
+@pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
+def test_an_optimality_gap_ends_a_solve_the_time_limit_would(mode_cli):
+    """The knapsack whose best answer no 1 s solve proves returns one within half of it, with no report.
+
+    Cites: guide §11.
+    """
+    result = _slow_cli(mode_cli, 1).execute_raw(f"SET decide_optimality_gap = 0.5; {_KNAPSACK_SQL}", timeout=30)
+    assert (result.returncode, result.stderr) == (0, ""), result.stderr[:800]
 
 
 class TestSlowCheckpointReport:
@@ -300,7 +307,7 @@ class TestSlowFirstSolveInterrupt:
     `GRB_INTERRUPTED`), so the report says "stopped at your request", not "hit the … time
     limit". HiGHS stops the same way through its interrupt callbacks (`kInterrupt`).
 
-    A generous DECIDB_TIME_LIMIT (20s) keeps the first chunk boundary far away, so a fast
+    A generous decide_time_limit (20s) keeps the first chunk boundary far away, so a fast
     stop after the ~1s signal proves the *first solve itself* was interrupted mid-solve —
     a boundary-only path would have to wait out the remaining ~19s."""
 

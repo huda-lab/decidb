@@ -13,7 +13,7 @@ normalizes the outcome. It never inspects SQL plans or DECIDE query semantics.
 - `src/include/duckdb/common/decide_solver_capabilities.hpp` — what upstream stages may assume
 - `src/include/duckdb/decidb/solver/solver_result.hpp` — the normalized outcome
 - `src/include/duckdb/decidb/solver/solver_session.hpp` — the warm-continuation handle
-- `src/include/duckdb/decidb/solver/solver_config.hpp` — time limits
+- `src/include/duckdb/decidb/decide_settings.hpp` — the settings a user has, and the time limits
 
 Both backends must remain valid implementations. A Gurobi-only API is an
 *accelerator*, never a dependency.
@@ -230,10 +230,9 @@ continuation chunks.
 
 ### Time limits
 
-`solver_config.hpp` is the one place a limit is read, which makes it
-solver-agnostic by construction. `ResolveDecideTimeLimit()` returns the default
-(`DECIDE_DEFAULT_TIME_LIMIT_SECONDS`, 300 s) unless `DECIDB_TIME_LIMIT` (seconds, double) overrides it; non-positive or
-unparseable values are ignored. It is applied to **both** backends — Gurobi
+The limit is the setting `decide_time_limit` (seconds, 300 by default, refused at 0 or below), read once per
+query (`SolveDecide`) into `SolveModelOptions::time_limit_seconds`, so it is
+solver-agnostic by construction. It is applied to **both** backends — Gurobi
 `TimeLimit`, HiGHS `time_limit`.
 
 Gurobi can overrun its `TimeLimit` inside one step between presolve and the root node, which reads neither the clock nor
@@ -312,16 +311,16 @@ entries they read and check the time limit once per 2^20 (`DeciDB patch (BUG-34)
 report is drafted in `../../issues/highs_upstream.md`.
 
 Diagnostic follow-up solves are budgeted separately
-(`ResolveDecideDiagnosticTimeLimit`), capped at the smaller of the primary budget
+(`MakeDiagnosticSolveOptions`), capped at the smaller of the primary budget
 and the diagnostic cap, so a failed solve is not followed by several full-length
 internal re-solves before the user sees anything.
 
 ### Optimality gap
 
 A mixed-integer solve answers with the optimum, not with an incumbent inside the
-solver's default relative gap of 1e-4. The gap is the session setting `decide_mip_gap`
-(default 0, rejected below 0; registered with the other DECIDE options in
-`decide_diagnostic.cpp`). The operator reads it into `SolveModelOptions::mip_gap`, the
+solver's default relative gap of 1e-4. The gap is the setting `decide_optimality_gap`
+(default 0, refused below 0; registered with the other user settings in
+`decide_settings.cpp`). The operator reads it into `SolveModelOptions::mip_gap`, the
 facade hands it to the session (`SolverSession::SetMipGap`), and both backends apply it
 when they load the model: Gurobi `MIPGap` on the environment (`gurobi_solver.cpp`),
 HiGHS `mip_rel_gap` in `HighsSession::Load` (`deterministic_naive.cpp`), so it holds for
@@ -721,7 +720,7 @@ evaluation, or model building is required.
 | `GeneralConstraintKind` → construct flag table | `src/include/duckdb/decidb/formulation/solver_input.hpp` |
 | Normalized outcome and default error text | `src/include/duckdb/decidb/solver/solver_result.hpp` |
 | Session contract | `src/include/duckdb/decidb/solver/solver_session.hpp` |
-| Time limits | `src/include/duckdb/decidb/solver/solver_config.hpp` |
+| Time limits | `src/include/duckdb/decidb/decide_settings.hpp` |
 | Gurobi backend | `src/decidb/gurobi/gurobi_solver.cpp` |
 | Gurobi dynamic loading | `src/decidb/gurobi/gurobi_loader.cpp` |
 | HiGHS backend | `src/decidb/naive/deterministic_naive.cpp` |

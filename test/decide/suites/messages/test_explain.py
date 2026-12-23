@@ -640,13 +640,13 @@ _L0_SOURCE = "FROM (VALUES (1), (2)) t(id)"
         pytest.param("norm(x, 0, 1e20)", "1e+20", id="a-written-bound-past-a-bigint"),
     ],
 )
-def test_an_l0_link_prints_its_bound_and_tolerance_by_name(decidb_cli, norm, bound):
+def test_an_l0_link_prints_its_bound_and_tolerance(decidb_cli, norm, bound):
     out = _explain(
         decidb_cli,
         f"SELECT id, x {_L0_SOURCE} DECIDE x(REAL) SUCH THAT x <= 5 AND x >= -5 AND {norm} <= 1 MAXIMIZE sum(x)",
     )
     packed = _packed(out)
-    links = f"↳{bound}*(x<>0)-x>=0↳{bound}*(x<>0)+x>=0↳abs(x)-decide_l0_tolerance*(x<>0)>=0"
+    links = f"↳{bound}*(x<>0)-x>=0↳{bound}*(x<>0)+x>=0↳abs(x)-0.0001*(x<>0)>=0"
     assert links in packed, _plan_text(out)
 
 
@@ -689,17 +689,10 @@ def test_helper_rows_print_in_the_order_their_helpers_are_made(decidb_cli):
         out
     )
     rows = (
-        "↳M*(x<>0)-x>=0↳M*(x<>0)+x>=0↳abs(x)-decide_l0_tolerance*(x<>0)>=0"
+        "↳M*(x<>0)-x>=0↳M*(x<>0)+x>=0↳abs(x)-0.0001*(x<>0)>=0"
         "↳abs(x)-x>=0↳abs(x)+x>=0sum(b*x)<=3↳(b*x)becomesahelperdecision"
     )
     assert rows in packed, _plan_text(out)
-
-
-def test_an_l0_tolerance_of_one_is_still_printed(decidb_cli):
-    """A coefficient of 1 is left out, as a user writes no factor of 1, except the tolerance of an L0 link."""
-    sql = f"SELECT id, x {_L0_SOURCE} DECIDE x(REAL) SUCH THAT x <= 5 AND x >= -5 AND norm(x, 0) <= 1 MAXIMIZE sum(x)"
-    out = decidb_cli.execute_raw(f"{_SOLVER_PATH}SET decide_l0_tolerance = 1; EXPLAIN {sql}").stdout
-    assert "↳abs(x)-decide_l0_tolerance*(x<>0)>=0" in _packed(out), _plan_text(out)
 
 
 def test_avg_rewrite_is_shown_not_substituted(decidb_cli):

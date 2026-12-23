@@ -284,7 +284,7 @@ def _cases():
             [*_box(0, 5), _sum("when k = 1: sum(x) >= 20", ">=", 20, when=lambda row: row["k"] == 1)],
         ),
     )
-    # `y <= cap` reads a decision, not data, so its bound is an editable shared scalar (done.md, "Slack-scope
+    # `y <= cap` reads a decision, not data, so its bound is an editable shared scalar (done.md, "Detail
     # policy"). `cap`'s floor is not written: it keeps the default 0.
     out["scalar-scope"] = (
         f"SELECT id, y AS contrib FROM {rows3} DECIDE y(REAL), per (): cap(REAL) "

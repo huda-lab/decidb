@@ -210,8 +210,8 @@ mechanics (Big-M constants, envelope rows, McCormick corners) belong to stages 0
   through, where it would read as the plain `SUM(e)` it is built on. A norm inside another aggregate is refused.
   - **L0** uses three links per row: forward `|e| <= M·z` and reverse `|e| >= tol·z`. The reverse link is what makes
     the count exact; without it `SUM(z)` would only bound the count from above, which is wrong for `>=`, `=` and
-    `MAXIMIZE`. The tolerance must exceed the solver's feasibility tolerance (~1e-6); default `1e-4`, floor `1e-5`
-    (`SET decide_l0_tolerance`; `L0ToleranceSetCallback`). Automatic `M` is filled after implied-bound propagation
+    `MAXIMIZE`. The tolerance must exceed the solver's feasibility tolerance (~1e-6) and is fixed at `1e-4`
+    (`DECIDE_L0_TOLERANCE`); a user scales smaller numbers. Automatic `M` is filled after implied-bound propagation
     (`DecideTightPerRowBigM`).
   - The user supplies the weight; automatic weight selection is deliberately not built.
   - Tests: `suites/language/reducers/test_norm.py`.

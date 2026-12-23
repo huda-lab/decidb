@@ -467,8 +467,8 @@ class TestKept:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scope", ["query", "expanded"])
-def test_a_diagnosis_reads_the_rows_as_written(decidb_cli, scope):
+@pytest.mark.parametrize("detail", ["summary", "full"])
+def test_a_diagnosis_reads_the_rows_as_written(decidb_cli, detail):
     """`x >= 3` beside `x + sum(from previous to previous else 0: x) <= 4`: every row with a
     previous one reads 3 + 3. The window of one position is written into its anchor's row,
     so the repair model is the one the point frame builds (`at(previous else 0: x)`, which
@@ -477,7 +477,7 @@ def test_a_diagnosis_reads_the_rows_as_written(decidb_cli, scope):
 
     def findings(frame):
         sql = _edge(f"x >= 3 AND x + {frame} {TL} <= 4")
-        result = run_diagnose(decidb_cli, sql, scope=scope)
+        result = run_diagnose(decidb_cli, sql, detail=detail)
         assert result.returncode == 0, result.stderr
         assert_no_internal_leak(result, "a diagnosis", sql)
         # Each quotes its own clause: read in one spelling.

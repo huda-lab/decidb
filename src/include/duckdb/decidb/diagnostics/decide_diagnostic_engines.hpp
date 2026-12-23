@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "duckdb/decidb/decide_settings.hpp"
 #include "duckdb/decidb/diagnostics/decide_diagnostic.hpp"
 #include "duckdb/decidb/formulation/ilp_model.hpp"
 
@@ -34,7 +35,7 @@ DecideDiagnostic DiagnoseUnbounded(const UnboundedDiagnosisInput &input);
 
 struct InfeasibleDiagnosisInput {
 	const SolverModel &model;
-	const DecideDiagParams &params;
+	DiagnoseDetail detail;
 
 	//! Solve a (transformed) model with the same backend as the primary solve.
 	//! Injected by the caller so the engine runs the elastic re-solve without
@@ -82,12 +83,12 @@ struct ElasticModel {
 //! Rigid STRUCTURAL rows are untouched. Rows carrying `removal_group_id` are also
 //! untouched: exact DROP search physically omits the entire group before this transform.
 //!
-//! `slack_scope` (T3) governs how a data-backed RHS (`x <= col`, PER_ROW_DATA) is
-//! slacked: "query" (default) folds a clause's data rows into ONE shared slack (the
+//! `detail` (T3) governs how a data-backed RHS (`x <= col`, PER_ROW_DATA) is
+//! slacked: SUMMARY folds a clause's data rows into ONE shared slack (the
 //! amount is the max overshoot = a single virtual query offset `x <= col + delta`);
-//! "expanded" leaves them as independent per-row slacks so the readback can expose the
-//! per-row conflict profile. SHARED_SCALAR knobs fold in both modes.
-ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scope = "query");
+//! FULL leaves them as independent per-row slacks so the readback can expose the
+//! per-row conflict profile. SHARED_SCALAR knobs fold at both.
+ElasticModel BuildElasticModel(const SolverModel &base, DiagnoseDetail detail = DiagnoseDetail::SUMMARY);
 
 //! Return an exact model copy with every row/native construct in `removal_group_ids`
 //! physically omitted.

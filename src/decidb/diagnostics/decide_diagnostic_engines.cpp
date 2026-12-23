@@ -138,14 +138,14 @@ static bool TakesSlack(const ConstraintProvenance &provenance) {
 	return provenance.origin.removal_group_id == DConstants::INVALID_INDEX && IsRelaxableForElastic(provenance.kind);
 }
 
-ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scope) {
+ElasticModel BuildElasticModel(const SolverModel &base, DiagnoseDetail detail) {
 	ElasticModel out;
 	out.model = base;
 	SolverModel &elastic = out.model;
-	// query mode (default) folds a data-backed clause's rows into one shared slack (one
-	// virtual offset `x <= col + delta`); expanded mode keeps them independent so the
-	// readback can expose the per-row profile. SHARED_SCALAR knobs fold in both modes.
-	bool fold_data = slack_scope != "expanded";
+	// SUMMARY folds a data-backed clause's rows into one shared slack (one
+	// virtual offset `x <= col + delta`); FULL keeps them independent so the
+	// readback can expose the per-row profile. SHARED_SCALAR knobs fold at both.
+	const bool fold_data = detail == DiagnoseDetail::SUMMARY;
 
 	// Rebuild the objective as an empty repair objective: zero the user's objective over
 	// the existing columns first (slack columns are appended with 0 here), and
@@ -252,15 +252,15 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 	// T3 folding policy. A user knob fans into N rows; the minimal loosening is the max
 	// overshoot (a single `s` with `eᵢ − s ≤ K` is driven to the max), not the sum.
 	//   - SHARED_SCALAR (a query-wide cap, an aggregate group row): always folds.
-	//   - PER_ROW_DATA (a data-backed RHS `x <= col`): folds only in query mode, into one
-	//     virtual offset `x <= col + delta`; in expanded mode its rows stay independent so
+	//   - PER_ROW_DATA (a data-backed RHS `x <= col`): folds only at SUMMARY, into one
+	//     virtual offset `x <= col + delta`; at FULL its rows stay independent so
 	//     the readback exposes the per-row profile.
 	// Rows without a clause id always stay independent.
 	//   - A row that stands for its group's classes (D28: an easy MIN/MAX's member rows,
-	//     bound by the group's tightest value): folds within its group in both modes, so
+	//     bound by the group's tightest value): folds within its group at both, so
 	//     the group's bound moves once and the readback reports it per class.
 	//   - A row of a scoped clause with no `per` key (per row): each kept row is a class
-	//     of its own (D28), so in expanded mode it keeps its own slack whatever its shape.
+	//     of its own (D28), so at FULL it keeps its own slack whatever its shape.
 	auto folds = [&](const ConstraintProvenance &p) {
 		if (p.origin.repair_group_id == DConstants::INVALID_INDEX) {
 			return false;
@@ -278,8 +278,8 @@ ElasticModel BuildElasticModel(const SolverModel &base, const string &slack_scop
 	};
 
 	// The rows that share each slack, in the order of their first rows. The key decides how far a
-	// knob folds. In query mode a grouped clause is ONE SQL literal the user edits, so all its
-	// groups fold into a single slack (the key ignores group_key). In expanded mode each group is
+	// knob folds. At SUMMARY a grouped clause is ONE SQL literal the user edits, so all its
+	// groups fold into a single slack (the key ignores group_key). At FULL each group is
 	// its own slack, so the profile breaks out per group.
 	vector<vector<idx_t>> blocks;
 	std::map<std::tuple<bool, idx_t, idx_t>, idx_t> block_of;
@@ -415,13 +415,12 @@ static SolverModel ApplyEdits(const SolverModel &elastic_model, const vector<Blo
 //! Read the slack support of a solved elastic model into the user-facing edit list.
 //! Every block with a nonzero printed amount (PrintedAmounts) is an edit of the clause as written: a bound the query
 //! holds as a constant re-quoted at its new value (`change literal`), a bound computed from data, or one
-//! canonicalization moved a term across, offset as written (`add offset`, `x <= col + delta`). The `slack_scope`
-//! policy (T3) decides only which instances each edit applies to: "query" folds a clause into one edit applying to
-//! `all`; "expanded" reports a row-wise clause per kept row and a grouped one per class (FanOutByClass). Clauses are
+//! canonicalization moved a term across, offset as written (`add offset`, `x <= col + delta`). The `detail`
+//! (T3) decides only which instances each edit applies to: SUMMARY folds a clause into one edit applying to
+//! `all`; FULL reports a row-wise clause per kept row and a grouped one per class (FanOutByClass). Clauses are
 //! labelled from the ORIGINAL row (`orig`, before slacks were appended).
 static vector<ClauseEdit> ReadElasticEdits(const vector<BlockSlackRef> &slacks, const vector<double> &amounts,
-                                           const SolverModel &orig_model, const string &slack_scope) {
-	bool expanded = slack_scope == "expanded";
+                                           const SolverModel &orig_model, DiagnoseDetail detail) {
 	vector<ClauseEdit> edits;
 	for (idx_t i = 0; i < slacks.size(); i++) {
 		const auto &sl = slacks[i];
@@ -437,7 +436,7 @@ static vector<ClauseEdit> ReadElasticEdits(const vector<BlockSlackRef> &slacks, 
 			const auto &orig = orig_model.quadratic_constraints[sl.rows.front()];
 			ClauseEdit e = MakeLoosenEdit(orig.provenance, FindConstraintSource(orig_model, orig.provenance),
 			                              SourceAwareLhs(orig_model, orig.provenance), orig.rhs, sl.sense, amount);
-			for (auto &finding : FanOutByClass(std::move(e), orig.provenance, orig_model, expanded)) {
+			for (auto &finding : FanOutByClass(std::move(e), orig.provenance, orig_model, detail)) {
 				edits.push_back(std::move(finding));
 			}
 			continue;
@@ -466,17 +465,17 @@ static vector<ClauseEdit> ReadElasticEdits(const vector<BlockSlackRef> &slacks, 
 		} else {
 			e = MakeLoosenEdit(prov, source, display_lhs, orig.rhs, sl.sense, amount);
 		}
-		// In the expanded scope a row that stands for its own data row applies to that row: an unreduced clause's
+		// At FULL a row that stands for its own data row applies to that row: an unreduced clause's
 		// data-derived bound, or any row of a scoped clause with no `per` key. A reduced constraint emits one elastic
 		// row per *group*, and a row that stands for classes (a `per K:` clause's, an easy MIN/MAX member) carries
 		// them, so a bound on one of those applies to its classes (FanOutByClass).
-		if (expanded && ((data_rhs && !prov.is_aggregate) || prov.per_kept_row) &&
+		if (detail == DiagnoseDetail::FULL && ((data_rhs && !prov.is_aggregate) || prov.per_kept_row) &&
 		    prov.class_set == DConstants::INVALID_INDEX) {
 			e.applies_to = std::to_string(prov.data_row + 1);
 			edits.push_back(std::move(e));
 			continue;
 		}
-		for (auto &finding : FanOutByClass(std::move(e), prov, orig_model, expanded)) {
+		for (auto &finding : FanOutByClass(std::move(e), prov, orig_model, detail)) {
 			edits.push_back(std::move(finding));
 		}
 	}
@@ -760,7 +759,7 @@ static RemovalCandidate SolveRemovalCandidate(const InfeasibleDiagnosisInput &in
 		result.signature.push_back(all_groups[index].id);
 	}
 	SolverModel candidate_model = DropRemovalGroups(input.model, dropped_ids);
-	ElasticModel elastic = BuildElasticModel(candidate_model, input.params.slack_scope);
+	ElasticModel elastic = BuildElasticModel(candidate_model, input.detail);
 	const auto &slacks = elastic.slacks;
 
 	SolverModel stage1_model = elastic.model;
@@ -861,7 +860,7 @@ static RemovalCandidate SolveRemovalCandidate(const InfeasibleDiagnosisInput &in
 	}
 	for (idx_t i = 0; i < distinct.size(); i++) {
 		PrintedRepair printed;
-		printed.edits = ReadElasticEdits(slacks, distinct[i], candidate_model, input.params.slack_scope);
+		printed.edits = ReadElasticEdits(slacks, distinct[i], candidate_model, input.detail);
 		for (idx_t index : selected_indices) {
 			printed.edits.push_back(MakeDropEdit(input.model, all_groups[index]));
 		}
@@ -932,7 +931,7 @@ DecideDiagnostic DiagnoseInfeasible(const InfeasibleDiagnosisInput &input) {
 	}
 	// A bound no assignment can reach has no edit to read off a solve; its finding leaves the bound to the user, so
 	// no objective follows it.
-	auto unreachable = CollectUnreachableClauses(input.model, input.params.slack_scope == "expanded");
+	auto unreachable = CollectUnreachableClauses(input.model, input.detail);
 	if (!unreachable.empty()) {
 		return BuildInfeasibleDiagnostic(unreachable);
 	}

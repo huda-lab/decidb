@@ -57,7 +57,7 @@ Stage numbers refer to the stage table in [`../README.md`](../README.md).
 | `decidb/solver/ilp_solver.hpp` | 07 | `SolveModel` facade, `SolverBackend`, `SolveModelOptions` |
 | `decidb/solver/solver_result.hpp` | 07 | `SolverStatus`, `SolverResult`, `ThrowDecideSolveError` |
 | `decidb/solver/solver_session.hpp` | 07 | `SolverSession` — warm continuation |
-| `decidb/solver/solver_config.hpp` | 07 | Time limits, primary and diagnostic |
+| `decidb/decide_settings.hpp` | all | The settings a user has, and the time limits, primary and diagnostic |
 | `decidb/solver/solver_registry.hpp` | 07 | `SolverBackend` handle, `SolverRegistry` — the one place a backend is named |
 | `decidb/solver/probe_models.hpp` | 07 | Zero-objective and ray-fallback probe models for diagnostic re-solves |
 | `decidb/gurobi/gurobi_solver.hpp`, `gurobi_loader.hpp` | 07 | Gurobi backend and dynamic loading |

@@ -100,7 +100,7 @@ all threads than on one.
 
 **Against Gurobi.** `run.py --sf 0.0125 0.125 0.25 0.5 1 --queries r2 r2_groups --modes direct gurobi --timeout 300
 --repeat-budget 60 --solver-budget 300`: a fresh `decidb` process per run, median of 3 (one run for a cell past 60 s),
-machine load 12 to 18. The solver path proves its answer optimal (`decide_mip_gap` defaults to 0), and every answer it
+machine load 12 to 18. The solver path proves its answer optimal (`decide_optimality_gap` defaults to 0), and every answer it
 returned agrees with the direct one:
 
 | query | decisions | direct s | Gurobi s | speedup |
@@ -115,7 +115,7 @@ returned agrees with the direct one:
 At 9,600 decisions `r2`'s budget does not bind: every offer takes its own whole minimum, and both sides take the same
 time. Once a budget binds, the solver path must prove a whole-number optimum, and at 100,000 decisions it returns none
 within 300 s on either query; the runner then skips the larger sizes. The direct plan takes 0.4 s at
-800,000. Allowed a gap of 1e-4 (`SET decide_mip_gap=1e-4`), Gurobi returns `r2` at 100,000
+800,000. Allowed a gap of 1e-4 (`SET decide_optimality_gap=1e-4`), Gurobi returns `r2` at 100,000
 decisions in 91 s with an objective of 1,428,582,935,456, 0.004% above the direct plan's 1,428,524,081,956.
 
 ## Verified by

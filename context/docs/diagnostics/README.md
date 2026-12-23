@@ -39,9 +39,9 @@ routes to exactly one terminal. The states below are its leaves.
 - `[unbounded/](unbounded/)` — terminal `failed → unbounded`: names the escaping
   variable via the ray and prescribes a bound (**tighten** a too-open region).
 - `[infeasible/](infeasible/)` ★ — terminal `failed → infeasible`: elastic
-  relaxation (**loosen** a too-small region). Its slack-scope policy has two modes:
-  `query` folds each knob to one SQL edit and turns a data conflict into an offset over the bound as written;
-  `expanded` exposes the profile per `per` class, per `by` group, or per kept row of a row-wise clause.
+  relaxation (**loosen** a too-small region). `diagnose_detail` gives two views:
+  `summary` folds each knob to one SQL edit and turns a data conflict into an offset over the bound as written;
+  `full` exposes the profile per `per` class, per `by` group, or per kept row of a row-wise clause.
 - `[foundations/](foundations/)` — the **substrate** every terminal sits on (not
   a terminal): structured solver result, constraint provenance, the
   solver-behavior reference, the reporting relation.
@@ -121,7 +121,7 @@ exactly one DECIDE operator; how the flag travels and what it arms are in
 
 The engine's *tuning* knobs remain sticky session settings — they configure how it works
 once it is running, never whether it runs. The one that changes what you see most is
-`diagnose_decide_infeasible_slack_scope` (`query` default / `expanded`): one folded
+`diagnose_detail` (`summary` default / `full`): one folded
 SQL-level edit per knob, vs. one per `per` class, `by` group or row-wise row. See `infeasible/done.md`.
 
 ---
@@ -326,7 +326,7 @@ DECIDE x BOOL SUCH THAT x >= hi MAXIMIZE SUM(x);
 ```
 
 To see which rows conflict and by how much, set
-`PRAGMA diagnose_decide_infeasible_slack_scope='expanded'`. Each conflicting row gets its
+`SET diagnose_detail = 'full'`. Each conflicting row gets its
 own offset, its kept row (counted from 1) in `applies_to`. With `hi` 5 and 7:
 
 ```
@@ -339,7 +339,7 @@ own offset, its kept row (counted from 1) in `applies_to`. With `hi` 5 and 7:
 └────────────┴─────────┴─────────────┴────────────┴────────────┴───────────┘
 ```
 
-Tests: `test_infeasible_data_rhs_query_mode_virtual_offset`, `test_infeasible_data_rhs_expanded_mode_per_row_profile`
+Tests: `test_infeasible_data_rhs_query_mode_virtual_offset`, `test_infeasible_data_rhs_full_detail_per_row_profile`
 in `suites/diagnose/test_infeasible_findings.py`.
 
 ### I3 — a `per` class that can't keep up
@@ -363,7 +363,7 @@ DECIDE x BOOL SUCH THAT per grp: sum(x) by (grp) >= 5 MAXIMIZE SUM(x);
 └────────────┴───────────────────────────────┴───────────────────────────────┴────────────────┴────────────┴───────────┘
 ```
 
-In the `expanded` scope each failing class gets its own edit, sized to its own
+At `full` detail each failing class gets its own edit, sized to its own
 shortfall, named by its key value:
 
 ```
@@ -376,10 +376,10 @@ shortfall, named by its key value:
 └────────────┴───────────────────────────────┴───────────────────────────────┴────────────────┴────────────┴───────────┘
 ```
 
-A clause with no `per` key reports once per `by` group in the `expanded` scope, and a
+A clause with no `per` key reports once per `by` group at `full` detail, and a
 row-wise clause once per kept row, as I2 does. Tests:
-`test_infeasible_per_group_query_mode_folds_to_one_edit`, `test_infeasible_per_group_expanded_mode_reports_per_group`;
-on TPC-H, `suites/workloads/test_diagnose.py::test_D_per_group_query_folds_expanded_breaks_out`.
+`test_infeasible_per_group_query_mode_folds_to_one_edit`, `test_infeasible_per_group_full_detail_reports_per_group`;
+on TPC-H, `suites/workloads/test_diagnose.py::test_D_per_group_summary_folds_full_breaks_out`.
 
 ### I4 — when only removing a clause helps
 
@@ -497,7 +497,7 @@ Invalid Input Error: the DECIDE query is unbounded
 `benchmark/decide/diagnose_examples/queries/`: the plain run's rows or message and the DIAGNOSE relation, on Gurobi
 and on HiGHS, in one Markdown report under `benchmark/decide/results/diagnose_examples/` (gitignored), with a manifest
 of the commit and versions. The report lists the examples whose relations differ between backends. The corpus reaches
-every `kind` in `language/guide.md` § 8.1, an outcome-only row, both slack scopes, a feasible query and an
+every `kind` in `language/guide.md` § 8.1, an outcome-only row, both details, a feasible query and an
 infeasible variant of each direct-solve rule. A conflict no loosening resolves has no example: every query tried has a
 repair. Open defects the corpus shows are in `issues/bugs.md`.
 

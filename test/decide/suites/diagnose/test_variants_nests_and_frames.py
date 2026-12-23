@@ -87,22 +87,22 @@ def test_f17_diagnoses_a_variant_that_cannot_hold(scope_solver, mode_cli):
         ),
     ],
 )
-@pytest.mark.parametrize("scope", ["query", "expanded"])
-def test_a_definition_is_never_offered_for_repair(decidb_cli, clause_sql, written, scope):
+@pytest.mark.parametrize("detail", ["summary", "full"])
+def test_a_definition_is_never_offered_for_repair(decidb_cli, clause_sql, written, detail):
     """The rows defining a range's helper or an ABS auxiliary standing for a member are
     structural, and a member a frame drops is a NULL test, no row: the diagnosis loosens
     what the user wrote, by its own text."""
     sql = _edge(clause_sql)
-    findings = _findings(run_diagnose(decidb_cli, sql, scope=scope), sql)
+    findings = _findings(run_diagnose(decidb_cli, sql, detail=detail), sql)
     clauses = {row["clause"] for row in findings if row["clause"] not in ("", "NULL")}
     assert clauses and clauses <= written, findings
 
 
-def test_an_expanded_diagnosis_names_the_groups_a_frame_leaves(decidb_cli):
+def test_a_full_diagnosis_names_the_groups_a_frame_leaves(decidb_cli):
     """Per product, the instance a frame leaves with no member (C, one period) has no
     row, so no group to loosen: A and B are named, each by the amount it needs."""
     sql = _edge(f"x >= 5 AND per t.product: sum(at(previous: x) {TL}) by (t.product) <= 4")
-    findings = _findings(run_diagnose(decidb_cli, sql, scope="expanded"), sql)
+    findings = _findings(run_diagnose(decidb_cli, sql, detail="full"), sql)
     groups = {row["applies_to"]: repair_amount(row) for row in findings if row["clause"] != "NULL"}
     assert groups == {"A": 6.0, "B": 1.0}, findings
 

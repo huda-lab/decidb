@@ -20,16 +20,16 @@ _LITERAL = re.compile(r"-?\d+(\.\d+)?(e[+-]?\d+)?")
 _OPERATOR = re.compile(r" (<=|>=|<>|<|>|=) ")
 
 
-def run(cli, decide_sql, *, setup="", pragmas="", scope=None, timeout=120, expect_number_range=False):
+def run(cli, decide_sql, *, setup="", pragmas="", detail=None, timeout=120, expect_number_range=False):
     """Run `DIAGNOSE <decide_sql>` and return the CompletedProcess.
 
     A single statement: the prefix runs the query and returns the diagnosis, so there is
-    no failing statement to recover from and no second read-back. `scope` sets the
-    infeasible slack-scope tuning pragma (query | expanded) when given. `expect_number_range`
+    no failing statement to recover from and no second read-back. `detail` sets
+    `diagnose_detail` (summary | full) when given. `expect_number_range`
     declares the number-range warning, as `DeciDBCli.execute` takes it.
     """
-    scope_pragma = f"PRAGMA diagnose_decide_infeasible_slack_scope='{scope}';\n" if scope else ""
-    script = ".mode csv\n" f"{setup}" f"{scope_pragma}" f"{pragmas}" f"DIAGNOSE {decide_sql};\n"
+    detail_pragma = f"PRAGMA diagnose_detail='{detail}';\n" if detail else ""
+    script = ".mode csv\n" f"{setup}" f"{detail_pragma}" f"{pragmas}" f"DIAGNOSE {decide_sql};\n"
     return cli.execute_script(script, timeout=timeout, expect_number_range=expect_number_range)
 
 

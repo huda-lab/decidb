@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include "duckdb/decidb/decide_settings.hpp"
 #include "duckdb/decidb/diagnostics/decide_diagnostic.hpp"
 #include "duckdb/decidb/formulation/ilp_model.hpp"
 
@@ -74,17 +75,17 @@ vector<ClauseEdit> SpellRangeEdits(vector<ClauseEdit> edits, const SolverModel &
 ClauseEdit MakeLoosenEdit(const ConstraintProvenance &prov, const ConstraintSourceInfo *source, const string &lhs,
                           double rhs, char sense, double amount);
 
-//! The findings one emitted row stands for (D28), each with the instances it applies to. In the query slack scope,
-//! the edit itself, applying to `all`. In the expanded one: one per class of its group's `per` key (the class's key
+//! The findings one emitted row stands for (D28), each with the instances it applies to. At SUMMARY,
+//! the edit itself, applying to `all`. At FULL: one per class of its group's `per` key (the class's key
 //! values); the kept row a per-row row of a clause with no `per` key was emitted at; the group a group's row of a
 //! clause with no `per` key states one constraint in; `all` for `per ()` and a row that names no group.
 vector<ClauseEdit> FanOutByClass(ClauseEdit edit, const ConstraintProvenance &prov, const SolverModel &model,
-                                 bool expanded);
+                                 DiagnoseDetail detail);
 
 //! Name the clauses whose rows can never be satisfied by any assignment, each as a `change literal` edit whose
-//! repair leaves the bound to the user (`sum(x) >= <bound>`). `expanded` reports a grouped clause once per class
-//! (FanOutByClass), as the elastic readback does in that scope.
-vector<ClauseEdit> CollectUnreachableClauses(const SolverModel &model, bool expanded);
+//! repair leaves the bound to the user (`sum(x) >= <bound>`). FULL reports a grouped clause once per class
+//! (FanOutByClass), as the elastic readback does.
+vector<ClauseEdit> CollectUnreachableClauses(const SolverModel &model, DiagnoseDetail detail);
 
 //! The `add offset` edit of a clause whose bound reads data: its slack folded into one offset over the bound as
 //! written (`x <= col + delta`; `>=` loosens downward → `col - delta`; `=` by its signed slack), a strict `<` / `>`

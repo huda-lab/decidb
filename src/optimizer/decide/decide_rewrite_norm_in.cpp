@@ -29,13 +29,17 @@
 #include "duckdb/planner/decide/decide_canonicalizer.hpp"
 #include "duckdb/planner/decide/decide_term_split.hpp"
 #include "duckdb/planner/operator/decide/logical_decide.hpp"
-#include "duckdb/decidb/diagnostics/decide_diagnostic.hpp"
 #include "duckdb/common/exception/binder_exception.hpp"
 #include "duckdb/optimizer/decide/decide_optimizer_internal.hpp"
 
 namespace duckdb {
 
 using namespace decide_rewrite; // NOLINT: internal DECIDE rewrite helpers
+
+//! `norm(e, 0)` counts a row where |e| is at least this. The link `abs(e) >= tolerance * z` is off by exactly the
+//! tolerance at e = 0, z = 1, so one at or below the solver's feasibility tolerance (~1e-6) would hold there and count
+//! a zero. A user with smaller numbers scales them: `norm(1000 * e, 0)`.
+static constexpr double DECIDE_L0_TOLERANCE = 1e-4;
 
 void DecideOptimizer::RewriteNorm(LogicalDecide &decide) {
 	idx_t l0_counter = 0;
@@ -122,7 +126,7 @@ void DecideOptimizer::RewriteNorm(LogicalDecide &decide) {
 		                                          aggregate.children[0]->Copy()));
 		    vector<unique_ptr<Expression>> absolute_children;
 		    absolute_children.push_back(aggregate.children[0]->Copy());
-		    auto tolerance = make_uniq<BoundConstantExpression>(Value::DOUBLE(GetDecideL0Tolerance(optimizer.context)));
+		    auto tolerance = make_uniq<BoundConstantExpression>(Value::DOUBLE(DECIDE_L0_TOLERANCE));
 		    add_link(DecideRebindOperator(optimizer.context, "@", std::move(absolute_children), "abs"),
 		             optimizer.BindScalarFunction("*", std::move(tolerance), z->Copy()));
 		    auto count = BindSumOver(optimizer, std::move(z), aggregate.filter.get());

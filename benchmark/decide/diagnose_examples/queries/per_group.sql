@@ -1,4 +1,4 @@
--- A per-order floor most orders cannot meet: in the query slack scope the clause's one literal is loosened to what
+-- A per-order floor most orders cannot meet: at summary detail the clause's one literal is loosened to what
 -- every order can reach (kind `change literal`, applying to `all`).
 SELECT l_orderkey, l_linenumber, x
 DECIDE x(BOOL)

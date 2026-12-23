@@ -1,7 +1,7 @@
 #include "duckdb/main/database.hpp"
 
 #include "duckdb/catalog/catalog.hpp"
-#include "duckdb/decidb/diagnostics/decide_diagnostic.hpp"
+#include "duckdb/decidb/decide_settings.hpp"
 #include "duckdb/execution/operator/decide/decide_debug.hpp"
 #include "duckdb/optimizer/decide/direct/direct_solve.hpp"
 #include "duckdb/common/virtual_file_system.hpp"
@@ -426,7 +426,7 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 	config.extension_parameters = new_config.extension_parameters;
 	// DeciDB: register the DECIDE engine-tuning settings. None of them starts a
 	// diagnosis — only the DIAGNOSE statement prefix does that.
-	RegisterDecideDiagnosticOptions(config);
+	RegisterDecideSettings(config);
 	RegisterDirectSolve(config);
 	RegisterDecideDebug(config);
 	if (new_config.file_system) {

@@ -12,7 +12,6 @@ the DeciDB setting that ``L0`` mirrors.
 from __future__ import annotations
 
 import math
-import subprocess
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -103,19 +102,6 @@ def model(
 def test_two_gaps_is_the_room_test_keyed_decisions_states(expected):
     # suites/language/declarations/test_keyed_decisions.py writes it by hand: max(1e-3, 2e-4 * |objective|).
     assert TWO_GAPS.room(expected) == max(1e-3, 2e-4 * abs(expected))
-
-
-def test_l0_mirrors_the_default_of_decide_l0_tolerance(decidb_exe_path):
-    # A process of its own, on an in-memory database: no suite-log record.
-    done = subprocess.run(
-        [decidb_exe_path, ":memory:", "-noheader", "-list", "-c", "SELECT current_setting('decide_l0_tolerance')"],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr
-    assert float(done.stdout) == tolerance.L0
 
 
 # --------------------------------------------------------------------------- the forms

@@ -3,8 +3,8 @@
 EXPLAIN shows a clause as written, its canonical reading when that differs, and what the
 optimizer made of it: an auxiliary decision prints as the expression it stands for, and
 each rewrite leaves one account line under its clause. Every clause prints lower-case,
-`when c per K:` in front and a reducer's `by (G)` after it. DIAGNOSE, in the expanded
-slack scope, reports a `by`-grouped clause once per class the group's row stands for: per
+`when c per K:` in front and a reducer's `by (G)` after it. DIAGNOSE, at full
+detail, reports a `by`-grouped clause once per class the group's row stands for: per
 value of its `per` key, or per kept row when it has no `per` key (D28, ANR deck p. 16-17
 and 110).
 """
@@ -426,8 +426,8 @@ def _sql(clause: str, rows=T_ROWS) -> str:
         MAXIMIZE SUM(x)"""
 
 
-def _diagnose(cli, clause: str, scope: str = "expanded", rows=T_ROWS):
-    result = _diagnose_relation.run(cli, _sql(clause, rows), scope=scope)
+def _diagnose(cli, clause: str, detail: str = "full", rows=T_ROWS):
+    result = _diagnose_relation.run(cli, _sql(clause, rows), detail=detail)
     assert_no_internal_leak(result, clause)
     found = _diagnose_relation.rows(result)
     assert found and all(row["outcome"] == "infeasible" for row in found), result.stdout
@@ -447,7 +447,7 @@ def _key_text(values):
 
 _X, _Y = Var("x"), Var("y")
 _DEPOT, _REGION = ("depot",), ("region",)
-#: `x <= t.cap`: its bound reads data, so it is a virtual offset, per row when expanded.
+#: `x <= t.cap`: its bound reads data, so it is a virtual offset, per row at full detail.
 _CAP = data("x <= t.cap", lambda s: clause(le(_X, Col("cap") + s)), key=PER_ROW)
 _SIGNED = Decision("x", lb=float("-inf"))
 
@@ -458,12 +458,12 @@ def _knob(text, statement, key=GLOBAL, tier=edit):
     return tier(text, statement, key=key, label=label)
 
 
-def _judged(cli, solver, clause, knobs, scope="expanded", rows=T_ROWS, decisions=(Decision("x"),)):
+def _judged(cli, solver, clause, knobs, detail="full", rows=T_ROWS, decisions=(Decision("x"),)):
     """`_diagnose` of `clause`, its repair judged on the elastic program of `x <= t.cap AND <knobs>`. A query that
     writes a constant floor on `x` passes `_SIGNED` (D41)."""
-    found = _diagnose(cli, clause, scope, rows)
+    found = _diagnose(cli, clause, detail, rows)
     model = AnrModel(table_rows(T_COLUMNS, rows), list(decisions))
-    Elastic(model, [_CAP, *knobs], scope=scope).judge(solver, _sql(clause, rows), found)
+    Elastic(model, [_CAP, *knobs], detail=detail).judge(solver, _sql(clause, rows), found)
     return found
 
 
@@ -581,8 +581,8 @@ def test_every_grouped_clause_kind_reports_once_per_class(decidb_cli, oracle_sol
     statement, key, tier = _GROUPED_KINDS[clause_text]
     knobs = [_knob(clause_text, statement, key, tier)]
     assert _findings(_judged(decidb_cli, oracle_solver, clause_text, knobs)) == sorted(expected)
-    # The query scope still folds each clause into one edit.
-    folded = _findings(_judged(decidb_cli, oracle_solver, clause_text, knobs, scope="query"))
+    # Summary detail still folds each clause into one edit.
+    folded = _findings(_judged(decidb_cli, oracle_solver, clause_text, knobs, detail="summary"))
     assert len(folded) == 1 and folded[0][0] == "all", folded
 
 
@@ -599,7 +599,7 @@ def test_an_infinity_norm_echo_pastes_back(decidb_cli, oracle_solver):
         ]
     )
     knobs = [edit("x >= 12", lambda s: clause(ge(_X, 12 - s))), edit(text, norm)]
-    rows = _judged(decidb_cli, oracle_solver, f"x >= 12 AND {text}", knobs, "query", decisions=[_SIGNED])
+    rows = _judged(decidb_cli, oracle_solver, f"x >= 12 AND {text}", knobs, "summary", decisions=[_SIGNED])
     change = {row["clause"]: row["repair"] for row in rows}[text]
     _plan(decidb_cli, _sql(change))
 
@@ -650,9 +650,7 @@ def test_a_row_with_a_null_class_key_stands_for_no_class(decidb_cli, oracle_solv
 def test_a_per_key_that_is_null_on_every_kept_row_has_no_instance_to_diagnose(decidb_cli):
     """With every depot NULL there is no class, so the clause holds for none and the query is feasible."""
     rows = tuple((row[0], None) + row[2:] for row in T_ROWS)
-    result = _diagnose_relation.run(
-        decidb_cli, _sql("per t.depot: sum(x) by (t.region) >= 100", rows), scope="expanded"
-    )
+    result = _diagnose_relation.run(decidb_cli, _sql("per t.depot: sum(x) by (t.region) >= 100", rows), detail="full")
     found = _diagnose_relation.rows(result)
     assert [row["outcome"] for row in found] == ["feasible"], found
 
@@ -674,7 +672,7 @@ def test_a_group_keeps_its_name_when_a_later_clause_reads_its_key_on_more_rows(d
 @pytest.mark.smoke
 def test_the_query_scope_still_folds_a_clause_into_one_edit(decidb_cli):
     """The default scope reports one clause-level edit that applies to all, as before."""
-    findings = _findings(_diagnose(decidb_cli, "per t.depot: sum(x) by (t.region) >= 100", scope="query"))
+    findings = _findings(_diagnose(decidb_cli, "per t.depot: sum(x) by (t.region) >= 100", detail="summary"))
     assert findings == [("all", "change literal")], findings
 
 
@@ -730,7 +728,7 @@ def test_a_bound_folded_into_a_column_box_reports_per_class(decidb_cli, oracle_s
         decisions = [Decision("x")]
     found = _judged(decidb_cli, oracle_solver, clause_text, [knob], decisions=decisions)
     assert _findings(found) == sorted(expected)
-    folded = _findings(_judged(decidb_cli, oracle_solver, clause_text, [knob], "query", decisions=decisions))
+    folded = _findings(_judged(decidb_cli, oracle_solver, clause_text, [knob], "summary", decisions=decisions))
     assert len(folded) == 1 and folded[0][0] == "all", folded
 
 
@@ -750,7 +748,7 @@ def test_a_keyed_decision_bound_reports_per_class(decidb_cli, oracle_solver):
         SUCH THAT x <= t.cap AND per t.region: y <= sum(t.cap) by (t.region) - 100
               AND per t.region: y >= 0
         MAXIMIZE SUM(x)"""
-    result = _diagnose_relation.run(decidb_cli, sql, scope="expanded")
+    result = _diagnose_relation.run(decidb_cli, sql, detail="full")
     assert_no_internal_leak(result, "keyed y")
     rows = _diagnose_relation.edits(_diagnose_relation.rows(result))
     model = AnrModel(table_rows(T_COLUMNS, T_ROWS), [Decision("x"), Decision("y", key=_REGION, lb=float("-inf"))])
@@ -764,7 +762,7 @@ def test_a_keyed_decision_bound_reports_per_class(decidb_cli, oracle_solver):
         ),
         _knob("per t.region: y >= 0", lambda s: clause(ge(_Y, 0 - s), per=_REGION), _REGION),
     ]
-    Elastic(model, knobs, scope="expanded").judge(oracle_solver, sql, rows)
+    Elastic(model, knobs, detail="full").judge(oracle_solver, sql, rows)
     assert _findings(rows) == [
         ("E", "change literal"),
         ("W", "change literal"),
@@ -787,7 +785,7 @@ def test_a_declaration_keys_classes_are_named_by_their_values(decidb_cli, decide
     select = "SELECT shipmentID, ship, y"
     order = (declaration, from_clause()) if decide_first else (from_clause(), declaration)
     sql = f"{select} {order[0]} {order[1]} {tail}"
-    result = _diagnose_relation.run(decidb_cli, sql, scope="expanded")
+    result = _diagnose_relation.run(decidb_cli, sql, detail="full")
     assert_no_internal_leak(result, "declaration key")
     rows = _diagnose_relation.edits(_diagnose_relation.rows(result))
     assert sorted(row["applies_to"] for row in rows) == ["East", "West"], result.stdout
@@ -806,7 +804,7 @@ def test_a_kept_row_finding_offsets_the_bound_as_written(decidb_cli, oracle_solv
 
 
 @pytest.mark.parametrize(
-    "clause, query, expanded",
+    "clause, summary, full",
     [
         pytest.param(
             "per t.depot: sum(x) by (t.region) >= 'inf'::DOUBLE",
@@ -818,15 +816,15 @@ def test_a_kept_row_finding_offsets_the_bound_as_written(decidb_cli, oracle_solv
         pytest.param("per (): sum(x) >= 'inf'::DOUBLE", ["all"], ["all"], id="per-global"),
     ],
 )
-def test_an_unreachable_bound_names_its_classes(decidb_cli_gurobi, decidb_cli_highs, clause, query, expanded):
-    """In the expanded scope an unreachable bound names the values of its `per` key -- never the
-    `by` groups (E, W) -- and the groups of a clause with no `per` key; the query scope reports the
+def test_an_unreachable_bound_names_its_classes(decidb_cli_gurobi, decidb_cli_highs, clause, summary, full):
+    """At full detail an unreachable bound names the values of its `per` key -- never the
+    `by` groups (E, W) -- and the groups of a clause with no `per` key; summary detail reports the
     clause once. The model is answered before any backend, so both give the same names."""
     for cli in (decidb_cli_gurobi, decidb_cli_highs):
-        for scope, expected in (("query", query), ("expanded", expanded)):
-            rows = _diagnose(cli, clause, scope=scope)
+        for detail, expected in (("summary", summary), ("full", full)):
+            rows = _diagnose(cli, clause, detail=detail)
             assert all("<bound>" in row["repair"] and row["kind"] == "change literal" for row in rows), rows
-            assert sorted(row["applies_to"] for row in rows) == expected, (scope, rows)
+            assert sorted(row["applies_to"] for row in rows) == expected, (detail, rows)
 
 
 def test_an_absorbed_bound_shares_no_slack_with_a_composed_clause(decidb_cli, oracle_solver):
@@ -899,7 +897,7 @@ def test_a_dropped_ne_leaves_the_composed_clause_its_own_slack(decidb_cli, oracl
     was reported alone with a repair that left the composed clause broken. The written floor makes `x` signed
     (D41)."""
     text = f"{_NOT_NEGATIVE} AND {_COMPOSED} AND per row: x >= 18"
-    rows = _judged(decidb_cli, oracle_solver, text, _composed_knobs(), "query", decisions=[_SIGNED])
+    rows = _judged(decidb_cli, oracle_solver, text, _composed_knobs(), "summary", decisions=[_SIGNED])
     assert sorted(row["clause"] for row in rows) == [_COMPOSED, "x >= 18"], rows
 
 
@@ -913,8 +911,8 @@ def test_a_slack_a_hair_above_a_whole_number_reads_as_it(decidb_cli, oracle_solv
     assert len(composed) == 1 and _diagnose_relation.amount(composed[0]).is_integer(), rows
 
 
-#: A written bound that is neither a constant nor a query-wide value is a virtual offset (done.md, "Slack-scope
-#: policy"), per row when expanded.
+#: A written bound that is neither a constant nor a query-wide value is a virtual offset (done.md, "Detail
+#: policy"), per row at full detail.
 _OFFSET_BOUNDS = {
     "x > sum(x) by (t.region) + 3": lambda s: clause(gt(_X, reduce("sum", _X, by=_REGION) + 3 - s)),
     "x = 0.5 * sum(x) by (t.region) + 20": lambda s: clause(eq(_X, 0.5 * reduce("sum", _X, by=_REGION) + 20 + s)),
@@ -932,11 +930,11 @@ def test_an_offset_bound_keeps_its_operator_and_moves_the_right_way(decidb_cli, 
     """An offset over the written bound echoes the clause as written: a strict `>` stays
     strict -- its row was stepped onto the lattice, and the written bound moves by the same
     amount -- and an `=` moves by its signed slack, down here, since `0.5 * sum + 20` must
-    fall to meet each row. The query scope's edit binds when pasted back."""
+    fall to meet each row. Summary detail's edit binds when pasted back."""
     knob = data(clause_text, _OFFSET_BOUNDS[clause_text], key=PER_ROW)
     rows = _judged(decidb_cli, oracle_solver, clause_text, [knob])
     assert [row["clause"] for row in rows] == [clause_text] * len(T_ROWS), rows
-    folded = _judged(decidb_cli, oracle_solver, clause_text, [knob], "query")
+    folded = _judged(decidb_cli, oracle_solver, clause_text, [knob], "summary")
     assert [row["clause"] for row in folded] == [clause_text], folded
     _plan(decidb_cli, _sql(folded[0]["repair"]))
 
@@ -1006,7 +1004,7 @@ def _quadratic(text):
     ],
 )
 def test_a_quadratic_clause_reports_per_class(decidb_cli_gurobi, oracle_solver, clause_text, expected):
-    """A quadratic row keeps its own slack (I2.d) and, in the expanded scope, reports the
+    """A quadratic row keeps its own slack (I2.d) and, at full detail, reports the
     classes it stands for like any other row, each its own least amount (the elastic oracle). Gurobi only: a
     quadratic row."""
     rows = _judged(decidb_cli_gurobi, oracle_solver, clause_text, [_quadratic(clause_text)])
@@ -1014,23 +1012,23 @@ def test_a_quadratic_clause_reports_per_class(decidb_cli_gurobi, oracle_solver, 
 
 
 def test_a_quadratic_edit_over_every_group_names_none(decidb_cli_gurobi, oracle_solver):
-    """In the query scope `sum(power(x - 20, 2)) by (t.region) <= 4` is one edit over regions E and W, so it names no
+    """At summary detail `sum(power(x - 20, 2)) by (t.region) <= 4` is one edit over regions E and W, so it names no
     group, as a linear clause's edit does (ReadElasticEdits, the quadratic query-scope branch)."""
     text = "sum(power(x - 20, 2)) by (t.region) <= 4"
-    findings = _findings(_judged(decidb_cli_gurobi, oracle_solver, text, [_quadratic(text)], "query"))
+    findings = _findings(_judged(decidb_cli_gurobi, oracle_solver, text, [_quadratic(text)], "summary"))
     assert findings == [("all", "change literal")], findings
 
 
 def test_a_per_row_quadratic_clause_names_each_class(decidb_cli_gurobi):
     """`per t.depot: power(y - 20, 2) <= 4` over a decision keyed by depot is one quadratic row per depot (the
-    per-row quadratic site of SolverModel::Build). In the expanded scope D1 (y <= 10) and D3 (y <= 15) each fall
+    per-row quadratic site of SolverModel::Build). At full detail D1 (y <= 10) and D3 (y <= 15) each fall
     short and each finding names its depot."""
     sql = f"""
         SELECT id, y {table('t', T_COLUMNS, T_ROWS)}
         DECIDE per t.depot: y(INT)
         SUCH THAT y <= t.cap AND per t.depot: power(y - 20, 2) <= 4
         MAXIMIZE SUM(y)"""
-    rows = _diagnose_relation.rows(_diagnose_relation.run(decidb_cli_gurobi, sql, scope="expanded"))
+    rows = _diagnose_relation.rows(_diagnose_relation.run(decidb_cli_gurobi, sql, detail="full"))
     groups = sorted((row["applies_to"], row["kind"]) for row in _diagnose_relation.edits(rows))
     assert groups == [("D1", "change literal"), ("D3", "change literal")], rows
 
@@ -1040,7 +1038,7 @@ def test_diagnose_echo_of_a_decision_beside_its_reducer_pastes_back(decidb_cli, 
     and the suggested change binds when pasted back: a bare clause follows the scope rules (D30)."""
     echo = "x >= 0.5 * sum(x) + 1"
     knob = data(echo, lambda s: clause(ge(_X, 0.5 * reduce("sum", _X) + 1 - s)), key=PER_ROW)
-    rows = _judged(decidb_cli, oracle_solver, "per row: x >= 0.5 * sum(x) by () + 1", [knob], "query")
+    rows = _judged(decidb_cli, oracle_solver, "per row: x >= 0.5 * sum(x) by () + 1", [knob], "summary")
     assert [row["clause"] for row in rows] == [echo], rows
     _plan(decidb_cli, _sql(rows[0]["repair"]))
 
@@ -1049,7 +1047,7 @@ def test_diagnose_names_functions_as_the_scope_spellings_write_them(decidb_cli, 
     """A clause's echo prints its functions lower-case."""
     text = "when t.id = 1: abs(x - 50) <= 3"
     knob = edit(text, lambda s: clause(le(Abs(_X - 50), 3 + s), when=lambda row: row["id"] == 1))
-    rows = _judged(decidb_cli, oracle_solver, text, [knob], "query")
+    rows = _judged(decidb_cli, oracle_solver, text, [knob], "summary")
     assert [row["clause"] for row in rows] == [text], rows
 
 
@@ -1064,7 +1062,7 @@ def test_an_unreachable_bound_quotes_the_scope_in_front(decidb_cli_highs, clause
     """A bound no value can reach is named as it is written: the scope in front, not
     trailing after it with its colon. HiGHS cannot load such a row, so this is the
     verdict reached before any backend reads the model."""
-    rows = _diagnose(decidb_cli_highs, clause, scope="query")
+    rows = _diagnose(decidb_cli_highs, clause, detail="summary")
     assert [(row["clause"], row["kind"]) for row in rows] == [(quoted, "change literal")], rows
     assert "<bound>" in rows[0]["repair"], rows
 
@@ -1075,6 +1073,6 @@ def test_a_finding_names_a_class_by_its_value_wherever_its_row_lies(decidb_cli):
     sql = """
         SELECT id, x FROM (SELECT id, id // 2 AS k FROM range(5000) r(id)) t
         DECIDE x(BOOL) SUCH THAT per t.k: sum(x) by (t.k) >= 3 MAXIMIZE SUM(x)"""
-    rows = _diagnose_relation.rows(_diagnose_relation.run(decidb_cli, sql, scope="expanded"))
+    rows = _diagnose_relation.rows(_diagnose_relation.run(decidb_cli, sql, detail="full"))
     named = sorted(row["applies_to"] for row in _diagnose_relation.edits(rows))
     assert named == sorted(str(k) for k in range(2500)), named[:20]

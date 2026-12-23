@@ -23,7 +23,7 @@ prefix is implemented. The engines that compute the findings are in `../diagnost
   solve it describes.
 - **There is no options syntax** (`DIAGNOSE (VERBOSE) …`).
 - **Scoped clauses.** `clause` and `repair` quote clauses in the EXPLAIN style ([explain.md](explain.md#rendering)).
-  Under the `expanded` slack scope a clause reports once per class, kept row or variant it stands for, each named in
+  At `diagnose_detail` `full` a clause reports once per class, kept row or variant it stands for, each named in
   `applies_to` (guide §8.1).
 - **Data checks still raise.** An objective that would be produced more than once fails before solving, under DIAGNOSE
   as without it ([guide.md §7.3](guide.md#73-data-checks)). An empty set skips its instance (D68).

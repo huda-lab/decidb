@@ -169,7 +169,7 @@ that no name fits keeps its number.
 | `WHOLE` | 0.5 | a whole-number objective against the oracle's, which can sit off a whole number by its integrality tolerance |
 | `BIG_M` | 1.0 | the oracle's integrality tolerance times a big-M near 1e5, which TPC-H's money brings to MIN/MAX and bilinear rows |
 
-Beside the nine names the module holds `L0`, the default of `decide_l0_tolerance` (`norm(e, 0)` counts a row when
+Beside the nine names the module holds `L0`, the tolerance of `norm(e, 0)` (`norm(e, 0)` counts a row when
 `|e| >= L0`), which `suites/tooling/test_testkit_judge.py` checks against the binary; a register of constants measured
 on one direct-solve rule's cases (`N1_DIRECT_BALL`, `N1_OBJECTIVE`, `R4_OBJECTIVE`, `A2_SUBNORMAL`, and
 `N1_SOLVER`, twice `QUADRATIC`), kept at their measured values; and `TWO_GAPS`, the room of an objective where DeciDB

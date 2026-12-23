@@ -10,14 +10,14 @@ clause (a ``BETWEEN``, or an ``=`` on MIN or MAX, which is a range) has one part
 its own slack; an end whose bound reads data is a part of its own tier, ``(DATA, statement)``. A part the language oracle does not state (a product of decisions, ``IN``, ``norm(e, 0)``) is a
 ``Rows`` part: the recorder statements it adds.
 
-The program, in the slack scope the query runs in:
+The program, at the ``diagnose_detail`` the query runs at:
 
     outer:     min |G|                       (omitted drop-only groups)
     stage 1D:  D* = min Σ s_data             for fixed G
     stage 1E:  E* = min Σ αᵢ s_edit          subject to D ≤ D*, fixed G
 
-A slack is non-negative and uncapped; an ``=`` has two, and its amount is their signed difference. In the query
-scope a part has one slack, shared by every row it emits; in the expanded scope it has one per class of the knob's
+A slack is non-negative and uncapped; an ``=`` has two, and its amount is their signed difference. At summary
+detail a part has one slack, shared by every row it emits; at full detail it has one per class of the knob's
 ``key``. A decision's own domain (the default floor 0, a BOOLEAN's 0/1) is rigid; a written constant floor replaces
 the default one (D41), so a case with one states the decision signed and the floor as a knob.
 
@@ -83,7 +83,7 @@ class Rows:
 
 @dataclass(frozen=True)
 class Knob:
-    """A clause as written: its text as DIAGNOSE quotes it, its tier, its parts, and in the expanded scope the key
+    """A clause as written: its text as DIAGNOSE quotes it, its tier, its parts, and at full detail the key
     of its slack and the key values a finding applies to at a row (``label``)."""
 
     text: str
@@ -128,7 +128,7 @@ class Optimum:
     data: float
     edit: float | None
     slacks: dict = field(default_factory=dict)
-    #: The repair in the query scope, one ``(clause, amount)`` per dropped clause (amount None) and per moved part.
+    #: The repair at summary detail, one ``(clause, amount)`` per dropped clause (amount None) and per moved part.
     edits: list = field(default_factory=list)
 
 
@@ -222,14 +222,14 @@ def _split(text: str) -> tuple[str, str, str]:
 
 
 class Elastic:
-    """The elastic program of one query, in the ``query`` or ``expanded`` slack scope."""
+    """The elastic program of one query, at ``summary`` or ``full`` detail."""
 
-    def __init__(self, model: AnrModel, knobs: Sequence[Knob], *, scope: str = "query"):
-        assert scope in ("query", "expanded"), scope
+    def __init__(self, model: AnrModel, knobs: Sequence[Knob], *, detail: str = "summary"):
+        assert detail in ("summary", "full"), detail
         texts = [knob.text for knob in knobs]
         assert len(set(texts)) == len(texts), f"two knobs quote one text: {texts}"
         self.knobs = list(knobs)
-        self.scope = scope
+        self.detail = detail
         self.parts: list[_Part] = []
         slacks = []
         for k, knob in enumerate(knobs):
@@ -239,7 +239,7 @@ class Elastic:
                 if tier == DROP:
                     self.parts.append(_Part(knob, statement, None, None, sense, tier))
                     continue
-                key = knob.key if scope == "expanded" else GLOBAL
+                key = knob.key if detail == "full" else GLOBAL
                 # A strict comparison steps onto the whole numbers (D60), so its slack is whole too: the side it
                 # loosens is whole-numbered, and its least slack with it.
                 whole = VarType.INTEGER if sense in ("<", ">") else VarType.CONTINUOUS
@@ -339,7 +339,7 @@ class Elastic:
                 continue
             factor = Col(lambda row, p=part: weight(self._column(p.slack, index[id(row)])))
             body = Var(part.slack) + Var(part.minus) if part.minus else Var(part.slack)
-            key = part.knob.key if self.scope == "expanded" else GLOBAL
+            key = part.knob.key if self.detail == "full" else GLOBAL
             total = total + reduce("sum", factor * body, per=key)
         return total
 
@@ -361,7 +361,7 @@ class Elastic:
             if pins is not None and part.slack is not None:
                 index = self._index
                 value = Col(lambda row, p=part: pins.get(self._column(p.slack, index[id(row)]), 0.0))
-                key = part.knob.key if self.scope == "expanded" else GLOBAL
+                key = part.knob.key if self.detail == "full" else GLOBAL
                 clauses.append(clause(eq(self._slack(part), value), per=key))
         if budget is not None and self._has(DATA):
             clauses.append(clause(le(self._cost(DATA), budget), per=GLOBAL))
@@ -403,7 +403,7 @@ class Elastic:
         dropped, solution = best
         slacks = {f"{c.name}#{c.instance}": v for c, v in solution.values.items() if c.name.startswith("__slack")}
         edits = [(text, None) for text in dropped]
-        if self.scope == "query":
+        if self.detail == "summary":
             for part in self.parts:
                 amount = slacks.get(f"{part.slack}#0", 0.0) - slacks.get(f"{part.minus}#0", 0.0)
                 if part.slack and not TWO_GAPS.holds(amount, 0.0):
@@ -443,7 +443,7 @@ class Elastic:
                 for column in self._columns_of(part, finding):
                     prior = pins.setdefault(column, amount)
                     assert TWO_GAPS.holds(amount, prior), f"one slack of {knob.text!r} reads {prior} and {amount}"
-        if self.scope == "query":
+        if self.detail == "summary":
             assert len(set(named)) == len(named), f"a clause is named twice:\n{findings}"
         optimum = self.optimum(solver)
         assert len(dropped) == len(
@@ -467,10 +467,10 @@ class Elastic:
         raise AssertionError(f"the repair names a clause the model has not: {finding['clause']!r}")
 
     def _columns_of(self, part: _Part, finding: dict) -> list[str]:
-        """The slack column a finding reports: the part's one in the query scope; in the expanded scope the one at
+        """The slack column a finding reports: the part's one at summary detail; at full detail the one at
         the kept row it applies to (counted from 1), at the rows whose key values it lists, or the part's only one
         (``all``)."""
-        if self.scope == "query":
+        if self.detail == "summary":
             assert finding["applies_to"] == "all", finding
             return [f"{part.slack}#0"]
         applies_to = finding["applies_to"]

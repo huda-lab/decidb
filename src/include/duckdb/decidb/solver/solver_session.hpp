@@ -62,7 +62,7 @@ public:
 	virtual void SetInterruptPoll(std::function<bool()> poll) {
 	}
 
-	//! The relative MIP gap a solve may stop at (`decide_mip_gap`). Set before Solve(); both backends read it when
+	//! The relative MIP gap a solve may stop at (`decide_optimality_gap`). Set before Solve(); both backends read it when
 	//! they load the model, so it holds for every Continue() chunk too.
 	void SetMipGap(double gap) {
 		mip_gap = gap;

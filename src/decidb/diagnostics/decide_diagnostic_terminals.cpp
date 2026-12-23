@@ -155,7 +155,6 @@ DecideDiagnostic UnboundedTerminal(const SolverResult &solve_result, const VarIn
 DecideDiagnostic InfeasibleTerminal(ClientContext &context, const ElasticFormulation &elastic,
                                     SolverBackend backend, const SolveModelOptions &diagnostic_solve_options,
                                     bool negate_objective) {
-	auto diag_params = GetDecideDiagnosticParams(context);
 	auto solve_diagnostic_model = [backend, diagnostic_solve_options](const SolverModel &m) {
 		SolverResult result;
 		try {
@@ -192,7 +191,8 @@ DecideDiagnostic InfeasibleTerminal(ClientContext &context, const ElasticFormula
 	if (ModelHoldsNumberOutOfRange(elastic_model)) {
 		DecideNumberWarningState::Of(context).Say();
 	}
-	InfeasibleDiagnosisInput diag_input {elastic_model, diag_params, solve_diagnostic_model, negate_objective};
+	InfeasibleDiagnosisInput diag_input {elastic_model, GetDiagnoseDetail(context), solve_diagnostic_model,
+	                                     negate_objective};
 	diag = DiagnoseInfeasible(diag_input);
 	// The engine reads every status it gets: a solve it can do without (the tie-break, the
 	// certificate of a printed amount) keeps the repair it already has. So a repair it

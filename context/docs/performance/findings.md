@@ -228,7 +228,7 @@ The medium-tier sweep (`results/pipeline_profile_medium.csv`) peaks at 6,525 MiB
 ## Measured design choices
 
 Each item is a design the code has. Where it is measured on the spans the code emits, the figures compare it with the
-alternative it replaced on the same query and machine: alternative → current. Unless stated: measured from 2026-10-30 on Gurobi with `DECIDB_TIME_LIMIT=3`, medians of three
+alternative it replaced on the same query and machine: alternative → current. Unless stated: measured from 2026-10-30 on Gurobi with a time limit of 3 s, medians of three
 interleaved runs beside other work (load 8-18, single spans swing up to 3x).
 
 - **Q8's keyed mapping.** Group ids come from DuckDB's aggregate hash table, labels are formatted only for the groups a

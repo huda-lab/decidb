@@ -43,9 +43,9 @@ WHOLE: Final = 0.5
 #: The oracle's integrality tolerance times a big-M near 1e5, which TPC-H's money brings to MIN/MAX and bilinear rows.
 BIG_M: Final = 1.0
 
-#: The default of ``decide_l0_tolerance`` (``DECIDE_L0_TOLERANCE_DEFAULT``, src/decidb/diagnostics/
-#: decide_diagnostic.cpp): ``norm(e, 0)`` counts a row when ``|e| >= L0`` (context/docs/language/guide.md). A mirror of
-#: DeciDB's setting, which suites/tooling/test_testkit_judge.py checks against the binary.
+#: ``DECIDE_L0_TOLERANCE`` (src/optimizer/decide/decide_rewrite_norm_in.cpp): ``norm(e, 0)`` counts a row when
+#: ``|e| >= L0`` (context/docs/language/guide.md). A mirror of DeciDB's constant, which
+#: suites/language/reducers/test_norm.py checks against the binary.
 L0: Final = 1e-4
 
 # The register: constants measured on one rule's cases (context/docs/direct_solve/rules/), kept at their values.

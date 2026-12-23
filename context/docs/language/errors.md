@@ -215,7 +215,7 @@ states what is wrong, and stops.
 
 | Message | Kind |
 |---|---|
-| A setting out of range: `decide_frame_limit must be >= 1; got 0.`, `decide_mip_gap must be >= 0; got -1.`, `decide_l0_tolerance must be at least 1e-5; got 1e-7`, `diagnose_decide_infeasible_slack_scope must be 'query' or 'expanded'; got 'x'`, and the same form for the other `diagnose_decide_*` settings | Invalid Input |
+| A setting out of range: `decide_frame_limit must be >= 1; got 0.`, `decide_time_limit must be > 0; got 0.0`, `decide_optimality_gap must be >= 0; got -1.0`, `diagnose_detail must be 'summary' or 'full'; got 'x'` | Invalid Input |
 | `decide_direct_solve must be off, auto, or require` | Invalid Input |
 | The messages of `decide_direct_solve = 'require'`, `DECIDB_FORCE_SOLVER` and a disabled `decide_optimizer` (§3) | Invalid Input |
 | The solver outcomes and the Gurobi environment (§4) | Invalid Input |

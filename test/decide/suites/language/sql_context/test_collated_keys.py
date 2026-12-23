@@ -122,7 +122,7 @@ def test_a_variant_is_named_by_its_class_s_least_spelling(decidb_cli, order):
     rows = ((1, "a", 1, 5.0), (2, "A", 3, 4.0))
     rows = tuple(rows[i] for i in order)
     sql = f"SELECT id, y {_source(rows)} DECIDE per t.g: y(INT) SUCH THAT per t.g: y <= t.cap - 2 MAXIMIZE SUM(y)"
-    found = _diagnose_relation.rows(_diagnose_relation.run(decidb_cli, sql, scope="expanded"))
+    found = _diagnose_relation.rows(_diagnose_relation.run(decidb_cli, sql, detail="full"))
     assert [row["applies_to"] for row in found if row["clause"] != "NULL"] == ["(A, 1)"], found
 
 
@@ -199,7 +199,7 @@ def _assert_every_finding_names_b(cli, clauses):
     sql = f"""
         SELECT id, x FROM (SELECT id, g COLLATE NOCASE AS g FROM {values(SPELLING_ROWS, 'v', ('id', 'g'))}) t
         DECIDE x(BOOL) SUCH THAT {clauses[0]} AND {clauses[1]} MAXIMIZE SUM(x)"""
-    rows = _diagnose_relation.rows(_diagnose_relation.run(cli, sql, scope="expanded"))
+    rows = _diagnose_relation.rows(_diagnose_relation.run(cli, sql, detail="full"))
     groups = sorted((row["clause"], row["applies_to"]) for row in rows if row["clause"] != "NULL")
     assert groups == sorted([(NARROW, "B"), (WIDE, "B")]), rows
 
@@ -217,7 +217,7 @@ def test_a_finding_spells_a_group_by_its_least_spelling_when_a_later_row_holds_i
     sql = f"""
         SELECT id, x FROM (SELECT id, g COLLATE NOCASE AS g FROM {values(rows, 'v', ('id', 'g'))}) t
         DECIDE x(BOOL) SUCH THAT per t.g: sum(x) >= 4 MAXIMIZE SUM(x)"""
-    found = _diagnose_relation.rows(_diagnose_relation.run(decidb_cli, sql, scope="expanded"))
+    found = _diagnose_relation.rows(_diagnose_relation.run(decidb_cli, sql, detail="full"))
     assert [row["applies_to"] for row in found if row["clause"] != "NULL"] == ["B"], found
 
 
@@ -497,7 +497,7 @@ class TestACollatedOrderKey:
     def test_a_variant_is_named_by_its_positions_least_spelling(self, decidb_cli, rows):
         """Each position is its own variant of the class, and DIAGNOSE names it `(g, A)` in either row order."""
         source = f"""(SELECT id, 'g' AS g, k COLLATE NOCASE AS k, v FROM {values(rows, 'r', ('id', 'k', 'v'))}) t"""
-        sql = f"""PRAGMA diagnose_decide_infeasible_slack_scope='expanded';
+        sql = f"""PRAGMA diagnose_detail='full';
             DIAGNOSE SELECT id, y FROM {source} DECIDE per t.g: y(INT)
             SUCH THAT per t.g: y = at(previous else 5: t.v) over (t.k) MAXIMIZE sum(y)"""
         result = decidb_cli.execute_raw(sql)

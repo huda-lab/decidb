@@ -163,7 +163,7 @@ def _per_group_max_oracle(text, weight):
     return model, written, Objective(ObjSense.MAXIMIZE, reduce("sum", x))
 
 
-def _per_group_floor(groups, floor, scope="query", name="x"):
+def _per_group_floor(groups, floor, detail="summary", name="x"):
     """`DECIDE <name>(BOOL) SUCH THAT per grp: sum(<name>) by (grp) >= <floor>` over one row per entry of `groups`,
     its `grp`: the elastic program."""
     x = Var(name)
@@ -175,7 +175,7 @@ def _per_group_floor(groups, floor, scope="query", name="x"):
         key=("grp",),
         label=lambda row: listed(row["grp"]),
     )
-    return Elastic(model, [knob], scope=scope)
+    return Elastic(model, [knob], detail=detail)
 
 
 def _sum_floor(n, floor):
@@ -870,7 +870,7 @@ class TestDiagnosticsRelation:
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_per_group_query_mode_folds_to_one_edit(self, mode_cli, oracle_solver):
-        """T3 query mode (default): a per aggregate `per grp: sum(x) by (grp) >= 5` is ONE
+        """T3 summary detail (default): a per aggregate `per grp: sum(x) by (grp) >= 5` is ONE
         SQL literal the user edits, so all groups fold into a single clause-level edit — the
         shared slack is the max overshoot across groups. Group 'a' (2 BOOLEAN x, max 2) needs
         3; group 'b' (3 x, max 3) needs 2; the fold reports the max,
@@ -887,12 +887,12 @@ class TestDiagnosticsRelation:
         rows = _rows(result)
         (folded,) = _clause_edits(rows)
         assert folded["kind"] == "change literal"
-        # No per-group breakdown in query mode: the clause is one folded edit that applies to all.
+        # No per-group breakdown at summary detail: the clause is one folded edit that applies to all.
         assert folded["applies_to"] == "all"
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_infeasible_per_group_expanded_mode_reports_per_group(self, mode_cli, oracle_solver):
-        """T3 expanded mode: the same per aggregate breaks out per group — group 'a' loosens
+    def test_infeasible_per_group_full_detail_reports_per_group(self, mode_cli, oracle_solver):
+        """T3 full detail: the same per aggregate breaks out per group — group 'a' loosens
         to >= 2 (amount 3), group 'b' to >= 3 (amount 2) — each applying to its group's
         key value. This is the per-group profile the query fold summarizes."""
         cli = mode_cli
@@ -900,7 +900,7 @@ class TestDiagnosticsRelation:
             "SELECT id, x FROM (VALUES (1,'a'),(2,'a'),(3,'b'),(4,'b'),(5,'b')) t(id, grp) "
             "DECIDE x(BOOL) SUCH THAT per grp: sum(x) by (grp) >= 5 MAXIMIZE SUM(x)"
         )
-        result = _diagnose(cli, sql, scope="expanded")
+        result = _diagnose(cli, sql, detail="full")
 
         rows = _rows(result)
         assert {r["outcome"] for r in rows} == {"infeasible"}
@@ -914,10 +914,10 @@ class TestDiagnosticsRelation:
         by_group = {e["applies_to"]: e for e in edits}
         assert set(by_group) == {"a", "b"}
         assert by_group["a"]["kind"] == "change literal"
-        _per_group_floor(["a", "a", "b", "b", "b"], 5, "expanded").judge(oracle_solver, sql, _flat(result))
+        _per_group_floor(["a", "a", "b", "b", "b"], 5, "full").judge(oracle_solver, sql, _flat(result))
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_infeasible_per_group_expanded_mode_preserves_empty_string_group(self, mode_cli, oracle_solver):
+    def test_infeasible_per_group_full_detail_preserves_empty_string_group(self, mode_cli, oracle_solver):
         """B4: an empty-string per key is a real group value, not the ungrouped case. Its bare text is empty, so
         `applies_to` writes it as SQL does, `''`."""
         cli = mode_cli
@@ -925,14 +925,14 @@ class TestDiagnosticsRelation:
             "SELECT id, x FROM (VALUES (1,''),(2,'a')) t(id, grp) "
             "DECIDE x(BOOL) SUCH THAT per grp: sum(x) by (grp) >= 2 MAXIMIZE SUM(x)"
         )
-        result = _diagnose(cli, sql, scope="expanded")
+        result = _diagnose(cli, sql, detail="full")
 
         rows = _rows(result)
         edits = _clause_edits(rows)
         by_group = {e["applies_to"]: e for e in edits}
         assert set(by_group) == {"''", "a"}
         assert by_group["''"]["kind"] == "change literal"
-        _per_group_floor(["", "a"], 2, "expanded").judge(oracle_solver, sql, _flat(result))
+        _per_group_floor(["", "a"], 2, "full").judge(oracle_solver, sql, _flat(result))
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_relation_key_names_a_null_and_the_string_null_as_two_classes(self, mode_cli):
@@ -944,7 +944,7 @@ class TestDiagnosticsRelation:
             "SELECT tag, x FROM (VALUES (NULL), ('NULL')) D(tag) "
             "DECIDE x(BOOL) SUCH THAT per D: sum(x) by (D) >= 2 MAXIMIZE SUM(x)"
         )
-        result = _diagnose(cli, sql, scope="expanded")
+        result = _diagnose(cli, sql, detail="full")
 
         groups = [r["applies_to"] for r in _clause_edits(_flat(result))]
         assert sorted(groups) == ["'NULL'", "NULL"], groups
@@ -958,7 +958,7 @@ class TestDiagnosticsRelation:
             "SELECT tag, x FROM (VALUES (NULL), ('NULL')) D(tag) "
             "DECIDE x(BOOL) SUCH THAT per tag: sum(x) by (tag) >= 2 MAXIMIZE SUM(x)"
         )
-        result = _diagnose(cli, sql, scope="expanded")
+        result = _diagnose(cli, sql, detail="full")
 
         assert [r["applies_to"] for r in _clause_edits(_flat(result))] == ["'NULL'"]
 
@@ -1136,7 +1136,7 @@ class TestDiagnosticsRelation:
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_data_rhs_query_mode_virtual_offset(self, mode_cli, oracle_solver):
-        """T3 query mode (default): a per-row data RHS (`x >= hi`) has no literal to loosen,
+        """T3 summary detail (default): a per-row data RHS (`x >= hi`) has no literal to loosen,
         so the clause reports ONE virtual query offset `x >= hi - delta` (delta = max
         overshoot) of kind `add offset`, not a dead-end conflict. The RHS
         column name `hi` is carried through so the suggestion names it."""
@@ -1156,13 +1156,13 @@ class TestDiagnosticsRelation:
         )
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_infeasible_data_rhs_expanded_mode_per_row_profile(self, mode_cli, oracle_solver):
-        """T3 expanded mode: the same data RHS stays per-row, so each conflicting row is a
+    def test_infeasible_data_rhs_full_detail_per_row_profile(self, mode_cli, oracle_solver):
+        """T3 full detail: the same data RHS stays per-row, so each conflicting row is a
         separate profile entry applying to its row (a debug view of which generated rows are tight),
         not a single virtual offset. Here two rows with distinct caps (5, 7) each surface."""
         cli = mode_cli
         sql = "SELECT id, x FROM (VALUES (1,5),(2,7)) t(id, hi) " "DECIDE x(BOOL) SUCH THAT x >= hi MAXIMIZE SUM(x)"
-        result = _diagnose(cli, sql, scope="expanded")
+        result = _diagnose(cli, sql, detail="full")
 
         rows = _rows(result)
         assert {r["outcome"] for r in rows} == {"infeasible"}
@@ -1173,7 +1173,7 @@ class TestDiagnosticsRelation:
         x = Var("x")
         model = AnrModel([{"id": 1, "hi": 5}, {"id": 2, "hi": 7}], [Decision("x", var_type=VarType.BINARY)])
         knob = data("x >= hi", lambda s: clause(ge(x, Col("hi") - s)), key=PER_ROW)
-        Elastic(model, [knob], scope="expanded").judge(oracle_solver, sql, _flat(result))
+        Elastic(model, [knob], detail="full").judge(oracle_solver, sql, _flat(result))
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_infeasible_data_rhs_tier_prefers_editable_edit(self, mode_cli, oracle_solver):
@@ -1477,7 +1477,7 @@ class TestDiagnosticsRelation:
     @pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi"], indirect=["mode_cli"])
     def test_infeasible_quadratic_clause_over_rows_is_one_finding_in_the_query_scope(self, mode_cli, oracle_solver):
         """BUG-10: `power(x - 20, 2) <= 4` makes one quadratic row per kept row, and rows of one clause share a
-        slack as linear rows do, so the query scope reports the clause once. The expanded scope still names each row."""
+        slack as linear rows do, so summary detail reports the clause once. Full detail still names each row."""
         cli = mode_cli
         sql = (
             "SELECT id, x FROM (VALUES (1), (2)) t(id) "
@@ -1501,8 +1501,8 @@ class TestDiagnosticsRelation:
         Elastic(model, knobs).judge(oracle_solver, sql, _flat(_diagnose(cli, sql)))
 
         quoted = "power(x - 20, 2) <= 4"
-        expanded = [r for r in _flat(_diagnose(cli, sql, scope="expanded")) if r["clause"] == quoted]
-        assert [(r["clause"], r["applies_to"]) for r in expanded] == [(quoted, "1"), (quoted, "2")]
+        full = [r for r in _flat(_diagnose(cli, sql, detail="full")) if r["clause"] == quoted]
+        assert [(r["clause"], r["applies_to"]) for r in full] == [(quoted, "1"), (quoted, "2")]
 
     @pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi"], indirect=["mode_cli"])
     def test_infeasible_strict_quadratic_requotes_typed_literal(self, mode_cli, oracle_solver):
@@ -1916,19 +1916,17 @@ class TestDiagnosticsRelation:
         assert_error_text(out.stderr, kind="Catalog Error", at="diagnose_decide_removal_bigm")
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_slack_scope_pragma_validation(self, mode_cli):
-        """T3: the slack-scope pragma accepts only query|expanded (case-insensitive,
+    def test_diagnose_detail_validation(self, mode_cli):
+        """T3: `diagnose_detail` accepts only summary|full (case-insensitive,
         normalized to lowercase), and rejects anything else at SET time."""
         cli = mode_cli
         # Valid values normalize to lowercase.
         ok = cli.execute_script(
-            ".mode csv\n"
-            "PRAGMA diagnose_decide_infeasible_slack_scope='EXPANDED';\n"
-            "SELECT current_setting('diagnose_decide_infeasible_slack_scope') AS s;\n"
+            ".mode csv\n" "PRAGMA diagnose_detail='FULL';\n" "SELECT current_setting('diagnose_detail') AS s;\n"
         )
-        assert "expanded" in ok.stdout
+        assert "full" in ok.stdout
         # An unknown value is rejected at SET time.
-        bad = cli.execute_script("PRAGMA diagnose_decide_infeasible_slack_scope='bogus';\nSELECT 1;\n")
+        bad = cli.execute_script("PRAGMA diagnose_detail='bogus';\nSELECT 1;\n")
         assert_error_text(bad.stderr, kind="Invalid Input Error", at="bogus")
 
     @pytest.mark.parametrize("mode_cli", ["decidb_cli_gurobi"], indirect=["mode_cli"])
@@ -2445,12 +2443,12 @@ class TestUnreachableBound:
         )
         rows = _rows(_diagnose(cli, sql))
         assert {r["outcome"] for r in rows} == {"infeasible"}
-        # In the query scope the clause is one finding, as the user wrote it.
+        # At summary detail the clause is one finding, as the user wrote it.
         clause = "per g: min(x) by (g) <= -inf"
         assert [(r["clause"], r["applies_to"]) for r in rows] == [(clause, "all")], rows
-        # The expanded scope names the group that fails, as its own column rather than a
+        # Full detail names the group that fails, as its own column rather than a
         # suffix baked into the clause text; group 1 is satisfiable and is not implicated.
-        rows = _rows(_diagnose(cli, sql, scope="expanded"))
+        rows = _rows(_diagnose(cli, sql, detail="full"))
         assert [(r["clause"], r["applies_to"]) for r in rows] == [(clause, "0")], rows
 
     @pytest.mark.parametrize("mode_cli", _INF_BACKENDS, indirect=["mode_cli"])

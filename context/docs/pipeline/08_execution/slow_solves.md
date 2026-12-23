@@ -21,7 +21,7 @@ There is no setting for it:
 | user pressed Ctrl-C, nothing found | one interrupt error, `DECIDE stopped at your request before finding a solution.` |
 
 **Shared time limit (both backends).** The per-solve wall-clock cap is
-`ResolveDecideTimeLimit()` (300 s unless `DECIDB_TIME_LIMIT` overrides it), the one
+the setting `decide_time_limit` (300 s by default), the one
 limit both backends apply: [`../07_solver/done.md`](../07_solver/done.md) §2, "Time limits".
 
 ## Settled timeout policy
@@ -190,10 +190,10 @@ the query. It also stops the running solve at the backend's next check (rather t
   (a 25 ms-polling sleeper), and the price of Ctrl-C working on any query. Internal
   diagnostic re-solves (the `INF_OR_UNBD` probe, and through `SolvePreparedModel` the
   unbounded ray fallback and the infeasible elastic passes) reuse the same interrupt poll,
-  with their own smaller budget (`ResolveDecideDiagnosticTimeLimit`,
+  with their own smaller budget (`MakeDiagnosticSolveOptions`,
   `min(60s, primary solve limit)`).
 
-**Every continue restarts the timer.** Each chunk is a fresh `ResolveDecideTimeLimit()`
+**Every continue restarts the timer.** Each chunk is a fresh `decide_time_limit`
 budget; the operator tracks *cumulative* elapsed and re-prints the report every boundary
 (elapsed climbs 1s → 2s → 3s …). Both backends honor a **per-call** limit and **resume**
 (not restart) the MIP search after a time-limit stop, so `Continue()` just re-runs with a
@@ -228,7 +228,7 @@ in ~1s) drives path 1; a seeded random market-split (feasibility-hard, no incumb
 within the limit) drives path 2; the report is checked free of solver jargon.
 
 Timeout honesty (`TestNonMipTimeoutHonesty`): a 200k-var LP (both backends) and a
-convex QP (Gurobi-only) at `DECIDB_TIME_LIMIT=0.001` assert that no proven-bound output
+convex QP (Gurobi-only) at a 1 ms limit assert that no proven-bound output
 is fabricated — no "within …% of the best possible" line and no `1e+100` / `nan` in the
 output — while a MIP-timeout regression case asserts the real bound + closeness still
 appear.
@@ -244,7 +244,7 @@ correctness is covered by manual/oracle checks (the timing window that both back
 time-out-then-finish quickly is too narrow for a stable CI assertion). Instances are
 sized with margin so the asserted branch is stable across machines.
 
-First-solve Ctrl-C (`TestSlowFirstSolveInterrupt`): a **generous** `DECIDB_TIME_LIMIT` (20s) keeps the first boundary
+First-solve Ctrl-C (`TestSlowFirstSolveInterrupt`): a **generous** `decide_time_limit` (20s) keeps the first boundary
 far away, so a fast stop after a ~1s SIGINT proves the *first solve itself* was interrupted mid-solve (a boundary-only
 path would wait out ~19s). Assertions: the incumbent comes back with the **"stopped at your request"** wording (not
 "time limit") + caveat, rc 0, latency < 5s; an interrupt on the market-split (nothing found yet) raises the one

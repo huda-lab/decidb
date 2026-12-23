@@ -160,7 +160,7 @@ void GurobiSession::Load(const SolverModel &ilp) {
 		                            guard.env ? StringUtil::Format(": %s", api.geterrormsg(guard.env)) : string());
 	}
 	api.setintparam(guard.env, "OutputFlag", std::getenv("DECIDB_PROFILE_SOLVER_LOG") ? 1 : 0);
-	// By default a query answers with the optimum (`decide_mip_gap` = 0), not an incumbent within Gurobi's default
+	// By default a query answers with the optimum (`decide_optimality_gap` = 0), not an incumbent within Gurobi's default
 	// relative gap of 1e-4: on a 1.6M-row selection that default returned objectives up to 0.005% short of the
 	// optimum, different on every run. A user who accepts a near-optimal answer sets the gap. HiGHS reads the same
 	// value (`mip_rel_gap` in HighsSession::Load). A solve that cannot close the gap in time stops at the time limit

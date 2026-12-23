@@ -18,7 +18,7 @@ It takes no options. Its constants sit at the top of the file:
 | `DATABASE` | `"large"` | which `benchmark/decide/databases/{DATABASE}.db` to run on, and which coefficient tier fills the placeholders |
 | `BACKENDS` | `gurobi`, `highs` | each run forces one with `DECIDB_FORCE_SOLVER` |
 | `REPEATS` | 3 | passes over the whole query set |
-| `SOLVER_SECONDS` | 300 | the solver's own time limit (`DECIDB_TIME_LIMIT`); reaching it is a result |
+| `SOLVER_SECONDS` | 300 | the solver's own time limit (`decide_time_limit`); reaching it is a result |
 | `PROCESS_SECONDS` | 420 | hard stop for one process, so one query cannot hang the sweep |
 
 The databases come from `make decide-bench-setup` ([tpch_suite.md](tpch_suite.md)). The profiler resumes: rows already
@@ -49,8 +49,8 @@ Each (query, backend, repeat) is one fresh `decidb` process on the database, ope
 then `SELECT count(*) FROM result`. CTAS makes the engine produce every output row without formatting millions of them
 for a terminal. `query_s` is the CLI's reported wall time for that statement, not a sum of spans.
 
-The child environment drops every inherited `DECIDB_*` variable, then sets `DECIDB_FORCE_SOLVER`,
-`DECIDB_TIME_LIMIT` and `DECIDB_PROFILE=1`. A run cannot fall back to a backend other than the one
+The child environment drops every inherited `DECIDB_*` variable, then sets `DECIDB_FORCE_SOLVER`
+and `DECIDB_PROFILE=1`; the time limit is a `SET` before the measured statement. A run cannot fall back to a backend other than the one
 being measured.
 
 `DECIDB_PROFILE=1` makes the engine print one JSON line per span event to stderr. The script prints
@@ -98,7 +98,7 @@ Each run records the row count of `result` (the `rows` column). After the sweep,
 the optima of each query: over every `ok` run that reports an objective, on both backends and all repeats (rows loaded
 on resume included), the largest objective minus the smallest must be at most `1e-6 * max(1, |objective|)`, with the
 largest `|objective|` among them.
-An `ok` run is a proven optimum of the same model (`decide_mip_gap` defaults to 0), so two optima can differ
+An `ok` run is a proven optimum of the same model (`decide_optimality_gap` defaults to 0), so two optima can differ
 only by the feasibility tolerance DeciDB sets (`DECIDE_FEASIBILITY_TOLERANCE`, 1e-6), relative to the objective's
 size; `max(1, ...)` keeps it absolute near zero. Runs stopped at a limit report an incumbent, not an optimum, and are
 skipped. The script prints each disagreeing query with every run's (backend, repeat, objective); it never stops the

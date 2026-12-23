@@ -11,7 +11,7 @@
 
 #include "duckdb/decidb/solver/decide_solve.hpp"
 #include "duckdb/decidb/diagnostics/decide_diagnostic.hpp"
-#include "duckdb/decidb/solver/solver_config.hpp"
+#include "duckdb/decidb/decide_settings.hpp"
 #include "duckdb/common/profiler.hpp"
 #include "duckdb/execution/executor.hpp"
 #include "duckdb/main/decide_number_warning.hpp"
@@ -208,16 +208,15 @@ DecideSolveOutcome SolveDecide(ClientContext &context, SolverInput &input, const
 	bool want_session = can_prompt;
 	// The first solve chunk uses the same per-chunk budget every Continue() chunk will,
 	// so elapsed climbs in even multiples (300s, 600s, ...) across the loop.
-	solve_options.time_limit_seconds = ResolveDecideTimeLimit();
-	solve_options.mip_gap = GetDecideMipGap(context);
+	solve_options.time_limit_seconds = GetDecideTimeLimit(context);
+	solve_options.mip_gap = GetDecideOptimalityGap(context);
 	// Ctrl-C cuts the solve short and returns the best-so-far instead of aborting the
 	// query — also ordinary execution behaviour, so the poll is installed unconditionally.
 	// Both backends honor it mid-solve.
 	solve_options.interrupt_poll = [&context]() {
 		return context.interrupted.load();
 	};
-	outcome.diagnostic_options.time_limit_seconds = ResolveDecideDiagnosticTimeLimit(solve_options.time_limit_seconds);
-	outcome.diagnostic_options.interrupt_poll = solve_options.interrupt_poll;
+	outcome.diagnostic_options = MakeDiagnosticSolveOptions(solve_options);
 
 	// Retained only when a continue-capable timeout mode is active: the live warm
 	// solver, so the TIME_LIMIT terminal can Continue() it for more wall-clock.
@@ -256,7 +255,7 @@ DecideSolveOutcome SolveDecide(ClientContext &context, SolverInput &input, const
 		// search resumes, elapsed accumulates. On stop, a usable incumbent is returned
 		// as a SUCCESSFUL result (with a plain stderr caveat that it is not proven
 		// best); no incumbent falls to the plain timeout error.
-		double chunk = ResolveDecideTimeLimit();
+		const double chunk = solve_options.time_limit_seconds;
 		double cum_elapsed = solve_wall_timer.Elapsed();
 		double cum_budget = chunk;
 

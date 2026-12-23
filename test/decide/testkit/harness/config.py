@@ -36,6 +36,17 @@ DIRECT_SOLVE_ENV: Final = "DECIDB_TEST_DIRECT_SOLVE"
 #: one row at a time. A test that sets ``decide_debug`` itself wins.
 DECIDE_DEBUG_ENV: Final = "DECIDB_TEST_DECIDE_DEBUG"
 
+#: Environment variable that sets ``decide_time_limit``, in seconds, for every query this wrapper runs.
+TIME_LIMIT_ENV: Final = "DECIDB_TEST_TIME_LIMIT"
+
+#: The variables that set a DeciDB setting for every query of a wrapper, each with its setting. The wrapper sets them in
+#: SQL when the process starts (``DeciDBCli._setting_args``); DeciDB reads none of the variables.
+SETTING_ENVS: Final = (
+    (DIRECT_SOLVE_ENV, "decide_direct_solve"),
+    (DECIDE_DEBUG_ENV, "decide_debug"),
+    (TIME_LIMIT_ENV, "decide_time_limit"),
+)
+
 #: Environment variable that says where DeciDB states a construct natively rather than lowering it (``Native``). DeciDB
 #: reads it itself, once per process (``src/decidb/solver/solver_registry.cpp``); unset, it is ``on``.
 NATIVE_CONSTRUCTS_ENV: Final = "DECIDB_NATIVE_CONSTRUCTS"

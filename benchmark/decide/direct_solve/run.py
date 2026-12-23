@@ -140,7 +140,7 @@ def profile_pair(db, direct_sql, hand_sql, threads, repeats, timeout, scratch):
             lines.append(f"PRAGMA enable_profiling='json'; PRAGMA profiling_output='{scratch}/{side}{i}.json';")
             lines.append(sql)
             lines.append("PRAGMA disable_profiling;")
-    env = {k: v for k, v in os.environ.items() if k not in ("DECIDB_FORCE_SOLVER", "DECIDB_TIME_LIMIT")}
+    env = {k: v for k, v in os.environ.items() if k != "DECIDB_FORCE_SOLVER"}
     env["DECIDB_PROFILE"] = "1"
     try:
         proc = subprocess.run(
@@ -245,13 +245,12 @@ def run(db, mode, sql, timeout):
     """One fresh process. Returns (wall seconds, peak MiB, status, stdout, stderr); status is None when the run
     finished."""
     setting = "off" if mode in SOLVERS else "require"
-    env = {
-        k: v for k, v in os.environ.items() if k not in ("DECIDB_FORCE_SOLVER", "DECIDB_PROFILE", "DECIDB_TIME_LIMIT")
-    }
+    env = {k: v for k, v in os.environ.items() if k not in ("DECIDB_FORCE_SOLVER", "DECIDB_PROFILE")}
+    settings = f"SET decide_direct_solve='{setting}'; SET threads=32;"
     if mode in SOLVERS:
         env["DECIDB_FORCE_SOLVER"] = mode
         env["DECIDB_PROFILE"] = "1"
-        env["DECIDB_TIME_LIMIT"] = str(timeout * 2)  # `--timeout` decides, not DeciDB's default limit of 300 s
+        settings += f" SET decide_time_limit={timeout * 2};"  # `--timeout` decides, not DeciDB's default limit of 300 s
     command = [
         "/usr/bin/time",
         bench.get_time_flag(),
@@ -261,7 +260,7 @@ def run(db, mode, sql, timeout):
         "-noheader",
         "-csv",
         "-c",
-        f"SET decide_direct_solve='{setting}'; SET threads=32; {sql}",
+        f"{settings} {sql}",
     ]
     start = time.perf_counter()
     proc = subprocess.Popen(

@@ -77,7 +77,7 @@ struct MultiVarRow {
 	idx_t repair_group_id = DConstants::INVALID_INDEX;
 	ElasticShape shape = ElasticShape::PER_ROW_DATA;
 	idx_t group_key = DConstants::INVALID_INDEX;
-	string rhs_label = ""; //!< data RHS column name (query-mode virtual offset)
+	string rhs_label = ""; //!< data RHS column name (virtual offset at summary)
 };
 
 //! A REAL model over `num_vars` variables (each in [0, +inf)) with the given rows.
@@ -248,7 +248,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 
 	// I1: the elastic engine runs a real stage-1 solve (bundled HiGHS) and reports
 	// the least-change fix.
-	DecideDiagParams params;
+	const auto detail = DiagnoseDetail::SUMMARY;
 	auto solve_highs = [](const SolverModel &m) {
 		return SolvePreparedModel(m, SolverRegistry::Find("highs"), SolveModelOptions());
 	};
@@ -260,7 +260,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		    {1.0, '<', 5.0, ConstraintKind::USER_PARAMETER},
 		    {1.0, '>', 10.0, ConstraintKind::STRUCTURAL},
 		});
-		InfeasibleDiagnosisInput diag_input {model, params, solve_highs};
+		InfeasibleDiagnosisInput diag_input {model, detail, solve_highs};
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
@@ -277,7 +277,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		    {1.0, '=', 5.0, ConstraintKind::USER_PARAMETER},
 		    {1.0, '>', 8.0, ConstraintKind::STRUCTURAL},
 		});
-		InfeasibleDiagnosisInput diag_input {model, params, solve_highs};
+		InfeasibleDiagnosisInput diag_input {model, detail, solve_highs};
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
@@ -302,7 +302,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 			    {1.0, '<', 5.0, ConstraintKind::USER_PARAMETER},
 			    {1.0, '>', floor, ConstraintKind::STRUCTURAL},
 			});
-			InfeasibleDiagnosisInput diag_input {model, params, solve};
+			InfeasibleDiagnosisInput diag_input {model, detail, solve};
 			return DiagnoseInfeasible(diag_input);
 		};
 		// An exact amount reads the same both ways: no certificate.
@@ -328,7 +328,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		    {1.0, '<', 5.0, ConstraintKind::STRUCTURAL},
 		    {1.0, '>', 10.0, ConstraintKind::STRUCTURAL},
 		});
-		InfeasibleDiagnosisInput diag_input {model, params, solve_highs};
+		InfeasibleDiagnosisInput diag_input {model, detail, solve_highs};
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		CHECK(!diag.valid);
@@ -341,7 +341,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		    {1.0, '<', 5.0, ConstraintKind::STRUCTURAL},
 		    {1.0, '>', 10.0, ConstraintKind::STRUCTURAL},
 		});
-		InfeasibleDiagnosisInput diag_input {model, params, solve_highs};
+		InfeasibleDiagnosisInput diag_input {model, detail, solve_highs};
 		CHECK(!DiagnoseInfeasible(diag_input).valid);
 	}
 
@@ -450,7 +450,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		                     {0, 1.0, '>', 8.0, ConstraintKind::STRUCTURAL},
 		                     {1, 1.0, '>', 12.0, ConstraintKind::STRUCTURAL},
 		                 });
-		InfeasibleDiagnosisInput diag_input {model, params, solve_highs};
+		InfeasibleDiagnosisInput diag_input {model, detail, solve_highs};
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
@@ -460,10 +460,10 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		CHECK(Find(diag, "x <= 5").repair == "x <= 12");
 	}
 
-	SECTION("PER SHARED_SCALAR folds by mode: one edit in query, per-group in expanded") {
+	SECTION("PER SHARED_SCALAR folds by detail: one edit at summary, per-group at full") {
 		// T3: a grouped clause fans into N_g rows per group, all SHARED_SCALAR with the same
-		// repair_group_id but distinct group_key. query mode is the single SQL literal the user
-		// edits → ONE slack across every group; expanded mode breaks it out per group.
+		// repair_group_id but distinct group_key. summary is the single SQL literal the user
+		// edits → ONE slack across every group; full breaks it out per group.
 		SolverModel model =
 		    MakeModel(4, {
 		                     {0, 1.0, '<', 5.0, ConstraintKind::USER_PARAMETER, 0, ElasticShape::SHARED_SCALAR, 0},
@@ -477,8 +477,8 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		REQUIRE(q.slacks.size() == 1);
 		CHECK(q.slacks[0].rows == duckdb::vector<idx_t> {0, 1, 2, 3});
 		CHECK(q.slacks[0].tier == ElasticRepairTier::EDITABLE_LOOSEN);
-		// expanded: one slack per group. 4 vars + 2 slacks.
-		ElasticModel e = BuildElasticModel(model, "expanded");
+		// full: one slack per group. 4 vars + 2 slacks.
+		ElasticModel e = BuildElasticModel(model, DiagnoseDetail::FULL);
 		CHECK(e.model.num_vars == 6);
 		REQUIRE(e.slacks.size() == 2);
 		CHECK(e.slacks[0].rows == duckdb::vector<idx_t> {0, 1});
@@ -487,9 +487,9 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		CHECK(e.slacks[1].tier == ElasticRepairTier::EDITABLE_LOOSEN);
 	}
 
-	SECTION("data-RHS folds by mode: one offset in query, per-row in expanded") {
+	SECTION("data-RHS folds by detail: one offset at summary, per-row at full") {
 		// T3: a data RHS (PER_ROW_DATA, `x <= col`) folds into ONE shared slack (the single
-		// virtual offset) in query mode; in expanded mode its rows stay independent so each
+		// virtual offset) at summary; at full its rows stay independent so each
 		// row's overshoot surfaces as its own profile entry.
 		SolverModel model =
 		    MakeModel(2, {
@@ -503,8 +503,8 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		CHECK(q.slacks[0].tier == ElasticRepairTier::DATA_OFFSET);
 		CHECK(q.slacks[0].weight == 1.0);
 		CHECK(q.model.obj_coeffs[q.slacks[0].pos_col] == 0.0);
-		// expanded: independent size-1 blocks.
-		ElasticModel e = BuildElasticModel(model, "expanded");
+		// full: independent size-1 blocks.
+		ElasticModel e = BuildElasticModel(model, DiagnoseDetail::FULL);
 		REQUIRE(e.slacks.size() == 2);
 		CHECK(e.slacks[0].rows == duckdb::vector<idx_t> {0});
 		CHECK(e.slacks[1].rows == duckdb::vector<idx_t> {1});
@@ -534,7 +534,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		                     {0, 1.0, '>', 3.0, ConstraintKind::USER_PARAMETER, 1, ElasticShape::PER_ROW_DATA},
 		                     {0, 1.0, '>', 10.0, ConstraintKind::STRUCTURAL},
 		                 });
-		InfeasibleDiagnosisInput diag_input {model, params, solve_highs};
+		InfeasibleDiagnosisInput diag_input {model, detail, solve_highs};
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
@@ -543,8 +543,8 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		CHECK(Find(diag, "x >= 3").repair.empty());
 	}
 
-	SECTION("query mode folds a data-RHS clause into one virtual offset") {
-		// T3 query mode (default): a data-backed RHS (`x <= cap`) has no literal to loosen,
+	SECTION("summary folds a data-RHS clause into one virtual offset") {
+		// T3 summary (default): a data-backed RHS (`x <= cap`) has no literal to loosen,
 		// so its rows fold into one shared slack = a single virtual query offset
 		// `x <= cap + delta` (delta = max overshoot). The rhs_label names the column.
 		SolverModel model = MakeModel(2, {
@@ -555,7 +555,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		                                     {0, 1.0, '>', 8.0, ConstraintKind::STRUCTURAL},
 		                                     {1, 1.0, '>', 12.0, ConstraintKind::STRUCTURAL},
 		                                 });
-		InfeasibleDiagnosisInput diag_input {model, params, solve_highs};
+		InfeasibleDiagnosisInput diag_input {model, detail, solve_highs};
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
@@ -566,8 +566,8 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		CHECK(Find(diag, "x <= cap").applies_to == "all");
 	}
 
-	SECTION("expanded mode exposes each data-RHS row as its own profile entry") {
-		// T3 expanded mode: the data rows stay per-row, so each conflicting row is a
+	SECTION("full exposes each data-RHS row as its own profile entry") {
+		// T3 full: the data rows stay per-row, so each conflicting row is a
 		// separate edit applying to its row and carrying its exact overshoot (3 and 7).
 		SolverModel model = MakeModel(2, {
 		                                     {0, 1.0, '<', 5.0, ConstraintKind::USER_PARAMETER, 0,
@@ -580,9 +580,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		// Each data row's model row is emitted at that row.
 		model.rows.origins[0].data_row = 0;
 		model.rows.origins[1].data_row = 1;
-		DecideDiagParams expanded_params = params;
-		expanded_params.slack_scope = "expanded";
-		InfeasibleDiagnosisInput diag_input {model, expanded_params, solve_highs};
+		InfeasibleDiagnosisInput diag_input {model, DiagnoseDetail::FULL, solve_highs};
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
@@ -603,7 +601,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		});
 		model.rows.origins[0].strict = true;
 		model.rows.origins[0].typed_k = 5.0;
-		InfeasibleDiagnosisInput diag_input {model, params, solve_highs};
+		InfeasibleDiagnosisInput diag_input {model, detail, solve_highs};
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
@@ -623,7 +621,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		source.qualifier = "when enabled per region:";
 		source.rhs_kind = ConstraintSourceRhsKind::DATA_EXPRESSION;
 		model.constraint_sources[0] = std::move(source);
-		InfeasibleDiagnosisInput diag_input {model, params, solve_highs};
+		InfeasibleDiagnosisInput diag_input {model, detail, solve_highs};
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
@@ -673,7 +671,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 
 	SECTION("BuildElasticModel gives the quadratic rows of one clause a shared slack") {
 		// BUG-10: `x² <= 4` over two rows is two quadratic rows of one clause. In the query scope they share a
-		// slack, as linear rows do; a kept row of its own keeps its slack in the expanded scope; another clause
+		// slack, as linear rows do; a kept row of its own keeps its slack at full; another clause
 		// never joins them.
 		auto make = [](idx_t clauses, bool per_kept_row) {
 			SolverModel model;
@@ -711,8 +709,8 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 			REQUIRE(qc.linear_indices.size() == 1);
 			CHECK(static_cast<idx_t>(qc.linear_indices[0]) == shared.slacks[0].pos_col);
 		}
-		CHECK(BuildElasticModel(make(1, true), "expanded").slacks.size() == 2);
-		CHECK(BuildElasticModel(make(1, true), "query").slacks.size() == 1);
+		CHECK(BuildElasticModel(make(1, true), DiagnoseDetail::FULL).slacks.size() == 2);
+		CHECK(BuildElasticModel(make(1, true), DiagnoseDetail::SUMMARY).slacks.size() == 1);
 		CHECK(BuildElasticModel(make(2, false)).slacks.size() == 2);
 	}
 
@@ -732,7 +730,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		model.obj_coeffs = {-1.0, 0.0}; // MAXIMIZE x, minimized as -x
 		const bool written_maximize = true;
 
-		InfeasibleDiagnosisInput diag_input {model, params, solve_highs, written_maximize};
+		InfeasibleDiagnosisInput diag_input {model, detail, solve_highs, written_maximize};
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
@@ -757,7 +755,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		model.obj_coeffs = {0.0, -1.0}; // MAXIMIZE y (unbounded), minimized as -y
 		const bool written_maximize = true;
 
-		InfeasibleDiagnosisInput diag_input {model, params, solve_highs, written_maximize};
+		InfeasibleDiagnosisInput diag_input {model, detail, solve_highs, written_maximize};
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
@@ -944,7 +942,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		for (char sense : {'<', '>'}) { // rigid x <= 3 AND x >= 3  → x == 3
 			AddModelRow(model.rows, {0}, {1.0}, sense, 3.0);
 		}
-		InfeasibleDiagnosisInput diag_input {model, params, solve_highs};
+		InfeasibleDiagnosisInput diag_input {model, detail, solve_highs};
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);
@@ -968,7 +966,7 @@ TEST_CASE("DeciDB diagnosis engines", "[decidb][query_diagnostics][engines]") {
 		// rigid x >= 3
 		AddModelRow(model.rows, {0}, {1.0}, '>', 3.0);
 
-		InfeasibleDiagnosisInput diag_input {model, params, solve_highs};
+		InfeasibleDiagnosisInput diag_input {model, detail, solve_highs};
 		DecideDiagnostic diag = DiagnoseInfeasible(diag_input);
 
 		REQUIRE(diag.valid);

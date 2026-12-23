@@ -768,14 +768,14 @@ static bool IsUnitCoefficient(const Expression &coefficient) {
 //! One row an F node owns, as `c1 * x1 + c2 * x2 >= bound` over the terms and bound stage 05 lowered, without the zero
 //! terms the rewrite added. It has no qualifier: the rows an F node owns print under the clause they came from, behind
 //! the scope that clause was written with (CollectDecideClauseLayers). An L0 link's coefficient on its indicator is
-//! none the query wrote as a coefficient and is printed whatever it holds: the tolerance by the name it is set with,
-//! the bound as `M` when stage 06 derives it from the column box (`auto_bound`) and as the number written otherwise.
+//! none the query wrote as a coefficient and is printed whatever it holds: the bound as `M` when stage 06 derives it
+//! from the column box (`auto_m`) and as the number written otherwise.
 //! `indicator` is the L0 indicator that states the row, null for another kind's row, and `ordinal` the row's place
 //! among its rows.
 static string RenderFunctionRow(const DecideConstraint &row, const vector<unique_ptr<Expression>> &decide_variables,
                                 const RenderContext &plan_ctx,
                                 optional_ptr<const DecideL0IndicatorDefinition> indicator, idx_t ordinal) {
-	const bool tolerance = indicator && ordinal == DecideL0IndicatorDefinition::TOLERANCE_ROW;
+	const bool sized = indicator && indicator->auto_m && ordinal < DecideL0IndicatorDefinition::TOLERANCE_ROW;
 	auto ctx = plan_ctx;
 	ctx.rewrite_row = true;
 	string result;
@@ -790,9 +790,7 @@ static string RenderFunctionRow(const DecideConstraint &row, const vector<unique
 		} else {
 			text = RenderSource(*decide_variables[term.variable_index], ctx, 20);
 			const bool on_indicator = indicator && term.variable_index == row.defined_var;
-			if (on_indicator && tolerance) {
-				text = "decide_l0_tolerance * " + text;
-			} else if (on_indicator && indicator->auto_m) {
+			if (on_indicator && sized) {
 				text = "M * " + text;
 			} else if (on_indicator || !IsUnitCoefficient(*term.coefficient)) {
 				text = RenderSource(*term.coefficient, ctx, 20) + " * " + text;

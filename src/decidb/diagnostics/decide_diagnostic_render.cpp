@@ -295,10 +295,10 @@ ClauseEdit MakeLoosenEdit(const ConstraintProvenance &prov, const ConstraintSour
 }
 
 vector<ClauseEdit> FanOutByClass(ClauseEdit edit, const ConstraintProvenance &prov, const SolverModel &model,
-                                 bool expanded) {
+                                 DiagnoseDetail detail) {
 	using Kind = SolverInput::ClassSet::Kind;
 	vector<ClauseEdit> out;
-	if (!expanded) {
+	if (detail == DiagnoseDetail::SUMMARY) {
 		edit.applies_to = "all";
 		out.push_back(std::move(edit));
 		return out;
@@ -335,7 +335,7 @@ vector<ClauseEdit> FanOutByClass(ClauseEdit edit, const ConstraintProvenance &pr
 //! A USER_MECHANISM row is a `<>` clause's, whose bound is the user's own `K` stepped by one and finite
 //! (LinearizeNotEqual drops a clause whose bound is not whole), so no such row passes IsUnreachableBound. The gate
 //! admits the kind anyway: what it excludes is STRUCTURAL, and a bound read here that is infinite is the user's.
-vector<ClauseEdit> CollectUnreachableClauses(const SolverModel &model, bool expanded) {
+vector<ClauseEdit> CollectUnreachableClauses(const SolverModel &model, DiagnoseDetail detail) {
 	vector<ClauseEdit> found;
 	std::set<std::tuple<string, string, char>> seen;
 	auto record = [&](const ConstraintProvenance &prov, double rhs, char sense) {
@@ -351,7 +351,7 @@ vector<ClauseEdit> CollectUnreachableClauses(const SolverModel &model, bool expa
 		base.label = MakeClauseLabel(prov, source, lhs, rhs, sense);
 		base.suggestion = QuoteEditedClause(source, lhs, SenseText(prov, sense), "<bound>");
 		base.moved = {prov.origin.source_clause_id, sense, lhs, "<bound>"};
-		for (auto &finding : FanOutByClass(std::move(base), prov, model, expanded)) {
+		for (auto &finding : FanOutByClass(std::move(base), prov, model, detail)) {
 			if (seen.insert(std::make_tuple(finding.label, finding.applies_to, sense)).second) {
 				found.push_back(std::move(finding));
 			}

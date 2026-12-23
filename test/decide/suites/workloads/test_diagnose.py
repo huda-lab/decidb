@@ -100,9 +100,9 @@ class TestSolidBranches:
         assert [(f["clause"], f["applies_to"]) for f in flat] == [("buy REAL", "all")]
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_D_per_group_query_folds_expanded_breaks_out(self, mode_cli, duckdb_conn, oracle_solver):
+    def test_D_per_group_summary_folds_full_breaks_out(self, mode_cli, duckdb_conn, oracle_solver):
         """`per l_orderkey: sum(x) by (l_orderkey) >= 5`: exactly the orders with < 5 line
-        items are infeasible. T3 query mode (default): the per clause is ONE SQL literal, so
+        items are infeasible. T3 summary detail (default): the per clause is ONE SQL literal, so
         it folds to a single clause-level edit whose amount is the max shortfall across
         failing groups. Expanded mode breaks it out: one edit per failing order, applying
         to its key, amount = 5 - size."""
@@ -122,17 +122,17 @@ class TestSolidBranches:
             "DECIDE x(BOOL) SUCH THAT per l_orderkey: sum(x) by (l_orderkey) >= 5 MAXIMIZE SUM(x)"
         )
 
-        # --- query mode: one folded clause edit, amount = worst shortfall ---
+        # --- summary detail: one folded clause edit, amount = worst shortfall ---
         (q_edit,) = _edits(_flat(_diagnose(cli, sql)))
         assert q_edit["clause"] == "per l_orderkey: sum(x) by (l_orderkey) >= 5"
         assert (q_edit["kind"], q_edit["applies_to"]) == ("change literal", "all")
         assert _amount(q_edit) == max(5 - s for s in sizes.values())
 
-        # --- expanded mode: one edit per failing order ---
+        # --- full detail: one edit per failing order ---
         e_result = _diagnose(
             cli,
             sql,
-            extra_pragmas="PRAGMA diagnose_decide_infeasible_slack_scope='expanded';\n",
+            extra_pragmas="PRAGMA diagnose_detail='full';\n",
         )
         e = _flat(e_result)
         # The clause reads as written; the order it applies to is its own column.
@@ -162,7 +162,7 @@ class TestSolidBranches:
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_F_per_row_data_query_mode_virtual_offset(self, mode_cli):
-        """T3 query mode (default): x BOOLEAN but x >= l_quantity is a per-row data RHS with
+        """T3 summary detail (default): x BOOLEAN but x >= l_quantity is a per-row data RHS with
         no single literal to loosen -> ONE query offset `x >= l_quantity - delta`
         (delta = max overshoot), of kind `add offset`. The finding names the
         data-backed clause by its column name and carries the offset."""
@@ -182,8 +182,8 @@ class TestSolidBranches:
         assert _amount(edit) == pytest.approx(float(expected_delta))
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_F_per_row_data_expanded_mode_row_profile(self, mode_cli):
-        """T3 expanded mode: the same data RHS stays per-row, so every conflicting row is its
+    def test_F_per_row_data_full_detail_row_profile(self, mode_cli):
+        """T3 full detail: the same data RHS stays per-row, so every conflicting row is its
         own offset, applying to that row, rather than one folded offset — a debug view of
         which generated rows are tight."""
         cli = mode_cli
@@ -194,7 +194,7 @@ class TestSolidBranches:
         result = _diagnose(
             cli,
             sql,
-            extra_pragmas="PRAGMA diagnose_decide_infeasible_slack_scope='expanded';\n",
+            extra_pragmas="PRAGMA diagnose_detail='full';\n",
         )
         edits = _edits(_flat(result))
         assert edits and {r["kind"] for r in edits} == {"add offset"}, edits
@@ -202,11 +202,11 @@ class TestSolidBranches:
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
     def test_D2_many_groups_each_get_their_own_row(self, mode_cli):
-        """In expanded mode, dozens of failing groups produce one row each. The pre-H
+        """At full detail, dozens of failing groups produce one row each. The pre-H
         stderr headline capped its group list at three and pointed elsewhere for the
         rest; a relation does not truncate, so the cap is gone and the user filters or
         aggregates the rows themselves. (Query mode folds to one clause, so the group
-        list only arises in expanded mode.)"""
+        list only arises at full detail.)"""
         cli = mode_cli
         sql = (
             "SELECT l_orderkey, x FROM lineitem WHERE l_orderkey <= 400 "
@@ -216,7 +216,7 @@ class TestSolidBranches:
             _diagnose(
                 cli,
                 sql,
-                extra_pragmas="PRAGMA diagnose_decide_infeasible_slack_scope='expanded';\n",
+                extra_pragmas="PRAGMA diagnose_detail='full';\n",
             )
         )
         # Every failing group gets its own row — a relation does not truncate, and the

@@ -515,9 +515,9 @@ solver's construction) is printed under its clause before the rows it left; the 
 (`origin.objective`, returned by `CollectDecideClauseLayers` in `objective_rows`), print
 under the objective. A MIN or MAX prints as written in a clause and in the objective, its account under it; an AVG
 objective prints its sum under its account; an
-L0 link's constants print by the names the user writes or sets them with: the bound of its two bound rows
+L0 link's bound prints by the name the user writes: in its two bound rows
 as `M` when automatic (`DecideL0IndicatorDefinition::auto_m`) and as the number in
-`norm(e, 0, M)` when written, and the tolerance of its third row (`TOLERANCE_ROW`) as `decide_l0_tolerance`. A rewrite's row prints its clause's scope as written
+`norm(e, 0, M)` when written, and its third row (`TOLERANCE_ROW`) prints the tolerance as its number. A rewrite's row prints its clause's scope as written
 (`per region:`, and no `when true:` the query did not write; `DecideObjectiveQualifier` for the objective's
 rows), drops a zero the rewrite wrote (`IsRewriteZero`: a numeric constant with no query location, so `0 + v`
 prints `v`), and prints a DOUBLE constant the rewrite wrote as a plain number (`RewriteNumberText`: `>= 0`).

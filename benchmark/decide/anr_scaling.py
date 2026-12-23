@@ -163,10 +163,11 @@ def run(name: str, n: int) -> dict:
     # is what is measured, so the direct solve, which answers a flat sum without one, is off.
     script = (
         f".output /dev/null\nSET decide_frame_limit = 1000000000;\nSET decide_direct_solve = 'off';\n"
+        f"SET decide_time_limit = 120;\n"
         f"CREATE TEMP TABLE result AS {sql};\n"
     )
     env = {key: value for key, value in os.environ.items() if not key.startswith("DECIDB_")}
-    env.update(DECIDB_PROFILE="1", DECIDB_TIME_LIMIT="120")
+    env["DECIDB_PROFILE"] = "1"
     returncode, stderr, peak_bytes = run_measured([str(DECIDB), ":memory:"], script, env, timeout=900)
     row = {"workload": name, "rows": n, "status": "ok" if returncode == 0 else "error"}
     row["peak_rss_mb"] = round(peak_bytes / 2**20, 1)

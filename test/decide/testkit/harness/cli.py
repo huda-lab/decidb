@@ -22,9 +22,9 @@ from typing import Final, Self
 
 from testkit.harness import ledger
 from testkit.harness.config import (
-    DECIDE_DEBUG_ENV,
     DIRECT_SOLVE_ENV,
     FORCE_SOLVER_ENV,
+    SETTING_ENVS,
     VERIFY_SERIALIZER_ENV,
     DirectSolve,
     Mode,
@@ -165,10 +165,14 @@ class DeciDBCli:
             argv += _VERIFY_SERIALIZER_ARGS
         return argv + self._setting_args() + list(args)
 
+    def _plain_argv(self) -> list[str]:
+        """The CLI invocation without the round-trip self-check, for a run that check would break."""
+        return [self.exe, self.db, "-readonly"] + self._setting_args()
+
     def _setting_args(self) -> list[str]:
-        """The startup commands that apply the suite-wide settings: ``decide_direct_solve`` and ``decide_debug``."""
+        """The startup commands that apply the wrapper's settings (``config.SETTING_ENVS``)."""
         args = []
-        for name, setting in ((DIRECT_SOLVE_ENV, "decide_direct_solve"), (DECIDE_DEBUG_ENV, "decide_debug")):
+        for name, setting in SETTING_ENVS:
             value = mode_value(name, self.env)
             if value:
                 args += ["-cmd", f"SET {setting}='{value}';"]
@@ -331,9 +335,8 @@ class DeciDBCli:
         # compatible with a physical operator pausing that execution to read from
         # the controlling terminal. Other non-interactive tests exercise the same
         # plan fields under the suite-wide serializer guard.
-        argv = [self.exe, self.db, "-readonly"]
         env = self._subprocess_env()
-        return run_interactive(argv, sql, responses, env, timeout=timeout)
+        return run_interactive(self._plain_argv(), sql, responses, env, timeout=timeout)
 
     def execute_interrupted(
         self, sql: str, *, after: float, timeout: float = 30
@@ -345,7 +348,7 @@ class DeciDBCli:
         re-runs the query, so the interrupt would not land on the first solve.
         """
         env = self._subprocess_env()
-        return run_interrupted([self.exe, self.db, "-readonly"], sql, env, after=after, timeout=timeout)
+        return run_interrupted(self._plain_argv(), sql, env, after=after, timeout=timeout)
 
     def execute_counting_cpu(self, sql: str, *, timeout: float = 120) -> tuple[subprocess.CompletedProcess, float]:
         """Run *sql* in a process of its own and return ``(result, cpu)``, where cpu is the CPU seconds the process
@@ -354,7 +357,5 @@ class DeciDBCli:
 
         Like ``execute_interrupted``, it skips the serializer self-check, which runs the query a second time.
         """
-        argv = [self.exe, self.db, "-readonly"]
-        argv += self._setting_args()
         env = self._subprocess_env()
-        return run_counting_cpu(argv, sql, env, timeout=timeout)
+        return run_counting_cpu(self._plain_argv(), sql, env, timeout=timeout)
