@@ -16,6 +16,7 @@
 
 namespace duckdb {
 
+class BindContext;
 class Binder;
 class Binding;
 class ColumnRefExpression;
@@ -55,6 +56,25 @@ bool ExpressionContainsDecideVariable(const ParsedExpression &expr, const case_i
 //! casts have no query location and are deliberately ignored here.
 void ValidateDecideNoExplicitDecisionCasts(const ParsedExpression &expr, const case_insensitive_map_t<idx_t> &variables,
                                            const DecideSourceText &text);
+
+//! The names the SELECT list gives its expressions, which a DECIDE clause reads as WHERE does (ColumnAliasBinder): a bare
+//! name that is no decision, column or relation of the FROM clause stands for its expression. WHERE replaces the name
+//! as it binds; a clause is checked on its parsed tree first, so it is replaced there, before any check.
+class DecideSelectNames {
+public:
+	DecideSelectNames(BindContext &bind_context, const case_insensitive_map_t<idx_t> &variables,
+	                  const vector<unique_ptr<ParsedExpression>> &select_list);
+
+	//! Replaces each such name in `expr` by a copy of its expression, names inside it included. The copy takes the
+	//! name's place in the query, so a message quotes the name as written. A name that reads itself stays, and is not
+	//! found. The names inside a subquery or a lambda are its own.
+	void Replace(unique_ptr<ParsedExpression> &expr);
+
+private:
+	case_insensitive_map_t<const ParsedExpression *> items;
+	//! The names whose expressions are being read.
+	case_insensitive_set_t open;
+};
 
 //! Binds the DECIDE tail's keys, constraints and objective into `decide`, whose keys, key scopes and frames grow as
 //! they are read. `variables` holds every declared decision; `decide.variable_scopes` the scope of each.

@@ -815,11 +815,8 @@ COMPARISON = {
     for n, case in cases.items()
 }
 
-ALIAS = pytest.mark.xfail(strict=True, reason="BUG-59: a clause does not read an alias of the SELECT list")
-BROKEN = {"DeciQL vs DeQL/Example9": ALIAS, "DeciQL vs SolveDB/Example8": ALIAS}
 
-
-@pytest.mark.parametrize("path", [pytest.param(path, marks=BROKEN.get(path, ())) for path in COMPARISON])
+@pytest.mark.parametrize("path", COMPARISON)
 def test_a_query_of_the_comparison(decidb_cli, oracle_solver, path):
     _judge(decidb_cli, oracle_solver, (CONCISENESS / path / "deciql").read_text(encoding="utf-8"), COMPARISON[path])
 

@@ -2,12 +2,7 @@
 
 ## Open
 
-- **BUG-59. A clause does not read an alias of the `SELECT` list.** `SELECT id, abs(a - b) AS gap, x ... MINIMIZE
-  SUM(x * gap)` fails with `Referenced column "gap" not found in FROM clause!`. DuckDB reads such an alias in `WHERE`,
-  `GROUP BY` and `HAVING` when no column has its name. Two queries of the paper's comparison (`conciseness/`) use one:
-  DeQL's Example 9 in the objective, and SolveDB's Example 8 in a `by` key and a `when`. DECIDE binds before the
-  `SELECT` list is read (`bind_select_node.cpp`), so its binder knows no alias. Strict xfails:
-  `suites/workloads/test_paper_queries.py::test_a_query_of_the_comparison`.
+None.
 
 ## Limitations (not bugs)
 

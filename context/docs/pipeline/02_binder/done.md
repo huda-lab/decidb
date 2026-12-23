@@ -207,6 +207,25 @@ expansion keeps the call's location on its root, clears the body's (they index t
 and leaves the arguments' as written (`ExpressionBinder::UnfoldMacroExpression`). A parameter is quoted as written
 (`$1`).
 
+### Names of the SELECT list
+
+A bare name in a clause that is no decision, column or relation of the `FROM` clause stands for the expression the
+`SELECT` list gives it (guide §1.3, D100). `DecideSelectNames` (`decide_binder.cpp`) replaces it by a copy of the
+expression at the start of `BindDeclarations`, before the keys of the declarations bind and before any check: DuckDB's
+`WHERE` does the same as it binds (`ColumnAliasBinder`), but a clause is checked on its parsed tree first (casts over a
+decision, data-only places, one spelling per function), so replacing there leaves every check one form to read. It reads
+the list as written, before `*` expands, so a name `* RENAME` gives is not one of them.
+
+- **What comes first is decided once, on the list**: an item whose name is a decision, a column or a relation is not
+  recorded.
+- **An item may name another.** The copy is replaced in turn; the names being read are kept open, so one that reads
+  itself stays and DuckDB reports it as not found.
+- **The copy takes the reference's location on its root**, as a macro's expansion takes its call's, so messages,
+  `EXPLAIN` and `DIAGNOSE` quote the name as written. The nodes inside keep their places in the `SELECT` list, where a
+  message's caret points.
+- **A key takes columns** (`BindKey`): a name that stands for an expression is refused there as any other name that is
+  neither a column nor a relation.
+
 ### One spelling per function
 
 DuckDB registers one function under several names: `pow`, `power` and `^` for `**`; `abs` for `@`; `add`, `subtract`
@@ -582,6 +601,7 @@ the select list is bound before any exists, so an auxiliary never appears in
 | Concern | Location |
 |---|---|
 | Declarations, scopes, types (`BindDeclarations`), the order the tail is checked and bound in, the respelling of aliases (`RespellDecideAliases`) | `src/planner/expression_binder/decide/decide_declarations_binder.cpp` |
+| The names of the `SELECT` list a clause reads (`DecideSelectNames`) | `src/planner/expression_binder/decide/decide_binder.cpp` |
 | An alias's primary: the `*_ALIAS` macros fill `StaticFunctionDefinition::primary`, registration copies it to `CreateFunctionInfo::primary_name` and `FunctionEntry::primary_name` | `src/function/function_list.cpp`, `extension/core_functions/function_list.cpp`, `src/function/register_function_list.cpp` |
 | The operand dispatch (`BindExpression`), reducers, frames, keys and key scopes (`BindKey`, `BindKeyScope`), where scopes may stand (`ValidateClause`) and where only data may (`ValidateData`) | `src/planner/expression_binder/decide/decide_binder.cpp` |
 | Degree, and the check that refuses on it (stage 04) | `src/planner/decide/decide_product_form.cpp`, `decide_shape_check.cpp` |

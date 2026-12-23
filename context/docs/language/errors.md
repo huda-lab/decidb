@@ -96,7 +96,7 @@ keeps ([guide.md §5.5](guide.md#55-reducers-inside-reducers--the-path-rule)).
 | A reducer in a `when`, a key, a `by` or a frame's `k`, `every` or order key | Binder | `a reducer is not allowed in when, per, by or a frame's offset or order key` | the reducer |
 | A frame's `k` or `every` of a type that can hold fractions (D77) | Binder | `'t.w' in a frame is not a whole number` | the expression |
 | A volatile function (`random()`) in a clause | Binder | `a volatile function is not allowed in a DECIDE clause` | the call |
-| An unknown key element | Binder | `'depot' is not a column or a relation of the FROM clause` | the element |
+| An unknown key element, or a name of the `SELECT` list that stands for an expression | Binder | `'depot' is not a column or a relation of the FROM clause` | the element |
 | `rowid` or a generated column in a key | Binder | `'g.b' is not a stored column` | the element |
 | An unqualified `FULL OUTER JOIN USING` column in a key | Binder | `'depotID' is merged by FULL OUTER JOIN USING` | the element |
 | A scope inside an ordinary subquery written in a clause | NI | `'q' inside a subquery is not supported` | the scope |

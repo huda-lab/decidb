@@ -353,6 +353,60 @@ static void ValidateScopePlacement(const ParsedExpression &expr, ScopePlacement 
 	}
 }
 
+//! Whether `name`, written unqualified, is a column of the FROM clause. An ambiguous one is still a column, left for the
+//! ordinary binder to report.
+static bool NamesColumn(BindContext &bind_context, const string &name) {
+	if (bind_context.GetUsingBinding(name)) {
+		return true;
+	}
+	for (auto &binding : bind_context.GetBindingsList()) {
+		if (binding->HasMatchingBinding(name)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+DecideSelectNames::DecideSelectNames(BindContext &bind_context, const case_insensitive_map_t<idx_t> &variables,
+                                     const vector<unique_ptr<ParsedExpression>> &select_list) {
+	for (auto &item : select_list) {
+		auto &name = item->GetAlias();
+		ErrorData error;
+		if (name.empty() || variables.count(name) > 0 || NamesColumn(bind_context, name) ||
+		    bind_context.GetBinding(BindingAlias(name), error)) {
+			continue;
+		}
+		// The last of two items with one name, as in DuckDB's WHERE.
+		items[name] = item.get();
+	}
+}
+
+void DecideSelectNames::Replace(unique_ptr<ParsedExpression> &expr) {
+	if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
+		return;
+	}
+	if (expr->GetExpressionClass() != ExpressionClass::COLUMN_REF) {
+		ParsedExpressionIterator::EnumerateChildren(*expr, [&](unique_ptr<ParsedExpression> &child) { Replace(child); });
+		return;
+	}
+	auto &reference = expr->Cast<ColumnRefExpression>();
+	if (reference.IsQualified()) {
+		return;
+	}
+	auto name = reference.GetColumnName();
+	auto entry = items.find(name);
+	if (entry == items.end() || !open.insert(name).second) {
+		return;
+	}
+	auto item = entry->second->Copy();
+	item->ClearAlias();
+	Replace(item);
+	open.erase(name);
+	// Last, as an item that is itself a name of the list was replaced by its own.
+	item->SetQueryLocation(expr->GetQueryLocation());
+	expr = std::move(item);
+}
+
 void DecideBinder::ValidateClause(const DecideClause &clause) {
 	const ScopePlacement placement {variables, binder.bind_context, decide.source_text};
 	ValidateScope(clause.scope, placement);
@@ -453,6 +507,10 @@ string SubqueryReadsDecisionMessage() {
 	return "a subquery in a DECIDE clause reads a decision";
 }
 
+static string NotAKeyElementMessage(const string &element) {
+	return StringUtil::Format("'%s' is not a column or a relation of the FROM clause", element);
+}
+
 //! A frame's `else` that is not a number.
 static string NotANumberMessage(const string &fallback_text) {
 	return StringUtil::Format("else '%s' is not a number", fallback_text);
@@ -509,7 +567,7 @@ void DecideBinder::ResolveKeyElement(const ColumnRefExpression &element, vector<
 	auto relation = names.size() <= 3 ? bind_context.GetBinding(RelationAlias(names), error) : nullptr;
 	if (!relation) {
 		ThrowIfOuterColumn(binder, element);
-		throw BinderException(element, "'%s' is not a column or a relation of the FROM clause", written);
+		throw BinderException(element, "%s", NotAKeyElementMessage(written));
 	}
 	AddRelationColumns(*relation, elements);
 }
@@ -517,6 +575,10 @@ void DecideBinder::ResolveKeyElement(const ColumnRefExpression &element, vector<
 idx_t DecideBinder::BindKey(const vector<unique_ptr<ParsedExpression>> &key, const string &key_text) {
 	vector<DecideKeyElement> elements;
 	for (auto &element : key) {
+		// The parser admits names alone; one of the SELECT list may stand for an expression.
+		if (element->GetExpressionClass() != ExpressionClass::COLUMN_REF) {
+			throw BinderException(*element, "%s", NotAKeyElementMessage(DecideWrittenSql(*element, decide.source_text)));
+		}
 		ResolveKeyElement(element->Cast<ColumnRefExpression>(), elements);
 	}
 	return FindOrCreateDecideKey(std::move(elements), key_text, decide.keys);
@@ -541,14 +603,10 @@ idx_t DecideBinder::BindKeyScope(const vector<unique_ptr<ParsedExpression>> &key
 static optional_ptr<Binding> ResolveRelationName(BindContext &bind_context, const ColumnRefExpression &element) {
 	auto &names = element.column_names;
 	ErrorData error;
-	// A column wins, as it does in SQL; an ambiguous one is still a column, left for the
-	// ordinary binder to report.
+	// A column wins, as it does in SQL.
 	bool column = false;
 	if (names.size() == 1) {
-		column = bind_context.GetUsingBinding(names[0]) != nullptr;
-		for (auto &binding : bind_context.GetBindingsList()) {
-			column = column || binding->HasMatchingBinding(names[0]);
-		}
+		column = NamesColumn(bind_context, names[0]);
 	} else if (names.size() <= 4) {
 		column = bind_context.GetBinding(RelationAlias(vector<string>(names.begin(), names.end() - 1)), names.back(),
 		                                 error) != nullptr;

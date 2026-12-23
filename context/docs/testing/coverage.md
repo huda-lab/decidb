@@ -29,6 +29,8 @@ is described in `../language/functions.md` → "Two clause orders" and `../langu
 - **The source shapes**: a subquery source keyed on the subquery (`per t:`), which exercises the binding path of a keyed
   decision over a subquery; a `WITH` CTE; and a three-table fan-out join, judged by an oracle, because the declaration
   slot closes before the first `JOIN` is parsed, so this is the widest gap the reassembly spans.
+- **Names of the `SELECT` list** (`language/sql_context/test_select_names.py`): one in each place a clause holds an
+  expression, what comes before it (a decision, a column, a relation), and the places it cannot stand.
 - **`when`, `per` and the two-level objective in the split order** are each compared with the single-block spelling of
   the same query rather than asserted in isolation, since the claim under test is equivalence.
 

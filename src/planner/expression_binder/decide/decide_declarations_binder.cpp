@@ -90,6 +90,9 @@ void DecideDeclarationsBinder::BindDeclarations(SelectNode &statement, BoundSele
 		}
 	}
 
+	DecideSelectNames select_names(bind_context, variables, statement.select_list);
+	decide.EnumerateExpressions([&](unique_ptr<ParsedExpression> &expr) { select_names.Replace(expr); });
+
 	DecideBinder decide_binder(binder, context, variables, bound);
 	vector<string> names;
 	vector<LogicalType> types;

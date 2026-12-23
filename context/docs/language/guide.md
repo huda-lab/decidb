@@ -84,6 +84,24 @@ column with such a name is quoted there: `x <= "per"`. Outside the clause nothin
 `ORDER BY` and `PARTITION BY` in a subquery inside the clause are untouched. `scalar` is an ordinary name. A scope
 inside an ordinary SQL subquery written in the clause is refused.
 
+### 1.3 Names of the `SELECT` list
+
+A clause reads the names the `SELECT` list gives its expressions, as `WHERE` does (D100):
+
+```sql
+SELECT id, abs(skill - required) AS gap, x
+FROM   pairs
+DECIDE x BOOL
+SUCH THAT SUM(x) by (id) = 1
+MINIMIZE SUM(x * gap)            -- SUM(x * abs(skill - required))
+```
+
+The name stands for its expression wherever the clause may hold that expression: one that reads a decision
+(`x * price AS cost`) or a whole constraint too. A `per` or `within` key takes a name that stands for a column. A
+decision, a column or a relation of the `FROM` clause with the same name comes first. Inside a subquery or a lambda
+written in the clause the names of the list are not read; write the expression there. Tests:
+`suites/language/sql_context/test_select_names.py`.
+
 ## 2. Decision variables
 
 - Declared in the `DECIDE` list with a **mandatory** type: `x INT`, `x BOOL` or `x REAL`. The spelling of 1.0,
