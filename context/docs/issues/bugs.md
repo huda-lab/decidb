@@ -2,7 +2,12 @@
 
 ## Open
 
-None.
+- **BUG-59. A clause does not read an alias of the `SELECT` list.** `SELECT id, abs(a - b) AS gap, x ... MINIMIZE
+  SUM(x * gap)` fails with `Referenced column "gap" not found in FROM clause!`. DuckDB reads such an alias in `WHERE`,
+  `GROUP BY` and `HAVING` when no column has its name. Two queries of the paper's comparison (`conciseness/`) use one:
+  DeQL's Example 9 in the objective, and SolveDB's Example 8 in a `by` key and a `when`. DECIDE binds before the
+  `SELECT` list is read (`bind_select_node.cpp`), so its binder knows no alias. Strict xfails:
+  `suites/workloads/test_paper_queries.py::test_a_query_of_the_comparison`.
 
 ## Limitations (not bugs)
 
@@ -20,7 +25,7 @@ None.
   and 9 of 20 on 20,000 rows in 1,000 groups. No Gurobi setting tried recovers them. The query raises `the DECIDE
   query could not be solved: numerical trouble`. Inside Gurobi.
 - **Gurobi at an objective constant of about 1e200 and above.** `SELECT id, x FROM (VALUES (1, 1e100)) t(id, v) DECIDE
-  x(REAL) SUCH THAT x BETWEEN 0 AND 2e100 MINIMIZE SUM(POWER(x - v, 2))` prints the number-range warning, then
+  x REAL SUCH THAT x BETWEEN 0 AND 2e100 MINIMIZE SUM(POWER(x - v, 2))` prints the number-range warning, then
   `the DECIDE query is unbounded`, on a model whose every decision is bounded. Gurobi returns an unbounded status
   for the expanded square's constant `v^2`; HiGHS refuses to load it ("the objective holds numbers too far apart in size, which is not supported on this installation"). Inside the
   backends; direct solve answers `x = v`.
@@ -29,7 +34,7 @@ None.
   DuckDB's `MoveConstantsRule` (expression rewriter) rewrites the filter to `i > -127`, which has no addition to
   overflow; with `SET disabled_optimizers = 'expression_rewriter'` the filter raises. Inside DuckDB, for integer
   comparisons only. No DECIDE check depends on an integer overflow in a filter: they compute in DOUBLE.
-- **HiGHS on a query-wide absolute loss.** `DECIDE per (): center(REAL) ... MINIMIZE SUM(ABS(center - v))` gives the
+- **HiGHS on a query-wide absolute loss.** `DECIDE per (): center REAL ... MINIMIZE SUM(ABS(center - v))` gives the
   solver one shared column and two rows per data row (`t >= center - v`, `t >= v - center`), the standard model. HiGHS
   solves it in 247 s at 100,000 rows and 998 s at 200,000, quadratic in the rows, with model build at 4 to 9 ms; Gurobi
   solves the same model in 0.4 and 0.8 s, and direct solve answers in 0.02 s

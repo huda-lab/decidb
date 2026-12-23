@@ -69,7 +69,7 @@ A ratio below 1 means the DeciQL query is shorter. The summary gives the mean ra
 | Metric | Mean ratio | 95% CI | DeciQL shorter in |
 |---|---|---|---|
 | Words | **0.732** | [0.628, 0.835] | 9/9 |
-| Characters | 0.737 | [0.629, 0.846] | 9/9 |
+| Characters | 0.738 | [0.629, 0.847] | 9/9 |
 | Lines | 1.028 | [0.864, 1.191] | 3/9 |
 
 | Example | SolveDB words | DeciQL words | Ratio |

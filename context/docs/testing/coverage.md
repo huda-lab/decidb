@@ -43,12 +43,12 @@ and under a `per` key, so the column layout of each type is read beside the othe
 The type is mandatory: an omitted type and an unknown type are parser errors; a decision named as a column, a duplicate
 decision and an unknown decision in a constraint are binder errors.
 
-Keyed decisions (`per K: x(TYPE)`) are in [Keyed decisions](#keyed-decisions) and [scope_suite.md](scope_suite.md);
-query-wide decisions (`per (): x(TYPE)`) in [Query-wide decisions](#query-wide-decisions).
+Keyed decisions (`per K: x TYPE`) are in [Keyed decisions](#keyed-decisions) and [scope_suite.md](scope_suite.md);
+query-wide decisions (`per (): x TYPE`) in [Query-wide decisions](#query-wide-decisions).
 
 ## Keyed decisions
 
-`decide per n: keepN(BOOL)` over `customer JOIN nation` gives one decision per nation (`per n` keys on every column of
+`decide per n: keepN BOOL` over `customer JOIN nation` gives one decision per nation (`per n` keys on every column of
 `n`), shared by every customer row of that nation. The declaration itself (keys of columns and relations, a NULL key,
 pruning, errors) is covered with the scoping language ([scope_suite.md](scope_suite.md)); syntax:
 `../language/guide.md` §2.3. Each case compares DeciDB's output with an independently formulated model.
@@ -71,8 +71,8 @@ pruning, errors) is covered with the scoping language ([scope_suite.md](scope_su
 
 ## Query-wide decisions
 
-`DECIDE per (): x(TYPE)` is one decision for the whole query, beside one per row (`x(TYPE)`) and one per class of a key
-(`per K: x(TYPE)`). Semantics: `../language/functions.md`; syntax: `../language/guide.md` §2.2.
+`DECIDE per (): x TYPE` is one decision for the whole query, beside one per row (`x TYPE`) and one per class of a key
+(`per K: x TYPE`). Semantics: `../language/functions.md`; syntax: `../language/guide.md` §2.2.
 
 - **A shared bound** is the paper's §3.1 shape: one cap constrains every row and is penalised in the objective, so the
   optimum trades a single cap value against the per-row gain it unlocks. A per-row cap would decouple the rows
@@ -146,7 +146,7 @@ customer counts: that inequality is what makes the row-weighted and identity-wei
   over distinct nations, not over join-result rows; a qualified reducer as a bound de-duplicates the bound side too.
 - **Refusals and variants**: an unknown relation, also inside a multi-relation list, and a query-wide decision standing
   alone inside the reducer are bind errors. The second pins the general row-invariance rule (a body with nothing to
-  aggregate over), while the paper's §3.2.2 carve-out for a weighted query-wide decision has a positive case beside
+  aggregate over), while a weighted query-wide decision, which is legal, has a positive case beside
   it. One value per variant (D71): a column of another relation reads each distinct balance of a nation, as
   `SUM(DISTINCT c_acctbal)` computes it, and a per-row decision reads every row, as the unqualified form does.
 
@@ -492,6 +492,13 @@ class, under a `per` AVG constraint and under a `per` MAX objective.
 ### JOIN sources
 
 Two- and three-table joins, and joins under keyed decisions, are judged by an oracle.
+
+### The paper's queries
+
+`suites/workloads/test_paper_queries.py` runs every query the paper publishes, as printed: Figures 1, 2, 10 and 11 over
+the paper's own rows, the rules quoted in §3, the five benchmark queries of Appendix A, and the 22 comparison queries
+behind Table 1, read from `conciseness/`. The language oracle judges each answer; Figures 10 and 11 are held to the
+printed relation, and their oracles are in `suites/diagnose/`. A file added to `conciseness/` without a case fails.
 
 ### Scale / performance
 
