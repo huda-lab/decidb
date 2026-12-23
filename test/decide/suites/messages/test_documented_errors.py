@@ -424,11 +424,11 @@ CASES: dict[str, ErrorCase] = {
         at="t.v",
         word="so the objective would be produced more than once",
     ),
-    "the frame reads more than 4 values over its ranges, above decide_frame_limit (4)": ErrorCase(
-        "SET decide_frame_limit = 4; SELECT t.id, x FROM range(5) t(id) DECIDE x(INT) "
-        "SUCH THAT x <= 3 AND x <= sum(from first to last: t.id) over (t.id) MAXIMIZE SUM(x)",
-        at="sum(from first",
-        word="above decide_frame_limit",
+    "failed to reserve memory data of size 1.3 GiB": ErrorCase(
+        "SET memory_limit='200MB'; SELECT count(*) FROM (SELECT x FROM range(20000) t(id) DECIDE x(REAL) "
+        "SUCH THAT x <= sum(from 5000 previous to 0 next: t.id) over (t.id) MAXIMIZE SUM(x))",
+        at=None,
+        word="failed to reserve memory",
     ),
     # Rows 1 and 2 share the position t.p = 1 and read two values there.
     "the frame finds 2 rows at t.product = 'A', t.period = 1": ErrorCase(

@@ -12,7 +12,7 @@ skips a NULL it reads, as SQL's aggregate does. A frame on the bound side of a c
 reducer of a bound, is not supported yet (F19, F21). The exact parse errors are
 ``test/decidb/test_frame_parser.test``'s, the round trips ``test_decidb_plan_serialization.cpp``'s.
 
-Cites: guide §5.6, D5, D68, D72, D73, D75, D77, D78, D79, D80, D82, D84, D85, D86, D89.
+Cites: guide §5.6, D5, D68, D72, D73, D75, D77, D78, D79, D80, D82, D84, D85, D86, D89, D99.
 """
 
 import datetime
@@ -2001,30 +2001,67 @@ class TestRangeErrors:
             Objective(ObjSense.MAXIMIZE, reduce("sum", X) + Range("sum", LAST, FIRST, X, Over("period"))),
         )
 
-    def test_the_frame_limit(self, decidb_cli, scope_solver):
-        """`decide_frame_limit` caps the values one frame reads over its ranges: every row of
-        every selected position, and every `else` standing in for a missing one."""
-        sql = _edge("x <= sum(from first to last: t.v) over (t.period within t.product)")
-        decidb_cli.assert_error_at(
-            "SET decide_frame_limit = 4; " + sql,
-            kind="Invalid Input Error",
-            at="sum(from first to last:",
-            word="the frame reads more than 4 values over its ranges, above decide_frame_limit (4)",
+    def test_a_range_over_a_large_table_needs_no_setting(self, decidb_cli):
+        """A rolling total of 50 rows over 1,000,000 rows, 50,000,000 values read: each `x` is the total SQL's window
+        computes (D99)."""
+        rows, _ = decidb_cli.execute(
+            """SELECT count(*), count(*) FILTER (WHERE abs(x - w) > 1e-6) FROM (SELECT x, w FROM (
+                SELECT i, (i * 7919) % 100 AS v, sum((i * 7919) % 100) OVER (ORDER BY i ROWS 49 PRECEDING) AS w
+                FROM range(1000000) r(i)) t
+            DECIDE x(REAL) SUCH THAT x <= sum(from 49 previous to 0 next: t.v) over (t.i) MAXIMIZE sum(x))"""
         )
-        body = le(X, Range("sum", FIRST, LAST, Col("v"), TIMELINE))
-        rows = table_rows(EDGE, EDGE_ROWS)
+        assert [tuple(row) for row in rows] == [(1000000, 0)]
+
+    def test_the_memory_limit_bounds_a_range(self, decidb_cli):
+        """A range's lists count against `memory_limit` before they are written (D99): 20,000 rows of 5,000 values, 1.3
+        GiB, are refused under 200 MB with little work done, and three queries of 160 MB each fit one after another
+        under 300 MB, so each query gives its memory back."""
+
+        def query(previous_rows):
+            return f"""SELECT count(*) FROM (SELECT x FROM (SELECT i, i % 7 AS v FROM range(20000) r(i)) t
+                DECIDE x(REAL) SUCH THAT x <= sum(from {previous_rows} previous to 0 next: t.v) over (t.i)
+                MAXIMIZE sum(x))"""
+
+        refused, cpu = decidb_cli.execute_counting_cpu(f"SET memory_limit='200MB'; {query(5000)}")
+        assert refused.stdout == "", refused.stdout
+        assert "Out of Memory Error: failed to reserve memory data of size 1.3 GiB" in refused.stderr, refused.stderr
+        assert_no_internal_leak(refused, "a range the memory limit refuses")
+        # Writing the 88,000,000 values, or reading them, takes longer.
+        assert cpu < 0.3, cpu
+        fits = decidb_cli.execute_raw("SET memory_limit='300MB'; " + "; ".join([query(500)] * 3))
+        assert fits.returncode == 0 and fits.stdout.count("20000") == 3, fits.stderr
+
+    @pytest.mark.parametrize(
+        "start, end, every",
+        [
+            pytest.param(1, 9, 6, id="the-stride-returns-before-every-position"),
+            pytest.param(4, 5, 1, id="some-positions-once-more"),
+            pytest.param(2, 9, 4, id="a-stride-of-the-timeline"),
+        ],
+    )
+    def test_a_cyclic_range_counts_each_visit(self, decidb_cli, scope_solver, start, end, every):
+        """A cyclic range over four positions reads each as often as its stride returns to it (D76): the payload is a
+        power of ten a position, so the total spells the visits."""
+        rows = tuple((i, 10**i) for i in range(4))
+        sql = f"""SELECT id, x {table('t', ('id', 'v'), rows)} DECIDE x(REAL)
+            SUCH THAT x <= sum(from {start} previous to {end} next every {every}: t.v) over (t.id cyclic)
+            MAXIMIZE sum(x) ORDER BY id"""
+        frame = Range("sum", previous(start), next_(end), Col("v"), Over("id", cyclic=True), every=every)
+        decisions = [Decision("x", var_type=VarType.CONTINUOUS)]
         _judged(
-            decidb_cli,
-            scope_solver,
-            "SET decide_frame_limit = 5; " + sql,
-            rows,
-            [Decision("x")],
-            [CAP, clause(body)],
-            MAXIMIZE_X,
+            decidb_cli, scope_solver, sql, table_rows(("id", "v"), rows), decisions, [clause(le(X, frame))], MAXIMIZE_X
         )
-        decidb_cli.assert_error_at(
-            "SET decide_frame_limit = 0", kind="Invalid Input Error", word="decide_frame_limit must be >= 1"
-        )
+
+    def test_a_cyclic_range_of_billions_of_visits(self, decidb_cli, scope_solver):
+        """3,000,000,000 visits over three positions are 1,000,000,000 of each: the average is the timeline's, and
+        the work is the timeline's too."""
+        rows = ((0,), (1,), (2,))
+        sql = f"""SELECT id, x {table('t', ('id',), rows)} DECIDE x(REAL)
+            SUCH THAT x <= 9 AND avg(from 1499999999 previous to 1500000000 next: x) over (t.id cyclic) <= 5
+            MAXIMIZE sum(x) ORDER BY id"""
+        clauses = [CAP, clause(le(Range("avg", FIRST, LAST, X, Over("id")), 5))]
+        decisions = [Decision("x", var_type=VarType.CONTINUOUS)]
+        _judged(decidb_cli, scope_solver, sql, table_rows(("id",), rows), decisions, clauses, MAXIMIZE_X)
 
     def test_explain_names_the_helpers(self, decidb_cli):
         explained = _explained(
@@ -2189,37 +2226,24 @@ class TestRangeReview:
         rows = table_rows(("id", "period", "v", "n"), ((1, 1, 4, None), (2, 2, 6, 2), (3, 3, 1, 3)))
         _judged(decidb_cli, scope_solver, sql, rows, [Decision("x")], [CAP, clause(body)], MAXIMIZE_X)
 
-    @pytest.mark.parametrize("limit, refused", [(14, True), (15, False)])
-    def test_split_windows_count_against_the_limit(self, decidb_cli, duckdb_conn, scope_solver, limit, refused):
-        """An `else` that reads the anchor's row parts a position's window per anchor, and
-        each part reads the position's value again: five anchors on one position, each
-        reading it once and its `else` twice, read 15 values."""
+    def test_an_else_per_anchor_parts_one_position(self, decidb_cli, duckdb_conn, scope_solver):
+        """An `else` that reads the anchor's row parts a position's window per anchor: five anchors on one position,
+        each reading the position's value once and its own `else` twice."""
         sql = (
-            f"SET decide_frame_limit = {limit}; SELECT id, x FROM (SELECT i AS id, 1 AS p, i AS w FROM range(5) r(i)) t "
+            "SELECT id, x FROM (SELECT i AS id, 1 AS p, i AS w FROM range(5) r(i)) t "
             "DECIDE per t.p: x(INT) SUCH THAT x <= 9 AND sum(from previous to next else t.w: x) over (t.p) <= 50 "
             "MAXIMIZE sum(per t.p: x)"
         )
-        result = decidb_cli.execute_raw(sql)
-        message = f"the frame reads more than {limit} values over its ranges, above decide_frame_limit ({limit})"
-        assert (message in result.stderr) == refused, result.stderr
-        if refused:
-            decidb_cli.assert_error_at(
-                sql, kind="Invalid Input Error", at="sum(from previous to next else t.w: x) over (t.p)", word=message
-            )
-        assert refused or result.returncode == 0, result.stderr
-        if not refused:
-            source = "SELECT i AS id, 1 AS p, i AS w FROM range(5) r(i) ORDER BY id"
-            model = AnrModel(
-                table_rows(("id", "p", "w"), duckdb_conn.execute(source).fetchall()), [Decision("x", ("p",))]
-            )
-            frame = Range("sum", previous(), next_(), X, Over("p"), fallback=Col("w"))
-            clauses = [CAP, clause(le(frame, 50))]
-            objective = Objective(ObjSense.MAXIMIZE, reduce("sum", X, per=("p",)))
-            expected = model.solve(scope_solver, clauses, objective)
-            assert expected.status == SolverStatus.OPTIMAL, expected.status
-            # The query has no ORDER BY: its rows are put in the oracle's id order.
-            rows = sorted(answer(decidb_cli, sql), key=lambda row: row["id"])
-            assert judge_language(model, rows, clauses, objective) == pytest.approx(expected.objective, abs=SOLVER)
+        source = "SELECT i AS id, 1 AS p, i AS w FROM range(5) r(i) ORDER BY id"
+        model = AnrModel(table_rows(("id", "p", "w"), duckdb_conn.execute(source).fetchall()), [Decision("x", ("p",))])
+        frame = Range("sum", previous(), next_(), X, Over("p"), fallback=Col("w"))
+        clauses = [CAP, clause(le(frame, 50))]
+        objective = Objective(ObjSense.MAXIMIZE, reduce("sum", X, per=("p",)))
+        expected = model.solve(scope_solver, clauses, objective)
+        assert expected.status == SolverStatus.OPTIMAL, expected.status
+        # The query has no ORDER BY: its rows are put in the oracle's id order.
+        rows = sorted(answer(decidb_cli, sql), key=lambda row: row["id"])
+        assert judge_language(model, rows, clauses, objective) == pytest.approx(expected.objective, abs=SOLVER)
 
     @pytest.mark.parametrize("bound, feasible", [(4, False), (8, True)])
     def test_a_reducer_beside_a_range_under_abs_keeps_its_own_helper(self, decidb_cli, scope_solver, bound, feasible):

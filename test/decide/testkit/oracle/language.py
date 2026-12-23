@@ -75,8 +75,8 @@ PER_ROW = None
 GLOBAL = ()
 #: The constant of a linear form, and the constant entry of a ``Terms`` mapping.
 CONSTANT = ""
-#: Largest number of positions one range frame may request (``decide_frame_limit``).
-FRAME_LIMIT = 100_000
+#: Largest number of positions one range frame may request here: the oracle lists each one.
+FRAME_POSITIONS = 100_000
 
 _TOLERANCE = SOLVER
 _DIGITS = 9
@@ -1074,8 +1074,8 @@ class AnrModel:
         if start > end:
             return []  # a reversed range is empty, cyclic or not
         count = (end - start) // every + 1
-        if count > FRAME_LIMIT:
-            raise Unsupported(f"{count} positions requested, above decide_frame_limit")
+        if count > FRAME_POSITIONS:
+            raise Unsupported(f"{count} positions requested, more than the oracle lists")
         return [start + j * every for j in range(count)]
 
     def _missing(self, node, t, kept) -> int:

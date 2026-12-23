@@ -253,7 +253,7 @@ one group at a time. No test asserts an answer its docstring derives.
   laziness, NULL skipped (D84) and `count`, SQL types of a range over data; `TestRangeDeck`:
   the deck's examples 2 and 6, their bound adapted to the test's data, under each policy; `TestRangeErrors` and
   `TestRangeReview`:
-  the refusals with their remedies, `count` over decisions, `decide_frame_limit`,
+  the refusals with their remedies, `count` over decisions, a range bounded by `memory_limit`,
   EXPLAIN's helper lines, DIAGNOSE, an infeasible model on both backends, fractional
   helpers; `TestAbsenceAndTies`: an anchor in no timeline with no value whatever its `else`
   (D75), a tied position a range reads once or refuses (D73), a missing position a

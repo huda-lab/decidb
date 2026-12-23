@@ -9,12 +9,7 @@ Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `op
 ## 4. Master matches the paper: everything else (one lane)
 - [ ] PAP-12 Correct the paper where it claims more than the code does (owner) — operations/todo.md § PAP-12
 
-## 5. Clean up the settings (needs: 4) (one lane)
-- [ ] SET-1 Keep four settings, and name them for the user — operations/todo.md § SET-1
-- [ ] SET-2 One setting for how a query is answered — operations/todo.md § SET-2 (needs: SET-1)
-- [ ] SET-3 Bound a frame by memory, not by a count — operations/todo.md § SET-3
-
-## 6. Pin it (needs: 5) (one lane)
+## 6. Pin it (needs: 4) (one lane)
 - [ ] PAP-9 Put the paper's queries in the test suite — operations/todo.md § PAP-9
 - [ ] PAP-11 Bring the docs to the final paper — operations/todo.md § PAP-11
 

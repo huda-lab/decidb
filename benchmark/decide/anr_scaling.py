@@ -158,11 +158,9 @@ def run(name: str, n: int) -> dict:
     sql = (
         f"SELECT id, x FROM {TABLE.format(n=n)} DECIDE {decisions} " f"SUCH THAT {constraints.format(n=n)} {objective}"
     )
-    # A range of fifty over a million anchors reads fifty million values, which the default
-    # decide_frame_limit (ten million) refuses: what is measured here is the growth. The model
-    # is what is measured, so the direct solve, which answers a flat sum without one, is off.
+    # The model is what is measured, so the direct solve, which answers a flat sum without one, is off.
     script = (
-        f".output /dev/null\nSET decide_frame_limit = 1000000000;\nSET decide_direct_solve = 'off';\n"
+        f".output /dev/null\nSET decide_direct_solve = 'off';\n"
         f"SET decide_time_limit = 120;\n"
         f"CREATE TEMP TABLE result AS {sql};\n"
     )

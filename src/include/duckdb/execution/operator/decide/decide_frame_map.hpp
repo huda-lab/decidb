@@ -33,6 +33,22 @@
 
 namespace duckdb {
 
+class BufferManager;
+
+//! Memory a frame's lists take, counted against DuckDB's `memory_limit` as long as this lives: a size that does not fit
+//! throws DuckDB's out-of-memory error, before anything of that size is allocated.
+class DecideMemoryReservation {
+public:
+	DecideMemoryReservation(BufferManager &manager, idx_t size);
+	~DecideMemoryReservation();
+	DecideMemoryReservation(const DecideMemoryReservation &) = delete;
+	DecideMemoryReservation &operator=(const DecideMemoryReservation &) = delete;
+
+private:
+	BufferManager &manager;
+	const idx_t size;
+};
+
 //! One frame selector's reading of the input: its timelines over the rows its scoped
 //! expression reads, each ordered into peers -- the rows of one order-key value -- and for
 //! each of those rows, its anchors, the peer a point selects, or the window a range reads.
@@ -88,6 +104,8 @@ struct DecideFrameMap {
 	vector<idx_t> list_rows;
 	vector<idx_t> list_visits;
 	vector<idx_t> list_missing;
+	//! The memory of `list_rows` and `list_visits`, the one part of a map that outgrows the input.
+	unique_ptr<DecideMemoryReservation> list_memory;
 	//! A range over decisions: the rows whose payload reads a NULL and the anchors whose
 	//! `else` does, which its windows skip as SQL's aggregate skips a NULL (D84); empty when
 	//! none does (SkipNullReads).

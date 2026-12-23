@@ -12,13 +12,13 @@
 #include "duckdb/common/string_util.hpp"
 #include "duckdb/common/decide_value_messages.hpp"
 #include "duckdb/common/vector_operations/vector_operations.hpp"
-#include "duckdb/decidb/decide_settings.hpp"
 #include "duckdb/execution/operator/decide/decide_value_extraction.hpp"
 #include "duckdb/function/create_sort_key.hpp"
 #include "duckdb/main/client_context.hpp"
 #include "duckdb/main/config.hpp"
 #include "duckdb/planner/decide/decide_source_provenance.hpp"
 #include "duckdb/planner/expression_iterator.hpp"
+#include "duckdb/storage/buffer_manager.hpp"
 #include "duckdb/common/decide_profile.hpp"
 
 #include <algorithm>
@@ -62,89 +62,86 @@ static int64_t LiftFramePosition(DecideFrameAnchor end, int64_t k, int64_t at, i
 	throw InternalException("DECIDE: a frame position of no known kind");
 }
 
+DecideMemoryReservation::DecideMemoryReservation(BufferManager &manager_p, idx_t size_p)
+    : manager(manager_p), size(size_p) {
+	manager.ReserveMemory(size);
+}
+
+DecideMemoryReservation::~DecideMemoryReservation() {
+	manager.FreeReservedMemory(size);
+}
+
+//! The positions one list visits, on the timeline whose first peer is `first_peer`: `count` of them, from `first` each
+//! `step` further, wrapped over the timeline's `peers`. Only a cyclic range wraps, and it alone visits a position again
+//! (D76): after `Cycle()` positions it is back at the first.
+struct RangePositions {
+	idx_t first_peer;
+	int64_t peers;
+	int64_t first;
+	int64_t step;
+	int64_t count;
+
+	int64_t Cycle() const {
+		int64_t divisor = peers;
+		for (int64_t rest = step % peers; rest != 0;) {
+			const auto next = divisor % rest;
+			divisor = rest;
+			rest = next;
+		}
+		return peers / divisor;
+	}
+	//! How many distinct positions it visits.
+	int64_t Distinct() const {
+		return MinValue(count, Cycle());
+	}
+};
+
 //! A range's windows over `map`'s timelines, `first_peer[t]` the first peer of timeline `t` (DecideFrameMap): every
 //! `every`-th position from its first end to its last (LiftFramePosition), none when the first comes after the last.
+//! Two passes, count then fill: the first finds the windows and how much each list holds, so the lists' memory is
+//! reserved whole before the second writes any of it.
 static void ListRangeWindows(ClientContext &context, const DecideFrameSpec &frame, const vector<idx_t> &first_peer,
                              DecideFrameMap &map) {
 	const idx_t num_rows = map.anchors.size();
 	const idx_t timelines = first_peer.size() - 1;
-	const idx_t limit = GetDecideFrameLimit(context);
 	map.window.assign(num_rows, DConstants::INVALID_INDEX);
 	map.absent.assign(num_rows, false);
-	// The values listed so far, every row read and every `else` standing in, against the limit: `more` is checked
-	// before the work that lists it, so the work stays bounded too.
-	idx_t values = 0;
-	auto check = [&](idx_t more) {
-		if (more > limit || values > limit - more) {
-			throw InvalidInputException(
-			    StringUtil::Format(
-			        "the frame reads more than %llu values over its ranges, above decide_frame_limit (%llu)", limit,
-			        limit),
-			    Exception::InitializeExtraInfo(frame.location));
-		}
-	};
-	auto charge = [&](idx_t more) {
-		check(more);
-		values += more;
-	};
-	// Per peer of the timeline at hand, how often the list being built visits it, and the peers visited in the order
-	// first visited; both reset as the list is closed.
-	vector<idx_t> visits;
-	vector<idx_t> visited;
+	vector<RangePositions> lists;
 	// The list the anchor at position `at` of timeline `t` reads by its offsets and stride `counts`.
 	using Counts = std::array<int64_t, 3>;
 	auto counts_at = [&](idx_t row) {
 		return Counts {map.from_offset.At(row), map.to_offset.At(row), map.stride.At(row)};
 	};
-	auto list_from = [&](idx_t t, int64_t at, const Counts &counts) {
+	auto add_list = [&](idx_t t, int64_t at, const Counts &counts) {
 		const auto peers = static_cast<int64_t>(first_peer[t + 1] - first_peer[t]);
 		const int64_t lo = LiftFramePosition(frame.from, counts[0], at, peers);
 		const int64_t hi = LiftFramePosition(frame.to, counts[1], at, peers);
 		const int64_t step = counts[2];
+		RangePositions list {first_peer[t], peers, 0, step, 0};
 		idx_t missing = 0;
 		if (lo <= hi) {
 			const int64_t requested = (hi - lo) / step + 1;
 			if (frame.cyclic) {
-				// Every requested position exists, wrapped, and one visited again is read again (D76); each reads a
-				// row at least.
-				check(static_cast<idx_t>(requested));
-				for (int64_t j = 0; j < requested; j++) {
-					const auto p = static_cast<idx_t>(((lo + j * step) % peers + peers) % peers);
-					if (visits[p]++ == 0) {
-						visited.push_back(p);
-					}
-				}
+				// Every requested position exists, wrapped, and one visited again is read again (D76).
+				list.first = (lo % peers + peers) % peers;
+				list.count = requested;
 			} else {
 				// A position off the timeline is missing: counted, never visited.
-				const int64_t first = lo >= 0 ? lo : lo + ((-lo + step - 1) / step) * step;
+				list.first = lo >= 0 ? lo : lo + ((-lo + step - 1) / step) * step;
 				const int64_t last = MinValue<int64_t>(hi, peers - 1);
-				const int64_t present = first <= last ? (last - first) / step + 1 : 0;
-				missing = static_cast<idx_t>(requested - present);
+				list.count = list.first <= last ? (last - list.first) / step + 1 : 0;
+				missing = static_cast<idx_t>(requested - list.count);
 				// Under `all` a missing position leaves the window nothing to read: none of its rows is listed, so none
 				// is evaluated.
-				if (!(frame.all && missing > 0)) {
-					check(static_cast<idx_t>(present));
-					charge(frame.fallback ? missing : 0);
-					for (int64_t q = first; q <= last; q += step) {
-						visits[static_cast<idx_t>(q)] = 1;
-						visited.push_back(static_cast<idx_t>(q));
-					}
+				if (frame.all && missing > 0) {
+					list.count = 0;
 				}
 			}
 		}
-		for (auto p : visited) {
-			// A position is read at its first row, as a point reads it; its other rows are held to that row's payload
-			// (D73, DecideTreeColumns::CheckPositions).
-			const idx_t peer = first_peer[t] + p;
-			charge(visits[p]);
-			map.list_rows.push_back(map.peer_rows[map.peer_begin[peer]]);
-			map.list_visits.push_back(visits[p]);
-			visits[p] = 0;
-		}
-		visited.clear();
+		lists.push_back(list);
 		map.list_missing.push_back(missing);
-		map.list_begin.push_back(map.list_rows.size());
-		return map.list_missing.size() - 1;
+		map.list_begin.push_back(map.list_begin.back() + static_cast<idx_t>(list.Distinct()));
+		return lists.size() - 1;
 	};
 	// What a list reads nothing from: no position (a reversed range), `all` meeting a missing one, or no requested
 	// position that exists and no `else` -- `count` too (deck p. 50). A position whose value is NULL exists: `count`
@@ -166,14 +163,13 @@ static void ListRangeWindows(ClientContext &context, const DecideFrameSpec &fram
 		if (context.interrupted) {
 			throw InterruptException();
 		}
-		visits.assign(first_peer[t + 1] - first_peer[t], 0);
 		if (!frame.Relative()) {
 			// Neither end depends on the anchor: one window for the timeline.
 			const auto first_row = map.peer_rows[map.peer_begin[first_peer[t]]];
 			if (map.null_count[first_row]) {
 				continue; // a constant NULL stride: no anchor has a position
 			}
-			const auto list = list_from(t, 0, counts_at(first_row));
+			const auto list = add_list(t, 0, counts_at(first_row));
 			const auto window = add_window(first_row, list);
 			const bool nothing = reads_nothing(list);
 			for (idx_t i = map.peer_begin[first_peer[t]]; i < map.peer_begin[first_peer[t + 1]]; i++) {
@@ -197,16 +193,31 @@ static void ListRangeWindows(ClientContext &context, const DecideFrameSpec &fram
 				const auto counts = counts_at(row);
 				auto known = windows.find(counts);
 				if (known == windows.end()) {
-					const auto list = list_from(t, static_cast<int64_t>(peer - first_peer[t]), counts);
+					const auto list = add_list(t, static_cast<int64_t>(peer - first_peer[t]), counts);
 					known = windows.emplace(counts, add_window(row, list)).first;
 				} else if (anchor_fallback && map.list_missing[map.window_list[known->second]] > 0) {
-					// Each window of a parted position reads the list again: its values count.
-					charge(map.ValueCount(known->second));
 					known->second = add_window(row, map.window_list[known->second]);
 				}
 				map.window[row] = known->second;
 				map.absent[row] = reads_nothing(map.window_list[known->second]);
 			}
+		}
+	}
+	const idx_t listed = map.list_begin.back();
+	map.list_memory = make_uniq<DecideMemoryReservation>(BufferManager::GetBufferManager(context),
+	                                                     listed * (sizeof(idx_t) + sizeof(idx_t)));
+	map.list_rows.reserve(listed);
+	map.list_visits.reserve(listed);
+	for (auto &list : lists) {
+		if (context.interrupted) {
+			throw InterruptException();
+		}
+		const auto distinct = list.Distinct();
+		for (int64_t j = 0, position = list.first; j < distinct; j++, position = (position + list.step) % list.peers) {
+			// A position is read at its first row, as a point reads it; its other rows are held to that row's payload
+			// (D73, DecideTreeColumns::CheckPositions).
+			map.list_rows.push_back(map.peer_rows[map.peer_begin[list.first_peer + static_cast<idx_t>(position)]]);
+			map.list_visits.push_back(static_cast<idx_t>((list.count - j - 1) / distinct + 1));
 		}
 	}
 }
@@ -308,10 +319,10 @@ struct FrameAggregateStates {
 //! (language/guide.md §3, as a reducer's ArgumentMessage).
 class AggregateFold {
 public:
-	AggregateFold(ClientContext &context, const BoundAggregateExpression &aggregate, vector<Vector> &sources_p,
+	AggregateFold(ClientContext &context_p, const BoundAggregateExpression &aggregate, vector<Vector> &sources_p,
 	              Vector &read_p, idx_t count)
-	    : allocator(BufferAllocator::Get(context)), input(aggregate.bind_info.get(), allocator), sources(sources_p),
-	      read(read_p), states(aggregate.function, input, count), selection(STANDARD_VECTOR_SIZE),
+	    : context(context_p), allocator(BufferAllocator::Get(context)), input(aggregate.bind_info.get(), allocator),
+	      sources(sources_p), read(read_p), states(aggregate.function, input, count), selection(STANDARD_VECTOR_SIZE),
 	      targets(LogicalType::POINTER, STANDARD_VECTOR_SIZE), owners(STANDARD_VECTOR_SIZE),
 	      carries_nan(StringUtil::Lower(aggregate.function.name) != "count"), read_nan(count, false) {
 	}
@@ -345,6 +356,10 @@ private:
 		if (pending == 0) {
 			return;
 		}
+		// A cyclic range may read a position, and a range past its timeline its `else`, billions of times.
+		if (context.interrupted) {
+			throw InterruptException();
+		}
 		vector<Vector> slices;
 		slices.reserve(sources.size());
 		for (auto &source : sources) {
@@ -360,6 +375,7 @@ private:
 		pending = 0;
 	}
 
+	ClientContext &context;
 	ArenaAllocator allocator;
 	AggregateInputData input;
 	vector<Vector> &sources;

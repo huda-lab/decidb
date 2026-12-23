@@ -34,9 +34,6 @@ SETTINGS = (
     Setting(name="decide_debug", default="", value="'tree'", read_back="tree", refused="'bogus'", at="bogus"),
     Setting(name="decide_direct_solve", default="auto", value="'off'", read_back="off", refused="'x'"),
     Setting(
-        name="decide_frame_limit", default="10000000", value="5", read_back="5", refused="0", cites=("guide §5.6",)
-    ),
-    Setting(
         name="decide_optimality_gap", default="0.0", value="0.5", read_back="0.5", refused="-1", cites=("guide §11",)
     ),
     Setting(

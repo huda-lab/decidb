@@ -52,59 +52,6 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) �
 - **Done when.** `grep -rnE "paper's|Figure [0-9]+|Table [0-9]+" context/docs test/decide/suites` names nothing the
   final paper does not hold, and every example in `README.md` runs.
 
-## SET-1 — Keep four settings, and name them for the user
-
-- **Problem.** A user meets five settings and an environment variable. Their names come from the solver and the code
-  (`decide_mip_gap`, `decide_l0_tolerance`, `diagnose_decide_infeasible_slack_scope`), two of them guard an internal
-  limit, and the one most users need, the time limit, cannot be set from SQL. The final paper names none of them.
-- **Ruling (owner, 2026-12-16).** A setting stays only where the right value depends on what the user wants, not on how
-  DeciDB works. Four stay, under these names, and two go:
-
-  | Today | Default | From 1.1.0 |
-  |---|---|---|
-  | `DECIDB_TIME_LIMIT` (environment) | 300 | `decide_time_limit`: seconds one solve may run, 300 |
-  | `decide_mip_gap` | 0 | `decide_optimality_gap`: how far from the best an answer may be, 0 |
-  | `diagnose_decide_infeasible_slack_scope` | `query` | `diagnose_detail`: `summary`, one repair per clause, or `full`, one per row or group |
-  | `DECIDB_FORCE_SOLVER` (environment), `decide_direct_solve` | `auto` | `decide_solver`, SET-2 |
-  | `decide_l0_tolerance` | 1e-4 | no setting: fixed at 1e-4; for smaller numbers a user writes `norm(1000 * e, 0)` |
-  | `decide_frame_limit` | 10,000,000 | no setting: the memory limit, SET-3 |
-
-- **Change.** This task does the first three rows and `decide_l0_tolerance`, in `decide_diagnostic.cpp`,
-  `solver_config.hpp` and their callers. `DECIDB_TIME_LIMIT` goes, so the limit has one source, and the test fixtures
-  set it in SQL. An old name is an unknown setting, with no alias. `context/docs/language/guide.md` gets one table of
-  the settings, and the ruling goes into `../language/decisions.md`.
-- **Done when.** `duckdb_settings()` lists the new names and none of the old, each setting's test covers its default, a
-  value and a refused value, and no file outside the release notes holds an old name:
-  `./test/decide/run_tests.sh -n 2 -k "settings or time_limit or mip_gap or slow_solves or trigger or norm"`.
-
-## SET-2 — One setting for how a query is answered
-
-- **Problem.** Two controls decide it. `decide_direct_solve` turns query rewriting off or makes it compulsory, and the
-  environment variable `DECIDB_FORCE_SOLVER` names a solver and turns rewriting off too. A user who wants HiGHS for one
-  query has to restart DeciDB.
-- **Ruling (owner, 2026-12-16).** `decide_solver`: `auto` (default) rewrites the query where a rule applies and
-  otherwise uses Gurobi if it is installed, else HiGHS; `gurobi` or `highs` always uses that solver. A solver that is
-  not installed is refused when the value is set. `decide_direct_solve` stays as a switch for the tests, as
-  `decide_debug` is, and no user page names it: `require` is how a test proves that a rule ran.
-- **Change.** `SelectSolverBackend` and `decide_answer_choice.cpp` read the setting; `DECIDB_FORCE_SOLVER` goes, and the
-  test fixtures and scripts that set it use the setting.
-- **Needs.** SET-1.
-- **Done when.** Each value is tested for the backend it runs and for rewriting, and
-  `DECIDB_FORCE_SOLVER` is in no source file.
-
-## SET-3 — Bound a frame by memory, not by a count
-
-- **Problem.** A range frame is refused above 10,000,000 values. The cap protects memory, but it also refuses ordinary
-  work: a rolling total over 50 rows of a table of 1,000,000 reads 50,000,000
-  (`../performance/benchmarking/anr_scaling.md` raises the setting for this).
-- **Ruling (owner, 2026-12-16).** `decide_frame_limit` goes. The frame's lists are reserved from DuckDB's buffer
-  manager, so `memory_limit`, a setting a DuckDB user already has, bounds them, and its error reports a frame that
-  does not fit.
-- **Change.** `ListRangeWindows` in `physical_decide_frames.cpp`. The reservation is made before the work it covers, as
-  the count is checked today, and released with the frame.
-- **Done when.** The 50-row frame over 1,000,000 rows runs with no setting, a frame too large for a small `memory_limit`
-  is refused before it is listed, and `decide_frame_limit` is gone: `./test/decide/run_tests.sh -n 2 -k frames`.
-
 ## WEB-1 — Show the DIAGNOSE relation of the release
 
 - **Problem.** The site's build stops on master, because its pages and examples read 1.0.0's columns. The Apply button
@@ -161,8 +108,8 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) �
   `DECIDB_FORCE_SOLVER`.
 - **Change.** One short section in `pages/docs/sql-users.html`: each setting a user has, its default and when to change
   it, with one `SET` statement. The two sections above and the developer page use the new names, and the developer page
-  lists the test switches.
-- **Needs.** SET-1, SET-2 and SET-3.
+  lists the test switches. The names and defaults are in the guide (`../language/guide.md` §11). The usage text of
+  `build.py` shows `DECIDB_FORCE_SOLVER=highs` as its example of `env=`; no variable chooses a solver now.
 - **Done when.** Every setting a page names exists in the release, which the build checks by running each `SET`.
 
 ## WEB-6 — Build and review the site on the release

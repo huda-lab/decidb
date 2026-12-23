@@ -177,7 +177,7 @@ input depends on the scan.
 | A number past a DOUBLE that DeciDB derives across rows (`SUM(b*x)` over rows of one keyed decision, `POWER(b*x, 2)`, a bound or range DeciDB computes from the decisions' bounds) | Invalid Input | `the constraint computes a number too large for a DOUBLE` (`the objective …`) | the clause |
 | An `=` bound that takes two values in a `by` group | Invalid Input | `the = bound 'cap' takes two values (5.0 and 7.0) in the group category = 'Food'` (a bound over the whole query names no group) | the bound |
 | The objective takes two values or instances over its kept rows | Invalid Input | `'D.capacity' takes more than one value over the kept rows (20, 40), so the objective would be produced more than once` (below) | the field, the key element, the declaration or the frame |
-| A range frame reading more values than `decide_frame_limit` | Invalid Input | `the frame reads more than 4 values over its ranges, above decide_frame_limit (4)` | the frame |
+| A range frame whose lists do not fit in `memory_limit`; DuckDB's own error | Out of Memory | `failed to reserve memory data of size 1.3 GiB` | nothing |
 | A frame's `every` below 1 at some row (D77) | Invalid Input | `'0' in a frame is not a positive whole number` | the frame |
 | A frame's selected position holding rows with two signatures of its payload (D73) | Invalid Input | `the frame finds 2 rows at t.product = 'A', t.period = 1` | the frame |
 | Under `per K`, a class whose rows lie in two timelines of a frame its body reads, or an objective's rows in two of a frame at its root (D75) | Invalid Input | `per t.category does not determine the timeline t.product: t.category = 'Food' spans t.product = 'A', 'B'` (the objective: `the objective (per ()) does not determine the timeline t.product: its rows span t.product = 'A', 'B'`) | the frame |
@@ -214,7 +214,7 @@ states what is wrong, and stops.
 
 | Message | Kind |
 |---|---|
-| A setting out of range: `decide_frame_limit must be >= 1; got 0.`, `decide_time_limit must be > 0; got 0.0`, `decide_optimality_gap must be >= 0; got -1.0`, `diagnose_detail must be 'summary' or 'full'; got 'x'`, `decide_solver must be one of 'auto', 'gurobi', 'highs'; got 'x'` | Invalid Input |
+| A setting out of range: `decide_time_limit must be > 0; got 0.0`, `decide_optimality_gap must be >= 0; got -1.0`, `diagnose_detail must be 'summary' or 'full'; got 'x'`, `decide_solver must be one of 'auto', 'gurobi', 'highs'; got 'x'` | Invalid Input |
 | `decide_solver` names a solver this installation lacks: `decide_solver 'gurobi' is not available on this installation` | Invalid Input |
 | `decide_direct_solve must be off, auto, or require` | Invalid Input |
 | The messages of `decide_direct_solve = 'require'` and a disabled `decide_optimizer` (§3) | Invalid Input |

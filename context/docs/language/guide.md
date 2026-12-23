@@ -572,8 +572,8 @@ arrived = at(t.lead_time previous else 0: ordered) over (t.period within t.part)
   anchor of the reducer's own type (`max` of a DATE is a DATE). Over decisions it is a helper decision per window (D78)
   -- the range several anchors share: one per timeline when neither end depends on the anchor, one per position
   otherwise -- defined once, so `x <= sum(from first to last: x) over (t.period)` over n rows is one definition of n
-  terms. `count` over decisions is a value, as `count(x)` is (§5). One frame may read at most `decide_frame_limit` values
-  over its ranges (default 10,000,000; `SET decide_frame_limit = n`), else *"the frame reads more than 4 values over its ranges, above decide_frame_limit (4)"*, at the frame
+  terms. `count` over decisions is a value, as `count(x)` is (§5). The values a frame's
+  ranges read are listed in memory, which DuckDB's `memory_limit` bounds (§11, D99)
 - **One row per position** (D73): the rows of a position a frame reads -- a point's selected one, each one a range
   visits -- must hold one signature of the payload, as the deck's frame container holds one per position (p. 110):
   each column it reads by value, each decision by instance, whatever its coefficient. So `at(previous: t.a + t.b)`
@@ -1084,5 +1084,8 @@ Each is set for a session with `SET name = value` and returns to its default wit
 | `decide_time_limit` | `300` | the seconds one solve may run; above 0. At the limit the query stops as §8.3 says |
 | `decide_optimality_gap` | `0` | how far from the best an answer may be, as a fraction of it: `0` returns the best, `1e-4` accepts an answer within 0.01% of it; 0 or more |
 | `diagnose_detail` | `summary` | what `DIAGNOSE` reports for a query with no solution: `summary` gives one repair per rule, applying to `all`; `full` gives one per `per` class, per `by` group of a rule with no `per`, or per kept row of a row-wise rule (§8.1) |
+
+DuckDB's own settings apply too. `memory_limit` bounds the lists of a range frame (§5.6); a frame that does not fit is
+refused with DuckDB's out-of-memory error before it is read. It does not count the model or the solver's own memory.
 
 Tests: `test/decide/suites/messages/test_settings.py`.

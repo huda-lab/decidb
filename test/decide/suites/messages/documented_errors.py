@@ -26,6 +26,7 @@ KINDS: Final[Mapping[str, str]] = MappingProxyType(
         "NI": "Not implemented Error",
         "Invalid Input": "Invalid Input Error",
         "Interrupt": "INTERRUPT Error",
+        "Out of Memory": "Out of Memory Error",
     }
 )
 

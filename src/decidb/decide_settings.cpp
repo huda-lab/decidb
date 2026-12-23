@@ -73,18 +73,6 @@ static void SolverSetCallback(ClientContext &, SetScope, Value &parameter) {
 	parameter = Value(StringUtil::Lower(parameter.ToString()));
 }
 
-// A range frame reads, for each window, every row of every position it selects: a frame from `first` to `last` over
-// n rows of one peer each reads n values per timeline, but one relative to the anchor over n tied rows reads n per
-// anchor. This caps what one frame may list, so a query whose frame would read billions of values is refused in its
-// own words instead of exhausting memory.
-static constexpr int64_t DECIDE_FRAME_LIMIT_DEFAULT = 10000000;
-
-static void FrameLimitSetCallback(ClientContext &, SetScope, Value &parameter) {
-	if (parameter.GetValue<int64_t>() < 1) {
-		throw InvalidInputException("decide_frame_limit must be >= 1; got " + parameter.ToString() + ".");
-	}
-}
-
 void RegisterDecideSettings(DBConfig &config) {
 	config.AddExtensionOption("decide_solver",
 	                          "How a DECIDE query is answered: auto (default) computes the answer without a solver where "
@@ -103,13 +91,6 @@ void RegisterDecideSettings(DBConfig &config) {
 	                          "What DIAGNOSE reports for a query with no solution: summary (default) gives one repair "
 	                          "per clause, full gives one per row or group that needs it.",
 	                          LogicalType::VARCHAR, Value("summary"), DiagnoseDetailSetCallback);
-	// Frame expansion limit (expressivity knob, beside the L0 threshold).
-	config.AddExtensionOption(
-	    "decide_frame_limit",
-	    "Range frame selectors (agg(from ... to ...: e) over (...)): the most values one frame may read across its "
-	    "ranges -- every row of every selected position, and every else standing in for a missing one. A frame "
-	    "reading more is refused. Must be >= 1. Default 10000000.",
-	    LogicalType::BIGINT, Value::BIGINT(DECIDE_FRAME_LIMIT_DEFAULT), FrameLimitSetCallback);
 }
 
 static Value GetDecideSetting(ClientContext &context, const char *name) {
@@ -134,10 +115,6 @@ double GetDecideOptimalityGap(ClientContext &context) {
 
 DiagnoseDetail GetDiagnoseDetail(ClientContext &context) {
 	return ReadDiagnoseDetail(GetDecideSetting(context, "diagnose_detail"));
-}
-
-idx_t GetDecideFrameLimit(ClientContext &context) {
-	return static_cast<idx_t>(GetDecideSetting(context, "decide_frame_limit").GetValue<int64_t>());
 }
 
 } // namespace duckdb

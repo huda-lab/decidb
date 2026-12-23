@@ -48,8 +48,4 @@ double GetDecideOptimalityGap(ClientContext &context);
 
 DiagnoseDetail GetDiagnoseDetail(ClientContext &context);
 
-//! The most values one range frame may read across its ranges (`decide_frame_limit`, default 10,000,000;
-//! language/guide.md §5.6).
-idx_t GetDecideFrameLimit(ClientContext &context);
-
 } // namespace duckdb

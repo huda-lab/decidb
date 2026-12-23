@@ -12,8 +12,7 @@ Beside it the script records the model's size and the ANR counters `DECIDB_PROFI
 `model.linear_rows`, `model.linear_nonzeros`, `anr.frame_windows`, `anr.frame_positions`, `anr.helpers`, `anr.helper_instances`,
 `anr.members`, `anr.member_terms`, `anr.inlined_helpers`; `../../pipeline/08_execution/done.md`), and prints each
 workload's growth exponent: the slope of log(own time) against log(n) between the two largest sizes, about 1 when it
-grows linearly. Direct solve is off (`decide_direct_solve = 'off'`), since it answers a flat sum without a model, and
-`decide_frame_limit` is raised so a range of fifty over a million anchors is not refused.
+grows linearly. Direct solve is off (`decide_direct_solve = 'off'`), since it answers a flat sum without a model.
 
 It also records the peak memory of the process that ran the query, `peak_rss_mb`: its whole peak resident set, so the
 solver's share is in it. It is what `wait4` reports for that child alone; `getrusage(RUSAGE_CHILDREN)` keeps the largest

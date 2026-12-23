@@ -391,11 +391,22 @@ def test_an_interrupt_stops_the_bottom_up_evaluation(decidb_cli):
     the query's interrupt at each timeline and position, so a Ctrl-C 1 s in stops the query with DuckDB's interrupt;
     one the listing missed would be read by the solve, which words it differently."""
     frames = " AND ".join(f"x <= sum(from {k} previous to {k} next: t.v) over (t.i)" for k in range(2000, 2024))
-    sql = f"""SET threads=1; SET decide_direct_solve='off'; SET decide_frame_limit=1000000000;
+    sql = f"""SET threads=1; SET decide_direct_solve='off';
         SELECT count(*) FROM (SELECT i, x FROM (SELECT i, (i * 7919) % 100 AS v FROM range(5000) r(i)) t
         DECIDE x(REAL) SUCH THAT {frames} MAXIMIZE sum(x))"""
     result, _ = decidb_cli.execute_interrupted(sql, after=1.0, timeout=60)
     assert "Interrupted!" in result.stderr, result.stderr[:800]
+
+
+@pytest.mark.timing
+def test_an_interrupt_stops_a_range_as_its_values_are_reduced(decidb_cli):
+    """A cyclic range over data that reads each of three positions over a billion times: its lists hold three values,
+    and its aggregate runs for minutes. The fold polls the query's interrupt at each batch (AggregateFold::Flush)."""
+    sql = """SET threads=1; SELECT id, x FROM range(3) t(id) DECIDE x(REAL)
+        SUCH THAT x <= sum(from 2000000000 previous to 2000000000 next: t.id) over (t.id cyclic) MAXIMIZE sum(x)"""
+    result, latency = decidb_cli.execute_interrupted(sql, after=1.0, timeout=60)
+    assert "Interrupted!" in result.stderr, result.stderr[:800]
+    assert latency < 5, latency
 
 
 #: A clause in the grouped shape is one instance per group of its `by` key, whatever else tells its entries apart

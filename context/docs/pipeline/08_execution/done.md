@@ -705,13 +705,17 @@ A range's map lists its **windows** (`ListRangeWindows`): one per timeline when 
 one per position, parted at an anchor that reaches an `else` reading its own row. Each window reads a list -- the first
 row of every `every`-th position from its first end to its last, whose other rows read the same payload (D73), a cyclic
 position as often as it is visited (D76) -- and counts its missing positions, each of which reads the `else` once; a
-position off a timeline that does not wrap is counted, never visited, so the work is O(values). One frame may list at
-most `decide_frame_limit` values (checked before the work that lists them; an interrupt is polled per timeline and per
-position). An anchor whose window reads nothing -- a reversed range, `all` meeting a missing position, no value at all
--- is absent (`DecideFrameMap::absent`). A range over data's `REDUCED` column runs the frame's own bound aggregate
-through its state functions over each window's values (`ReduceRangeValues`), so SQL's types and NULL handling hold: a
-NULL value is skipped, `count` counts the rest. A range over decisions is its helper decision's instances, one per
-window (the emitter's `HelperRows` reads the windows; an absent anchor is in no class), and its members are listed
+position off a timeline that does not wrap is counted, never visited. A cyclic position's visits are computed, not
+walked: the stride returns to the first position after `peers / gcd(every, peers)` steps (`RangePositions`), so listing
+costs the distinct positions. It is two passes, count then fill, the build of a CSR array: the first finds the windows
+and each list's length, the second writes the lists. Between them the lists' whole size is reserved from DuckDB's buffer
+manager (`DecideMemoryReservation`), so `memory_limit` bounds them (D99) and a frame that does not fit costs nothing;
+the reservation is freed with the map. An interrupt is polled per timeline, position and list, and per batch of values
+an aggregate folds. An anchor whose window reads nothing -- a reversed range, `all` meeting a missing position, no value
+at all -- is absent (`DecideFrameMap::absent`). A range over data's `REDUCED` column runs the frame's own bound
+aggregate through its state functions over each window's values (`ReduceRangeValues`), so SQL's types and NULL handling
+hold: a NULL value is skipped, `count` counts the rest. A range over decisions is its helper decision's instances, one
+per window (the emitter's `HelperRows` reads the windows; an absent anchor is in no class), and its members are listed
 per window (`DecideModelEmitter::ValueLinks`): a member per row read, times its visits for SUM and AVG, one for the
 `else` times the missing positions, AVG dividing by the window's values. A value read as NULL -- a payload coefficient
 at a row, an `else` coefficient at the anchor -- is no member (`SkipDecideRangeNullReads`, before the windows are
