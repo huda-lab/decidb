@@ -6,10 +6,7 @@ this file when it is empty.
 Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `operations/release_workflow.md`. Checks:
 `direct_solve/framework/todo.md` § How to work any task in these todo files.
 
-## 4. Master matches the paper: everything else (one lane)
-- [ ] PAP-12 Correct the paper where it claims more than the code does (owner) — operations/todo.md § PAP-12
-
-## 6. Pin it (needs: 4) (one lane)
+## 6. Pin it (one lane)
 - [ ] PAP-9 Put the paper's queries in the test suite — operations/todo.md § PAP-9
 - [ ] PAP-11 Bring the docs to the final paper — operations/todo.md § PAP-11
 

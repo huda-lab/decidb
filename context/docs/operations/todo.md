@@ -14,20 +14,6 @@ A **Decision needed** below is open until its task starts: the owner reviews the
 and nothing is built before the ruling. The website does not advertise the repository; it still offers the release
 binaries and the build from source ([release_workflow.md](release_workflow.md) § Website download links).
 
-## PAP-12 — Correct the paper where it claims more than the code does
-
-- **For the owner.** Only he edits the paper, and only if its text can still change. The full comparison is
-  `../pipeline/architecture.md` §5; the sentences that claim more than master does, or something else:
-  1. §5, twice: "DeciDB logs and raises an exception". It raises, and writes no log.
-  2. §4.4.3: data conditions "are checked using database metadata", and a query that fails one keeps `decide`. Most are
-     checked on the rows, inside the relational plan.
-  3. §4.4.3 and §4.4.4: Q3's rewrite is one projection "without sorting, grouping, or aggregation". It also runs one
-     aggregate, which checks that every row has an answer.
-  4. Figure 6 and §4.4.4: medians "of three runs". Gurobi ran once on Q1A and Q2A at 204.8M rows, and Q2A is the 342×.
-  5. §4.4.1: "The optimizer may move `decide` below a join". It does not; the move is future work
-     (`../pipeline/05_optimizer/todo.md` § OPT-1), as §4.5.4 says of a related one.
-- **Done when.** Each line is corrected in the paper or the owner leaves it.
-
 ## PAP-9 — Put the paper's queries in the test suite as printed
 
 - **Problem.** Figure 1's query is a test in master's spelling, not the paper's. Nothing runs Figures 2, 10 and 11,
