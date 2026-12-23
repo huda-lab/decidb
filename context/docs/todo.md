@@ -4,8 +4,6 @@ Delete a line when it is done; delete this file when it is empty. The details of
 [operations/todo.md](operations/todo.md).
 
 ## 1. Finalise the website
-- [ ] Rebuild the browser engine as 1.1.0, so Run works
-- [ ] Run every query in the browser, and check Safari, Firefox, the keyboard menu and a phone's width
 - [ ] The owner and Azza read the home page
 
 ## 2. Run the release workflow
