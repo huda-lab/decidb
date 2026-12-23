@@ -31,7 +31,7 @@ Suppose we may select:
 ```sql
 SELECT id, division, department, selected
 FROM candidates
-DECIDE selected(BOOL)
+DECIDE selected BOOL
 SUCH THAT per division, department: sum(selected) by (division, department) <= 1
 AND per division: sum(selected) by (division) <= 1
 AND SUM(selected) <= 2

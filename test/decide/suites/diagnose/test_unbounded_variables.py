@@ -214,11 +214,11 @@ class TestUnboundedKeyedDecision:
     """A keyed decision is named by its declaration, and the classes that escape by their key values."""
 
     @pytest.mark.parametrize("mode_cli", _BACKENDS, indirect=["mode_cli"])
-    def test_paper_figure_8_reads_as_printed(self, mode_cli, oracle_solver):
-        """Figure 8: nothing caps `ship`, so every route escapes and the one row applies to all. The oracle finds the
+    def test_figure_11_reads_as_printed(self, mode_cli, oracle_solver):
+        """Figure 11: nothing caps `ship`, so every route escapes and the one row applies to all. The oracle finds the
         program unbounded, and bounded once every route has a cap."""
-        assert _routes_status(oracle_solver, "figure_8", {}) == SolverStatus.UNBOUNDED
-        assert _routes_status(oracle_solver, "figure_8_capped", dict.fromkeys(("T1", "T2", "T3"), 1000.0)) == (
+        assert _routes_status(oracle_solver, "figure_11", {}) == SolverStatus.UNBOUNDED
+        assert _routes_status(oracle_solver, "figure_11_capped", dict.fromkeys(("T1", "T2", "T3"), 1000.0)) == (
             SolverStatus.OPTIMAL
         )
         rows = _rows(_diagnose(mode_cli, _ROUTES.format(extra="")))

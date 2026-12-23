@@ -569,7 +569,7 @@ def test_my_new_query(decidb_cli, duckdb_conn, oracle_solver):
     sql = """
         SELECT col1, col2, x
         FROM my_table WHERE some_filter
-        DECIDE x(BOOL)
+        DECIDE x BOOL
         SUCH THAT SUM(x * col1) <= 100
         MAXIMIZE SUM(x * col2)
     """

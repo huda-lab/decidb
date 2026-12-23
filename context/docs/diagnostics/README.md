@@ -137,7 +137,7 @@ execution behaviour and prints its own report, prefix or no prefix.
 
 The plain query in "When it just works" runs against the TPC-H sample database (`decidb.db`, scale 0.01). Every
 `DIAGNOSE` example is a query the test suite pins, named under it; the columns and their values are defined in
-`../language/guide.md` §8.1. The paper's worked example (Figures 7 and 8) is in guide §8.4.
+`../language/guide.md` §8.1. The paper's worked example (Figures 10 and 11) is in guide §8.4.
 
 ## When it just works
 
@@ -241,7 +241,7 @@ On TPC-H, `when l_shipmode <> 'AIR': buy <= 100` lists exactly the AIR rows
 ### U3 — a keyed decision
 
 A keyed decision is named by its declaration, and the classes that run away by their
-key values. Figure 8 of guide §8.4 with a cap on route T2 alone:
+key values. Figure 11, in guide §8.4, with a cap on route T2 alone:
 
 ```
 ┌───────────┬────────────────────────┬────────────────────────────┬───────────┬────────────┬───────────┐

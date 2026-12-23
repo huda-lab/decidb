@@ -1,7 +1,7 @@
 """Tests for relation-qualified reducers, ``agg(D: expr)``.
 
 A qualified reducer contributes one term per tuple identity of the qualified
-relation instead of one per join-result row (paper §3.2.2). The join repeats each
+relation instead of one per join-result row (paper §3.3.1). The join repeats each
 ``nation`` row once per customer, so an unqualified ``SUM`` over a nation-scoped
 decision weights that decision by the nation's customer count; the qualified form
 weights it exactly once. Both semantics coexist — the unqualified form is unchanged.
@@ -482,7 +482,7 @@ def test_two_relation_composite_qualifier_equals_unqualified_when_query_has_only
     concatenation of n's and c's own keys — which, in a query joining only n and c,
     *is* the join-result row, so de-duplication is a no-op and the composite form
     is the unqualified form: one oracle, weighting each nation by its customer count,
-    judges both. (Batch E1: the paper's own two-relation
+    judges both. (A two-relation
     example can't tell a composite scope apart from "no scope" — the two only
     diverge once a third, unnamed relation is in the join and fans out; see
     test_three_relation_composite_qualifier_differs_from_single_and_unqualified.)"""

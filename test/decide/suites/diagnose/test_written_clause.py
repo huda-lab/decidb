@@ -236,9 +236,9 @@ def test_a_data_bound_with_a_decision_reports_per_row_at_full_detail(decidb_cli,
 
 
 @pytest.mark.smoke
-def test_paper_figure_3_keeps_its_repair(decidb_cli, oracle_solver):
+def test_figure_10_keeps_its_repair(decidb_cli, oracle_solver):
     """Capacity and demand both read data, so the tier ties and the least data offset is the repair. This is the
-    revised paper's Figure 7, and it reads as printed: one offset that applies to all, then the objective the repaired
+    paper's Figure 10, and it reads as printed: one offset that applies to all, then the objective the repaired
     query reaches, which is the oracle's optimum of that query."""
     sql = """
         SELECT routeID, depotID, regionID, open, ship

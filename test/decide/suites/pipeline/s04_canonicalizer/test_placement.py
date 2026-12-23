@@ -167,7 +167,7 @@ def test_data_term_left_of_reducer(decidb_cli, duckdb_conn, oracle_solver):
     xs = [f"x_{orderkey}_{linenumber}" for orderkey, linenumber, _ in data]
     for x in xs:
         oracle_solver.add_variable(x, VarType.INTEGER, lb=0.0, ub=4.0)
-    # One instance per tuple, exactly as paper 3.2.1 generates them.
+    # One instance per tuple, exactly as paper §3.2 generates them.
     for i in range(n):
         row = {x: -1.0 for x in xs}
         row["cap"] = -1.0

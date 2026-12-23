@@ -19,7 +19,7 @@ Without the shared limit, the decisions would be 4 and 8. A total limit of 10 re
 ```sql
 SELECT id, amount
 FROM items
-DECIDE amount(REAL)
+DECIDE amount REAL
 SUCH THAT amount BETWEEN 0 AND 10
 AND SUM(amount) <= 10
 MINIMIZE SUM(POWER(amount-target, 2));

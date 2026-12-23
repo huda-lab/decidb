@@ -19,7 +19,7 @@ With a budget of 9, one complete service level consumes 2 + 4 = 6 resource units
 ```sql
 SELECT id, amount
 FROM demands
-DECIDE amount(REAL)
+DECIDE amount REAL
 SUCH THAT amount BETWEEN 0 AND capacity
 AND SUM(resource_weight*amount) <= 9
 MAXIMIZE MIN(amount/demand);

@@ -22,7 +22,7 @@ Under squared error, the best center is their mean: 5.
 ```sql
 SELECT id, center
 FROM observations
-DECIDE per (): center(REAL)
+DECIDE per (): center REAL
 SUCH THAT center BETWEEN 0 AND 10
 MINIMIZE SUM(POWER(center - value, 2));
 ```

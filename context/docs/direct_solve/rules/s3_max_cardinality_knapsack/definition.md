@@ -25,7 +25,7 @@ With a budget of 9, the best answer selects A, B, and C.
 ```sql
 SELECT id, selected
 FROM items
-DECIDE selected(BOOL)
+DECIDE selected BOOL
 SUCH THAT SUM(weight*selected) <= 9
 MAXIMIZE SUM(selected);
 ```
@@ -141,7 +141,7 @@ The mirror variant selects the fewest items whose weight reaches a minimum:
 ```sql
 SELECT id, selected
 FROM items
-DECIDE selected(BOOL)
+DECIDE selected BOOL
 SUCH THAT SUM(weight*selected) >= 9
 MINIMIZE SUM(selected);
 ```

@@ -10,7 +10,7 @@ As many rows as fit one budget, or the fewest rows that reach one minimum:
 ```sql
 SELECT id, selected
 FROM items
-DECIDE selected(BOOL)
+DECIDE selected BOOL
 SUCH THAT SUM(weight*selected) <= 9
 MAXIMIZE SUM(selected);
 ```

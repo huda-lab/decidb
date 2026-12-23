@@ -43,7 +43,7 @@ hand, with a yes/no decision per scenario, a large constant and a count:
 ```sql
 SELECT s.name, g.scenario, x
 FROM stocks s JOIN gains g USING (id)
-DECIDE per s: x(INT), per g.scenario: ok(BOOL)
+DECIDE per s: x INT, per g.scenario: ok BOOL
 SUCH THAT per (): sum(per s: s.price * x) <= 1000
       AND per g.scenario: sum(g.gain * x) by (g.scenario) >= -10 - 100000 * (1 - ok)
       AND per (): sum(per g.scenario: ok) >= 2
@@ -56,7 +56,7 @@ MAXIMIZE sum(g.gain * x) / 3
 SELECT s.name, x
 FROM stocks s
 SCENARIO JOIN gains g USING (id) ACROSS scenario
-DECIDE per s: x(INT)
+DECIDE per s: x INT
 SUCH THAT per (): sum(s.price * x) <= 1000
       AND per (): probability(sum(g.gain * x) >= -10) >= 2/3
 MAXIMIZE expected(sum(g.gain * x))

@@ -25,7 +25,7 @@ Suppose each department must select between one and two candidates:
 ```sql
 SELECT id, department, selected
 FROM candidates
-DECIDE selected(BOOL)
+DECIDE selected BOOL
 SUCH THAT per department: sum(selected) by (department) >= 1
 AND per department: sum(selected) by (department) <= 2
 MAXIMIZE SUM(score*selected);

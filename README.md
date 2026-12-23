@@ -16,7 +16,7 @@ Assign optimal decisions over data with constraints and objectives — no extern
 ```sql
 SELECT item, value, weight, x AS selected
 FROM Items
-DECIDE x(BOOL)
+DECIDE x BOOL
 SUCH THAT
     SUM(x * weight) <= 50
 MAXIMIZE SUM(x * value);
@@ -28,7 +28,7 @@ quantity to every row — here, how much to produce at each plant:
 ```sql
 SELECT plant, units
 FROM Plants
-DECIDE units(INT)
+DECIDE units INT
 SUCH THAT units <= capacity
       AND SUM(units) >= 500
 MINIMIZE SUM(units * unit_cost);
@@ -47,12 +47,12 @@ MINIMIZE SUM(units * unit_cost);
 SELECT select_list
 FROM table_expression
 [WHERE ...]
-DECIDE [per key:] variable_name(TYPE) [, ...]
+DECIDE [per key:] variable_name TYPE [, ...]
 SUCH THAT [scope:] constraint [AND [scope:] constraint ...]
 [MAXIMIZE | MINIMIZE [when condition:] objective_expression]
 ```
 
-The type is mandatory and written in parentheses. The declaration may also sit
+The type is mandatory and follows the name. The declaration may also sit
 between `SELECT` and `FROM`; both orders parse to the same plan. Omitting
 `MAXIMIZE`/`MINIMIZE` asks only for a feasible assignment. A `scope` is
 `[when condition] [per key]`: `when` picks the rows a constraint looks at, `per`
@@ -63,7 +63,7 @@ how many constraints it makes (one per distinct value of the key).
 | ------------------------ | -------------------------------------------------------------------------------- |
 | **Variable types**       | `BOOL` (0/1), `INT` (non-negative), `REAL` (continuous) |
 | **Constraint operators** | `=`, `<`, `<=`, `>`, `>=`, `<>`, `BETWEEN`, `IN`                                 |
-| **Variable scopes**      | `x(T)` one per result row, `per key: x(T)` one per distinct key value (a relation name keys on all its columns), `per (): x(T)` one for the whole query |
+| **Variable scopes**      | `x T` one per result row, `per key: x T` one per distinct key value (a relation name keys on all its columns), `per (): x T` one for the whole query |
 | **Aggregates**           | `SUM()`, `AVG()`, `MIN()`, `MAX()`, `COUNT()` — `COUNT(x)` counts rows, as in SQL; the number of chosen rows is `SUM(x)` |
 | **Beyond linear**        | bilinear `x * y`, quadratic `POWER(expr, 2)` objectives (some forms Gurobi-only) |
 | **Conditional**          | `when condition: constraint`, `MAXIMIZE when condition: objective`, `sum(when condition: expr)` inside one aggregate |
@@ -139,6 +139,10 @@ Key areas:
 ## Research
 
 DeciDB is developed by the [HUDA Lab](https://huda-lab.github.io/) (NYU Abu Dhabi), and UMass Amherst.
+
+**The system:**
+
+- *DeciDB: In-Database Processing of Decision Queries* (CIDR 2027)
 
 **Foundation papers:**
 

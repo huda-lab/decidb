@@ -6,11 +6,7 @@ this file when it is empty.
 Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `operations/release_workflow.md`. Checks:
 `direct_solve/framework/todo.md` § How to work any task in these todo files.
 
-## 6. Pin it (one lane)
-- [ ] PAP-9 Put the paper's queries in the test suite — operations/todo.md § PAP-9
-- [ ] PAP-11 Bring the docs to the final paper — operations/todo.md § PAP-11
-
-## 7. Build the release (needs: 6) (one lane)
+## 7. Build the release (one lane)
 - [ ] REL-3 Build the draft release — operations/todo.md § REL-3
 
 ## 8. The website matches the release (needs: 4, 5) (one lane)

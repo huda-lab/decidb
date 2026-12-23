@@ -19,7 +19,7 @@ Suppose the two decisions must sum to 5:
 ```sql
 SELECT id, x
 FROM allocation
-DECIDE x(INT)
+DECIDE x INT
 SUCH THAT x BETWEEN lo AND hi
 AND SUM(x) = 5
 MINIMIZE SUM(POWER(x-target, 2));

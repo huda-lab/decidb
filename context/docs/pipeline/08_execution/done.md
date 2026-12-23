@@ -1311,13 +1311,13 @@ branch is on the variable's **output `LogicalType`**, not on how it was declared
 
 | Output type | C++ type | Projection | Reached by |
 |---|---|---|---|
-| `INTEGER` | `int32_t` | `round(value)`, range-checked | `x(BOOL)` and INTEGER auxiliaries |
-| `BIGINT` | `int64_t` | `round(value)`, range-checked | `x(INT)` |
+| `INTEGER` | `int32_t` | `round(value)`, range-checked | `x BOOL` and INTEGER auxiliaries |
+| `BIGINT` | `int64_t` | `round(value)`, range-checked | `x INT` |
 | `BOOLEAN` | `bool` | `value >= 0.5` | optimizer-created BOOLEAN auxiliaries |
-| `DOUBLE` | `double` | direct, no rounding | `x(REAL)` |
+| `DOUBLE` | `double` | direct, no rounding | `x REAL` |
 | default | `int64_t` | as BIGINT | — |
 
-A declared `x(BOOL)` therefore comes back as `int32` `0`/`1`, not as SQL `true`/
+A declared `x BOOL` therefore comes back as `int32` `0`/`1`, not as SQL `true`/
 `false`: `BOOL` is a *domain* carried by `is_boolean_var`, and the variable's
 DuckDB-facing type stays `INTEGER` so it can appear in arithmetic. The `BOOLEAN`
 row is reached only by auxiliaries the optimizer declares with that type
@@ -1332,12 +1332,12 @@ it saturates on the platforms we build, which would present the type's limit as
 the answer and return a row violating the query's own constraints. This is the
 one place that can know, so it refuses by name instead.
 
-`x(INT)` is `BIGINT` for the same reason: a 32-bit result column would truncate
+`x INT` is `BIGINT` for the same reason: a 32-bit result column would truncate
 optima that are ordinary (`SUM(x) <= 5000000000`), and `BIGINT` is what DuckDB
 itself returns for generated integers. The limit that remains is the double's
 rather than the column's — past `2^53` a double no longer counts consecutively,
 so the solver never distinguished the value and no wider integer type recovers
-it. `x(BOOL)` stays `INTEGER`: a `0`/`1` domain cannot reach either limit.
+it. `x BOOL` stays `INTEGER`: a `0`/`1` domain cannot reach either limit.
 
 Each output vector is `FLAT_VECTOR`, written through `FlatVector::GetData<T>()`.
 

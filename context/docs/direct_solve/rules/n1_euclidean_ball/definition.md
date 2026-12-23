@@ -21,7 +21,7 @@ For example:
 ```sql
 SELECT id, x
 FROM directions
-DECIDE x(REAL)
+DECIDE x REAL
 SUCH THAT SUM(POWER(x, 2)) <= 25
 MAXIMIZE SUM(coefficient*x);
 ```
@@ -65,7 +65,7 @@ SUM(POWER(SQRT(weight) \* x, 2)) \<= B
 ```sql
 SELECT id, x
 FROM directions
-DECIDE x(REAL)
+DECIDE x REAL
 SUCH THAT SUM(POWER(SQRT(weight) * x, 2)) <= 5
 MAXIMIZE SUM(coefficient*x);
 ```

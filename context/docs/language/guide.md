@@ -139,7 +139,7 @@ MAXIMIZE sum(per n: keepN * n.skill_score)        -- each nurse's score once
 One decision for the whole query, whatever the input size.
 
 ```sql
--- The paper's Example 1: no region falls short of demand by more than max_shortfall.
+-- The paper's shared bound (§3.1): no region falls short of demand by more than max_shortfall.
 SELECT r.routeID, r.regionID, ship, max_shortfall
 FROM routes r
 DECIDE ship INT, per (): max_shortfall INT
@@ -957,7 +957,7 @@ an answer close to the best and can finish a hard integer model sooner.
 
 ### 8.4 A worked example
 
-The paper's Figures 7 and 8. Depots open at a cost, routes ship from them, and each critical region needs its demand
+The paper's Figures 10 and 11. Depots open at a cost, routes ship from them, and each critical region needs its demand
 met:
 
 ```sql
@@ -987,7 +987,7 @@ the cost once the edit applies:
 └────────────┴────────────────────────────────────┴─────────────────────────────────────────┴────────────┴────────────┴───────────┘
 ```
 
-Figure 8 drops every limit on `ship`, keeps the regions' demands and maximizes what is shipped:
+Figure 11 drops every limit on `ship`, keeps the regions' demands and maximizes what is shipped:
 
 ```sql
 DIAGNOSE
@@ -1010,7 +1010,8 @@ Nothing caps `ship` on any route, so one row asks for a cap on all of them:
 ```
 
 With `AND when routeID = 'T2': ship <= 5` in the query, T2 has a cap and the row applies to `T1, T3`. Tests:
-`suites/diagnose/test_written_clause.py::test_paper_figure_3_keeps_its_repair`,
+`suites/workloads/test_paper_queries.py`,
+`suites/diagnose/test_written_clause.py::test_figure_10_keeps_its_repair`,
 `suites/diagnose/test_unbounded_variables.py::TestUnboundedKeyedDecision`.
 
 How the engine works: [diagnose.md](diagnose.md) and `../diagnostics/`.

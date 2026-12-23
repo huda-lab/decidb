@@ -12,12 +12,12 @@ decisions taken afterwards. Proposed syntax:
 SELECT item, order_qty, rush
 FROM items i
 SCENARIO JOIN forecasts f USING (item) ACROSS scenario
-DECIDE order_qty(INT), rush(INT) AFTER f.demand
+DECIDE order_qty INT, rush INT AFTER f.demand
 SUCH THAT probability(order_qty + rush >= f.demand) = 1
 MINIMIZE sum(cost * order_qty) + expected(sum(rush_cost * rush))
 ```
 
-`DECIDE rush(INT) AFTER f.demand` declares a decision taken once `demand` is known. It is a plan: one value for each
+`DECIDE rush INT AFTER f.demand` declares a decision taken once `demand` is known. It is a plan: one value for each
 outcome of `demand`. A shop orders stock today; demand is 80, 100 or 120. With 100 ordered:
 
 | Demand | `order_qty` | `rush` |
@@ -34,7 +34,7 @@ A soft constraint that may fail at a price is the same construct: the shortfall 
 value, and its expected cost stands in the objective.
 
 DECIDE can already express recourse over an ordinary join, with a decision keyed by scenario
-(`DECIDE per g.scenario: short(REAL)`). `AFTER` would hide the key.
+(`DECIDE per g.scenario: short REAL`). `AFTER` would hide the key.
 
 Unresolved:
 

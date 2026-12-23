@@ -39,7 +39,7 @@ The overlap lengths give the flow:
 ```sql
 SELECT s.id AS source_id, d.id AS destination_id, flow
 FROM sources s CROSS JOIN destinations d
-DECIDE flow(REAL)
+DECIDE flow REAL
 SUCH THAT per s.id: sum(flow) by (s.id) = s.supply
 AND per d.id: sum(flow) by (d.id) = d.demand
 MINIMIZE SUM(ABS(s.position-d.position)*flow);

@@ -780,7 +780,7 @@ makes the widened repair unrepresentable, and stage 2 would report whatever else
 **What goes wrong without the rule.**
 
 ```
-x(REAL): x >= -1 AND x <= 1 AND ABS(x) >= 5          MAXIMIZE 6*x
+x REAL: x >= -1 AND x <= 1 AND ABS(x) >= 5          MAXIMIZE 6*x
   gurobi (native ABS)  → loosen `x <= 1`      to `x <= 5`      amount 4, objective 30
   highs  (lowered ABS) → loosen `ABS(x) >= 5` to `ABS(x) >= 1` amount 4, objective 6
 ```
@@ -1008,11 +1008,11 @@ guard asserting `x <= 1 AND x >= 0` never becomes an editable knob) lives there 
 keyed fold has three label tests in the same file. Two run on TPC-H so the CLI stays
 read-only: one class per group
 (`test_infeasible_entity_scoped_label_drops_accumulated_coefficient`:
-`DECIDE per r: keepR(BOOL)` with `per r.r_name: sum(keepR) by (r.r_name) >= 6` over
+`DECIDE per r: keepR BOOL` with `per r.r_name: sum(keepR) by (r.r_name) >= 6` over
 region ⋈ nation, where each region folds 5 rows onto one column) must not render
 `sum(5*keepR)`; mixed multiplicities in one group
 (`test_infeasible_entity_scoped_label_survives_mixed_multiplicity`:
-`DECIDE per n: keepN(BOOL)` with `per r.r_name: sum(keepN) by (r.r_name) >= 1000` over
+`DECIDE per n: keepN BOOL` with `per r.r_name: sum(keepN) by (r.r_name) >= 1000` over
 customer ⋈ nation ⋈ region, where nations carry 50-72 customers each) must not render
 `sum(keepN * 1)`. Both
 are judged by `Elastic.judge`, so the label is proven to be the user's text, not just pretty. The third

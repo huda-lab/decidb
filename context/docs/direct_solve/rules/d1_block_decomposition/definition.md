@@ -21,7 +21,7 @@ Each department must select exactly one candidate:
 ```sql
 SELECT id, department, selected
 FROM candidates
-DECIDE selected(BOOL)
+DECIDE selected BOOL
 SUCH THAT per department: sum(selected) by (department) = 1
 MAXIMIZE SUM(score*selected);
 ```

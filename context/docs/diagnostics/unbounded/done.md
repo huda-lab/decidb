@@ -135,7 +135,7 @@ it bounds any clause-aware enrichment of this engine.
 Differential vs `oracle_solver` / pinned scenarios:
 `test/decide/suites/diagnose/test_unbounded_variables.py` (REAL var,
 INTEGER/MILP via the HiGHS `INF_OR_UNBD` path, MINIMIZE improving direction, a falling decision's floor,
-multi-var dedup, a partial escape of a decision per row listing its rows, the paper's Figure 8 and a keyed partial
+multi-var dedup, a partial escape of a decision per row listing its rows, the paper's Figure 11 and a keyed partial
 escape listing its key values (`T1, T3`), each with the oracle confirming the status with and without the caps,
 runaways inside and outside non-linear parts, and state-only unprefixed failures) ·
 `test/decide/suites/workloads/test_diagnose.py` (TPC-H: the AIR rows of a partial escape, a total escape over 1000

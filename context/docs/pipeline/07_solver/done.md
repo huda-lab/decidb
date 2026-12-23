@@ -231,7 +231,7 @@ solver-agnostic by construction. It is applied to **both** backends — Gurobi
 
 Gurobi can overrun its `TimeLimit` inside one step between presolve and the root node, which reads neither the clock nor
 a termination request. On a knapsack over the 1,000,000 rows of `lineitem` in `large`
-(`sum(x * l_quantity) <= 1000000`, `MAXIMIZE sum(x * l_extendedprice)`, `x(BOOL)`), a 2 s limit returns after 43 s:
+(`sum(x * l_quantity) <= 1000000`, `MAXIMIZE sum(x * l_extendedprice)`, `x BOOL`), a 2 s limit returns after 43 s:
 the log is silent from the presolved size at 1.7 s to the end, at 0 nodes and 0 iterations. `GRBterminate`, called
 2 s into the solve with a 100 s limit, returns at 43 s too, after the same 112.53 work units. The watcher thread
 therefore holds no deadline: it could not keep one that `TimeLimit` misses. Gurobi 13.0.1.
@@ -576,7 +576,7 @@ above `large_matrix_value` (1e15) makes it return `kError`. Gurobi has no such w
 Both edges are reachable from ordinary SQL, and neither is a malformed query. A per-unit
 rate of 1e-9 is data. The heavy end is reached by coefficients DeciDB generates itself —
 the Big-M closing `<>`, `MIN` and `MAX` is the decision's own span, so
-`x(REAL) SUCH THAT x <= 4e15 AND MAX(x) >= 3` puts a 4e15 entry in the matrix while every
+`x REAL SUCH THAT x <= 4e15 AND MAX(x) >= 3` puts a 4e15 entry in the matrix while every
 number the user typed is in range. The infeasible engine reaches the low end the same way:
 its scale-normalized tier-1 weights are `ref / rms(Aᵢ)`, so a row with 1e9-scale
 coefficients earns a 1e-9 weight, and that weight becomes a matrix entry in the stage-2

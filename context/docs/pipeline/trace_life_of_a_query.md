@@ -16,7 +16,7 @@ INSERT INTO Items VALUES
 SELECT id, value, weight, x
 FROM Items
 WHERE category = 'electronics'
-DECIDE x(BOOL)
+DECIDE x BOOL
 SUCH THAT SUM(x * weight) <= 50
 MAXIMIZE SUM(x * value);
 ```
@@ -27,8 +27,8 @@ MAXIMIZE SUM(x * value);
 
 The lexer sets `in_decide_clause` on the `DECIDE` token, so a `WHEN`, `PER` or `BY`
 after it would lex as a DECIDE keyword token; this query has none. `decide_clause`
-matches `DECIDE typed_decide_variable_list opt_decide_tail`, and `x(BOOL)` matches the
-`ColId '(' variable_type ')'` alternative — one decision per result row.
+matches `DECIDE typed_decide_variable_list opt_decide_tail`, and `x BOOL` matches the
+`ColId decide_type` alternative — one decision per result row.
 
 The transformer builds one `ParsedDecide` on the `SelectNode` (`decide`): `variables`
 (one `DecideDeclaration`, `x` with the type `BOOL` and no `per`), `constraints`

@@ -95,7 +95,7 @@ Type-driven defaults:
 | `DOUBLE` / `FLOAT` | false | false | `[0, 1e30]` |
 
 `PhysicalDecide::Finalize` reports `BOOLEAN` for any variable with
-`is_boolean_var` set, whatever its DuckDB-facing type, so a declared `x(BOOL)` and
+`is_boolean_var` set, whatever its DuckDB-facing type, so a declared `x BOOL` and
 an INTEGER-typed IN-domain / L0 indicator both reach the `[0,1]` box through this
 one type-driven path.
 

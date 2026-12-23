@@ -10,7 +10,7 @@ A one-to-one matching of the rows of two tables, over their cross product:
 ```sql
 SELECT l.id, r.id, x
 FROM left_items l CROSS JOIN right_items r
-DECIDE x(BOOL)
+DECIDE x BOOL
 SUCH THAT per l: SUM(x) by (l) = 1
 AND per r: SUM(x) by (r) = 1
 MINIMIZE SUM(POWER(l.position - r.position, 2) * x);

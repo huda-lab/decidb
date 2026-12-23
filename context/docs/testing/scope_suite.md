@@ -1,7 +1,7 @@
 # Scope test suite
 
-Covers the scoping language: `per` in front of a declaration (`per K: x(TYPE)`,
-`per (): x(TYPE)`), `when` and `per` in front of a constraint or the objective,
+Covers the scoping language: `per` in front of a declaration (`per K: x TYPE`,
+`per (): x TYPE`), `when` and `per` in front of a constraint or the objective,
 `when` and `per` inside a reducer, and `by (G)` after one. Syntax:
 [`../language/guide.md`](../language/guide.md) §1.1, §2 and §4–§7; semantics:
 [`../language/scopes.md`](../language/scopes.md).
@@ -176,7 +176,7 @@ every assignment of small whole-number domains, for shapes the scope oracle cann
 bind each group's own total and the objective adds the groups up, the enumeration runs
 one group at a time. No test asserts an answer its docstring derives.
 
-- **`suites/language/declarations/test_keys.py`** — `DECIDE per K: x(TYPE)`. A column key, a relation key
+- **`suites/language/declarations/test_keys.py`** — `DECIDE per K: x TYPE`. A column key, a relation key
   (every stored column of the relation), a key across two relations; `per ()` is one
   decision and no `per` is one per row; a key column absent from SELECT, WHERE and the
   clause survives column pruning on a base table, on VALUES and through a serialization
@@ -342,7 +342,7 @@ one group at a time. No test asserts an answer its docstring derives.
   the same set of branches (`make decide-coverage` over the whole DECIDE pipeline), and
   it exists to find bugs that only a combination shows.
 - **`suites/language/scopes/test_deck_examples.py`** — deck examples 1–8, as written and in their fully
-  explicit form, over `DECIDE ship(INT), per D.depotID: reserve(REAL)`. Both forms build
+  explicit form, over `DECIDE ship INT, per D.depotID: reserve REAL`. Both forms build
   the same model, the model has one row per generated class (plus one definition row per
   helper for examples 1, 5 and 8), the optimum is the oracle's, and the answer satisfies
   every generated clause. Example 1 is written bare. Example 7 also runs on data where a

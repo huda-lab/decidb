@@ -14,7 +14,7 @@ For example:
 ```sql
 SELECT id, x, y
 FROM cases
-DECIDE x(REAL), y(REAL)
+DECIDE x REAL, y REAL
 SUCH THAT x BETWEEN 0 AND 1
 AND y BETWEEN 0 AND 1
 MAXIMIZE SUM(3*x*y - x + 2*y);

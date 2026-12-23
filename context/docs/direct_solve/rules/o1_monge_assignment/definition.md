@@ -31,7 +31,7 @@ CREATE TABLE right_items (id INTEGER, position DOUBLE NOT NULL);
 
 SELECT l.id AS left_id, r.id AS right_id, selected
 FROM left_items l CROSS JOIN right_items r
-DECIDE selected(BOOL)
+DECIDE selected BOOL
 SUCH THAT per l: sum(selected) by (l) = 1
 AND per r: sum(selected) by (r) = 1
 MINIMIZE SUM(POWER(l.position-r.position, 2)*selected);

@@ -80,8 +80,8 @@ message names. On `large`, 1,000,000 rows, Gurobi, one run each; "boxed" is the 
 
 | Query | `execution.tree_model` boxed / hashed (ms) | Peak RSS boxed / hashed (MB) |
 |---|---|---|
-| P5: `per l_orderkey: x(INT)`, `x <= l_quantity` | 3,358 / 217 | 1,238 / 723 |
-| `x(BOOL)`, `per l_orderkey: x <= l_quantity` | 4,465 / 286 | 1,838 / 839 |
+| P5: `per l_orderkey: x INT`, `x <= l_quantity` | 3,358 / 217 | 1,238 / 723 |
+| `x BOOL`, `per l_orderkey: x <= l_quantity` | 4,465 / 286 | 1,838 / 839 |
 
 ## Model construction
 
@@ -122,7 +122,7 @@ peak, from a `GeneralConstraint` that holds its origin's ids instead of a whole 
 reserved once, and one pair of scratch vectors for the argument. What is left is the walk of each row's reach.
 Reserving the new columns and rows as well gained about 5 %, inside the noise, and is not in the code.
 
-**A helper decision's box, per instance.** Two groups of 200 rows, `x(REAL)` in [0, 10]; group 1 `v` in [1, 10],
+**A helper decision's box, per instance.** Two groups of 200 rows, `x REAL` in [0, 10]; group 1 `v` in [1, 10],
 group 2 in [1e4, 1e5], so the MAX helper's reach is [0, 99.2] and [0, 988,340]. The cover model comes from an
 uncommitted switch that sets every instance's reach to the cover (its model dump shows a helper's `ub` 99.2 → 988,340
 and its closing Big-M with it). Three repeats, load 2.5-2.7.

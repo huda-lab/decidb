@@ -63,9 +63,9 @@ enum `DecideVarScope` is `ROW`, `KEYED`, `GLOBAL`):
 
 | Declaration | Scope | Meaning |
 |---|---|---|
-| `x(TYPE)`, `per row: x(TYPE)` | `Row()` | one decision per result row |
-| `per K: x(TYPE)` | `Keyed(scope_idx, K as written)` | one decision per class of `K` |
-| `per (): x(TYPE)` | `Global()` | one decision for the whole query |
+| `x TYPE`, `per row: x TYPE` | `Row()` | one decision per result row |
+| `per K: x TYPE` | `Keyed(scope_idx, K as written)` | one decision per class of `K` |
+| `per (): x TYPE` | `Global()` | one decision for the whole query |
 
 `Keyed` is a `KEYED` scope that also records `declared_key`, so a message can name
 the decision as declared.
@@ -111,9 +111,9 @@ grouping however they were written.
 
 | Declaration | `var_types[i]` | `is_boolean_var[i]` |
 |---|---|---|
-| `x(INT)` | `LogicalType::BIGINT` | false |
-| `x(BOOL)` | `LogicalType::INTEGER` | **true** |
-| `x(REAL)` | `LogicalType::DOUBLE` | false |
+| `x INT` | `LogicalType::BIGINT` | false |
+| `x BOOL` | `LogicalType::INTEGER` | **true** |
+| `x REAL` | `LogicalType::DOUBLE` | false |
 
 `INT` is **`BIGINT`, not `INTEGER`**. This is the only layer that fixes the width
 of a decision's result column, and it must choose one wide enough for any value
@@ -464,7 +464,7 @@ a reducer with no `by` is `by ()` (../../language/guide.md §1.1).
 | `when c: C` | the record of C with `scope.when` = c |
 | `per K: C` | the record of C with `scope.per` set and `scope.class_key` K's entry of the key table (`INVALID_INDEX` for `per ()`, which has no entry); `per_location` is the `per`'s, where the parser kept the key as written |
 | `when c per K: C` | the record of C with both |
-| `per row: C`, `agg(per row: e)`, `per row: x(TYPE)` | nothing: the default written out (`DecidePer::ROW`); a `per row:` clause binds to its body, which keeps its own query location |
+| `per row: C`, `agg(per row: e)`, `per row: x TYPE` | nothing: the default written out (`DecidePer::ROW`); a `per row:` clause binds to its body, which keeps its own query location |
 | `agg(...) by (G)` | the reducer's `by` = i, naming `BoundSelectNode::decide.keys[i]`; `by ()` leaves it `INVALID_INDEX` |
 | `agg(when c: e)` | the aggregate's `filter` (§3) |
 | `agg(per K': e)` | the reducer's `per`: an exact key scope (§3) |

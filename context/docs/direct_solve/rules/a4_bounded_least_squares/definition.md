@@ -28,7 +28,7 @@ The best line is y = 1 + 2x.
 ```sql
 SELECT id, intercept, slope
 FROM observations
-DECIDE per (): intercept(REAL), per (): slope(REAL)
+DECIDE per (): intercept REAL, per (): slope REAL
 SUCH THAT intercept BETWEEN 0 AND 2
 AND slope BETWEEN 0 AND 3
 MINIMIZE SUM(POWER(y - (intercept + slope*x), 2));

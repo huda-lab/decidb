@@ -20,7 +20,7 @@ For example, choose x as close as possible to a target while respecting 0 ≤ x 
 ```sql
 SELECT id, x
 FROM items
-DECIDE x(REAL)
+DECIDE x REAL
 SUCH THAT x BETWEEN 0 AND capacity
 MINIMIZE SUM(POWER(x - target, 2));
 ```

@@ -163,13 +163,13 @@ def test_scalar_is_one_column_regardless_of_cardinality(decidb_cli, duckdb_conn,
 
 
 # ---------------------------------------------------------------------------
-# Test 4: The value is repeated on every output row (paper §3.1)
+# Test 4: The value is repeated on every output row (guide §2.2)
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.smoke
 def test_scalar_value_repeated_on_every_row(decidb_cli, duckdb_conn, oracle_solver):
-    """ "A scalar assignment is repeated on every output row" (paper §3.1)."""
+    """Every output row shows the one value (guide §2.2)."""
     sql = """
         SELECT l_orderkey, l_linenumber, cap
         FROM lineitem

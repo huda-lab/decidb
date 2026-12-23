@@ -20,7 +20,7 @@ With a resource limit of 14, the benefit per unit of resource is 5 for A, 3 for 
 ```sql
 SELECT id, amount
 FROM materials
-DECIDE amount(REAL)
+DECIDE amount REAL
 SUCH THAT amount BETWEEN 0 AND available
 AND SUM(unit_resource*amount) <= 14
 MAXIMIZE SUM(unit_benefit*amount);

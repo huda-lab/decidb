@@ -21,7 +21,7 @@ Suppose we must select exactly two items with a budget of 9:
 ```sql
 SELECT id, selected
 FROM items
-DECIDE selected(BOOL)
+DECIDE selected BOOL
 SUCH THAT SUM(selected) = 2
 AND SUM(weight*selected) <= 9
 MAXIMIZE MAX(reward*selected);

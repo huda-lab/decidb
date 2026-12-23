@@ -14,30 +14,6 @@ A **Decision needed** below is open until its task starts: the owner reviews the
 and nothing is built before the ruling. The website does not advertise the repository; it still offers the release
 binaries and the build from source ([release_workflow.md](release_workflow.md) § Website download links).
 
-## PAP-9 — Put the paper's queries in the test suite as printed
-
-- **Problem.** Figure 1's query is a test in master's spelling, not the paper's. Nothing runs Figures 2, 10 and 11,
-  the benchmark queries of Appendix A or the 22 queries of `conciseness/` as printed, so the paper and master can part
-  again unseen.
-- **Change.** One module runs the text as printed: the four figures over their own data, judged by the oracle and, for
-  `DIAGNOSE`, against the printed relation; the five benchmark queries over a small `partsupp`; the 22 comparison
-  queries over small tables built for them, read from `conciseness/`. Figure 1
-  prints `open` as `true` and `false` where DeciDB returns 1 and 0 (D93). Figure 2 has several best answers, so its
-  objective is judged and not its rows.
-- **Done when.** The module passes on both solvers, and a query that fails for a reason no task covers is a strict
-  xfail with a bug of its own.
-
-## PAP-11 — Bring the docs to the final paper
-
-- **Problem.** The docs call the paper's figures and tables by an earlier draft's numbers (the unbounded `DIAGNOSE`
-  example is Figure 11, and `../diagnostics/unbounded/done.md` calls it Figure 8), and the language guide describes
-  the language of before PAP-1, PAP-2, PAP-3, PAP-5 and PAP-6.
-- **Change.** Figure, table and section numbers across `context/docs/` and the test docstrings; the guide, errors and
-  decisions pages for each language task that ships; every query in `context/docs/`, `README.md` and
-  `tools/pythonpkg/README.md` in the `x BOOL` spelling; `README.md`'s list of papers, which lacks this one.
-- **Done when.** `grep -rnE "paper's|Figure [0-9]+|Table [0-9]+" context/docs test/decide/suites` names nothing the
-  final paper does not hold, and every example in `README.md` runs.
-
 ## WEB-1 — Show the DIAGNOSE relation of the release
 
 - **Problem.** The site's build stops on master, because its pages and examples read 1.0.0's columns. The Apply button

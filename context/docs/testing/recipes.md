@@ -83,7 +83,7 @@ repository root after `make release`; the four modes of `test/decide/modes.sh` a
 
 ## A setting
 
-- **Touch.** `config.AddExtensionOption` (most are in `src/decidb/diagnostics/decide_diagnostic.cpp`), with a name
+- **Touch.** `config.AddExtensionOption` (in `src/decidb/decide_settings.cpp`), with a name
   holding `decide` and a callback that refuses a value out of range; its refusal in `errors.md` §5; the guide section
   that documents it; a `Setting` in `SETTINGS` of `suites/messages/test_settings.py` (its default, a value it reads
   back, a value it refuses, and `cites=`).

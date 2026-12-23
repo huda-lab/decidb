@@ -14,7 +14,7 @@ For example:
 ```sql
 SELECT id, x, y
 FROM targets
-DECIDE x(REAL), y(REAL)
+DECIDE x REAL, y REAL
 SUCH THAT x BETWEEN 0 AND 4
 AND y BETWEEN 0 AND 3
 MINIMIZE SUM(POWER(2*x + y - 7, 2));

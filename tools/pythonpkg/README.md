@@ -30,7 +30,7 @@ conn.execute("""
 print(conn.execute("""
     SELECT id, value, weight, x
     FROM Items
-    DECIDE x(BOOL)
+    DECIDE x BOOL
     SUCH THAT SUM(x * weight) <= 50
     MAXIMIZE SUM(x * value)
 """).fetchall())
@@ -43,7 +43,7 @@ Choosing rows is only the simplest case. `INT` and `REAL` decisions assign a *qu
 ```sql
 SELECT plant, units
 FROM Plants
-DECIDE units(INT)
+DECIDE units INT
 SUCH THAT units <= capacity
       AND SUM(units) >= 500
 MINIMIZE SUM(units * unit_cost)
@@ -55,7 +55,7 @@ MINIMIZE SUM(units * unit_cost)
 SELECT select_list
 FROM table_expression
 [WHERE ...]
-DECIDE [per key:] variable_name(TYPE) [, ...]
+DECIDE [per key:] variable_name TYPE [, ...]
 SUCH THAT [scope:] constraint [AND [scope:] constraint ...]
 [MAXIMIZE | MINIMIZE [when condition:] objective_expression]
 ```
@@ -64,13 +64,13 @@ The declaration may also sit between `SELECT` and `FROM`; the two orders parse t
 
 ### Decision Variables
 
-The type is **mandatory** and written in parentheses after the name.
+The type is **mandatory** and written after the name.
 
 | Declaration | Domain | Typical use |
 |---|---|---|
-| `x(BOOL)` | {0, 1} | Select or skip a row |
-| `x(INT)` | {0, 1, 2, ...} | A whole quantity |
-| `x(REAL)` | [0, ∞) | A continuous amount |
+| `x BOOL` | {0, 1} | Select or skip a row |
+| `x INT` | {0, 1, 2, ...} | A whole quantity |
+| `x REAL` | [0, ∞) | A continuous amount |
 
 Lower bounds default to 0. A variable goes negative only when the query gives it an explicit negative bound, such as `SUCH THAT adj BETWEEN -10 AND 10`.
 
@@ -78,15 +78,15 @@ Three scopes control how many variables one declaration creates:
 
 | Spelling | Scope | Variables |
 |---|---|---|
-| `x(INT)` | per row (default) | one per result row |
-| `per K: x(INT)` | keyed | one per distinct value of the key `K` (columns, or a relation name for all its columns) |
-| `per (): x(INT)` | query-wide | exactly one |
+| `x INT` | per row (default) | one per result row |
+| `per K: x INT` | keyed | one per distinct value of the key `K` (columns, or a relation name for all its columns) |
+| `per (): x INT` | query-wide | exactly one |
 
-Keyed variables matter after a join: `DECIDE per n: keep(BOOL)` gives each nurse one decision even when they appear in five shift rows.
+Keyed variables matter after a join: `DECIDE per n: keep BOOL` gives each nurse one decision even when they appear in five shift rows.
 
 ### Constraints
 
-Operators are `=`, `<>`, `<`, `<=`, `>`, `>=`, plus `BETWEEN` and `IN`. Aggregates over a decision are `SUM`, `AVG`, `MIN`, and `MAX`. To count selected rows use `SUM(x)` — `COUNT(x)` is rejected, because a decision variable is never null and so counting one always returns the row count.
+Operators are `=`, `<>`, `<`, `<=`, `>`, `>=`, plus `BETWEEN` and `IN`. Aggregates over a decision are `SUM`, `AVG`, `MIN`, `MAX`, and `COUNT`. To count selected rows use `SUM(x)`: `COUNT(x)` counts rows, as in SQL, and a decision has a value on every row.
 
 ```sql
 SUCH THAT SUM(x * weight) <= 50                            -- aggregate
@@ -116,7 +116,7 @@ Prefix any decision query with `DIAGNOSE` to ask why it behaved as it did — wh
 
 ```sql
 DIAGNOSE SELECT id, x FROM Items
-DECIDE x(INT) SUCH THAT x <= 5 AND x >= 8 MAXIMIZE SUM(x);
+DECIDE x INT SUCH THAT x <= 5 AND x >= 8 MAXIMIZE SUM(x);
 ```
 
 ## Solvers
@@ -129,12 +129,12 @@ Any problem where the answer is a set of values that has to satisfy constraints 
 
 | Problem | The decision | Declared as |
 |---|---|---|
-| Ship what fits in a weight budget | keep or drop each row | `x(BOOL)` |
-| Produce how much at each plant | a whole quantity per row | `units(INT)` |
-| Blend inputs to hit a spec at least cost | a continuous amount per row | `mix(REAL)` |
-| Roster staff across shifts | one decision per person, shared by their rows | `per staff: on_duty(BOOL)` |
-| Hold a portfolio under a risk limit | continuous weights, quadratic risk constraint | `w(REAL)`, Gurobi |
-| Cap the worst shortfall anywhere | a single number for the whole query | `per (): worst(INT)` |
+| Ship what fits in a weight budget | keep or drop each row | `x BOOL` |
+| Produce how much at each plant | a whole quantity per row | `units INT` |
+| Blend inputs to hit a spec at least cost | a continuous amount per row | `mix REAL` |
+| Roster staff across shifts | one decision per person, shared by their rows | `per staff: on_duty BOOL` |
+| Hold a portfolio under a risk limit | continuous weights, quadratic risk constraint | `w REAL`, Gurobi |
+| Cap the worst shortfall anywhere | a single number for the whole query | `per (): worst INT` |
 
 The shape is always the same: declare the decisions, constrain them, name what to optimize.
 
@@ -148,6 +148,7 @@ The shape is always the same: declare the decisions, constrain them, name what t
 
 DeciDB builds on a decade of research into in-database constrained optimization:
 
+- *DeciDB: In-Database Processing of Decision Queries* — Mai, Milisov, Rehmanjee, Abouzied, Haas, Meliou (CIDR 2027)
 - *Scalable Package Queries in Relational Database Systems* — Brucato, Abouzied, Meliou (VLDB 2016)
 - *Scalable Computation of High-Order Optimization Queries* — Brucato, Abouzied, Meliou (CACM 2019)
 - *Scaling Package Queries to a Billion Tuples* — Mai, Wang, Abouzied, Brucato, Haas, Meliou (VLDB 2024)

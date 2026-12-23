@@ -756,7 +756,7 @@ class TestBinderErrors:
 
     # --- Correlated subquery on aggregate RHS ---
     # A row-varying RHS on a reduced constraint used to be refused here. It is now
-    # reduced to the tightest bound the per-tuple conjunction implies (paper §3.2.1),
+    # reduced to the tightest bound the per-tuple conjunction implies (paper §3.2),
     # so the positive cases moved to suites/language/constraints/test_correlated_subquery.py as
     # oracle-verified tests. Only `=` still has no single bound, and that is a
     # data-dependent rejection — it fires when the values really do differ.

@@ -21,7 +21,7 @@ SELECT s.name, x
 FROM stocks s
 SCENARIO JOIN gains  g USING (id) ACROSS scenario
 SCENARIO JOIN stress t USING (id) ACROSS scenario                        -- a second set, of extreme scenarios
-DECIDE per s: x(INT)
+DECIDE per s: x INT
 SUCH THAT per (): sum(s.price * x) <= 1000                               -- budget
       AND per (): probability(sum(g.gain * x) >= -10) >= 0.95            -- chance constraint
       AND per (): expected(lowest 5 percent: sum(g.gain * x)) >= -25     -- CVaR limit
@@ -244,7 +244,7 @@ VERIFY g ON gains_holdout
 SELECT s.name, x
 FROM stocks s
 SCENARIO JOIN gains g USING (id) ACROSS scenario
-DECIDE per s: x(INT)
+DECIDE per s: x INT
 SUCH THAT per (): probability(sum(g.gain * x) >= -10) >= 0.95
 MAXIMIZE expected(sum(g.gain * x))
 ```
