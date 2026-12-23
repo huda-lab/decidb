@@ -1,0 +1,45 @@
++++
+title = "Meet demand at the lowest cost"
+summary = "Decide how many units each plant makes, within its capacity, so that total output meets demand at the lowest cost."
+description = "A production planning problem with integer quantities in DeciDB."
+filters = ["basics"]
+shows = ["INT decision", "per-row bound", "MINIMIZE"]
+snippet = '''
+DECIDE units INT
+SUCH THAT units <= capacity
+      AND SUM(units) >= 500
+MINIMIZE SUM(units * unit_cost)'''
++++
+<h2>The problem</h2>
+<p>Four plants make the same part at different costs, and 500 parts are due. Each plant makes a whole number of parts,
+  so the decision is an <code>INT</code>.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Plants (plant VARCHAR, capacity INT, unit_cost DOUBLE);
+INSERT INTO Plants VALUES
+    ('Austin', 300, 12.5), ('Boston', 200, 10.0),
+    ('Chicago', 250, 11.0), ('Denver', 150, 9.5);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="units" on="units"-->SELECT plant, capacity, unit_cost, units
+FROM Plants
+DECIDE units INT
+SUCH THAT units <= capacity
+      AND SUM(units) >= 500
+MINIMIZE SUM(units * unit_cost);<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>DECIDE units INT</code></dt>
+  <dd>A whole number of units per plant, 0 or more by default.</dd>
+  <dt><code>units &lt;= capacity</code></dt>
+  <dd>A constraint with no reducer holds on every row: each plant stays within its own capacity.</dd>
+  <dt><code>SUM(units) &gt;= 500</code></dt>
+  <dd>Together the plants make at least 500 units.</dd>
+  <dt><code>MINIMIZE SUM(units * unit_cost)</code></dt>
+  <dd>Keep the total cost as low as possible.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>The cheapest plants fill first: Denver and Boston run at capacity, Chicago makes the remaining 150, and Austin, the
+  most expensive, makes nothing. Total cost: 5,075.</p>

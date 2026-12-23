@@ -1,0 +1,43 @@
++++
+title = "A shortlist: the best two per genre"
+summary = "Pick at most two films per genre with the highest total rating. DeciDB ranks rows instead of calling a solver."
+description = "Top-k per group, answered by DeciDB without a solver."
+filters = ["direct", "scopes"]
+shows = ["choose K rows by score", "a count limit per group", "answered without a solver"]
+snippet = '''
+DECIDE pick BOOL
+SUCH THAT per genre: SUM(pick) by (genre) <= 2
+MAXIMIZE SUM(rating * pick)'''
++++
+<h2>The problem</h2>
+<p>Choosing rows by score under a count limit has an exact answer: sort by score and take the top <em>k</em> in each
+  group. DeciDB recognizes this kind of query and computes the answer with window operators.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Films (title VARCHAR, genre VARCHAR, rating DOUBLE);
+INSERT INTO Films VALUES
+    ('Northern Lights', 'Drama', 8.6), ('Paper Boats', 'Drama', 7.9),
+    ('The Long Field', 'Drama', 8.1), ('Quiet Harbor', 'Drama', 7.2),
+    ('Laugh Track', 'Comedy', 7.4), ('Second Helping', 'Comedy', 8.0),
+    ('Odd Couples', 'Comedy', 6.9), ('Deep Orbit', 'Sci-fi', 8.8),
+    ('Red Dust', 'Sci-fi', 7.7), ('Signal', 'Sci-fi', 8.3);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="pick" on="pick" direct="S1_UNIFORM_MATROID"-->SELECT title, genre, rating, pick
+FROM Films
+DECIDE pick BOOL
+SUCH THAT per genre: SUM(pick) by (genre) <= 2
+MAXIMIZE SUM(rating * pick)
+ORDER BY genre, rating DESC;<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>per genre: SUM(pick) by (genre) &lt;= 2</code></dt>
+  <dd>A count limit per group.</dd>
+  <dt><code>MAXIMIZE SUM(rating * pick)</code></dt>
+  <dd>Each picked film adds its rating.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>DeciDB picks the two highest-rated films of each genre. <code>EXPLAIN</code> on this query shows
+  <code>Direct solve rule: S1_UNIFORM_MATROID</code>: DeciDB ranked the rows and used no solver.</p>

@@ -1,0 +1,41 @@
++++
+title = "Allocate a budget fairly"
+summary = "Split 100 units among programs so that the worst-served program gets as large a share of its need as possible."
+description = "Weighted max-min fair allocation, answered by DeciDB without a solver."
+filters = ["direct", "minmax"]
+shows = ["max-min fairness", "MIN in the objective", "answered without a solver"]
+snippet = '''
+DECIDE alloc REAL
+SUCH THAT alloc <= max_alloc AND SUM(alloc) <= 100
+MAXIMIZE MIN(alloc / need)'''
++++
+<h2>The problem</h2>
+<p>Four programs need 110 units in total but only 100 are available, and each program has a limit on what it can use.
+  A fair split raises every program's share of its need together, until the budget runs out or a program reaches its
+  limit. In the query this is <code>MAXIMIZE MIN(...)</code>, known as max-min fairness.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Programs (program VARCHAR, need DOUBLE, max_alloc DOUBLE);
+INSERT INTO Programs VALUES
+    ('Clinic', 20, 40), ('Shelter', 30, 25), ('School', 50, 60), ('Pantry', 10, 30);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="alloc,share" direct="R4_MAX_MIN_FAIRNESS"-->SELECT program, need, max_alloc,
+       ROUND(alloc, 2) AS alloc, ROUND(alloc / need, 3) AS share
+FROM Programs
+DECIDE alloc REAL
+SUCH THAT alloc <= max_alloc AND SUM(alloc) <= 100
+MAXIMIZE MIN(alloc / need);<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>alloc &lt;= max_alloc</code></dt>
+  <dd>A cap per program.</dd>
+  <dt><code>SUM(alloc) &lt;= 100</code></dt>
+  <dd>One shared budget.</dd>
+  <dt><code>MAXIMIZE MIN(alloc / need)</code></dt>
+  <dd>Make the smallest share of need as large as possible.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>Every program receives 83.3% of its need. The share stops there because Shelter reaches its cap of 25 units.</p>

@@ -1,0 +1,43 @@
++++
+title = "Rebalance toward target weights"
+summary = "The targets add up to more than 100% and one asset has a cap. Find the allowed weights closest to the targets."
+description = "A least-squares projection as a quadratic DeciDB query."
+filters = ["nonlinear"]
+shows = ["quadratic objective", "REAL decision", "least squares"]
+snippet = '''
+DECIDE w REAL
+SUCH THAT w <= max_weight AND SUM(w) = 1
+MINIMIZE SUM(POWER(w - target, 2))'''
++++
+<h2>The problem</h2>
+<p>An advisor's target allocation adds up to 110%, and the stock target exceeds its 50% cap. The closest valid
+  allocation, in the least-squares sense, minimizes the sum of squared differences: a convex quadratic program, which
+  both HiGHS and Gurobi solve.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Holdings (asset VARCHAR, target DOUBLE, max_weight DOUBLE);
+INSERT INTO Holdings VALUES
+    ('Stocks', 0.55, 0.50), ('Bonds', 0.30, 0.40),
+    ('Gold', 0.10, 0.10), ('Cash', 0.15, 0.20);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="w"-->SELECT asset, target, max_weight, ROUND(w, 4) AS w
+FROM Holdings
+DECIDE w REAL
+SUCH THAT w <= max_weight AND SUM(w) = 1
+MINIMIZE SUM(POWER(w - target, 2));<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>DECIDE w REAL</code></dt>
+  <dd>A continuous weight per asset, 0 or more.</dd>
+  <dt><code>SUM(w) = 1</code></dt>
+  <dd>Weights add up to 100%.</dd>
+  <dt><code>SUM(POWER(w - target, 2))</code></dt>
+  <dd>The squared distance from the targets. <code>POWER(e, 2)</code>, <code>e ** 2</code> and <code>e * e</code> are
+    the same square.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>Stocks sit at their 50% cap. The remaining excess comes off the other three targets in equal amounts, about 1.67
+  percentage points each, which is what least squares does when no other bound is active.</p>

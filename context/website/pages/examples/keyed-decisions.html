@@ -1,0 +1,50 @@
++++
+title = "One decision per nurse, not per shift"
+summary = "After a join each nurse appears once per shift, but the decision is about the nurse. A keyed declaration makes one decision per nurse."
+description = "Keyed decisions over a join with per K: x(TYPE)."
+filters = ["keyed", "scopes"]
+shows = ["keyed declaration per n: keep BOOL", "reducer with its own per", "joins"]
+snippet = '''
+DECIDE per n: keep BOOL
+SUCH THAT SUM(keep * s.hours) <= 60
+MAXIMIZE SUM(per n: keep * n.skill_score)'''
++++
+<h2>The problem</h2>
+<p>A ward keeps at most 60 hours of the coming shifts and wants the most skilled team. Joining <code>nurses</code>
+  with <code>shifts</code> gives one row per shift, but a nurse is kept or released as a whole. With a decision per
+  row, the solver could keep Alice for one shift and not for the next.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE nurses (id INT, name VARCHAR, skill_score INT);
+INSERT INTO nurses VALUES (1, 'Alice', 9), (2, 'Bob', 6), (3, 'Carol', 8), (4, 'Dan', 5);
+
+CREATE TABLE shifts (nurse_id INT, shift_date DATE, hours INT);
+INSERT INTO shifts VALUES
+    (1, '2026-12-01', 12), (1, '2026-12-02', 12), (1, '2026-12-03', 12),
+    (2, '2026-12-01', 8), (2, '2026-12-03', 8),
+    (3, '2026-12-02', 12), (3, '2026-12-04', 10),
+    (4, '2026-12-01', 6), (4, '2026-12-02', 6), (4, '2026-12-04', 6);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="keep" on="keep"-->SELECT n.name, s.shift_date, s.hours, keep
+FROM nurses n JOIN shifts s ON n.id = s.nurse_id
+DECIDE per n: keep BOOL
+SUCH THAT SUM(keep * s.hours) <= 60
+MAXIMIZE SUM(per n: keep * n.skill_score)
+ORDER BY n.name, s.shift_date;<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>DECIDE per n: keep BOOL</code></dt>
+  <dd>One decision per nurse (per distinct row of <code>n</code>), shared by all of that nurse's shift rows. There are
+    four decisions, not ten.</dd>
+  <dt><code>SUM(keep * s.hours) &lt;= 60</code></dt>
+  <dd>A sum reads result rows, as SQL does over a join: each shift's hours count once.</dd>
+  <dt><code>SUM(per n: keep * n.skill_score)</code></dt>
+  <dd>A reducer with its own <code>per</code> reads one value per nurse, so a nurse's skill counts once, not once per
+    shift.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>The ward keeps Bob, Carol and Dan, for 56 hours and a combined skill of 19. Alice is the most skilled nurse, but
+  Alice's 36 hours leave room for only one other nurse, and no such pair reaches 19.</p>

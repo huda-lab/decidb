@@ -1,0 +1,49 @@
++++
+title = "A cheap diet that meets nutrition targets"
+summary = "Pick servings of each food so protein, calories and fat land within their targets at the lowest cost."
+description = "The diet problem in DeciDB: meet several nutrition targets at the lowest cost."
+filters = ["basics"]
+shows = ["INT decision", "BETWEEN", "several targets"]
+snippet = '''
+DECIDE servings INT
+SUCH THAT SUM(servings * protein) >= 90
+  AND SUM(servings * calories) BETWEEN 1800 AND 2200'''
++++
+<h2>The problem</h2>
+<p>A diet may include at most three servings of any food. It needs at least 90 g of protein, between 1,800 and 2,200
+  calories, and no more than 50 g of fat.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Foods (food VARCHAR, cost DOUBLE, protein INT, calories INT, fat INT);
+INSERT INTO Foods VALUES
+    ('Oatmeal', 0.60, 5, 150, 3), ('Chicken', 2.40, 31, 240, 6),
+    ('Eggs', 0.90, 12, 155, 10), ('Rice', 0.40, 4, 205, 0),
+    ('Lentils', 0.70, 18, 230, 1), ('Yogurt', 1.10, 10, 150, 4),
+    ('Peanut butter', 0.50, 8, 190, 16);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="servings" on="servings"-->SELECT food, cost, servings
+FROM Foods
+DECIDE servings INT
+SUCH THAT servings <= 3
+      AND SUM(servings * protein) >= 90
+      AND SUM(servings * calories) BETWEEN 1800 AND 2200
+      AND SUM(servings * fat) <= 50
+MINIMIZE SUM(servings * cost);<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>servings &lt;= 3</code></dt>
+  <dd>Per row: no food more than three times.</dd>
+  <dt><code>SUM(servings * protein) &gt;= 90</code></dt>
+  <dd>A total over all foods.</dd>
+  <dt><code>BETWEEN 1800 AND 2200</code></dt>
+  <dd><code>BETWEEN</code> is two constraints, a floor and a ceiling, on the same sum.</dd>
+  <dt><code>MINIMIZE SUM(servings * cost)</code></dt>
+  <dd>The cheapest plan that meets every target.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>The cheapest diet is three servings each of rice and lentils, two of peanut butter and one of eggs. It has 94 g of
+  protein, 1,840 calories and 45 g of fat, and costs 5.20. Chicken has the most protein per serving but costs too much
+  per gram.</p>

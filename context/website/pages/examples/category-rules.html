@@ -1,0 +1,61 @@
++++
+title = "Category rules and a budget from a table"
+summary = "Rules that apply to one category at a time, and limits read from a settings table instead of written into the query."
+description = "Conditional constraints with when, and constraint bounds from scalar subqueries."
+filters = ["basics", "scopes"]
+shows = ["WHERE before DECIDE", "when c: constraint", "bound from a subquery"]
+snippet = '''
+SUCH THAT SUM(pick * cost) <= (SELECT budget FROM Settings)
+  AND when category = 'A': SUM(pick) >= 2
+  AND when category = 'B': SUM(pick) <= 1'''
++++
+<h2>The problem</h2>
+<p>A store picks products for a display. The budget and the item limit live in a <code>Settings</code> table so they
+  can change without editing the query. At least two products must come from category A, at most one from category B,
+  and out-of-stock products are left out.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Settings (budget INT, max_items INT);
+INSERT INTO Settings VALUES (120, 5);
+
+CREATE TABLE Products (name VARCHAR, category VARCHAR, value INT, cost INT, in_stock BOOLEAN);
+INSERT INTO Products VALUES
+    ('Desk lamp', 'A', 40, 25, true), ('Monitor arm', 'A', 55, 35, true),
+    ('Webcam', 'A', 35, 30, true), ('Headset', 'B', 60, 45, true),
+    ('Keyboard', 'B', 50, 30, true), ('Mouse', 'B', 30, 15, true),
+    ('Cable kit', 'C', 20, 10, true), ('Dock', 'C', 70, 60, false),
+    ('Chair mat', 'C', 25, 20, true);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="pick" on="pick"-->SELECT name, category, value, cost, pick
+FROM Products
+WHERE in_stock
+DECIDE pick BOOL
+SUCH THAT SUM(pick * cost) <= (SELECT budget FROM Settings)
+      AND SUM(pick) <= (SELECT max_items FROM Settings)
+      AND when category = 'A': SUM(pick) >= 2
+      AND when category = 'B': SUM(pick) <= 1
+MAXIMIZE SUM(pick * value);<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>WHERE in_stock</code></dt>
+  <dd>Ordinary SQL runs first. The dock is out of stock, so it never gets a decision.</dd>
+  <dt><code>&lt;= (SELECT budget FROM Settings)</code></dt>
+  <dd>The limit comes from a subquery, so changing the table changes the limit.</dd>
+  <dt><code>when category = &#x27;A&#x27;: SUM(pick) &gt;= 2</code></dt>
+  <dd><code>when</code> in front of a constraint keeps only the rows where the condition holds. The sum reads category
+    A alone.</dd>
+  <dt><code>when category = &#x27;B&#x27;: SUM(pick) &lt;= 1</code></dt>
+  <dd>One rule per category, each with its own condition.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>The store shows five products that cost exactly 120: the lamp and monitor arm from A, the keyboard from B, and the
+  cable kit and chair mat from C. The headset is the most valuable product, but B allows only one pick and the
+  keyboard leaves more of the budget for the rest.</p>
+
+<h3>A condition inside one sum</h3>
+<p>A <code>when</code> can also sit inside a reducer, where it filters that reducer only. This caps the spend on
+category C while the other sums still read every row:</p>
+<!--sql check="category-rules" frag-->SUM(when category = 'C': pick * cost) <= 25<!--/sql-->

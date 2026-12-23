@@ -1,0 +1,54 @@
++++
+title = "Raise revenue with as few price changes as possible"
+summary = "Reach a revenue target by changing prices, keeping the largest change small and touching at most two items."
+description = "L0 and L-infinity norms in DeciDB: sparse, small price changes."
+filters = ["nonlinear"]
+shows = ["norm(e, 0): count of changes", "norm(e, 'inf'): largest change", "REAL decision"]
+snippet = '''
+SUCH THAT SUM(new_price * weekly_qty) >= 16500
+  AND norm(new_price - price, 0) <= 2
+MINIMIZE norm(new_price - price, 'inf')'''
++++
+<h2>The problem</h2>
+<p>A café needs weekly revenue of 16,500; current prices bring in 15,662.50. Each price may move within a floor and a
+  ceiling. Customers notice big changes, and every new price means updating the menu, so the café changes at most two
+  prices and keeps the largest change as small as possible.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Menu (item VARCHAR, price DOUBLE, weekly_qty INT, floor DOUBLE, ceiling DOUBLE);
+INSERT INTO Menu VALUES
+    ('Espresso', 3.00, 900, 2.50, 3.60), ('Latte', 4.50, 1200, 4.00, 5.40),
+    ('Mocha', 5.00, 500, 4.50, 6.00), ('Tea', 2.50, 400, 2.00, 3.00),
+    ('Muffin', 3.25, 700, 3.00, 3.90), ('Bagel', 2.75, 650, 2.50, 3.30);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="new_price"-->SELECT item, price, ROUND(new_price, 2) AS new_price
+FROM Menu
+DECIDE new_price REAL
+SUCH THAT new_price BETWEEN floor AND ceiling
+      AND SUM(new_price * weekly_qty) >= 16500
+      AND norm(new_price - price, 0) <= 2
+MINIMIZE norm(new_price - price, 'inf');<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>new_price BETWEEN floor AND ceiling</code></dt>
+  <dd>Per-row bounds read from the data.</dd>
+  <dt><code>norm(new_price - price, 0) &lt;= 2</code></dt>
+  <dd>The L0 norm counts the rows where the expression is nonzero: at most two prices change.</dd>
+  <dt><code>norm(new_price - price, &#x27;inf&#x27;)</code></dt>
+  <dd>The L∞ norm is the largest absolute change.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>Espresso and latte, the busiest items, each go up by 0.40, and nothing else changes. Without the L0 limit, all six
+  prices go up, by about 0.19 each:</p>
+
+<!--sql title="Without the L0 limit" run="price-changes" dec="new_price"-->SELECT item, price, ROUND(new_price, 2) AS new_price
+FROM Menu
+DECIDE new_price REAL
+SUCH THAT new_price BETWEEN floor AND ceiling
+      AND SUM(new_price * weekly_qty) >= 16500
+MINIMIZE norm(new_price - price, 'inf');<!--/sql-->
+<p><code>norm(e, 1)</code> (sum of absolute changes) and <code>norm(e, 2)</code> (sum of squares) are the other two
+  norms.</p>

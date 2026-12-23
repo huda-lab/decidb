@@ -1,0 +1,47 @@
++++
+title = "Match drivers to pickups"
+summary = "Pair four drivers with four pickups along a road so the total distance driven is as small as possible."
+description = "One-to-one matching by position, answered by DeciDB without a solver."
+filters = ["direct", "scopes"]
+shows = ["one-to-one matching", "per / by on both sides", "answered without a solver"]
+snippet = '''
+SUCH THAT per d: SUM(x) by (d) = 1
+      AND per p: SUM(x) by (p) = 1
+MINIMIZE SUM(ABS(d.km - p.km) * x)'''
++++
+<h2>The problem</h2>
+<p>Four drivers and four pickups are spread along one road, and each driver takes one pickup. The total distance is
+  smallest when both sides are paired in order along the road, so DeciDB ranks the drivers and the pickups and pairs
+  equal ranks.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Drivers (driver VARCHAR, km DOUBLE NOT NULL);
+INSERT INTO Drivers VALUES ('Ana', 1.0), ('Ben', 4.5), ('Cai', 7.0), ('Dee', 12.0);
+
+CREATE TABLE Pickups (pickup VARCHAR, km DOUBLE NOT NULL);
+INSERT INTO Pickups VALUES ('P1', 2.0), ('P2', 3.0), ('P3', 9.5), ('P4', 11.0);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="pickup,pickup_km" direct="O1_MONGE_ASSIGNMENT"-->SELECT driver, pickup, driver_km, pickup_km FROM (
+    SELECT d.driver, p.pickup, d.km AS driver_km, p.km AS pickup_km, x
+    FROM Drivers d CROSS JOIN Pickups p
+    DECIDE x BOOL
+    SUCH THAT per d: SUM(x) by (d) = 1
+          AND per p: SUM(x) by (p) = 1
+    MINIMIZE SUM(ABS(d.km - p.km) * x)
+) WHERE x = 1
+ORDER BY driver;<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>CROSS JOIN</code></dt>
+  <dd>Every driver–pickup pair is a candidate row.</dd>
+  <dt><code>per d: ... = 1 AND per p: ... = 1</code></dt>
+  <dd>Each driver gets exactly one pickup and each pickup exactly one driver.</dd>
+  <dt><code>SUM(ABS(d.km - p.km) * x)</code></dt>
+  <dd>The total distance. <code>ABS(d.km - p.km)</code> reads only the data, so it is a fixed number for each pair.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>The first driver along the road takes the first pickup, the second takes the second, and so on, for 6 km in
+  total.</p>

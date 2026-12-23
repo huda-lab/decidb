@@ -1,0 +1,43 @@
++++
+title = "Pack the most valuable bag"
+summary = "Choose which items to carry so their total weight stays under a limit and their total value is as high as possible."
+description = "The 0/1 knapsack problem as a DeciDB query."
+filters = ["basics"]
+shows = ["BOOL decision", "SUM constraint", "MAXIMIZE"]
+snippet = '''
+DECIDE x BOOL
+SUCH THAT SUM(x * weight) <= 50
+MAXIMIZE SUM(x * value)'''
++++
+<h2>The problem</h2>
+<p>A photographer can carry 50 kg of gear. Each item has a value to the shoot and a weight. Which items go in the bag?
+  Each row is a yes-or-no choice, so the decision is a <code>BOOL</code>: one 0/1 value per row.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Items (item VARCHAR, value INT, weight INT);
+INSERT INTO Items VALUES
+    ('Laptop', 100, 20), ('Camera', 60, 10), ('Drone', 120, 30),
+    ('Tripod', 40, 15), ('Lens', 75, 12);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="take" on="take"-->SELECT item, value, weight, x AS take
+FROM Items
+DECIDE x BOOL
+SUCH THAT SUM(x * weight) <= 50
+MAXIMIZE SUM(x * value);<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>DECIDE x BOOL</code></dt>
+  <dd>One decision per row of <code>Items</code>, 0 or 1.</dd>
+  <dt><code>SUM(x * weight) &lt;= 50</code></dt>
+  <dd>The chosen items weigh at most 50 kg in total. <code>SUM</code> reads every row.</dd>
+  <dt><code>MAXIMIZE SUM(x * value)</code></dt>
+  <dd>Among all choices that fit, return the one with the highest total value.</dd>
+  <dt><code>x AS take</code></dt>
+  <dd>A decision is a column of the result like any other: select it, rename it, compute with it.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>DeciDB picks the laptop, camera and lens, which weigh 42 kg and are worth 235. The drone is the most valuable item,
+  but it weighs 30 kg, and every set that includes it and fits is worth less than 235.</p>

@@ -1,0 +1,5 @@
+SELECT item, x
+FROM Items
+DECIDE x BOOL
+SUCH THAT {CLAUSES}
+MAXIMIZE SUM(x * value)

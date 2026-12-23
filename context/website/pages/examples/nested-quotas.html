@@ -1,0 +1,47 @@
++++
+title = "Hire under nested quotas"
+summary = "At most one hire per team, two per division and four overall, maximizing total score."
+description = "Nested hiring quotas, answered by DeciDB without a solver."
+filters = ["direct", "scopes"]
+shows = ["quotas that nest: team, division, total", "by with two columns", "answered without a solver"]
+snippet = '''
+SUCH THAT SUM(hire) by (division, team) <= 1
+      AND SUM(hire) by (division) <= 2
+      AND SUM(hire) <= 4'''
++++
+<h2>The problem</h2>
+<p>A company limits its hires per team, per division and in total. These quotas nest: every team lies inside one
+  division, and every division inside the company. Quotas that nest have an exact answer that ranking can compute, one
+  level at a time, so DeciDB needs no solver.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Candidates (name VARCHAR, division VARCHAR, team VARCHAR, score DOUBLE);
+INSERT INTO Candidates VALUES
+    ('Ada', 'Product', 'Design', 9.1), ('Bo', 'Product', 'Design', 8.7),
+    ('Cy', 'Product', 'Mobile', 8.9), ('Jo', 'Product', 'Web', 9.05),
+    ('Ed', 'Platform', 'Data', 9.4), ('Fa', 'Platform', 'Data', 9.3),
+    ('Gu', 'Platform', 'Infra', 6.5), ('Hu', 'Research', 'ML', 9.0),
+    ('Io', 'Research', 'ML', 8.0);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="hire" on="hire" direct="S2_LAMINAR_MATROID"-->SELECT name, division, team, score, hire
+FROM Candidates
+DECIDE hire BOOL
+SUCH THAT SUM(hire) by (division, team) <= 1
+      AND SUM(hire) by (division) <= 2
+      AND SUM(hire) <= 4
+MAXIMIZE SUM(score * hire);<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>SUM(hire) by (division, team) &lt;= 1</code></dt>
+  <dd>Without a <code>per</code>, a grouped sum bounds each row's own group: every team gets the limit.</dd>
+  <dt><code>SUM(hire) by (division) &lt;= 2</code></dt>
+  <dd>At most two hires per division, which contains the teams.</dd>
+  <dt><code>SUM(hire) &lt;= 4</code></dt>
+  <dd>At most four hires in the whole company.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>The company hires Ed, Ada, Jo and Hu. Fa has the second-highest score but shares the Data team with Ed. Cy is the
+  best Mobile candidate, but Product already has its two hires, Ada and Jo, who score higher.</p>

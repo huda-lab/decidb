@@ -1,0 +1,46 @@
++++
+title = "Balance work across machines"
+summary = "Assign each job to one of two machines so the busier machine finishes as early as possible."
+description = "Makespan minimization with DeciDB's two-level objective."
+filters = ["minmax", "scopes"]
+shows = ["two-level objective", "CROSS JOIN for all pairs", "one choice per job"]
+snippet = '''
+SUCH THAT per J: SUM(run) by (J) = 1
+MINIMIZE max(per M.machine:
+    sum(run * J.hours) by (M.machine))'''
++++
+<h2>The problem</h2>
+<p>Six jobs run on two machines, and every job runs once, on either machine. The work is done when the busiest machine
+  finishes, so the goal is to make its load as small as possible. The objective takes the <em>sum</em> of hours on
+  each machine, then the <em>max</em> over the machines.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Jobs (job VARCHAR, hours INT);
+INSERT INTO Jobs VALUES ('J1', 7), ('J2', 5), ('J3', 4), ('J4', 3), ('J5', 3), ('J6', 2);
+
+CREATE TABLE Machines (machine VARCHAR);
+INSERT INTO Machines VALUES ('M1'), ('M2');<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="machine"-->SELECT machine, job, hours FROM (
+    SELECT M.machine, J.job, J.hours, run
+    FROM Jobs J CROSS JOIN Machines M
+    DECIDE run BOOL
+    SUCH THAT per J: SUM(run) by (J) = 1
+    MINIMIZE max(per M.machine: sum(run * J.hours) by (M.machine))
+) WHERE run = 1
+ORDER BY machine, job;<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>FROM Jobs J CROSS JOIN Machines M</code></dt>
+  <dd>Every job–machine pair is a row with its own decision.</dd>
+  <dt><code>per J: SUM(run) by (J) = 1</code></dt>
+  <dd>Each job runs on exactly one machine.</dd>
+  <dt><code>max(per M.machine: sum(...) by (M.machine))</code></dt>
+  <dd>The two-level objective: an inner <code>sum</code> per machine, then the <code>max</code> over those sums.
+    <code>MINIMIZE</code> makes the busiest machine as light as possible.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>The 24 hours split evenly: 12 hours per machine. M2 runs the two long jobs, M1 the four short ones.</p>

@@ -1,0 +1,49 @@
++++
+title = "Assign people to tasks"
+summary = "Every task gets exactly one person, nobody gets two tasks, and the total fit score is as high as possible."
+description = "The assignment problem in DeciDB, filtered to the chosen pairs."
+filters = ["scopes"]
+shows = ["per / by on two keys", "DECIDE inside a subquery", "filter the answer"]
+snippet = '''
+SUCH THAT per worker: SUM(assign) by (worker) <= 1
+      AND per task: SUM(assign) by (task) = 1
+MAXIMIZE SUM(assign * score)'''
++++
+<h2>The problem</h2>
+<p>Each row is a person–task pair with a fit score. There are four people and three tasks. The DECIDE query is a
+  subquery, so the outer query can keep only the chosen pairs.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Fit (worker VARCHAR, task VARCHAR, score INT);
+INSERT INTO Fit VALUES
+    ('Ana', 'Backend', 9), ('Ana', 'Frontend', 6), ('Ana', 'Data', 7),
+    ('Ben', 'Backend', 8), ('Ben', 'Frontend', 8), ('Ben', 'Data', 4),
+    ('Cleo', 'Backend', 7), ('Cleo', 'Frontend', 5), ('Cleo', 'Data', 9),
+    ('Dev', 'Backend', 5), ('Dev', 'Frontend', 7), ('Dev', 'Data', 6);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="worker,score"-->SELECT worker, task, score FROM (
+    SELECT worker, task, score, assign
+    FROM Fit
+    DECIDE assign BOOL
+    SUCH THAT per worker: SUM(assign) by (worker) <= 1
+          AND per task: SUM(assign) by (task) = 1
+    MAXIMIZE SUM(assign * score)
+) WHERE assign = 1
+ORDER BY task;<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>per worker: ... by (worker) &lt;= 1</code></dt>
+  <dd>One constraint per person: at most one task.</dd>
+  <dt><code>per task: ... by (task) = 1</code></dt>
+  <dd>One constraint per task: exactly one person.</dd>
+  <dt><code>MAXIMIZE SUM(assign * score)</code></dt>
+  <dd>The best total fit.</dd>
+  <dt><code>WHERE assign = 1</code></dt>
+  <dd>The outer query keeps only the chosen pairs.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>Ana takes backend, Cleo data and Ben frontend, for a total score of 26. Dev is left out, because the best score Dev
+  has, 7, is lower than each chosen pair's.</p>

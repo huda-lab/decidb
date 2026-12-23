@@ -1,0 +1,39 @@
++++
+title = "Fit as many tickets as possible into a sprint"
+summary = "With 20 story points of capacity, take the largest number of tickets."
+description = "Maximum-cardinality knapsack, answered by DeciDB without a solver."
+filters = ["direct"]
+shows = ["maximize a count", "one budget", "answered without a solver"]
+snippet = '''
+DECIDE take BOOL
+SUCH THAT SUM(points * take) <= 20
+MAXIMIZE SUM(take)'''
++++
+<h2>The problem</h2>
+<p>Every ticket counts the same, so the most tickets fit when the smallest are taken first. DeciDB recognizes this
+  kind of problem and answers it by sorting the tickets.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Backlog (ticket VARCHAR, points INT);
+INSERT INTO Backlog VALUES
+    ('API-12', 5), ('API-15', 3), ('UI-4', 2), ('UI-9', 8),
+    ('DB-2', 1), ('DB-7', 5), ('OPS-3', 3), ('OPS-8', 13);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="take" on="take" direct="S3_MAX_CARDINALITY_KNAPSACK"-->SELECT ticket, points, take
+FROM Backlog
+DECIDE take BOOL
+SUCH THAT SUM(points * take) <= 20
+MAXIMIZE SUM(take)
+ORDER BY points;<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>SUM(points * take) &lt;= 20</code></dt>
+  <dd>The chosen tickets add up to at most 20 points.</dd>
+  <dt><code>MAXIMIZE SUM(take)</code></dt>
+  <dd>Count the tickets: every ticket is worth one.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>Six tickets fit, for 19 points. The eight-point ticket would fit only by dropping two smaller ones.</p>

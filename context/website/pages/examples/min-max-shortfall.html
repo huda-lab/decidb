@@ -1,0 +1,54 @@
++++
+title = "Share a shortage fairly across regions"
+summary = "Supply is short. Ship so that no region falls short of its demand by more than necessary."
+description = "Min-max allocation with a query-wide decision."
+filters = ["minmax", "keyed"]
+shows = ["query-wide decision per (): x", "per g: … by (g)", "minimize the worst case"]
+snippet = '''
+DECIDE ship INT, per (): max_shortfall INT
+SUCH THAT per g: g.demand - SUM(ship) by (g) <= max_shortfall
+MINIMIZE max_shortfall'''
++++
+<h2>The problem</h2>
+<p>Regions need 48 units in total but the network can ship only 40. Minimizing total shortfall would let one region
+  absorb all of it. This query minimizes the <em>largest</em> regional shortfall instead. That shortfall is one
+  decision shared by the whole query, declared with <code>per ()</code>.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE regions (regionID VARCHAR, demand INT);
+INSERT INTO regions VALUES ('East', 18), ('West', 14), ('North', 16);
+
+CREATE TABLE routes (routeID VARCHAR, regionID VARCHAR, capacity INT);
+INSERT INTO routes VALUES
+    ('R1', 'East', 10), ('R2', 'East', 6), ('R3', 'West', 9),
+    ('R4', 'West', 8), ('R5', 'North', 7), ('R6', 'North', 5);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="ship,max_shortfall"-->SELECT r.routeID, r.regionID, g.demand, ship, max_shortfall
+FROM routes r JOIN regions g USING (regionID)
+DECIDE ship INT, per (): max_shortfall INT
+SUCH THAT ship <= r.capacity
+      AND SUM(ship) <= 40
+      AND per g: g.demand - SUM(ship) by (g) <= max_shortfall
+MINIMIZE max_shortfall;<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>per (): max_shortfall INT</code></dt>
+  <dd><code>per ()</code> is the empty key: exactly one decision for the whole query. Its value repeats on every
+    row.</dd>
+  <dt><code>SUM(ship) &lt;= 40</code></dt>
+  <dd>The network's total capacity.</dd>
+  <dt><code>per g: g.demand - SUM(ship) by (g) &lt;= max_shortfall</code></dt>
+  <dd>One constraint per region: its shortfall is at most the shared bound.</dd>
+  <dt><code>MINIMIZE max_shortfall</code></dt>
+  <dd>Make the largest shortfall as small as possible.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>No region is short by more than 4. North's routes carry only 12 of its 16, so 4 is the best possible; East and West
+  are each held within 4 as well, using the 40 units of network capacity.</p>
+
+<h3>Without a helper decision</h3>
+<p>The objective can also take the maximum directly, as in <a href="makespan.html">balancing work across
+  machines</a>.</p>

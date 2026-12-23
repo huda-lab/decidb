@@ -1,0 +1,40 @@
++++
+title = "Place one depot per highway"
+summary = "Choose a mile marker for one depot on each highway that minimizes the total distance to that highway's stores."
+description = "One-dimensional facility location per group, answered by DeciDB without a solver."
+filters = ["direct", "keyed"]
+shows = ["keyed REAL decision", "absolute-distance objective", "answered without a solver"]
+snippet = '''
+DECIDE per highway: depot REAL
+SUCH THAT depot <= 100
+MINIMIZE SUM(ABS(depot - mile))'''
++++
+<h2>The problem</h2>
+<p>Each highway gets one depot, shared by all of its stores, so the decision is declared per highway. The position
+  with the smallest total distance to the stores is their median, which DeciDB computes directly.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Stores (store VARCHAR, highway VARCHAR, mile DOUBLE);
+INSERT INTO Stores VALUES
+    ('S1', 'I-10', 3), ('S2', 'I-10', 8), ('S3', 'I-10', 9), ('S4', 'I-10', 20),
+    ('S5', 'I-95', 2), ('S6', 'I-95', 6), ('S7', 'I-95', 40);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="depot" direct="A2_SINGLE_FACILITY_LOCATION"-->SELECT highway, store, mile, depot
+FROM Stores
+DECIDE per highway: depot REAL
+SUCH THAT depot <= 100
+MINIMIZE SUM(ABS(depot - mile));<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>DECIDE per highway: depot REAL</code></dt>
+  <dd>One depot position per highway, shared by that highway's rows.</dd>
+  <dt><code>SUM(ABS(depot - mile))</code></dt>
+  <dd>Total distance to the stores. <code>ABS</code> over a decision is allowed.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>Each depot sits at the median of its highway's stores: mile 6 on I-95. On I-10, with four stores, any point from
+  mile 8 to mile 9 is optimal and DeciDB returns 8. The I-95 store at mile 40 does not pull the depot toward it, as it
+  would with squared distance.</p>

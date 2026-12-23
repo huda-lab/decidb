@@ -1,0 +1,71 @@
+# Pages that moved. An old section not listed opens the same section of the new page, unless the new address names one.
+
+["guide.html"]
+to = "docs/sql-users.html"
+title = "Documentation for SQL users"
+["guide.html".sections]
+"#no-answer" = "docs/sql-users.html#diagnose"
+"#settings" = "docs/sql-users.html#settings"
+"#migrating" = "getting-started.html#upgrading"
+
+["documentation.html"]
+to = "docs/sql-users.html"
+title = "Documentation for SQL users"
+
+["demo.html"]
+to = "examples.html"
+title = "Examples"
+["demo.html".sections]
+"#impossible" = "docs/sql-users.html#diagnose"
+
+["features.html"]
+to = "docs/sql-users.html#diagnose"
+title = "When there's no answer"
+["features.html".sections]
+"#rewriting" = "docs/sql-users.html#no-solver"
+"#see-it" = "docs/sql-users.html#no-solver"
+"#which" = "docs/sql-users.html#no-solver"
+"#control" = "docs/sql-users.html#no-solver"
+"#r1" = "docs/sql-users.html#no-solver"
+"#a1" = "docs/sql-users.html#no-solver"
+"#n1" = "docs/sql-users.html#no-solver"
+
+["docs/index.html"]
+to = "sql-users.html"
+title = "Documentation"
+
+["docs/life-of-a-query.html"]
+to = "developers.html#one-query"
+title = "One query, end to end"
+
+["docs/front-end.html"]
+to = "developers.html#pipeline"
+title = "The pipeline"
+
+["docs/canonical-form.html"]
+to = "developers.html#formulation"
+title = "From clause to model"
+
+["docs/solving.html"]
+to = "developers.html#solvers"
+title = "Solvers"
+
+["docs/rewriting.html"]
+to = "developers.html#rewriting"
+title = "Query rewriting"
+
+["docs/rewrite-rules.html"]
+to = "developers.html#rules"
+title = "The rules"
+
+["docs/diagnose.html"]
+to = "developers.html#diagnose"
+title = "Inside DIAGNOSE"
+
+["docs/testing.html"]
+to = "developers.html#testing"
+title = "Testing"
+
+["docs/performance.html"]
+to = "developers.html#benchmarks"
+title = "Benchmarks"

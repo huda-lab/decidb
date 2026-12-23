@@ -1,0 +1,53 @@
++++
+title = "Cover every shift"
+summary = "Find a roster with exactly one nurse on every shift and no nurse working twice."
+description = "A feasibility query with per-group constraints using per and by."
+filters = ["scopes"]
+shows = ["per K: one constraint per group", "by (K): sum within the group", "feasibility (no objective)"]
+snippet = '''
+SUCH THAT per shift: SUM(on_duty) by (shift) = 1
+      AND per nurse: SUM(on_duty) by (nurse) <= 1'''
++++
+<h2>The problem</h2>
+<p>Each row says a nurse is available for a shift. Every shift needs exactly one nurse, and nobody works twice.
+  Leaving out <code>MAXIMIZE</code> and <code>MINIMIZE</code> asks for any assignment that satisfies the rules.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Availability (nurse VARCHAR, shift VARCHAR, weekend BOOLEAN);
+INSERT INTO Availability VALUES
+    ('Alice', 'Sat day', true), ('Alice', 'Mon day', false),
+    ('Bob', 'Sat day', true), ('Bob', 'Sat night', true),
+    ('Carol', 'Sat night', true), ('Carol', 'Mon night', false),
+    ('Dan', 'Mon day', false), ('Dan', 'Mon night', false),
+    ('Eve', 'Mon day', false);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="on_duty" on="on_duty"-->SELECT nurse, shift, on_duty
+FROM Availability
+DECIDE on_duty BOOL
+SUCH THAT per shift: SUM(on_duty) by (shift) = 1
+      AND per nurse: SUM(on_duty) by (nurse) <= 1
+ORDER BY shift, nurse;<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>per shift:</code></dt>
+  <dd>Write this constraint once per distinct shift: four shifts, four constraints.</dd>
+  <dt><code>SUM(on_duty) by (shift) = 1</code></dt>
+  <dd><code>by (shift)</code> makes the sum read only the rows of the current shift.</dd>
+  <dt><code>per nurse: SUM(on_duty) by (nurse) &lt;= 1</code></dt>
+  <dd>One constraint per nurse: at most one shift.</dd>
+  <dt><code>no objective</code></dt>
+  <dd>A feasibility query: DeciDB returns one assignment that satisfies every constraint, or says none exists.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>Each of the four shifts has exactly one nurse and nobody works twice, so one of the five is left free. Other valid
+  rosters exist. To prefer one, add an objective, such as <code>MAXIMIZE SUM(on_duty * seniority)</code>.</p>
+
+<h3>Why both <code>per</code> and <code>by</code>?</h3>
+<p><code>per</code> sets <em>how many</em> constraints there are; <code>by</code> sets <em>which rows</em> a sum
+  reads. For example, <code>per shift: SUM(on_duty) &lt;= 3</code> would write one constraint per
+shift, each bounding the total over <em>all</em> rows. This weekend rule combines a <code>when</code> with a
+  <code>per</code>:</p>
+<!--sql check="shift-coverage" frag-->when weekend per nurse: SUM(on_duty) by (nurse) <= 1<!--/sql-->

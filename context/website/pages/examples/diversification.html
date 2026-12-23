@@ -1,0 +1,47 @@
++++
+title = "A diversified portfolio"
+summary = "Pick five stocks with the highest expected return, within a risk budget and at most two per sector."
+description = "A diversification limit per sector with per and by."
+filters = ["scopes"]
+shows = ["per sector: … by (sector)", "a limit per group", "a total risk budget"]
+snippet = '''
+SUCH THAT SUM(pick) = 5
+      AND SUM(pick * risk) <= 30
+      AND per sector: SUM(pick) by (sector) <= 2'''
++++
+<h2>The problem</h2>
+<p>A portfolio holds five stocks, with a total risk of at most 30 and at most two stocks from any sector. The query
+  does not list the sectors: <code>per sector</code> writes one constraint for every sector in the data, so a new
+  sector needs no change to the query.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Stocks (ticker VARCHAR, sector VARCHAR, expected_return DOUBLE, risk INT);
+INSERT INTO Stocks VALUES
+    ('NOVA', 'Tech', 12.5, 9), ('BYTE', 'Tech', 11.0, 8), ('CHIP', 'Tech', 10.2, 7),
+    ('MEDI', 'Health', 8.4, 5), ('CURE', 'Health', 7.9, 4), ('GENE', 'Health', 9.6, 7),
+    ('BANK', 'Finance', 6.5, 3), ('LOAN', 'Finance', 7.2, 5),
+    ('SOLR', 'Energy', 9.1, 6), ('GRID', 'Energy', 5.8, 2);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="pick" on="pick"-->SELECT ticker, sector, expected_return, risk, pick
+FROM Stocks
+DECIDE pick BOOL
+SUCH THAT SUM(pick) = 5
+      AND SUM(pick * risk) <= 30
+      AND per sector: SUM(pick) by (sector) <= 2
+MAXIMIZE SUM(pick * expected_return);<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>SUM(pick) = 5</code></dt>
+  <dd>Exactly five stocks.</dd>
+  <dt><code>SUM(pick * risk) &lt;= 30</code></dt>
+  <dd>Total risk points within the budget.</dd>
+  <dt><code>per sector: SUM(pick) by (sector) &lt;= 2</code></dt>
+  <dd>One constraint per sector, each counting that sector's picks.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>DeciDB picks the two best tech stocks, NOVA and BYTE, with SOLR, CURE and BANK. Their total risk is exactly 30 and
+  their expected return is 47.0. CHIP is the third-best stock but would be a third tech pick; GENE returns more than
+  CURE but its risk does not fit.</p>

@@ -1,0 +1,1 @@
+-- no tables, for a query that reads none
