@@ -9,8 +9,8 @@ DeciDB extends DuckDB with SQL-native constrained optimization (`DECIDE`). Synta
   and execution layers. Change behavior in the layer that owns it.
 - `test/decide/suites/` — Python tests; `test/decide/golden/` — model baselines; `test/common/` — C++ regressions.
 - `benchmark/decide/` — performance work.
-- `context/docs/` — internal docs; `context/website/` — website. Direct solve starts at
-  `context/docs/direct_solve/README.md`.
+- `context/docs/` — internal docs; `context/website/` — website (`python3 context/website/build.py` builds it into
+  `build/site`). Direct solve starts at `context/docs/direct_solve/README.md`.
 
 ## Design
 

@@ -1,6 +1,6 @@
-"""Every query the paper publishes, run as printed: ``context/website/assets/DeciDB_Paper.pdf`` (CIDR 2027), Figures 1,
-2, 10 and 11, the rules quoted in §3, the benchmark queries of Appendix A, and the 22 queries of the comparison behind
-Table 1, read from ``conciseness/``.
+"""Every query the paper publishes, run as printed: ``context/website/static/assets/DeciDB_Paper.pdf`` (CIDR 2027),
+Figures 1, 2, 10 and 11, the rules quoted in §3, the benchmark queries of Appendix A, and the 22 queries of the
+comparison behind Table 1, read from ``conciseness/``.
 
 The paper is final, so a query's text is never edited here: only the tables under it are this module's, and the figures
 use the paper's own rows. Each answer is judged by the language oracle, which states the query on the rows DuckDB gives

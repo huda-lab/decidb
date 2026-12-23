@@ -1,0 +1,274 @@
+/* What every page of the site shares: its tokens, the plain elements, buttons and links, the header and the footer.
+   site.css, loaded after it, has the parts of the pages. */
+
+/* ---------------------------------------------------------------- tokens */
+:root {
+  color-scheme: light;
+  /* the palette; the dark theme below changes these and the windows' colours, never a rule */
+  --bg: #ffffff; --surface: #f4f4f4; --ink: #111111; --muted: #6b6b6b; --lede: #3b3b3b;
+  --accent: #1a4be0; --accent-ink: #ffffff; --action: #1a4be0; --action-ink: #ffffff;
+  --line: color-mix(in oklab, var(--ink) 11%, transparent);
+  --line-strong: color-mix(in oklab, var(--ink) 20%, transparent);
+  /* the windows that hold code and results */
+  --win-bg: #ffffff; --win-ink: #111111; --win-muted: #5f5f5f; --win-accent: #1a4be0;
+  --win-line: rgb(17 17 17 / .08); --win-edge: rgb(17 17 17 / .1); --win-dot: #dcdcd8;
+  --pane-shadow: 0 0 0 1px var(--win-edge), 0 1px 2px rgb(17 17 17 / .05), 0 20px 40px -24px rgb(24 34 24 / .4);
+  --code-lit: #86300c; --ok-ink: #2f7a45; --err-ink: #8a1c1c;
+  /* code, each colour 5.5:1 or more on the windows and on --surface */
+  --code-kw: #1a4be0;      /* SQL's keywords; types in the same blue, unweighted */
+  --code-scope: #7a2db0;   /* the words DeciDB adds: DECIDE, SUCH THAT, MAXIMIZE, MINIMIZE, DIAGNOSE, per, when, by */
+  --code-var: #b0136e;     /* the query's decisions, wherever they appear */
+  --code-fn: #0d6b58;      /* functions and reducers */
+  --code-note: #5c5f66;    /* the gray of a result's labels */
+  --code-comment: #2f6a1a; /* comments, green and set in italic */
+
+  --font-text: "Geist", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  /* type sizes in rem, so a reader's own text size carries through */
+  --t-label: .8125rem; --t-small: .875rem; --t-body: 1rem; --t-lead: 1.125rem; --t-card: 1.125rem; --t-h3: 1.5rem;
+  --t-h2: clamp(1.625rem, .9vw + 1.3125rem, 2.125rem);
+  --t-h1: clamp(2.125rem, 1.8vw + 1.5rem, 3rem);
+  --t-note: .9375rem;      /* a summary under a title, a table in running text */
+  --t-read: 1.03125rem;    /* the documentation's running text */
+  --t-h4: 1.1875rem;       /* a heading inside the documentation */
+  --t-code: .84375rem;     /* code and results on the reading pages */
+  --t-code-sm: .78125rem;  /* a snippet in a list */
+
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 64px; --s-9: 96px;
+  --s-10: 128px;
+  --nav: 72px; --container: 1280px; --gut: 80px; --gutter: 24px; --btn-h: 44px;
+  --r-sm: 4px; --r-md: 6px; --r-lg: 8px;
+  --ease: cubic-bezier(.2, .8, .2, 1); --dur: 180ms;
+}
+@media (max-width: 1023px) { :root { --gut: 48px; } }
+@media (max-width: 639px) { :root { --nav: 56px; --gut: 24px; --gutter: 12px; } }
+
+/* the dark theme: the switch in the header sets data-theme, and the script in the page's head remembers it */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e0f10; --surface: #18191b; --ink: #f1f1ef; --muted: #a3a3a0; --lede: #d2d2cf;
+  --accent: #7d9dff; --accent-ink: #0e0f10; --action: #3463f0; --action-ink: #ffffff;
+  --win-bg: #1c1d20; --win-ink: #ececea; --win-muted: #a2a4a8; --win-accent: #8fb0ff;
+  --win-line: rgb(255 255 255 / .09); --win-edge: rgb(255 255 255 / .12); --win-dot: #45484d;
+  --pane-shadow: 0 0 0 1px var(--win-edge), 0 1px 2px rgb(0 0 0 / .3), 0 20px 40px -24px rgb(0 0 0 / .55);
+  --code-lit: #f2a678; --ok-ink: #7fd49a; --err-ink: #ffb3a8;
+  --code-kw: #8fb0ff; --code-scope: #d3a6ff; --code-var: #ff8fcf; --code-fn: #6fd3bd;
+  --code-note: #a9adb3; --code-comment: #86b86f;
+}
+
+/* ---------------------------------------------------------------- plain elements */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; caret-color: var(--accent);
+       scrollbar-color: color-mix(in oklab, var(--ink) 28%, transparent) transparent; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 var(--t-body)/1.55 var(--font-text);
+       -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; overflow-x: clip; }
+img, svg { display: block; max-width: 100%; }
+img { height: auto; }
+[hidden] { display: none !important; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; }
+h1, h2, h3, h4, p, ul, ol { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+h1, h2, h3, h4 { font-family: var(--font-text); font-weight: 500; letter-spacing: -0.035em; text-wrap: balance; overflow-wrap: break-word;
+                 hyphens: auto; -webkit-hyphens: auto; hyphenate-limit-chars: 10 4 4; }
+h1 { font-size: var(--t-h1); line-height: 1.04; }
+h2 { font-size: var(--t-h2); line-height: 1.1; }
+h3 { font-size: var(--t-h3); line-height: 1.2; }
+h4 { font-size: var(--t-card); line-height: 1.3; letter-spacing: -0.01em; }
+p { text-wrap: pretty; }
+:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; border-radius: 2px; }
+::selection { background: color-mix(in oklab, var(--accent) 30%, transparent); }
+
+/* the page's width, and the footer's 12 columns */
+.wrap, .container { width: min(100% - 2 * var(--gut), var(--container)); margin-inline: auto; }
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--s-7) var(--gutter); }
+.grid > * { min-width: 0; grid-column: 1 / -1; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ---------------------------------------------------------------- buttons and links
+   an arrow after a button's or a link's words moves a little on hover: `.link` draws its own, or holds
+   templates/arrow.svg (.m-arrow), whose stem shows on hover */
+.btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); height: var(--btn-h); padding: 0 var(--s-5);
+       border: 1px solid transparent; border-radius: 999px; font: 500 var(--t-body)/1 var(--font-text); letter-spacing: 0; white-space: nowrap; cursor: pointer;
+       transition: background-color 120ms var(--ease), color 120ms var(--ease), transform 90ms var(--ease); }
+.btn:hover { transition-duration: 150ms, 150ms, 90ms; }
+.btn--primary { background: var(--action); color: var(--action-ink); }
+.btn--primary:hover { background: color-mix(in oklab, var(--action) 84%, var(--bg)); }
+.btn--primary::after { content: ""; flex: none; width: 12px; height: 12px; margin-right: -2px; background: currentColor; transition: transform var(--dur) var(--ease);
+                       --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4.5 2.5 8 6l-3.5 3.5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+                       -webkit-mask: var(--glyph) center / contain no-repeat; mask: var(--glyph) center / contain no-repeat; }
+.btn--secondary { background: color-mix(in oklab, var(--ink) 8%, var(--bg)); }
+.btn--secondary:hover { background: color-mix(in oklab, var(--bg) 92%, var(--ink)); border-color: color-mix(in oklab, var(--ink) 32%, transparent); }
+.btn-row { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; }
+
+.link { display: inline-flex; align-items: center; gap: var(--s-2); font-weight: 500; }
+.link::after { content: "\2192"; display: inline-block; transition: transform 120ms var(--ease); }
+.link:focus-visible::after { transform: translateX(3px); }
+:is(.btn, .link):has(> .m-arrow)::after { content: none; display: none; }
+.m-arrow { flex: none; width: 12px; height: 12px; margin-right: -2px; overflow: visible; fill: none; stroke: currentColor;
+           stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.m-arrow__stem { opacity: 0; transform: scaleX(.2); transform-origin: 1px 50%; transform-box: fill-box;
+                 transition: opacity 120ms var(--ease), transform 120ms var(--ease); }
+.m-arrow__head { transition: transform 120ms var(--ease); }
+a:focus-visible > .m-arrow .m-arrow__stem { opacity: 1; transform: none; }
+a:focus-visible > .m-arrow .m-arrow__head { transform: translateX(3px); }
+
+/* a link's underline: a quiet line that is always there, and a stronger one drawn over it on hover; a link in the
+   footer has only the second */
+:is(.link, p a:not([class]), .footer ul a) { --rest: var(--line-strong); padding-bottom: 2px; background: linear-gradient(currentColor, currentColor), linear-gradient(var(--rest), var(--rest));
+  background-repeat: no-repeat; background-size: 0% 1px, 100% 1px; background-position: right 0 bottom 0, 0 100%;
+  transition: background-size 120ms var(--ease), color 120ms var(--ease); }
+p a:not([class]) { --rest: color-mix(in oklab, currentColor 45%, transparent); }
+.footer ul a { background-size: 0% 1px, 0% 1px; }
+:is(.link, p a:not([class]), .footer ul a):is(:hover, :focus-visible) { background-size: 100% 1px, 100% 1px; background-position: left 0 bottom 0, 0 100%; }
+
+.pill { display: inline-flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 var(--s-3); border-radius: 999px; border: 1px solid var(--line);
+        background: var(--surface); font-size: var(--t-label); color: var(--ink); cursor: pointer;
+        transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease), background-color var(--dur) var(--ease); }
+.pill:hover { border-color: var(--line-strong); }
+
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover { transform: translateY(-1px); }
+  .btn:hover::after, .link:hover::after { transform: translateX(3px); }
+  a:hover > .m-arrow .m-arrow__stem { opacity: 1; transform: none; }
+  a:hover > .m-arrow .m-arrow__head { transform: translateX(3px); }
+}
+.btn:active { transform: translateY(1px) scale(.985); }
+@media (max-width: 639px) {
+  .btn-row { flex-direction: column; align-items: stretch; width: 100%; }
+  .btn-row > .btn--secondary { text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line-strong); }
+  .link, .pill { min-height: 44px; }
+  .pill { height: auto; }
+}
+
+/* ---------------------------------------------------------------- the header
+   a bar with the logo, the menu and the actions; under 1024 px the menu is a sheet that the button opens (site.js) */
+.nav { position: fixed; inset: 0 0 auto 0; z-index: 50; height: var(--nav); background: var(--bg); border-bottom: 1px solid var(--line); }
+.nav__bar { height: 100%; display: flex; align-items: center; gap: var(--s-8); }
+.skip-link { position: absolute; left: max(var(--gut), (100% - var(--container)) / 2); top: 50%; z-index: 2; width: 1px; height: 1px; overflow: hidden;
+             clip-path: inset(50%); white-space: nowrap; }
+.skip-link:focus { width: auto; height: var(--btn-h); padding: 0 var(--s-5); clip-path: none; transform: translateY(-50%); display: inline-flex; align-items: center;
+                   background: var(--bg); border: 1px solid var(--line-strong); border-radius: 999px; font: 500 var(--t-body)/1 var(--font-text); }
+
+/* the logo: the dark-ground version in the dark theme; the mark alone on the narrowest phones */
+.nav__logo { display: inline-flex; align-items: center; flex: none; }
+.nav__logo img { height: 40px; width: auto; }
+.nav__logo .logo--dark, .nav__logo .logo--mark { display: none; }
+:root[data-theme="dark"] .nav__logo .logo--light { display: none; }
+:root[data-theme="dark"] .nav__logo .logo--dark { display: block; }
+
+.nav__links { display: flex; align-self: stretch; gap: var(--s-1); flex: 1; min-width: 0; }
+.nav__item { display: flex; align-items: center; height: 100%; }
+.nav__link { position: relative; display: inline-flex; align-items: center; gap: var(--s-1); height: 36px; padding: 0 var(--s-3); border-radius: var(--r-sm);
+             font-size: 15px; font-weight: 500; white-space: nowrap; }
+.nav__link .chev { width: 12px; height: 12px; opacity: .6; transition: transform var(--dur) var(--ease); }
+/* a word's underline: drawn on hover, always there on the page's own word */
+.nav__link::before, .nav__link[aria-current="page"]::after { content: ""; position: absolute; left: var(--s-3); right: var(--s-3); bottom: -2px; height: 2px;
+                                                             border-radius: 2px; background: currentColor; }
+.nav__link::before { transform: scaleX(0); transform-origin: right; transition: transform var(--dur) var(--ease); pointer-events: none; }
+:is(.nav__link:is(:hover, :focus-visible), .nav__item:is(:hover, :focus-within) > .nav__link)::before { transform: scaleX(1); transform-origin: left; }
+.nav__expand, .nav__toggle { display: none; }
+.nav__actions { display: flex; align-items: center; gap: var(--s-4); flex: none; }
+.nav__actions .btn { font-size: 15px; }
+
+/* the panel under a word: it opens on hover or focus; Escape shuts it (site.js, .is-shut) until the next */
+.nav__menu { position: absolute; left: 0; right: 0; top: 100%; padding: var(--s-7) 0 var(--s-8); background: var(--bg);
+             border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); opacity: 0; visibility: hidden; transform: translateY(-6px);
+             transition: opacity 120ms var(--ease), transform 120ms var(--ease), visibility 0s linear 120ms; }
+.menu-col { display: grid; gap: var(--s-2); }
+.menu-col a { display: grid; gap: var(--s-1); padding: var(--s-2) 0; font-weight: 500; transition: color 120ms var(--ease); }
+.menu-col a span { font-weight: 400; color: var(--muted); font-size: var(--t-small); }
+.menu-col a:hover { color: var(--action); }
+@media (min-width: 1024px) {
+  .nav__item:not(.is-shut):is(:hover, :focus-within) > .nav__menu { opacity: 1; visibility: visible; transform: none; transition-duration: 200ms, 200ms, 0s; transition-delay: 150ms; }
+  .nav__item:not(.is-shut):is(:hover, :focus-within) > .nav__link .chev { transform: rotate(180deg); }
+}
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .nav__bar { gap: var(--s-6); }
+  .nav__links { gap: 0; }
+  .nav__link { padding: 0 var(--s-2); }
+}
+
+/* the theme switch: a button with one glyph for the theme it switches to; in the sheet, a row with its words */
+.theme-toggle { width: 50px; padding: 0; }
+.theme-toggle svg { flex: none; width: 18px; min-width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.theme-toggle__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.theme-toggle__sun { display: none; }
+.theme-toggle[aria-pressed="true"] .theme-toggle__sun { display: block; }
+.theme-toggle[aria-pressed="true"] .theme-toggle__moon { display: none; }
+
+@media (max-width: 1023px) {
+  .nav__bar { gap: var(--s-3); }
+  .nav__links { display: none; }
+  .nav__toggle { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 999px; border: 1px solid var(--line-strong);
+                 background: transparent; cursor: pointer; flex: none; }
+  .nav:not(.is-open) .nav__actions { margin-left: auto; }
+  .nav:not(.is-open) .nav__actions > :not(.btn--primary) { display: none; }
+  .nav.is-open .nav__toggle { margin-left: auto; }
+  .nav.is-open .nav__links { display: flex; flex-direction: column; gap: 0; position: fixed; top: var(--nav); left: 0; right: 0; bottom: 0; overflow-y: auto;
+                             padding: var(--s-4) var(--gut) calc(var(--btn-h) * 2 + 56px); background: var(--bg);
+                             transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
+  @starting-style { .nav.is-open .nav__links { opacity: 0; transform: translateY(-8px); } }
+  .nav.is-open .nav__item { display: grid; grid-template-columns: 1fr auto; height: auto; border-bottom: 1px solid var(--line); }
+  .nav.is-open .nav__link { height: 56px; padding: 0; font-size: 20px; }
+  .nav.is-open .nav__link::before, .nav.is-open .nav__link .chev { display: none; }
+  .nav.is-open .nav__link[aria-current="page"]::after { left: 0; right: auto; width: 24px; bottom: 10px; }
+  .nav.is-open .nav__expand { display: inline-grid; place-items: center; width: 44px; height: 56px; border: 0; background: none; cursor: pointer; }
+  .nav__expand svg { width: 16px; height: 16px; transition: transform var(--dur) var(--ease); }
+  .nav__item.is-expanded .nav__expand svg { transform: rotate(180deg); }
+  .nav.is-open .nav__menu { position: static; grid-column: 1 / -1; display: none; opacity: 1; visibility: visible; transform: none; border: 0; padding: 0 0 var(--s-4); }
+  .nav.is-open .nav__item.is-expanded .nav__menu { display: block; }
+  .nav.is-open .nav__menu .wrap { width: 100%; }
+  .nav.is-open .nav__actions { display: grid; gap: var(--s-2); position: fixed; left: 0; right: 0; bottom: 0; z-index: 51;
+                               padding: var(--s-4) var(--gut) calc(var(--s-4) + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
+  .nav.is-open .nav__actions .btn { width: 100%; height: 48px; font-size: var(--t-body); }
+  .nav.is-open .theme-toggle { gap: var(--s-3); }
+  .nav.is-open .theme-toggle__label { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+  body.nav-locked { overflow: hidden; }
+}
+@media (max-width: 639px) {
+  .nav__bar { gap: var(--s-2); }
+  .nav__logo { min-height: 44px; }
+  .nav:not(.is-open) .nav__actions .btn { padding-inline: var(--s-3); font-size: var(--t-small); }
+}
+@media (max-width: 379px) {
+  .nav .nav__logo .logo:is(.logo--light, .logo--dark) { display: none; }
+  .nav .nav__logo .logo--mark { display: block; height: 32px; }
+}
+/* without script no button opens the sheet: a tablet shows the words in the bar, a phone has the footer's links */
+@media (scripting: none) and (max-width: 1023px) {
+  .nav__links { display: flex; overflow-x: auto; scrollbar-width: none; margin-right: var(--s-3); padding-right: var(--s-2); border-right: 1px solid var(--line); }
+  .nav__toggle { display: none; }
+}
+@media (scripting: none) and (max-width: 639px) { .nav__links { display: none; } }
+
+/* ---------------------------------------------------------------- the foot of every page: the next step, the links */
+.footer { padding-block: var(--s-7) var(--s-6); border-top: 1px solid var(--line); }
+.close { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-4) var(--s-6);
+         margin-bottom: var(--s-7); padding-bottom: var(--s-7); border-bottom: 1px solid var(--line); }
+.close h2 { font-size: var(--t-h2); line-height: 1.15; }
+.close p { margin-top: var(--s-2); color: var(--lede); }
+.footer__lede { margin-top: var(--s-4); max-width: 22ch; line-height: 1.5; color: var(--lede); }
+.footer h3 { margin-bottom: var(--s-4); font: 500 var(--t-small)/1.4 var(--font-text); letter-spacing: 0; color: var(--muted); }
+.footer ul { display: grid; gap: var(--s-3); font-size: var(--t-small); }
+.footer__legal { display: flex; flex-wrap: wrap; gap: var(--s-4) var(--s-6); justify-content: space-between; margin-top: var(--s-8); padding-top: var(--s-5);
+                 border-top: 1px solid var(--line); font-size: var(--t-label); color: var(--muted); }
+@media (min-width: 1024px) {
+  .footer__about { grid-column: span 4; }
+  .footer__col { grid-column: span 2; }
+}
+@media (max-width: 1023px) {
+  .footer__col { grid-column: span 3; }
+  .footer__legal { flex-direction: column; align-items: flex-start; }
+}
+@media (max-width: 639px) {
+  .footer__col { grid-column: span 6; }
+  .footer ul { gap: 0; }
+  .footer ul a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+  .btn:is(:hover, :active), :is(.btn, .link):hover::after, .m-arrow :is(.m-arrow__head, .m-arrow__stem), .nav__menu { transform: none !important; }
+  .m-arrow__stem { opacity: 1; }
+}

@@ -269,7 +269,7 @@ never a dependency.
 
 ## 5. Where the paper describes it differently
 
-Sections 4 and 5 of the paper (`context/website/assets/DeciDB_Paper.pdf`) describe this pipeline at the level of its
+Sections 4 and 5 of the paper (`context/website/static/assets/DeciDB_Paper.pdf`) describe this pipeline at the level of its
 ideas. The rows below are where the code does something else. The relief query's constraints and objective are Figure
 9's, row for row, and `DIAGNOSE` suggests the edits of Figures 10 and 11.
 

@@ -63,9 +63,19 @@ gh release create ${version} \
 Run `python3 scripts/check_portability.py`: Windows compiles only during a release
 ([portability.md](portability.md), which also covers the Windows resource file and its icon).
 
-## Website download links
+## The website
 
-`context/website/getting-started.html` links straight at the binaries using
+`context/website/` is the source of https://decidb.com; `build.py` there runs every query on its pages and writes the
+site to `build/site`. **Deploy Website** (`deploy-website.yml`) does that on GitHub with the binary of a published
+release and puts the result online. It is started by hand, with the release's version (`v1.1.0`), so a push never
+changes the site and the site never describes a DeciDB no one can install.
+
+The one built file in the source is the engine that runs queries in the browser, `static/engine/decidb.{mjs,wasm.gz}`.
+`wasm/build.sh` compiles it, which takes Emscripten and far longer than the pages; rebuild and commit it for a release.
+
+### Download links
+
+`context/website/pages/getting-started.html` links straight at the binaries using
 GitHub's floating-latest URL:
 
 ```
