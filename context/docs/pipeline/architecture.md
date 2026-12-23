@@ -270,12 +270,12 @@ never a dependency.
 ## 5. Where the paper describes it differently
 
 Sections 4 and 5 of the paper (`context/website/assets/DeciDB_Paper.pdf`) describe this pipeline at the level of its
-ideas. A paragraph with no row below agrees with the code. The relief query's model is Figure 9's, row for row, and
-`DIAGNOSE` returns the relations of Figures 10 and 11, with the keywords of a rebuilt repair in capitals.
+ideas. The rows below are where the code does something else. The relief query's constraints and objective are Figure
+9's, row for row, and `DIAGNOSE` suggests the edits of Figures 10 and 11.
 
 | Paper | Code |
 |---|---|
-| §4.1, Figure 5: the parser builds each clause's tree, with an `AND` or `UNIQUE` root | The parser keeps the clauses. Stage 05 builds the tree (`DecideTree`) at plan time, with an E node for a root. The objective is checked to be one instance when it is evaluated; a `per` on it is a syntax error |
+| §4.1, Figure 5: the parser builds each clause's tree, with an `AND` or `UNIQUE` root | The parser keeps the clauses. The physical planner builds the tree (`DecideTree`, `plan_decide.cpp`), with an E node for a root. The objective is checked to be one instance when it is evaluated; a `per` on it is a syntax error |
 | §4.2: the binder expands expressions, collects like terms and records the degree | Stage 04 does it, after binding. It collects like terms and distributes known factors, and never multiplies out a product of sums or a power ([`04_canonicalizer/done.md`](04_canonicalizer/done.md) §1) |
 | §4.4.1: `DECIDE` may move below a join | It stays above the join |
 | §4.4.3: three problem classes have a rewrite | Fourteen do ([`../direct_solve/README.md`](../direct_solve/README.md)), and the paper's three take more shapes than it lists, such as weights of any sign in a fractional knapsack |
@@ -285,4 +285,6 @@ ideas. A paragraph with no row below agrees with the code. The relief query's mo
 | §4.5.2: a function goes to a solver that supports it natively | `abs` and `<>` do. A `MIN` or `MAX` is written as linear rows on Gurobi too where that is measured faster ([`07_solver/done.md`](07_solver/done.md) § Capabilities) |
 | Figure 9: `ship` has no upper bound | The model also carries the bounds the constraints imply, here 800 |
 | §5: an infeasible or unbounded query logs and raises an exception | It raises the exception and writes no log |
+| Table 3: `kind` is `add offset` or `change literal` for an infeasible query | It can also be `remove rule`, with no `repair`, for a rule no bound loosens, such as an `IN` or a `<>` |
+| Figure 10: `outcome` is blank on the final row, and the repair is in the query's own capitalization | `outcome` is `infeasible` on every row, and a rebuilt repair prints its keywords in capitals |
 | §5: an infeasible repair changes a bound, in two stages | Where loosening bounds cannot restore feasibility, the fewest clauses are removed as well; then the paper's two stages. Among repairs of equal size the best objective wins ([`../diagnostics/infeasible/done.md`](../diagnostics/infeasible/done.md)) |

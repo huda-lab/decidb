@@ -8,6 +8,7 @@ Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `op
 
 ## 4. Master matches the paper: everything else (one lane)
 - [ ] PAP-7 Move DECIDE below a join, or record the gap — operations/todo.md § PAP-7
+- [ ] PAP-12 Correct the paper where it claims more than the code does (owner) — operations/todo.md § PAP-12
 
 ## 5. Clean up the settings (needs: 4) (one lane)
 - [ ] SET-1 Keep four settings, and name them for the user — operations/todo.md § SET-1

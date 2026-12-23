@@ -33,6 +33,19 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) �
 - **Done when.** For option 2, the gap is a task in the optimizer's todo. For option 1, plan tests cover the move and
   each condition that makes it decline.
 
+## PAP-12 — Correct the paper where it claims more than the code does
+
+- **For the owner.** Only he edits the paper, and only if its text can still change. The full comparison is
+  `../pipeline/architecture.md` §5; the sentences that claim more than master does, or something else:
+  1. §5, twice: "DeciDB logs and raises an exception". It raises, and writes no log.
+  2. §4.4.3: data conditions "are checked using database metadata", and a query that fails one keeps `decide`. Most are
+     checked on the rows, inside the relational plan.
+  3. §4.4.3 and §4.4.4: Q3's rewrite is one projection "without sorting, grouping, or aggregation". It also runs one
+     aggregate, which checks that every row has an answer.
+  4. Figure 6 and §4.4.4: medians "of three runs". Gurobi ran once on Q1A and Q2A at 204.8M rows, and Q2A is the 342×.
+  5. §4.4.1: "may move `decide` below a join" (PAP-7). §4.5.4 calls a related move future work.
+- **Done when.** Each line is corrected in the paper or the owner leaves it.
+
 ## PAP-9 — Put the paper's queries in the test suite as printed
 
 - **Problem.** Figure 1's query is a test in master's spelling, not the paper's. Nothing runs Figures 2, 10 and 11,

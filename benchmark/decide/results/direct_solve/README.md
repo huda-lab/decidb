@@ -71,7 +71,8 @@ each compare one Gurobi run with the median of three direct runs. The figure's c
 
 The machine, as the paper states it and the earlier sweep's manifest records it: four Intel Xeon Gold 6230 (80 physical
 cores, 160 logical), 403.7 GB (376 GiB) of RAM, Linux 6.8.0. The manifest of
-the paper's sweep, which names its commit and the Gurobi version, is not in this folder.
+the paper's sweep, which names its commit and the Gurobi version, is not in this folder; the 32 threads are the paper's statement and `run.py`'s setting since the day before
+the sweep (`6d217b0c5c`).
 
 Direct solve applies only to queries the optimizer proves belong to an implemented class. Every other query goes to the
 solver, so these results do not describe DECIDE queries in general.
