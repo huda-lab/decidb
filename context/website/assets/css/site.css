@@ -94,6 +94,10 @@ pre code { font: inherit; }
 .band__end .link + .link { margin-left: var(--s-5); }
 .band .live { margin-top: var(--s-6); }
 
+/* the kinds of decision: a case each, and its example */
+.band .refs { margin-top: var(--s-6); }
+.band .ref .link { justify-self: start; margin-top: var(--s-1); font-size: var(--t-note); }
+
 /* the three clauses: a card each, its clause in the card's head */
 .clauses { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-5); margin-top: var(--s-6); }
 .clause { overflow: hidden; border-radius: var(--r-lg); background: var(--win-bg); box-shadow: 0 0 0 1px var(--win-edge); }
@@ -132,8 +136,8 @@ pre code { font: inherit; }
   .band__end .link { display: flex; width: max-content; max-width: 100%; }
   .band__end .link + .link { margin: var(--s-3) 0 0; }
   .opening .btn--secondary { text-decoration: none; }
-  /* the home query fits the narrowest common phone without scrolling */
-  .opening .live { --t-code: .78125rem; }
+  /* the home query fits a 390 px phone without scrolling */
+  .opening .live { --t-code: .75rem; }
 }
 
 /* ---------------------------------------------------------------- the foot of every page: the next step, the links */

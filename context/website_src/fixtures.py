@@ -71,6 +71,13 @@ for _ex in EX.EXAMPLES:
     FIXTURES.setdefault(_ex["slug"], {})
     FIXTURES[_ex["slug"]]["setup"] = _ex["setup"]
 
+# the home page's: the cheapest nurse of every shift would give Alice two shifts, so the best roster is another one
+FIXTURES["roster"] = {
+    "setup": """CREATE TABLE Availability (nurse VARCHAR, shift VARCHAR, cost INT);
+INSERT INTO Availability VALUES
+    ('Alice', 'Saturday', 180), ('Alice', 'Sunday', 200), ('Bob', 'Saturday', 210),
+    ('Bob', 'Monday', 190), ('Carol', 'Sunday', 270), ('Carol', 'Monday', 220);"""
+}
 FIXTURES["r1"] = {
     "setup": """CREATE TABLE Cargo (good VARCHAR, value_per_kg DOUBLE, available_kg DOUBLE);
 INSERT INTO Cargo VALUES

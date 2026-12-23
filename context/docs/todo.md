@@ -7,7 +7,7 @@ Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `op
 `direct_solve/framework/todo.md` § How to work any task in these todo files.
 
 ## 7. The website matches the release (one lane)
-- [ ] WEB-8 Lead the home page with decision-making — operations/todo.md § WEB-8
+- [ ] WEB-8 Agree the home page draft with Azza — operations/todo.md § WEB-8
 
 ## 8. Build the release (needs: 7) (one lane)
 - [ ] REL-3 Build the draft release — operations/todo.md § REL-3

@@ -1,30 +1,54 @@
-"""The DeciDB home page: what DeciDB is, in four short parts, for someone who writes SQL.
+"""The DeciDB home page: what DeciDB is for, in five short parts, for someone who writes SQL.
 
-It says what DeciDB does and sends the reader to the documentation for how. Its queries run on the DeciDB binary when
-the site is built (build.py), so one that stops working fails the build; render() takes the build module as b.
+It opens on one decision, who works which shift, and sends the reader to the examples and the documentation for the rest.
+Its queries run on the DeciDB binary when the site is built (build.py), so one that stops working fails the build;
+render() takes the build module as b.
 """
 
 import html
 
 esc = html.escape
 
-KNAPSACK = """SELECT item, value, weight, x AS take
-FROM Items
-DECIDE x BOOL
-SUCH THAT SUM(x * weight) <= 50
-MAXIMIZE SUM(x * value);"""
+ROSTER = """SELECT nurse, shift, cost, works
+FROM Availability
+DECIDE works BOOL
+SUCH THAT
+  per shift: SUM(works) by (shift) = 1
+  AND per nurse: SUM(works) by (nurse) <= 1
+MINIMIZE SUM(cost * works);"""
 
 DIAGNOSE = """DIAGNOSE
-SELECT item, x FROM Items
-DECIDE x BOOL
-SUCH THAT SUM(x * weight) <= 40 AND SUM(x) >= 4
-MAXIMIZE SUM(x * value);"""
+SELECT nurse, shift, cost, works
+FROM Availability
+DECIDE works BOOL
+SUCH THAT
+  per shift: SUM(works) by (shift) = 2
+  AND per nurse: SUM(works) by (nurse) <= 1
+MINIMIZE SUM(cost * works);"""
 
-# the three clauses of KNAPSACK: the clause, its job, one line on it
+# the kinds of decision DeciDB makes: its name, one case, the example that solves it
+DECISIONS = [
+    ("Choose", "Pick five stocks with the highest expected return, within a risk budget.", "diversification"),
+    ("Assign", "Give every task to one person, so that the skills fit best.", "assignment"),
+    ("Allocate", "Split a budget so that the worst-served program gets as much as possible.", "fair-allocation"),
+    ("Plan", "Set how much each plant makes, to meet demand at the lowest cost.", "production"),
+    ("Locate", "Open the depots that serve every customer at the lowest cost.", "facility-location"),
+    ("Balance", "Spread jobs over two machines so that the busier one finishes as early as possible.", "makespan"),
+]
+
+# the three clauses of ROSTER: the clause, its job, one line on it
 CLAUSES = [
-    ("DECIDE x BOOL", "What to choose", "A yes or no for each item. It can also be a whole number or an amount."),
-    ("SUCH THAT SUM(x * weight) <= 50", "The rules", "The chosen items weigh 50 kg or less."),
-    ("MAXIMIZE SUM(x * value)", "The goal", "Of all the choices that fit, take the most valuable."),
+    ("DECIDE works BOOL", "What to choose", "A yes or no for each row. It can also be a whole number or an amount."),
+    (
+        "SUCH THAT per shift: SUM(works) by (shift) = 1",
+        "The rules",
+        "Every shift gets one nurse. A second rule gives each nurse at most one shift.",
+    ),
+    (
+        "MINIMIZE SUM(cost * works)",
+        "The goal",
+        "Of all the rosters that follow the rules, take the cheapest. MAXIMIZE asks for the most instead.",
+    ),
 ]
 
 # what a reader asks for, and what DeciDB runs to answer it
@@ -37,15 +61,16 @@ ANSWERS = [
 
 
 def opening(b, setup):
-    rows = b.rows_of("index.html opening", setup, KNAPSACK)
-    query = b.runnable("index.html", "knapsack", KNAPSACK, rows, ("take",), "take", "Pack a 50 kg bag")
+    rows = b.rows_of("index.html opening", setup, ROSTER)
+    query = b.runnable("index.html", "roster", ROSTER, rows, ("works",), "works", "Staff every shift")
     return f"""
   <section class="opening" aria-labelledby="hero-h">
     <div class="wrap opening__grid">
       <div>
         <h1 id="hero-h">Decision-making in your database</h1>
-        <p class="opening__lead">DeciDB is DuckDB with three extra clauses. Describe a decision in SQL, and get the best
-          choice back as rows.</p>
+        <p class="opening__lead">Who works which shift? What should ship, and from where? DeciDB answers questions like
+          these from the data in your tables. Write the choice, the rules and the goal in SQL, and get the best decision
+          back as rows.</p>
         <div class="btn-row"><a class="btn btn--primary" href="examples.html">See examples</a><a class="btn btn--secondary" href="getting-started.html#install">Install</a></div>
       </div>
       {query}
@@ -53,16 +78,36 @@ def opening(b, setup):
   </section>"""
 
 
+def decisions(b):
+    titles = {ex["slug"]: ex["title"] for ex in b.EX.EXAMPLES}
+    cards = "".join(
+        f'<a class="ref" href="examples/{slug}.html"><h3>{esc(kind)}</h3><p>{esc(case)}</p>'
+        f'<span class="link">{esc(titles[slug])}</span></a>'
+        for kind, case, slug in DECISIONS
+    )
+    return f"""
+  <section class="band" id="decisions" aria-labelledby="decisions-h">
+    <div class="wrap">
+      <h2 id="decisions-h">Decisions you can make</h2>
+      <p class="band__lead">A decision problem has choices to make, rules to follow, and a goal that says which answer is best.
+        Each of these is one query.</p>
+      <div class="refs refs--3">{cards}</div>
+      <p class="band__end"><a class="link" href="examples.html">All {len(b.EX.EXAMPLES)} examples{b.ARROW}</a></p>
+    </div>
+  </section>"""
+
+
 def clauses(b):
     cards = "".join(
-        f'<li class="clause"><code>{b.hl_sql(code, {"x"})}</code><h3>{esc(title)}</h3><p>{esc(line)}</p></li>'
+        f'<li class="clause"><code>{b.hl_sql(code, {"works"})}</code><h3>{esc(title)}</h3><p>{esc(line)}</p></li>'
         for code, title, line in CLAUSES
     )
     return f"""
-  <section class="band" id="clauses" aria-labelledby="clauses-h">
+  <section class="band band--tint" id="clauses" aria-labelledby="clauses-h">
     <div class="wrap">
-      <h2 id="clauses-h">Three clauses added to a SELECT</h2>
-      <p class="band__lead">The query above picks the items to pack in a 50 kg bag so that their total value is as high as possible.</p>
+      <h2 id="clauses-h">DeciQL: SQL with three more clauses</h2>
+      <p class="band__lead">DeciDB is built on DuckDB and runs its SQL. DeciQL adds three clauses to
+        <code>SELECT</code>. In the query above, they find the cheapest roster that covers every shift.</p>
       <ul class="clauses">{cards}</ul>
       <p class="band__end"><a class="link" href="docs/sql-users.html">Learn the language{b.ARROW}</a></p>
     </div>
@@ -72,7 +117,7 @@ def clauses(b):
 def rewriting(b):
     rows = "".join(f'<tr><th scope="row">{esc(ask)}</th><td>{esc(how)}</td></tr>' for ask, how in ANSWERS)
     return f"""
-  <section class="band band--tint" id="rewriting" aria-labelledby="rewriting-h">
+  <section class="band" id="rewriting" aria-labelledby="rewriting-h">
     <div class="wrap pair">
       <div>
         <h2 id="rewriting-h">Some problems need no solver</h2>
@@ -95,7 +140,7 @@ def diagnose(b, setup):
     rows = b.rows_of("index.html diagnose", setup, DIAGNOSE)
     query = b.runnable(
         "index.html",
-        "knapsack",
+        "roster",
         DIAGNOSE,
         rows,
         ("repair", "objective"),
@@ -103,11 +148,11 @@ def diagnose(b, setup):
         "A query with no answer",
     )
     return f"""
-  <section class="band" id="diagnose" aria-labelledby="diagnose-h">
+  <section class="band band--tint" id="diagnose" aria-labelledby="diagnose-h">
     <div class="wrap">
       <h2 id="diagnose-h">When no answer fits</h2>
-      <p class="band__lead">This query asks for at least four items that weigh 40 kg or less together, and no four items are
-        that light. <code>DIAGNOSE</code> finds the smallest change that gives an answer.</p>
+      <p class="band__lead">This query asks for two nurses on every shift, but each of the three nurses can work only one.
+        <code>DIAGNOSE</code> finds the smallest change that gives an answer.</p>
       {query}
       <p class="band__end"><a class="link" href="docs/sql-users.html#diagnose">How to use DIAGNOSE{b.ARROW}</a></p>
     </div>
@@ -115,14 +160,14 @@ def diagnose(b, setup):
 
 
 def render(b):
-    setup = b.FX.FIXTURES["knapsack"]["setup"]
+    setup = b.FX.FIXTURES["roster"]["setup"]
     head = b.head(
         "DeciDB: decision-making in your database",
-        "DeciDB is DuckDB with three extra clauses: say what to choose, the rules it must follow and the goal, and get "
-        "the best choice back as rows.",
+        "DeciDB is a database that makes decisions, such as who works which shift or what to ship. Write the choice, the "
+        "rules and the goal in SQL, and get the best decision back as rows.",
         "",
     )
-    main = opening(b, setup) + clauses(b) + rewriting(b) + diagnose(b, setup)
+    main = opening(b, setup) + decisions(b) + clauses(b) + rewriting(b) + diagnose(b, setup)
     return f"""{head}
 <body class="home">
 {b.header("", "")}

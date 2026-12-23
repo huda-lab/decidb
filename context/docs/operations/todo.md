@@ -36,38 +36,14 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) �
 - **Needs.** WEB-5 and WEB-8.
 - **Done when.** The build has no failure, each check passes, and the owner has read the pages.
 
-## WEB-8 — Lead the home page with decision-making
+## WEB-8 — Agree the home page draft with Azza
 
-- **Decision needed.** The example that opens the page. The page presents DeciDB at CIDR (24 to 27 January 2027), so the
-  owner checks the example and the draft with Azza, who presents it, before the page is final.
-- **Problem.** The page opens with a knapsack, which is abstract, and then explains three clauses. A visitor does not
-  learn that DeciDB is a database for making decisions, or which kinds of decision it supports. The goal is shown as
-  `MAXIMIZE` alone, so `MINIMIZE` looks missing.
-- **Recommendation.** Shift coverage: every shift gets the staff it needs, nobody works too many, and the cost is
-  smallest. Anyone understands it, and its goal is a `MINIMIZE`. The example page of that name has no cost, so the
-  query needs a cost column. This one is ready: the cheapest nurse of every shift would give Alice two shifts, so the
-  best roster, 630 against 640 for the only other one, is not the obvious one, and asking for `= 2` instead makes the same query the
-  `DIAGNOSE` example, whose repair is `= 1`.
-
-  ```sql
-  CREATE TABLE Availability (nurse VARCHAR, shift VARCHAR, cost INT);
-  INSERT INTO Availability VALUES
-      ('Alice', 'Saturday', 180), ('Alice', 'Sunday', 200), ('Bob', 'Saturday', 210),
-      ('Bob', 'Monday', 190), ('Carol', 'Sunday', 270), ('Carol', 'Monday', 220);
-
-  SELECT nurse, shift, cost, works
-  FROM Availability
-  DECIDE works BOOL
-  SUCH THAT per shift: SUM(works) by (shift) = 1
-        AND per nurse: SUM(works) by (nurse) <= 1
-  MINIMIZE SUM(cost * works);
-  ```
-- **Change.** `home.py`, in this order: what DeciDB is for, with the opening example; the kinds of decision problem it
-  supports, each with a one-line case and a link to its example; one section on DeciQL with the three clauses, its goal
-  card naming `MAXIMIZE` or `MINIMIZE`; problems that need no solver; `DIAGNOSE`, on the opening example too. The title
-  and description of the page say the same thing. Copy is for the visitor.
-- **Done when.** Azza agrees with the example and the draft, the build runs every query of the page, and the page reads
-  well at 390 and 1920 pixels.
+- **Problem.** The page presents DeciDB at CIDR (24 to 27 January 2027), so the owner checks the draft in `home.py` with
+  Azza, who presents it, before the page is final. It opens with nurse shifts, by the owner's ruling, then shows the kinds
+  of decision, DeciQL's three clauses, the problems that need no solver, and `DIAGNOSE`.
+- **The example.** The cheapest nurse of every shift would give Alice two shifts, so the best roster, 630 against 640
+  for the only other one, is not the obvious one. Asking for `= 2` nurses instead is the `DIAGNOSE` example.
+- **Done when.** Azza agrees with the example and the draft, and any change they ask for is in `home.py`.
 
 ## REL-3 — Build the draft release
 
