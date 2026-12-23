@@ -90,13 +90,18 @@ private:
 };
 
 //! The box every row starts from must be finite: a corner with an infinite end has no value to compare, and the
-//! objective may or may not improve without limit there. The per-row clauses only narrow it, so every row's box is
-//! finite or empty.
+//! objective may or may not improve without limit there. A clause that only narrows the box leaves it finite or empty;
+//! one that replaces the default floor may replace it with -infinity, which no row says before the query runs.
 bool Rule::ProveBounds(const LogicalDecide &decide, const vector<DirectClause> &clauses, ClientContext &context,
                        Condition &condition) const {
 	DirectBoundReading reading;
 	if (!DirectReadBounds(decide, clauses, context, reading)) {
 		return false;
+	}
+	for (auto &clause : reading.clauses) {
+		if (clause.lifts_floor) {
+			return false;
+		}
 	}
 	condition.clauses = std::move(reading.clauses);
 	for (idx_t decision = 0; decision < condition.decisions.size(); decision++) {
@@ -353,7 +358,7 @@ private:
 			values.upper.push_back(p2.Add(calc.Out(upper)));
 		}
 		for (idx_t d = 0; d < condition.decisions.size(); d++) {
-			// No clause has a `when`, so none lowers the static floor (DirectStaticFloor).
+			// No clause lowers the static floor (ProveBounds).
 			values.floor.push_back(calc.Num(condition.decisions[d].lower));
 			auto sum = DirectFoldQuadratic(optimizer, calc, condition.parts, raw.parts, d);
 			// The linear coefficient the parts' like terms merge into. Each part was checked before, so past a DOUBLE

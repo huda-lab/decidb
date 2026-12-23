@@ -1,9 +1,9 @@
 """Tests for signed (negative-domain) decision variables.
 
 A decision variable is non-negative by default ([0, +inf)). When the query
-gives it an explicit negative lower bound — `x >= -K`, `x BETWEEN -K AND K`, or
-a negative literal in an `IN` domain — DeciDB honors it instead of clamping to
-0. These tests cover:
+gives it a lower bound below 0 — `x >= -K`, `x >= lo` over a column, `x BETWEEN
+-K AND K`, or a negative value in an `IN` domain — DeciDB honors it instead of
+clamping to 0. These tests cover:
 
   - test_signed_linear:          explicit negative bound (BETWEEN) in a linear LP
   - test_signed_lower_bound_only: one-sided `x >= -K` (no upper bound)
@@ -33,6 +33,7 @@ from testkit.oracle.language import CONSTANT, Decision
 from testkit.oracle.scoped import Reduce, Scoped, ScopedObjective
 from testkit.cases.scoped import ScopedModel
 from testkit.oracle.tolerance import ORACLE_GAP
+from testkit.harness.ledger import missing_data
 from testkit.judge.errors import INFEASIBLE
 from testkit.judge.alignment import Placed, by_data, mapped
 from testkit.judge.answer import judge_against_oracle
@@ -471,9 +472,10 @@ def test_signed_extremum_bounded_by_a_column(scope_solver, mode_cli, shift):
 # A negative lower bound under a `when` lowers the floor on the rows the `when` keeps
 # ---------------------------------------------------------------------------
 #
-# A constant lower bound replaces the default floor of 0 on the instances whose rows it keeps. A decision shared by
-# several rows (keyed or query-wide) is signed when any row the `when` keeps lowers its floor. A data bound under a
-# `when` still only intersects with the default, and so does a bound beside a floor written without a `when`.
+# A lower bound, constant or data, replaces the default floor of 0 on the instances whose rows it keeps and has a value
+# on. A decision shared by several rows (keyed or query-wide) is signed when any such row lowers its floor. A bound
+# whose side its coefficient picks on each row (`w * x >= -4`) only intersects with the default, and so does a bound
+# beside a constant floor written without a `when`.
 #
 # The oracle states the ruling as rows of its own: one column per instance of the decision, lowered to -inf when some
 # row lowers it, with a constraint `x >= floor` for each kept row, and 0 otherwise. It reads no DeciDB bound.
@@ -492,7 +494,7 @@ class _Lift:
     """One query and the model the ruling gives it.
 
     ``instance`` maps a row to the decision instance it reads (its id, its key, or ``()`` for a query-wide decision).
-    ``floors`` are the constant lower bounds as ``row -> value`` (None where the row is not kept), ``lowers`` and
+    ``floors`` are the lower bounds as ``row -> value`` (None where the row has none), ``lowers`` and
     ``uppers`` the bounds that only intersect, ``domain`` an ``IN`` list on the kept rows. ``once`` makes the objective
     count each instance once (a bare query-wide decision) instead of once per row (``SUM(x)``).
     """
@@ -548,7 +550,8 @@ def _lift_check(cli, scope_solver, case):
             cli.assert_error(sql, verdict=INFEASIBLE)
             continue
         assert result.status == SolverStatus.OPTIMAL, result.status
-        rows, columns = cli.execute(sql)
+        missing = sum(row["lo"] is None for row in case.rows if "lo" in row)
+        rows, columns = cli.execute(sql, expect_warnings=[missing_data(missing)] if missing else ())
         judge_against_oracle(rows, columns, result, case.alignment())
 
 
@@ -569,6 +572,20 @@ _ROW = lambda r: r["id"]  # noqa: E731
 _BY_G = lambda r: r["g"]  # noqa: E731
 _ONE = lambda r: ()  # noqa: E731
 _REAL = VarType.CONTINUOUS
+
+_DATA_ROWS = [
+    {"id": 1, "g": "A", "p": True, "lo": -4},
+    {"id": 2, "g": "A", "p": True, "lo": -2},
+    {"id": 3, "g": "B", "p": True, "lo": None},
+    {"id": 4, "g": "B", "p": True, "lo": -3},
+]
+
+
+def _data_lift(decide, instance, objective="MINIMIZE SUM(x)", once=False):
+    """`x >= lo` over `_DATA_ROWS`, spelled as `decide` does, beside `x <= 10`."""
+    query = _lift_query(_DATA_ROWS, decide, objective=objective)
+    return _Lift(query, _DATA_ROWS, instance, [lambda r: r["lo"]], uppers=[_ANY], once=once)
+
 
 _LIFT_CASES = {
     # The floor lowers the instances of the rows the `when` keeps, and the others keep 0: -5 on A, 0 on B and C.
@@ -618,15 +635,43 @@ _LIFT_CASES = {
         uppers=[_ANY],
         kind=_REAL,
     ),
-    # A bound of data is a row and does not replace the default floor.
-    "data_bound_under_a_when_intersects": lambda: _Lift(
+    # A bound of data replaces the default floor as a constant does, on the rows the `when` keeps.
+    "data_bound_under_a_when": lambda: _Lift(
         _lift_query(_LIFT_ROWS, "DECIDE x(REAL) SUCH THAT when p: x >= lo - 8 AND x <= 10"),
         _LIFT_ROWS,
         _ROW,
-        [],
-        lowers=[lambda r: r["lo"] - 8 if r["p"] is True else None],
+        [lambda r: r["lo"] - 8 if r["p"] is True else None],
         uppers=[_ANY],
         kind=_REAL,
+    ),
+    # A NULL bound is none: row 3 keeps the default, and the class it shares with row 4 takes row 4's.
+    "data_bound_row_scoped": lambda: _data_lift("DECIDE x(INT) SUCH THAT x BETWEEN lo AND 10", _ROW),
+    "data_bound_keyed": lambda: _data_lift("DECIDE per g: x(INT) SUCH THAT x BETWEEN lo AND 10", _BY_G),
+    "data_bound_query_wide": lambda: _data_lift(
+        "DECIDE per (): x(INT) SUCH THAT x BETWEEN lo AND 10", _ONE, objective="MINIMIZE x", once=True
+    ),
+    # An equality binds below too, and so does an upper bound on `-x`.
+    "data_equality": lambda: _data_lift("DECIDE x(INT) SUCH THAT x = lo AND x <= 10", _ROW),
+    "data_bound_under_a_minus": lambda: _data_lift("DECIDE x(INT) SUCH THAT -x <= -lo AND x <= 10", _ROW),
+    # An easy MIN reads each member as `x >= lo`.
+    "data_bound_of_an_easy_min": lambda: _data_lift("DECIDE x(INT) SUCH THAT min(x) by (id) >= lo AND x <= 10", _ROW),
+    # A coefficient of data picks the side on each row, so the bound only intersects with the default.
+    "data_coefficient_keeps_the_default": lambda: _Lift(
+        _lift_query(_LIFT_ROWS, "DECIDE x(INT) SUCH THAT lo * x >= -9 AND x <= 10"),
+        _LIFT_ROWS,
+        _ROW,
+        [],
+        lowers=[lambda r: -3],
+        uppers=[_ANY],
+    ),
+    # A domain of data replaces it with its least value; where a value is NULL the IN has no instance.
+    "in_domain_of_data": lambda: _Lift(
+        _lift_query(_DATA_ROWS, "DECIDE x(INT) SUCH THAT x IN (lo, 7) AND x <= 10"),
+        _DATA_ROWS,
+        _ROW,
+        [lambda r: r["lo"]],
+        uppers=[_ANY],
+        domain=lambda r: None if r["lo"] is None else [r["lo"], 7],
     ),
     # A NULL `when` keeps no row: the default holds on row 2, and row 3 is kept.
     "null_when_keeps_the_default": lambda: _Lift(
@@ -733,6 +778,20 @@ def test_diagnose_quotes_the_conditional_floor_and_not_the_default_of_other_rows
     findings = [line.split(",") for line in proc.stdout.splitlines()[1:]]
     clauses = [f for f in findings if f[0] == "infeasible" and f[1] != "NULL"]
     assert [(f[1], f[2]) for f in clauses] == [("when p: x >= -5", "when p: x >= -6")], proc.stdout + proc.stderr
+
+
+def test_diagnose_starts_a_data_bound_below_zero(decidb_cli):
+    """`x >= lo` with -4 and -2 lets `SUM(x)` reach -6. The repair of `SUM(x) <= -9` is that sum, not the 0 a default
+    floor under the data would leave."""
+    script = (
+        ".mode csv\n"
+        "DIAGNOSE SELECT id, x FROM (VALUES (1, -4), (2, -2)) t(id, lo) "
+        "DECIDE x(INT) SUCH THAT x >= lo AND SUM(x) <= -9 MINIMIZE SUM(x);\n"
+    )
+    proc = decidb_cli.execute_script(script)
+    findings = [line.split(",") for line in proc.stdout.splitlines()[1:]]
+    clauses = [f for f in findings if f[0] == "infeasible" and f[1] != "NULL"]
+    assert [(f[1], f[2]) for f in clauses] == [("SUM(x) <= -9", "SUM(x) <= -6")], proc.stdout + proc.stderr
 
 
 @pytest.mark.parametrize("floor_clause", ["x >= 3", "when p: x >= 3"])

@@ -143,7 +143,8 @@ class Box:
 
 
 def _floor(row):
-    return max(row["lo"], 0.0)
+    # A bound read from a column replaces the default floor of 0, which stays where the column is NULL.
+    return 0.0 if row["lo"] is None else row["lo"]
 
 
 BOXES = {
@@ -368,6 +369,10 @@ add("worked_example", WORKED, "between_constants_and_cap", 14.0, "max")
 # floor lets them gain by going below 0, while rows 1 and 2 keep the default floor.
 add("negative_lower_under_when_max", MIXED, "negative_lower_under_when", 8.0, "max")
 add("negative_lower_under_when_min", MIXED, "negative_lower_under_when", 8.0, "min")
+# A floor read from a column does the same: row 5's is below 0, and row 6's is NULL, which leaves it the default.
+BELOW_ZERO = tuple(dict(row, lo={5: -3.0, 6: None}.get(row["id"], row["lo"])) for row in MIXED)
+add("negative_row_lower_max", BELOW_ZERO, "row_lower_and_cap", 8.0, "max")
+add("negative_row_lower_min", BELOW_ZERO, "row_lower_and_cap", 8.0, "min")
 add("positive_lower_under_when", MIXED, "positive_lower_under_when", 20.0, "max")
 # A NULL value is dropped where it is read (B1). A NULL weight leaves its row out of the budget, which then fills row 2
 # for free; a NULL value leaves it out of the objective.

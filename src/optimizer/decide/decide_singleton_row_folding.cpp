@@ -225,28 +225,33 @@ static bool ReadAffine(const ExpressionBuilder &calc, const DecideTermSplitter &
 	return var_idx != DConstants::INVALID_INDEX;
 }
 
-//! Fills the fields a bound known before the query runs carries (D41) from `bound`'s ends over the row: everything
-//! folds to a number, which a column, a subquery or a parameter does not. A coefficient that is not finite
-//! (`2e308 * x`) folds into no box: the clause stays a row, whose coefficient check refuses it as it refuses one on a
-//! row of several decisions.
-static void FoldKnownBound(ClientContext &context, ExpressionType type, const DecideSingletonRow &bound,
-                           DecideSingletonRow &out) {
-	double a_value, r_value;
-	out.folds = TryEvaluateFoldableDouble(context, *bound.a, a_value, FOLD_CATCH_ALL) && a_value != 0.0 &&
-	            std::isfinite(a_value) && TryEvaluateFoldableDouble(context, *bound.r, r_value, FOLD_CATCH_ALL) &&
-	            !std::isnan(r_value) &&
-	            TryEvaluateFoldableDouble(context, *bound.RowLower(), out.lower_value, FOLD_CATCH_ALL);
+//! The side `a * x <type> r` binds, into `sense`: known when `a` is a number other than 0 before the query runs. One
+//! that is not finite (`2e308 * x`) binds no side: the clause's coefficient check refuses it.
+static bool ReadSense(ClientContext &context, ExpressionType type, const Expression &a, char &sense) {
+	double value;
+	if (!TryEvaluateFoldableDouble(context, a, value, FOLD_CATCH_ALL) || value == 0.0 || !std::isfinite(value)) {
+		return false;
+	}
+	bool at_most = type == ExpressionType::COMPARE_LESSTHANOREQUALTO || type == ExpressionType::COMPARE_LESSTHAN;
+	sense = type == ExpressionType::COMPARE_EQUAL ? '=' : ((at_most == (value > 0.0)) ? '<' : '>');
+	return true;
+}
+
+//! Fills the fields a bound known before the query runs carries (D41): its side is known, and the right side and the
+//! ends over the row fold to numbers, which a column, a subquery or a parameter does not.
+static void FoldKnownBound(ClientContext &context, DecideSingletonRow &out) {
+	double r_value;
+	out.folds = TryEvaluateFoldableDouble(context, *out.r, r_value, FOLD_CATCH_ALL) && !std::isnan(r_value) &&
+	            TryEvaluateFoldableDouble(context, *out.RowLower(), out.lower_value, FOLD_CATCH_ALL);
 	if (!out.folds) {
 		return;
 	}
 	// The ends are read from the same `a`, `r` and row: once the lower end folds, so does the upper.
-	const bool upper_folds = TryEvaluateFoldableDouble(context, *bound.RowUpper(), out.upper_value, FOLD_CATCH_ALL);
+	const bool upper_folds = TryEvaluateFoldableDouble(context, *out.RowUpper(), out.upper_value, FOLD_CATCH_ALL);
 	if (!upper_folds) {
 		throw InternalException("DECIDE: the upper end of a bound does not fold though its lower end does; "
 		                        "AdmittedInterval promises ends read from the same a, r and row");
 	}
-	bool at_most = type == ExpressionType::COMPARE_LESSTHANOREQUALTO || type == ExpressionType::COMPARE_LESSTHAN;
-	out.sense = type == ExpressionType::COMPARE_EQUAL ? '=' : ((at_most == (a_value > 0.0)) ? '<' : '>');
 	// A side that admits no value (`x >= +inf`) is no box a backend reads: the clause stays a row the model reports
 	// infeasible without a solve (SolverModel::ProvesInfeasible).
 	constexpr double INF = std::numeric_limits<double>::infinity();
@@ -325,21 +330,13 @@ bool DecideReadSingletonRow(ClientContext &context, const LogicalDecide &decide,
 	AdmittedInterval(calc, type, exact_limit, input(out.a, 0), input(out.r, 1), admits, lower, upper);
 	out.lower = calc.Out(lower);
 	out.upper = calc.Out(upper);
-	FoldKnownBound(context, type, out, out);
-	out.constant_on_read_rows = out.folds;
 	if (member_filter) {
 		// A row the reducer's filter leaves out is no member and admits every value; its member is never read. The
 		// interval then depends on the row, so it folds into the box only if the filter itself is known.
 		out.member = calc.Out(calc.Of(*member_filter));
-		out.folds = false;
-		DecideSingletonRow filtered;
-		FoldKnownBound(context, type, out, filtered);
-		if (filtered.folds) {
-			out.folds = true;
-			out.sense = filtered.sense;
-			out.lower_value = filtered.lower_value;
-			out.upper_value = filtered.upper_value;
-		}
+	}
+	if (ReadSense(context, type, *out.a, out.sense)) {
+		FoldKnownBound(context, out);
 	}
 	return true;
 }

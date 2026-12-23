@@ -10,10 +10,11 @@ the rule does not apply to fails instead of quietly using the solver). The case 
   linear row answers the point the tie rule names, `_ruled_end`);
 - the oracle finds it infeasible or unbounded: both DeciDB runs raise that error.
 
-The solver has one behavior the oracle cannot derive from the SQL, so each bound states it: a constant lower bound
-replaces the variable's default lower bound of 0 (D41), whether written plainly (`x >= -3`) or with a coefficient or
-offset on x (`2*x >= -6`, `x + 1 >= -2`). Under a `when` it replaces the default on the rows the `when` keeps alone; a
-NULL `when` keeps no row. Every other lower bound (a column) only intersects with the default. `Bound.replaces_default`
+The solver has one behavior the oracle cannot derive from the SQL, so each bound states it: a lower bound replaces the
+variable's default lower bound of 0 (D41), a constant (`x >= -3`) or data (`x >= lo`), with a constant coefficient or
+offset on x or none (`2*x >= -6`, `x + 1 >= -2`). It replaces the default on the rows it has a value on, and under a
+`when` on the rows the `when` keeps alone; a NULL `when` keeps no row. A coefficient read from a column (`w*x >= -4`),
+whose sign picks the side it binds, leaves the default. `Bound.replaces_default`
 pins that, and the cases that use it are the ones that would notice if the two paths ever disagreed about it.
 
 A bare strict bound against a fractional literal on a whole-numbered decision (`x > 0.5`, `x < 2.5`) rounds to the first
@@ -128,8 +129,8 @@ class Bound:
     decision: str = "x"
     #: The solver folds this clause into the variable, replacing its default lower bound of 0 on the rows it keeps.
     replaces_default: bool = False
-    #: row -> whether the clause keeps the row (a NULL `when` keeps none); None for every row.
-    keeps: object = None
+    #: row -> whether the clause bounds the row: its `when` keeps it (a NULL one keeps none), and no value is NULL.
+    keeps: object = lambda row: True
 
 
 def clause(sql, op, rhs, a=lambda row: 1.0, when=None, replaces=False, decision="x"):
@@ -141,7 +142,10 @@ def clause(sql, op, rhs, a=lambda row: 1.0, when=None, replaces=False, decision=
             return (-INF, INF)
         return _interval(a(row), op, rhs(row), domain)
 
-    return Bound(sql, box, decision, replaces, None if when is None else (lambda row: bool(when(row))))
+    def keeps(row):
+        return (when is None or bool(when(row))) and a(row) is not None and rhs(row) is not None
+
+    return Bound(sql, box, decision, replaces, keeps)
 
 
 def const(value):
@@ -178,6 +182,7 @@ OBJECTIVES = {
         "MAXIMIZE when f: SUM(s*x)", True, lambda r: {"x": _masked(r, 0.0, r["s"], lambda q: q["f"])}
     ),
     "sq": objective("MINIMIZE SUM(POWER(x - t, 2))", False, lambda r: {"x": (1.0, -2.0 * r["t"])}),
+    "sq_plus_nine": objective("MINIMIZE SUM(POWER(x + 9, 2))", False, lambda r: {"x": (1.0, 18.0)}),
     "sq_max": objective("MAXIMIZE SUM(POWER(x - t, 2))", True, lambda r: {"x": (1.0, -2.0 * r["t"])}),
     "sq_neg_max": objective("MAXIMIZE -SUM(POWER(x - t, 2))", True, lambda r: {"x": (-1.0, 2.0 * r["t"])}),
     "sq_neg_min": objective("MINIMIZE SUM(-POWER(x - t, 2))", False, lambda r: {"x": (-1.0, 2.0 * r["t"])}),
@@ -235,11 +240,10 @@ def _box(case_, row, decision):
             continue
         lo, up = bound.box(row, domain)
         lower, upper = max(lower, lo), min(upper, up)
-        replaced = replaced or (bound.replaces_default and (bound.keeps is None or bound.keeps(row)))
+        replaced = replaced or (bound.replaces_default and bound.keeps(row))
     if domain == "BOOL":
         return (max(lower, 0.0), min(upper, 1.0))
-    # A written constant lower bound replaces the default of 0 on the rows it keeps; any other lower bound only
-    # intersects with it.
+    # A lower bound replaces the default of 0 on the rows it bounds.
     return (lower if replaced else max(lower, 0.0), upper)
 
 
@@ -440,9 +444,9 @@ add(
 # An upper bound read from the rows: COUNT(*) has no argument to record.
 add("real_upper_is_the_row_count", "REAL", [clause("x <= COUNT(*)", le, const(float(len(ROWS))))], "lin_max")
 add(
-    "real_column_negative_lower_intersects",
+    "real_column_negative_lower_replaces_default",
     "REAL",
-    [clause("x >= lo - 5", ge, lambda r: r["lo"] - 5.0), clause("x <= 9", le, const(9.0))],
+    [clause("x >= lo - 5", ge, lambda r: r["lo"] - 5.0, replaces=True), clause("x <= 9", le, const(9.0))],
     "lin_min",
 )
 add(
@@ -474,7 +478,7 @@ add(
     "REAL",
     [
         clause("x >= -1", ge, const(-1.0), replaces=True),
-        clause("x >= lo", ge, col("lo")),
+        clause("x >= lo", ge, col("lo"), replaces=True),
         clause("x <= cap", le, col("cap")),
     ],
     "sq",
@@ -491,11 +495,16 @@ add(
 )
 
 # --- Row-valued bounds, with and without a `when` ---------------------------------------------------------------------
-add("real_column_lower_upper", "REAL", [clause("x >= lo", ge, col("lo")), clause("x <= cap", le, col("cap"))], "sq")
+add(
+    "real_column_lower_upper",
+    "REAL",
+    [clause("x >= lo", ge, col("lo"), replaces=True), clause("x <= cap", le, col("cap"))],
+    "sq",
+)
 add(
     "real_column_equality_when",
     "REAL",
-    [clause("when f: x = lo", eq, col("lo"), when=col("f")), clause("x <= cap", le, col("cap"))],
+    [clause("when f: x = lo", eq, col("lo"), when=col("f"), replaces=True), clause("x <= cap", le, col("cap"))],
     "sq",
 )
 add(
@@ -513,14 +522,14 @@ add(
 add(
     "real_lower_when",
     "REAL",
-    [clause("when f: x >= lo", ge, col("lo"), when=col("f")), clause("x <= cap", le, col("cap"))],
+    [clause("when f: x >= lo", ge, col("lo"), when=col("f"), replaces=True), clause("x <= cap", le, col("cap"))],
     "sq",
 )
 add(
     "real_two_whens",
     "REAL",
     [
-        clause("when f: x >= 2", ge, const(2.0), when=col("f")),
+        clause("when f: x >= 2", ge, const(2.0), when=col("f"), replaces=True),
         clause("when id > 3: x <= 3", le, const(3.0), when=lambda r: r["id"] > 3),
         clause("x <= 9", le, const(9.0)),
     ],
@@ -593,7 +602,7 @@ add("int_fractional_cap", "INT", [clause("x <= cap/3", le, lambda r: r["cap"] / 
 add(
     "int_fractional_lower",
     "INT",
-    [clause("x >= lo/3", ge, lambda r: r["lo"] / 3.0), clause("x <= cap", le, col("cap"))],
+    [clause("x >= lo/3", ge, lambda r: r["lo"] / 3.0, replaces=True), clause("x <= cap", le, col("cap"))],
     "lin_min",
 )
 add(
@@ -616,7 +625,12 @@ add(
     "sq",
 )
 add("int_strict_column", "INT", [clause("x < cap", lt, col("cap"))], "lin_max")
-add("int_strict_lower_column", "INT", [clause("x > lo", gt, col("lo")), clause("x <= cap", le, col("cap"))], "lin_min")
+add(
+    "int_strict_lower_column",
+    "INT",
+    [clause("x > lo", gt, col("lo"), replaces=True), clause("x <= cap", le, col("cap"))],
+    "lin_min",
+)
 add(
     "int_strict_when",
     "INT",
@@ -627,7 +641,7 @@ add("int_strict_affine", "INT", [clause("2*x < cap", lt, col("cap"), a=const(2.0
 add(
     "int_strict_affine_lower",
     "INT",
-    [clause("2*x > lo", gt, col("lo"), a=const(2.0)), clause("x <= cap", le, col("cap"))],
+    [clause("2*x > lo", gt, col("lo"), a=const(2.0), replaces=True), clause("x <= cap", le, col("cap"))],
     "lin_min",
 )
 add(
@@ -646,9 +660,9 @@ add(
     "sq_inner_w",
 )
 add(
-    "int_negative_lower_column_intersects",
+    "int_negative_lower_column_replaces_default",
     "INT",
-    [clause("x >= lo - 6", ge, lambda r: r["lo"] - 6.0), clause("x <= 4", le, const(4.0))],
+    [clause("x >= lo - 6", ge, lambda r: r["lo"] - 6.0, replaces=True), clause("x <= 4", le, const(4.0))],
     "lin_min",
 )
 add("int_large_bound", "INT", [clause("x <= 1000000000000", le, const(1e12))], "lin_when")
@@ -790,6 +804,12 @@ A1_CASES["null_bound_and_coefficient_skip_their_instance"] = Case(
     ),
     Objective("MAXIMIZE SUM(s*x)", True, lambda r: {"x": (0.0, 0.0 if r["s"] is None else r["s"])}),
     rows=NULL_ROWS,
+)
+# A NULL lower bound is no bound, so row 1 keeps the default of 0, while the others go down to `lo - 5`.
+A1_CASES["real_null_lower_column_keeps_default"] = Case(
+    (clause("x >= lo - 5", ge, lambda r: None if r["lo"] is None else r["lo"] - 5.0, replaces=True),),
+    OBJECTIVES["sq_plus_nine"],
+    rows=(dict(ROWS[0], lo=None),) + ROWS[1:],
 )
 # A NULL `when` keeps no row, so a negative floor under it leaves the default of 0 there (rows 3 and 5), while row 1,
 # where the `when` holds, takes -3. Row 3's score is positive, so the default floor decides its answer.
@@ -1118,7 +1138,7 @@ def test_a1_matches_exact_arithmetic_on_random_rows(decidb_cli, domain, seed):
         lo = rng.randrange(-8, 8) * step
         cap = max(lo, 0.0) + rng.randrange(0, 24) * step
         rows.append(_row(index, t, cap, lo, w, True, s))
-    # Per row: minimize w^2 x^2 - 2 w t x + s x over [max(lo, 0), cap], or the BOOL box.
+    # Per row: minimize w^2 x^2 - 2 w t x + s x over [lo, cap], or the BOOL box.
     bounds = "x >= lo AND x <= cap" if domain != "BOOL" else "x <= 1"
     sql = _problem(rows, bounds=bounds, obj="MINIMIZE SUM(POWER(w*x - t, 2) + s*x)", decl=f"x({domain})")
     got, _ = _run(decidb_cli, sql, "require")
@@ -1127,7 +1147,7 @@ def test_a1_matches_exact_arithmetic_on_random_rows(decidb_cli, domain, seed):
         row = by_id[id_]
         a = Fraction(row["w"]) ** 2
         b = -2 * Fraction(row["w"]) * Fraction(row["t"]) + Fraction(row["s"])
-        lower, upper = Fraction(max(row["lo"], 0.0)), Fraction(row["cap"])
+        lower, upper = Fraction(row["lo"]), Fraction(row["cap"])
         if domain == "BOOL":
             lower, upper = Fraction(0), Fraction(1)
         elif domain == "INT":

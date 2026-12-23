@@ -72,7 +72,7 @@ The type is **mandatory** and written after the name.
 | `x INT` | {0, 1, 2, ...} | A whole quantity |
 | `x REAL` | [0, ∞) | A continuous amount |
 
-Lower bounds default to 0. A variable goes negative only when the query gives it an explicit negative bound, such as `SUCH THAT adj BETWEEN -10 AND 10`.
+Lower bounds default to 0. A variable goes negative only when the query gives it a lower bound below 0, a constant or a column, such as `SUCH THAT adj BETWEEN -10 AND 10`.
 
 Three scopes control how many variables one declaration creates:
 

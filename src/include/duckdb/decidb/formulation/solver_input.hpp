@@ -608,7 +608,7 @@ struct SolverInput {
 	//! The instance box refines the decision box (a Flyweight box per decision, refined per instance): per
 	//! decision, either empty or one entry per instance (the order of `VarIndexer::InstanceColumn`). An instance
 	//! stores 0 when the decision's default floor holds there, and -infinity when it follows the decision's box
-	//! (`lower_bounds`), which a constant lower bound under a `when` sets (ResolveLiftedFloors). An instance's
+	//! (`lower_bounds`), which a clause's lower bound sets (ResolveLiftedFloors). An instance's
 	//! floor is `InstanceLower`; the refinement only narrows the decision's box, so a reader that takes the
 	//! decision's box is sound, only looser.
 	vector<vector<double>> instance_lower_bounds;

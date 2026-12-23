@@ -7,8 +7,8 @@ with `decide_direct_solve='off'` (the solver) and `'require'` (direct solve; a q
 instead of quietly using the solver). The case passes when all three agree: both DeciDB runs return one value for every
 row, inside the interval, that reaches the oracle's objective.
 
-The solver has one behavior the oracle cannot derive from the SQL, so each case states it: a constant lower bound
-replaces the variable's default lower bound of 0 (D41), and a row whose value is NULL contributes nothing to the
+The solver has one behavior the oracle cannot derive from the SQL, so each case states it: a lower bound,
+constant or data, replaces the variable's default lower bound of 0 (D41), and a row whose value is NULL contributes nothing to the
 objective (the solver reads its square as absent).
 
 Where several points are optimal (an objective that keeps no row, a flat or tied concave class, the middle of an even
@@ -590,23 +590,24 @@ def _drow(id, k, v, f, lo, cap):
     return dict(id=id, k=k, v=v, f=f, lo=lo, cap=cap)
 
 
-def _data_box(sql, lower=None, upper=None, when=None, lifted=None, floor=0.0, ceiling=INF):
+def _data_box(sql, lower=None, upper=None, when=None, lifted=None, floor=None, ceiling=INF):
     """A box whose ends come from the rows of each class, derived here in Python.
 
     `lower` and `upper` name the column each bound reads, `when(row)` is the clause's `when`, and `lifted` is the
-    constant lower bound under that `when`, which replaces the default floor of 0 when some row of the class keeps it.
-    `floor` and `ceiling` are the constant bounds beside them. A NULL bound is skipped and an infinite one is no bound;
-    a data lower bound never replaces the default floor.
+    constant lower bound under that `when`. `floor` and `ceiling` are the constant bounds beside them. A NULL bound is
+    skipped and an infinite one is no bound. The default floor of 0 holds a class no row of which has a lower bound.
     """
 
     def interval(rows):
         kept = [row for row in rows if when is None or when(row)]
-        start = lifted if lifted is not None and kept else floor
-        low = max([start] + [row[lower] for row in kept if lower and row[lower] is not None])
+        lows = [floor] if floor is not None else []
+        lows += [lifted for _ in kept if lifted is not None]
+        lows += [row[lower] for row in kept if lower and row[lower] is not None]
+        low = max(lows, default=0.0)
         high = min([ceiling] + [row[upper] for row in kept if upper and row[upper] is not None])
         return low, high
 
-    return Box(sql, floor, ceiling, interval)
+    return Box(sql, 0.0 if floor is None else floor, ceiling, interval)
 
 
 TIGHT_ROWS = (
@@ -670,9 +671,13 @@ for _name in (
     DATA_CASES[f"keyed_{_name}"] = tight(_name, "sq", TIGHT_D_ROWS, ("k",))
 DATA_CASES["query_wide_empty_interval"] = tight("both", "sq", TIGHT_ROWS)
 DATA_CASES["query_wide_both_under_when"] = tight("both_under_when", "sq", TIGHT_ROWS)
-# A negative optimum meets the default floor of 0, which a data lower bound does not lower and a constant lower bound
-# under a `when` does.
-DATA_CASES["keyed_lower_keeps_the_floor"] = tight("lower", "sq_plus", TIGHT_D_ROWS, ("k",))
+# A negative optimum meets the floor: a class's greatest lower bound, or the default of 0 where every one is NULL ("n").
+DATA_CASES["keyed_lower_replaces_the_floor"] = tight(
+    "lower",
+    "sq_plus",
+    TIGHT_D_ROWS + (_drow(8, "n", 5.0, True, None, 9.0), _drow(9, "m", 5.0, True, -2.0, 9.0)),
+    ("k",),
+)
 DATA_CASES["query_wide_lifted_floor_is_reached"] = tight("lifted_floor", "sq_plus", TIGHT_ROWS)
 DATA_CASES["keyed_lifted_floor_per_class"] = tight("lifted_floor", "sq_plus", TIGHT_D_ROWS, ("k",))
 DATA_CASES["keyed_bound_of_a_row_with_no_class_binds_nothing"] = tight("both", "sq", TIGHT_NULL_KEY_ROWS, ("k",))
@@ -682,13 +687,14 @@ DATA_CASES["query_wide_maximized"] = tight("upper", "sq_max_negated", TIGHT_ROWS
 DATA_CASES["query_wide_nan_bound_on_a_row_a_when_drops"] = tight("upper_under_when", "sq", TIGHT_DROPPED_NAN_ROWS)
 DATA_CASES["keyed_nan_bound_on_a_row_a_when_drops"] = tight("both_under_when", "sq", TIGHT_DROPPED_NAN_ROWS, ("k",))
 # Each class keeps no row (`v > 100` is never true), so each answers the point of its own interval nearest 0: above 0,
-# inside it, or below it. "x" has no row the `when` keeps, so its floor stays 0; "y" and "z" lower it to -4.
+# inside it, or below it.
 DATA_CASES["keyed_no_kept_row_in_data_intervals"] = tight(
     "between",
     "sq_when_none",
     (_drow(1, "x", 5.0, False, 2.0, 9.0), _drow(2, "y", 5.0, True, -1.0, 4.0), _drow(3, "z", 5.0, True, 1.0, 4.0)),
     ("k",),
 )
+# "x" has no row the `when` keeps, so its floor stays 0; "y" and "z" lower it to -4.
 DATA_CASES["keyed_no_kept_row_under_a_lifted_floor"] = tight(
     "lifted_floor_and_data_upper",
     "sq_when_none",
@@ -1184,7 +1190,7 @@ _WEIGHT_NEGATIVE_BY_ID = {1: -1.0, 2: -2.0, 3: -1.5, 4: -0.5, 5: -1.0, 6: -2.0, 
 for _label, _by_id in (("mixed", _WEIGHT_BY_ID), ("negative", _WEIGHT_NEGATIVE_BY_ID)):
     _rows = tuple(dict(row, w=_by_id[row["id"]]) for row in TIGHT_D_ROWS)
     W_CASES[f"{_label}_weights_with_data_bounds_per_class"] = Case(DATA_BOXES["both"], W_OBJECTIVE, _rows, ("k",))
-    # Class "a" alone: its interval is [0, 3].
+    # Class "a" alone: its interval is [-1, 3].
     W_CASES[f"{_label}_weights_with_data_bounds_query_wide"] = Case(
         DATA_BOXES["both"], W_OBJECTIVE, tuple(row for row in _rows if row["k"] == "a")
     )

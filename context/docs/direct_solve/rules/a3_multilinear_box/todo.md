@@ -18,7 +18,7 @@ work and the checks are in `../../framework/todo.md` § How to work any task.
 - **D5 — a finite constant box (owner, 2026-11-30).** A corner is optimal only in a finite box, and a row-read end can
   be infinite or NULL at run time, where the plan cannot hand the row back to the solver. Each decision needs a finite
   box at plan time (the default lower bound 0 or a constant, a constant upper bound); a bound read from the row may
-  only narrow it. An end of `inf` or NULL on a row leaves the constant end; `-inf` empties the box (infeasible, as on
+  only narrow it, so a lower one beside no constant lower bound, which would replace the default 0, declines. An end of `inf` or NULL on a row leaves the constant end; `-inf` empties the box (infeasible, as on
   the solver).
 - **D6 — one projection over the corners (owner, 2026-11-30).** Choosing each row's best corner after a cross product
   needs a row identity, and duplicate rows have none. The plan is A1's: one projection computes the value of each of

@@ -129,9 +129,8 @@ struct DirectClause {
 	bool singleton_row = false;
 	DecideSingletonRow bound;
 	//! True when the solver path folds this clause into its decision's box: a bound known before the query runs, with
-	//! no `when`. Such a bound replaces the variable's default lower bound of 0, where every other bound only
-	//! intersects with it (D41), except a constant floor under a `when`, which replaces it on the rows the
-	//! `when` keeps (DecideSingletonRow::LiftsDefaultFloor).
+	//! no `when`. A lower one replaces the variable's default lower bound of 0 on every row, where one that is data or
+	//! stands under a `when` replaces it on the rows it has a value on (DecideSingletonRow::LiftsDefaultFloor, D41).
 	bool variable_bound = false;
 	//! The key of a clause written `per K: C` (D6): one constraint per class of K, each bounding the whole total. A row
 	//! whose K has a NULL in a NO_GROUP element is in no class, and with no class at all the clause has no instance.

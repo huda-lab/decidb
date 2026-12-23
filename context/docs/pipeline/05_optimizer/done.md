@@ -693,12 +693,13 @@ recognisably broken downstream: extraction reads it as the `SUM(e)` it is built 
 the norm silently leaves the model, and the query returns a confident wrong answer.
 
 A bound `x IN (...)` stays a native `COMPARE_IN` marker until this pass. It then
-uses the singleton, Boolean-domain, or cardinality/linking formulation. The two size
-optimisations that need to read the domain values — the `{0,1}` Boolean shortcut
-and the `x >= min(domain)` tightening on the general encoding — evaluate each
-value with the cast policy's folder, so a written-out expression such as
-`x IN (1-3, 2)` qualifies exactly like the literal `x IN (-2, 2)` does. Neither
-affects correctness: the indicator encoding is exact with or without them. Every row
+uses the singleton, Boolean-domain, or cardinality/linking formulation. The `{0,1}`
+Boolean shortcut evaluates each value with the cast policy's folder, so a written-out
+expression such as `x IN (1-1, 1)` qualifies exactly like the literal `x IN (0, 1)` does;
+the indicator encoding is exact with or without it. The general encoding also states the
+domain's least value as a lower bound, which replaces the decision's default floor of 0
+(D41): one constant when every value folds and one is negative, and the least value of the
+row (`LeastOfDomain`) over a domain of data. Every row
 the IN generates keeps the clause's `when`, as an L0 norm's links do, and its `per K:` (`ScopeRowPerClause`, which copies both onto the row's record), so a row the `when` drops,
 or whose key is NULL and so in no class (guide §6.2), is never read. Such a row takes the signature of the fields
 it reads itself (D70), not the written clause's: over a data domain it reads per-row indicators, so it stays one
@@ -1227,13 +1228,13 @@ sign (`Signed()`: a value rewrite's reducer, a defined non-linear body, a Boolea
 marked written before folding, so it starts with no floor and a bound written on it still
 folds in.
 
-Folding never enters a `when`: `when c: x >= -5` does not bound `x` on every row. Such a
-bound replaces the default floor on the rows it keeps instead. The linear form marks the
-constraint `lifted_floor` when `DecideSingletonRow::LiftsDefaultFloor()` holds: a lower
-side whose interval is a constant on every row the clause reads (`constant_on_read_rows`,
-which an easy MIN with a reducer filter has although it does not fold). Stage 06 lowers
-the instances those rows reach (`../06_model_formulation/done.md` §2). A1 asks the same
-predicate.
+Folding never enters a `when`, nor a bound of data: neither `when c: x >= -5` nor
+`x >= lo` bounds `x` by one number on every row. Such a bound replaces the default floor on
+the rows it has a value on instead. The linear form marks the constraint `lifted_floor`
+when `DecideSingletonRow::LiftsDefaultFloor()` holds: the bound is on the lower side, which
+a coefficient known before the query runs settles (`ReadSense`), whatever its right side.
+Stage 06 lowers the instances those rows reach (`../06_model_formulation/done.md` §2).
+Direct solve asks the same predicate.
 
 **A recorded bound is flattened aside too.** The box is how a written negative bound
 makes a decision signed, so every form of a bound reaches it. But a clause is one knob
@@ -1270,8 +1271,8 @@ synthesized as a constraint, so it only appears here when the user restated it
 redundantly, and `is_boolean_var` is consulted to skip that restatement. A genuine
 BOOLEAN pin (`x <= 0`, `x >= 1`) does tighten the box and is recorded.
 
-**Why it runs last.** `RewriteInDomain` emits a floor-lowering `x >= min_value` for
-an all-constant `IN` domain whose minimum is negative — itself a foldable shape.
+**Why it runs last.** `RewriteInDomain` emits a floor-lowering `x >= min_value`, itself a
+foldable shape for an all-constant `IN` domain.
 Fold before that pass and the floor stays at 0, the negative domain value becomes
 unreachable, and the solver returns a *different answer* rather than an error.
 Running last also guarantees every auxiliary variable created by `RewriteAbs`,

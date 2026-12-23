@@ -450,7 +450,7 @@ ORDER BY points;</textarea></div></div><div class="live__out"><div class="output
         becomes <code>a*x^<span class="tk-n">2</span> + b*x</code> per decision.</li>
       <li><strong>Box.</strong> The row's box is the <code>GREATEST</code> of the lower ends and the
         <code>LEAST</code> of the upper ends, within the decision's own box: [0, 1] for <code><span class="tk-t">BOOL</span></code>, and [0, ∞)
-        for <code><span class="tk-t">INT</span></code> and <code><span class="tk-t">REAL</span></code> unless a constant lower bound replaces the 0. An <code><span class="tk-t">INT</span></code> or
+        for <code><span class="tk-t">INT</span></code> and <code><span class="tk-t">REAL</span></code> unless a lower bound replaces the 0. An <code><span class="tk-t">INT</span></code> or
         <code><span class="tk-t">BOOL</span></code> box is rounded inward.</li>
       <li><strong>Answer.</strong> Where the objective, as a minimization, is convex, the turning point
         <code>-b / (2a)</code> clamped into the box; otherwise the better end. For a whole number, the first integer

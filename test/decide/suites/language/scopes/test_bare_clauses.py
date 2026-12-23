@@ -569,8 +569,6 @@ def test_affine_bound_builds_the_model_of_a_column_bound(decidb_cli, tmp_path, b
 @pytest.mark.parametrize(
     "bound, clause",
     [
-        pytest.param("x >= w - 4", Scoped((X,), ">=", (lambda r: {CONSTANT: r["w"] - 4},)), id="column"),
-        pytest.param("2 * x >= (SELECT -4)", Scoped((_X_TIMES(2),), ">=", (const(-4),)), id="subquery"),
         pytest.param("w * x >= -4", Scoped((lambda r: {"x": r["w"]},), ">=", (const(-4),)), id="column-factor"),
         pytest.param(
             "max(-w * x) <= 4",
@@ -579,12 +577,26 @@ def test_affine_bound_builds_the_model_of_a_column_bound(decidb_cli, tmp_path, b
         ),
     ],
 )
-def test_a_data_bound_keeps_the_default_floor(decidb_cli, scope_solver, bound, clause):
-    """A side that is data -- a column, a subquery, a column factor, inside a MIN/MAX too --
-    is not a bound known before the query runs: each narrows the decision's box and never
-    replaces its default floor (D41), which the oracle's decision keeps at 0."""
+def test_a_data_coefficient_keeps_the_default_floor(decidb_cli, scope_solver, bound, clause):
+    """The sign of a column factor picks the side the bound is on, inside a MIN/MAX too, so
+    the side is not known before the query runs: the bound narrows the decision's box and
+    never replaces its default floor (D41), which the oracle's decision keeps at 0."""
     sql = _query("x(INT)", f"x <= cap AND {bound}", "MINIMIZE SUM(x)")
     _judged(decidb_cli, scope_solver, sql, [CAP_BOUND, clause], MINIMIZE_X)
+
+
+@pytest.mark.parametrize(
+    "bound, clause",
+    [
+        pytest.param("x >= w - 4", Scoped((X,), ">=", (lambda r: {CONSTANT: r["w"] - 4},)), id="column"),
+        pytest.param("2 * x >= (SELECT -4)", Scoped((_X_TIMES(2),), ">=", (const(-4),)), id="subquery"),
+    ],
+)
+def test_a_data_lower_bound_replaces_the_default_floor(decidb_cli, scope_solver, bound, clause):
+    """A right side that is data -- a column, a subquery -- replaces the default floor as a
+    constant does (D41): every row has a value, so the oracle's decision has no floor of 0."""
+    sql = _query("x(INT)", f"x <= cap AND {bound}", "MINIMIZE SUM(x)")
+    _judged(decidb_cli, scope_solver, sql, [CAP_BOUND, clause], MINIMIZE_X, _SIGNED_X)
 
 
 # ---------------------------------------------------------------------------

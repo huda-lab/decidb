@@ -196,6 +196,7 @@ DirectLayoutBoundClauses(Optimizer &optimizer, const ExpressionBuilder &calc, Di
 		};
 		auto coefficient = p1.Add(calc.Out(on_kept(calc.Wrap(DirectSumOf(optimizer, clause.coefficient, over)))));
 		auto rhs = p1.Add(calc.Out(on_kept(calc.Cast(into(*clause.rhs), LogicalType::DOUBLE))));
+		columns.rhs = rhs;
 		columns.lower = p1.Add(calc.Out(on_kept(into(*clause.lower))));
 		columns.upper = p1.Add(calc.Out(on_kept(into(*clause.upper))));
 		if (clause.when) {

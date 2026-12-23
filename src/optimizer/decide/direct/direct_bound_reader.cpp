@@ -76,12 +76,12 @@ bool DirectReadBounds(const LogicalDecide &decide, const vector<DirectClause> &c
 		clause.upper = bound.RowUpper();
 		if (ir_node.When()) {
 			clause.when = ir_node.When()->Copy();
-			clause.lifts_floor = bound.LiftsDefaultFloor();
 		}
+		clause.lifts_floor = bound.LiftsDefaultFloor();
 		reading.clauses.push_back(std::move(clause));
 	}
-	// A floor under a `when` replaces the default floor of 0 only on a decision with no lower bound written, which a
-	// BOOL always has: its floor stays 0.
+	// A clause's floor replaces the default floor of 0 only on a decision with no lower bound folded into its box, which
+	// a BOOL always has: its floor stays 0.
 	for (auto &clause : reading.clauses) {
 		clause.lifts_floor = clause.lifts_floor && !admitted[clause.decision].lower_written &&
 		                     DirectDomainOf(decide, clause.decision) != DirectDomain::BOOL;
@@ -111,16 +111,16 @@ void DirectClauseBounds(const ExpressionBuilder &calc, const DirectBoundColumns 
 	}
 }
 
+ExprPtr DirectClauseHasBound(const ExpressionBuilder &calc, const DirectBoundColumns &columns) {
+	return calc.Not(calc.IsNull(calc.Col(LogicalType::DOUBLE, columns.rhs)));
+}
+
 ExprPtr DirectStaticFloor(const ExpressionBuilder &calc, double static_lower,
-                          const vector<ColumnBinding> &lowering_whens) {
-	if (lowering_whens.empty()) {
+                          const vector<ExprPtr> &lifted) {
+	if (lifted.empty()) {
 		return calc.Num(static_lower);
 	}
-	vector<ExprPtr> whens;
-	for (auto &binding : lowering_whens) {
-		whens.push_back(calc.Col(LogicalType::BOOLEAN, binding));
-	}
-	return calc.If(calc.Any(whens), calc.Num(NEGATIVE_INFINITY), calc.Num(static_lower));
+	return calc.If(calc.Any(lifted), calc.Num(NEGATIVE_INFINITY), calc.Num(static_lower));
 }
 
 //! Whether `expr` is the DOUBLE constant `value`.
@@ -164,14 +164,13 @@ void DirectRowBox(const ExpressionBuilder &calc, const ExprPtr &static_lower, do
 
 ExprPtr DirectDecisionFloor(const ExpressionBuilder &calc, const vector<DirectBoundClause> &clauses,
                             const vector<DirectBoundColumns> &columns, idx_t decision, double static_lower) {
-	vector<ColumnBinding> lowering_whens;
+	vector<ExprPtr> lifted;
 	for (idx_t j = 0; j < clauses.size(); j++) {
 		if (clauses[j].decision == decision && clauses[j].lifts_floor) {
-			D_ASSERT(columns[j].has_when);
-			lowering_whens.push_back(columns[j].when);
+			lifted.push_back(DirectClauseHasBound(calc, columns[j]));
 		}
 	}
-	return DirectStaticFloor(calc, static_lower, lowering_whens);
+	return DirectStaticFloor(calc, static_lower, lifted);
 }
 
 void DirectDecisionRowBox(const ExpressionBuilder &calc, const vector<DirectBoundClause> &clauses,

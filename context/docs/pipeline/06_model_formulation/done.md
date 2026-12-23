@@ -121,11 +121,12 @@ top included). A `binary` column's bounds are clamped to `[0,1]`: a BOOLEAN is 0
 Bounds and type flags then expand across `NumInstances(var)` for each variable, each
 instance's floor read through `SolverInput::InstanceLower`.
 
-**The instance box refines the decision box.** A constant lower bound under a `when` or
-a reducer filter (`EvaluatedConstraint::lifted_floor`) replaces the default floor of 0 on
-the instances its kept rows reach, and only there (`ResolveLiftedFloors`,
-`instance_floors.cpp`, run after the rigid snapshot and before implied bounds). A keyed or
-query-wide instance is lowered when any of its rows is kept. The box stays one per
+**The instance box refines the decision box.** A lower bound that is data, or stands under
+a `when` or a reducer filter (`EvaluatedConstraint::lifted_floor`), replaces the default
+floor of 0 on the instances its rows reach, and only there (`ResolveLiftedFloors`,
+`instance_floors.cpp`, run after the rigid snapshot and before implied bounds). A row the
+`when` drops or whose bound is NULL emits no row, so it lowers nothing. A keyed or
+query-wide instance is lowered when any of its rows lowers it. The box stays one per
 decision (a Flyweight), and `instance_lower_bounds[v]` refines it:
 - `lower_bounds[v]` is the lowest floor of any instance: a lowered instance's tightest kept
   bound, 0 for an instance no such bound keeps. It is therefore a valid floor of every
@@ -307,11 +308,10 @@ admits (`EvaluatedConstraint::admitted_lower` / `admitted_upper`, from the class
 singleton-row folding, which folds a literal bound once per decision in the optimizer; a
 data-valued bound differs per row and is known only here. The fold:
 
-- **narrows, never replaces.** The admitted range is intersected with the box it finds, so it
-  keeps the meaning of the row: a negative data value does not lower a decision's floor of 0,
-  unlike a literal `x >= -3` (D41). A constant floor under a `when` has already replaced
-  the default on the instances it keeps (§2), so its row sets their exact value. Several
-  rows on one column (a keyed or query-wide decision) all hold.
+- **narrows the box it finds.** The admitted range is intersected with it. A lower bound has
+  already replaced the default floor of 0 on the instances its rows reach (§2), so its row
+  sets their exact value. Several rows on one column (a keyed or query-wide decision) all
+  hold.
 - **admits what DuckDB admits.** A whole-numbered decision's range ends on whole numbers that
   pass the written comparison as DuckDB evaluates it, so `0.1 * x <= c` with `c = 0.3` admits
   3, as SQL does; the builder does no division or rounding of its own.

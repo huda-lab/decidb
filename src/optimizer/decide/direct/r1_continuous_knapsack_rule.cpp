@@ -535,8 +535,8 @@ private:
 	struct Raw {
 		RowColumns rows;
 		struct Clause {
-			ColumnBinding coefficient, rhs;
-			//! The raw ends and the `when` of the clause (DirectBoundColumns).
+			ColumnBinding coefficient;
+			//! The raw ends, the right side and the `when` of the clause (DirectBoundColumns).
 			DirectBoundColumns ends;
 		};
 		vector<Clause> clauses;
@@ -644,7 +644,7 @@ private:
 			Raw::Clause laid;
 			laid.coefficient =
 			    p1.Add(calc.Out(on_kept(calc.Wrap(DirectSumOf(optimizer, clause.coefficient, over_state)))));
-			laid.rhs = p1.Add(calc.Out(on_kept(calc.Cast(calc.Of(*OverState(*clause.rhs)), LogicalType::DOUBLE))));
+			laid.ends.rhs = p1.Add(calc.Out(on_kept(calc.Cast(calc.Of(*OverState(*clause.rhs)), LogicalType::DOUBLE))));
 			laid.ends.lower = p1.Add(calc.Out(on_kept(calc.Of(*OverState(*clause.lower)))));
 			laid.ends.upper = p1.Add(calc.Out(on_kept(calc.Of(*OverState(*clause.upper)))));
 			if (clause.when) {
@@ -661,7 +661,7 @@ private:
 			// A right side of an exact type is never NaN.
 			if (!std::isfinite(DirectMagnitudeBound(optimizer.context, *clause.rhs))) {
 				raw.checks.push_back(
-				    read_on(calc.If(calc.Fn("isnan", DoubleColumn(laid.rhs)),
+				    read_on(calc.If(calc.Fn("isnan", DoubleColumn(laid.ends.rhs)),
 				                    calc.RaiseInvalidValue(DecideValueRole::BOUND, clause.rhs_text, clause.rhs_place),
 				                    calc.Bool(true))));
 			}
@@ -714,8 +714,8 @@ private:
 		return condition.objective.empty() ? value : calc.Neg(value);
 	}
 
-	//! P2: whether every check of a raw value holds, each clause's bounds (`clause_bounds`, with the clause's `when`
-	//! carried on), and each decision's v.
+	//! P2: whether every check of a raw value holds, each clause's bounds (`clause_bounds`, with the right side of
+	//! one that can lower the floor carried on), and each decision's v.
 	RowColumns AddBoundsAndValue(const Raw &raw, vector<DirectBoundColumns> &clause_bounds) {
 		DirectProjectionStage p2(binder.GenerateTableIndex());
 		auto rows = Forward(p2, raw.rows);
@@ -732,9 +732,8 @@ private:
 			DirectBoundColumns bounds;
 			bounds.lower = p2.Add(calc.Out(lower));
 			bounds.upper = p2.Add(calc.Out(upper));
-			if (clause.ends.has_when) {
-				bounds.has_when = true;
-				bounds.when = p2.Forward({clause.ends.when}, {LogicalType::BOOLEAN})[0];
+			if (condition.bounds.clauses[clause_bounds.size()].lifts_floor) {
+				bounds.rhs = p2.Forward({clause.ends.rhs}, {LogicalType::DOUBLE})[0];
 			}
 			clause_bounds.push_back(bounds);
 		}

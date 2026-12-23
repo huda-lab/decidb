@@ -317,7 +317,7 @@ private:
 		vector<ColumnBinding> k2, b2, a2;
 		vector<ExprPtr> floors;
 		for (idx_t d = 0; d < decisions; d++) {
-			// The static floor reads the `when` of each clause that lowers it, a column of P1.
+			// The static floor reads the right side of each clause that lowers it, a column of P1.
 			auto floor = DirectDecisionFloor(calc, problem.bounds.clauses, clauses, d, problem.bounds.boxes[d].lower);
 			floors.push_back(floor->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT
 			                     ? floor

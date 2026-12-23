@@ -652,12 +652,12 @@ private:
 		vector<DirectBoundColumns> clauses;
 		vector<unique_ptr<Expression>> checks;
 	};
-	//! A clause's lower and upper end on the row (DirectClauseBounds), and the row's `when` for a clause that lifts the
-	//! floor.
+	//! A clause's lower and upper end on the row (DirectClauseBounds), and for a clause that lifts the floor whether
+	//! it has a bound there (DirectClauseHasBound).
 	struct ClauseEnds {
 		ColumnBinding lower;
 		ColumnBinding upper;
-		ColumnBinding when;
+		ColumnBinding lifts;
 	};
 	//! Columns of P2: the class, which the aggregate reads, not the source's. A keyed row's class is its key; a row
 	//! with a NULL in a key element that puts it in no class has none.
@@ -675,8 +675,8 @@ private:
 		//! Each clause's tightest ends over the class: the MAX of its lower ends, the MIN of its upper ends.
 		vector<ColumnBinding> lowers;
 		vector<ColumnBinding> uppers;
-		//! Whether some row of a floor-lifting clause is kept, one per such clause.
-		vector<ColumnBinding> lowering_whens;
+		//! Whether a floor-lifting clause has a bound on some row, one per such clause.
+		vector<ColumnBinding> lifted;
 	};
 	//! Columns of P3.
 	struct Interval {
@@ -730,14 +730,15 @@ private:
 		carried = p2.Forward(carried, {}, IsKeyed());
 		result.keys = carried.keys;
 		result.key = carried.key;
-		for (auto &columns : raw.clauses) {
+		for (idx_t j = 0; j < raw.clauses.size(); j++) {
+			auto &columns = raw.clauses[j];
 			ExprPtr lower, upper;
 			DirectClauseBounds(calc, columns, lower, upper);
 			ClauseEnds ends;
 			ends.lower = p2.Add(calc.Out(lower));
 			ends.upper = p2.Add(calc.Out(upper));
-			if (columns.has_when) {
-				ends.when = p2.Add(calc.Out(calc.Col(LogicalType::BOOLEAN, columns.when)));
+			if (condition.clauses[j].lifts_floor) {
+				ends.lifts = p2.Add(calc.Out(DirectClauseHasBound(calc, columns)));
 			}
 			result.ends.push_back(ends);
 		}
@@ -769,7 +770,7 @@ private:
 			result.lowers.push_back(classes.Add("max", ends.lower, clause.lower->return_type));
 			result.uppers.push_back(classes.Add("min", ends.upper, clause.upper->return_type));
 			if (clause.lifts_floor) {
-				result.lowering_whens.push_back(classes.Add("bool_or", ends.when, LogicalType::BOOLEAN));
+				result.lifted.push_back(classes.Add("bool_or", ends.lifts, LogicalType::BOOLEAN));
 			}
 		}
 		// A query-wide decision has no key to group by, and an aggregate without a key gives its one row over no rows
@@ -798,7 +799,11 @@ private:
 			result.clause_uppers.push_back(p3.Add(calc.Out(calc.Cast(
 			    calc.Col(condition.clauses[j].upper->return_type, aggregates.uppers[j]), LogicalType::DOUBLE))));
 		}
-		result.floor = p3.Add(calc.Out(DirectStaticFloor(calc, condition.lower, aggregates.lowering_whens)));
+		vector<ExprPtr> lifted;
+		for (auto &binding : aggregates.lifted) {
+			lifted.push_back(calc.Col(LogicalType::BOOLEAN, binding));
+		}
+		result.floor = p3.Add(calc.Out(DirectStaticFloor(calc, condition.lower, lifted)));
 		return result;
 	}
 

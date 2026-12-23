@@ -59,9 +59,9 @@ double DecideRowTermRange(const ClauseRecords &records, idx_t e, const vector<do
 double DecideTightPerRowBigM(const EvaluatedConstraint &ec, const SolverInput &input, const vector<string> &var_names,
                              const InstanceBox &instances, const DecideClauseRef &written, const char *construct);
 
-//! The instances of a decision whose default floor of 0 a constant lower bound under a `when` replaces (a constraint's
-//! `lifted_floor`). A constant lower bound replaces the default floor on the instances whose rows it keeps; a decision
-//! shared by several rows (keyed or query-wide) is lowered when any row its clause keeps lowers it. A decision with a
+//! The instances of a decision whose default floor of 0 a clause's lower bound replaces (a constraint's
+//! `lifted_floor`): those whose rows it has a bound on, not one its `when` drops or its bound is NULL on. A decision shared by
+//! several rows (keyed or query-wide) is lowered when any of them lowers it. A decision with a
 //! lower bound written (`boxes[v].lower_written`) is skipped.
 //!
 //! The instance box refines the decision box: `lower_bounds[v]` becomes the lowest floor of any instance (a lowered

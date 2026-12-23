@@ -259,7 +259,7 @@ private:
 	struct Bounds {
 		vector<ColumnBinding> lower;
 		vector<ColumnBinding> upper;
-		//! Each decision's static lower end on the row (DirectStaticFloor): a column when a `when` can lower it, else
+		//! Each decision's static lower end on the row (DirectStaticFloor): a column when a clause can lower it, else
 		//! the constant itself.
 		vector<ExprPtr> floor;
 		vector<ColumnBinding> a;
@@ -357,7 +357,7 @@ private:
 			bounds.upper.push_back(p2.Add(calc.Out(upper)));
 		}
 		for (idx_t d = 0; d < condition.decisions.size(); d++) {
-			// The default floor of 0 is lowered on the rows a clause with a lower bound under a `when` keeps.
+			// The default floor of 0 is lowered on the rows a clause puts a lower bound on.
 			auto floor = DirectDecisionFloor(calc, condition.clauses, raw.clauses, d, condition.decisions[d].lower);
 			bounds.floor.push_back(floor->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT
 			                           ? floor

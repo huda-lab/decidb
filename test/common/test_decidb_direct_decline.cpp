@@ -2331,6 +2331,7 @@ duckdb::vector<Shape> A3DeclineShapes() {
 	       [](LogicalDecide &decide, ClientContext &context) { Rhs(decide, 0) = Parameter(Value::DOUBLE(1)); }));
 	shapes.push_back(A3("an upper end read from the row alone", "x <= cap AND y BETWEEN 0 AND 2"));
 	shapes.push_back(A3("no lower end", "x BETWEEN -1e30 AND 1 AND y BETWEEN 0 AND 2"));
+	shapes.push_back(A3("a lower end read from the row alone", "x >= cap AND x <= 1 AND y BETWEEN 0 AND 2"));
 	// ProveObjective.
 	shapes.push_back(A3Objective("an average objective", "MAXIMIZE AVG(w*x*y)"));
 	shapes.push_back(A3Objective("an objective scaled by infinity", "MAXIMIZE 'inf'::DOUBLE * SUM(w*x*y)"));

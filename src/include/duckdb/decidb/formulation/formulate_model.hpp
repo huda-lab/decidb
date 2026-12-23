@@ -19,9 +19,9 @@ namespace duckdb {
 //! What stage 06 settles once for a query, on the model as the emitter wrote it and the box the plan declares
 //! (`boxes`, each decision's as written): the rows that need no box, and the column box every formulation starts
 //! from. The order is load-bearing. The ABS envelopes join the rows before any pass reads them: implied-bound
-//! propagation reads `aux >= inner` of `ABS(x) <= 3` as a bound on x. A constant lower bound under a `when` replaces
-//! the default floor of 0 on the instances its rows reach before any pass reads the box. A product has no default
-//! floor, so it is floored at its factor's once those floors stand, and a SUM or MAX helper over non-negative
+//! propagation reads `aux >= inner` of `ABS(x) <= 3` as a bound on x. A lower bound that is data or stands under a
+//! `when` replaces the default floor of 0 on the instances its rows reach before any pass reads the box. A product has
+//! no default floor, so it is floored at its factor's once those floors stand, and a SUM or MAX helper over non-negative
 //! decisions is floored by its members' reach: both are then non-negative terms of a budget row, from which the
 //! propagation derives a finite top for a decision with none. Only provably implied bounds are applied.
 void PrepareModel(SolverInput &input, const VarIndexer &var_indexer, const vector<DecideBoundBox> &boxes);

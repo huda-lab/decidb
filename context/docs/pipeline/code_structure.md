@@ -123,7 +123,7 @@ Stage numbers refer to the stage table in [`../README.md`](../README.md).
 | `decidb/formulation/linearization_minmax.cpp` | 06 | MIN/MAX: the extremum link of every helper |
 | `decidb/formulation/linearization_not_equal.cpp` | 06 | `<>` collapse and Big-M disjunction |
 | `decidb/formulation/linearization_bilinear_abs.cpp` | 06 | McCormick and ABS rows |
-| `decidb/formulation/instance_floors.cpp` | 06 | The instances whose default floor of 0 a constant lower bound under a `when` replaces |
+| `decidb/formulation/instance_floors.cpp` | 06 | The instances whose default floor of 0 a clause's lower bound replaces |
 | `decidb/formulation/linearization_reducer_value.cpp` | 06 | The value rewrite's helpers that keep a column: their boxes and definitions |
 | `decidb/solver/decide_solve.cpp` | 07 | `SolveDecide`: the solve options, the solve, and a time limit's prompt to continue or incumbent |
 | `decidb/solver/ilp_solver.cpp` | 07 | Dispatch, INF_OR_UNBD probe, ray attachment |

@@ -669,8 +669,8 @@ ENERGY, KEEP, MEMBER, SHARE, Q = Var("e"), Var("keep"), Var("m"), Var("quantity"
 DAILY = Var("exp_daily")
 #: What each time slot is out of balance by.
 IMBALANCE = minimize(total(Abs(total(ENERGY, by=("tid",))), per=("tid",)))
-#: Flexible loads. A bound read from data does not lower a decision's default floor of 0 (guide §2), so none is negative.
-F_IN = """CREATE TEMP TABLE f_in AS FROM (VALUES (1, 1, 0, 4), (2, 1, 2, 6), (3, 2, 1, 3), (4, 2, 0, 2))
+#: Flexible loads, two of which can produce: a load's lower bound read from data replaces the default floor of 0 (D41).
+F_IN = """CREATE TEMP TABLE f_in AS FROM (VALUES (1, 1, -4, 4), (2, 1, 2, 6), (3, 2, -3, -1), (4, 2, 0, 2))
     t(fid, tid, e_l, e_h);"""
 ORDERS = """CREATE TEMP TABLE lineitem AS FROM (VALUES (1, 1, 1, 30), (1, 2, 1, 40), (2, 1, 2, 20), (2, 3, 1, 25))
         t(ok, pk, sk, quant);
@@ -715,7 +715,7 @@ SOLVEDB = {
         F_IN,
         "SELECT * FROM f_in",
         ("fid",),
-        [Decision("e", var_type=REAL)],
+        [Decision("e", var_type=REAL, lb=float("-inf"))],
         between(ENERGY, Col("e_l"), Col("e_h")),
         IMBALANCE,
     ),
@@ -723,7 +723,7 @@ SOLVEDB = {
         F_IN,
         "SELECT * FROM f_in",
         ("fid",),
-        [Decision("e")],
+        [Decision("e", lb=float("-inf"))],
         [*between(ENERGY, Col("e_l"), Col("e_h")), clause(le(total(ENERGY, by=("fid",)), 100))],
         IMBALANCE,
     ),

@@ -3,7 +3,7 @@
 //
 // src/decidb/formulation/instance_floors.cpp
 //
-// The instances of a decision whose default floor of 0 a constant lower bound under a `when` replaces. See
+// The instances of a decision whose default floor of 0 a clause's lower bound replaces. See
 // ilp_linearization.hpp.
 //
 //===----------------------------------------------------------------------===//

@@ -101,9 +101,9 @@ that admits a new shape teaches a reader to read it or to return false.
 - A per-row comparison carries the solver path's own reading of it (`DecideReadSingletonRow`): `singleton_row` when it
   is a bound on one decision, and `bound`, the interval of values it admits as DuckDB evaluates the comparison (D64).
   `variable_bound` is set when the solver path folds it into its decision's box instead of emitting a model row (an
-  unconditional bound whose ends fold at plan time, in any spelling, D41). Such a bound replaces the variable's default
-  lower bound of 0. A constant lower bound under a `when` replaces it on the rows the `when` keeps
-  (`DecideSingletonRow::LiftsDefaultFloor`); every other bound only intersects with it. Direct rules run before the
+  unconditional bound whose ends fold at plan time, in any spelling, D41). A lower one replaces the variable's
+  default lower bound of 0. One that is data or stands under a `when` replaces it on the rows it has a value on
+  (`DecideSingletonRow::LiftsDefaultFloor`, `DirectClauseHasBound`). Direct rules run before the
   MIN/MAX rewrite marks an easy extremum, so only a per-row bound reads here.
 - A SUM skips a row whose data is NULL. The clause reader takes the NULL tests canonicalization added
   (`BoundDecideNullTestExpression`) out of the part's `when` and guards each coefficient with them: the coefficient

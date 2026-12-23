@@ -104,12 +104,13 @@ inside an ordinary SQL subquery written in the clause is refused.
   a 32-bit column could truncate a legitimate optimum. A whole-number answer beyond 2^53 is refused rather than
   rounded.
 - **Signed variables.** 0 is a *default* lower bound for `INT` and `REAL`, not a floor. A variable becomes signed when
-  the query bounds it alone below zero, read by value: `x >= -K` in any affine spelling with constants known before
-  the query runs (`x - 1 >= -3`, `2 * x >= -4`, `-x <= 2`), `x BETWEEN -K AND K`, an easy `min(x) >= -K` (§5), or a
-  negative literal in an `IN` domain. Such a bound replaces the default on the rows it keeps: under `when p:` (or a
+  the query gives it a lower bound below zero, read by value, a constant or data alike: `x >= -K` or `x >= lo` in any
+  affine spelling (`x - 1 >= -3`, `2 * x >= lo`, `-x <= 2`), `x BETWEEN lo AND hi`, an easy `min(x) >= -K` (§5), or a
+  negative value in an `IN` domain. The bound replaces the default on the rows it has a value on: under `when p:` (or a
   reducer's own filter) the rows `p` keeps take the written floor and the other rows keep 0, so
-  `when g = 'A': x >= -5` lets `x` reach -5 on the rows of `A` alone. A keyed or query-wide decision is signed when any
-  row it reads is kept. A bound whose other side is data (`x >= w - 4`) is a row, not a floor. There is no free (−∞)
+  `when g = 'A': x >= -5` lets `x` reach -5 on the rows of `A` alone, and a row whose `lo` is NULL has no bound and
+  keeps 0. A keyed or query-wide decision is signed when any row it reads is. A coefficient read from data
+  (`w * x >= -4`) picks the side by its sign on each row, so such a bound leaves the default. There is no free (−∞)
   domain to declare: a two-sided-unbounded variable is the case most likely to make a model unbounded, so a signed
   variable has a finite lower bound unless the query writes `-1e30` or below, which is no bound (D41).
 

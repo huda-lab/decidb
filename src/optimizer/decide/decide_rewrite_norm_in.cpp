@@ -149,6 +149,17 @@ void DecideOptimizer::RewriteNorm(LogicalDecide &decide) {
 	});
 }
 
+//! The least value of an IN's domain, over the row; NULL where a value is, as the IN has no value there.
+static unique_ptr<Expression> LeastOfDomain(ClientContext &context, const BoundOperatorExpression &in) {
+	ExpressionBuilder calc(context);
+	vector<ExprPtr> values, missing;
+	for (idx_t i = 1; i < in.children.size(); i++) {
+		values.push_back(calc.Cast(calc.Of(*in.children[i]), LogicalType::DOUBLE));
+		missing.push_back(calc.IsNull(values.back()));
+	}
+	return calc.Out(calc.If(calc.Any(missing), calc.Constant(Value(LogicalType::DOUBLE)), calc.Min(values)));
+}
+
 void DecideOptimizer::RewriteInDomain(LogicalDecide &decide) {
 	vector<BoundDecideClause> generated;
 	idx_t in_counter = 0;
@@ -231,10 +242,12 @@ void DecideOptimizer::RewriteInDomain(LogicalDecide &decide) {
 		}
 		emit(make_uniq<BoundComparisonExpression>(ExpressionType::COMPARE_EQUAL, std::move(linking),
 		                                          make_uniq<BoundConstantExpression>(Value::INTEGER(0))));
-		if (all_constant && min_value < 0.0) {
+		// The least value is a lower bound, which replaces the decision's default floor of 0 (D41).
+		if (!all_constant || min_value < 0.0) {
+			unique_ptr<Expression> least = all_constant ? make_uniq<BoundConstantExpression>(Value::DOUBLE(min_value))
+			                          : LeastOfDomain(optimizer.context, in);
 			emit(make_uniq<BoundComparisonExpression>(ExpressionType::COMPARE_GREATERTHANOREQUALTO,
-			                                          in.children[0]->Copy(),
-			                                          make_uniq<BoundConstantExpression>(Value::DOUBLE(min_value))));
+			                                          in.children[0]->Copy(), std::move(least)));
 		}
 	};
 	for (auto &clause : decide.bound.clauses)

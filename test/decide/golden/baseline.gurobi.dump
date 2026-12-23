@@ -1922,10 +1922,10 @@ num_rows: 5
 num_qrows: 0
 num_genconstrs: 0
 num_indconstrs: 0
-col 0: lb=0 ub=100 int=1 bin=0 obj=10
-col 1: lb=0 ub=100 int=1 bin=0 obj=20
-col 2: lb=0 ub=100 int=1 bin=0 obj=30
-col 3: lb=0 ub=100 int=1 bin=0 obj=40
+col 0: lb=2 ub=100 int=1 bin=0 obj=10
+col 1: lb=2 ub=100 int=1 bin=0 obj=20
+col 2: lb=2 ub=100 int=1 bin=0 obj=30
+col 3: lb=2 ub=100 int=1 bin=0 obj=40
 row 0: sense=> rhs=2 nnz=1 | 0:1
 row 1: sense=> rhs=3 nnz=1 | 1:1
 row 2: sense=> rhs=4 nnz=1 | 2:1

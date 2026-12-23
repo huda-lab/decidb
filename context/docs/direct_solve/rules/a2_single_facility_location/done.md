@@ -12,13 +12,12 @@ One `REAL` decision shared by many rows, query-wide (`per ():`) or keyed (`per k
   for a relation (`per D:`) takes NULL as a value of its own. The rule reads the keyed scope's key as
   `DirectKeyElement`s (`DirectReadKey`, the same reader as for a `by` key), and the plan partitions by it through
   `DirectProjectScope`.
-- **The interval.** Per class, the decision's box (the default floor of 0 or a written constant lower bound, and a
+- **The interval.** Per class, the decision's box (the default floor of 0 or a written lower bound, and a
   constant upper bound) tightened by every bound clause: `MAX` of each clause's lower ends and `MIN` of its upper ends
   over the rows of the class it keeps, in the class plan's hash aggregate. Constant and data bounds are one reading; a constant
   folds. As on the solver path, a NULL bound is skipped, an infinite bound in the open direction is no bound, an
-  upper bound of `-inf` is infeasible, and a data lower bound does not lift the default floor of 0. A constant lower
-  bound under a `when` lifts the floor for the whole class when some row of the class keeps it (`DirectStaticFloor`
-  over a per-class `bool_or`).
+  upper bound of `-inf` is infeasible. A lower bound that is data or stands under a `when` lifts the default floor of 0
+  for the whole class when some row of the class has it (`DirectStaticFloor` over a per-class `bool_or`).
 - **The objective.** One part holding one loss of `w*c + t`, where the slope `w` folds to a nonzero constant
   (`DirectFoldConstantSum`) and `t` is a value of the source row; an objective `when` and the reducer's own `when`
   choose the rows the loss reads. `POWER(c - v, 2)`, `POWER(v - c, 2)`, `POWER(2 * c - v, 2)`, `3 * SUM(...) / 2`,

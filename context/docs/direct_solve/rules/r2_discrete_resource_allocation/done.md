@@ -10,7 +10,7 @@ One `INT` decision on each row (`DirectIsOneRowDecision`), with:
 
 - **A box.** Per-row bounds from `DirectReadBounds`, constants or values of the row, the default `[0, ∞)` included,
   and infinite ends (D5). The solver path folds a bound into whole ends before any rule reads it, so `x <= 2.5` is
-  `x <= 2`, and a bound read from a column never lowers the default floor of 0.
+  `x <= 2`. A lower bound read from a column replaces the default floor of 0 on the rows it has a value on.
 - **One budget, in any scope.** `L <= SUM(c*x) <= U` in any spelling (`<=`, `>=`, `=`, `BETWEEN`, `<`, `>`, clauses
   written apart), the only aggregate clauses, over every row, per `by` group, `per K:` or under a `when` (outside or
   inside the sum), with limits constant or read from the data (the tightest of a group's applies). Each limit is

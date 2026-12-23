@@ -120,6 +120,8 @@ DATA_LIMITS = (
 # A lower limit read from the data: the tightest of a group, its largest, applies.
 DATA_LOWER = (_row(1, 1.0, k="a", l=6.0), _row(2, 2.0, k="a", l=5.0), _row(3, 3.0, k="b", l=None))
 # A `when` bound that lowers the floor below 0 on the rows it keeps.
+# Lower ends read from a column: below 0 on rows 1 and 3, NULL on row 2.
+BELOW_ZERO = (_row(1, -4.0, lo=-2.5), _row(2, -1.0, lo=None), _row(3, 3.0, lo=-3.0))
 WHEN_FLOOR = (_row(1, 1.0, f=True), _row(2, 2.0, f=False))
 DATA_LIMIT_UNREACHABLE = (_row(1, 4.0, k="a", l=10.0), _row(2, 8.0, k="b", l=-1.0))
 
@@ -222,7 +224,8 @@ BUDGETS = {
 
 
 def _row_ends(row):
-    return (row["lo"], row["hi"])
+    # A bound read from a column replaces the default floor of 0; a NULL bound is none, and leaves it.
+    return (0.0 if row["lo"] is None else row["lo"], row["hi"])
 
 
 BOXES = {
@@ -290,6 +293,7 @@ add("box_free", FREE, box="free", budget="ge")
 add("box_constant", THREE, box="constant")
 add("box_open_below", OPEN_BELOW)
 add("box_when_lowers_the_floor", WHEN_FLOOR, box="when_floor", budget="le_minus2")
+add("box_below_zero_from_a_column", BELOW_ZERO, budget="le_minus2")
 add("box_empty_is_infeasible", EMPTY_BOX)
 add("budget_out_of_reach_is_infeasible", NARROW, budget="ge")
 # The objective.

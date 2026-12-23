@@ -289,16 +289,14 @@ struct DecideConstraint : DecideTermLists {
 	//! DOUBLE expressions over the row and the inputs `admitted_a` and `admitted_r`, ±infinity on an open side. Null
 	//! for any other constraint. Stage 08 evaluates the inputs once on the entries its term is read on (an easy
 	//! extremum's are its reducer's members) and the ends over them; a row that is no member admits every value. The
-	//! model builder folds them into the decision's column instead of adding the row; a data bound narrows the column
-	//! and never replaces its floor of 0 (D41).
+	//! model builder folds them into the decision's column instead of adding the row.
 	unique_ptr<Expression> admitted_lower;
 	unique_ptr<Expression> admitted_upper;
 	unique_ptr<Expression> admitted_a;
 	unique_ptr<Expression> admitted_r;
-	//! The decision whose default floor of 0 this bound replaces on the rows the clause keeps, or INVALID_INDEX: a
-	//! constant lower bound under a `when` or a reducer filter (DecideSingletonRow::LiftsDefaultFloor), which
-	//! singleton-row folding does not enter. An unconditional one is folded into the decision's box and sets no field
-	//! here.
+	//! The decision whose default floor of 0 this bound replaces on the rows the clause has a bound on, or
+	//! INVALID_INDEX: a lower bound that singleton-row folding does not enter, whose value is data or which stands
+	//! under a `when` or a reducer filter (DecideSingletonRow::LiftsDefaultFloor).
 	idx_t lifted_floor = DConstants::INVALID_INDEX;
 
 	//! An AVG under `<>` whose terms stay sums: each group's bound is multiplied by the group's count instead

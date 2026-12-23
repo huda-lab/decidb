@@ -9,7 +9,8 @@ Two to four row-scoped `REAL` decisions (D1), with:
 
 - **A finite box each.** A constant box at plan time: the default lower bound 0 or a constant, and a constant upper
   bound below 1e20. A bound read from the row may only narrow it (`x BETWEEN 0 AND 10 AND x <= cap`): an end of `inf`
-  or NULL on a row leaves the constant end, and `-inf` empties the box (D5).
+  or NULL on a row leaves the constant end, and `-inf` empties the box (D5). A lower bound read from the row beside no
+  constant one replaces the default 0, so it declines, as an upper bound read from the row alone does.
 - **No other clause.** Only the boxes; no aggregate, no `when`, no key.
 - **A multilinear objective.** `MINIMIZE` or `MAXIMIZE` of SUM parts whose terms are linear terms, constants, and at
   least one product of two linear forms in two different decisions under a data coefficient

@@ -18,8 +18,7 @@ solver). The case passes when all three agree:
   are not compared;
 - the oracle finds it infeasible: both DeciDB runs raise that error.
 
-A box read from a column never lowers the decision below its default floor of 0, as the solver path folds it; a
-constant lower bound does.
+A lower bound, constant or read from a column, replaces the decision's default floor of 0, as the solver path folds it.
 
 What a result comparison cannot see (which plan ran, EXPLAIN, prepared plans, DIAGNOSE, pruning) stays in
 `suites/direct/test_rule_conformance.py`.
@@ -99,6 +98,8 @@ ALL_CLAMPED = (_row(1, -3.0, lo=0.0, hi=5.0), _row(2, 20.0, lo=0.0, hi=5.0))
 OPEN_ABOVE = (_row(1, 4.3, hi=None), _row(2, 8.6, hi=None))
 # Negative targets under a constant box that reaches below 0.
 NEGATIVE = (_row(1, -2.4), _row(2, -1.2), _row(3, 3.7))
+# Lower ends read from a column: below 0 and fractional on row 1 (it stops at -2), NULL on row 2 (it stops at 0).
+BELOW_ZERO = (_row(1, -4.4, lo=-2.5), _row(2, -1.2, lo=None), _row(3, 3.7, lo=-3.0))
 # Linear coefficients beside the square.
 LINEAR = (_row(1, 4.0, s=2.5), _row(2, 8.0, s=-3.0), _row(3, 5.0, s=0.0))
 # Infeasible: an empty box, and a budget no assignment reaches.
@@ -296,8 +297,8 @@ BUDGETS = {
 
 
 def _row_ends(row):
-    # A bound read from a column never lowers the default floor of 0; a NULL bound is none.
-    return (max(0.0, row["lo"]) if row["lo"] is not None else 0.0, row["hi"])
+    # A bound read from a column replaces the default floor of 0; a NULL bound is none, and leaves it.
+    return (0.0 if row["lo"] is None else row["lo"], row["hi"])
 
 
 BOXES = {
@@ -374,6 +375,7 @@ add("box_free_negative_limit_does_not_bind", NEGATIVE, box="free", budget="ge_mi
 add("box_free_upper_limit_binds", NEGATIVE, box="free", budget="le_minus4")
 add("box_constant", THREE, box="constant")
 add("box_below_zero", NEGATIVE, box="below_zero", budget="le_minus4")
+add("box_below_zero_from_a_column", BELOW_ZERO, budget="le_minus4")
 add("box_empty_is_infeasible", EMPTY_BOX)
 add("box_fractional_upper_end_from_a_column", CAPPED_HALF, budget="ge7")
 add("box_fractional_lower_end_from_a_column", FLOORED_HALF, budget="le8")

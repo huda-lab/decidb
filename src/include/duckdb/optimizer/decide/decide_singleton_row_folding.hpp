@@ -40,26 +40,22 @@ struct DecideSingletonRow {
 	unique_ptr<Expression> lower;
 	unique_ptr<Expression> upper;
 	//! True when the bound folds into the decision's box (D41): the interval is known before the query runs, the
-	//! coefficient is not 0, and the side it binds is within the solvers' infinity. A folded bound replaces the default
-	//! floor of 0, while one that stays a model row only intersects with it, except a constant floor under a `when` or
-	//! a reducer filter (LiftsDefaultFloor). The fields below are set only then.
+	//! coefficient is not 0, and the side it binds is within the solvers' infinity.
 	bool folds = false;
-	//! The side the clause binds: '<' above, '>' below, '=' both.
+	//! The side the clause binds: '<' above, '>' below, '=' both. A coefficient that is not a known number, whose sign
+	//! picks the side on each row, leaves it '<'.
 	char sense = '<';
+	//! The admitted interval of a bound that folds.
 	double lower_value = 0.0;
 	double upper_value = 0.0;
-	//! True when the interval is a constant on every row the clause reads: `folds` without the reducer filter of an
-	//! easy extremum, whose rows are only the members. The other fields above are set then, as for `folds`. A filtered
-	//! easy extremum (`min(x) filter (where p) >= -5`) does not fold, since a row the filter leaves out admits every
-	//! value, but it bounds each member by a constant.
-	bool constant_on_read_rows = false;
-	//! True when the bound replaces the default floor of 0 on the rows its clause keeps: a constant lower bound (D41,
-	//! applied per row). A bound under a `when` or a reducer filter replaces it on those rows alone, so the decision's
-	//! floor is the bound's on the instances those rows reach, and 0 on the others. A data bound and an upper bound
-	//! never lift it. The solver path (DecideConstraint::lifted_floor) and direct solve (A1) both ask this, so they
+	//! True when the bound replaces the default floor of 0 on the rows its clause keeps and has a value on: a lower
+	//! bound, whether a constant or data (D41, applied per row). The decision's floor is the bound's on the instances
+	//! those rows reach, and 0 on the others: a row a `when` or a reducer filter leaves out, or whose bound is NULL.
+	//! An upper bound never lifts it, nor does one whose side is known only on each row (`price * x <= 10`). The solver
+	//! path (DecideConstraint::lifted_floor) and direct solve (DirectBoundClause::lifts_floor) both ask this, so they
 	//! cannot disagree.
 	bool LiftsDefaultFloor() const {
-		return constant_on_read_rows && sense != '<';
+		return sense != '<';
 	}
 
 	//! The admitted interval over the source row alone: the ends with `a` and `r` put in, and -infinity / +infinity on
