@@ -264,3 +264,25 @@ concurrent modifications cannot affect a running solve.
 Solver integration stays backend-agnostic: Gurobi and HiGHS must both remain valid
 implementations, and a Gurobi-only API is an accelerator with a Big-M fallback,
 never a dependency.
+
+---
+
+## 5. Where the paper describes it differently
+
+Sections 4 and 5 of the paper (`context/website/assets/DeciDB_Paper.pdf`) describe this pipeline at the level of its
+ideas. A paragraph with no row below agrees with the code. The relief query's model is Figure 9's, row for row, and
+`DIAGNOSE` returns the relations of Figures 10 and 11, with the keywords of a rebuilt repair in capitals.
+
+| Paper | Code |
+|---|---|
+| §4.1, Figure 5: the parser builds each clause's tree, with an `AND` or `UNIQUE` root | The parser keeps the clauses. Stage 05 builds the tree (`DecideTree`) at plan time, with an E node for a root. The objective is checked to be one instance when it is evaluated; a `per` on it is a syntax error |
+| §4.2: the binder expands expressions, collects like terms and records the degree | Stage 04 does it, after binding. It collects like terms and distributes known factors, and never multiplies out a product of sums or a power ([`04_canonicalizer/done.md`](04_canonicalizer/done.md) §1) |
+| §4.4.1: `DECIDE` may move below a join | It stays above the join |
+| §4.4.3: three problem classes have a rewrite | Fourteen do ([`../direct_solve/README.md`](../direct_solve/README.md)), and the paper's three take more shapes than it lists, such as weights of any sign in a fractional knapsack |
+| §4.4.3: data conditions are read from metadata, and a query that fails one keeps the solver | Metadata (`NOT NULL`, keys, statistics) removes checks. A condition on the values that it does not settle is a check inside the relational plan, on the rows it reads |
+| §4.4.3: a separable decision is one projection, with no aggregation | The values are one projection. An aggregate over them first checks that every row has an answer, so no row leaves before an error could be raised |
+| §4.5.2: instantiation introduces the auxiliary variable of an `abs` and records `y = abs(x)` | Stage 05 allocates the variable. Where the clause only pushes the value down, as in `3 * abs(x) + z <= 5`, two linear rows state it and there is no record; elsewhere the record is `SolverModel::general_constraints` |
+| §4.5.2: a function goes to a solver that supports it natively | `abs` and `<>` do. A `MIN` or `MAX` is written as linear rows on Gurobi too where that is measured faster ([`07_solver/done.md`](07_solver/done.md) § Capabilities) |
+| Figure 9: `ship` has no upper bound | The model also carries the bounds the constraints imply, here 800 |
+| §5: an infeasible or unbounded query logs and raises an exception | It raises the exception and writes no log |
+| §5: an infeasible repair changes a bound, in two stages | Where loosening bounds cannot restore feasibility, the fewest clauses are removed as well; then the paper's two stages. Among repairs of equal size the best objective wins ([`../diagnostics/infeasible/done.md`](../diagnostics/infeasible/done.md)) |

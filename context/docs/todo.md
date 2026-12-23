@@ -6,10 +6,8 @@ this file when it is empty.
 Read first: `context/website/assets/DeciDB_Paper.pdf`, `operations/todo.md`, `operations/release_workflow.md`. Checks:
 `direct_solve/framework/todo.md` § How to work any task in these todo files.
 
-## 4. Master matches the paper: everything else (parallel: PAP-7 | PAP-8 | PAP-10)
+## 4. Master matches the paper: everything else (one lane)
 - [ ] PAP-7 Move DECIDE below a join, or record the gap — operations/todo.md § PAP-7
-- [ ] PAP-8 Check the paper's sections 4 and 5 against the code — operations/todo.md § PAP-8
-- [ ] PAP-10 Commit the results behind the paper's speed figures — operations/todo.md § PAP-10
 
 ## 5. Clean up the settings (needs: 4) (one lane)
 - [ ] SET-1 Keep four settings, and name them for the user — operations/todo.md § SET-1

@@ -24,18 +24,14 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) �
 - **Options.**
   1. Build it as one transformation rule, proved from the declared keys, never from statistics.
   2. Leave the plan as it is, file the gap in `../pipeline/05_optimizer/todo.md`, and release without it.
-- **Recommendation.** Option 2 for this release. It changes plans, not answers, and no measurement says what it saves.
+- **Measured.** The same query written with `DECIDE` above the join and below it, 4M rows joined to 100K. On the fast
+  path a top-k per group takes 245 ms above and 114 ms below when two text columns of the other table are selected,
+  and 116 and 111 ms when one integer is; a fractional knapsack 431 and 351 ms, a separable query 37 and 32 ms. On
+  the solver path, at 200K rows, there is no difference. The user can write the lower form as a subquery.
+- **Recommendation.** Option 2 for this release. It changes plans, not answers; the gain needs wide columns from the
+  other table, a declared foreign key and the fast path at once.
 - **Done when.** For option 2, the gap is a task in the optimizer's todo. For option 1, plan tests cover the move and
   each condition that makes it decline.
-
-## PAP-8 — Check the paper's architecture and DIAGNOSE sections against the code
-
-- **Problem.** The tasks above come from running the paper's queries and grammar. Sections 4.1 to 4.5 and 5 also
-  describe how the system works, and no one has read them against master. Known to agree: `DIAGNOSE` on Figure 10's
-  data suggests the paper's edit and its objective, 24,425, and on Figure 11 it returns the paper's columns and row.
-- **Change.** Read each statement of sections 4 and 5 against the stage docs and the code. Each difference becomes a
-  task in the todo of the area that owns it, or a line for the owner where the paper is the one that is wrong.
-- **Done when.** Every paragraph of both sections has a verdict, and each difference is filed.
 
 ## PAP-9 — Put the paper's queries in the test suite as printed
 
@@ -49,19 +45,6 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) �
   objective is judged and not its rows.
 - **Done when.** The module passes on both solvers, and a query that fails for a reason no task covers is a strict
   xfail with a bug of its own.
-
-## PAP-10 — Commit the results behind the paper's speed figures
-
-- **Problem.** The paper reports rewrites 19 to 342 times as fast as Gurobi at 204.8M rows, with 32 threads on both
-  sides (§4.4.4). Its run, `direct_solve_20261111T053437Z.csv`, and the figure's data, `rewrite_benchmark.csv`, are in
-  `context/reference/paper/direct_solve_figure/`, which git ignores, so they exist on one machine. The committed sweep,
-  `direct_solve_20261102T124429Z.csv`, gives 7 to 277 times with 160 threads for DeciDB, and its README calls it the
-  paper's.
-- **For the owner.** Figure 6 says medians of three runs. In that file Gurobi has one run at 204.8M rows for `r1` and
-  `s1`, and `s1` is the 342.
-- **Change.** Copy both files to `benchmark/decide/results/direct_solve/`, with the run's manifest if the server still
-  has it, and correct that folder's README. No new sweep is run for this.
-- **Done when.** Each number of §4.4.4 can be computed from a committed file, and the README states the number of runs.
 
 ## PAP-11 — Bring the docs to the final paper
 
@@ -162,10 +145,9 @@ binaries and the build from source ([release_workflow.md](release_workflow.md) �
 
 - **Problem.** The page describes 1.0.0, and its testing section describes the suite before its redesign. The server
   sweep it quotes, 7 to 277 times, is not the paper's.
-- **Change.** The testing section from `../testing/README.md`, the benchmark section with the run of PAP-10, and the
-  pipeline as `../pipeline/` describes it now. Wording that says "1.0" names the release the page describes. The
+- **Change.** The testing section from `../testing/README.md`, the benchmark section with the paper's run
+  (`benchmark/decide/results/direct_solve/README.md`), and the pipeline as `../pipeline/` describes it now. Wording that says "1.0" names the release the page describes. The
   page names no source file.
-- **Needs.** PAP-10.
 - **Done when.** Each number on the page is in a committed result, and the page holds no path into the repository.
 
 ## WEB-5 — Rebuild the browser engine from the release
