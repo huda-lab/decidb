@@ -52,7 +52,8 @@
   });
 
   // a word with a menu under it: in the sheet a button beside the word shows its links; on a desktop the panel opens
-  // by hover or focus, and after Escape it stays shut until the next hover, or until focus comes back to the word
+  // by hover or focus, and after Escape it stays shut until the next hover, or until focus comes back to the word;
+  // focus on a link inside the panel goes to the word, so the reader's place is kept
   const items = [...nav.querySelectorAll('.nav__item')].filter(i => i.querySelector('.nav__menu'));
   items.forEach(item => {
     const word = item.querySelector('.nav__link');
@@ -70,7 +71,10 @@
   addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     if (isOpen()) { setOpen(false); navToggle.focus(); }
-    else if (wide.matches) items.filter(i => i.matches(':hover, :focus-within')).forEach(i => i.classList.add('is-shut'));
+    else if (wide.matches) items.filter(i => i.matches(':hover, :focus-within')).forEach(i => {
+      if (i.querySelector('.nav__menu').contains(document.activeElement)) i.querySelector('.nav__link').focus();
+      i.classList.add('is-shut');
+    });
   });
 
   // the menu beside a reading page: as the page scrolls, the section being read is marked (aria-current) and kept in

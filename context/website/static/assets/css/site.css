@@ -138,9 +138,9 @@ html:has(> body.doc-body) { scroll-padding-top: calc(var(--nav) + var(--s-4)); }
 .prose ol:not([class]) { padding-left: 1.4em; list-style: decimal; }
 .prose li + li { margin-top: var(--s-2); }
 .prose li::marker { color: var(--muted); }
-.prose a:not(.ref, .link, .anchor, p a) { text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--accent) 45%, transparent);
+.prose a:not(.ref, .link, .anchor, p a:not([class])) { text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--accent) 45%, transparent);
   text-underline-offset: 3px; text-decoration-thickness: 1px; transition: text-decoration-color var(--dur) var(--ease); }
-.prose a:not(.ref, .link, .anchor, p a):hover { text-decoration-color: var(--accent); }
+.prose a:not(.ref, .link, .anchor, p a:not([class])):hover { text-decoration-color: var(--accent); }
 .prose .lead { font-size: var(--t-lead); line-height: 1.6; }
 .prose strong { font-weight: 500; }
 /* running text keeps a reading measure; code, tables and results may use the column's full width */
