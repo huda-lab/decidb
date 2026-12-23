@@ -485,7 +485,8 @@ struct ModelRows {
 		const ConstraintProvenance &provenance;
 	};
 
-	vector<idx_t> starts {0};
+	//! `size_t`, as Gurobi's GRBXaddconstrs reads them in place
+	vector<size_t> starts {0};
 	vector<int> columns;
 	vector<double> coefficients;
 	vector<char> senses;

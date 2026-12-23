@@ -160,8 +160,8 @@ void GurobiSession::Load(const SolverModel &ilp) {
 		                            guard.env ? StringUtil::Format(": %s", api.geterrormsg(guard.env)) : string());
 	}
 	api.setintparam(guard.env, "OutputFlag", std::getenv("DECIDB_PROFILE_SOLVER_LOG") ? 1 : 0);
-	// By default a query answers with the optimum (`decide_optimality_gap` = 0), not an incumbent within Gurobi's default
-	// relative gap of 1e-4: on a 1.6M-row selection that default returned objectives up to 0.005% short of the
+	// By default a query answers with the optimum (`decide_optimality_gap` = 0), not an incumbent within Gurobi's
+	// default relative gap of 1e-4: on a 1.6M-row selection that default returned objectives up to 0.005% short of the
 	// optimum, different on every run. A user who accepts a near-optimal answer sets the gap. HiGHS reads the same
 	// value (`mip_rel_gap` in HighsSession::Load). A solve that cannot close the gap in time stops at the time limit
 	// and reports it.
@@ -230,11 +230,10 @@ void GurobiSession::Load(const SolverModel &ilp) {
 
 	phase.Next("gurobi.linear_rows");
 	const auto &rows = ilp.rows;
-	static_assert(sizeof(size_t) == sizeof(idx_t), "Gurobi reads the row starts in place");
-	error = api.Xaddconstrs(guard.model, (int)rows.Count(), rows.columns.size(),
-	                        reinterpret_cast<size_t *>(const_cast<idx_t *>(rows.starts.data())),
-	                        const_cast<int *>(rows.columns.data()), const_cast<double *>(rows.coefficients.data()),
-	                        const_cast<char *>(rows.senses.data()), const_cast<double *>(rows.bounds.data()), nullptr);
+	error =
+	    api.Xaddconstrs(guard.model, (int)rows.Count(), rows.columns.size(), const_cast<size_t *>(rows.starts.data()),
+	                    const_cast<int *>(rows.columns.data()), const_cast<double *>(rows.coefficients.data()),
+	                    const_cast<char *>(rows.senses.data()), const_cast<double *>(rows.bounds.data()), nullptr);
 	if (error) {
 		// A query never causes a load failure.
 		throw InternalException("Failed to add the constraints to Gurobi: %s", api.geterrormsg(guard.env));
