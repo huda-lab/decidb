@@ -12,9 +12,10 @@ publishing are the owner's.
 
 ## 2. Run the release workflow
 
-- **Before.** On the commit to release: the full gate and its modes, `build/release/test/unittest "[decidb]"` and
-  `python3 scripts/check_portability.py`; and `make format-check` reports `logical_operator.hpp` alone, where it now
-  reports 23 files. The owner pushes that commit, because the workflow builds what is on GitHub.
+- **Before.** The owner pushes `master`, because the workflow builds what is on GitHub. The push starts the
+  **Portability** workflow, whose Windows compile (25 minutes) has to pass first. A later change to the code means
+  running the full gate and its modes, `build/release/test/unittest "[decidb]"` and
+  `python3 scripts/check_portability.py` again.
 - **Release notes.** `x BOOL` as the spelling to write, with `x(BOOL)` going in a later release; the other spellings of
   the paper; the five new problem classes; the `DIAGNOSE` columns and the settings by old and new name; the fixes since
   1.0.0.
@@ -25,6 +26,6 @@ publishing are the owner's.
 
 ## 3. Publish
 
-- **Order.** The owner publishes the draft, which sends the wheels to PyPI, and then runs **Deploy Website** with
-  `v1.1.0`, which builds the site with that release.
+- **Order.** The owner publishes the draft, which sends the wheels to PyPI, then enables **Deploy Website** in the
+  Actions tab, where it is switched off, and runs it with `v1.1.0`, which builds the site with that release.
 - **Done when.** `pip install decidb` gives 1.1.0 and https://decidb.com/ shows the new pages.
