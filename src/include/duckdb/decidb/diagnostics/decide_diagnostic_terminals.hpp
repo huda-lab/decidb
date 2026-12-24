@@ -33,8 +33,7 @@ DecideDiagnostic UnboundedTerminal(const SolverResult &solve_result, const VarIn
 //! The infeasible terminal: formulate the repair model from `elastic` against the widened box, solve it on `backend`
 //! under `diagnostic_solve_options`, and read the least-change repair off it; the outcome alone when there is none.
 //! `backend` is the one the primary solve ran on, named at plan time. `negate_objective`: the query says MAXIMIZE.
-DecideDiagnostic InfeasibleTerminal(ClientContext &context, const ElasticFormulation &elastic,
-                                    SolverBackend backend, const SolveModelOptions &diagnostic_solve_options,
-                                    bool negate_objective);
+DecideDiagnostic InfeasibleTerminal(ClientContext &context, const ElasticFormulation &elastic, SolverBackend backend,
+                                    const SolveModelOptions &diagnostic_solve_options, bool negate_objective);
 
 } // namespace duckdb

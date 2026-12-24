@@ -274,8 +274,7 @@ bool ModelHoldsNumberOutOfRange(const SolverModel &model) {
 
 SolveModelOptions MakeDiagnosticSolveOptions(const SolveModelOptions &options) {
 	SolveModelOptions diagnostic_options;
-	diagnostic_options.time_limit_seconds =
-	    MinValue(options.time_limit_seconds, DECIDE_DIAGNOSTIC_TIME_LIMIT_SECONDS);
+	diagnostic_options.time_limit_seconds = MinValue(options.time_limit_seconds, DECIDE_DIAGNOSTIC_TIME_LIMIT_SECONDS);
 	diagnostic_options.interrupt_poll = options.interrupt_poll;
 	return diagnostic_options;
 }

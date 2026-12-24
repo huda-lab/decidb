@@ -203,10 +203,10 @@ void RefuseOpenProductFactors(const SolverInput &input, const vector<string> &va
 //! The lower envelope of every ABS (SolverInput::abs_links): its two evaluated rows, `aux >= inner` (`operand`) and
 //! `aux >= -inner` (`negated`), become rows of `input.constraints` like any clause; the link keeps the place of the
 //! first (`operand_row`), which the rows of an exact ABS are read from. Called once, as the evaluated model is handed
-//! over, before any pass reads the rows: implied-bound propagation reads `ABS(x) <= 3` as `x <= 3` through them. The pair pins `aux` from below, and to
-//! exactly |inner| where what pushes on the ABS holds it down; an exact ABS is pinned from above by EmitAbsConstraints.
-//! Refuses an envelope row that holds an aggregate as an internal error: stage 05 gives every reducer a function reads
-//! a helper decision, so the rows are read per row.
+//! over, before any pass reads the rows: implied-bound propagation reads `ABS(x) <= 3` as `x <= 3` through them. The
+//! pair pins `aux` from below, and to exactly |inner| where what pushes on the ABS holds it down; an exact ABS is
+//! pinned from above by EmitAbsConstraints. Refuses an envelope row that holds an aggregate as an internal error: stage
+//! 05 gives every reducer a function reads a helper decision, so the rows are read per row.
 void EmitAbsEnvelopes(SolverInput &input);
 
 //! Phase 1 of the ABS auxiliary formulation, and it runs before EVERY other

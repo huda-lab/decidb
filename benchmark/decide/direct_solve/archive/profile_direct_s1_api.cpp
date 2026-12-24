@@ -119,7 +119,8 @@ int main(int argc, char **argv) {
 		Connection connection(database);
 		Run(connection, "SET threads=4");
 		if (mode != "prepare") {
-			Run(connection, mode == "direct" ? "SET decide_direct_solve='require'" : "SET decide_solver='" + mode + "'");
+			Run(connection,
+			    mode == "direct" ? "SET decide_direct_solve='require'" : "SET decide_solver='" + mode + "'");
 		}
 		auto grouped = scope != "global";
 		auto local_when = scope == "grouped_local_when";

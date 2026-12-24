@@ -145,8 +145,8 @@ vector<CanonicalAtom> ReadCanonicalAtoms(const Expression &side, idx_t decide_in
 }
 
 DecideCanonicalizer::DecideCanonicalizer(ClientContext &context, idx_t decide_index, const BoundDecide &bound)
-    : context(context), decide_index(decide_index), bound(bound),
-      names {bound.source_text, bound.keyed_scopes, bound.keys} {
+    : context(context), decide_index(decide_index),
+      bound(bound), names {bound.source_text, bound.keyed_scopes, bound.keys} {
 }
 
 bool DecideCanonicalizer::ReferencesDecideVar(const Expression &expr) const {
@@ -273,9 +273,8 @@ static void CollectAbsentDecisionKeys(const Expression &expr, idx_t decide_index
 		}
 		return;
 	}
-	ExpressionIterator::EnumerateChildren(expr, [&](const Expression &child) {
-		CollectAbsentDecisionKeys(child, decide_index, bound, out);
-	});
+	ExpressionIterator::EnumerateChildren(
+	    expr, [&](const Expression &child) { CollectAbsentDecisionKeys(child, decide_index, bound, out); });
 }
 
 void DecideCanonicalizer::SkipNullData(Expression &expr) const {
@@ -839,8 +838,7 @@ void DecideCanonicalizer::DesugarNorms(unique_ptr<Expression> &expr) const {
 	DecideNorm norm;
 	if (!IsDesugarableNorm(*expr, decide_index, norm)) {
 		// A marker stands wherever a scalar may: under a comparison, `+`, `*` or a cast.
-		ExpressionIterator::EnumerateChildren(*expr,
-		                                      [&](unique_ptr<Expression> &child) { DesugarNorms(child); });
+		ExpressionIterator::EnumerateChildren(*expr, [&](unique_ptr<Expression> &child) { DesugarNorms(child); });
 		return;
 	}
 	auto &marker = expr->Cast<BoundDecideReducerExpression>();

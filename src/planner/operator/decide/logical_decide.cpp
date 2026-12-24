@@ -223,8 +223,8 @@ void BoundDecide::EnumerateExpressions(const std::function<void(unique_ptr<Expre
 	}
 	// A frame's `within` key is an entry of `keys`, enumerated with them.
 	for (auto &frame : frames) {
-		for (auto *expr : {&frame.from_offset, &frame.to_offset, &frame.stride, &frame.fallback, &frame.order,
-		                   &frame.rows}) {
+		for (auto *expr :
+		     {&frame.from_offset, &frame.to_offset, &frame.stride, &frame.fallback, &frame.order, &frame.rows}) {
 			if (*expr) {
 				callback(*expr);
 			}

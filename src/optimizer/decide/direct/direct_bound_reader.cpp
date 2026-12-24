@@ -115,8 +115,7 @@ ExprPtr DirectClauseHasBound(const ExpressionBuilder &calc, const DirectBoundCol
 	return calc.Not(calc.IsNull(calc.Col(LogicalType::DOUBLE, columns.rhs)));
 }
 
-ExprPtr DirectStaticFloor(const ExpressionBuilder &calc, double static_lower,
-                          const vector<ExprPtr> &lifted) {
+ExprPtr DirectStaticFloor(const ExpressionBuilder &calc, double static_lower, const vector<ExprPtr> &lifted) {
 	if (lifted.empty()) {
 		return calc.Num(static_lower);
 	}

@@ -699,8 +699,8 @@ private:
 			entry.atom = atom;
 			const Expression *read = StripCastsForIdentity(*lowered);
 			if (atom.scaled) {
-				read = StripCastsForIdentity(
-				    *read->Cast<BoundFunctionExpression>().children[atom.scale.aggregate_child]);
+				read =
+				    StripCastsForIdentity(*read->Cast<BoundFunctionExpression>().children[atom.scale.aggregate_child]);
 			}
 			const bool reducer = atom.scaled || UnwrapDecideCasts(*atom.term, op.decide_index)->GetExpressionClass() ==
 			                                        ExpressionClass::BOUND_DECIDE_REDUCER;

@@ -425,10 +425,10 @@ TEST_CASE("Parsed frame selectors survive ToString and binary round trips", "[de
 	const string base = "sum(from previous to next: x) over (t.period)";
 	for (auto &other :
 	     {"sum(from 2 previous to next: x) over (t.period)", "sum(from previous to t.a next: x) over (t.period)",
-	      "sum(from previous to last: x) over (t.period)",
-	      "sum(from previous to next every 2: x) over (t.period)", "sum(from previous to next all: x) over (t.period)",
-	      "sum(from previous to next else 0: x) over (t.period)", "avg(from previous to next: x) over (t.period)",
-	      "sum(from previous to next: x) over (t.period desc)", "sum(from previous to next: x) over (t.period cyclic)",
+	      "sum(from previous to last: x) over (t.period)", "sum(from previous to next every 2: x) over (t.period)",
+	      "sum(from previous to next all: x) over (t.period)", "sum(from previous to next else 0: x) over (t.period)",
+	      "avg(from previous to next: x) over (t.period)", "sum(from previous to next: x) over (t.period desc)",
+	      "sum(from previous to next: x) over (t.period cyclic)",
 	      "sum(from previous to next: x) over (t.period within t.a)", "sum(from previous to next: x) over (t.other)"}) {
 		INFO(other);
 		REQUIRE(!frame_of(base)->Equals(*frame_of(other)));

@@ -246,7 +246,7 @@ void DecideOptimizer::RewriteInDomain(LogicalDecide &decide) {
 		// The least value is a lower bound, which replaces the decision's default floor of 0 (D41).
 		if (!all_constant || min_value < 0.0) {
 			unique_ptr<Expression> least = all_constant ? make_uniq<BoundConstantExpression>(Value::DOUBLE(min_value))
-			                          : LeastOfDomain(optimizer.context, in);
+			                                            : LeastOfDomain(optimizer.context, in);
 			emit(make_uniq<BoundComparisonExpression>(ExpressionType::COMPARE_GREATERTHANOREQUALTO,
 			                                          in.children[0]->Copy(), std::move(least)));
 		}

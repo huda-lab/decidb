@@ -160,8 +160,7 @@ TEST_CASE("DeciDB ABS rows are stated from the envelope rows", "[decidb][formula
 		EmitAbsEnvelopes(open);
 		auto open_indexer = VarIndexer::Build(open);
 		DeriveAbsAuxiliaryBounds(open, open_indexer);
-		CHECK_NOTHROW(
-		    EmitAbsConstraints(open, open_indexer, names, NativeConstructPolicy {false, false, false}));
+		CHECK_NOTHROW(EmitAbsConstraints(open, open_indexer, names, NativeConstructPolicy {false, false, false}));
 		CHECK(open.upper_bounds[1] == 1e30); // left open: a reader that needs the box refuses it
 	}
 

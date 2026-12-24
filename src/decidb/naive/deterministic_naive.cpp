@@ -376,8 +376,8 @@ bool HighsSession::Load(const SolverModel &model, SolverResult &not_loaded) {
 	//===--------------------------------------------------------------------===//
 
 	highs.setOptionValue("log_to_console", std::getenv("DECIDB_PROFILE_SOLVER_LOG") != nullptr);
-	// The gap the user accepts (`decide_optimality_gap`, default 0: the optimum, not HiGHS's default incumbent within 1e-4);
-	// Gurobi's `MIPGap` is set the same way.
+	// The gap the user accepts (`decide_optimality_gap`, default 0: the optimum, not HiGHS's default incumbent within
+	// 1e-4); Gurobi's `MIPGap` is set the same way.
 	highs.setOptionValue("mip_rel_gap", mip_gap);
 	// The tolerances DeciDB defines (decide_numeric_policy.hpp), which the large-number warning reads too. A bound
 	// within the integrality tolerance of a whole number is read as it (see the integer columns below).

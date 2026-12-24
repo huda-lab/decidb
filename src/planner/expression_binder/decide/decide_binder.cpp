@@ -211,9 +211,9 @@ struct ScopePlacement {
 static const char *const IN_SCOPE = "when, per and by";
 static const char *const IN_FRAME = "a frame's offset, order key and within";
 
-//! A `when` condition, a key, a `by` key and a frame's offsets and order key, `where`: data only. They select the rows a
-//! scope or a frame reads, so they hold no window function, reducer or frame selector (D80), which read rows not chosen
-//! yet, and no `when`, `per` or `by`.
+//! A `when` condition, a key, a `by` key and a frame's offsets and order key, `where`: data only. They select the rows
+//! a scope or a frame reads, so they hold no window function, reducer or frame selector (D80), which read rows not
+//! chosen yet, and no `when`, `per` or `by`.
 static void ValidateData(const ParsedExpression &expr, const ScopePlacement &placement, const char *where) {
 	auto decision = FindDecision(expr, placement.variables);
 	if (!decision) {

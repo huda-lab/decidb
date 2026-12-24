@@ -19,8 +19,8 @@
 namespace duckdb {
 
 DecideShapeCheck::DecideShapeCheck(ClientContext &context, idx_t decide_index, const BoundDecide &bound)
-    : context(context), decide_index(decide_index), bound(bound),
-      names {bound.source_text, bound.keyed_scopes, bound.keys} {
+    : context(context), decide_index(decide_index),
+      bound(bound), names {bound.source_text, bound.keyed_scopes, bound.keys} {
 }
 
 void DecideShapeCheck::Refuse(const Expression &term, const string &problem) const {

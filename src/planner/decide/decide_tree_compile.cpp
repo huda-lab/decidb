@@ -376,9 +376,8 @@ public:
 		for (auto index : tree.frame_nodes) {
 			auto &node = tree.nodes[index]->Cast<DecideFrameNode>();
 			for (auto *count : op.bound.frames[node.frame].Counts()) {
-				node.counts.push_back(
-				    count ? Push(index, DecideProgramRole::VALUE, Translate(index, *count), *count)
-				          : DConstants::INVALID_INDEX);
+				node.counts.push_back(count ? Push(index, DecideProgramRole::VALUE, Translate(index, *count), *count)
+				                            : DConstants::INVALID_INDEX);
 			}
 		}
 		auto &columns = tree.frame_reads.columns;

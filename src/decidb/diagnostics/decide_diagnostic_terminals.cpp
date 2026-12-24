@@ -152,9 +152,8 @@ DecideDiagnostic UnboundedTerminal(const SolverResult &solve_result, const VarIn
 	                                                                               : "unbounded");
 }
 
-DecideDiagnostic InfeasibleTerminal(ClientContext &context, const ElasticFormulation &elastic,
-                                    SolverBackend backend, const SolveModelOptions &diagnostic_solve_options,
-                                    bool negate_objective) {
+DecideDiagnostic InfeasibleTerminal(ClientContext &context, const ElasticFormulation &elastic, SolverBackend backend,
+                                    const SolveModelOptions &diagnostic_solve_options, bool negate_objective) {
 	auto solve_diagnostic_model = [backend, diagnostic_solve_options](const SolverModel &m) {
 		SolverResult result;
 		try {

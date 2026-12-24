@@ -359,10 +359,9 @@ void PhysicalDecide::ReportSkippedInstances(const DecideGlobalSinkState &gstate)
 		}
 		const auto missing_here = distinct(counts.missing);
 		missing.emplace_back(WrittenClause(entry.first), missing_here);
-		auto account = counts.grouped == 1
-		                   ? string("its one instance has no value and is skipped")
-		                   : StringUtil::Format("%llu of %llu instances have no value and are skipped", skipped,
-		                                        counts.grouped);
+		auto account = counts.grouped == 1 ? string("its one instance has no value and is skipped")
+		                                   : StringUtil::Format("%llu of %llu instances have no value and are skipped",
+		                                                        skipped, counts.grouped);
 		if (missing_here > 0) {
 			account += StringUtil::Format(", %llu for missing data", missing_here);
 		}

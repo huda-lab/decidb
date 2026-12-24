@@ -91,8 +91,8 @@ TEST_CASE("DeciDB solver registry", "[decidb][solver][registry]") {
 	}
 }
 
-// DuckDB stores a setting given when the database opens without running its callback, so the query that reads it is what
-// refuses a value out of its range (decide_settings.cpp).
+// DuckDB stores a setting given when the database opens without running its callback, so the query that reads it is
+// what refuses a value out of its range (decide_settings.cpp).
 TEST_CASE("DeciDB settings given when the database opens", "[decidb][settings]") {
 	struct Case {
 		const char *name;

@@ -74,19 +74,20 @@ static void SolverSetCallback(ClientContext &, SetScope, Value &parameter) {
 }
 
 void RegisterDecideSettings(DBConfig &config) {
-	config.AddExtensionOption("decide_solver",
-	                          "How a DECIDE query is answered: auto (default) computes the answer without a solver where "
-	                          "it can, and otherwise uses Gurobi if it is installed, else HiGHS; gurobi or highs always "
-	                          "uses that solver.",
-	                          LogicalType::VARCHAR, Value("auto"), SolverSetCallback);
-	config.AddExtensionOption("decide_time_limit",
-	                          "The seconds one solve of a DECIDE query may run. A solve that reaches it stops.",
-	                          LogicalType::DOUBLE, Value::DOUBLE(DECIDE_DEFAULT_TIME_LIMIT_SECONDS),
-	                          TimeLimitSetCallback);
-	config.AddExtensionOption("decide_optimality_gap",
-	                          "How far from the best possible the answer of a DECIDE query may be, as a fraction of it. "
-	                          "0 (default) returns the best; 1e-4 accepts an answer within 0.01% of it.",
-	                          LogicalType::DOUBLE, Value::DOUBLE(0.0), OptimalityGapSetCallback);
+	config.AddExtensionOption(
+	    "decide_solver",
+	    "How a DECIDE query is answered: auto (default) computes the answer without a solver where "
+	    "it can, and otherwise uses Gurobi if it is installed, else HiGHS; gurobi or highs always "
+	    "uses that solver.",
+	    LogicalType::VARCHAR, Value("auto"), SolverSetCallback);
+	config.AddExtensionOption(
+	    "decide_time_limit", "The seconds one solve of a DECIDE query may run. A solve that reaches it stops.",
+	    LogicalType::DOUBLE, Value::DOUBLE(DECIDE_DEFAULT_TIME_LIMIT_SECONDS), TimeLimitSetCallback);
+	config.AddExtensionOption(
+	    "decide_optimality_gap",
+	    "How far from the best possible the answer of a DECIDE query may be, as a fraction of it. "
+	    "0 (default) returns the best; 1e-4 accepts an answer within 0.01% of it.",
+	    LogicalType::DOUBLE, Value::DOUBLE(0.0), OptimalityGapSetCallback);
 	config.AddExtensionOption("diagnose_detail",
 	                          "What DIAGNOSE reports for a query with no solution: summary (default) gives one repair "
 	                          "per clause, full gives one per row or group that needs it.",

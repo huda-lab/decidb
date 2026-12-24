@@ -28,8 +28,8 @@ static bool MayBeNull(ClientContext &context, const DirectSourceFacts &source, c
 //! Leaves each bound reducer's value in `expr` without the test that its row is in a group of the reducer's key
 //! (RhsBoundRewriter::InKey) where the key holds no NULL, so that every row is.
 static void DropKeyTests(ClientContext &context, const DirectSourceFacts &source, unique_ptr<Expression> &expr) {
-	ExpressionIterator::EnumerateChildren(
-	    *expr, [&](unique_ptr<Expression> &child) { DropKeyTests(context, source, child); });
+	ExpressionIterator::EnumerateChildren(*expr,
+	                                      [&](unique_ptr<Expression> &child) { DropKeyTests(context, source, child); });
 	if (expr->GetExpressionClass() != ExpressionClass::BOUND_CASE) {
 		return;
 	}
@@ -226,8 +226,8 @@ DirectSkippedInstances::DirectSkippedInstances(ClientContext &context, const Log
 		}
 		// A class whose rows are in no group of the `by` key holds an instance with no value.
 		for (auto &element : as_written.by) {
-			loses = loses || (!as_written.classes.empty() && element.no_group &&
-			                  MayBeNull(context, source, *element.grouping));
+			loses = loses ||
+			        (!as_written.classes.empty() && element.no_group && MayBeNull(context, source, *element.grouping));
 		}
 		if (loses || !comparison.data.empty()) {
 			as_written.comparisons.push_back(std::move(comparison));
@@ -441,9 +441,9 @@ private:
 
 	//! COUNT of the rows where `condition` holds.
 	unique_ptr<Expression> CountWhere(const ExprPtr &condition) const {
-		return DirectHashAggregate(optimizer, calc, "count",
-		                           calc.If(condition, calc.Constant(Value::INTEGER(1)),
-		                                   calc.Constant(Value(LogicalType::INTEGER))));
+		return DirectHashAggregate(
+		    optimizer, calc, "count",
+		    calc.If(condition, calc.Constant(Value::INTEGER(1)), calc.Constant(Value(LogicalType::INTEGER))));
 	}
 
 	//! Sets a one-row aggregate of `rows` beside the counts made so far; returns its table index.
@@ -582,13 +582,13 @@ private:
 		for (auto &element : clause.classes) {
 			classes.Group(calc.Out(Over(*element.grouping)));
 		}
-		auto reaches = calc.Col(LogicalType::BOOLEAN, classes.Add(DirectHashAggregate(
-		                                                  optimizer, calc, "bool_or", calc.Not(InNoGroup(clause.by)))));
+		auto reaches =
+		    calc.Col(LogicalType::BOOLEAN,
+		             classes.Add(DirectHashAggregate(optimizer, calc, "bool_or", calc.Not(InNoGroup(clause.by)))));
 		rows = classes.Finish(std::move(rows));
 		vector<unique_ptr<Expression>> classes_counted;
 		classes_counted.push_back(CountWhere(calc.Not(reaches)));
-		return calc.Add(count,
-		                calc.Col(LogicalType::BIGINT, ColumnBinding(AddCounts(std::move(classes_counted)), 0)));
+		return calc.Add(count, calc.Col(LogicalType::BIGINT, ColumnBinding(AddCounts(std::move(classes_counted)), 0)));
 	}
 };
 
