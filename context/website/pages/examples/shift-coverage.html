@@ -24,9 +24,11 @@ INSERT INTO Availability VALUES
 <h2>The query</h2>
 <!--query dec="on_duty" on="on_duty"-->SELECT nurse, shift, on_duty
 FROM Availability
+
 DECIDE on_duty BOOL
-SUCH THAT per shift: SUM(on_duty) by (shift) = 1
-      AND per nurse: SUM(on_duty) by (nurse) <= 1
+SUCH THAT
+  per shift: SUM(on_duty) by (shift) = 1
+  AND per nurse: SUM(on_duty) by (nurse) <= 1
 ORDER BY shift, nurse;<!--/query-->
 
 <h2>What each part does</h2>

@@ -3,7 +3,22 @@
     <a class="skip-link" href="#top">Skip to content</a>
     <a class="nav__logo" href="{{root}}index.html"><img class="logo logo--light" src="{{root}}assets/images/logo.svg" alt="DeciDB" width="140" height="42"><img class="logo logo--dark" src="{{root}}assets/images/logo-dark.svg" alt="DeciDB" width="140" height="42" loading="lazy"><img class="logo logo--mark" src="{{root}}assets/images/mark.svg" alt="DeciDB" width="40" height="32" loading="lazy"></a>
     <nav class="nav__links" aria-label="Main">
-      <div class="nav__item nav__item--docs"><a class="nav__link" href="{{root}}docs/sql-users.html"{{at:docs}}>Documentation <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a><div class="nav__menu"><div class="wrap"><div class="menu-col"><a href="{{root}}docs/sql-users.html">For SQL users<span>The language, the results, and what to do when there is no answer</span></a><a href="{{root}}docs/developers.html">For developers<span>The architecture, how each rewrite works, the tests and the benchmarks</span></a></div></div></div></div><div class="nav__item"><a class="nav__link" href="{{root}}examples.html"{{at:examples}}>Examples</a></div><div class="nav__item"><a class="nav__link" href="{{root}}about.html"{{at:about}}>About</a></div>
+      <div class="nav__item nav__item--docs"><a class="nav__link" href="{{root}}docs/sql-users.html"{{at:docs}}>Documentation <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <div class="nav__menu">
+          <div class="menu-col">
+            <a href="{{root}}docs/sql-users.html">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>
+              For SQL users<span>Write queries and understand the results</span>
+            </a>
+            <a href="{{root}}docs/developers.html">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>
+              For developers<span>Explore the engine, rewrites and tests</span>
+            </a>
+          </div>
+        </div>
+      </div>
+      <div class="nav__item"><a class="nav__link" href="{{root}}examples.html"{{at:examples}}>Examples</a></div>
+      <div class="nav__item"><a class="nav__link" href="{{root}}about.html"{{at:about}}>About</a></div>
     </nav>
     <div class="nav__actions">
       <button class="btn btn--secondary theme-toggle" type="button" aria-pressed="false" data-theme-toggle hidden><svg class="theme-toggle__sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><svg class="theme-toggle__moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg><span class="theme-toggle__label">Dark theme</span></button>

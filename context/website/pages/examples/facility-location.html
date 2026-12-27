@@ -1,5 +1,5 @@
 +++
-title = "Which depots to open"
+title = "Choose which depots to open"
 summary = "Open depots and route shipments so every customer's demand is met, paying a fixed cost for each open depot plus a cost per unit shipped."
 description = "Capacitated facility location as a DeciDB query with keyed decisions."
 filters = ["keyed", "scopes"]
@@ -33,10 +33,14 @@ INSERT INTO Routes VALUES
 FROM Routes R
 JOIN Depots D USING (depotID)
 JOIN Customers C USING (customerID)
+
 DECIDE per D: open BOOL, ship INT
-SUCH THAT per C: SUM(ship) by (C) >= C.demand
-      AND per D: SUM(ship) by (D) <= D.capacity * open
-MINIMIZE SUM(R.unit_cost * ship) + SUM(per D: D.opening_cost * open);<!--/query-->
+SUCH THAT
+  per C: SUM(ship) by (C) >= C.demand
+  AND per D: SUM(ship) by (D) <= D.capacity * open
+
+MINIMIZE SUM(R.unit_cost * ship)
+       + SUM(per D: D.opening_cost * open);<!--/query-->
 
 <h2>What each part does</h2>
 <dl class="reads">

@@ -26,10 +26,13 @@ INSERT INTO routes VALUES
 <h2>The query</h2>
 <!--query dec="ship,max_shortfall"-->SELECT r.routeID, r.regionID, g.demand, ship, max_shortfall
 FROM routes r JOIN regions g USING (regionID)
+
 DECIDE ship INT, per (): max_shortfall INT
-SUCH THAT ship <= r.capacity
-      AND SUM(ship) <= 40
-      AND per g: g.demand - SUM(ship) by (g) <= max_shortfall
+SUCH THAT
+  ship <= r.capacity
+  AND SUM(ship) <= 40
+  AND per g: g.demand - SUM(ship) by (g) <= max_shortfall
+
 MINIMIZE max_shortfall;<!--/query-->
 
 <h2>What each part does</h2>

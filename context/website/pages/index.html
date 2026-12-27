@@ -1,47 +1,67 @@
 +++
 title = "DeciDB: decision-making in your database"
-description = "DeciDB is a database that makes decisions, such as who works which shift or what to ship. Write the choice, the rules and the goal in SQL, and get the best decision back as rows."
+description = "DeciDB extends SQL with constrained optimization. Try a staffing query in your browser or explore examples in scheduling, allocation and logistics."
 +++
 <section class="opening" aria-labelledby="hero-h">
   <div class="wrap opening__grid">
     <div>
       <h1 id="hero-h">Decision-making in your database</h1>
-      <p class="opening__lead">Who works which shift? What should ship, and from where? DeciDB answers questions like
-        these from the data in your tables. Write the choice, the rules and the goal in SQL, and get the best decision
-        back as rows.</p>
-      <div class="btn-row"><a class="btn btn--primary" href="examples.html">See examples</a><a class="btn btn--secondary" href="getting-started.html#install">Install</a></div>
+      <p class="opening__lead">Who should work each shift? Which warehouse should ship each order?</p>
+      <p class="opening__lead">DeciDB extends SQL with constrained optimization. Describe your decisions,
+        constraints and objective in one query. DeciDB returns the optimal solution as a table.</p>
+      <div class="btn-row"><a class="btn btn--primary" href="examples.html">Explore examples</a><a class="btn btn--secondary" href="getting-started.html#install">Install DeciDB</a></div>
     </div>
+    <div class="demo"><p>Edit the SQL and run it directly in your browser.</p>
     <!--sql run="roster" dec="works" on="works" title="Staff every shift"-->SELECT nurse, shift, cost, works
 FROM Availability
+
 DECIDE works BOOL
 SUCH THAT
   per shift: SUM(works) by (shift) = 1
   AND per nurse: SUM(works) by (nurse) <= 1
-MINIMIZE SUM(cost * works);<!--/sql-->
+
+MINIMIZE SUM(cost * works);<!--/sql--></div>
   </div>
 </section>
 
-<section class="band" id="decisions" aria-labelledby="decisions-h">
+<section class="band" id="clauses" aria-labelledby="clauses-h">
   <div class="wrap">
-    <h2 id="decisions-h">Decisions you can make</h2>
+    <h2 id="clauses-h">How DeciQL works</h2>
+    <p class="band__lead">DeciDB builds on DuckDB. Its query language, DeciQL, adds three clauses to <code>SELECT</code>.
+      In the query above, they find the cheapest roster that covers every shift.</p>
+    <ul class="clauses">
+      <li class="clause"><code data-names="works">DECIDE works BOOL</code><h3>What to choose</h3>
+        <p>Choose yes or no for each row. Other decisions can take integer or continuous values.</p></li>
+      <li class="clause"><code data-names="works">SUCH THAT per shift: SUM(works) by (shift) = 1</code><h3>The rules</h3>
+        <p>Every shift gets one nurse. A second rule gives each nurse at most one shift.</p></li>
+      <li class="clause"><code data-names="works">MINIMIZE SUM(cost * works)</code><h3>The goal</h3>
+        <p>Minimize the total staffing cost. Use MAXIMIZE for goals such as maximizing profit.</p></li>
+    </ul>
+    <p class="band__end"><a class="link" href="docs/sql-users.html">SQL documentation{{arrow}}</a></p>
+  </div>
+</section>
+
+<section class="band band--tint" id="decisions" aria-labelledby="decisions-h">
+  <div class="wrap">
+    <h2 id="decisions-h">What you can solve</h2>
     <p class="band__lead">A decision problem has choices to make, rules to follow, and a goal that says which answer is
       best. Each of these is one query.</p>
     <div class="refs refs--3">
       <a class="ref" href="examples/diversification.html"><h3>Choose</h3>
         <p>Pick five stocks with the highest expected return, within a risk budget.</p>
-        <span class="link">A diversified portfolio</span></a>
+        <span class="link">Build a diversified portfolio</span></a>
       <a class="ref" href="examples/assignment.html"><h3>Assign</h3>
         <p>Give every task to one person, so that the skills fit best.</p>
         <span class="link">Assign people to tasks</span></a>
       <a class="ref" href="examples/fair-allocation.html"><h3>Allocate</h3>
-        <p>Split a budget so that the worst-served program gets as much as possible.</p>
+        <p>Split a budget so that the worst-served program receives the largest possible share of its need.</p>
         <span class="link">Allocate a budget fairly</span></a>
       <a class="ref" href="examples/production.html"><h3>Plan</h3>
-        <p>Set how much each plant makes, to meet demand at the lowest cost.</p>
+        <p>Decide how much each plant should produce to meet demand at minimum cost.</p>
         <span class="link">Meet demand at the lowest cost</span></a>
       <a class="ref" href="examples/facility-location.html"><h3>Locate</h3>
         <p>Open the depots that serve every customer at the lowest cost.</p>
-        <span class="link">Which depots to open</span></a>
+        <span class="link">Choose which depots to open</span></a>
       <a class="ref" href="examples/makespan.html"><h3>Balance</h3>
         <p>Spread jobs over two machines so that the busier one finishes as early as possible.</p>
         <span class="link">Balance work across machines</span></a>
@@ -50,40 +70,22 @@ MINIMIZE SUM(cost * works);<!--/sql-->
   </div>
 </section>
 
-<section class="band band--tint" id="clauses" aria-labelledby="clauses-h">
-  <div class="wrap">
-    <h2 id="clauses-h">DeciQL: SQL with three more clauses</h2>
-    <p class="band__lead">DeciDB is built on DuckDB and runs its SQL. DeciQL adds three clauses to <code>SELECT</code>.
-      In the query above, they find the cheapest roster that covers every shift.</p>
-    <ul class="clauses">
-      <li class="clause"><code data-names="works">DECIDE works BOOL</code><h3>What to choose</h3>
-        <p>A yes or no for each row. It can also be a whole number or an amount.</p></li>
-      <li class="clause"><code data-names="works">SUCH THAT per shift: SUM(works) by (shift) = 1</code><h3>The rules</h3>
-        <p>Every shift gets one nurse. A second rule gives each nurse at most one shift.</p></li>
-      <li class="clause"><code data-names="works">MINIMIZE SUM(cost * works)</code><h3>The goal</h3>
-        <p>Of all the rosters that follow the rules, take the cheapest. MAXIMIZE asks for the most instead.</p></li>
-    </ul>
-    <p class="band__end"><a class="link" href="docs/sql-users.html">Learn the language{{arrow}}</a></p>
-  </div>
-</section>
-
 <section class="band" id="rewriting" aria-labelledby="rewriting-h">
   <div class="wrap pair">
     <div>
       <h2 id="rewriting-h">Some problems need no solver</h2>
-      <p class="band__lead">Choosing the best rows under a set of limits usually takes an optimization solver. Fourteen
-        kinds of problem have an exact answer that sorting, ranking and totals can compute, and DeciDB answers those
-        without one.</p>
+      <p class="band__lead">DeciDB recognizes 14 classes of optimization problems it can solve exactly
+        using database operations such as sorting, ranking and aggregation. These queries run without an optimization solver.</p>
       <p class="band__end"><a class="link" href="docs/sql-users.html#no-solver">The fourteen problem classes{{arrow}}</a>
         <a class="link" href="docs/developers.html#rules">How each one is rewritten{{arrow}}</a></p>
     </div>
     <table class="answers">
       <thead><tr><th>You ask for</th><th>DeciDB runs</th></tr></thead>
       <tbody>
-        <tr><th scope="row">The best two films per genre</th><td>a ranking</td></tr>
-        <tr><th scope="row">As many tickets as fit the sprint</th><td>a sort and a running total</td></tr>
-        <tr><th scope="row">A fair split of a budget</th><td>a few sums</td></tr>
-        <tr><th scope="row">Anything else</th><td>a solver: HiGHS, included, or Gurobi</td></tr>
+        <tr><th scope="row">The best two films per genre</th><td>Ranking within each group</td></tr>
+        <tr><th scope="row">As many tickets as fit the sprint</th><td>Sorting and a running total</td></tr>
+        <tr><th scope="row">Allocate a budget fairly</th><td>Aggregation</td></tr>
+        <tr><th scope="row">Other supported problems</th><td>Built-in HiGHS or optional Gurobi</td></tr>
       </tbody>
     </table>
   </div>
@@ -91,17 +93,20 @@ MINIMIZE SUM(cost * works);<!--/sql-->
 
 <section class="band band--tint" id="diagnose" aria-labelledby="diagnose-h">
   <div class="wrap">
-    <h2 id="diagnose-h">When no answer fits</h2>
+    <h2 id="diagnose-h">When no solution exists</h2>
     <p class="band__lead">This query asks for two nurses on every shift, but each of the three nurses can work only one.
-      <code>DIAGNOSE</code> finds the smallest change that gives an answer.</p>
+      <code>DIAGNOSE</code> identifies conflicting constraints and suggests how to relax them to make the query feasible.</p>
     <!--sql run="roster" dec="repair,objective" title="A query with no answer"-->DIAGNOSE
 SELECT nurse, shift, cost, works
 FROM Availability
+
 DECIDE works BOOL
 SUCH THAT
   per shift: SUM(works) by (shift) = 2
   AND per nurse: SUM(works) by (nurse) <= 1
+
 MINIMIZE SUM(cost * works);<!--/sql-->
-    <p class="band__end"><a class="link" href="docs/sql-users.html#diagnose">How to use DIAGNOSE{{arrow}}</a></p>
+    <p class="band__end"><a class="link" href="docs/sql-users.html#diagnose">How to use DIAGNOSE{{arrow}}</a>
+      <a class="link" href="assets/DeciDB_Paper.pdf">Read the CIDR 2027 paper{{arrow}}</a></p>
   </div>
 </section>

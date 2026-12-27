@@ -31,8 +31,10 @@ settings = "Settings"
           that fits in a 50 kg bag:</p>
 <!--sql run="items" dec="x" on="x"-->SELECT item, value, weight, x
 FROM Items
+
 DECIDE x BOOL
 SUCH THAT SUM(x * weight) <= 50
+
 MAXIMIZE SUM(x * value);<!--/sql-->
         <p>DeciDB picks the laptop, camera and lens, which weigh 42 kg and are worth 235. The query has three clauses
           that ordinary SQL does not:</p>
@@ -93,9 +95,12 @@ MAXIMIZE SUM(x * value);<!--/sql-->
           it can send:</p>
 <!--sql run="stations" dec="move,after" title="Move bikes to where they are wanted"-->SELECT station, bikes, wanted, move, bikes + move AS after
 FROM Stations
+
 DECIDE move INT
-SUCH THAT move >= -can_send
-      AND SUM(move) = 0
+SUCH THAT
+  move >= -can_send
+  AND SUM(move) = 0
+
 MINIMIZE SUM(ABS(bikes + move - wanted));<!--/sql-->
         <p>Harbor has six bikes too many and may send five. A row whose lower limit is NULL keeps zero.</p>
 
@@ -114,11 +119,16 @@ MINIMIZE SUM(ABS(bikes + move - wanted));<!--/sql-->
           they leave from:</p>
 <!--sql run="deck" dec="ship,open,biggest"-->SELECT S.shipmentID, D.depotID, ship, open, biggest
 FROM Shipment S JOIN Depot D USING (depotID)
+
 DECIDE ship INT, per D: open BOOL, per (): biggest INT
-SUCH THAT ship <= S.demand * open
-      AND ship <= biggest
-      AND SUM(ship) >= 150
-MINIMIZE SUM(S.unit_cost * ship) + SUM(per D: D.opening_cost * open) + 10 * biggest;<!--/sql-->
+SUCH THAT
+  ship <= S.demand * open
+  AND ship <= biggest
+  AND SUM(ship) >= 150
+
+MINIMIZE SUM(S.unit_cost * ship)
+       + SUM(per D: D.opening_cost * open)
+       + 10 * biggest;<!--/sql-->
         <p><code>ship</code> differs on every row. <code>open</code> repeats on every shipment of the same depot, because
           it is one decision. <code>biggest</code> is the same on every row: the largest single shipment, which the
           objective keeps small.</p>
@@ -135,9 +145,12 @@ MINIMIZE SUM(S.unit_cost * ship) + SUM(per D: D.opening_cost * open) + 10 * bigg
           once. Here <code>cost</code> stands for <code>unit_cost * ship</code>:</p>
 <!--sql run="deck" dec="ship,cost" title="Ship 150 units at the lowest cost"-->SELECT shipmentID, demand, ship, unit_cost * ship AS cost
 FROM Shipment
+
 DECIDE ship INT
-SUCH THAT ship <= demand
-      AND SUM(ship) >= 150
+SUCH THAT
+  ship <= demand
+  AND SUM(ship) >= 150
+
 MINIMIZE SUM(cost);<!--/sql-->
         <p>When a decision or a column of the tables has the same name, that one is meant. Inside a subquery, write the
           expression itself.</p>
@@ -185,9 +198,12 @@ MINIMIZE SUM(cost);<!--/sql-->
           item in the bag:</p>
 <!--sql title="At most one tech item" run="items" dec="x" on="x"-->SELECT item, category, value, weight, x
 FROM Items
+
 DECIDE x BOOL
-SUCH THAT SUM(x * weight) <= 50
-      AND when category = 'tech': SUM(x) <= 1
+SUCH THAT
+  SUM(x * weight) <= 50
+  AND when category = 'tech': SUM(x) <= 1
+
 MAXIMIZE SUM(x * value);<!--/sql-->
         <p>A <code>when</code> inside a sum filters only that sum: <code>SUM(when morning: x * hours) &lt;= 20</code>.
           A row where the condition is NULL counts as false.</p>
@@ -197,10 +213,13 @@ MAXIMIZE SUM(x * value);<!--/sql-->
           tell each sum which rows to read with <code>by</code>. At most two stocks from any sector:</p>
 <!--sql run="diversification" dec="pick" on="pick" title="At most two stocks per sector"-->SELECT ticker, sector, expected_return, risk, pick
 FROM Stocks
+
 DECIDE pick BOOL
-SUCH THAT SUM(pick) = 5
-      AND SUM(pick * risk) <= 30
-      AND per sector: SUM(pick) by (sector) <= 2
+SUCH THAT
+  SUM(pick) = 5
+  AND SUM(pick * risk) <= 30
+  AND per sector: SUM(pick) by (sector) <= 2
+
 MAXIMIZE SUM(pick * expected_return);<!--/sql-->
         <p>The query does not list the sectors, because <code>per sector</code> writes one rule for each sector in the
           data. Most group rules need both words:</p>
@@ -259,9 +278,13 @@ AND per (D.region, S.customerID): SUM(ship) by (D.region, S.customerID) <= 40<!-
           from one week to the next:</p>
 <!--sql run="weeks" dec="make,stock"-->SELECT week, demand, make, stock
 FROM Weeks
+
 DECIDE make INT, stock INT
-SUCH THAT make <= capacity
-      AND stock = at(previous else 0: stock) over (week) + make - demand
+SUCH THAT
+  make <= capacity
+  AND stock = at(previous else 0: stock) over (week)
+            + make - demand
+
 MINIMIZE SUM(make * make_cost + 0.25 * stock)
 ORDER BY week;<!--/sql-->
         <p>Weeks 2 and 4 need more than 60, so the plant makes extra ahead of them and keeps it in stock. It makes the
@@ -288,10 +311,15 @@ ORDER BY week;<!--/sql-->
           each row reads the order placed <code>lead_weeks</code> earlier:</p>
 <!--sql run="orders" dec="ordered,stock" title="Order each part in time"-->SELECT part, week, need, ordered, stock
 FROM Needs
+
 DECIDE ordered INT, stock INT
-SUCH THAT stock = at(previous else 0: stock) over (week within part)
-      + at(lead_weeks previous else 0: ordered) over (week within part)
-      - need
+SUCH THAT
+  stock = at(previous else 0: stock)
+            over (week within part)
+        + at(lead_weeks previous else 0: ordered)
+            over (week within part)
+        - need
+
 MINIMIZE SUM(ordered) + SUM(stock)
 ORDER BY part, week;<!--/sql-->
         <p>The step of a range can come from the data too. This limits what is ordered of a part over the weeks that are one
@@ -317,9 +345,12 @@ MAXIMIZE when S.priority: SUM(ship)              -- the most shipped, counting p
           per depot:</p>
 <!--sql run="deck" dec="open,ship"-->SELECT S.shipmentID, D.depotID, open, ship
 FROM Shipment S JOIN Depot D USING (depotID)
+
 DECIDE per D: open BOOL, ship INT
 SUCH THAT ship <= S.demand * open AND SUM(ship) >= 120
-MINIMIZE SUM(S.unit_cost * ship) + SUM(per D: D.opening_cost * open);<!--/sql-->
+
+MINIMIZE SUM(S.unit_cost * ship)
+       + SUM(per D: D.opening_cost * open);<!--/sql-->
         <p>Keep <code>e</code> to the depot's own values. If it also reads something that differs between a depot's
           shipments, such as <code>S.unit_cost</code> or <code>ship</code>, the sum counts one term for each different
           value, as <a href="#varies">a group rule does</a>.</p>
@@ -409,14 +440,16 @@ MAXIMIZE SUM(x * value);<!--/sql-->
         <p>Put <code>DIAGNOSE</code> in front of the query to find out what to change:</p>
 <!--sql run="knapsack" dec="repair,objective"-->DIAGNOSE
 SELECT item, x FROM Items
+
 DECIDE x BOOL
 SUCH THAT SUM(x * weight) <= 40 AND SUM(x) >= 4
+
 MAXIMIZE SUM(x * value);<!--/sql-->
         <p>Raising the weight limit from 40 to 57 is the smallest change that gives an answer. You can paste the
           <code>repair</code> into your query in place of the <code>clause</code>. The last row says what you get: with
           that change, the best bag is worth 275.</p>
         <p>Each row above the last is one change, and all of them are needed together. The columns are:</p>
-        <div class="table-wrap"><table>
+        <div class="table-wrap reference"><table>
           <thead><tr><th>Column</th><th>A query with no answer</th><th>A goal with no limit</th></tr></thead>
           <tbody>
             <tr><td><code>outcome</code></td><td><code>infeasible</code></td><td><code>unbounded</code></td></tr>
@@ -435,8 +468,10 @@ MAXIMIZE SUM(x * value);<!--/sql-->
           their stock:</p>
 <!--sql run="diagnose-lines" dec="repair,objective"-->DIAGNOSE
 SELECT line, ship FROM Lines
+
 DECIDE ship INT
 SUCH THAT ship >= ordered AND ship <= available
+
 MAXIMIZE SUM(ship);<!--/sql-->
         <p>The limit is a column, so the repair adds to it: seven more units of stock on every line would cover the one
           that falls furthest short. To see what each line needs by itself, set <code>diagnose_detail</code> to
@@ -444,16 +479,20 @@ MAXIMIZE SUM(ship);<!--/sql-->
 <!--sql run="diagnose-lines" dec="repair,objective"-->SET diagnose_detail = 'full';
 DIAGNOSE
 SELECT line, ship FROM Lines
+
 DECIDE ship INT
 SUCH THAT ship >= ordered AND ship <= available
+
 MAXIMIZE SUM(ship);<!--/sql-->
         <h3 id="no-limit">When the goal has no limit</h3>
         <p>A query can also have no best answer, because a rule is missing and the goal can grow without limit. This
           query limits what every region ships except the West:</p>
 <!--sql run="diagnose-routes" dec="repair"-->DIAGNOSE
 SELECT route, region, ship FROM Routes
+
 DECIDE per route: ship REAL
 SUCH THAT when region <> 'West': ship <= 100
+
 MAXIMIZE SUM(ship * margin);<!--/sql-->
         <p><code>DIAGNOSE</code> names the decision that needs a limit, and <code>applies_to</code> lists the routes
           where it is missing, the two in the West. You choose the limit, so it is left as
@@ -522,12 +561,15 @@ MAXIMIZE SUM(take);<!--/sql-->
           </li>
           <li id="class-s4">
             <div><h4>A fixed number of rows with the best one among them</h4>
-              <p>Exactly so many rows, one budget, overall or per group, and a goal that counts only the best row chosen: <code>MAXIMIZE MAX(...)</code>.</p>
+              <p>Select exactly <code>k</code> rows within a budget and maximize the highest score among them. The limits can apply globally or per group. The objective is <code>MAXIMIZE MAX(...)</code>.</p>
               <p class="classes__more"><a href="developers.html#s4">How it is rewritten</a></p></div>
 <!--sql run="s4" direct="S4_BOTTLENECK_KNAPSACK" dec="book" on="book" title="Three speakers, one big name"-->SELECT speaker, draw, fee, book FROM Speakers
+
 DECIDE book BOOL
-SUCH THAT SUM(book) = 3
-      AND SUM(fee * book) <= 9500
+SUCH THAT
+  SUM(book) = 3
+  AND SUM(fee * book) <= 9500
+
 MAXIMIZE MAX(draw * book);<!--/sql-->
           </li>
           <li id="class-a1">
@@ -535,8 +577,10 @@ MAXIMIZE MAX(draw * book);<!--/sql-->
               <p>Every rule reads one row, and no total links the rows, so each row takes the best value in its own range. The goal may be a sum, or include one square per decision.</p>
               <p class="classes__more"><a href="developers.html#a1">How it is rewritten</a></p></div>
 <!--sql run="a1" direct="A1_SEPARABLE_BOX" dec="qty" title="The best quantity for each order"-->SELECT sku, margin, min_qty, max_qty, qty FROM Orders
+
 DECIDE qty INT
 SUCH THAT qty BETWEEN min_qty AND max_qty
+
 MAXIMIZE SUM(margin * qty);<!--/sql-->
           </li>
           <li id="class-a3">
@@ -544,9 +588,12 @@ MAXIMIZE SUM(margin * qty);<!--/sql-->
               <p>Two to four <code>REAL</code> decisions on a row, each with a highest value written in the query, no total that links the rows, and a goal with products of two of them. HiGHS cannot solve this class, so without Gurobi this is the only way to answer it.</p>
               <p class="classes__more"><a href="developers.html#a3">How it is rewritten</a></p></div>
 <!--sql run="a3" direct="A3_MULTILINEAR_BOX" dec="ads,discount" title="Advertising and discount, together or not"-->SELECT product, ads, discount FROM Campaigns
+
 DECIDE ads REAL, discount REAL
-SUCH THAT ads BETWEEN 0 AND 1
-      AND discount BETWEEN 0 AND 1
+SUCH THAT
+  ads BETWEEN 0 AND 1
+  AND discount BETWEEN 0 AND 1
+
 MAXIMIZE SUM(lift * ads * discount
              - ad_cost * ads + discount_gain * discount);<!--/sql-->
           </li>
@@ -564,9 +611,12 @@ MINIMIZE SUM(ABS(depot - mile));<!--/sql-->
               <p>A <code>REAL</code> amount per row, each with its own range, one budget over them, overall or per group, and a goal that adds up their value.</p>
               <p class="classes__more"><a href="developers.html#r1">How it is rewritten</a></p></div>
 <!--sql run="r1" direct="R1_CONTINUOUS_KNAPSACK" dec="kg" title="Fill a 1,000 kg truck"-->SELECT good, value_per_kg, available_kg, kg FROM Cargo
+
 DECIDE kg REAL
-SUCH THAT kg <= available_kg
-      AND SUM(kg) <= 1000
+SUCH THAT
+  kg <= available_kg
+  AND SUM(kg) <= 1000
+
 MAXIMIZE SUM(value_per_kg * kg);<!--/sql-->
           </li>
           <li id="class-r4">
@@ -583,9 +633,11 @@ MAXIMIZE MIN(alloc / need);<!--/sql-->
             <div><h4>Amounts near their targets under one budget</h4>
               <p>A <code>REAL</code> amount per row, one budget over them, overall or per group, and a goal that keeps each amount close to its own target in squared distance. The target column must be declared <code>NOT NULL</code>.</p>
               <p class="classes__more"><a href="developers.html#r3">How it is rewritten</a></p></div>
-<!--sql run="r3" direct="R3_QUADRATIC_KNAPSACK" dec="amount" title="Fit 130 asked into a budget of 100"-->SELECT department, asked, amount FROM Departments
+<!--sql run="r3" direct="R3_QUADRATIC_KNAPSACK" dec="amount" title="Allocate 100 units toward requests totaling 130"-->SELECT department, asked, amount FROM Departments
+
 DECIDE amount REAL
 SUCH THAT SUM(amount) <= 100
+
 MINIMIZE SUM(POWER(amount - asked, 2));<!--/sql-->
           </li>
           <li id="class-r2">
@@ -593,8 +645,10 @@ MINIMIZE SUM(POWER(amount - asked, 2));<!--/sql-->
               <p>The same with an <code>INT</code> decision, for things that cannot be split. HiGHS cannot solve this class, so without Gurobi this is the only way to answer it.</p>
               <p class="classes__more"><a href="developers.html#r2">How it is rewritten</a></p></div>
 <!--sql run="r2" direct="R2_DISCRETE_RESOURCE_ALLOCATION" dec="buses" title="Share 12 buses between three routes"-->SELECT route, wanted, buses FROM Routes
+
 DECIDE buses INT
 SUCH THAT SUM(buses) <= 12
+
 MINIMIZE SUM(POWER(buses - wanted, 2));<!--/sql-->
           </li>
           <li id="class-n1">
@@ -602,8 +656,10 @@ MINIMIZE SUM(POWER(buses - wanted, 2));<!--/sql-->
               <p><code>REAL</code> decisions held only by a limit on their sum of squares, with a weighted sum or the distance to a target as the goal. HiGHS cannot solve this class, so without Gurobi this is the only way to answer it.</p>
               <p class="classes__more"><a href="developers.html#n1">How it is rewritten</a></p></div>
 <!--sql run="n1" direct="N1_EUCLIDEAN_BALL" dec="x" title="The best mix within a limit"-->SELECT name, score, ROUND(x, 3) AS x FROM Signals
+
 DECIDE x REAL
 SUCH THAT SUM(POWER(x, 2)) <= 25
+
 MAXIMIZE SUM(score * x);<!--/sql-->
           </li>
           <li id="class-o1">
@@ -623,9 +679,12 @@ MINIMIZE SUM(ABS(d.km - p.km) * x);<!--/sql-->
               <p class="classes__more"><a href="developers.html#o2">How it is rewritten</a></p></div>
 <!--sql run="o2" direct="O2_MONGE_TRANSPORTATION" dec="sent" title="Gravel from two quarries to two sites"-->SELECT quarry, site, sent
 FROM Quarries q CROSS JOIN Sites s
+
 DECIDE sent REAL
-SUCH THAT per q: SUM(sent) by (q) = q.tons
-      AND per s: SUM(sent) by (s) = s.needs
+SUCH THAT
+  per q: SUM(sent) by (q) = q.tons
+  AND per s: SUM(sent) by (s) = s.needs
+
 MINIMIZE SUM(ABS(q.km - s.km) * sent);<!--/sql-->
           </li>
         </ul>
@@ -667,7 +726,7 @@ MAXIMIZE SUM(ship);<!--/explain-->
       <section id="settings">
         <h2><a class="anchor" href="#settings">Settings</a></h2>
         <p class="lead">Four settings change how a query is answered. Most queries need none of them.</p>
-        <div class="table-wrap"><table>
+        <div class="table-wrap reference"><table>
           <thead><tr><th>Setting</th><th>Default</th><th>Change it when</th></tr></thead>
           <tbody>
             <tr><td><code>decide_solver</code></td><td><code>'auto'</code></td><td>you want one solver for every query: <code>'highs'</code> or <code>'gurobi'</code>. By default DeciDB answers <a href="#no-solver">without a solver</a> where it can, and otherwise uses Gurobi if it is installed and HiGHS if not.</td></tr>

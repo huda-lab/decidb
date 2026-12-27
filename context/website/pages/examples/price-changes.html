@@ -24,10 +24,13 @@ INSERT INTO Menu VALUES
 <h2>The query</h2>
 <!--query dec="new_price"-->SELECT item, price, ROUND(new_price, 2) AS new_price
 FROM Menu
+
 DECIDE new_price REAL
-SUCH THAT new_price BETWEEN floor AND ceiling
-      AND SUM(new_price * weekly_qty) >= 16500
-      AND norm(new_price - price, 0) <= 2
+SUCH THAT
+  new_price BETWEEN floor AND ceiling
+  AND SUM(new_price * weekly_qty) >= 16500
+  AND norm(new_price - price, 0) <= 2
+
 MINIMIZE norm(new_price - price, 'inf');<!--/query-->
 
 <h2>What each part does</h2>
@@ -46,9 +49,12 @@ MINIMIZE norm(new_price - price, 'inf');<!--/query-->
 
 <!--sql title="Without the L0 limit" run="price-changes" dec="new_price"-->SELECT item, price, ROUND(new_price, 2) AS new_price
 FROM Menu
+
 DECIDE new_price REAL
-SUCH THAT new_price BETWEEN floor AND ceiling
-      AND SUM(new_price * weekly_qty) >= 16500
+SUCH THAT
+  new_price BETWEEN floor AND ceiling
+  AND SUM(new_price * weekly_qty) >= 16500
+
 MINIMIZE norm(new_price - price, 'inf');<!--/sql-->
 <p><code>norm(e, 1)</code> (sum of absolute changes) and <code>norm(e, 2)</code> (sum of squares) are the other two
   norms.</p>

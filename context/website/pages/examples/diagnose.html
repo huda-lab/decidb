@@ -1,9 +1,9 @@
 +++
 title = "Find out why there is no answer"
-summary = "Four items in a 40 kg bag is impossible. DIAGNOSE names the clause to change and by how much."
+summary = "Even the four lightest items weigh more than 40 kg. DIAGNOSE shows how much to raise the weight limit."
 description = "DIAGNOSE on an infeasible DeciDB query."
 filters = ["diagnose"]
-shows = ["DIAGNOSE prefix", "smallest repair of a clause", "the result is a relation"]
+shows = ["DIAGNOSE prefix", "a suggested repair", "the result is a relation"]
 snippet = '''
 DIAGNOSE
 SELECT item, x FROM Items ...'''
@@ -23,9 +23,12 @@ INSERT INTO Items VALUES
 <!--query dec="repair,objective"-->DIAGNOSE
 SELECT item, x
 FROM Items
+
 DECIDE x BOOL
-SUCH THAT SUM(x * weight) <= 40
-      AND SUM(x) >= 4
+SUCH THAT
+  SUM(x * weight) <= 40
+  AND SUM(x) >= 4
+
 MAXIMIZE SUM(x * value);<!--/query-->
 
 <h2>What each part does</h2>
@@ -33,7 +36,7 @@ MAXIMIZE SUM(x * value);<!--/query-->
   <dt><code>DIAGNOSE</code></dt>
   <dd>Run the query and report why it has no answer, instead of returning its rows.</dd>
   <dt><code>clause / repair</code></dt>
-  <dd>The clause to change, as you wrote it, and the clause after the smallest change that gives an answer.</dd>
+  <dd>The original clause and the suggested replacement.</dd>
   <dt><code>kind / applies_to</code></dt>
   <dd>What the change is, here a new number in the query, and which instances of the clause it changes:
     <code>all</code>, because the clause is one rule.</dd>
@@ -42,6 +45,6 @@ MAXIMIZE SUM(x * value);<!--/query-->
 </dl>
 
 <h2>The answer</h2>
-<p>The weight limit is the clause to move: the four lightest items weigh 57 kg, so the limit must rise by 17. With
+<p>The four lightest items weigh 57 kg, so the weight limit must rise by 17 kg. With
   that change the best bag is worth 275. After you run the query, the <strong>Apply and run</strong> button makes the
   change for you.</p>

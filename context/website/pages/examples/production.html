@@ -23,9 +23,12 @@ INSERT INTO Plants VALUES
 <h2>The query</h2>
 <!--query dec="units" on="units"-->SELECT plant, capacity, unit_cost, units
 FROM Plants
+
 DECIDE units INT
-SUCH THAT units <= capacity
-      AND SUM(units) >= 500
+SUCH THAT
+  units <= capacity
+  AND SUM(units) >= 500
+
 MINIMIZE SUM(units * unit_cost);<!--/query-->
 
 <h2>What each part does</h2>

@@ -22,8 +22,10 @@ INSERT INTO Stores VALUES
 <h2>The query</h2>
 <!--query dec="depot" direct="A2_SINGLE_FACILITY_LOCATION"-->SELECT highway, store, mile, depot
 FROM Stores
+
 DECIDE per highway: depot REAL
 SUCH THAT depot <= 100
+
 MINIMIZE SUM(ABS(depot - mile));<!--/query-->
 
 <h2>What each part does</h2>

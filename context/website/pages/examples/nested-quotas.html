@@ -26,10 +26,13 @@ INSERT INTO Candidates VALUES
 <h2>The query</h2>
 <!--query dec="hire" on="hire" direct="S2_LAMINAR_MATROID"-->SELECT name, division, team, score, hire
 FROM Candidates
+
 DECIDE hire BOOL
-SUCH THAT SUM(hire) by (division, team) <= 1
-      AND SUM(hire) by (division) <= 2
-      AND SUM(hire) <= 4
+SUCH THAT
+  SUM(hire) by (division, team) <= 1
+  AND SUM(hire) by (division) <= 2
+  AND SUM(hire) <= 4
+
 MAXIMIZE SUM(score * hire);<!--/query-->
 
 <h2>What each part does</h2>

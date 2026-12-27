@@ -22,8 +22,10 @@ INSERT INTO Backlog VALUES
 <h2>The query</h2>
 <!--query dec="take" on="take" direct="S3_MAX_CARDINALITY_KNAPSACK"-->SELECT ticket, points, take
 FROM Backlog
+
 DECIDE take BOOL
 SUCH THAT SUM(points * take) <= 20
+
 MAXIMIZE SUM(take)
 ORDER BY points;<!--/query-->
 

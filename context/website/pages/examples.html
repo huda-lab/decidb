@@ -7,9 +7,9 @@ lead = "{{example_count}} decision problems, each with sample data and a query y
 # the buttons that filter the list: a word of an example's `filters`, and what the button says
 [filters]
 basics = "Basics"
-scopes = "per / when / by"
+scopes = "Groups"
 keyed = "Keyed decisions"
-minmax = "Min-max & fairness"
+minmax = "Fairness"
 nonlinear = "Quadratic & norms"
 direct = "No solver needed"
 diagnose = "DIAGNOSE"
@@ -21,7 +21,7 @@ examples = ["knapsack", "production", "diet", "category-rules"]
 
 [[groups]]
 title = "Groups and keys"
-text = "<code>per</code>, <code>when</code> and <code>by</code> write one constraint per group; a keyed declaration shares one decision across the rows of a key."
+text = "Use <code>per</code> to define groups, <code>when</code> to select rows and <code>by</code> to control which rows an aggregate reads. Keyed decisions let multiple rows share a decision."
 examples = ["shift-coverage", "assignment", "diversification", "keyed-decisions", "facility-location"]
 
 [[groups]]

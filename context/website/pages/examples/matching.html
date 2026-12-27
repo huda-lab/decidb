@@ -25,9 +25,12 @@ INSERT INTO Pickups VALUES ('P1', 2.0), ('P2', 3.0), ('P3', 9.5), ('P4', 11.0);<
 <!--query dec="pickup,pickup_km" direct="O1_MONGE_ASSIGNMENT"-->SELECT driver, pickup, driver_km, pickup_km FROM (
     SELECT d.driver, p.pickup, d.km AS driver_km, p.km AS pickup_km, x
     FROM Drivers d CROSS JOIN Pickups p
+
     DECIDE x BOOL
-    SUCH THAT per d: SUM(x) by (d) = 1
-          AND per p: SUM(x) by (p) = 1
+    SUCH THAT
+      per d: SUM(x) by (d) = 1
+      AND per p: SUM(x) by (p) = 1
+
     MINIMIZE SUM(ABS(d.km - p.km) * x)
 ) WHERE x = 1
 ORDER BY driver;<!--/query-->

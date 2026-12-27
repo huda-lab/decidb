@@ -181,7 +181,7 @@ class Query {
       tr.classList.remove("on");
       [...tr.cells].forEach((td, i) => { if (heads[i]) { td.textContent = "?"; td.classList.remove("null"); td.classList.add("ask"); } });
     }
-    $(".output__head > :last-child", this.out).textContent = "press Run to fill in the ?";
+    $(".output__head > :last-child", this.out).textContent = "Run the query to see the solution";
     this.el.classList.add("is-set");
     this.shown = undefined;
     this.changed();
@@ -194,7 +194,9 @@ class Query {
     // a result under a query that has since changed fades until Run runs the new query
     const stale = code.trim() !== (this.shown ?? this.original.trim());
     this.el.classList.toggle("is-stale", stale);
-    if (!this.running) this.status.textContent = stale ? "Edited, press Run" : "";
+    const summary = $(".live__summary", this.out);
+    if (summary) summary.hidden = stale;
+    if (!this.running) this.status.textContent = stale ? "Run again to update the result" : "";
   }
   async run() {
     const sql = this.ta.value.trim();
@@ -231,6 +233,16 @@ class Query {
     } else {
       const dec = new Set([...decisionNames(sql), ...this.dec]);
       this.out.innerHTML = resultTable(r, dec, this.el.dataset.on) + this.suggestions(r, sql);
+      // Edits can change the meaning of the roster columns.
+      if (this.el.closest(".demo") && sql === this.original.trim()) {
+        const cost = r.columns.indexOf("cost"), works = r.columns.indexOf("works");
+        const chosen = r.rows.filter(row => truthy(row[works]));
+        const total = chosen.reduce((sum, row) => sum + Number(row[cost]), 0);
+        const summary = document.createElement("div");
+        summary.className = "live__summary";
+        summary.textContent = chosen.length + " shifts covered · Minimum total cost " + fmtInt(total);
+        this.out.append(summary);
+      }
       const apply = $("[data-fixed]", this.out);
       apply?.addEventListener("click", () => this.put(apply.dataset.fixed));
     }

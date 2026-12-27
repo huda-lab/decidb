@@ -33,6 +33,9 @@ pre code { font: inherit; }
 .opening h1 { font-size: clamp(2.5rem, 4.6vw, 4rem); line-height: 1.04; text-wrap: balance; }
 .opening__lead { margin-top: var(--s-5); max-width: 28em; font-size: var(--t-lead); line-height: 1.5; color: var(--lede); }
 .opening .btn-row { margin-top: var(--s-6); }
+.demo { min-width: 0; }
+.demo > p { margin-bottom: 10px; font-size: var(--t-small); color: var(--lede); }
+.opening__lead + .opening__lead { margin-top: 12px; }
 .opening .live { margin-top: 0; min-width: 0; }
 .band { padding: var(--s-9) 0; }
 .band--tint { background: var(--surface); }
@@ -86,7 +89,10 @@ pre code { font: inherit; }
   .band__end .link + .link { margin: var(--s-3) 0 0; }
   .opening .btn--secondary { text-decoration: none; }
   /* the home query fits a 390 px phone without scrolling */
-  .opening .live { --t-code: .75rem; }
+  .demo { min-width: 0; }
+.demo > p { margin-bottom: 10px; font-size: var(--t-small); color: var(--lede); }
+.opening__lead + .opening__lead { margin-top: 12px; }
+.opening .live { --t-code: .75rem; }
 }
 
 /* ---------------------------------------------------------------- reading pages */
@@ -155,14 +161,11 @@ html:has(> body.doc-body) { scroll-padding-top: calc(var(--nav) + var(--s-4)); }
                  vertical-align: .1em; transition: color var(--dur) var(--ease); }
 .anchor:hover::after { color: var(--ink); }
 
-/* code blocks and results: the home page's drawn windows (its white, its shadow, three dots in the bar), with the
-   title and a copy button in the bar */
+/* Code blocks and results share a frame. */
 .code, .output { border: 0; border-radius: var(--r-lg); background: var(--win-bg); color: var(--win-ink); box-shadow: var(--pane-shadow); overflow: hidden;
                  --ink: var(--win-ink); --muted: var(--win-muted); --accent: var(--win-accent); --line: var(--win-line); --code-kw: var(--win-accent); }
 .code__head { display: flex; align-items: center; gap: var(--s-3); min-height: 40px; padding: 0 var(--s-2) 0 var(--s-4);
               border-bottom: 1px solid var(--win-line); font-size: var(--t-label); color: var(--win-muted); }
-.code__head::before { content: ""; flex: none; width: 42px; height: 10px; margin-right: var(--s-1);
-                      background: radial-gradient(circle 5px at 5px 5px, var(--win-dot) 96%, transparent) 0 0 / 16px 10px repeat-x; }
 .code__title { color: var(--ink); font-weight: 500; }
 .code__ok { margin-right: auto; display: inline-flex; align-items: center; gap: 6px; }
 .code__ok::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok-ink); }
@@ -274,7 +277,9 @@ html:has(> body.doc-body) { scroll-padding-top: calc(var(--nav) + var(--s-4)); }
 
 @media (max-width: 1023px) {
   .doc-layout, .doc-layout--example { grid-template-columns: minmax(0, 1fr); gap: var(--s-6); }
-  .toc, .side { position: static; max-height: none; }
+  .side { position: static; max-height: none; }
+  .toc { top: var(--nav); background: var(--bg); z-index: 4; padding-block: 6px; max-height: calc(90dvh - var(--nav)); }
+  .doc-layout:has(.toc) article [id] { scroll-margin-top: 56px; }
   .toc__list { border: 1px solid var(--line-strong); border-radius: var(--r-md); }
   .toc__list > summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 var(--s-4); font-size: var(--t-small); font-weight: 500; cursor: pointer; }
   .toc__list > summary::-webkit-details-marker { display: none; }
@@ -304,18 +309,25 @@ html:has(> body.doc-body) { scroll-padding-top: calc(var(--nav) + var(--s-4)); }
    the site's code window with the highlighted query under a transparent textarea, in one grid cell */
 .live { margin-top: var(--s-5); }
 .prose .live .qr > .code { margin-top: 0; }
-/* one scroller for both layers, as wide as the longest line, so the colored text and the typed text never part */
-.live__edit { display: grid; overflow-x: auto; }
-@media (max-width: 639px) { .live .code__head::before { display: none; } }
-.live .code__title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.live__edit > pre, .live__edit > textarea { grid-area: 1 / 1; margin: 0; padding: var(--s-4); border: 0; font: 400 var(--t-code)/1.55 var(--font-mono);
-                                             letter-spacing: 0; tab-size: 2; white-space: pre; font-variant-numeric: tabular-nums; }
+/* Both layers wrap at the same column. The highlighted pre sizes the editor as the query grows. */
+.live__edit { display: grid; grid-template-columns: minmax(0, 1fr); }
+.live .code__head { flex-wrap: wrap; padding-block: 7px; gap: 4px; background: var(--surface); }
+.live .code__title { margin-right: auto; min-width: 0; overflow-wrap: anywhere; }
+.live .tk-f, .live .tk-n, .live .tk-t { color: inherit; }
+.live .tk-v { color: var(--accent); }
+.live .tk-k { color: var(--win-muted); }
+.live .output__head { background: var(--surface); align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.live .output__scroll thead { position: sticky; top: 0; background: var(--win-bg); }
+.live__summary { padding: 12px 16px; font-weight: 500; background: var(--surface); border-top: 1px solid var(--win-line); }
+.live__edit > pre, .live__edit > textarea { grid-area: 1 / 1; margin: 0; padding: 18px 16px; border: 0; font: 400 var(--t-code)/1.68 var(--font-mono);
+                                             letter-spacing: 0; tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.live__edit pre code { white-space: inherit; }
 .live__edit > pre { overflow: visible; pointer-events: none; }
 .live__edit > textarea { width: 100%; min-width: 0; resize: none; overflow: hidden; background: transparent; color: transparent;
                          caret-color: var(--win-ink); -webkit-text-fill-color: transparent; }
 .live__edit > textarea::selection { background: color-mix(in oklab, var(--win-accent) 28%, transparent); }
 .live__edit > textarea:focus-visible { outline: 2px solid color-mix(in oklab, var(--win-accent) 55%, transparent); outline-offset: -2px; }
-.live__status { margin-left: auto; color: var(--win-muted); }
+.live__status:not(:empty) { display: block; padding: 8px 16px; color: var(--win-muted); font-size: var(--t-small); border-top: 1px solid var(--line); }
 .live__reset { height: 30px; padding: 0 var(--s-3); border: 1px solid transparent; border-radius: var(--r-sm); background: none; font-size: var(--t-label);
                font-weight: 500; color: var(--muted); cursor: pointer; }
 .live__reset:hover { color: var(--ink); border-color: var(--line); }
@@ -354,18 +366,26 @@ html:has(> body.doc-body) { scroll-padding-top: calc(var(--nav) + var(--s-4)); }
 .prose .classes .code { margin-top: var(--s-4); }
 /* where a rewrite rule's code is, under its section */
 
-/* ---------------------------------------------------------------- the Documentation menu: a small panel under its word,
-   with one entry for each kind of reader; in the phone and tablet sheet both entries stand under the word */
-@media (min-width: 1024px) {
+/* Documentation flyout */
+@media (min-width: 900px) {
   .nav__item--docs { position: relative; }
-  .nav__item--docs > .nav__menu { left: calc(-1 * var(--s-3)); right: auto; width: 360px; padding: var(--s-3) 0; border: 1px solid var(--line);
-                                  border-radius: 0 0 var(--r-md) var(--r-md); box-shadow: var(--pane-shadow); }
-  .nav__item--docs .wrap { width: auto; max-width: none; margin: 0; padding: 0 var(--s-5); }
-  .nav__item--docs .menu-col { gap: 0; }
-  .nav__item--docs .menu-col a { padding: var(--s-3) 0; }
-  .nav__item--docs .menu-col a + a { border-top: 1px solid var(--line); }
+  .nav__item--docs > .nav__menu { left: -12px; right: auto; top: calc(100% - 5px); width: 380px; padding: 8px;
+    border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: 0 12px 36px rgb(0 0 0 / 12%); }
 }
-@media (max-width: 1023px) {
-  .nav.is-open .nav__item--docs > .nav__menu { display: block; }
-  .nav.is-open .nav__item--docs > .nav__expand { display: none; }
+@media (min-width: 640px) and (max-width: 1199px) {
+  .filters { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .filter { padding-inline: 4px; }
+}
+@media (max-width: 639px) {
+  .live .code__head { padding: 4px 8px 4px 12px; }
+  .live .code__title { flex: 1 0 88px; text-wrap: balance; }
+  .live .code__copy, .live__reset, .live__run { padding-inline: 10px; min-width: 0; min-height: 40px; }
+  .live__edit > :is(pre, textarea) { padding: 14px 12px; }
+  .live .output :is(th, td) { padding-inline: 10px; }
+  .stackable table, .stackable tbody, .stackable tr, .stackable td { display: block; }
+  .stackable thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .stackable tr { padding-block: 12px; border-bottom: 1px solid var(--line); }
+  .stackable td { padding: 4px 0; border: 0; }
+  .stackable td::before { content: attr(data-label); display: block; color: var(--muted); font-size: var(--t-label); }
+  .stackable td code { overflow-wrap: anywhere; }
 }

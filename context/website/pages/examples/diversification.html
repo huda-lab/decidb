@@ -1,5 +1,5 @@
 +++
-title = "A diversified portfolio"
+title = "Build a diversified portfolio"
 summary = "Pick five stocks with the highest expected return, within a risk budget and at most two per sector."
 description = "A diversification limit per sector with per and by."
 filters = ["scopes"]
@@ -25,10 +25,13 @@ INSERT INTO Stocks VALUES
 <h2>The query</h2>
 <!--query dec="pick" on="pick"-->SELECT ticker, sector, expected_return, risk, pick
 FROM Stocks
+
 DECIDE pick BOOL
-SUCH THAT SUM(pick) = 5
-      AND SUM(pick * risk) <= 30
-      AND per sector: SUM(pick) by (sector) <= 2
+SUCH THAT
+  SUM(pick) = 5
+  AND SUM(pick * risk) <= 30
+  AND per sector: SUM(pick) by (sector) <= 2
+
 MAXIMIZE SUM(pick * expected_return);<!--/query-->
 
 <h2>What each part does</h2>

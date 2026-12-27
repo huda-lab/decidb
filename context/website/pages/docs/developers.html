@@ -77,9 +77,12 @@ benchmarks = "Benchmarks"
         <p>This query picks from five items, with a weight limit and at most one item of each category:</p>
 <!--sql run="items" dec="x" on="x"-->SELECT item, category, x
 FROM Items
+
 DECIDE x BOOL
-SUCH THAT SUM(x * weight) <= 40
-      AND per category: SUM(x) by (category) <= 1
+SUCH THAT
+  SUM(x * weight) <= 40
+  AND per category: SUM(x) by (category) <= 1
+
 MAXIMIZE SUM(x * value);<!--/sql-->
         <p>The plan is DuckDB's, with one operator added:</p>
 <!--plan check="items"-->SELECT item, category, x
@@ -261,9 +264,12 @@ MAXIMIZE SUM(rating * pick);<!--/plan-->
     <p>In this example each genre gets one or two films, and only films rated above 8 improve the objective:</p>
 <!--sql title="One or two films per genre, preferring those rated above 8" run="shortlist" direct="S1_UNIFORM_MATROID" dec="pick" on="pick"-->SELECT title, genre, rating, pick
 FROM Films
+
 DECIDE pick BOOL
-SUCH THAT SUM(pick) by (genre) >= 1
-      AND SUM(pick) by (genre) <= 2
+SUCH THAT
+  SUM(pick) by (genre) >= 1
+  AND SUM(pick) by (genre) <= 2
+
 MAXIMIZE SUM((rating - 8) * pick)
 ORDER BY genre, rating DESC;<!--/sql-->
     <p>Drama and Sci-fi each have two films rated above 8, so <em>p</em> = 2 and both are chosen. Comedy has none, so
@@ -308,10 +314,13 @@ ORDER BY genre, rating DESC;<!--/sql-->
     <p><strong>Cost.</strong> One sort per level.</p>
 <!--sql title="At most one hire per team, two per division, four in all" run="nested-quotas" direct="S2_LAMINAR_MATROID" dec="hire" on="hire"-->SELECT name, division, team, score, hire
 FROM Candidates
+
 DECIDE hire BOOL
-SUCH THAT SUM(hire) by (division, team) <= 1
-      AND SUM(hire) by (division) <= 2
-      AND SUM(hire) <= 4
+SUCH THAT
+  SUM(hire) by (division, team) <= 1
+  AND SUM(hire) by (division) <= 2
+  AND SUM(hire) <= 4
+
 MAXIMIZE SUM(score * hire);<!--/sql-->
     <p>The team level drops Bo, Fa and Io, the second candidates of their teams. The division level keeps Ada and Jo
       in Product, above Cy. The company level keeps the four best survivors, Ed, Ada, Jo and Hu, and drops Gu.</p>
@@ -350,8 +359,10 @@ MAXIMIZE SUM(score * hire);<!--/sql-->
     <p><strong>Cost.</strong> One read, one sort per group and two windows. Stopping at the first row over budget would be cheaper, but it is right only when every weight is positive.</p>
 <!--sql title="Fit as many tickets as possible into 20 story points" run="sprint-planning" direct="S3_MAX_CARDINALITY_KNAPSACK" dec="take" on="take"-->SELECT ticket, points, take
 FROM Backlog
+
 DECIDE take BOOL
 SUCH THAT SUM(points * take) <= 20
+
 MAXIMIZE SUM(take)
 ORDER BY points;<!--/sql-->
     <p>The running totals of the sorted points are 1, 3, 6, 9, 14 and 19. The next ticket brings the total to 27, so
@@ -392,9 +403,12 @@ ORDER BY points;<!--/sql-->
     <p><strong>Cost.</strong> Three sorts per group, in windows.</p>
 <!--sql title="Three speakers within 9,500, with the biggest draw" run="s4" direct="S4_BOTTLENECK_KNAPSACK" dec="book" on="book"-->SELECT speaker, draw, fee, book
 FROM Speakers
+
 DECIDE book BOOL
-SUCH THAT SUM(book) = 3
-      AND SUM(fee * book) <= 9500
+SUCH THAT
+  SUM(book) = 3
+  AND SUM(fee * book) <= 9500
+
 MAXIMIZE MAX(draw * book);<!--/sql-->
     <p>The two cheapest speakers, Eli and Dina, cost 2,500. Ada would bring the total to 11,500, over the budget. Ben
       brings it to exactly 9,500, so Ben is the best draw that fits.</p>
@@ -437,8 +451,10 @@ MAXIMIZE MAX(draw * book);<!--/sql-->
     <p>Here each order's profit is <code>margin * qty - 0.125 * qty^2</code>, which peaks at 4 times the margin:</p>
 <!--sql title="Each order picks its most profitable quantity in its range" run="a1" direct="A1_SEPARABLE_BOX" dec="qty"-->SELECT sku, margin, min_qty, max_qty, qty
 FROM Orders
+
 DECIDE qty INT
 SUCH THAT qty BETWEEN min_qty AND max_qty
+
 MAXIMIZE SUM(margin * qty - 0.125 * POWER(qty, 2));<!--/sql-->
     <p>A-100 peaks at 16 and C-300 at 10, both inside their ranges. B-200 and D-400 have negative margins, so their
       peaks lie below their ranges and each takes its lower end.</p>
@@ -479,8 +495,10 @@ MAXIMIZE SUM(margin * qty - 0.125 * POWER(qty, 2));<!--/sql-->
     <p><strong>Cost.</strong> One hash aggregate and one join, with no sort. On the solver path the absolute loss needs a helper decision per row.</p>
 <!--sql title="One depot per highway, closest in squared distance" run="depot-placement" direct="A2_SINGLE_FACILITY_LOCATION" dec="depot"-->SELECT highway, store, mile, depot
 FROM Stores
+
 DECIDE per highway: depot REAL
 SUCH THAT depot <= 100
+
 MINIMIZE SUM(POWER(depot - mile, 2));<!--/sql-->
     <p>Each depot sits at its highway's mean mile: (3 + 8 + 9 + 20) / 4 = 10 on I-10, and (2 + 6 + 40) / 3 = 16 on
       I-95. The store at mile 40 pulls the I-95 depot to 16. With the absolute distance of the
@@ -510,9 +528,12 @@ MINIMIZE SUM(POWER(depot - mile, 2));<!--/sql-->
       which HiGHS refuses and Gurobi answers by branching.</p>
 <!--sql title="Advertising and a discount, which lift sales more together" run="a3" direct="A3_MULTILINEAR_BOX" dec="ads,discount"-->SELECT product, ads, discount
 FROM Campaigns
+
 DECIDE ads REAL, discount REAL
-SUCH THAT ads BETWEEN 0 AND 1
-      AND discount BETWEEN 0 AND 1
+SUCH THAT
+  ads BETWEEN 0 AND 1
+  AND discount BETWEEN 0 AND 1
+
 MAXIMIZE SUM(lift * ads * discount
              - ad_cost * ads + discount_gain * discount);<!--/sql-->
     <p>For Tea, advertising and the discount each lose money alone, 20 and 10, and together earn 50 − 20 − 10 = 20, so both
@@ -557,8 +578,10 @@ MAXIMIZE SUM(lift * ads * discount
     <p><strong>Cost.</strong> One sort of the narrow items, several hash aggregates and joins.</p>
 <!--sql title="Fill a 1,000 kg truck by value per kg" run="r1" direct="R1_CONTINUOUS_KNAPSACK" dec="kg"-->SELECT good, value_per_kg, available_kg, ROUND(kg, 1) AS kg
 FROM Cargo
+
 DECIDE kg REAL
 SUCH THAT kg <= available_kg AND SUM(kg) <= 1000
+
 MAXIMIZE SUM(value_per_kg * kg);<!--/sql-->
     <p>Saffron, coffee and tea come first by value per kg and are taken whole, 502 kg. Rice is the item at the price:
       it fills the remaining 498 kg. Sugar, below the price, stays at 0.</p>
@@ -597,8 +620,10 @@ MAXIMIZE SUM(value_per_kg * kg);<!--/sql-->
     <p><strong>Cost.</strong> Three reads of the source, one sort of the breakpoints, two hash aggregates and joins.</p>
 <!--sql title="Fit three requests into a budget of 100" run="r3" direct="R3_QUADRATIC_KNAPSACK" dec="amount"-->SELECT department, asked, amount
 FROM Departments
+
 DECIDE amount REAL
 SUCH THAT SUM(amount) <= 100
+
 MINIMIZE SUM(POWER(amount - asked, 2));<!--/sql-->
     <p>The departments ask for 130 in all, 30 over the budget. The price that brings the total to 100 lowers every amount
       by 10.</p>
@@ -629,8 +654,10 @@ MINIMIZE SUM(POWER(amount - asked, 2));<!--/sql-->
     <p><strong>Cost.</strong> R3's, and one more sort per group.</p>
 <!--sql title="Share 12 buses between three routes" run="r2" direct="R2_DISCRETE_RESOURCE_ALLOCATION" dec="buses"-->SELECT route, wanted, buses
 FROM Routes
+
 DECIDE buses INT
 SUCH THAT SUM(buses) <= 12
+
 MINIMIZE SUM(POWER(buses - wanted, 2));<!--/sql-->
     <p>The routes want 13.8 buses, and the nearest whole numbers 6, 4 and 3 already add up to 13. The price lowers every
       route by 0.6, to 5.8, 3.7 and 2.5, which round down to 5, 3 and 2. Two buses are still owed. They go to Airport and
@@ -664,8 +691,10 @@ MINIMIZE SUM(POWER(buses - wanted, 2));<!--/sql-->
 <!--sql title="Split 100 units so the worst-served program gets the most" run="fair-allocation" direct="R4_MAX_MIN_FAIRNESS" dec="alloc,share"-->SELECT program, need, max_alloc,
        ROUND(alloc, 2) AS alloc, ROUND(alloc / need, 3) AS share
 FROM Programs
+
 DECIDE alloc REAL
 SUCH THAT alloc <= max_alloc AND SUM(alloc) <= 100
+
 MAXIMIZE MIN(alloc / need);<!--/sql-->
     <p>The needs add up to 110, so the budget alone would allow a level of 100 / 110 = 0.909. Shelter's cap allows only
       25 / 30 = 0.833, which is smaller, so every program gets 83.3% of its need and 8.33 units stay unspent.</p>
@@ -700,8 +729,10 @@ MAXIMIZE MIN(alloc / need);<!--/sql-->
     <p><strong>Cost.</strong> One hash aggregate and one join.</p>
 <!--sql title="The point nearest the scores inside a ball of radius 2" run="n1" direct="N1_EUCLIDEAN_BALL" dec="x"-->SELECT name, score, ROUND(x, 3) AS x
 FROM Signals
+
 DECIDE x REAL
 SUCH THAT SUM(POWER(x, 2)) <= 4
+
 MINIMIZE SUM(POWER(x - score, 2));<!--/sql-->
     <p>The target (3, 4, 0) has length 5, outside the ball of radius 2, so it is scaled by 2 / 5 to (1.2, 1.6, 0).</p>
 
@@ -742,9 +773,12 @@ MINIMIZE SUM(POWER(x - score, 2));<!--/sql-->
 <!--sql title="Match four drivers to four pickups along a road" run="matching" direct="O1_MONGE_ASSIGNMENT" dec="pickup,pickup_km"-->SELECT driver, pickup, driver_km, pickup_km FROM (
     SELECT d.driver, p.pickup, d.km AS driver_km, p.km AS pickup_km, x
     FROM Drivers d CROSS JOIN Pickups p
+
     DECIDE x BOOL
-    SUCH THAT per d: SUM(x) by (d) = 1
-          AND per p: SUM(x) by (p) = 1
+    SUCH THAT
+      per d: SUM(x) by (d) = 1
+      AND per p: SUM(x) by (p) = 1
+
     MINIMIZE SUM(ABS(d.km - p.km) * x)
 ) WHERE x = 1
 ORDER BY driver;<!--/sql-->
@@ -776,9 +810,12 @@ ORDER BY driver;<!--/sql-->
     <p><strong>Cost.</strong> One sort of each side's rows, and one pass over the pairs.</p>
 <!--sql title="Gravel from two quarries to two sites" run="o2" direct="O2_MONGE_TRANSPORTATION" dec="sent"-->SELECT quarry, site, sent
 FROM Quarries q CROSS JOIN Sites s
+
 DECIDE sent REAL
-SUCH THAT per q: SUM(sent) by (q) = q.tons
-      AND per s: SUM(sent) by (s) = s.needs
+SUCH THAT
+  per q: SUM(sent) by (q) = q.tons
+  AND per s: SUM(sent) by (s) = s.needs
+
 MINIMIZE SUM(ABS(q.km - s.km) * sent);<!--/sql-->
     <p>On the line of 50 tons, North covers 0 to 30 and South 30 to 50; Bridge covers 0 to 10 and Tunnel 10 to 50. North
       overlaps Bridge by 10 and Tunnel by 20, and South overlaps Tunnel by 20.</p>

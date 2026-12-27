@@ -23,8 +23,10 @@ INSERT INTO Holdings VALUES
 <h2>The query</h2>
 <!--query dec="w"-->SELECT asset, target, max_weight, ROUND(w, 4) AS w
 FROM Holdings
+
 DECIDE w REAL
 SUCH THAT w <= max_weight AND SUM(w) = 1
+
 MINIMIZE SUM(POWER(w - target, 2));<!--/query-->
 
 <h2>What each part does</h2>

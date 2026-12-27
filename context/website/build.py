@@ -190,7 +190,7 @@ def examples_page():
         for key, words in {"all": "All", **INDEX["filters"]}.items()
     )
     main = (
-        f'\n{page_head(INDEX["heading"], render(INDEX["lead"], **VALUES), above=crumbs("", "Examples"))}'
+        f'\n{page_head(INDEX["heading"], render(INDEX["lead"], **VALUES))}'
         f'<div class="container ex-index"><div class="filters" role="group" aria-label="Show examples that use" hidden>'
         f'{buttons}</div>{"".join(groups)}</div>\n'
     )
@@ -225,10 +225,10 @@ def example_page(name, group, before, after):
         else 'This query goes to <a href="../docs/sql-users.html#solvers">a solver</a>: Gurobi if it is installed, '
         "otherwise HiGHS, which is included."
     )
-    body = re.sub(r"<!--setup-->.*?<!--/setup-->", lambda _: code_block(setup, "sql", "Setup", "ok"), body, flags=re.S)
+    body = re.sub(r"<!--setup-->.*?<!--/setup-->", lambda _: code_block(setup, "sql", "Setup SQL", "ok"), body, flags=re.S)
     body = re.sub(
         r"<!--query.*?<!--/query-->",
-        lambda _: f'<!--sql run="{name}" title="DECIDE query"{attrs}-->{query}<!--/sql-->'
+        lambda _: f'<!--sql run="{name}" title="Editable SQL"{attrs}-->{query}<!--/sql-->'
         f'<p class="solver-line">{solver_line}</p>',
         body,
         flags=re.S,
@@ -287,6 +287,10 @@ def main():
     if "SITE_OUT" not in os.environ:
         shutil.rmtree(OUT, ignore_errors=True)  # its own folder: nothing of an earlier build stays
     shutil.copytree(os.path.join(HERE, "static"), OUT, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".DS_Store"))
+    ok, output, error = decidb.run_sql("SELECT library_version FROM pragma_version();")
+    if not ok:
+        sys.exit(error)
+    VALUES["version"] = esc(json.loads(output)[0]["library_version"])
     load_databases()
     home_page()
     reading_page("getting-started.html")

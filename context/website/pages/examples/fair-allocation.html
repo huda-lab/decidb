@@ -23,8 +23,10 @@ INSERT INTO Programs VALUES
 <!--query dec="alloc,share" direct="R4_MAX_MIN_FAIRNESS"-->SELECT program, need, max_alloc,
        ROUND(alloc, 2) AS alloc, ROUND(alloc / need, 3) AS share
 FROM Programs
+
 DECIDE alloc REAL
 SUCH THAT alloc <= max_alloc AND SUM(alloc) <= 100
+
 MAXIMIZE MIN(alloc / need);<!--/query-->
 
 <h2>What each part does</h2>

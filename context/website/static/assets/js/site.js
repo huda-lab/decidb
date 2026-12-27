@@ -23,7 +23,7 @@
   // the phone and tablet sheet: its button opens it and becomes a cross; while it is open the page behind it is inert,
   // focus starts on its first link, and Tab goes round the sheet and its button. A tap on a link closes it, so the
   // page it leads to is never left under the sheet.
-  const wide = matchMedia('(min-width: 1024px)');
+  const wide = matchMedia('(min-width: 900px)');
   const nav = document.querySelector('.nav');
   const navToggle = nav.querySelector('.nav__toggle');
   const icon = navToggle.querySelector('path'), bars = icon.getAttribute('d');
@@ -51,20 +51,9 @@
     ring[(at + (e.shiftKey ? ring.length - 1 : 1)) % ring.length].focus();
   });
 
-  // a word with a menu under it: in the sheet a button beside the word shows its links; on a desktop the panel opens
-  // by hover or focus, and after Escape it stays shut until the next hover, or until focus comes back to the word;
-  // focus on a link inside the panel goes to the word, so the reader's place is kept
+  // Desktop opens the panel on hover or focus. The mobile menu shows both links directly.
   const items = [...nav.querySelectorAll('.nav__item')].filter(i => i.querySelector('.nav__menu'));
   items.forEach(item => {
-    const word = item.querySelector('.nav__link');
-    const btn = document.createElement('button');
-    btn.className = 'nav__expand';
-    btn.type = 'button';
-    btn.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    btn.setAttribute('aria-label', `Show ${word.textContent.trim()} links`);
-    btn.setAttribute('aria-expanded', 'false');
-    btn.addEventListener('click', () => btn.setAttribute('aria-expanded', String(item.classList.toggle('is-expanded'))));
-    word.after(btn);
     item.addEventListener('pointerenter', () => item.classList.remove('is-shut'));
     item.addEventListener('focusout', e => { if (!item.contains(e.relatedTarget)) item.classList.remove('is-shut'); });
   });
@@ -82,8 +71,12 @@
   const toc = document.querySelector('.toc');
   if (toc) {
     const list = toc.querySelector('details');
-    const fit = () => { list.open = wide.matches; };
-    wide.addEventListener('change', fit);
+    const sidebar = matchMedia('(min-width: 1024px)');
+    const fit = () => { list.open = sidebar.matches; };
+    list.addEventListener('click', e => {
+      if (!sidebar.matches && e.target.closest('a')) list.open = false;
+    });
+    sidebar.addEventListener('change', fit);
     fit();
     const links = [...toc.querySelectorAll('a[href^="#"]')];
     const targets = links.map(a => document.getElementById(decodeURIComponent(a.hash.slice(1))));
@@ -117,6 +110,15 @@
     update();
   }
 
+  // Reuse the column headings as labels when reference rows stack on narrow screens.
+  document.querySelectorAll('.reference table').forEach(table => {
+    const headings = table.tHead.rows[0].cells;
+    for (const row of table.tBodies[0].rows) {
+      for (const cell of row.cells) cell.dataset.label = headings[cell.cellIndex].textContent;
+    }
+    table.parentElement.classList.add('stackable');
+  });
+
   // one polite live region says what a copy button did, for screen readers
   let said = null;
   const say = text => {
@@ -138,7 +140,7 @@
       btn.setAttribute('aria-label', `Copy ${label}`);
       btn.addEventListener('click', async () => {
         try {
-          await navigator.clipboard.writeText(el.querySelector('pre code').textContent);
+          await navigator.clipboard.writeText(el.querySelector('textarea')?.value ?? el.querySelector('pre code').textContent);
           btn.textContent = 'Copied';
           say(`${label} copied to the clipboard`);
         } catch {
@@ -155,10 +157,21 @@
   bar.hidden = false;
   const buttons = [...bar.querySelectorAll('.filter')];
   const rows = [...document.querySelectorAll('.ex-list > li')];
-  buttons.forEach(btn => btn.addEventListener('click', () => {
-    const key = btn.dataset.filter;
-    buttons.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
-    rows.forEach(li => { li.hidden = key !== 'all' && !li.dataset.tags.split(' ').includes(key); });
+  function restoreFilter() {
+    const key = new URL(location.href).searchParams.get('filter');
+    const selected = buttons.find(b => b.dataset.filter === key) || buttons[0];
+    buttons.forEach(b => b.setAttribute('aria-pressed', String(b === selected)));
+    rows.forEach(li => {
+      li.hidden = selected.dataset.filter !== 'all' && !li.dataset.tags.split(' ').includes(selected.dataset.filter);
+    });
     document.querySelectorAll('.ex-group').forEach(g => { g.hidden = !g.querySelector('.ex-list > li:not([hidden])'); });
+  }
+  buttons.forEach(btn => btn.addEventListener('click', () => {
+    const url = new URL(location.href);
+    if (btn.dataset.filter === 'all') url.searchParams.delete('filter');
+    else url.searchParams.set('filter', btn.dataset.filter);
+    history.replaceState(history.state, '', url);
+    restoreFilter();
   }));
+  restoreFilter();
 })();

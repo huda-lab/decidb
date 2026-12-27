@@ -11,7 +11,7 @@
   --line-strong: color-mix(in oklab, var(--ink) 20%, transparent);
   /* the windows that hold code and results */
   --win-bg: #ffffff; --win-ink: #111111; --win-muted: #5f5f5f; --win-accent: #1a4be0;
-  --win-line: rgb(17 17 17 / .08); --win-edge: rgb(17 17 17 / .1); --win-dot: #dcdcd8;
+  --win-line: rgb(17 17 17 / .08); --win-edge: rgb(17 17 17 / .1);
   --pane-shadow: 0 0 0 1px var(--win-edge), 0 1px 2px rgb(17 17 17 / .05), 0 20px 40px -24px rgb(24 34 24 / .4);
   --code-lit: #86300c; --ok-ink: #2f7a45; --err-ink: #8a1c1c;
   /* code, each colour 5.5:1 or more on the windows and on --surface */
@@ -25,11 +25,11 @@
   --font-text: "Geist", system-ui, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   /* type sizes in rem, so a reader's own text size carries through */
-  --t-label: .8125rem; --t-small: .875rem; --t-body: 1rem; --t-lead: 1.125rem; --t-card: 1.125rem; --t-h3: 1.5rem;
+  --t-label: .84375rem; --t-small: .875rem; --t-body: 1rem; --t-lead: 1.125rem; --t-card: 1.125rem; --t-h3: 1.5rem;
   --t-h2: clamp(1.625rem, .9vw + 1.3125rem, 2.125rem);
   --t-h1: clamp(2.125rem, 1.8vw + 1.5rem, 3rem);
   --t-note: .9375rem;      /* a summary under a title, a table in running text */
-  --t-read: 1.03125rem;    /* the documentation's running text */
+  --t-read: var(--t-body);    /* the documentation's running text */
   --t-h4: 1.1875rem;       /* a heading inside the documentation */
   --t-code: .84375rem;     /* code and results on the reading pages */
   --t-code-sm: .78125rem;  /* a snippet in a list */
@@ -49,7 +49,7 @@
   --bg: #0e0f10; --surface: #18191b; --ink: #f1f1ef; --muted: #a3a3a0; --lede: #d2d2cf;
   --accent: #7d9dff; --accent-ink: #0e0f10; --action: #3463f0; --action-ink: #ffffff;
   --win-bg: #1c1d20; --win-ink: #ececea; --win-muted: #a2a4a8; --win-accent: #8fb0ff;
-  --win-line: rgb(255 255 255 / .09); --win-edge: rgb(255 255 255 / .12); --win-dot: #45484d;
+  --win-line: rgb(255 255 255 / .09); --win-edge: rgb(255 255 255 / .12);
   --pane-shadow: 0 0 0 1px var(--win-edge), 0 1px 2px rgb(0 0 0 / .3), 0 20px 40px -24px rgb(0 0 0 / .55);
   --code-lit: #f2a678; --ok-ink: #7fd49a; --err-ink: #ffb3a8;
   --code-kw: #8fb0ff; --code-scope: #d3a6ff; --code-var: #ff8fcf; --code-fn: #6fd3bd;
@@ -142,7 +142,7 @@ p a:not([class]) { --rest: color-mix(in oklab, currentColor 45%, transparent); }
 }
 
 /* ---------------------------------------------------------------- the header
-   a bar with the logo, the menu and the actions; under 1024 px the menu is a sheet that the button opens (site.js) */
+   a bar with the logo, the menu and the actions; under 900 px the menu is a sheet that the button opens (site.js) */
 .nav { position: fixed; inset: 0 0 auto 0; z-index: 50; height: var(--nav); background: var(--bg); border-bottom: 1px solid var(--line); }
 .nav__bar { height: 100%; display: flex; align-items: center; gap: var(--s-8); }
 .skip-link { position: absolute; left: max(var(--gut), (100% - var(--container)) / 2); top: 50%; z-index: 2; width: 1px; height: 1px; overflow: hidden;
@@ -167,7 +167,7 @@ p a:not([class]) { --rest: color-mix(in oklab, currentColor 45%, transparent); }
                                                              border-radius: 2px; background: currentColor; }
 .nav__link::before { transform: scaleX(0); transform-origin: right; transition: transform var(--dur) var(--ease); pointer-events: none; }
 :is(.nav__link:is(:hover, :focus-visible), .nav__item:is(:hover, :focus-within) > .nav__link)::before { transform: scaleX(1); transform-origin: left; }
-.nav__expand, .nav__toggle { display: none; }
+.nav__toggle { display: none; }
 .nav__actions { display: flex; align-items: center; gap: var(--s-4); flex: none; }
 .nav__actions .btn { font-size: 15px; }
 
@@ -176,14 +176,18 @@ p a:not([class]) { --rest: color-mix(in oklab, currentColor 45%, transparent); }
              border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); opacity: 0; visibility: hidden; transform: translateY(-6px);
              transition: opacity 120ms var(--ease), transform 120ms var(--ease), visibility 0s linear 120ms; }
 .menu-col { display: grid; gap: var(--s-2); }
-.menu-col a { display: grid; gap: var(--s-1); padding: var(--s-2) 0; font-weight: 500; transition: color 120ms var(--ease); }
+.menu-col a { display: grid; grid-template-columns: 36px 1fr; align-items: center; gap: 2px 12px; padding: 12px;
+              border-radius: var(--r-md); font-weight: 500; }
+.menu-col svg { grid-row: span 2; width: 36px; height: 36px; padding: 8px; color: var(--accent); background: var(--surface);
+                stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; fill: none; border-radius: var(--r-md); }
+.menu-col a:is(:hover, :focus-visible) { background: color-mix(in oklab, var(--accent) 7%, var(--bg)); }
 .menu-col a span { font-weight: 400; color: var(--muted); font-size: var(--t-small); }
 .menu-col a:hover { color: var(--action); }
-@media (min-width: 1024px) {
-  .nav__item:not(.is-shut):is(:hover, :focus-within) > .nav__menu { opacity: 1; visibility: visible; transform: none; transition-duration: 200ms, 200ms, 0s; transition-delay: 150ms; }
+@media (min-width: 900px) {
+  .nav__item:not(.is-shut):is(:hover, :focus-within) > .nav__menu { opacity: 1; visibility: visible; transform: none; transition-duration: 200ms, 200ms, 0s; transition-delay: 70ms; }
   .nav__item:not(.is-shut):is(:hover, :focus-within) > .nav__link .chev { transform: rotate(180deg); }
 }
-@media (min-width: 1024px) and (max-width: 1279px) {
+@media (min-width: 900px) and (max-width: 1279px) {
   .nav__bar { gap: var(--s-6); }
   .nav__links { gap: 0; }
   .nav__link { padding: 0 var(--s-2); }
@@ -197,7 +201,7 @@ p a:not([class]) { --rest: color-mix(in oklab, currentColor 45%, transparent); }
 .theme-toggle[aria-pressed="true"] .theme-toggle__sun { display: block; }
 .theme-toggle[aria-pressed="true"] .theme-toggle__moon { display: none; }
 
-@media (max-width: 1023px) {
+@media (max-width: 899px) {
   .nav__bar { gap: var(--s-3); }
   .nav__links { display: none; }
   .nav__toggle { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 999px; border: 1px solid var(--line-strong);
@@ -213,12 +217,7 @@ p a:not([class]) { --rest: color-mix(in oklab, currentColor 45%, transparent); }
   .nav.is-open .nav__link { height: 56px; padding: 0; font-size: 20px; }
   .nav.is-open .nav__link::before, .nav.is-open .nav__link .chev { display: none; }
   .nav.is-open .nav__link[aria-current="page"]::after { left: 0; right: auto; width: 24px; bottom: 10px; }
-  .nav.is-open .nav__expand { display: inline-grid; place-items: center; width: 44px; height: 56px; border: 0; background: none; cursor: pointer; }
-  .nav__expand svg { width: 16px; height: 16px; transition: transform var(--dur) var(--ease); }
-  .nav__item.is-expanded .nav__expand svg { transform: rotate(180deg); }
-  .nav.is-open .nav__menu { position: static; grid-column: 1 / -1; display: none; opacity: 1; visibility: visible; transform: none; border: 0; padding: 0 0 var(--s-4); }
-  .nav.is-open .nav__item.is-expanded .nav__menu { display: block; }
-  .nav.is-open .nav__menu .wrap { width: 100%; }
+  .nav.is-open .nav__menu { position: static; grid-column: 1 / -1; display: block; opacity: 1; visibility: visible; transform: none; border: 0; padding: 0 0 var(--s-4); }
   .nav.is-open .nav__actions { display: grid; gap: var(--s-2); position: fixed; left: 0; right: 0; bottom: 0; z-index: 51;
                                padding: var(--s-4) var(--gut) calc(var(--s-4) + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
   .nav.is-open .nav__actions .btn { width: 100%; height: 48px; font-size: var(--t-body); }
@@ -236,7 +235,7 @@ p a:not([class]) { --rest: color-mix(in oklab, currentColor 45%, transparent); }
   .nav .nav__logo .logo--mark { display: block; height: 32px; }
 }
 /* without script no button opens the sheet: a tablet shows the words in the bar, a phone has the footer's links */
-@media (scripting: none) and (max-width: 1023px) {
+@media (scripting: none) and (max-width: 899px) {
   .nav__links { display: flex; overflow-x: auto; scrollbar-width: none; margin-right: var(--s-3); padding-right: var(--s-2); border-right: 1px solid var(--line); }
   .nav__toggle { display: none; }
 }

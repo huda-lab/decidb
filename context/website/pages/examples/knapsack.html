@@ -1,5 +1,5 @@
 +++
-title = "Pack the most valuable bag"
+title = "Choose the most valuable items"
 summary = "Choose which items to carry so their total weight stays under a limit and their total value is as high as possible."
 description = "The 0/1 knapsack problem as a DeciDB query."
 filters = ["basics"]
@@ -22,8 +22,10 @@ INSERT INTO Items VALUES
 <h2>The query</h2>
 <!--query dec="take" on="take"-->SELECT item, value, weight, x AS take
 FROM Items
+
 DECIDE x BOOL
 SUCH THAT SUM(x * weight) <= 50
+
 MAXIMIZE SUM(x * value);<!--/query-->
 
 <h2>What each part does</h2>

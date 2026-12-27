@@ -39,7 +39,7 @@ def code_block(code, lang="sql", title=None, status=None, context=None):
     """A code block with its title bar. `context` is the whole query a fragment belongs to, for its decisions."""
     code = code.strip("\n")
     label = title or {"sql": "SQL", "bash": "Shell", "python": "Python"}.get(lang, "Output")
-    ok = '<span class="code__ok">Runs as shown</span>' if status == "ok" else ""
+    ok = '<span class="code__ok">Verified</span>' if status == "ok" else ""
     return (
         f'<div class="code" data-lang="{lang}"><div class="code__head"><span class="code__title">{esc(label)}</span>{ok}'
         f'<button class="code__copy" type="button" hidden>Copy</button></div>'
@@ -285,17 +285,17 @@ def runnable(page, database, code, rows, dec, on=None, title=None):
         have = list(rows[0]) if rows else "no rows"
         FAILURES.append(f"{where(page, code)}\n    dec= must name columns of the result: {dec} is not in {have}")
     SETUPS[database] = DATABASES[database]
-    label = esc(title or "SQL")
+    label = esc(title or "Editable SQL")
     marked = f' data-on="{esc(on)}"' if on else ""
     return (
         f'<div class="live" data-setup="{esc(database)}" data-dec="{esc(",".join(dec))}"{marked}><div class="qr">'
         f'<div class="code live__code" data-lang="sql"><div class="code__head"><span class="code__title">{label}</span>'
-        f'<span class="live__status" aria-live="polite"></span><button class="live__reset" type="button" hidden>Reset</button>'
+        f'<button class="live__reset" type="button" hidden>Reset</button>'
         f'<button class="code__copy" type="button" hidden>Copy</button>'
         f'<button class="live__run" type="button" hidden>Run</button></div>'
         f'<div class="live__edit"><pre aria-hidden="true"><code>{hl_sql(code)}</code></pre>'
-        f'<textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" rows="{code.count(chr(10)) + 1}"'
-        f' aria-label="{label}: the query, editable">{esc(code)}</textarea></div></div>'
+        f'<textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="soft" rows="{code.count(chr(10)) + 1}"'
+        f' aria-label="{label}: the query, editable">{esc(code)}</textarea></div><span class="live__status" aria-live="polite"></span></div>'
         f'<div class="live__out">{result_table(rows, dec=dec, on=on)}</div></div></div>'
     )
 

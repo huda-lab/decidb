@@ -1,5 +1,5 @@
 +++
-title = "One decision per nurse, not per shift"
+title = "Make one decision per nurse"
 summary = "After a join each nurse appears once per shift, but the decision is about the nurse. A keyed declaration makes one decision per nurse."
 description = "Keyed decisions over a join with per K: x(TYPE)."
 filters = ["keyed", "scopes"]
@@ -28,8 +28,10 @@ INSERT INTO shifts VALUES
 <h2>The query</h2>
 <!--query dec="keep" on="keep"-->SELECT n.name, s.shift_date, s.hours, keep
 FROM nurses n JOIN shifts s ON n.id = s.nurse_id
+
 DECIDE per n: keep BOOL
 SUCH THAT SUM(keep * s.hours) <= 60
+
 MAXIMIZE SUM(per n: keep * n.skill_score)
 ORDER BY n.name, s.shift_date;<!--/query-->
 

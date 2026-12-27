@@ -1,5 +1,5 @@
 +++
-title = "Category rules and a budget from a table"
+title = "Select items under category and budget limits"
 summary = "Rules that apply to one category at a time, and limits read from a settings table instead of written into the query."
 description = "Conditional constraints with when, and constraint bounds from scalar subqueries."
 filters = ["basics", "scopes"]
@@ -30,11 +30,14 @@ INSERT INTO Products VALUES
 <!--query dec="pick" on="pick"-->SELECT name, category, value, cost, pick
 FROM Products
 WHERE in_stock
+
 DECIDE pick BOOL
-SUCH THAT SUM(pick * cost) <= (SELECT budget FROM Settings)
-      AND SUM(pick) <= (SELECT max_items FROM Settings)
-      AND when category = 'A': SUM(pick) >= 2
-      AND when category = 'B': SUM(pick) <= 1
+SUCH THAT
+  SUM(pick * cost) <= (SELECT budget FROM Settings)
+  AND SUM(pick) <= (SELECT max_items FROM Settings)
+  AND when category = 'A': SUM(pick) >= 2
+  AND when category = 'B': SUM(pick) <= 1
+
 MAXIMIZE SUM(pick * value);<!--/query-->
 
 <h2>What each part does</h2>

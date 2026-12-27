@@ -1,5 +1,5 @@
 +++
-title = "A cheap diet that meets nutrition targets"
+title = "Meet nutrition targets at minimum cost"
 summary = "Pick servings of each food so protein, calories and fat land within their targets at the lowest cost."
 description = "The diet problem in DeciDB: meet several nutrition targets at the lowest cost."
 filters = ["basics"]
@@ -24,11 +24,14 @@ INSERT INTO Foods VALUES
 <h2>The query</h2>
 <!--query dec="servings" on="servings"-->SELECT food, cost, servings
 FROM Foods
+
 DECIDE servings INT
-SUCH THAT servings <= 3
-      AND SUM(servings * protein) >= 90
-      AND SUM(servings * calories) BETWEEN 1800 AND 2200
-      AND SUM(servings * fat) <= 50
+SUCH THAT
+  servings <= 3
+  AND SUM(servings * protein) >= 90
+  AND SUM(servings * calories) BETWEEN 1800 AND 2200
+  AND SUM(servings * fat) <= 50
+
 MINIMIZE SUM(servings * cost);<!--/query-->
 
 <h2>What each part does</h2>

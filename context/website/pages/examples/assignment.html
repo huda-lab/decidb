@@ -25,9 +25,14 @@ INSERT INTO Fit VALUES
 <!--query dec="worker,score"-->SELECT worker, task, score FROM (
     SELECT worker, task, score, assign
     FROM Fit
+
     DECIDE assign BOOL
-    SUCH THAT per worker: SUM(assign) by (worker) <= 1
-          AND per task: SUM(assign) by (task) = 1
+    SUCH THAT
+      per worker:
+        SUM(assign) by (worker) <= 1
+      AND per task:
+        SUM(assign) by (task) = 1
+
     MAXIMIZE SUM(assign * score)
 ) WHERE assign = 1
 ORDER BY task;<!--/query-->

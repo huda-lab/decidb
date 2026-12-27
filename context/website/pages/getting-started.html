@@ -13,6 +13,11 @@ next = "Next steps"
 +++
       <section id="install">
         <h2>Install</h2>
+        <p>DeciDB <strong>{{version}}</strong> · <a href="#install-python">Python</a> · <a href="#install-cli">Command-line shell</a> · <a href="#install-source">Source</a></p>
+        <h3 id="install-python">Python</h3>
+        <p>Prebuilt wheels support CPython 3.11–3.15 on macOS (Apple Silicon), Linux (x86-64) and Windows (x86-64).</p>
+<!--bash-->python -m pip install decidb<!--/bash-->
+        <p>Try the <a href="#python">complete Python example</a> below.</p>
         <h3 id="install-cli">Command-line shell</h3>
         <p>The command-line shell is one self-contained binary. Download the archive for your platform:</p>
         <div class="table-wrap"><table>
@@ -23,7 +28,10 @@ next = "Next steps"
             <tr><td>Windows x64</td><td>Windows 10+</td><td><a class="link" href="{{GITHUB}}/releases/latest/download/decidb_cli-windows-amd64.zip">Download</a></td></tr>
           </tbody>
         </table></div>
-<!--bash title="Linux / macOS"-->unzip decidb_cli-osx-universal.zip     # or the Linux archive
+<!--bash title="Linux"-->unzip decidb_cli-linux-amd64.zip
+chmod +x decidb
+./decidb --version<!--/bash-->
+<!--bash title="macOS"-->unzip decidb_cli-osx-universal.zip
 chmod +x decidb
 ./decidb --version<!--/bash-->
 <!--bash title="Windows (PowerShell)"-->Expand-Archive decidb_cli-windows-amd64.zip -DestinationPath .
@@ -31,13 +39,6 @@ chmod +x decidb
         <div class="note"><strong>Unsigned binaries</strong>
           <p>On macOS, right-click the binary, choose Open and confirm. On Windows, choose "More info" and then "Run
             anyway" in SmartScreen.</p></div>
-        <h3 id="install-python">Python</h3>
-        <p>Wheels are published for Python 3.11 to 3.15 on macOS (Apple Silicon), Linux (x86-64) and Windows
-          (x86-64).</p>
-<!--bash-->pip install decidb<!--/bash-->
-<!--python-->import decidb
-con = decidb.connect()
-con.sql("SELECT 42").fetchall()<!--/python-->
         <h3 id="install-gurobi">Gurobi (optional)</h3>
         <p>DeciDB includes the HiGHS solver. If Gurobi 9.5 to 13 and its license are installed, DeciDB uses Gurobi
           instead. Gurobi can be faster on large, hard problems and can solve a few queries that HiGHS cannot (see <a
@@ -67,8 +68,10 @@ INSERT INTO Items VALUES
         <p>Which items should go in a 50 kg bag to carry the most value?</p>
 <!--sql run="items" dec="take" on="take" static-->SELECT item, value, weight, x AS take
 FROM Items
+
 DECIDE x BOOL
 SUCH THAT SUM(x * weight) <= 50
+
 MAXIMIZE SUM(x * value);<!--/sql-->
         <p>The query returns every row, with the decision <code>x</code> filled in: 1 for the laptop, camera and
           lens, 0 for the rest. Together they weigh 42 kg and are worth 235, and no other choice under 50 kg is worth
@@ -78,26 +81,39 @@ MAXIMIZE SUM(x * value);<!--/sql-->
 
       <section id="python">
         <h2>From Python</h2>
-        <p>In Python, a DECIDE query runs like any other query and returns a relation you can turn into a
-          DataFrame:</p>
+        <p>Run this example in a fresh Python session. It creates the same table in memory and prints each item
+          with a 1 if it belongs in the bag and a 0 otherwise.</p>
 <!--python-->import decidb
 
 con = decidb.connect()
-con.sql("CREATE TABLE Items AS SELECT * FROM 'items.csv'")
+con.execute("""
+    CREATE TABLE Items (item VARCHAR, value INT, weight INT, category VARCHAR);
+    INSERT INTO Items VALUES
+        ('Laptop', 100, 20, 'tech'), ('Camera', 60, 10, 'tech'), ('Drone', 120, 30, 'tech'),
+        ('Tripod', 40, 15, 'gear'), ('Lens', 75, 12, 'gear');
+""")
+
 answer = con.sql("""
-    SELECT item, x FROM Items
+    SELECT item, x AS take
+    FROM Items
+
     DECIDE x BOOL
     SUCH THAT SUM(x * weight) <= 50
     MAXIMIZE SUM(x * value)
-""").df()<!--/python-->
+""")
+print(answer.fetchall())<!--/python-->
       </section>
 
       <section id="upgrading">
         <h2>Upgrading</h2>
+        <p>For Python, upgrade the package and check the installed version.</p>
+<!--bash-->python -m pip install --upgrade decidb
+python -c "import decidb; print(decidb.__version__)"<!--/bash-->
+        <p>For the shell, replace the executable with the <a href="#install-cli">latest download</a>.</p>
         <h3 id="from-1-0">From 1.0</h3>
         <p>Most queries from 1.0 run unchanged. A decision is now written <code>x BOOL</code>. The older <code>x(BOOL)</code>
           still works in 1.1 and will be removed in a later release. These changes can affect a query or a script:</p>
-        <div class="table-wrap"><table>
+        <div class="table-wrap reference"><table>
           <thead><tr><th>In 1.0</th><th>In 1.1</th></tr></thead>
           <tbody>
             <tr><td><code>DIAGNOSE</code> returned <code>state</code>, <code>clause</code>, <code>suggested_change</code> and more</td><td>it returns <code>outcome</code>, <code>clause</code>, <code>repair</code>, <code>kind</code>, <code>applies_to</code> and <code>objective</code> (<a href="docs/sql-users.html#diagnose">what each means</a>)</td></tr>
@@ -106,14 +122,14 @@ answer = con.sql("""
             <tr><td>the environment variable <code>DECIDB_FORCE_<wbr>SOLVER</code></td><td>the setting <code>decide_solver</code></td></tr>
             <tr><td>the setting <code>diagnose_decide_<wbr>infeasible_<wbr>slack_scope</code></td><td><code>diagnose_detail</code>, <code>'summary'</code> or <code>'full'</code></td></tr>
             <tr><td>the setting <code>decide_frame_limit</code></td><td>removed: DuckDB's <code>memory_limit</code> applies</td></tr>
-            <tr><td>a lower limit read from the data, <code>x &gt;= lo</code>, could not take a decision below 0</td><td>the limit replaces 0, so <code>x</code> can be negative where <code>lo</code> is. Add <code>x &gt;= 0</code> to keep the old answer</td></tr>
+            <tr><td>a lower limit read from the data, <code>x &gt;= lo</code>, could not take a decision below 0</td><td>the limit replaces 0, so <code>x</code> can be negative when <code>lo</code> is negative. Add <code>x &gt;= 0</code> to keep the old answer</td></tr>
           </tbody>
         </table></div>
         <p>The <a href="docs/sql-users.html#settings">settings</a> are listed in the documentation.</p>
         <h3 id="from-0-2">From 0.2</h3>
         <p>The language changed in 1.0, and a query in an old spelling stops with an error. <code>per</code> and
           <code>when</code> now come before a constraint, and <code>by</code> says which rows a sum reads:</p>
-        <div class="table-wrap"><table>
+        <div class="table-wrap reference"><table>
           <thead><tr><th>Old spelling</th><th>Write instead</th></tr></thead>
           <tbody>
             <tr><td><code>DECIDE T.x(INT)</code></td><td><code>DECIDE per T: x INT</code></td></tr>
