@@ -108,12 +108,6 @@ jobs:
       - name: Install Dependencies
         run: brew install ninja
 
-      - name: Setup Ccache
-        uses: hendrikmuhs/ccache-action@5ebbd400eff9e74630f759d94ddd7b6c26299639  # main
-        with:
-          key: ${{ github.job }}
-          save: ${{ github.ref == 'refs/heads/main' || github.repository != 'huda-lab/decidb' }}
-
       - name: Build
         shell: bash
         run: make
@@ -166,12 +160,6 @@ jobs:
 
       - name: Install Ninja
         run: choco install ninja -y
-
-      - name: Setup Ccache
-        uses: hendrikmuhs/ccache-action@5ebbd400eff9e74630f759d94ddd7b6c26299639  # main
-        with:
-          key: ${{ github.job }}
-          save: ${{ github.ref == 'refs/heads/main' || github.repository != 'huda-lab/decidb' }}
 
       - name: Build
         shell: cmd

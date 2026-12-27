@@ -38,8 +38,8 @@ Each platform job: checkout (full history) → setup Python 3.12 → build → v
 ### Per-platform build notes
 
 - **Linux** (`ubuntu-latest`): builds inside the `manylinux2014_x86_64` Docker image for glibc 2.17+ compatibility (CentOS 7+, Ubuntu 18.04+). Installs `perl-IPC-Cmd` for the OpenSSL build, then runs `make`.
-- **macOS** (`macos-15`): installs Ninja, uses ccache, and builds a universal binary (`OSX_BUILD_UNIVERSAL=1`). The workflow verifies the result with `file build/release/decidb`.
-- **Windows** (`windows-2022`): installs Ninja via choco, uses ccache, builds under MSVC vars (`vcvars64.bat`) with `cmake -G Ninja -B build/release -DCMAKE_BUILD_TYPE=Release -DDISABLE_UNITY=1` then `ninja -C build/release`. Output: `build/release/decidb.exe`.
+- **macOS** (`macos-15`): installs Ninja and builds a universal binary (`OSX_BUILD_UNIVERSAL=1`). The workflow verifies the result with `file build/release/decidb`.
+- **Windows** (`windows-2022`): installs Ninja via choco, builds under MSVC vars (`vcvars64.bat`) with `cmake -G Ninja -B build/release -DCMAKE_BUILD_TYPE=Release -DDISABLE_UNITY=1` then `ninja -C build/release`. Output: `build/release/decidb.exe`.
 
 ### create-release job
 
