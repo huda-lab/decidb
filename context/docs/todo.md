@@ -8,7 +8,6 @@ Delete a line when it is done; delete this file when it is empty. The details of
 
 ## 2. Run the release workflow
 - [ ] The owner pushes, and the Windows compile of the Portability workflow passes
-- [ ] Write the release notes
 - [ ] The owner runs **DeciDB Release Build** and the wheels to TestPyPI; try the results
 
 ## 3. Publish

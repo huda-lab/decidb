@@ -43,12 +43,12 @@ Each platform job: checkout (full history) → setup Python 3.12 → build → v
 
 ### create-release job
 
-Runs when `create_release` is set and all three platform jobs succeeded; downloads all artifacts, generates release notes (download table, quick start, system requirements, unsigned-binary warnings), then:
+Runs when `create_release` is set and all three platform jobs succeeded; downloads all artifacts, then creates the draft with the notes in `.github/release_notes/<version>.md`:
 
 ```bash
 gh release create ${version} \
   --repo ... --target ${github.sha} \
-  --title "DeciDB ${version}" --notes-file release_notes.md \
+  --title "DeciDB ${version}" --notes-file .github/release_notes/${version}.md \
   --draft artifacts/**/*.zip
 ```
 
@@ -59,6 +59,10 @@ gh release create ${version} \
 - The release is a **draft** — review and publish manually. Publishing it triggers `python-wheels.yml` to push to PyPI and attach wheels.
 
 ## Before triggering a release
+
+Write `.github/release_notes/<version>.md`, named exactly as the version typed into the workflow (`v1.1.0.md`), and push
+it: the changes since the previous release and nothing else, since installing and learning DeciDB are on the website.
+Without the file the last job fails.
 
 Run `python3 scripts/check_portability.py`: Windows compiles only during a release
 ([portability.md](portability.md), which also covers the Windows resource file and its icon).

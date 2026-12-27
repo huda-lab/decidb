@@ -16,9 +16,7 @@ publishing are the owner's.
   **Portability** workflow, whose Windows compile (25 minutes) has to pass first. A later change to the code means
   running the full gate and its modes, `build/release/test/unittest "[decidb]"` and
   `python3 scripts/check_portability.py` again.
-- **Release notes.** `x BOOL` as the spelling to write, with `x(BOOL)` going in a later release; the other spellings of
-  the paper; the five new problem classes; the `DIAGNOSE` columns and the settings by old and new name; the fixes since
-  1.0.0.
+- **Release notes.** `.github/release_notes/v1.1.0.md`, which the workflow copies into the draft.
 - **Run.** The owner runs **DeciDB Release Build** with `v1.1.0`, which makes a draft, and **Python Wheels** with the
   target `testpypi`.
 - **Done when.** Each of the three binaries solves a DECIDE query, and the wheel from TestPyPI runs Figure 1 of the

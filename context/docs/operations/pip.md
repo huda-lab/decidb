@@ -230,9 +230,9 @@ gh release edit v0.2.0 --repo huda-lab/decidb --target $(git rev-parse HEAD)
 ```
 
 The target must be the full 40-character SHA; an abbreviated one returns a bare
-`422 Validation Failed`. Release notes are frozen text generated when the CLI build ran,
-so edits to the notes template after that build do not reach the draft — regenerate them
-with `gh release edit --notes-file` before publishing.
+`422 Validation Failed`. The draft's notes are a copy of
+`.github/release_notes/<version>.md` in the commit that was built, so a later edit to the file does not reach the
+draft — send it with `gh release edit --notes-file` before publishing.
 
 ### Publish Job (`publish_pypi`)
 - Only runs on release events or when `publish_target=pypi` is selected in a manual dispatch
