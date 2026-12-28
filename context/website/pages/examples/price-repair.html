@@ -1,0 +1,47 @@
++++
+title = "Correct inconsistent sale prices"
+summary = "Find the closest valid price for each product after a faulty catalogue import."
+description = "Repair a price list using row-specific cost and list price bounds in DeciDB."
+filters = ["data", "basics"]
+shows = ["integer cents", "bounds from columns", "absolute changes"]
+snippet = '''
+DECIDE fixed INT
+SUCH THAT fixed BETWEEN cost AND list_price
+MINIMIZE SUM(ABS(fixed - imported))'''
++++
+<h2>The problem</h2>
+<p>A shop imports sale prices in cents. Some prices fall below cost and others exceed the list price.
+  Find the smallest correction for each item and leave valid prices alone.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Catalogue (
+    item VARCHAR, cost INT, list_price INT, imported INT
+);
+INSERT INTO Catalogue VALUES
+    ('Cable', 400, 800, 350),
+    ('Case', 600, 1200, 900),
+    ('Stand', 900, 1500, 1800);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="fixed"-->SELECT item, cost, list_price, imported, fixed
+FROM Catalogue
+
+DECIDE fixed INT
+SUCH THAT fixed BETWEEN cost AND list_price
+
+MINIMIZE SUM(ABS(fixed - imported))
+ORDER BY item;<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>fixed INT</code></dt>
+  <dd>Choose a price in whole cents for each item.</dd>
+  <dt><code>BETWEEN cost AND list_price</code></dt>
+  <dd>Read both limits from the product’s own row.</dd>
+  <dt><code>ABS(fixed - imported)</code></dt>
+  <dd>Count the size of each correction, whether the price rises or falls.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>The cable rises from 350 to 400 cents. The stand drops from 1,800 to 1,500 cents.
+  The case stays at 900. The query returns the proposed prices alongside the original values for review.</p>

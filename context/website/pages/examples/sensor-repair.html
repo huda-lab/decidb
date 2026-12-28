@@ -1,0 +1,58 @@
++++
+title = "Repair sensor readings"
+summary = "Correct a pressure spike using the gauge’s operating range and the readings on either side."
+description = "Run the pressure gauge repair from Figure 2 of the DeciDB CIDR paper."
+filters = ["data"]
+shows = ["ordered decisions", "a separate sequence per gauge", "absolute error"]
+snippet = '''
+DECIDE corrected REAL
+MINIMIZE SUM(ABS(corrected - observed))'''
++++
+<h2>The problem</h2>
+<p>Gauge G1 jumps from 10 bar to 40 and back to 11. Its limit is 20 bar, but simply replacing 40 with 20
+  would still leave an impossible jump. How close can we stay to the readings if the pressure can change by
+  at most 2 bar per step?</p>
+<p>This example follows Figure 2 of the <a href="../assets/DeciDB_Paper.pdf">DeciDB paper</a>.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE PressureLimits (
+    gaugeID VARCHAR, minP INT, maxP INT, maxStep INT
+);
+INSERT INTO PressureLimits VALUES
+    ('G1', 8, 20, 2), ('G2', 50, 70, 3);
+
+CREATE TABLE Readings (
+    gaugeID VARCHAR, timestamp INT, observed INT
+);
+INSERT INTO Readings VALUES
+    ('G1', 1, 10), ('G1', 2, 40),
+    ('G1', 3, 11), ('G1', 4, 12),
+    ('G2', 1, 60), ('G2', 2, 61);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="corrected"-->SELECT gaugeID, timestamp, observed, corrected
+FROM Readings JOIN PressureLimits USING (gaugeID)
+
+DECIDE corrected REAL
+SUCH THAT
+  corrected BETWEEN minP AND maxP
+  AND ABS(corrected - at(previous: corrected)
+      over (timestamp within gaugeID)) <= maxStep
+
+MINIMIZE SUM(ABS(corrected - observed))
+ORDER BY gaugeID, timestamp;<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>corrected BETWEEN minP AND maxP</code></dt>
+  <dd>Keep each reading within the range for its gauge.</dd>
+  <dt><code>at(previous: corrected)</code></dt>
+  <dd>Compare consecutive corrected readings in time order. Each gauge starts its own sequence.</dd>
+  <dt><code>SUM(ABS(corrected - observed))</code></dt>
+  <dd>Minimize the total change across all readings. Increases and decreases both count.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>One optimal repair changes 40 to 12 and leaves every other reading intact. The two steps around the spike are now +2 and −1 bar.
+  Changing the first two readings to 11 and 13 gives the same total adjustment of 28 bar.</p>
+<p>Try replacing <code>maxStep</code> in the query with <code>1</code>. Which readings change?</p>

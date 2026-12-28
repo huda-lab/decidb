@@ -1,15 +1,15 @@
 +++
-title = "Find out why there is no answer"
+title = "Repair an infeasible query"
 summary = "Even the four lightest items weigh more than 40 kg. DIAGNOSE shows how much to raise the weight limit."
 description = "DIAGNOSE on an infeasible DeciDB query."
-filters = ["diagnose"]
+filters = ["data", "diagnose"]
 shows = ["DIAGNOSE prefix", "a suggested repair", "the result is a relation"]
 snippet = '''
 DIAGNOSE
 SELECT item, x FROM Items ...'''
 +++
 <h2>The problem</h2>
-<p>This query packs the bag from the first example, with a lower weight limit and a new rule: take at least four
+<p>This query packs the bag from the <a href="knapsack.html">packing example</a>, with a lower weight limit and a new rule: take at least four
   items. Without <code>DIAGNOSE</code>, it stops with an
   error:</p><div class="code"><div class="code__head"><span class="code__title">Output</span></div><pre><code>Invalid Input Error: the DECIDE query is infeasible</code></pre></div>
 

@@ -1,0 +1,48 @@
++++
+title = "Select a representative sample"
+summary = "Keep the regional proportions of a support queue while choosing the most informative tickets for review."
+description = "Use grouped constraints in SQL to sample half the tickets from each region."
+filters = ["data", "scopes", "direct"]
+shows = ["stratified selection", "group counts", "Boolean decisions"]
+snippet = '''
+SUCH THAT per region:
+  SUM(pick) by (region) = COUNT(*) by (region) / 2
+MAXIMIZE SUM(pick * score)'''
++++
+<h2>The problem</h2>
+<p>A reviewer has time for three of six support tickets. Taking the three highest scores would leave out
+  the South entirely. Keep the same regional proportions as the queue and maximize the total review score.</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Tickets (
+    ticket INT, region VARCHAR, score INT
+);
+INSERT INTO Tickets VALUES
+    (1, 'North', 10), (2, 'North', 9),
+    (3, 'North', 8),  (4, 'North', 3),
+    (5, 'South', 7),  (6, 'South', 4);<!--/setup-->
+
+<h2>The query</h2>
+<!--query direct="S1_UNIFORM_MATROID" dec="pick" on="pick"-->SELECT ticket, region, score, pick
+FROM Tickets
+
+DECIDE pick BOOL
+SUCH THAT per region:
+  SUM(pick) by (region) = COUNT(*) by (region) / 2
+
+MAXIMIZE SUM(pick * score)
+ORDER BY ticket;<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>per region</code></dt>
+  <dd>Apply the sampling rule separately to each region.</dd>
+  <dt><code>COUNT(*) by (region) / 2</code></dt>
+  <dd>Select half the tickets in that region. Both counts are even here. An odd count would require a rounding policy.</dd>
+  <dt><code>MAXIMIZE SUM(pick * score)</code></dt>
+  <dd>Prefer higher scores within each quota. The sample preserves regional proportions but favors higher scores.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>Tickets 1, 2 and 5 score 26 in total. Two of the three are from the North, matching its four out of six
+  tickets in the full queue.</p>

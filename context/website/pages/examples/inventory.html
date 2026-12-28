@@ -1,0 +1,50 @@
++++
+title = "Reconcile inventory counts"
+summary = "Match bin records to a warehouse count while preserving verified counts and respecting bin capacities."
+description = "Reconcile inventory records with an audited total using integer decisions in SQL."
+filters = ["data", "basics"]
+shows = ["integer decisions", "verified records", "a shared total"]
+snippet = '''
+DECIDE units INT
+SUCH THAT SUM(units) = 100
+MINIMIZE SUM(ABS(units - recorded))'''
++++
+<h2>The problem</h2>
+<p>A warehouse counted 100 cartons, but its bin records add up to 96. Bin A was checked separately.
+  Where can the four missing cartons go without changing that count or exceeding a bin’s capacity?</p>
+
+<h2>The data</h2>
+<!--setup-->CREATE TABLE Bins (
+    bin VARCHAR, recorded INT, capacity INT, verified BOOL
+);
+INSERT INTO Bins VALUES
+    ('A', 40, 50, true),
+    ('B', 28, 30, false),
+    ('C', 28, 30, false);<!--/setup-->
+
+<h2>The query</h2>
+<!--query dec="units"-->SELECT bin, recorded, capacity, verified, units
+FROM Bins
+
+DECIDE units INT
+SUCH THAT
+  units <= capacity
+  AND when verified: units = recorded
+  AND SUM(units) = 100
+
+MINIMIZE SUM(ABS(units - recorded))
+ORDER BY bin;<!--/query-->
+
+<h2>What each part does</h2>
+<dl class="reads">
+  <dt><code>when verified</code></dt>
+  <dd>Freeze the count for each verified bin. The remaining bins can change.</dd>
+  <dt><code>SUM(units) = 100</code></dt>
+  <dd>Require the proposed counts to match the warehouse total.</dd>
+  <dt><code>MINIMIZE</code></dt>
+  <dd>Prefer the smallest total adjustment when several reconciliations are possible.</dd>
+</dl>
+
+<h2>The answer</h2>
+<p>A stays at 40. B and C each gain two cartons, filling both bins. Try a total of 101 and use
+  <strong>Run it with DIAGNOSE</strong> to explore why the records can no longer be reconciled.</p>

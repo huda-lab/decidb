@@ -372,9 +372,9 @@ html:has(> body.doc-body) { scroll-padding-top: calc(var(--nav) + var(--s-4)); }
   .nav__item--docs > .nav__menu { left: -12px; right: auto; top: calc(100% - 5px); width: 380px; padding: 8px;
     border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: 0 12px 36px rgb(0 0 0 / 12%); }
 }
-@media (min-width: 640px) and (max-width: 1199px) {
-  .filters { display: grid; grid-template-columns: repeat(4, 1fr); }
-  .filter { padding-inline: 4px; }
+@media (max-width: 1279px) {
+  .filters { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .filter { padding-inline: 4px; min-height: 44px; height: auto; line-height: 1.2; overflow-wrap: anywhere; }
 }
 @media (max-width: 639px) {
   .live .code__head { padding: 4px 8px 4px 12px; }

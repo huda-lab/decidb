@@ -1,12 +1,12 @@
 +++
 title = "DeciDB: decision-making in your database"
-description = "DeciDB extends SQL with constrained optimization. Try a staffing query in your browser or explore examples in scheduling, allocation and logistics."
+description = "DeciDB extends SQL with constrained optimization. Try a staffing query in your browser or explore examples in scheduling, allocation and data repair."
 +++
-<section class="opening" aria-labelledby="hero-h">
+<section id="roster" class="opening" aria-labelledby="hero-h">
   <div class="wrap opening__grid">
     <div>
       <h1 id="hero-h">Decision-making in your database</h1>
-      <p class="opening__lead">Who should work each shift? Which warehouse should ship each order?</p>
+      <p class="opening__lead">Who should work each shift? How should we correct a faulty sensor reading?</p>
       <p class="opening__lead">DeciDB extends SQL with constrained optimization. Describe your decisions,
         constraints and objective in one query. DeciDB returns the optimal solution as a table.</p>
       <div class="btn-row"><a class="btn btn--primary" href="examples.html">Explore examples</a><a class="btn btn--secondary" href="getting-started.html#install">Install DeciDB</a></div>
@@ -24,28 +24,10 @@ MINIMIZE SUM(cost * works);<!--/sql--></div>
   </div>
 </section>
 
-<section class="band" id="clauses" aria-labelledby="clauses-h">
-  <div class="wrap">
-    <h2 id="clauses-h">How DeciQL works</h2>
-    <p class="band__lead">DeciDB builds on DuckDB. Its query language, DeciQL, adds three clauses to <code>SELECT</code>.
-      In the query above, they find the cheapest roster that covers every shift.</p>
-    <ul class="clauses">
-      <li class="clause"><code data-names="works">DECIDE works BOOL</code><h3>What to choose</h3>
-        <p>Choose yes or no for each row. Other decisions can take integer or continuous values.</p></li>
-      <li class="clause"><code data-names="works">SUCH THAT per shift: SUM(works) by (shift) = 1</code><h3>The rules</h3>
-        <p>Every shift gets one nurse. A second rule gives each nurse at most one shift.</p></li>
-      <li class="clause"><code data-names="works">MINIMIZE SUM(cost * works)</code><h3>The goal</h3>
-        <p>Minimize the total staffing cost. Use MAXIMIZE for goals such as maximizing profit.</p></li>
-    </ul>
-    <p class="band__end"><a class="link" href="docs/sql-users.html">SQL documentation{{arrow}}</a></p>
-  </div>
-</section>
-
-<section class="band band--tint" id="decisions" aria-labelledby="decisions-h">
+<section class="band" id="decisions" aria-labelledby="decisions-h">
   <div class="wrap">
     <h2 id="decisions-h">What you can solve</h2>
-    <p class="band__lead">A decision problem has choices to make, rules to follow, and a goal that says which answer is
-      best. Each of these is one query.</p>
+    <p class="band__lead">From scheduling shifts to repairing data, each of these decisions takes one SQL query.</p>
     <div class="refs refs--3">
       <a class="ref" href="examples/diversification.html"><h3>Choose</h3>
         <p>Pick five stocks with the highest expected return, within a risk budget.</p>
@@ -62,11 +44,29 @@ MINIMIZE SUM(cost * works);<!--/sql--></div>
       <a class="ref" href="examples/facility-location.html"><h3>Locate</h3>
         <p>Open the depots that serve every customer at the lowest cost.</p>
         <span class="link">Choose which depots to open</span></a>
-      <a class="ref" href="examples/makespan.html"><h3>Balance</h3>
-        <p>Spread jobs over two machines so that the busier one finishes as early as possible.</p>
-        <span class="link">Balance work across machines</span></a>
+      <a class="ref" href="examples/sensor-repair.html"><h3>Repair</h3>
+        <p>Correct a pressure spike while keeping the readings as close as possible to the recorded values.</p>
+        <span class="link">Repair sensor readings</span></a>
     </div>
-    <p class="band__end"><a class="link" href="examples.html">All {{example_count}} examples{{arrow}}</a></p>
+    <p class="band__end"><a class="link" href="examples.html">All {{example_count}} examples{{arrow}}</a>
+      <a class="link" href="examples.html?filter=data">Data management and repair{{arrow}}</a></p>
+  </div>
+</section>
+
+<section class="band band--tint" id="clauses" aria-labelledby="clauses-h">
+  <div class="wrap">
+    <h2 id="clauses-h">How DeciQL works</h2>
+    <p class="band__lead">DeciQL extends DuckDB SQL so you can describe a decision in a query.
+      Here’s how the <a class="link" href="#roster">staffing example</a> finds the cheapest roster that covers every shift.</p>
+    <ul class="clauses">
+      <li class="clause"><code data-names="works">DECIDE works BOOL</code><h3>What to choose</h3>
+        <p>Choose yes or no for each row. Other decisions can take integer or continuous values.</p></li>
+      <li class="clause"><code data-names="works">SUCH THAT per shift: SUM(works) by (shift) = 1</code><h3>The rules</h3>
+        <p>Every shift gets one nurse. A second rule gives each nurse at most one shift.</p></li>
+      <li class="clause"><code data-names="works">MINIMIZE SUM(cost * works)</code><h3>The goal</h3>
+        <p>Minimize the total staffing cost. Use MAXIMIZE for goals such as maximizing profit.</p></li>
+    </ul>
+    <p class="band__end"><a class="link" href="docs/sql-users.html">SQL documentation{{arrow}}</a></p>
   </div>
 </section>
 

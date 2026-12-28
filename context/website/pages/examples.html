@@ -1,11 +1,12 @@
 +++
-title = "Examples: DeciDB queries for 20 decision problems"
-description = "Example DeciDB queries: knapsack, assignment, facility location, fair allocation, matching and more."
+title = "DeciDB examples for data repair, planning and allocation"
+description = "Example DeciDB queries: repair sensor readings, reconcile inventory, assign shifts and allocate resources."
 heading = "Examples"
 lead = "{{example_count}} decision problems, each with sample data and a query you can edit and run in your browser."
 
 # the buttons that filter the list: a word of an example's `filters`, and what the button says
 [filters]
+data = "Data management"
 basics = "Basics"
 scopes = "Groups"
 keyed = "Keyed decisions"
@@ -15,9 +16,14 @@ direct = "No solver needed"
 diagnose = "DIAGNOSE"
 
 [[groups]]
-title = "First problems"
+title = "Data management and repair"
+text = "Correct inconsistent records, select a sample or repair a query. Run each example to see the proposed changes without modifying the source tables."
+examples = ["sensor-repair", "inventory", "price-repair", "sampling", "diagnose"]
+
+[[groups]]
+title = "Budgets and targets"
 text = "One decision per row, with a budget or a target to meet."
-examples = ["knapsack", "production", "diet", "category-rules"]
+examples = ["production", "diet", "category-rules", "knapsack"]
 
 [[groups]]
 title = "Groups and keys"
@@ -33,10 +39,5 @@ examples = ["min-max-shortfall", "makespan", "price-changes", "rebalancing"]
 title = "Answered without a solver"
 text = "These problems have an exact answer that sorting, ranking and aggregation can compute, so DeciDB answers them without a solver."
 examples = ["shortlist", "nested-quotas", "sprint-planning", "fair-allocation", "matching", "depot-placement"]
-
-[[groups]]
-title = "When there is no answer"
-text = "A query whose constraints cannot all hold tells you which clause to change."
-examples = ["diagnose"]
 +++
 {{example_list}}
